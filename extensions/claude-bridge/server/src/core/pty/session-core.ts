@@ -499,8 +499,7 @@ function resumedEngine(settingsDir: string, conversationId: string): AgentEngine
 
 // How long a session survives after its client WS drops without an explicit
 // session:end. Killing the CLI the instant the socket closed is what used to
-// corrupt conversation JSONL (mid-write kill + instant-reconnect double
-// writer) — see task #44.
+// corrupt conversation JSONL (mid-write kill + instant-reconnect double writer) — see task #44.
 export function detachGraceMs(): number {
   return Number(process.env.OCB_DETACH_GRACE_MS || 10 * 60 * 1000)
 }
@@ -1293,6 +1292,7 @@ async function switchEngineHeld(step: EngineSwitchStep): Promise<EngineSwitchRes
     }).catch(unused)
   let session = await openTarget()
   const startMs = lap()
+  sendToClient(ws, { type: 'session:engine-switch-progress', step: 'handover' })
   let publication: ReturnType<typeof holdSessionPublication> | undefined
   let committed: ReturnType<typeof commitSwitch> | null = null
   let engineNotice: string | undefined
@@ -1404,6 +1404,7 @@ async function switchEngineHeld(step: EngineSwitchStep): Promise<EngineSwitchRes
       plan.existing = true
     }
     const wasWorking = Boolean(engineDriver(fromEngine).switchTurn?.working(old))
+    sendToClient(ws, { type: 'session:engine-switch-progress', step: 'stopping' })
     await step.settle(true)
     old.segmentPump?.flush()
     old.isRestarting = true
@@ -1416,6 +1417,7 @@ async function switchEngineHeld(step: EngineSwitchStep): Promise<EngineSwitchRes
     await retireSwitchedSession(old, { immediate: !wasWorking || !engineDriver(fromEngine).switchTurn?.working(old) })
     retireMs = lap()
     sourceStopped = true
+    sendToClient(ws, { type: 'session:engine-switch-progress', step: 'finishing' })
     if (plan) {
       await refreshTarget()
       const reopen = continuation?.openWrite === 'restart' && switchTailHasTurns(plan, true)
@@ -1621,8 +1623,7 @@ export async function shutdownAll(): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------
-// I/O wrappers — preserve the (sessionId: string) public API by delegating
-// to session-io's PtySession-taking helpers.
+// I/O wrappers — preserve the (sessionId: string) public API by delegating to session-io's PtySession-taking helpers.
 // ---------------------------------------------------------------------------
 
 /**
@@ -1853,8 +1854,7 @@ export async function deleteSessionByConversationId(
     // findable, and its repeat removes the rest.
     const mark = path.join(target.settingsDir, deletionMark(conversationId))
     fs.writeFileSync(mark, '')
-    // Engines first: a driver acts only while its own record is still in
-    // the session directory.
+    // Engines first: a driver acts only while its own record is still in the session directory.
     for (const driver of engineDrivers()) for (const { dir, id } of natives) await driver.forgetNative?.(dir, id)
     const ids = new Set([conversationId, ...natives.map(({ id }) => id)])
     await purgePromptHistory(ids)

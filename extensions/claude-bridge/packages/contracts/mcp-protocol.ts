@@ -199,8 +199,7 @@ export type ServerMessage =
       requestId: string
     }
   | {
-      /** After a reattach replay: the questions and tool calls the server still
-       *  holds for this session. The client closes any other open card of it. */
+      /** After a reattach replay: the questions and tool calls still held; the client closes any other card. */
       type: 'session:open-requests'
       elicitations: string[]
       mcpCalls: string[]
@@ -229,14 +228,15 @@ export type ServerMessage =
     }
   /** The engine switch was refused; the chat keeps running as it was. */
   | { type: 'session:engine-switch-failed'; error: string }
+  /** Where a running switch is: the client shows it beside the pick (engine-switch-timing). */
+  | { type: 'session:engine-switch-progress'; step: import('./engine-switch-timing').EngineSwitchStep }
   // Горячая смена модели (/model в живой PTY) — sessionId прежний, без реплея.
   | {
       type: 'session:model-changed'
       sessionId: string
       effort?: string | null
       model?: string | null
-      /** Горячая смена: PTY не перезапускался, консоль чистить нечего.
-       *  Сервер старого образца поля не шлёт — это настоящий перезапуск. */
+      /** Горячая смена: PTY не перезапускался; без поля (старый сервер) — настоящий перезапуск. */
       inPlace?: boolean
     }
   | {
