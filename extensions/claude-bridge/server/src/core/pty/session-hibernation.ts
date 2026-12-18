@@ -1,6 +1,3 @@
-// ============================================================================
-// Idle hibernation of Claude CLI processes.
-//
 // One CLI per open chat costs ~170 MB even at rest. A chat nobody used for a
 // while gets its CLI stopped (the ordinary teardown: transcript archived, MCP
 // endpoint released); the chat stays open in the client. The next message
@@ -14,7 +11,6 @@
 // by the next message. Kept awake, it was ended by the idle reaper instead,
 // and the open client resumed it at once, every half hour, for as long as the
 // tab stayed open. The awake bound (maxAwake) counts CLI processes only.
-// ============================================================================
 import fs from 'node:fs'
 import os from 'node:os'
 import { debugLog, infoLog, warnLog } from '../logging'
@@ -26,6 +22,7 @@ import { sessions } from './session-core'
 import type { PtySession } from '../types/pty'
 import { boundSessionDeadline, sessionPolicyChanged } from './session-policy'
 import { eventBus } from '../events/bus'
+import { runtimeCounter } from '../utils/runtime-counters'
 export interface HibernationConfig {
   /** Idle time before a chat's CLI is stopped; 0 turns hibernation off. */
   idleMs: number
@@ -151,6 +148,8 @@ export interface HibernationHandle {
 const handles = new Set<HibernationHandle>()
 let lastBlockedPicture = ''
 let stopPressure: (() => void) | undefined
+runtimeCounter('hibernationHandles', () => handles.size)
+runtimeCounter('hibernationPressureListeners', () => Number(!!stopPressure))
 export function registerHibernationHandle(handle: HibernationHandle) {
   handles.add(handle)
   stopPressure ??= eventBus.on('session:created', () => {
