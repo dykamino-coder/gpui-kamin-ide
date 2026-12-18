@@ -1,4 +1,5 @@
-export interface NativeTitle { id: string; title: string; source: 'custom' | 'saved' }
+/** Only a name the person typed is sent; see native-session-titles.ts. */
+export interface NativeTitle { id: string; title: string; source: 'custom' }
 type PendingTitle = Omit<NativeTitle, 'id'> & { sent?: string; request?: AbortController }
 // One request per conversation, retaining only currently saved native chats.
 export class NativeTitleSync {

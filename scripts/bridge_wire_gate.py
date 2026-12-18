@@ -29,15 +29,15 @@ BROWSER_CLIENT = r"(?:packages/)?browser-client/src/"
 CLIENT_SIDE = rf"^(?:packages/(?:client|host)/|extension/src/|webview/src/|{BROWSER_CLIENT}|workspace/src/|server/src/ui/)"
 MESSAGE_LISTENER = re.compile(r"""\.on\(\s*['"]message['"]|\.onmessage\s*=|addEventListener\(\s*['"]message['"]""")
 FRAME_FILES = re.compile(
-    r"^(?:server/src/core/pty/session-ws[^/]*\.ts|server/src/core/server/(?:ws|terminal)\.ts"
-    r"|packages/client/host/(?:elicitation-relay|session-close)\.ts|packages/client/node/[^/]+\.ts)$")
+    r"^(?:server/src/core/server/(?:ws|terminal)\.ts"
+    r"|packages/client/node/[^/]+\.ts)$")
 
 # kind -> (pattern, files in scope, channel modules that own the raw call)
 KINDS = {
     "socket-send": (
         re.compile(r"(?:\b(?:ws|socket|sock)\??|\blink\.socket)\.send\("),
         re.compile(rf"^(?:server/src/|packages/(?:client|host)/|workspace/src/|{BROWSER_CLIENT})"),
-        re.compile(rf"^(?:server/src/core/pty/session-io\.ts|packages/client/transport/|workspace/src/socket-frames\.ts"
+        re.compile(rf"^(?:server/src/core/pty/session-(?:io|wire)\.ts|packages/client/(?:transport|node)/|workspace/src/socket-frames\.ts"
                    rf"|{BROWSER_CLIENT}socket\.ts|packages/host/main/mcp/transports/)"),
     ),
     "webcontents-send": (

@@ -1273,8 +1273,9 @@
   },
   {
     "id": "api:onQuestionUndelivered",
-    "status": "supported-in-browser-host",
-    "provider": "routes",
+    "status": "explicitly-not-applicable-with-reason",
+    "reason": "Legacy answer-drop subscription has no producer: the shared question outbox retains and retries answers after reconnect.",
+    "evidence": "packages/client/host/elicitations.ts",
     "routes": [
       "event:question-undelivered"
     ],

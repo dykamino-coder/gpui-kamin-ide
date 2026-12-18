@@ -1,3 +1,4 @@
+import type { ClientMessage } from './client-frames.js'
 // The history side of a BridgeSession: ask for pages, hear them and the replay
 // status. Holds the segment index only, never records: each page goes to the
 // listeners once and is not kept here.
@@ -54,7 +55,7 @@ export class SessionHistory implements SessionHistoryView {
 
   /** `fault`: where a listener's error goes (the session's listener-error channel). */
   constructor(
-    private readonly send: (frame: { type: string; [field: string]: unknown }) => boolean,
+    private readonly send: (frame: ClientMessage) => boolean,
     private readonly life: Lifetime,
     fault?: (error: unknown) => void,
   ) {

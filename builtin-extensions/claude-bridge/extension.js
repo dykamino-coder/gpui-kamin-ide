@@ -9340,22 +9340,6 @@ var init_host_compat = __esm({
   }
 });
 
-// ../packages/contracts/page-events.ts
-function emitPageEvent(target, channel, ...args) {
-  target.send(channel, ...args);
-}
-function pageEventSender(target) {
-  return (channel, ...args) => target.send(channel, ...args);
-}
-function tabEventPublisher(target, tabId) {
-  return (channel, ...args) => target.send(channel, tabId, ...args);
-}
-var init_page_events = __esm({
-  "../packages/contracts/page-events.ts"() {
-    "use strict";
-  }
-});
-
 // ../packages/contracts/shell-limits.ts
 function shellTimeoutMs(timeout, deadline2, now = Date.now()) {
   const requested = typeof timeout === "number" && Number.isFinite(timeout) ? Math.max(1, Math.min(timeout, SHELL_MAX_MS)) : SHELL_DEFAULT_MS;
@@ -10821,9 +10805,9 @@ __export(plugin_monitors_exports, {
 function setMonitorsWindow(w) {
   mainWindow = w;
 }
-function broadcast(channel, ...args) {
+function broadcast(channel, payload) {
   if (!mainWindow || mainWindow.isDestroyed()) return;
-  emitPageEvent(mainWindow.webContents, channel, ...args);
+  mainWindow.webContents.send(channel, payload);
 }
 function flushClaudeNotifications(inst) {
   if (inst.notifyTimer) clearTimeout(inst.notifyTimer);
@@ -11230,7 +11214,6 @@ var init_plugin_monitors = __esm({
     init_script_file();
     init_plugin_helpers();
     init_monitor_log();
-    init_page_events();
     nextLine = 0;
     MAX_PENDING_LINE_CHARS = 64 * 1024;
     MAX_NOTIFICATION_LINES = 50;
@@ -40167,7 +40150,7 @@ function receiveAnswer(_event, requestId, answer, tabId) {
 }
 function publishResolved(tabId, requestId) {
   try {
-    if (mainWindow2 && !mainWindow2.isDestroyed()) emitPageEvent(mainWindow2.webContents, "ask-user-resolved", tabId, { requestId });
+    if (mainWindow2 && !mainWindow2.isDestroyed()) mainWindow2.webContents.send("ask-user-resolved", tabId, { requestId });
   } catch {
   }
 }
@@ -40198,7 +40181,7 @@ function askInTab(tabId, card, signal) {
     pendingQuestions.set(requestId, entry);
     signal?.addEventListener("abort", stop, { once: true });
     try {
-      emitPageEvent(mainWindow2.webContents, "ask-user-question", tabId, { requestId, ...card });
+      mainWindow2.webContents.send("ask-user-question", tabId, { requestId, ...card });
     } catch (error) {
       reject(error);
       stop();
@@ -40310,7 +40293,6 @@ var init_ui_tools = __esm({
     init_tool_result();
     import_crypto2 = require("crypto");
     init_plan_approval();
-    init_page_events();
     pendingQuestions = /* @__PURE__ */ new Map();
     mainWindow2 = null;
     STOPPED = "The question was withdrawn before the user answered it.";
@@ -49195,6 +49177,719 @@ var import_crypto3 = require("crypto");
 // ../packages/host/main/ws/kaminide-tab.ts
 init_host_compat();
 
+// ../packages/submission-contract/bridge-context.ts
+var OPEN = "<bridge-context>";
+var CLOSE = "</bridge-context>";
+function withoutBridgeContext(text4) {
+  const start = text4.indexOf(OPEN);
+  if (start < 0) return text4;
+  const end = text4.lastIndexOf(CLOSE);
+  if (end < start) return text4;
+  return `${text4.slice(0, start)}
+${text4.slice(end + CLOSE.length)}`.replace(SIGNATURE, "").trim();
+}
+var SIGNATURE = /<!-- bridge-context hmac=[a-f0-9]{64} length=\d+ -->\n?/g;
+
+// ../packages/submission-contract/prompt-text.ts
+var WRAPPED = /<pasted_content id="([^"]*)">\n?([\s\S]*?)\n?<\/pasted_content id="\1">/g;
+function withoutPasteWrapper(text4) {
+  if (!text4.includes("<pasted_content")) return text4;
+  const unwrapped = text4.replace(WRAPPED, (_all, _id, inner) => inner);
+  return unwrapped === text4 ? text4 : unwrapped.trim();
+}
+function normalizePrompt(text4) {
+  const visible = withoutPasteWrapper(withoutBridgeContext(text4)).trim();
+  return /[^\S ]| {2}/.test(visible) ? visible.replace(/\s+/g, " ") : visible;
+}
+function isMainTranscriptRow(row) {
+  return !row.isMeta && !row.isSidechain && !row.agentId && !row.subagentId;
+}
+function mainPromptText(row) {
+  if (!isMainTranscriptRow(row)) return;
+  if (row.type === "attachment") {
+    const attachment = row.attachment;
+    if (attachment?.type === "queued_command" && typeof attachment.prompt === "string") return attachment.prompt;
+    return;
+  }
+  if (row.type !== "user") return;
+  const content = row.message?.content;
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return;
+  const texts = [];
+  for (const block of content) {
+    if (block?.type === "tool_result") return;
+    if (block?.type === "text" && typeof block.text === "string") texts.push(block.text);
+  }
+  if (texts.length) return texts.join("\n");
+}
+
+// ../packages/submission-contract/submission-match.ts
+function queueWatermark(entries2) {
+  return entries2.reduce((max, row) => Math.max(max, row._ord ?? -1), -1);
+}
+function queueRowIdentity(row) {
+  if (row.uuid) return `uuid:${row.uuid}`;
+  if (typeof row._ord === "number") return `ord:${row._ord}`;
+}
+function attachmentOnly(content) {
+  const lines = content.trim().split(/\r?\n/);
+  return lines.every((line) => /^(?:\/|[A-Za-z]:[\\/]).*\.(?:png|jpg|jpeg|gif|webp|svg|pdf)$/i.test(line.trim()));
+}
+var IMAGE_PLACEHOLDER = /^(?:\[Image #\d+\]\s*)+$/i;
+function typedCommand(text4) {
+  const match = /^\s*\/([A-Za-z][\w:-]*)(?:[ \t]+([^\n]*))?(?:\n|$)/.exec(text4);
+  return match ? `${match[1].toLowerCase()} ${normalizePrompt(match[2] ?? "")}` : void 0;
+}
+function recordedCommand(text4) {
+  const name = /<command-name>\s*\/?([^<\s]+)\s*<\/command-name>/i.exec(text4)?.[1];
+  if (!name) return void 0;
+  return `${name.toLowerCase()} ${normalizePrompt(/<command-args>([\s\S]*?)<\/command-args>/i.exec(text4)?.[1] ?? "")}`;
+}
+var COMMAND_OUTPUT = /^\s*<local-command-(?:stdout|stderr|caveat)>/i;
+function firstEligible(rows, cursor, item) {
+  let lo = 0, hi = rows.length;
+  while (lo < hi) {
+    const mid = lo + hi >>> 1;
+    if (rows[mid].position < cursor) lo = mid + 1;
+    else hi = mid;
+  }
+  for (; lo < rows.length; lo++) {
+    const row = rows[lo];
+    if (!(row.ord > item.afterOrd) || item.requireOrdinal && typeof row.entry._ord !== "number") continue;
+    if (item.requireUuid && !row.entry.uuid) continue;
+    if (item.uuid && row.entry.uuid !== item.uuid) continue;
+    if (row.entry.submissionId && row.entry.submissionId !== item.id) continue;
+    if (item.engine && row.entry.engine && row.entry.engine !== item.engine) continue;
+    if (item.notBefore !== void 0 && Number.isFinite(row.ts) && row.ts < item.notBefore - 2e3) continue;
+    return row;
+  }
+}
+function matchSubmissionQueue(items, entries2, consumed) {
+  if (!items.length) return [];
+  const oldest = items.reduce((min, item) => Math.min(min, item.afterOrd), Infinity);
+  const rows = /* @__PURE__ */ new Map();
+  const commands8 = /* @__PURE__ */ new Map();
+  const attachments = [];
+  const pending5 = items.map((item) => {
+    const text4 = item.uuid ? "" : normalizePrompt(item.content);
+    const command = item.uuid ? void 0 : typedCommand(item.content);
+    rows.set(text4, []);
+    if (command !== void 0) commands8.set(command, []);
+    return { item, text: text4, command };
+  });
+  const identities = /* @__PURE__ */ new Map();
+  for (const { item } of pending5) identities.set(item.uuid ? `uuid:${item.uuid}` : `id:${item.id}`, []);
+  const textFallback = items.some((item) => !item.uuid);
+  const seen = /* @__PURE__ */ new Set();
+  for (const [position3, entry] of entries2.entries()) {
+    const identity2 = queueRowIdentity(entry);
+    if (identity2 && (consumed?.has(identity2) || seen.has(identity2))) continue;
+    if (identity2) seen.add(identity2);
+    const ord = entry._ord ?? Number.MAX_SAFE_INTEGER;
+    if (ord <= oldest) continue;
+    const key2 = entry.submissionId ? `id:${entry.submissionId}` : `uuid:${entry.uuid}`;
+    const direct = identities.get(key2) ?? (entry.submissionId ? identities.get(`uuid:${entry.uuid}`) : void 0);
+    if (direct && mainPromptText(entry) !== void 0) {
+      direct.push({ entry, position: position3, ord, ts: entry.timestamp ? Date.parse(entry.timestamp) : NaN });
+      continue;
+    }
+    if (entry.submissionId || !textFallback) continue;
+    let text4;
+    let command;
+    let repeated;
+    if (entry.type === "attachment") {
+      const prompt = mainPromptText(entry);
+      if (prompt === void 0) continue;
+      text4 = normalizePrompt(prompt);
+    } else if (entry.type === "system" && isMainTranscriptRow(entry) && typeof entry.content === "string" && /<command-name>/i.test(entry.content)) {
+      text4 = normalizePrompt(entry.content);
+      command = recordedCommand(entry.content);
+    } else if (entry.type === "user") {
+      const content = entry.message?.content;
+      const raw = mainPromptText(entry);
+      if (raw === void 0) continue;
+      const visible = withoutBridgeContext(raw);
+      if (COMMAND_OUTPUT.test(visible)) continue;
+      command = recordedCommand(visible);
+      text4 = normalizePrompt(visible);
+      if (!command && Array.isArray(content) && content.length > 1 && typeof content[0]?.text === "string" && content.every((block) => block?.type === "text" && block.text === content[0].text)) {
+        repeated = normalizePrompt(content[0].text);
+      }
+    } else continue;
+    const exact = rows.get(text4);
+    const echo = command && commands8.get(command);
+    const duplicate = repeated && rows.get(repeated);
+    const image = !command && IMAGE_PLACEHOLDER.test(text4);
+    if (!exact && !echo && !duplicate && !image) continue;
+    const row = { entry, position: position3, ord, ts: entry.timestamp ? Date.parse(entry.timestamp) : NaN };
+    exact?.push(row);
+    if (echo) echo.push(row);
+    if (duplicate && duplicate !== exact) duplicate.push(row);
+    if (image) attachments.push(row);
+  }
+  const matches = [];
+  let cursor = 0;
+  const used = /* @__PURE__ */ new Set();
+  const directMatches = /* @__PURE__ */ new Map();
+  for (const { item } of pending5) {
+    const candidates = identities.get(item.uuid ? `uuid:${item.uuid}` : `id:${item.id}`) ?? [];
+    const match = firstEligible(
+      candidates.filter((row) => !used.has(row.position)),
+      0,
+      item
+    );
+    if (match) {
+      directMatches.set(item, match);
+      used.add(match.position);
+    }
+  }
+  for (const { item, text: text4, command } of pending5) {
+    let match = directMatches.get(item);
+    const available2 = (rows2) => rows2.filter((row) => !used.has(row.position));
+    if (!match && !item.uuid) match = firstEligible(available2(rows.get(text4)), cursor, item);
+    if (!match && !item.uuid && command !== void 0) {
+      const echo = firstEligible(available2(commands8.get(command)), cursor, item);
+      if (echo) match = echo;
+    }
+    if (!match && !item.uuid && attachments.length && attachmentOnly(item.content))
+      match = firstEligible(available2(attachments), cursor, item);
+    if (match) {
+      matches.push({ item, entry: match.entry });
+      used.add(match.position);
+      if (!directMatches.has(item)) cursor = match.position + 1;
+    }
+  }
+  return matches;
+}
+
+// ../packages/submission-contract/submission-queue.ts
+function retainDeliveryProgress(previous, receipt) {
+  if (previous?.committed) receipt.committed = true;
+  receipt.fallbackQueue = mergeFallbackQueue(previous?.fallbackQueue, receipt.fallbackQueue);
+}
+function mergeFallbackQueue(previous, update) {
+  if (!previous) return update;
+  return {
+    ...previous,
+    ...update,
+    ...previous.consumed ? { consumed: true } : {},
+    ...previous.dismissed ? { dismissed: true } : {}
+  };
+}
+var SERVER_OWNED = /* @__PURE__ */ new Set(["queued", "sending", "native"]);
+var RECEIPT_PREVIEW_CHARS = 4096;
+function receiptForView(update) {
+  if (typeof update.text !== "string" && update.restore === void 0) return update;
+  const { text: text4, restore: _restore, ...rest } = update;
+  if (typeof text4 !== "string") return rest;
+  const shown = withoutBridgeContext(text4);
+  return shown.length > RECEIPT_PREVIEW_CHARS ? { ...rest, preview: shown.slice(0, RECEIPT_PREVIEW_CHARS), truncated: true } : { ...rest, preview: shown };
+}
+function eventForView(channel, args) {
+  if (channel !== "session:submission" || !args[1] || typeof args[1] !== "object") return args;
+  return [args[0], receiptForView(args[1]), ...args.slice(2)];
+}
+var LOST_RECEIPT_WARNING = "Bridge server no longer tracks this message after a restart. Check the transcript before resending.";
+function unresolvedReceipt(receipt) {
+  return !receipt.committed && !receipt.uuid && receipt.state === "uncertain" && !!receipt.text;
+}
+function lostAfterSnapshot(receipt, known) {
+  return !receipt.committed && !receipt.uuid && SERVER_OWNED.has(receipt.state) && !known.has(receipt.id);
+}
+function needsTextMatch(receipt, owner2) {
+  if (receipt.committed || receipt.uuid || receipt.fallbackQueue?.consumed) return false;
+  if (owner2 === "view" && (receipt.fallbackQueue || receipt.truncated)) return false;
+  return receipt.state === "fallback" && !!receipt.fallbackQueue || unresolvedReceipt(receipt);
+}
+function matchReceiptsToTranscript(receipts, entries2, consumed, owner2) {
+  const items = [];
+  for (const receipt of receipts) {
+    const queue = receipt.fallbackQueue;
+    if (!needsTextMatch(receipt, owner2)) continue;
+    if (queue && receipt.state === "fallback") {
+      items.push({
+        id: receipt.id,
+        engine: receipt.engine,
+        content: receipt.text ?? "",
+        afterOrd: queue.afterOrd,
+        enqueuedAt: queue.enqueuedAt
+      });
+    } else {
+      items.push({
+        id: receipt.id,
+        engine: receipt.engine,
+        content: receipt.text,
+        enqueuedAt: 0,
+        afterOrd: queue?.afterOrd ?? receipt.afterOrd ?? -1,
+        ...receipt.createdAt !== void 0 ? { notBefore: receipt.createdAt } : { requireOrdinal: true }
+      });
+    }
+  }
+  return matchSubmissionQueue(items, entries2, consumed).map(({ item, entry }) => ({ id: item.id, entry }));
+}
+
+// ../packages/submission-contract/submission-lifecycle.ts
+function endSubmission(receipt, how) {
+  if (receipt.committed || receipt.rejected || receipt.state === "cancelled") return receipt;
+  switch (how.end) {
+    case "delivered":
+      return { ...receipt, committed: true, actions: [] };
+    case "returned":
+      return {
+        ...receipt,
+        state: "cancelled",
+        rejected: true,
+        cancelable: false,
+        retryable: false,
+        actions: [],
+        warning: how.warning,
+        ...how.restore ? { restore: how.restore } : {}
+      };
+    case "unconfirmed":
+      return {
+        ...receipt,
+        state: "uncertain",
+        cancelable: !!how.cancel,
+        actions: [
+          ...how.retry ? ["push"] : [],
+          ...how.cancel ? ["cancel"] : [],
+          ...!how.retry && !how.cancel ? ["dismiss"] : []
+        ],
+        ...how.retry ? { retryable: true } : {},
+        warning: how.warning
+      };
+    case "withdrawn":
+      return {
+        ...receipt,
+        state: "cancelled",
+        retryable: false,
+        cancelable: false,
+        actions: [],
+        warning: void 0
+      };
+  }
+}
+function obsoleteSubmission(previous, next) {
+  if (!previous || next.kept !== void 0 || next.actionRejected) return false;
+  if (previous.committed || previous.fallbackQueue?.consumed) {
+    if (next.rejected || next.state === "cancelled") return true;
+    if (next.state === "uncertain" || next.state === "queued" || next.state === "sending" || next.state === "native")
+      return true;
+  }
+  if (previous.rejected || previous.state === "cancelled") return true;
+  return previous.state === "read" && !!next.snapshot && (next.state === "queued" || next.state === "sending" || next.state === "native");
+}
+function reconcileReturn(receipt, kind) {
+  if (!kind || receipt.committed) return;
+  if (kind === "queue") {
+    if (receipt.fallbackQueue) receipt.fallbackQueue = { ...receipt.fallbackQueue, dismissed: true };
+  } else {
+    receipt.state = "cancelled";
+    receipt.rejected = true;
+    receipt.kept = null;
+  }
+}
+var join4 = (a, b) => a && b ? `${a}
+${b}` : a || b;
+function withReturned(draft2, returned, block) {
+  const continues = !!block && block.attachments <= draft2.attachments.length && (!block.text || draft2.text === block.text || draft2.text[block.text.length] === "\n" && draft2.text.startsWith(block.text));
+  const head2 = continues ? block.text : "";
+  let rest = draft2.text.slice(head2.length);
+  if (head2 && rest.startsWith("\n")) rest = rest.slice(1);
+  const at2 = continues ? block.attachments : 0;
+  let attachments = draft2.attachments;
+  if (returned.attachments.length) {
+    const held = new Set(attachments.map((item) => item.path));
+    const fresh = returned.attachments.filter((item) => {
+      if (held.has(item.path)) return false;
+      held.add(item.path);
+      return true;
+    });
+    if (fresh.length) attachments = [...attachments.slice(0, at2), ...fresh, ...attachments.slice(at2)];
+  }
+  const text4 = join4(head2, returned.text);
+  return {
+    draft: { text: join4(text4, rest), attachments },
+    block: {
+      text: text4,
+      attachments: at2 + (attachments.length - draft2.attachments.length)
+    }
+  };
+}
+var sameFiles = (a, b) => a.attachments.length === b.attachments.length && a.attachments.every((item, i) => item.path === b.attachments[i].path);
+var NEWER_INPUT = "the input holds what was written after this message was sent";
+function returnInto(draft2, returned, block, asked, unedited = false) {
+  if (!asked) {
+    if (draft2.text === returned.text && sameFiles(draft2, returned)) return { verdict: "held" };
+    const untouched = !!block && draft2.text === block.text && draft2.attachments.length === block.attachments;
+    const empty4 = !draft2.text.trim() && !draft2.attachments.length;
+    if (!empty4 && !untouched && !unedited) return { verdict: "keep" };
+    if (empty4 && draft2.text) draft2 = { text: "", attachments: draft2.attachments };
+  }
+  return { verdict: "put", ...withReturned(draft2, returned, block) };
+}
+var ReturnOnce = class {
+  constructor(limit = 4096) {
+    this.limit = limit;
+  }
+  limit;
+  taken = /* @__PURE__ */ new Map();
+  /** True the first time this owner sees this return. */
+  take(owner2, id) {
+    const key2 = JSON.stringify([owner2, id]);
+    if (this.taken.has(key2)) return false;
+    this.taken.set(key2, owner2);
+    if (this.taken.size > this.limit) this.taken.delete(this.taken.keys().next().value);
+    return true;
+  }
+  /** The owner is gone (its tab closed): its ids may be used again. */
+  forget(owner2) {
+    for (const [key2, held] of this.taken) if (held === owner2) this.taken.delete(key2);
+  }
+};
+
+// ../packages/submission-contract/receipt-identities.ts
+function confirmedReceiptIds(entries2, receipts, consumed) {
+  const blocked = new Set(
+    receipts.filter((item) => item.committed).flatMap(
+      (item) => [item.uuid, item.matchedRow?.startsWith("uuid:") ? item.matchedRow.slice(5) : void 0].filter(Boolean)
+    )
+  );
+  const wanted = /* @__PURE__ */ new Map();
+  for (const item of receipts) {
+    if (item.uuid && !item.committed && !blocked.has(item.uuid) && !wanted.has(item.uuid)) wanted.set(item.uuid, item);
+  }
+  const confirmed = /* @__PURE__ */ new Set();
+  for (let index = entries2.length - 1; index >= 0 && wanted.size; index--) {
+    const entry = entries2[index];
+    const item = entry.uuid && wanted.get(entry.uuid);
+    if (!item || consumed?.has(`uuid:${entry.uuid}`) || entry.submissionId && entry.submissionId !== item.id) continue;
+    if (item.engine && entry.engine && item.engine !== entry.engine) continue;
+    if (mainPromptText(entry) === void 0) continue;
+    confirmed.add(item.id);
+    wanted.delete(entry.uuid);
+  }
+  return confirmed;
+}
+
+// ../packages/submission-contract/navigation.ts
+function parseNavigationDraft(value2) {
+  if (!value2 || typeof value2 !== "object") return void 0;
+  const d = value2;
+  if (typeof d.text !== "string" || d.text.length > 2e6 || !Array.isArray(d.attachments) || d.attachments.length > 64)
+    return void 0;
+  if (d.attachments.some(
+    (a) => !a || typeof a.path !== "string" || !a.path || typeof a.name !== "string" || typeof a.ext !== "string" || a.dataUri !== void 0 && typeof a.dataUri !== "string"
+  ))
+    return void 0;
+  return {
+    text: d.text,
+    attachments: d.attachments.map((a) => ({
+      path: a.path,
+      name: a.name,
+      ext: a.ext
+    }))
+  };
+}
+
+// ../packages/submission-contract/wire-validation.ts
+var SubmissionContractError = class extends Error {
+  constructor(field = "", kind = "shape") {
+    super(field ? `Invalid submission contract: ${field}` : "Invalid submission contract");
+    this.field = field;
+    this.kind = kind;
+    this.name = "SubmissionContractError";
+  }
+  field;
+  kind;
+};
+function invalid(kind = "shape") {
+  throw new SubmissionContractError("", kind);
+}
+function object(value2) {
+  if (!value2 || typeof value2 !== "object" || Array.isArray(value2)) return invalid();
+  return value2;
+}
+function string(value2) {
+  return typeof value2 === "string" ? value2 : invalid();
+}
+function boolean(value2) {
+  return typeof value2 === "boolean" ? value2 : invalid();
+}
+function timestamp(value2) {
+  return typeof value2 === "number" && Number.isFinite(value2) && value2 >= 0 ? value2 : invalid();
+}
+function oneOf(...values2) {
+  return (value2) => values2.includes(value2) ? value2 : invalid("value");
+}
+function strings(value2) {
+  if (!Array.isArray(value2)) return invalid();
+  return value2.map(string);
+}
+function required(read3) {
+  return { read: read3, required: true };
+}
+function optional(read3) {
+  return { read: read3, required: false };
+}
+function droppable(read3) {
+  return { read: read3, required: false, dropInvalid: true };
+}
+function at(key2, error) {
+  if (!(error instanceof SubmissionContractError)) throw error;
+  return new SubmissionContractError(error.field ? `${key2}.${error.field}` : key2, error.kind);
+}
+function shape(value2, schema2, dropped) {
+  const source = object(value2);
+  const result = {};
+  for (const key2 of Object.keys(schema2)) {
+    const rule = schema2[key2];
+    const item = source[key2];
+    if (item === void 0) {
+      if (rule.required) throw new SubmissionContractError(key2);
+      continue;
+    }
+    try {
+      result[key2] = rule.read(item);
+    } catch (error) {
+      const failure3 = at(key2, error);
+      if (rule.required) throw failure3;
+      if (dropped) dropped.push(failure3.field);
+      else if (!rule.dropInvalid) throw failure3;
+    }
+  }
+  return result;
+}
+
+// ../packages/submission-contract/wire-version.ts
+var SUBMISSION_WIRE = 1;
+var SUBMISSION_WIRE_VALUES = {
+  1: {
+    state: ["queued", "sending", "native", "read", "cancelled", "uncertain", "fallback"],
+    action: ["cancel", "push", "interrupt", "steer", "close-dialog", "dismiss"],
+    localResponseKind: ["session-help"]
+  }
+};
+var STATE_FALLBACK = {};
+function peerSubmissionWire(stated) {
+  return typeof stated === "number" && Number.isInteger(stated) && stated >= SUBMISSION_WIRE ? SUBMISSION_WIRE : 1;
+}
+
+// ../packages/submission-contract/submission-validation.ts
+function draft(value2) {
+  return parseNavigationDraft(value2) ?? invalid();
+}
+function context(value2) {
+  return shape(value2, { original: optional(draft) });
+}
+function navigation(value2) {
+  return shape(value2, {
+    id: optional(string),
+    title: required(string),
+    detail: required(string),
+    cancel: optional(string),
+    choices: optional((v) => {
+      if (!Array.isArray(v)) return invalid();
+      return v.map(
+        (choice) => shape(choice, {
+          label: required(string),
+          command: required(string)
+        })
+      );
+    }),
+    restore: optional(
+      (v) => shape(v, {
+        requestId: required(string),
+        draft: required(draft),
+        acknowledge: required(string)
+      })
+    ),
+    restoreGrant: optional(
+      (v) => shape(v, {
+        requestId: required(string),
+        draft: required(draft)
+      })
+    )
+  });
+}
+var values = SUBMISSION_WIRE_VALUES[SUBMISSION_WIRE];
+var version = optional(oneOf(SUBMISSION_WIRE));
+var requestSchema = {
+  type: required(oneOf("session:submitText")),
+  wireVersion: version,
+  data: required(string),
+  submissionId: optional(string),
+  submissionContext: droppable(context)
+};
+var actionSchema = {
+  type: required(oneOf("session:submission-action")),
+  wireVersion: version,
+  id: required(string),
+  action: required(oneOf(...values.action)),
+  dialogEpoch: optional(string)
+};
+var receiptSchema = {
+  type: required(oneOf("session:submission")),
+  sessionId: optional(string),
+  wireVersion: version,
+  id: required(string),
+  text: optional(string),
+  state: optional(oneOf(...values.state)),
+  uuid: optional(string),
+  cancelable: optional(boolean),
+  retryable: optional(boolean),
+  actions: optional((v) => {
+    if (!Array.isArray(v)) return invalid();
+    return v.map(oneOf(...values.action));
+  }),
+  warning: optional(string),
+  notice: optional(string),
+  capable: optional(boolean),
+  createdAt: optional(timestamp),
+  known: optional(strings),
+  navigation: optional(navigation),
+  actionRejected: optional(boolean),
+  localResponse: optional(string),
+  localResponseKind: optional(oneOf(...values.localResponseKind)),
+  localResponseEngine: optional(string),
+  localResponseTitle: optional(string),
+  receiptMissing: optional(boolean),
+  dialogEpoch: optional(string),
+  rejected: optional(boolean),
+  restore: optional(draft),
+  snapshot: optional(boolean),
+  committed: optional(boolean)
+};
+function parseSubmissionRequest(value2) {
+  return shape(value2, requestSchema);
+}
+function parseSubmissionAction(value2) {
+  return shape(value2, actionSchema);
+}
+function readSubmissionFrame(value2) {
+  const frame = object(value2);
+  try {
+    if (frame.type === "session:submitText") return { ok: true, frame: parseSubmissionRequest(frame), dropped: [] };
+    if (frame.type === "session:submission-action")
+      return { ok: true, frame: parseSubmissionAction(frame), dropped: [] };
+    if (frame.type === "session:submission") {
+      const dropped = [];
+      return {
+        ok: true,
+        frame: shape(frame, receiptSchema, dropped),
+        dropped
+      };
+    }
+  } catch (error) {
+    if (!(error instanceof SubmissionContractError)) throw error;
+    return { ok: false, refusal: refusalOf(frame, error) };
+  }
+  return { ok: true, frame: value2, dropped: [] };
+}
+function refusalOf(frame, error) {
+  const type = frame.type;
+  const id = type === "session:submitText" ? frame.submissionId : frame.id;
+  return {
+    type,
+    ...typeof id === "string" ? { id } : {},
+    ...type === "session:submitText" && typeof frame.data === "string" ? { text: frame.data } : {},
+    field: error.field,
+    reason: error.field === "wireVersion" ? "version" : error.kind
+  };
+}
+function encodeSubmissionFrame(value2, peer = 1) {
+  const frame = object(value2);
+  const known = SUBMISSION_WIRE_VALUES[peer];
+  const dropped = [];
+  let out = value2;
+  if (frame.type === "session:submitText") out = parseSubmissionRequest(frame);
+  else if (frame.type === "session:submission-action") {
+    const action = parseSubmissionAction(frame);
+    if (!known.action.includes(action.action))
+      throw new SubmissionContractError("action", "value");
+    out = action;
+  } else if (frame.type === "session:submission") {
+    const receipt = shape(frame, receiptSchema, dropped);
+    if (receipt.state && !known.state.includes(receipt.state))
+      receipt.state = STATE_FALLBACK[receipt.state] ?? "uncertain";
+    if (receipt.localResponseKind && !known.localResponseKind.includes(receipt.localResponseKind)) {
+      delete receipt.localResponseKind;
+      dropped.push("localResponseKind");
+    }
+    out = receipt;
+  }
+  return { json: JSON.stringify(out), dropped };
+}
+function serializeSubmissionFrame(value2, peer = 1) {
+  return encodeSubmissionFrame(value2, peer).json;
+}
+
+// ../packages/client/transport/frames.ts
+function encodeFrame(frame, peer = 1) {
+  return serializeSubmissionFrame(frame, peer);
+}
+function writeFrame(socket, frame, peer = 1) {
+  socket.send(typeof frame === "string" ? frame : encodeFrame(frame, peer));
+}
+function parseFrame(raw) {
+  let frame;
+  readFrame(raw, (msg) => frame = msg);
+  return frame;
+}
+function readFrame(raw, dispatch) {
+  const text4 = raw.toString();
+  let msg;
+  try {
+    msg = JSON.parse(text4);
+  } catch (error) {
+    return { kind: "malformed", bytes: text4.length, error: error instanceof Error ? error.name : "Error" };
+  }
+  if (!msg || typeof msg !== "object" || Array.isArray(msg) || typeof msg.type !== "string") {
+    return { kind: "malformed", bytes: text4.length, error: "Not a message" };
+  }
+  const read3 = readSubmissionFrame(msg);
+  if (!read3.ok) return { kind: "skipped", type: msg.type, bytes: text4.length, field: read3.refusal.field };
+  msg = read3.frame;
+  try {
+    dispatch(msg);
+    return read3.dropped.length ? { kind: "ok", type: msg.type, dropped: read3.dropped } : { kind: "ok" };
+  } catch (error) {
+    return { kind: "failed", type: msg.type, bytes: text4.length, error: error instanceof Error ? error.message : String(error) };
+  }
+}
+function statedSubmissionWire(msg, current2) {
+  if (msg.type !== "session:created" && msg.type !== "session:started") return current2;
+  return peerSubmissionWire(msg.submissionWire);
+}
+function describeLostFrame(outcome) {
+  return outcome.kind === "malformed" ? `unreadable server frame (${outcome.bytes} chars, ${outcome.error})` : `server event ${outcome.type} (${outcome.bytes} chars) failed: ${outcome.error}`;
+}
+var DegradedFrames = class {
+  count = 0;
+  reported = /* @__PURE__ */ new Set();
+  settle(outcome, label) {
+    if (outcome.kind !== "ok" && outcome.kind !== "skipped") return false;
+    const fields2 = outcome.kind === "skipped" ? [outcome.field] : outcome.dropped;
+    if (!fields2) return true;
+    this.count += 1;
+    const key2 = `${outcome.kind}:${outcome.type}:${fields2.join(",")}`;
+    if (this.reported.has(key2)) return true;
+    this.reported.add(key2);
+    const what = outcome.kind === "skipped" ? "skipped server event" : "read server event without";
+    console.warn(`[Bridge] ${label}: ${what} ${outcome.type} field(s) ${fields2.join(", ")} (newer or faulty server)`);
+    return true;
+  }
+};
+var LOST_FRAME_RESYNC_MS = 6e4;
+var LostFrames = class {
+  lastResync = -Infinity;
+  shouldResync(now) {
+    if (now - this.lastResync < LOST_FRAME_RESYNC_MS) return false;
+    this.lastResync = now;
+    return true;
+  }
+};
+
 // ../packages/contracts/model-id.ts
 function isSafeModelId(value2) {
   return typeof value2 === "string" && /^[A-Za-z0-9][A-Za-z0-9._:@/[\]-]{0,159}$/.test(value2);
@@ -49279,7 +49974,7 @@ function encode(outcome, sessionId) {
   const envelope = { ...outcome };
   delete envelope.sessionId;
   envelope.sessionId = sessionId;
-  return JSON.stringify(envelope);
+  return encodeFrame(envelope);
 }
 function rebind(slot, sessionId) {
   const suffix = ',"sessionId":' + JSON.stringify(slot.sessionId) + "}";
@@ -49464,16 +50159,23 @@ var TabElicitations = class {
   }
   port;
   pending = /* @__PURE__ */ new Set();
+  // Keep answers until the server acknowledges them or lists the question as
+  // closed. A successful socket send alone cannot prove server receipt.
+  answers = /* @__PURE__ */ new Map();
   has(requestId) {
     return this.pending.has(requestId);
   }
   asked(question) {
+    if (this.answers.has(question.requestId)) return false;
     this.pending.add(question.requestId);
     this.port.asked(question);
+    return true;
   }
   /** The question ended without an answer from this chat: its card goes. */
   settle(requestId) {
-    if (this.pending.delete(requestId)) this.port.resolved(requestId);
+    const answer = this.answers.get(requestId);
+    this.answers.delete(requestId);
+    if (this.pending.delete(requestId) && !answer?.sent) this.port.resolved(requestId);
   }
   /** A new server session: the old session's questions can no longer be answered. */
   withdrawAll() {
@@ -49483,27 +50185,39 @@ var TabElicitations = class {
    *  other was ended while the socket was away and can no longer be answered. */
   reconcile(open) {
     const asked = new Set(open);
-    for (const requestId of [...this.pending]) if (!asked.has(requestId)) this.close(requestId);
+    for (const requestId of [...this.pending]) {
+      if (!asked.has(requestId)) this.close(requestId);
+      else this.deliver(requestId);
+    }
   }
   /** Ended by the connection, not answered: the card says so. */
   close(requestId) {
-    if (this.pending.delete(requestId)) this.port.resolved(requestId, CONNECTION_LOST);
+    const answer = this.answers.get(requestId);
+    this.answers.delete(requestId);
+    if (this.pending.delete(requestId) && !answer?.sent) this.port.resolved(requestId, CONNECTION_LOST);
   }
-  /** Answer a question this session asked ('unknown' otherwise). An answer the
-   *  socket cannot carry now keeps the request open and offers its card again. */
+  /** Accept one answer locally, including while offline. Reattach retries only
+   *  questions still open in the SAME server session, for every engine. */
   respond(requestId, action, content) {
-    if (!this.pending.has(requestId)) return "unknown";
-    if (!this.port.send({ type: "elicitation:response", requestId, action, content })) {
-      this.port.undelivered(requestId);
-      return "undelivered";
-    }
-    this.settle(requestId);
+    if (!this.pending.has(requestId) || this.answers.has(requestId)) return "unknown";
+    this.answers.set(requestId, { frame: { type: "elicitation:response", requestId, action, ...content ? { content } : {} }, sent: false });
+    this.deliver(requestId);
     return "answered";
+  }
+  deliver(requestId) {
+    const answer = this.answers.get(requestId);
+    if (!answer) return;
+    try {
+      if (!this.port.send(answer.frame)) return;
+    } catch {
+      return;
+    }
+    if (!answer.sent) this.port.resolved(requestId);
+    answer.sent = true;
   }
 };
 
 // ../packages/client/host/mcp-permission.ts
-init_page_events();
 function checkToolPermission(ctx, requestId, toolName, input, permissionHook = false) {
   if (ctx.tools.catalogRelay(toolName)) return { allowed: true };
   const matchedDeny = ctx.tools.denyRule(toolName, input, ctx.workingDirectory?.());
@@ -49559,7 +50273,7 @@ function checkToolPermission(ctx, requestId, toolName, input, permissionHook = f
       ctx.pendingPermissions.delete(requestId);
       resolve2(outcome);
       try {
-        emitPageEvent(ctx.window.webContents, "permission-resolved", ctx.tabId, { requestId, ...closed ? { closed } : {} });
+        ctx.window.webContents.send("permission-resolved", ctx.tabId, { requestId, ...closed ? { closed } : {} });
       } catch {
       }
       return true;
@@ -49574,7 +50288,7 @@ function checkToolPermission(ctx, requestId, toolName, input, permissionHook = f
     };
     ctx.pendingPermissions.set(requestId, respond);
     try {
-      emitPageEvent(ctx.window.webContents, "permission-request", ctx.tabId, { requestId, toolName, input, category });
+      ctx.window.webContents.send("permission-request", ctx.tabId, { requestId, toolName, input, category });
     } catch (error) {
       settle({ allowed: false, reason: `Permission request delivery failed: ${error instanceof Error ? error.message : String(error)}` });
     }
@@ -49627,7 +50341,6 @@ function progressReporter(ctx, requestId, call) {
 }
 
 // ../packages/client/host/mcp-pipeline.ts
-init_page_events();
 var EXECUTOR_LIMITS = { bytes: 64 * 1024 * 1024, resultBytes: 512 * 1024 };
 var DURABLE_RESULT_BYTES = EXECUTOR_LIMITS.resultBytes - 4096;
 function callTiming(receivedAt, toolStartedAt, toolEndedAt, sentAt, permissionWaitMs = 0, taskHookMs) {
@@ -49672,7 +50385,7 @@ async function handleMcpCall(ctx, msg, publishSkills) {
   if (msg.cancelRequested) controller.abort();
   const activity = (value2) => {
     try {
-      emitPageEvent(ctx.window.webContents, "mcp-activity", ctx.tabId, value2);
+      ctx.window.webContents.send("mcp-activity", ctx.tabId, value2);
     } catch (error) {
       console.warn("[Bridge] MCP activity view unavailable", error);
     }
@@ -50334,7 +51047,7 @@ var ConfigHandshake = class {
     if (!wait3?.held || !wait3.result) return;
     this.wait = null;
     if (!this.host.current(wait3.sock)) return;
-    this.host.send({ type: "session:config-ready", attachId: wait3.attachId, ...wait3.result });
+    this.host.send({ type: "session:config-ready", ...wait3.attachId ? { attachId: wait3.attachId } : {}, ...wait3.result });
   }
 };
 
@@ -50367,708 +51080,6 @@ function stickyRefusal(previous, next, intentional) {
   if (next.closeCode === SESSION_LIMIT_CLOSE_CODE) return "session-limit";
   return previous;
 }
-
-// ../packages/submission-contract/bridge-context.ts
-var OPEN = "<bridge-context>";
-var CLOSE = "</bridge-context>";
-function withoutBridgeContext(text4) {
-  const start = text4.indexOf(OPEN);
-  if (start < 0) return text4;
-  const end = text4.lastIndexOf(CLOSE);
-  if (end < start) return text4;
-  return `${text4.slice(0, start)}
-${text4.slice(end + CLOSE.length)}`.replace(SIGNATURE, "").trim();
-}
-var SIGNATURE = /<!-- bridge-context hmac=[a-f0-9]{64} length=\d+ -->\n?/g;
-
-// ../packages/submission-contract/prompt-text.ts
-var WRAPPED = /<pasted_content id="([^"]*)">\n?([\s\S]*?)\n?<\/pasted_content id="\1">/g;
-function withoutPasteWrapper(text4) {
-  if (!text4.includes("<pasted_content")) return text4;
-  const unwrapped = text4.replace(WRAPPED, (_all, _id, inner) => inner);
-  return unwrapped === text4 ? text4 : unwrapped.trim();
-}
-function normalizePrompt(text4) {
-  const visible = withoutPasteWrapper(withoutBridgeContext(text4)).trim();
-  return /[^\S ]| {2}/.test(visible) ? visible.replace(/\s+/g, " ") : visible;
-}
-function isMainTranscriptRow(row) {
-  return !row.isMeta && !row.isSidechain && !row.agentId && !row.subagentId;
-}
-function mainPromptText(row) {
-  if (!isMainTranscriptRow(row)) return;
-  if (row.type === "attachment") {
-    const attachment = row.attachment;
-    if (attachment?.type === "queued_command" && typeof attachment.prompt === "string") return attachment.prompt;
-    return;
-  }
-  if (row.type !== "user") return;
-  const content = row.message?.content;
-  if (typeof content === "string") return content;
-  if (!Array.isArray(content)) return;
-  const texts = [];
-  for (const block of content) {
-    if (block?.type === "tool_result") return;
-    if (block?.type === "text" && typeof block.text === "string") texts.push(block.text);
-  }
-  if (texts.length) return texts.join("\n");
-}
-
-// ../packages/submission-contract/submission-match.ts
-function queueWatermark(entries2) {
-  return entries2.reduce((max, row) => Math.max(max, row._ord ?? -1), -1);
-}
-function queueRowIdentity(row) {
-  if (row.uuid) return `uuid:${row.uuid}`;
-  if (typeof row._ord === "number") return `ord:${row._ord}`;
-}
-function attachmentOnly(content) {
-  const lines = content.trim().split(/\r?\n/);
-  return lines.every((line) => /^(?:\/|[A-Za-z]:[\\/]).*\.(?:png|jpg|jpeg|gif|webp|svg|pdf)$/i.test(line.trim()));
-}
-var IMAGE_PLACEHOLDER = /^(?:\[Image #\d+\]\s*)+$/i;
-function typedCommand(text4) {
-  const match = /^\s*\/([A-Za-z][\w:-]*)(?:[ \t]+([^\n]*))?(?:\n|$)/.exec(text4);
-  return match ? `${match[1].toLowerCase()} ${normalizePrompt(match[2] ?? "")}` : void 0;
-}
-function recordedCommand(text4) {
-  const name = /<command-name>\s*\/?([^<\s]+)\s*<\/command-name>/i.exec(text4)?.[1];
-  if (!name) return void 0;
-  return `${name.toLowerCase()} ${normalizePrompt(/<command-args>([\s\S]*?)<\/command-args>/i.exec(text4)?.[1] ?? "")}`;
-}
-var COMMAND_OUTPUT = /^\s*<local-command-(?:stdout|stderr|caveat)>/i;
-function firstEligible(rows, cursor, item) {
-  let lo = 0, hi = rows.length;
-  while (lo < hi) {
-    const mid = lo + hi >>> 1;
-    if (rows[mid].position < cursor) lo = mid + 1;
-    else hi = mid;
-  }
-  for (; lo < rows.length; lo++) {
-    const row = rows[lo];
-    if (!(row.ord > item.afterOrd) || item.requireOrdinal && typeof row.entry._ord !== "number") continue;
-    if (item.requireUuid && !row.entry.uuid) continue;
-    if (item.uuid && row.entry.uuid !== item.uuid) continue;
-    if (row.entry.submissionId && row.entry.submissionId !== item.id) continue;
-    if (item.engine && row.entry.engine && row.entry.engine !== item.engine) continue;
-    if (item.notBefore !== void 0 && Number.isFinite(row.ts) && row.ts < item.notBefore - 2e3) continue;
-    return row;
-  }
-}
-function matchSubmissionQueue(items, entries2, consumed) {
-  if (!items.length) return [];
-  const oldest = items.reduce((min, item) => Math.min(min, item.afterOrd), Infinity);
-  const rows = /* @__PURE__ */ new Map();
-  const commands8 = /* @__PURE__ */ new Map();
-  const attachments = [];
-  const pending5 = items.map((item) => {
-    const text4 = item.uuid ? "" : normalizePrompt(item.content);
-    const command = item.uuid ? void 0 : typedCommand(item.content);
-    rows.set(text4, []);
-    if (command !== void 0) commands8.set(command, []);
-    return { item, text: text4, command };
-  });
-  const identities = /* @__PURE__ */ new Map();
-  for (const { item } of pending5) identities.set(item.uuid ? `uuid:${item.uuid}` : `id:${item.id}`, []);
-  const textFallback = items.some((item) => !item.uuid);
-  const seen = /* @__PURE__ */ new Set();
-  for (const [position3, entry] of entries2.entries()) {
-    const identity2 = queueRowIdentity(entry);
-    if (identity2 && (consumed?.has(identity2) || seen.has(identity2))) continue;
-    if (identity2) seen.add(identity2);
-    const ord = entry._ord ?? Number.MAX_SAFE_INTEGER;
-    if (ord <= oldest) continue;
-    const key2 = entry.submissionId ? `id:${entry.submissionId}` : `uuid:${entry.uuid}`;
-    const direct = identities.get(key2) ?? (entry.submissionId ? identities.get(`uuid:${entry.uuid}`) : void 0);
-    if (direct && mainPromptText(entry) !== void 0) {
-      direct.push({ entry, position: position3, ord, ts: entry.timestamp ? Date.parse(entry.timestamp) : NaN });
-      continue;
-    }
-    if (entry.submissionId || !textFallback) continue;
-    let text4;
-    let command;
-    let repeated;
-    if (entry.type === "attachment") {
-      const prompt = mainPromptText(entry);
-      if (prompt === void 0) continue;
-      text4 = normalizePrompt(prompt);
-    } else if (entry.type === "system" && isMainTranscriptRow(entry) && typeof entry.content === "string" && /<command-name>/i.test(entry.content)) {
-      text4 = normalizePrompt(entry.content);
-      command = recordedCommand(entry.content);
-    } else if (entry.type === "user") {
-      const content = entry.message?.content;
-      const raw = mainPromptText(entry);
-      if (raw === void 0) continue;
-      const visible = withoutBridgeContext(raw);
-      if (COMMAND_OUTPUT.test(visible)) continue;
-      command = recordedCommand(visible);
-      text4 = normalizePrompt(visible);
-      if (!command && Array.isArray(content) && content.length > 1 && typeof content[0]?.text === "string" && content.every((block) => block?.type === "text" && block.text === content[0].text)) {
-        repeated = normalizePrompt(content[0].text);
-      }
-    } else continue;
-    const exact = rows.get(text4);
-    const echo = command && commands8.get(command);
-    const duplicate = repeated && rows.get(repeated);
-    const image = !command && IMAGE_PLACEHOLDER.test(text4);
-    if (!exact && !echo && !duplicate && !image) continue;
-    const row = { entry, position: position3, ord, ts: entry.timestamp ? Date.parse(entry.timestamp) : NaN };
-    exact?.push(row);
-    if (echo) echo.push(row);
-    if (duplicate && duplicate !== exact) duplicate.push(row);
-    if (image) attachments.push(row);
-  }
-  const matches = [];
-  let cursor = 0;
-  const used = /* @__PURE__ */ new Set();
-  const directMatches = /* @__PURE__ */ new Map();
-  for (const { item } of pending5) {
-    const candidates = identities.get(item.uuid ? `uuid:${item.uuid}` : `id:${item.id}`) ?? [];
-    const match = firstEligible(
-      candidates.filter((row) => !used.has(row.position)),
-      0,
-      item
-    );
-    if (match) {
-      directMatches.set(item, match);
-      used.add(match.position);
-    }
-  }
-  for (const { item, text: text4, command } of pending5) {
-    let match = directMatches.get(item);
-    const available2 = (rows2) => rows2.filter((row) => !used.has(row.position));
-    if (!match && !item.uuid) match = firstEligible(available2(rows.get(text4)), cursor, item);
-    if (!match && !item.uuid && command !== void 0) {
-      const echo = firstEligible(available2(commands8.get(command)), cursor, item);
-      if (echo) match = echo;
-    }
-    if (!match && !item.uuid && attachments.length && attachmentOnly(item.content))
-      match = firstEligible(available2(attachments), cursor, item);
-    if (match) {
-      matches.push({ item, entry: match.entry });
-      used.add(match.position);
-      if (!directMatches.has(item)) cursor = match.position + 1;
-    }
-  }
-  return matches;
-}
-
-// ../packages/submission-contract/submission-queue.ts
-function retainDeliveryProgress(previous, receipt) {
-  if (previous?.committed) receipt.committed = true;
-  receipt.fallbackQueue = mergeFallbackQueue(previous?.fallbackQueue, receipt.fallbackQueue);
-}
-function mergeFallbackQueue(previous, update) {
-  if (!previous) return update;
-  return {
-    ...previous,
-    ...update,
-    ...previous.consumed ? { consumed: true } : {},
-    ...previous.dismissed ? { dismissed: true } : {}
-  };
-}
-var SERVER_OWNED = /* @__PURE__ */ new Set(["queued", "sending", "native"]);
-var RECEIPT_PREVIEW_CHARS = 4096;
-function receiptForView(update) {
-  if (typeof update.text !== "string" && update.restore === void 0) return update;
-  const { text: text4, restore: _restore, ...rest } = update;
-  if (typeof text4 !== "string") return rest;
-  const shown = withoutBridgeContext(text4);
-  return shown.length > RECEIPT_PREVIEW_CHARS ? { ...rest, preview: shown.slice(0, RECEIPT_PREVIEW_CHARS), truncated: true } : { ...rest, preview: shown };
-}
-function eventForView(channel, args) {
-  if (channel !== "session:submission" || !args[1] || typeof args[1] !== "object") return args;
-  return [args[0], receiptForView(args[1]), ...args.slice(2)];
-}
-var LOST_RECEIPT_WARNING = "Bridge server no longer tracks this message after a restart. Check the transcript before resending.";
-function unresolvedReceipt(receipt) {
-  return !receipt.committed && !receipt.uuid && receipt.state === "uncertain" && !!receipt.text;
-}
-function lostAfterSnapshot(receipt, known) {
-  return !receipt.committed && !receipt.uuid && SERVER_OWNED.has(receipt.state) && !known.has(receipt.id);
-}
-function needsTextMatch(receipt, owner2) {
-  if (receipt.committed || receipt.uuid || receipt.fallbackQueue?.consumed) return false;
-  if (owner2 === "view" && (receipt.fallbackQueue || receipt.truncated)) return false;
-  return receipt.state === "fallback" && !!receipt.fallbackQueue || unresolvedReceipt(receipt);
-}
-function matchReceiptsToTranscript(receipts, entries2, consumed, owner2) {
-  const items = [];
-  for (const receipt of receipts) {
-    const queue = receipt.fallbackQueue;
-    if (!needsTextMatch(receipt, owner2)) continue;
-    if (queue && receipt.state === "fallback") {
-      items.push({
-        id: receipt.id,
-        engine: receipt.engine,
-        content: receipt.text ?? "",
-        afterOrd: queue.afterOrd,
-        enqueuedAt: queue.enqueuedAt
-      });
-    } else {
-      items.push({
-        id: receipt.id,
-        engine: receipt.engine,
-        content: receipt.text,
-        enqueuedAt: 0,
-        afterOrd: queue?.afterOrd ?? receipt.afterOrd ?? -1,
-        ...receipt.createdAt !== void 0 ? { notBefore: receipt.createdAt } : { requireOrdinal: true }
-      });
-    }
-  }
-  return matchSubmissionQueue(items, entries2, consumed).map(({ item, entry }) => ({ id: item.id, entry }));
-}
-
-// ../packages/submission-contract/submission-lifecycle.ts
-function endSubmission(receipt, how) {
-  if (receipt.committed || receipt.rejected || receipt.state === "cancelled") return receipt;
-  switch (how.end) {
-    case "delivered":
-      return { ...receipt, committed: true, actions: [] };
-    case "returned":
-      return {
-        ...receipt,
-        state: "cancelled",
-        rejected: true,
-        cancelable: false,
-        retryable: false,
-        actions: [],
-        warning: how.warning,
-        ...how.restore ? { restore: how.restore } : {}
-      };
-    case "unconfirmed":
-      return {
-        ...receipt,
-        state: "uncertain",
-        cancelable: !!how.cancel,
-        actions: [
-          ...how.retry ? ["push"] : [],
-          ...how.cancel ? ["cancel"] : [],
-          ...!how.retry && !how.cancel ? ["dismiss"] : []
-        ],
-        ...how.retry ? { retryable: true } : {},
-        warning: how.warning
-      };
-    case "withdrawn":
-      return {
-        ...receipt,
-        state: "cancelled",
-        retryable: false,
-        cancelable: false,
-        actions: [],
-        warning: void 0
-      };
-  }
-}
-function obsoleteSubmission(previous, next) {
-  if (!previous || next.kept !== void 0 || next.actionRejected) return false;
-  if (previous.committed || previous.fallbackQueue?.consumed) {
-    if (next.rejected || next.state === "cancelled") return true;
-    if (next.state === "uncertain" || next.state === "queued" || next.state === "sending" || next.state === "native")
-      return true;
-  }
-  if (previous.rejected || previous.state === "cancelled") return true;
-  return previous.state === "read" && !!next.snapshot && (next.state === "queued" || next.state === "sending" || next.state === "native");
-}
-function reconcileReturn(receipt, kind) {
-  if (!kind || receipt.committed) return;
-  if (kind === "queue") {
-    if (receipt.fallbackQueue) receipt.fallbackQueue = { ...receipt.fallbackQueue, dismissed: true };
-  } else {
-    receipt.state = "cancelled";
-    receipt.rejected = true;
-    receipt.kept = null;
-  }
-}
-var join4 = (a, b) => a && b ? `${a}
-${b}` : a || b;
-function withReturned(draft2, returned, block) {
-  const continues = !!block && block.attachments <= draft2.attachments.length && (!block.text || draft2.text === block.text || draft2.text[block.text.length] === "\n" && draft2.text.startsWith(block.text));
-  const head2 = continues ? block.text : "";
-  let rest = draft2.text.slice(head2.length);
-  if (head2 && rest.startsWith("\n")) rest = rest.slice(1);
-  const at2 = continues ? block.attachments : 0;
-  let attachments = draft2.attachments;
-  if (returned.attachments.length) {
-    const held = new Set(attachments.map((item) => item.path));
-    const fresh = returned.attachments.filter((item) => {
-      if (held.has(item.path)) return false;
-      held.add(item.path);
-      return true;
-    });
-    if (fresh.length) attachments = [...attachments.slice(0, at2), ...fresh, ...attachments.slice(at2)];
-  }
-  const text4 = join4(head2, returned.text);
-  return {
-    draft: { text: join4(text4, rest), attachments },
-    block: {
-      text: text4,
-      attachments: at2 + (attachments.length - draft2.attachments.length)
-    }
-  };
-}
-var sameFiles = (a, b) => a.attachments.length === b.attachments.length && a.attachments.every((item, i) => item.path === b.attachments[i].path);
-var NEWER_INPUT = "the input holds what was written after this message was sent";
-function returnInto(draft2, returned, block, asked, unedited = false) {
-  if (!asked) {
-    if (draft2.text === returned.text && sameFiles(draft2, returned)) return { verdict: "held" };
-    const untouched = !!block && draft2.text === block.text && draft2.attachments.length === block.attachments;
-    const empty4 = !draft2.text.trim() && !draft2.attachments.length;
-    if (!empty4 && !untouched && !unedited) return { verdict: "keep" };
-    if (empty4 && draft2.text) draft2 = { text: "", attachments: draft2.attachments };
-  }
-  return { verdict: "put", ...withReturned(draft2, returned, block) };
-}
-var ReturnOnce = class {
-  constructor(limit = 4096) {
-    this.limit = limit;
-  }
-  limit;
-  taken = /* @__PURE__ */ new Map();
-  /** True the first time this owner sees this return. */
-  take(owner2, id) {
-    const key2 = JSON.stringify([owner2, id]);
-    if (this.taken.has(key2)) return false;
-    this.taken.set(key2, owner2);
-    if (this.taken.size > this.limit) this.taken.delete(this.taken.keys().next().value);
-    return true;
-  }
-  /** The owner is gone (its tab closed): its ids may be used again. */
-  forget(owner2) {
-    for (const [key2, held] of this.taken) if (held === owner2) this.taken.delete(key2);
-  }
-};
-
-// ../packages/submission-contract/receipt-identities.ts
-function confirmedReceiptIds(entries2, receipts, consumed) {
-  const blocked = new Set(
-    receipts.filter((item) => item.committed).flatMap(
-      (item) => [item.uuid, item.matchedRow?.startsWith("uuid:") ? item.matchedRow.slice(5) : void 0].filter(Boolean)
-    )
-  );
-  const wanted = /* @__PURE__ */ new Map();
-  for (const item of receipts) {
-    if (item.uuid && !item.committed && !blocked.has(item.uuid) && !wanted.has(item.uuid)) wanted.set(item.uuid, item);
-  }
-  const confirmed = /* @__PURE__ */ new Set();
-  for (let index = entries2.length - 1; index >= 0 && wanted.size; index--) {
-    const entry = entries2[index];
-    const item = entry.uuid && wanted.get(entry.uuid);
-    if (!item || consumed?.has(`uuid:${entry.uuid}`) || entry.submissionId && entry.submissionId !== item.id) continue;
-    if (item.engine && entry.engine && item.engine !== entry.engine) continue;
-    if (mainPromptText(entry) === void 0) continue;
-    confirmed.add(item.id);
-    wanted.delete(entry.uuid);
-  }
-  return confirmed;
-}
-
-// ../packages/submission-contract/navigation.ts
-function parseNavigationDraft(value2) {
-  if (!value2 || typeof value2 !== "object") return void 0;
-  const d = value2;
-  if (typeof d.text !== "string" || d.text.length > 2e6 || !Array.isArray(d.attachments) || d.attachments.length > 64)
-    return void 0;
-  if (d.attachments.some(
-    (a) => !a || typeof a.path !== "string" || !a.path || typeof a.name !== "string" || typeof a.ext !== "string" || a.dataUri !== void 0 && typeof a.dataUri !== "string"
-  ))
-    return void 0;
-  return {
-    text: d.text,
-    attachments: d.attachments.map((a) => ({
-      path: a.path,
-      name: a.name,
-      ext: a.ext
-    }))
-  };
-}
-
-// ../packages/submission-contract/wire-validation.ts
-var SubmissionContractError = class extends Error {
-  constructor(field = "", kind = "shape") {
-    super(field ? `Invalid submission contract: ${field}` : "Invalid submission contract");
-    this.field = field;
-    this.kind = kind;
-    this.name = "SubmissionContractError";
-  }
-  field;
-  kind;
-};
-function invalid(kind = "shape") {
-  throw new SubmissionContractError("", kind);
-}
-function object(value2) {
-  if (!value2 || typeof value2 !== "object" || Array.isArray(value2)) return invalid();
-  return value2;
-}
-function string(value2) {
-  return typeof value2 === "string" ? value2 : invalid();
-}
-function boolean(value2) {
-  return typeof value2 === "boolean" ? value2 : invalid();
-}
-function timestamp(value2) {
-  return typeof value2 === "number" && Number.isFinite(value2) && value2 >= 0 ? value2 : invalid();
-}
-function oneOf(...values2) {
-  return (value2) => values2.includes(value2) ? value2 : invalid("value");
-}
-function strings(value2) {
-  if (!Array.isArray(value2)) return invalid();
-  return value2.map(string);
-}
-function required(read3) {
-  return { read: read3, required: true };
-}
-function optional(read3) {
-  return { read: read3, required: false };
-}
-function droppable(read3) {
-  return { read: read3, required: false, dropInvalid: true };
-}
-function at(key2, error) {
-  if (!(error instanceof SubmissionContractError)) throw error;
-  return new SubmissionContractError(error.field ? `${key2}.${error.field}` : key2, error.kind);
-}
-function shape(value2, schema2, dropped) {
-  const source = object(value2);
-  const result = {};
-  for (const key2 of Object.keys(schema2)) {
-    const rule = schema2[key2];
-    const item = source[key2];
-    if (item === void 0) {
-      if (rule.required) throw new SubmissionContractError(key2);
-      continue;
-    }
-    try {
-      result[key2] = rule.read(item);
-    } catch (error) {
-      const failure3 = at(key2, error);
-      if (rule.required) throw failure3;
-      if (dropped) dropped.push(failure3.field);
-      else if (!rule.dropInvalid) throw failure3;
-    }
-  }
-  return result;
-}
-
-// ../packages/submission-contract/wire-version.ts
-var SUBMISSION_WIRE = 1;
-var SUBMISSION_WIRE_VALUES = {
-  1: {
-    state: ["queued", "sending", "native", "read", "cancelled", "uncertain", "fallback"],
-    action: ["cancel", "push", "interrupt", "steer", "close-dialog", "dismiss"],
-    localResponseKind: ["session-help"]
-  }
-};
-var STATE_FALLBACK = {};
-function peerSubmissionWire(stated) {
-  return typeof stated === "number" && Number.isInteger(stated) && stated >= SUBMISSION_WIRE ? SUBMISSION_WIRE : 1;
-}
-
-// ../packages/submission-contract/submission-validation.ts
-function draft(value2) {
-  return parseNavigationDraft(value2) ?? invalid();
-}
-function context(value2) {
-  return shape(value2, { original: optional(draft) });
-}
-function navigation(value2) {
-  return shape(value2, {
-    id: optional(string),
-    title: required(string),
-    detail: required(string),
-    cancel: optional(string),
-    choices: optional((v) => {
-      if (!Array.isArray(v)) return invalid();
-      return v.map(
-        (choice) => shape(choice, {
-          label: required(string),
-          command: required(string)
-        })
-      );
-    }),
-    restore: optional(
-      (v) => shape(v, {
-        requestId: required(string),
-        draft: required(draft),
-        acknowledge: required(string)
-      })
-    ),
-    restoreGrant: optional(
-      (v) => shape(v, {
-        requestId: required(string),
-        draft: required(draft)
-      })
-    )
-  });
-}
-var values = SUBMISSION_WIRE_VALUES[SUBMISSION_WIRE];
-var version = optional(oneOf(SUBMISSION_WIRE));
-var requestSchema = {
-  type: required(oneOf("session:submitText")),
-  wireVersion: version,
-  data: required(string),
-  submissionId: optional(string),
-  submissionContext: droppable(context)
-};
-var actionSchema = {
-  type: required(oneOf("session:submission-action")),
-  wireVersion: version,
-  id: required(string),
-  action: required(oneOf(...values.action)),
-  dialogEpoch: optional(string)
-};
-var receiptSchema = {
-  type: required(oneOf("session:submission")),
-  sessionId: optional(string),
-  wireVersion: version,
-  id: required(string),
-  text: optional(string),
-  state: optional(oneOf(...values.state)),
-  uuid: optional(string),
-  cancelable: optional(boolean),
-  retryable: optional(boolean),
-  actions: optional((v) => {
-    if (!Array.isArray(v)) return invalid();
-    return v.map(oneOf(...values.action));
-  }),
-  warning: optional(string),
-  notice: optional(string),
-  capable: optional(boolean),
-  createdAt: optional(timestamp),
-  known: optional(strings),
-  navigation: optional(navigation),
-  actionRejected: optional(boolean),
-  localResponse: optional(string),
-  localResponseKind: optional(oneOf(...values.localResponseKind)),
-  localResponseEngine: optional(string),
-  localResponseTitle: optional(string),
-  receiptMissing: optional(boolean),
-  dialogEpoch: optional(string),
-  rejected: optional(boolean),
-  restore: optional(draft),
-  snapshot: optional(boolean),
-  committed: optional(boolean)
-};
-function parseSubmissionRequest(value2) {
-  return shape(value2, requestSchema);
-}
-function parseSubmissionAction(value2) {
-  return shape(value2, actionSchema);
-}
-function readSubmissionFrame(value2) {
-  const frame = object(value2);
-  try {
-    if (frame.type === "session:submitText") return { ok: true, frame: parseSubmissionRequest(frame), dropped: [] };
-    if (frame.type === "session:submission-action")
-      return { ok: true, frame: parseSubmissionAction(frame), dropped: [] };
-    if (frame.type === "session:submission") {
-      const dropped = [];
-      return {
-        ok: true,
-        frame: shape(frame, receiptSchema, dropped),
-        dropped
-      };
-    }
-  } catch (error) {
-    if (!(error instanceof SubmissionContractError)) throw error;
-    return { ok: false, refusal: refusalOf(frame, error) };
-  }
-  return { ok: true, frame: value2, dropped: [] };
-}
-function refusalOf(frame, error) {
-  const type = frame.type;
-  const id = type === "session:submitText" ? frame.submissionId : frame.id;
-  return {
-    type,
-    ...typeof id === "string" ? { id } : {},
-    ...type === "session:submitText" && typeof frame.data === "string" ? { text: frame.data } : {},
-    field: error.field,
-    reason: error.field === "wireVersion" ? "version" : error.kind
-  };
-}
-function encodeSubmissionFrame(value2, peer = 1) {
-  const frame = object(value2);
-  const known = SUBMISSION_WIRE_VALUES[peer];
-  const dropped = [];
-  let out = value2;
-  if (frame.type === "session:submitText") out = parseSubmissionRequest(frame);
-  else if (frame.type === "session:submission-action") {
-    const action = parseSubmissionAction(frame);
-    if (!known.action.includes(action.action))
-      throw new SubmissionContractError("action", "value");
-    out = action;
-  } else if (frame.type === "session:submission") {
-    const receipt = shape(frame, receiptSchema, dropped);
-    if (receipt.state && !known.state.includes(receipt.state))
-      receipt.state = STATE_FALLBACK[receipt.state] ?? "uncertain";
-    if (receipt.localResponseKind && !known.localResponseKind.includes(receipt.localResponseKind)) {
-      delete receipt.localResponseKind;
-      dropped.push("localResponseKind");
-    }
-    out = receipt;
-  }
-  return { json: JSON.stringify(out), dropped };
-}
-function serializeSubmissionFrame(value2, peer = 1) {
-  return encodeSubmissionFrame(value2, peer).json;
-}
-
-// ../packages/client/transport/frames.ts
-function readFrame(raw, dispatch) {
-  const text4 = raw.toString();
-  let msg;
-  try {
-    msg = JSON.parse(text4);
-  } catch (error) {
-    return { kind: "malformed", bytes: text4.length, error: error instanceof Error ? error.name : "Error" };
-  }
-  if (!msg || typeof msg !== "object" || Array.isArray(msg) || typeof msg.type !== "string") {
-    return { kind: "malformed", bytes: text4.length, error: "Not a message" };
-  }
-  const read3 = readSubmissionFrame(msg);
-  if (!read3.ok) return { kind: "skipped", type: msg.type, bytes: text4.length, field: read3.refusal.field };
-  msg = read3.frame;
-  try {
-    dispatch(msg);
-    return read3.dropped.length ? { kind: "ok", type: msg.type, dropped: read3.dropped } : { kind: "ok" };
-  } catch (error) {
-    return { kind: "failed", type: msg.type, bytes: text4.length, error: error instanceof Error ? error.message : String(error) };
-  }
-}
-function statedSubmissionWire(msg, current2) {
-  if (msg.type !== "session:created" && msg.type !== "session:started") return current2;
-  return peerSubmissionWire(msg.submissionWire);
-}
-function describeLostFrame(outcome) {
-  return outcome.kind === "malformed" ? `unreadable server frame (${outcome.bytes} chars, ${outcome.error})` : `server event ${outcome.type} (${outcome.bytes} chars) failed: ${outcome.error}`;
-}
-var DegradedFrames = class {
-  count = 0;
-  reported = /* @__PURE__ */ new Set();
-  settle(outcome, label) {
-    if (outcome.kind !== "ok" && outcome.kind !== "skipped") return false;
-    const fields2 = outcome.kind === "skipped" ? [outcome.field] : outcome.dropped;
-    if (!fields2) return true;
-    this.count += 1;
-    const key2 = `${outcome.kind}:${outcome.type}:${fields2.join(",")}`;
-    if (this.reported.has(key2)) return true;
-    this.reported.add(key2);
-    const what = outcome.kind === "skipped" ? "skipped server event" : "read server event without";
-    console.warn(`[Bridge] ${label}: ${what} ${outcome.type} field(s) ${fields2.join(", ")} (newer or faulty server)`);
-    return true;
-  }
-};
-var LOST_FRAME_RESYNC_MS = 6e4;
-var LostFrames = class {
-  lastResync = -Infinity;
-  shouldResync(now) {
-    if (now - this.lastResync < LOST_FRAME_RESYNC_MS) return false;
-    this.lastResync = now;
-    return true;
-  }
-};
 
 // ../packages/client/transport/socket.ts
 var SOCKET_CONNECTING = 0;
@@ -51318,7 +51329,7 @@ var SessionLink = class {
   transmit(frame) {
     const socket = this.socket;
     if (socket?.readyState !== SOCKET_OPEN) throw new Error("The session socket is not open");
-    socket.send(serializeSubmissionFrame(frame, this.peerWire));
+    writeFrame(socket, frame, this.peerWire);
   }
   /** Best effort: false when the frame did not reach an open socket. */
   send(frame) {
@@ -51904,7 +51915,7 @@ var CoreBase = class {
     const socket = this.link.socket;
     if (!socket || !this.link.open || this.identity.hold) return false;
     try {
-      socket.send(frame);
+      writeFrame(socket, frame);
       return true;
     } catch {
       return false;
@@ -51962,7 +51973,7 @@ var CoreBase = class {
     };
     this.handoffWait = { sessionId: this.host.sessionId(), finish };
     try {
-      socket.send(JSON.stringify({ type: "session:end", handoff: true }));
+      writeFrame(socket, { type: "session:end", handoff: true });
     } catch {
       finish();
     }
@@ -52228,7 +52239,7 @@ function sessionStartFrame(start) {
   const common = {
     ...fields2,
     token: start.token,
-    cwd: start.cwd,
+    ...start.cwd !== void 0 ? { cwd: start.cwd } : {},
     cols: START_COLUMNS,
     rows: START_ROWS,
     protocolVersion: CLIENT_STREAM_PROTOCOL,
@@ -53355,7 +53366,6 @@ var TranscriptMirror = class extends TranscriptMirrorIO {
 };
 
 // ../packages/client/host/chat-history-mirror.ts
-init_page_events();
 var MIRROR_PAINT_RECORDS = 200;
 async function replayFromMirror(maxRecords = MIRROR_PAINT_RECORDS, to) {
   this.ensureMirror();
@@ -53368,7 +53378,7 @@ async function replayFromMirror(maxRecords = MIRROR_PAINT_RECORDS, to) {
   if (!records2.length || stale() || this.memoryReaches(cursor.pos)) return 0;
   this.todos.restoreMirror(records2);
   if (to) to("jsonl-entries", this.tabId, records2);
-  else emitPageEvent(this.window.webContents, "jsonl-entries", this.tabId, records2);
+  else this.window.webContents.send("jsonl-entries", this.tabId, records2);
   return records2.length;
 }
 function memoryReaches(copyEnd) {
@@ -53412,7 +53422,7 @@ async function loadOlderPage(beforePos, count, range) {
     console.warn(`[transcript-mirror] older page unreadable: ${error instanceof Error ? error.message : String(error)}`);
   }
   if (this.disposed || this.mirror !== mirror || this.conversationId !== conversation) return;
-  emitPageEvent(this.window.webContents, "jsonl:older-page", this.tabId, {
+  this.window.webContents.send("jsonl:older-page", this.tabId, {
     beforePos,
     records: records2,
     ...records2.length === 0 && beforePos > 0 ? { unavailable: true } : {},
@@ -53505,7 +53515,6 @@ var EntryQueue = class {
 };
 
 // ../packages/client/host/jsonl-batcher.ts
-init_page_events();
 var BATCH_MS = 50;
 var JsonlBatcher = class {
   constructor(window8, tabId) {
@@ -53565,7 +53574,7 @@ var JsonlBatcher = class {
       return false;
     }
     const chunk = this.mainBatch.take();
-    if (chunk.length > 0) emitPageEvent(this.window.webContents, "jsonl-entries", this.tabId, chunk);
+    if (chunk.length > 0) this.window.webContents.send("jsonl-entries", this.tabId, chunk);
     return true;
   }
   /** Normal path: one chunk per turn, yielding so the renderer keeps pumping. */
@@ -53656,7 +53665,7 @@ var JsonlBatcher = class {
     const chunk = slot.entries.take();
     this.subagentBatch.delete(key2);
     if (slot.entries.length) this.subagentBatch.set(key2, slot);
-    emitPageEvent(this.window.webContents, "jsonl-subagent-entries", this.tabId, slot.agentName, chunk, slot.agentId);
+    this.window.webContents.send("jsonl-subagent-entries", this.tabId, slot.agentName, chunk, slot.agentId);
   }
   drainSubagent() {
     this.subagentTimer = null;
@@ -53810,7 +53819,6 @@ var LiveStreamCache = class {
 };
 
 // ../packages/client/host/chat-history-replay.ts
-init_page_events();
 var REPLAY_FRAME_ENTRIES = 150;
 function getViewSnapshot(maxRecords = 200) {
   const count = Math.max(1, Math.min(REPLAY_TAIL_MAX, maxRecords));
@@ -53831,7 +53839,7 @@ function getViewSnapshot(maxRecords = 200) {
   };
 }
 function replayJsonlToRenderer(opts = {}) {
-  const send = opts.to ?? pageEventSender(this.window.webContents);
+  const send = opts.to ?? ((channel, ...args) => this.window.webContents.send(channel, ...args));
   this.host.replayHandoff();
   this.batcher.flushMain();
   this.batcher.flushSubagent();
@@ -54089,7 +54097,7 @@ var TranscriptDownload = class {
         void this.closed(t);
       });
       try {
-        this.send({ type: "jsonl:download-request", agentId, transferId: id });
+        this.send({ type: "jsonl:download-request", ...agentId !== void 0 ? { agentId } : {}, transferId: id });
       } catch (error) {
         this.fail(t, String(error));
       }
@@ -54166,7 +54174,6 @@ var TranscriptDownload = class {
 };
 
 // ../packages/client/host/chat-history-store.ts
-init_page_events();
 var ChatHistoryStore = class {
   constructor(host) {
     this.host = host;
@@ -54218,7 +54225,7 @@ var ChatHistoryStore = class {
   batcher;
   download = new TranscriptDownload(
     (msg) => this.host.sendRaw(msg),
-    (p) => emitPageEvent(this.window.webContents, "jsonl:download-progress", this.tabId, p)
+    (p) => this.window.webContents.send("jsonl:download-progress", this.tabId, p)
   );
   mirror = null;
   mirrorHead = null;
@@ -54259,7 +54266,7 @@ var ChatHistoryStore = class {
   stopImageProgress() {
     if (!this.streams.imageProgress?.__streaming) return;
     this.streams.set({ __imageGeneration: true, __streaming: false }, this.rendererMuted);
-    if (!this.rendererMuted && !this.window.isDestroyed()) emitPageEvent(this.window.webContents, "streaming-entry", this.tabId, this.streams.imageProgress);
+    if (!this.rendererMuted && !this.window.isDestroyed()) this.window.webContents.send("streaming-entry", this.tabId, this.streams.imageProgress);
   }
   clearJsonlCache() {
     if (!this.disposed) this.stopImageProgress();
@@ -54280,13 +54287,13 @@ var ChatHistoryStore = class {
     if (!this.lastUsage) return;
     try {
       if (to) to("session:usage", this.tabId, this.lastUsage);
-      else emitPageEvent(this.window.webContents, "session:usage", this.tabId, this.lastUsage);
+      else this.window.webContents.send("session:usage", this.tabId, this.lastUsage);
     } catch {
     }
   }
   loadBoundaries() {
     const index = this.lastSegmentIndex ?? { boundaries: [], counts: [] };
-    emitPageEvent(this.window.webContents, "jsonl:boundaries-result", this.tabId, index);
+    this.window.webContents.send("jsonl:boundaries-result", this.tabId, index);
   }
   loadSegment(fromTs, toTs) {
     this.host.sendRaw(segmentRequest(fromTs, toTs));
@@ -54338,7 +54345,7 @@ var ChatHistoryStore = class {
     this.lastSegmentIndex = null;
     this.batcher.clear();
     if (!this.disposed && !this.window.isDestroyed())
-      emitPageEvent(this.window.webContents, "jsonl-status", this.tabId, { status: "searching", compacted: true });
+      this.window.webContents.send("jsonl-status", this.tabId, { status: "searching", compacted: true });
   }
 };
 
@@ -54947,7 +54954,6 @@ var SessionActivity = class {
 };
 
 // ../packages/client/host/info-frames.ts
-init_page_events();
 function infoFrame(msg, ctx) {
   const rules = ctx.rules;
   switch (msg.type) {
@@ -54957,17 +54963,17 @@ function infoFrame(msg, ctx) {
       const { type: _type, ...data } = msg;
       if (rules.isAgentEngine(data.defaultEngine)) ctx.notifyAgentPreferences?.(data.defaultEngine);
       if (Array.isArray(data.engines)) ctx.noteEngines?.(data.engines.filter((info) => rules.isAgentEngine(info?.id)));
-      emitPageEvent(ctx.window.webContents, "agent-preferences", ctx.tabId, data);
+      ctx.window.webContents.send("agent-preferences", ctx.tabId, data);
       break;
     }
     case "codex:models": {
       const { type: _type, ...data } = msg;
-      emitPageEvent(ctx.window.webContents, "codex-models", ctx.tabId, { ...data, models: Array.isArray(data.models) ? data.models : [] });
+      ctx.window.webContents.send("codex-models", ctx.tabId, { ...data, models: Array.isArray(data.models) ? data.models : [] });
       break;
     }
     case "engine:models": {
       const { type: _type, ...data } = msg;
-      emitPageEvent(ctx.window.webContents, "engine-models", ctx.tabId, {
+      ctx.window.webContents.send("engine-models", ctx.tabId, {
         ...data,
         engine: rules.isAgentEngine(data.engine) ? data.engine : null,
         models: Array.isArray(data.models) ? data.models : []
@@ -54976,7 +54982,7 @@ function infoFrame(msg, ctx) {
     }
     case "codex:auth": {
       const { type: _type, sessionId: _sessionId, ...data } = msg;
-      emitPageEvent(ctx.window.webContents, "codex-auth", ctx.tabId, data);
+      ctx.window.webContents.send("codex-auth", ctx.tabId, data);
       break;
     }
     case "mcp:call":
@@ -54989,14 +54995,14 @@ function infoFrame(msg, ctx) {
       const requestId = msg.requestId;
       const toolName = msg.toolName;
       const message = msg.message;
-      emitPageEvent(ctx.window.webContents, "elicitation-request", ctx.tabId, {
+      if (ctx.notifyElicitationRequest({ requestId, toolName, message }) === false) break;
+      ctx.window.webContents.send("elicitation-request", ctx.tabId, {
         requestId,
         toolName,
         message,
         requestedSchema: msg.requestedSchema,
         ...msg.permission ? { permission: msg.permission } : {}
       });
-      ctx.notifyElicitationRequest({ requestId, toolName, message });
       break;
     }
     case "elicitation:resolved": {
@@ -55012,7 +55018,7 @@ function infoFrame(msg, ctx) {
       break;
     }
     case "session:agent-spawned":
-      emitPageEvent(ctx.window.webContents, "agent-spawned", ctx.tabId, {
+      ctx.window.webContents.send("agent-spawned", ctx.tabId, {
         parentSessionId: msg.parentSessionId,
         childSessionId: msg.childSessionId,
         agentName: msg.agentName,
@@ -55023,14 +55029,14 @@ function infoFrame(msg, ctx) {
       const usage = msg.usage;
       if (usage && typeof usage === "object") {
         ctx.noteUsage(usage);
-        emitPageEvent(ctx.window.webContents, "session:usage", ctx.tabId, usage);
+        ctx.window.webContents.send("session:usage", ctx.tabId, usage);
       }
       break;
     }
     case "session:title": {
       const title = msg.title;
       if (title) {
-        emitPageEvent(ctx.window.webContents, "session:title", ctx.tabId, title);
+        ctx.window.webContents.send("session:title", ctx.tabId, title);
         ctx.notifySessionTitle(title);
       }
       break;
@@ -55046,11 +55052,11 @@ function infoFrame(msg, ctx) {
       ctx.notifyTreeUpdate(msg.tree);
       break;
     case "session:submission":
-      emitPageEvent(ctx.window.webContents, "session:submission", ctx.tabId, msg);
+      ctx.window.webContents.send("session:submission", ctx.tabId, msg);
       break;
     case "session:activity": {
       const activity = (ctx.activity ??= new SessionActivity()).read(msg);
-      emitPageEvent(ctx.window.webContents, "session:activity", ctx.tabId, activity);
+      ctx.window.webContents.send("session:activity", ctx.tabId, activity);
       if (activity.hibernation || typeof msg.isWorking !== "boolean") break;
       ctx.trackActivityForIdle(activity.rawTitle, msg.isWorking, activity.hookDriven);
       ctx.notifyActivity(msg.isWorking, activity.hookDriven);
@@ -55085,14 +55091,13 @@ function infoFrame(msg, ctx) {
 }
 
 // ../packages/client/host/session-frames.ts
-init_page_events();
 function sessionFrame(msg, ctx) {
   const rules = ctx.rules;
   switch (msg.type) {
     case "session:created": {
       ctx.resetReconnectAttempt();
       ctx.noteSessionCreated();
-      emitPageEvent(ctx.window.webContents, "jsonl-status", ctx.tabId, { status: "searching" });
+      ctx.window.webContents.send("jsonl-status", ctx.tabId, { status: "searching" });
       ctx.noteIdentityConfirmed();
       const inputBytes = msg.inputBytes;
       ctx.setState({
@@ -55105,7 +55110,7 @@ function sessionFrame(msg, ctx) {
       const engine = rules.isAgentEngine(msg.engine) ? msg.engine : void 0;
       const engineNotice = typeof msg.engineNotice === "string" && msg.engineNotice ? msg.engineNotice : void 0;
       if (msg.effort || msg.model || engine || engineNotice) {
-        emitPageEvent(ctx.window.webContents, "session-restarted", ctx.tabId, {
+        ctx.window.webContents.send("session-restarted", ctx.tabId, {
           sessionId: msg.sessionId,
           effort: msg.effort,
           model: msg.model,
@@ -55127,7 +55132,7 @@ function sessionFrame(msg, ctx) {
       ctx.setState({ status: "authenticated", sessionId: msg.sessionId });
       if (msg.settingsDir) ctx.setSettingsDir(msg.settingsDir);
       const engine = rules.isAgentEngine(msg.engine) ? msg.engine : void 0;
-      emitPageEvent(ctx.window.webContents, "session-restarted", ctx.tabId, {
+      ctx.window.webContents.send("session-restarted", ctx.tabId, {
         sessionId: msg.sessionId,
         effort: msg.effort,
         model: msg.model,
@@ -55141,12 +55146,12 @@ function sessionFrame(msg, ctx) {
     }
     case "session:output": {
       const mark = ctx.markConsoleFrame?.(msg.total);
-      if (mark === void 0) emitPageEvent(ctx.window.webContents, "pty-output", ctx.tabId, msg.data);
-      else emitPageEvent(ctx.window.webContents, "pty-output", ctx.tabId, msg.data, mark);
+      if (mark === void 0) ctx.window.webContents.send("pty-output", ctx.tabId, msg.data);
+      else ctx.window.webContents.send("pty-output", ctx.tabId, msg.data, mark);
       break;
     }
     case "session:exit":
-      emitPageEvent(ctx.window.webContents, "pty-exit", ctx.tabId, msg.code);
+      ctx.window.webContents.send("pty-exit", ctx.tabId, msg.code);
       ctx.setState({ status: "disconnected" });
       ctx.noteSessionExit();
       if (!ctx.isIntentionallyDisconnected()) ctx.scheduleReconnect();
@@ -55157,14 +55162,14 @@ function sessionFrame(msg, ctx) {
         break;
       }
       if (msg.fatal === false)
-        emitPageEvent(ctx.window.webContents, "session-restarted", ctx.tabId, { inPlace: true, engineNotice: msg.error });
+        ctx.window.webContents.send("session-restarted", ctx.tabId, { inPlace: true, engineNotice: msg.error });
       else {
         if (msg.retry === false) ctx.holdRefusal(msg.error);
         ctx.terminateSessionWithError(msg.error, msg.awaitClosed === true);
       }
       break;
     case "session:model-changed":
-      emitPageEvent(ctx.window.webContents, "session-restarted", ctx.tabId, {
+      ctx.window.webContents.send("session-restarted", ctx.tabId, {
         sessionId: msg.sessionId,
         effort: msg.effort,
         model: msg.model,
@@ -55180,7 +55185,7 @@ function sessionFrame(msg, ctx) {
       ctx.clearJsonlCache();
       ctx.setState({ status: "authenticated", sessionId: msg.sessionId });
       const engine = rules.isAgentEngine(msg.engine) ? msg.engine : void 0;
-      emitPageEvent(ctx.window.webContents, "session-restarted", ctx.tabId, {
+      ctx.window.webContents.send("session-restarted", ctx.tabId, {
         sessionId: msg.sessionId,
         effort: msg.effort,
         model: msg.model,
@@ -55197,7 +55202,7 @@ function sessionFrame(msg, ctx) {
     }
     case "session:engine-switch-failed":
       ctx.settleEngineSwitch?.(false);
-      emitPageEvent(ctx.window.webContents, "session-restarted", ctx.tabId, {
+      ctx.window.webContents.send("session-restarted", ctx.tabId, {
         inPlace: true,
         engineNotice: `Could not switch the agent: ${msg.error}`
       });
@@ -55209,7 +55214,6 @@ function sessionFrame(msg, ctx) {
 }
 
 // ../packages/client/host/transcript-frames.ts
-init_page_events();
 var JSONL_CACHE_MAX = 2e4;
 var JSONL_CACHE_SLACK = 1e3;
 function trimJsonlCache(cached3) {
@@ -55233,7 +55237,7 @@ function transcriptFrame(msg, ctx) {
       if (entry) {
         const muted = !!ctx.isRendererMuted?.();
         ctx.streams?.set(entry, muted);
-        if (!muted) emitPageEvent(ctx.window.webContents, "streaming-entry", ctx.tabId, entry);
+        if (!muted) ctx.window.webContents.send("streaming-entry", ctx.tabId, entry);
       }
       break;
     }
@@ -55242,7 +55246,7 @@ function transcriptFrame(msg, ctx) {
       const muted = !!ctx.isRendererMuted?.();
       ctx.streams?.append(d, muted);
       if (muted) break;
-      emitPageEvent(ctx.window.webContents, "streaming-delta", ctx.tabId, {
+      ctx.window.webContents.send("streaming-delta", ctx.tabId, {
         msgId: d.msgId,
         blockIdx: d.blockIdx,
         appendText: d.appendText,
@@ -55251,7 +55255,7 @@ function transcriptFrame(msg, ctx) {
       break;
     }
     case "streaming:status": {
-      emitPageEvent(ctx.window.webContents, "streaming-status", ctx.tabId, {
+      ctx.window.webContents.send("streaming-status", ctx.tabId, {
         code: msg.code,
         retryAfterMs: msg.retryAfterMs
       });
@@ -55273,7 +55277,7 @@ function transcriptFrame(msg, ctx) {
         filePath: msg.filePath,
         error: msg.error,
         compacted: msg.compacted,
-        ...replayComplete === void 0 ? {} : { replayComplete },
+        replayComplete,
         // Live byte-progress of the historical replay → the renderer's "loading
         // history … N%". Transient like `compacted`: NOT cached below, or a
         // renderer reload would replay a frozen bar at whatever % it last saw.
@@ -55290,7 +55294,7 @@ function transcriptFrame(msg, ctx) {
       const segmentIndex = history.segmentIndex;
       if (segmentIndex) {
         ctx.setSegmentIndex(segmentIndex);
-        emitPageEvent(ctx.window.webContents, "jsonl:boundaries-result", ctx.tabId, segmentIndex);
+        ctx.window.webContents.send("jsonl:boundaries-result", ctx.tabId, segmentIndex);
       }
       if (statusData.replayComplete || statusData.compacted) {
         ctx.batcher.flushMain();
@@ -55300,14 +55304,14 @@ function transcriptFrame(msg, ctx) {
       if (statusData.status !== "watching" || replayComplete !== void 0) {
         ctx.setCachedJsonlStatus(cacheableStatus);
       }
-      emitPageEvent(ctx.window.webContents, "jsonl-status", ctx.tabId, statusData);
+      ctx.window.webContents.send("jsonl-status", ctx.tabId, statusData);
       break;
     }
     case "jsonl:segment-response": {
       const answer = historyPage(msg);
       if (answer.kind === "invalid") console.warn(`[Bridge] ${answer.page.reason}`);
-      else if (answer.kind === "older") emitPageEvent(ctx.window.webContents, "jsonl:older-page", ctx.tabId, answer.page);
-      else emitPageEvent(ctx.window.webContents, "jsonl:segment-page", ctx.tabId, answer.page);
+      else if (answer.kind === "older") ctx.window.webContents.send("jsonl:older-page", ctx.tabId, answer.page);
+      else ctx.window.webContents.send("jsonl:segment-page", ctx.tabId, answer.page);
       break;
     }
     case "jsonl:subagent-entries": {
@@ -55366,19 +55370,15 @@ function waitForSessionClosed(sock, runHook2, onMessage = () => {
     if (sock.readyState === SOCKET_OPEN || sock.readyState === SOCKET_CONNECTING) sock.close();
   };
   const send = (reply) => {
-    if (sock.readyState === SOCKET_OPEN) sock.send(JSON.stringify(reply));
+    if (sock.readyState === SOCKET_OPEN) writeFrame(sock, reply);
   };
   sock.removeAllListeners();
   sock.on("error", finish);
   sock.on("close", finish);
   sock.on("message", (raw) => {
     if (closed) return;
-    let msg;
-    try {
-      msg = JSON.parse(raw.toString());
-    } catch {
-      return;
-    }
+    const msg = parseFrame(raw);
+    if (!msg) return;
     if (msg.type === "hook:execute") void runHook2(msg, send).catch(() => {
     });
     else if (msg.type === "session:closed" || msg.type === "session:handoff" && handoffSession && msg.sessionId === handoffSession) finish();
@@ -55523,16 +55523,6 @@ function hostStartFields(basePrompt, externalTools, host) {
   };
 }
 
-// ../packages/client/host/question-undelivered.ts
-init_page_events();
-var ANSWER_NOT_DELIVERED = "Your answer did not reach the chat (it is not connected). Answer again once it is back.";
-function publishQuestionUndelivered(window8, tabId, requestId, kind, reason = ANSWER_NOT_DELIVERED) {
-  try {
-    if (window8 && !window8.isDestroyed?.()) emitPageEvent(window8.webContents, "question-undelivered", tabId, { requestId, kind, reason });
-  } catch {
-  }
-}
-
 // ../packages/client/host/tab-hooks.ts
 var TabHooks = class {
   /** The registered engines as the server last described them (agent:preferences). */
@@ -55656,7 +55646,6 @@ var TerminalDrawnRelay = class {
 };
 
 // ../packages/client/host/session-tab.ts
-init_page_events();
 var MIRROR_PAINT_RECORDS2 = 200;
 var OPEN2 = 1;
 var CONNECTING = 0;
@@ -55677,7 +55666,7 @@ var SessionTab = class {
     this.ports = ports;
     this.mcpResults = new McpResultOutbox((frame, bytes) => {
       if (this.ws?.readyState !== OPEN2 || this.ws.bufferedAmount + bytes > MCP_RESULT_LIMITS.frameBytes) return false;
-      this.ws.send(frame);
+      writeFrame(this.ws, frame);
       return true;
     }, ports.results);
     this.stateAuthorityGeneration = ports.generation;
@@ -55744,7 +55733,7 @@ var SessionTab = class {
     });
     this.commands = ports.commands(
       tabId,
-      tabEventPublisher(window8.webContents, tabId),
+      (event, value2) => window8.webContents.send(event, tabId, value2),
       () => this.commandReporter.changed()
     );
     this.core = new SessionCore(this.coreHost(), ports.socket, conversationId ?? null, (entry) => ports.recordIdentity?.(this.tabId, entry));
@@ -55859,11 +55848,10 @@ var SessionTab = class {
     resolved: (requestId, closed) => {
       this.tabHooks.onElicitationResolved?.(this.tabId, requestId);
       try {
-        emitPageEvent(this.window.webContents, "elicitation-resolved", this.tabId, { requestId, ...closed ? { closed } : {} });
+        this.window.webContents.send("elicitation-resolved", this.tabId, { requestId, ...closed ? { closed } : {} });
       } catch {
       }
-    },
-    undelivered: (requestId) => publishQuestionUndelivered(this.window, this.tabId, requestId, "elicitation")
+    }
   });
   deletion = new ConversationDeletion({
     ready: () => this.ws?.readyState === OPEN2 && this.state.status === "authenticated",
@@ -56007,7 +55995,7 @@ var SessionTab = class {
     this.rendererShown = true;
     const withheld = this.streams.takeWithheld();
     if (returning && behind) this.replayJsonlToRenderer();
-    else if (returning) for (const entry of withheld) emitPageEvent(this.window.webContents, "streaming-entry", this.tabId, entry);
+    else if (returning) for (const entry of withheld) this.window.webContents.send("streaming-entry", this.tabId, entry);
   }
   getLastModel() {
     return this.tabEngine.getLastModel();
@@ -56127,7 +56115,7 @@ var SessionTab = class {
         this.history.resetForNewConversation();
         if (kind === "started-new") {
           this.tabHooks.onConversationId?.(this.tabId, null);
-          emitPageEvent(this.window.webContents, "bridge:console-reset", this.tabId);
+          this.window.webContents.send("bridge:console-reset", this.tabId);
           return;
         }
         this.unsentEffort = void 0;
@@ -56140,7 +56128,7 @@ var SessionTab = class {
         this.hibernating = false;
       },
       desk: {
-        emit: (update) => emitPageEvent(this.window.webContents, "session:submission", this.tabId, update),
+        emit: (update) => this.window.webContents.send("session:submission", this.tabId, update),
         keep: (id, text4, drafts) => this.restores.note(
           id,
           drafts.map((draft2) => draftOf(draft2)).find(Boolean) ?? { draft: { text: text4, attachments: [] }, unrestored: [] }
@@ -56157,7 +56145,7 @@ var SessionTab = class {
     this.idleTracker.armSettle();
     if (this.resync.opened()) {
       try {
-        emitPageEvent(this.window.webContents, "bridge:reconnected");
+        this.window.webContents.send("bridge:reconnected");
       } catch {
       }
     }
@@ -56213,7 +56201,7 @@ var SessionTab = class {
     this.link.armEstablish();
   }
   publishState(state = this.getState()) {
-    emitPageEvent(this.window.webContents, "connection-state-changed", this.tabId, state);
+    this.window.webContents.send("connection-state-changed", this.tabId, state);
     this.tabHooks.onStatus?.(this.tabId, state.status);
   }
   noteSessionExit() {
@@ -56245,7 +56233,7 @@ var SessionTab = class {
       send: (frame) => this.send(frame),
       sendNow: (frame) => {
         if (!this.ws || this.ws.readyState !== OPEN2) return false;
-        this.ws.send(JSON.stringify(frame));
+        writeFrame(this.ws, frame);
         return true;
       },
       socket: () => this.ws,
@@ -56258,7 +56246,7 @@ var SessionTab = class {
       existingExecutor: () => this.executor,
       announce: () => this.mcp.announce(),
       run: (offer) => handleMcpCall(this.mcpCallCtx(), offer),
-      activity: (id, call, ending) => emitPageEvent(this.window.webContents, "mcp-activity", this.tabId, mcpActivity(id, call, ending)),
+      activity: (id, call, ending) => this.window.webContents.send("mcp-activity", this.tabId, mcpActivity(id, call, ending)),
       commandsChanged: () => this.commandReporter.changed(),
       deliveryFailed: () => this.reportMcpDeliveryFailure(),
       nextSession: () => {
@@ -56288,7 +56276,7 @@ var SessionTab = class {
     if (this.ws && opts.endSession && !opts.acknowledged && this.ws.readyState === OPEN2) {
       let sent = true;
       try {
-        if (!this.handoffWait) this.ws.send(JSON.stringify({ type: "session:end" }));
+        if (!this.handoffWait) writeFrame(this.ws, { type: "session:end" });
       } catch {
         sent = false;
       }
@@ -56675,7 +56663,7 @@ var SessionTab = class {
         },
         notifyTreeUpdate: (tree) => {
           this.tabHooks.lastTree = tree;
-          emitPageEvent(this.window.webContents, "tree-update", this.tabHooks.currentTree());
+          this.window.webContents.send("tree-update", this.tabHooks.currentTree());
         },
         trackActivityForIdle: (rawTitle, isWorking, hookDriven) => this.idleTracker.track(rawTitle, isWorking, hookDriven),
         noteReplayCompleteForIdle: () => this.idleTracker.noteReplayComplete(),
@@ -57754,7 +57742,7 @@ var TabCommands = class {
       return true;
     }
     if (msg.type !== "commands:output") return false;
-    if (typeof msg.id === "string" && typeof msg.output === "string") this.publish("commands:output", { id: msg.id, output: msg.output });
+    this.publish("commands:output", { id: msg.id, output: msg.output });
     return true;
   }
   /** The view's action: list (`id` 'refresh' after mount), clear, or stop/output of a row. */
@@ -57808,7 +57796,7 @@ var TabCommands = class {
     const shell2 = this.shells.snapshot(action === "output", id).find((s) => s.id === id);
     if (!shell2) return false;
     if (action === "stop") this.shells.stop(id);
-    else this.publish("commands:output", { id, output: shell2.output ?? "" });
+    else this.publish("commands:output", { id, output: shell2.output });
     return true;
   }
 };
@@ -57947,7 +57935,7 @@ var ElicitationRelays = class {
     const request = parseClientElicitationRequest({ ...question, type: CLIENT_ELICITATION_REQUEST, v: CLIENT_ELICITATION_VERSION, id: newId(), ...link.keeps ? { reconnect: true } : {} });
     if ("error" in request) return void 0;
     try {
-      link.socket.send(JSON.stringify(request));
+      writeFrame(link.socket, request);
     } catch {
       return void 0;
     }
@@ -57972,19 +57960,15 @@ var ElicitationRelays = class {
   cancel(link, id) {
     if (!link.socket.open()) return false;
     try {
-      link.socket.send(JSON.stringify({ type: CLIENT_ELICITATION_CANCEL, v: CLIENT_ELICITATION_VERSION, id }));
+      writeFrame(link.socket, { type: CLIENT_ELICITATION_CANCEL, v: CLIENT_ELICITATION_VERSION, id });
       return true;
     } catch {
       return false;
     }
   }
   receive(link, text4) {
-    let frame;
-    try {
-      frame = JSON.parse(text4());
-    } catch {
-      return;
-    }
+    const frame = parseFrame(text4());
+    if (!frame) return;
     if (frame.type === "session:created" || frame.type === "session:started") {
       link.supported = advertisesClientElicitation(frame);
       link.keeps = keepsClientElicitations(frame);
@@ -59218,7 +59202,6 @@ function sessionSettings(current2, report) {
 }
 
 // ../packages/host/main/tab-manager.ts
-init_page_events();
 var TabManager = class {
   /** What this host's tabs report and receive (tab-hooks.ts); every tab gets this object. */
   hooks = new TabHooks();
@@ -59254,7 +59237,7 @@ var TabManager = class {
     return { tabId: this.activeTabId, seq: this.switchSeq, generation: this.generation };
   }
   emitSwitched(tabId) {
-    emitPageEvent(this.window.webContents, "tab:switched", tabId, ++this.switchSeq, this.generation);
+    this.window.webContents.send("tab:switched", tabId, ++this.switchSeq, this.generation);
     this.publishState();
   }
   window;
@@ -59316,7 +59299,7 @@ var TabManager = class {
     };
     if (resume) rememberResume(tab, resume.conversationId);
     this.registerTab(tab, opts);
-    emitPageEvent(this.window.webContents, "tab:created", this.getTabInfo(tab));
+    this.window.webContents.send("tab:created", this.getTabInfo(tab));
     if (!opts.background) this.emitSwitched(tabId);
     this.notifyTabListChanged();
     try {
@@ -59389,7 +59372,7 @@ var TabManager = class {
     if (!tab) return;
     this.pendingConnect.delete(tabId);
     this.dormant.delete(tabId);
-    emitPageEvent(this.window.webContents, "bridge:console-reset", tabId);
+    this.window.webContents.send("bridge:console-reset", tabId);
     tab.connection.reconnect();
   }
   /**
@@ -59409,7 +59392,7 @@ var TabManager = class {
   closeTab(tabId) {
     const tab = this.tabs.get(tabId);
     if (!tab) {
-      if (typeof tabId === "string" && tabId) emitPageEvent(this.window.webContents, "tab:closed", tabId);
+      if (typeof tabId === "string" && tabId) this.window.webContents.send("tab:closed", tabId);
       return;
     }
     this.pendingConnect.delete(tabId);
@@ -59429,7 +59412,7 @@ var TabManager = class {
         this.emitSwitched(null);
       }
     }
-    emitPageEvent(this.window.webContents, "tab:closed", tabId);
+    this.window.webContents.send("tab:closed", tabId);
     this.notifyTabListChanged();
     if (closedCwd) {
       const stillOpen = [...this.tabs.values()].some((t) => t.config.cwd === closedCwd);
@@ -59606,8 +59589,8 @@ var TabManager = class {
   }
   settleQuestion(kind, tabId, requestId) {
     try {
-      if (kind === "permission") emitPageEvent(this.window.webContents, "permission-resolved", tabId, { requestId });
-      else emitPageEvent(this.window.webContents, "elicitation-resolved", tabId, { requestId });
+      if (kind === "permission") this.window.webContents.send("permission-resolved", tabId, { requestId });
+      else this.window.webContents.send("elicitation-resolved", tabId, { requestId });
     } catch {
     }
   }
@@ -59792,7 +59775,7 @@ var TabManager = class {
     this.publishState();
     this.listRevision++;
     if (this.window.isDestroyed()) return;
-    emitPageEvent(this.window.webContents, "tab:list-changed", this.listTabs(), this.listRevision);
+    this.window.webContents.send("tab:list-changed", this.listTabs(), this.listRevision);
   }
   /** Public version for external callers (e.g. onConversationId, onSessionInfo) */
   notifyTabListChangedPublic() {
@@ -60157,7 +60140,6 @@ function loadTabsState(token) {
 }
 
 // ../packages/host/main/ipc/sessions.ts
-init_page_events();
 function tabConfigProblem(config) {
   if (!config || typeof config !== "object") return "a connection config is required";
   const { serverUrl, token } = config;
@@ -60398,7 +60380,7 @@ function registerSessionsIPC(ctx) {
   });
   ipcMain.on("tree:request", (event) => {
     const tree = tm()?.hooks.currentTree();
-    if (tree) emitPageEvent(event.sender, "tree-update", tree);
+    if (tree) event.sender.send("tree-update", tree);
   });
   ipcMain.on("jsonl:request-replay", (event, tabId) => {
     const mgr = tm();
@@ -60415,7 +60397,7 @@ function registerSessionsIPC(ctx) {
         }
         const win = ctx.getMainWindow();
         if (win && !win.isDestroyed()) {
-          emitPageEvent(win.webContents, "jsonl-status", id, status);
+          win.webContents.send("jsonl-status", id, status);
         }
         continue;
       }
@@ -60480,7 +60462,7 @@ function registerSessionsIPC(ctx) {
       cfg.serverUrl,
       cfg.token,
       picked.filePaths[0],
-      (progress) => emitPageEvent(win.webContents, "jsonl:download-all-progress", progress)
+      (progress) => win.webContents.send("jsonl:download-all-progress", progress)
     );
   });
   ipcMain.handle("diag:save", async (_event, fileName, content) => {
@@ -63807,7 +63789,6 @@ init_bridge_state();
 init_plugin_snapshot();
 init_plugin_helpers();
 var import_crypto6 = __toESM(require("crypto"), 1);
-init_page_events();
 function hookReviewMarker(hashes) {
   const digest2 = import_crypto6.default.createHash("sha256").update([...hashes].sort().join(","), "utf-8").digest("hex").slice(0, 16);
   return `reviewed:${digest2}`;
@@ -63854,7 +63835,7 @@ async function requestHookApproval(pluginId, pluginRoot, catalog) {
   const pending5 = await getPendingHookApproval(pluginId, pluginRoot, catalog);
   if (!pending5) return;
   for (const win of BrowserWindow.getAllWindows()) {
-    if (!win.isDestroyed()) emitPageEvent(win.webContents, "plugin-hooks:awaiting-approval", pending5);
+    if (!win.isDestroyed()) win.webContents.send("plugin-hooks:awaiting-approval", pending5);
   }
 }
 async function requestDependencyHookApprovals(data, dependencyIds) {
@@ -64267,7 +64248,6 @@ init_circular_buffer();
 var LOG_CAPACITY = 500;
 
 // ../packages/host/main/error-log.ts
-init_page_events();
 var entries = new CircularBuffer(LOG_CAPACITY);
 var targetWindow = null;
 var sequence = 0;
@@ -64277,7 +64257,7 @@ function pushLog(level, source, message, stack) {
   const win = targetWindow;
   if (win && !win.isDestroyed()) {
     try {
-      emitPageEvent(win.webContents, "logs:entry", entry);
+      win.webContents.send("logs:entry", entry);
     } catch {
     }
   }
@@ -64290,7 +64270,7 @@ function clearLogs() {
   const win = targetWindow;
   if (win && !win.isDestroyed()) {
     try {
-      emitPageEvent(win.webContents, "logs:cleared", sequence);
+      win.webContents.send("logs:cleared", sequence);
     } catch {
     }
   }
@@ -65168,7 +65148,6 @@ init_host_compat();
 var import_path25 = __toESM(require("path"), 1);
 var import_fs22 = __toESM(require("fs"), 1);
 var import_os16 = __toESM(require("os"), 1);
-init_page_events();
 function registerBrowseHandlers() {
   ipcMain.handle("plugins:browse-marketplace", async (event, marketplaceName) => {
     const knownFile = import_path25.default.join(import_os16.default.homedir(), ".claude", "plugins", "known_marketplaces.json");
@@ -65250,7 +65229,7 @@ function registerBrowseHandlers() {
             });
             const total = uniquePlugins.length;
             const progressChannel = "plugins:browse-progress";
-            emitPageEvent(event.sender, progressChannel, { marketplace: marketplaceName, done: 0, total, current: null });
+            event.sender.send(progressChannel, { marketplace: marketplaceName, done: 0, total, current: null });
             const buildPluginRow = async (p, pluginName) => {
               const resolved = await resolvePluginSource(p, marketplaceName, baseDir);
               if (!resolved.dir) {
@@ -65334,17 +65313,17 @@ function registerBrowseHandlers() {
                 if (idx >= total) return;
                 const p = uniquePlugins[idx];
                 const pluginName = p.name || "unknown";
-                emitPageEvent(event.sender, progressChannel, { marketplace: marketplaceName, done, total, current: pluginName });
+                event.sender.send(progressChannel, { marketplace: marketplaceName, done, total, current: pluginName });
                 rows[idx] = await buildPluginRow(p, pluginName);
                 done++;
-                emitPageEvent(event.sender, progressChannel, { marketplace: marketplaceName, done, total, current: pluginName });
+                event.sender.send(progressChannel, { marketplace: marketplaceName, done, total, current: pluginName });
               }
             };
             await Promise.all(
               Array.from({ length: Math.min(CLONE_CONCURRENCY, total || 1) }, () => worker())
             );
             for (const row of rows) if (row) results.push(row);
-            emitPageEvent(event.sender, progressChannel, { marketplace: marketplaceName, done: total, total, current: null });
+            event.sender.send(progressChannel, { marketplace: marketplaceName, done: total, total, current: null });
             const seen = /* @__PURE__ */ new Set();
             const deduped = results.filter((p) => {
               if (seen.has(p.name)) return false;
@@ -65701,7 +65680,6 @@ ${stdout}`
 
 // ../packages/host/main/marketplace/refresh.ts
 var import_fs26 = __toESM(require("fs"), 1);
-init_page_events();
 async function refreshMarketplaceOnce(name, onPublish) {
   if (!import_fs26.default.existsSync(knownMarketplacesPath())) return { ok: false, error: "known_marketplaces.json not found" };
   assertValidName(name, "marketplace name");
@@ -65788,7 +65766,7 @@ async function refreshAllMarketplaces(window8, reloadPlugins, review) {
     if (!outcome.ok) console.warn(`[marketplaces] ${name}: refresh failed \u2014 ${outcome.error ?? ""}`);
     results.push(outcome);
     if (window8 && !window8.isDestroyed()) {
-      emitPageEvent(window8.webContents, "marketplaces:updated", {
+      window8.webContents.send("marketplaces:updated", {
         name,
         ok: outcome.ok,
         ...outcome.error === void 0 ? {} : { error: outcome.error }
@@ -67829,7 +67807,6 @@ async function dispatchRpcRequest(ctx, id, method, params) {
 // ../packages/host/main/mcp/server-elicitation.ts
 var import_crypto10 = require("crypto");
 init_elicitation_callers();
-init_page_events();
 var CANCELLED = /* @__PURE__ */ Symbol("cancelled MCP request");
 function relayed(state, params, signal) {
   const caller = callerOf((name) => state.tools.some((raw) => exposedToolName(state, raw) === name));
@@ -67876,7 +67853,7 @@ function elicit(ctx, serverId, state, msg, signal) {
         } catch {
         }
         try {
-          emitPageEvent(ctx.window.webContents, "mcp-elicitation-resolved", requestId);
+          ctx.window.webContents.send("mcp-elicitation-resolved", requestId);
         } catch {
         }
       }
@@ -67901,7 +67878,7 @@ function elicit(ctx, serverId, state, msg, signal) {
       detach = () => ipcMain2.removeListener(channel, listener);
       timer = setTimeout(dismiss, MCP_ELICITATION_TIMEOUT_MS);
       timer.unref?.();
-      emitPageEvent(ctx.window.webContents, "mcp-elicitation-request", {
+      ctx.window.webContents.send("mcp-elicitation-request", {
         requestId,
         serverId,
         serverName: state.config.name,
@@ -67913,7 +67890,6 @@ function elicit(ctx, serverId, state, msg, signal) {
 }
 
 // ../packages/host/main/mcp/server-message-handlers.ts
-init_page_events();
 function handleServerMessage2(ctx, serverId, msg, sendResponse, signal) {
   const state = ctx.servers.get(serverId);
   if (!state) return;
@@ -67990,7 +67966,7 @@ function handleServerNotification(ctx, serverId, msg) {
   if (method === "notifications/progress") {
     noteMcpProgress(state, msg.params?.progressToken);
     try {
-      emitPageEvent(ctx.window.webContents, "mcp-progress", {
+      ctx.window.webContents.send("mcp-progress", {
         serverId,
         serverName: state.config.name,
         progressToken: msg.params?.progressToken,
@@ -68087,7 +68063,6 @@ function handleServerNotification(ctx, serverId, msg) {
 }
 
 // ../packages/host/main/mcp/test-log.ts
-init_page_events();
 var TEST_LOG_CAP = 300;
 function appendLog(window8, state, id, level, msg) {
   if (!state) return;
@@ -68097,7 +68072,7 @@ function appendLog(window8, state, id, level, msg) {
     state.testLog.shift();
   }
   if (!window8.isDestroyed()) {
-    emitPageEvent(window8.webContents, "mcp:test-log", { id, entry });
+    window8.webContents.send("mcp:test-log", { id, entry });
   }
 }
 function getTestLog(state) {
@@ -68107,13 +68082,12 @@ function clearTestLog(window8, state, id) {
   if (!state) return;
   state.testLog = [];
   if (!window8.isDestroyed()) {
-    emitPageEvent(window8.webContents, "mcp:test-log-cleared", { id });
+    window8.webContents.send("mcp:test-log-cleared", { id });
   }
 }
 
 // ../packages/host/main/mcp/manager.ts
 init_tool_result();
-init_page_events();
 var MAX_RECONNECT_ATTEMPTS = 10;
 function mcpConnectionFingerprint(c) {
   return JSON.stringify([
@@ -69086,7 +69060,7 @@ var McpServerManager = class _McpServerManager {
       this.notifyLastAt = Date.now();
       this.harvestSchemaCache();
       if (this.window.isDestroyed()) return;
-      emitPageEvent(this.window.webContents, "mcp-servers-changed", this.getServers());
+      this.window.webContents.send("mcp-servers-changed", this.getServers());
       this.publishToolsIfChanged();
     }, wait3);
   }
@@ -71923,8 +71897,8 @@ function installNativeSessionTitles(host) {
   const update = () => {
     const names = kaminide6.sessions.all.flatMap((session) => {
       const id = readBridgeMeta(session.metadata)?.conversationId;
-      const source = session.metadata?.nameSetByUser === true ? "custom" : "saved";
-      return id && session.name.trim() ? [{ id, title: session.name.slice(0, 256), source }] : [];
+      if (!id || session.metadata?.nameSetByUser !== true || !session.name.trim()) return [];
+      return [{ id, title: session.name.slice(0, 256), source: "custom" }];
     });
     sync.update(host.getConfigStore().get(), names);
   };

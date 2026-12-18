@@ -5,15 +5,12 @@
 // (effort-note.ts) and a respawn restored the old one (INC-2026-0099). The
 // engine's driver records it as a change the user already typed.
 
+import type { ServerMessage } from '@kamin/bridge-contracts/mcp-protocol'
 import type { PtySession } from '../types/pty'
 import { isSafeModelId, typedEffort } from './live-switch'
 
 /** Record a typed `/effort <level>`; `notify` tells the client. */
-export function applyTypedEffort(
-  session: PtySession,
-  text: string,
-  notify: (msg: Record<string, unknown>) => void,
-): void {
+export function applyTypedEffort(session: PtySession, text: string, notify: (msg: ServerMessage) => void): void {
   if (session.agentInput) return
   const effort = typedEffort(text)
   if (!effort) return
@@ -62,11 +59,7 @@ export function typedModel(text: string): string | null {
  *  learns the chat's model. A Bridge pick restarts the CLI with `--model`
  *  (claude-turn.ts changeClaudeSettings), so a stale model here would undo the
  *  user's own switch at the next pick or respawn. */
-export function applyTypedModel(
-  session: PtySession,
-  text: string,
-  notify: (msg: Record<string, unknown>) => void,
-): void {
+export function applyTypedModel(session: PtySession, text: string, notify: (msg: ServerMessage) => void): void {
   if (session.agentInput) return
   const model = typedModel(text)
   if (!model || model === session.model) return

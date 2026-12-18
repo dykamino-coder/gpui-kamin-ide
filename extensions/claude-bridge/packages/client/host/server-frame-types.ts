@@ -73,7 +73,7 @@ export interface HandlerCtx {
   /** Background (warm-pool) tab — live streaming has no render target. */
   isRendererMuted?: () => boolean
   notifyAuthenticated: () => void
-  notifyElicitationRequest: (payload: { requestId: string; toolName: string; message: string }) => void
+  notifyElicitationRequest: (payload: { requestId: string; toolName: string; message: string }) => boolean | void
   /** The server no longer asks this (answered in the Console or the menu, or ended). */
   settleElicitation: (requestId: string) => void
   /** After a reattach: what the server still asks; other cards of the session close. */
