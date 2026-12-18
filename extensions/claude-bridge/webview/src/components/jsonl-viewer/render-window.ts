@@ -30,14 +30,21 @@ export function selectDrawableWindow<R, T>(
   cap: number,
   render: (row: R, index: number) => T | null | undefined,
   end = rows.length,
+  budget?: { maxExtent: number; extent(row: R, index: number): number; include?: number },
 ): DrawableWindow<T> {
   const drawn: Array<{ index: number; value: T }> = []
   let nullRows = 0
+  let extent = 0
+  let included = budget?.include == null
   let i = Math.min(rows.length, Math.max(0, end)) - 1
-  for (; i >= 0 && drawn.length < cap; i--) {
+  for (; i >= 0 && drawn.length < cap && (!budget || extent < budget.maxExtent || !included); i--) {
     const value = render(rows[i] as R, i)
     if (value == null) nullRows++
-    else drawn.push({ index: i, value })
+    else {
+      drawn.push({ index: i, value })
+      extent += budget?.extent(rows[i] as R, i) ?? 0
+      if (budget?.include != null && i <= budget.include) included = true
+    }
   }
   drawn.reverse()
   return { start: i + 1, drawn, nullRows }

@@ -20,6 +20,33 @@ import { selectDrawableWindow } from './render-window'
 import { getChatWindowDiag, noteChatWindow, resetChatWindowDiag } from './chat-window-diag'
 
 const CAP = 150 // Keep the original regression workload even with a smaller initial viewport.
+
+it('bounds rich rows by layout extent without letting null rows consume the budget', () => {
+  const rows = [600, null, 600, 600, null, 600]
+  const win = selectDrawableWindow(rows, 16, r => r, rows.length, {
+    maxExtent: 1200, extent: r => r ?? 0,
+  })
+  expect(win.drawn.map(r => r.index)).toEqual([3, 5])
+  expect(win.nullRows).toBe(1)
+  expect(win.start).toBe(3)
+})
+
+it('keeps the visible anchor inside an extent-limited window', () => {
+  const rows = [600, 600, 600, 600, 600]
+  const win = selectDrawableWindow(rows, 16, r => r, rows.length, {
+    maxExtent: 1200, extent: r => r, include: 1,
+  })
+  expect(win.drawn.map(r => r.index)).toEqual([1, 2, 3, 4])
+})
+
+it('pages past a null boundary to reveal an older drawable row', () => {
+  const rows = [600, null, 600, 600]
+  const win = selectDrawableWindow(rows, 16, r => r, rows.length, {
+    maxExtent: 1200, extent: r => r ?? 0, include: 1,
+  })
+  expect(win.drawn.map(r => r.index)).toEqual([0, 2, 3])
+  expect(win.nullRows).toBe(1)
+})
 let seq = 0
 let version = 100
 

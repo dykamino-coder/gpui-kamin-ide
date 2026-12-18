@@ -24,7 +24,6 @@ import { getRenderModel } from './derived-cache'
 import { isApiErrorEntry } from './prepare-jsonl-entries'
 import { useHistoryPaging } from './useHistoryPaging'
 import { useMovingWindow, MAX_DRAWN_ROWS } from './useMovingWindow'
-import { selectDrawableWindow } from './render-window'
 import { noteChatWindow } from './chat-window-diag'
 import { DeliveryAnnouncer } from './DeliveryAnnouncer'
 import { chatAtBottom, tabWorking } from '../../signals/ui'
@@ -349,7 +348,7 @@ export function JsonlViewer(): JSX.Element {
               return draw ? <PreparedJsonlRow draw={draw} /> : null
             }
             const end = moving.end(displayedEntries)
-            const win = selectDrawableWindow(displayedEntries, MAX_DRAWN_ROWS, renderRow, end)
+            const win = moving.select(displayedEntries, renderRow, end)
             moving.record(displayedEntries, win, end)
             const hiddenCount = win.start
             drawnRowsRef.current = win.drawn.length

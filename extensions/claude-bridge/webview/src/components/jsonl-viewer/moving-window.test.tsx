@@ -3,7 +3,6 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { render } from 'preact'
 import { act } from 'preact/test-utils'
 import { MAX_DRAWN_ROWS, useMovingWindow } from './useMovingWindow'
-import { selectDrawableWindow } from './render-window'
 import { tabScrollMemory } from '../../signals/scroll-memory'
 
 const host = document.createElement('div')
@@ -14,7 +13,7 @@ let rows = Array.from({ length: 100 }, (_, i) => ({ uuid: `row-${i}` }))
 function View({ tab = 'moving' }: { tab?: string }) {
   window = useMovingWindow(tab, '', 0)
   const end = window.end(rows)
-  const drawn = selectDrawableWindow(rows, MAX_DRAWN_ROWS, r => r, end)
+  const drawn = window.select(rows, r => r, end)
   window.record(rows, drawn, end)
   return <div ref={window.container}>{drawn.drawn.map(r => <div data-row-key={r.value.uuid} key={r.value.uuid} />)}</div>
 }
@@ -27,6 +26,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   act(() => render(null, host))
+  host.scrollTop = 0
   tabScrollMemory.clear()
   vi.restoreAllMocks()
   rows = Array.from({ length: 100 }, (_, i) => ({ uuid: `row-${i}` }))
@@ -70,4 +70,26 @@ it('uses a saved row on the initial mount instead of mounting only the latest ta
   expect(host.querySelector('[data-row-key="row-20"]')).not.toBeNull()
   act(() => render(<View tab="saved" />, host))
   expect(host.querySelector('[data-row-key="row-20"]')).not.toBeNull()
+})
+
+it('bounds tall rows by viewport height while retaining the visible anchor and paging both ways', () => {
+  vi.spyOn(host, 'clientHeight', 'get').mockReturnValue(400)
+  vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockImplementation(function (this: HTMLElement) {
+    if (this === host) return { top: 0, bottom: 400 } as DOMRect
+    const index = Array.from(host.querySelectorAll('[data-row-key]')).indexOf(this)
+    const top = Math.max(0, index) * 600 - host.scrollTop
+    return { top, bottom: top + 600 } as DOMRect
+  })
+  act(() => render(<View />, host))
+  const original = Array.from(host.querySelectorAll('[data-row-key]'))
+  host.scrollTop = original.length * 600 - 400
+  act(() => { window.preserve(); render(<View />, host) })
+  expect(host.querySelectorAll('[data-row-key]')).toHaveLength(2)
+  expect(original.at(-1)?.isConnected).toBe(true)
+  expect(original.at(-1)?.getBoundingClientRect().top).toBe(-200)
+  act(() => { window.shift('older') })
+  expect(host.querySelector('[data-row-key="row-97"]')).not.toBeNull()
+  expect(host.querySelectorAll('[data-row-key]').length).toBeLessThanOrEqual(3)
+  act(() => { window.shift('newer') })
+  expect(host.querySelector('[data-row-key="row-99"]')).not.toBeNull()
 })
