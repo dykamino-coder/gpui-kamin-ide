@@ -1409,11 +1409,11 @@ async function switchEngineHeld(step: EngineSwitchStep): Promise<EngineSwitchRes
     old.isRestarting = true
     // Always wait for the leaving CLI to exit and complete its final segment
     // pump flush BEFORE deliverSwitchTail / attachTranscript so late native
-    // writes can never land in the new engine's segment. When no turn is in
-    // flight (`!wasWorking`), terminate immediately with SIGKILL after flush
-    // instead of waiting KILL_ESCALATE_MS (3 s) for a polite exit.
+    // writes can never land in the new engine's segment. With no turn in flight
+    // (idle, or its interruption settled) it ends at once after the flush, not
+    // after KILL_ESCALATE_MS (3 s) of a polite exit the switch would wait for.
     settleMs = lap()
-    await retireSwitchedSession(old, { immediate: !wasWorking })
+    await retireSwitchedSession(old, { immediate: !wasWorking || !engineDriver(fromEngine).switchTurn?.working(old) })
     retireMs = lap()
     sourceStopped = true
     if (plan) {

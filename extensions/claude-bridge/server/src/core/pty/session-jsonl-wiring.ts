@@ -20,6 +20,7 @@ import { publishSessionTitle, sendToClient, socketWritable, trySendToClient } fr
 import { extractTranscriptTitle } from './session-title'
 import { handleJsonlUserEntry } from './session-stats-recorder'
 import { accumulateJsonlStats, resetJsonlStats } from './session-jsonl-stats'
+import { conversationCostPublisher } from './conversation-cost-publisher'
 import type { PtySession, SessionConfig } from '../types/pty'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
@@ -202,9 +203,11 @@ function startJsonlWatcher(
     () => {
       frames.reset()
       resetJsonlStats(session)
+      conversationCostPublisher(session).reset()
     },
-    (entry) => {
+    (entry, end, file) => {
       accumulateJsonlStats(session, entry)
+      conversationCostPublisher(session).accept(entry, end, file)
       const detected = extractTranscriptTitle(entry)
       if (detected) publishSessionTitle(session, detected.title, detected.source)
     },

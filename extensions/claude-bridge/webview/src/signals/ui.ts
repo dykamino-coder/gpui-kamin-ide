@@ -24,6 +24,8 @@ export const pickedEffortByTab = signal(new Map<string, string>())
 // Старые сессии сохраняют свою доступную модель, даже если её нет в picker.
 export { DEFAULT_MODEL_ID }
 export const currentModel = signal(DEFAULT_MODEL_ID)
+/** A turn-ending error's "Switch model" asks the model menu to open (TurnErrorNotice). */
+export const modelMenuRequest = signal<{ at: number } | null>(null)
 
 export interface FileAttachment {
   path: string

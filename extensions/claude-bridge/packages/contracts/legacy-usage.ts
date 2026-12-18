@@ -4,14 +4,14 @@ interface Line {
   type?: unknown
   subtype?: unknown
   engine?: unknown
-  uuid?: string
-  parentUuid?: string | null
-  sessionId?: string
-  timestamp?: string
+  uuid?: string | undefined
+  parentUuid?: string | null | undefined
+  sessionId?: string | undefined
+  timestamp?: string | undefined
   usageKind?: unknown
 }
 export interface LegacyUsageState {
-  previous?: Line
+  previous?: Line | undefined
   contextBefore?: number
 }
 
