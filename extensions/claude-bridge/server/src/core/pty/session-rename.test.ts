@@ -166,7 +166,7 @@ describe('cross-engine /rename and bare /rename (magic-wand button)', () => {
         model: 'gpt-5',
         hostRetired: false,
       } as any,
-      { accountStatus: async () => ({ loggedIn: true }), rateLimits: async () => null } as any,
+      { accountStatus: async () => ({ loggedIn: true }), rateLimits: async () => null, knownModel: () => undefined } as any,
       transcript,
       '/work/demo',
       { reopen: vi.fn(), onDead: vi.fn() },
