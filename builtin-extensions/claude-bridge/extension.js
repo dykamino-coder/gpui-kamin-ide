@@ -9508,6 +9508,8 @@ var init_http_routes = __esm({
       "dashboard.health.refresh": post("/api/dashboard/health/refresh"),
       "dashboard.network.read": get("/api/dashboard/network-check"),
       "dashboard.network.run": post("/api/dashboard/network-check"),
+      "dashboard.network.custom.read": get("/api/dashboard/network-check/custom"),
+      "dashboard.network.custom.run": post("/api/dashboard/network-check/custom"),
       "dashboard.proxy.read": get("/api/dashboard/proxy-settings"),
       "dashboard.proxy.update": { method: "PUT", path: "/api/dashboard/proxy-settings" },
       "dashboard.proxy.reset": { method: "DELETE", path: "/api/dashboard/proxy-settings" },
