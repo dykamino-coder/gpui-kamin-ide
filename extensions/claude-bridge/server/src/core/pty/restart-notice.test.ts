@@ -44,21 +44,30 @@ function session(work: 'turn' | 'submission' | null, engine: PtySession['engine'
 const replayed = (entries: JsonlEntry[], engine: PtySession['engine'] = 'claude') =>
   transcriptFrames(engine, false, 's1').entries(entries, true, file).entries as JsonlEntry[]
 
-it.each(['claude', 'codex', 'antigravity'] as const)('%s: records a turn the restart cut, sends it and replays it once after the last row', (engine) => {
-  const { live, frames } = session('turn', engine)
-  const record = interruptedTurn(live)
-  expect(record).toBeTypeOf('function')
-  record?.()
-  const sent = frames.find((frame) => frame.type === 'jsonl:entries') as { entries: JsonlEntry[] } | undefined
-  expect(sent?.entries).toEqual([
-    expect.objectContaining({ type: 'system', subtype: TURN_INTERRUPTED, level: 'error', parentUuid: 'a1' }),
-  ])
-  const rows = readLogEntriesWithSwitches(file).map((item) => item.entry)
-  expect(rows.map((row) => row.uuid)).toEqual(['u1', 'a1'])
-  const shown = replayed(rows, engine)
-  expect(shown.map((row) => (row as { subtype?: string }).subtype ?? row.uuid)).toEqual(['u1', 'a1', TURN_INTERRUPTED])
-  expect(replayed(rows, engine).filter((row) => (row as { subtype?: string }).subtype === TURN_INTERRUPTED)).toHaveLength(1)
-})
+it.each(['claude', 'codex', 'antigravity'] as const)(
+  '%s: records a turn the restart cut, sends it and replays it once after the last row',
+  (engine) => {
+    const { live, frames } = session('turn', engine)
+    const record = interruptedTurn(live)
+    expect(record).toBeTypeOf('function')
+    record?.()
+    const sent = frames.find((frame) => frame.type === 'jsonl:entries') as { entries: JsonlEntry[] } | undefined
+    expect(sent?.entries).toEqual([
+      expect.objectContaining({ type: 'system', subtype: TURN_INTERRUPTED, level: 'error', parentUuid: 'a1' }),
+    ])
+    const rows = readLogEntriesWithSwitches(file).map((item) => item.entry)
+    expect(rows.map((row) => row.uuid)).toEqual(['u1', 'a1'])
+    const shown = replayed(rows, engine)
+    expect(shown.map((row) => (row as { subtype?: string }).subtype ?? row.uuid)).toEqual([
+      'u1',
+      'a1',
+      TURN_INTERRUPTED,
+    ])
+    expect(
+      replayed(rows, engine).filter((row) => (row as { subtype?: string }).subtype === TURN_INTERRUPTED),
+    ).toHaveLength(1)
+  },
+)
 
 it('records nothing for an idle chat or one only sending a message', () => {
   for (const work of [null, 'submission'] as const) {
