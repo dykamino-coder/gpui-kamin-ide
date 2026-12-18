@@ -1,5 +1,6 @@
 // The first frame of every session socket: create a chat or resume one.
 import { SUBMISSION_WIRE } from '@kamin/bridge-submissions'
+import { WIRE } from '../transport/wire-versions.js'
 import type { SessionCreateMessage, SessionResumeFrame } from './client-frames.js'
 import { historyStart } from './history.js'
 
@@ -29,10 +30,14 @@ export interface SessionStart {
 }
 
 /** The fields only the protocol sets; a host's start fields never carry them. */
-const PROTOCOL_FIELDS = ['type', 'token', 'cwd', 'cols', 'rows', 'protocolVersion', 'history', 'noSpawnOnNotFound', 'conversationId', 'previousSessionId'] as const
+const PROTOCOL_FIELDS = ['type', 'token', 'cwd', 'cols', 'rows', 'protocolVersion', 'wire', 'history', 'noSpawnOnNotFound', 'conversationId', 'previousSessionId'] as const
 
 /** A host's own fields of the start frame, as the server declares them. */
 export type StartFrameFields = Omit<Partial<SessionCreateMessage>, (typeof PROTOCOL_FIELDS)[number] | 'submissionWire'>
+
+/** What BridgeSessionOptions.start returns: the declared start fields, checked
+ *  by their types, and any further field a newer server reads. */
+export type SessionStartFields = StartFrameFields & { readonly [field: string]: unknown }
 
 export type SessionStartFrame = SessionCreateMessage | SessionResumeFrame
 
@@ -50,6 +55,8 @@ export function sessionStartFrame(start: SessionStart): SessionStartFrame {
     cols: START_COLUMNS,
     rows: START_ROWS,
     protocolVersion: CLIENT_STREAM_PROTOCOL,
+    // The session wire; the server answers with the one both speak.
+    wire: WIRE.session,
     // Newest submission format this client reads; the server answers with its own.
     submissionWire: SUBMISSION_WIRE,
     history: start.history ?? historyStart(),

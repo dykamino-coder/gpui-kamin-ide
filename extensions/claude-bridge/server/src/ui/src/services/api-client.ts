@@ -6,7 +6,7 @@ import type { EngineAccountError, EngineAccountStatus, EngineDeviceLogin } from 
 import type { NetworkCustomSnapshot, NetworkSnapshot } from '../../../shared/network-check'
 import type { HttpRouteName } from '@kamin/bridge-contracts/http-routes'
 import type { RouteArgs } from '@kamin/bridge-client/transport/http'
-import type { SessionRow } from './ws-client'
+import type { SessionRow } from './session-rows'
 import { callJson, callRoute, http, noteStatus } from './http'
 import {
   toCodexError,
@@ -153,11 +153,28 @@ export const api = {
     callJson('dashboard.proxy.update', { json: settings }) as Promise<ProxySettings>,
   resetProxySettings: () => callJson('dashboard.proxy.reset') as Promise<ProxySettings>,
   updateToken: (id: string, patch: { name?: string }) => callJson('token.update', { params: { id }, json: patch }),
-  uploadCaCert: (file: File) => {
+  uploadCaCert: (input: File | string) => {
     const form = new FormData()
-    form.append('cert', file)
-    return callJson('dashboard.proxy.cert', { form }) as Promise<ProxySettings & { path: string }>
+    if (typeof input === 'string') form.append('pem', input)
+    else form.append('cert', input)
+    return callJson('dashboard.proxy.cert', { form }) as Promise<
+      ProxySettings & { path: string; certificates: CaCertificateInfo[] }
+    >
   },
+  getCaCertInfo: () =>
+    callJson('dashboard.proxy.certInfo') as Promise<{
+      path: string | null
+      certificates: CaCertificateInfo[]
+      error?: string
+    }>,
+}
+
+export interface CaCertificateInfo {
+  subject: string
+  issuer: string
+  validFrom: string
+  validTo: string
+  fingerprint: string
 }
 
 export interface ProxySettings {

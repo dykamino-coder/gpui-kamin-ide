@@ -4,6 +4,7 @@ import { observeMcpCatalog } from '../stats/mcp-catalog'
 import { cancelForegroundCalls } from './mcp-foreground-calls'
 import { mcpInstructions } from './mcp-instructions'
 import { MODERN_MCP, TASK_EXTENSION, record, supportsTasks } from './mcp-modern'
+import { answerMcpInitialize } from '@kamin/bridge-contracts/mcp-revisions'
 import { logMcpRequest } from './mcp-request'
 import type { McpRequestContext } from './mcp-request-context'
 import { withResultSize } from './mcp-result-size'
@@ -13,6 +14,7 @@ export async function handleServerDiscover(context: McpRequestContext): Promise<
   const { body, session, reqStart, jsonResponse, jsonRpcResponse } = context
 
   session.mcpInitialized = true
+  session.mcpProtocolVersion = MODERN_MCP
   session.gatewayInstructions = mcpInstructions(supportsTasks(body.params), session.host)
   logMcpRequest(session, body.method, 'ok', undefined, Date.now() - reqStart)
   return jsonResponse(
@@ -32,9 +34,12 @@ export async function handleServerDiscover(context: McpRequestContext): Promise<
 export async function handleInitialize(context: McpRequestContext): Promise<Response> {
   const { body, sessionId, session, reqStart, jsonResponse, jsonRpcResponse } = context
 
-  // Read client's requested protocol version
-  const params = body.params as { protocolVersion?: string } | undefined
-  const clientVersion = params?.protocolVersion || '2024-11-05'
+  // The engine's requested revision, answered with one this server speaks
+  // (the same when it is supported, otherwise the newest), never an echo.
+  const requested = record(body.params)?.protocolVersion
+  const answered = answerMcpInitialize(requested)
+  session.mcpProtocolVersion = answered
+  session.mcpRequestedVersion = typeof requested === 'string' ? requested.slice(0, 64) : undefined
 
   session.mcpInitialized = true
   session.gatewayInstructions = mcpInstructions(supportsTasks(body.params), session.host)
@@ -51,7 +56,7 @@ export async function handleInitialize(context: McpRequestContext): Promise<Resp
 
   return jsonResponse(
     jsonRpcResponse(body.id, {
-      protocolVersion: clientVersion,
+      protocolVersion: answered,
       capabilities: {
         // listChanged: the extension's snapshot pushes are announced on the
         // GET SSE stream (mcp-tool-notify.ts). Resources/prompts have no

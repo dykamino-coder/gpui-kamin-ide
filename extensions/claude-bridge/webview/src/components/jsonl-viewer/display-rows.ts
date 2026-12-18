@@ -5,7 +5,6 @@ import type { RenderModel } from './derived-cache'
 import type { TurnBoundaryContext } from './turn-boundary-context'
 import { foldTurnSteps, type TurnStepsEntry } from './turn-steps'
 import { separateThinkingRows } from './thinking-rows'
-import { copyAssistantIdentity, stampAssistantIdentity } from './assistant-identity'
 
 export interface DisplayRows {
   model: RenderModel
@@ -16,7 +15,7 @@ export interface DisplayRows {
   index: TurnBoundaryContext['index']
   rows: JsonlEntryData[]
   folds: Map<string, TurnStepsEntry>
-  streams: [source: number, target: number, row: JsonlEntryData][]
+  streams: [source: number, target: number][]
   hiddenSystemCount: number
   hasPending: boolean
   ver: string
@@ -33,7 +32,7 @@ function streamPositions(source: JsonlEntryData[], rows: JsonlEntryData[]): Disp
     if (row.__streaming === undefined) continue
     while (target >= 0 && rows[target] !== row) target--
     if (target < 0) break
-    positions.push([i, target--, row])
+    positions.push([i, target--])
   }
   return positions
 }
@@ -53,13 +52,7 @@ export function displayRows(
   if (previous && previous.model === model && previous.receipts === receipts &&
       previous.hideSys === hideSys && previous.working === working &&
       previous.seen === seen && previous.index === index) {
-    for (const position of previous.streams) {
-      const [source, target, row] = position
-      const next = model.visibleMerged[source]!
-      copyAssistantIdentity(row, next)
-      previous.rows[target] = next
-      position[2] = next
-    }
+    for (const [source, target] of previous.streams) previous.rows[target] = model.visibleMerged[source]!
     return previous
   }
   const pending = receipts?.length ? pendingSubmissionRows(entries, receipts) : []
@@ -70,7 +63,6 @@ export function displayRows(
   const { rows, folds } = foldTurnSteps(separateThinkingRows(visible), {
     working, toolResults: model.toolResults, previous: previous?.folds, known, turnStartAt, pauses: model.workPauses,
   })
-  stampAssistantIdentity(rows)
   const receiptVersion = receipts?.map(item => `${item.id}:${item.state}:${item.uuid ?? ''}`).join(',') ?? ''
   return {
     model, receipts, hideSys, working, seen, index, rows, folds,

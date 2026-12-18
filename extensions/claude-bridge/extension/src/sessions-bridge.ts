@@ -1,5 +1,6 @@
-// Bind native sessions to Bridge conversations and mirror the active chat's title and settings.
+// Bind native sessions to Bridge conversations; mirror the active chat's title and settings.
 import { SessionIndicators } from './session-indicators'
+import { DisplayGap } from './display-gap'
 import { sessionMenu } from './session-menu'
 import type { SessionMenuResult } from '@kamin/bridge-contracts/session-menu'
 import * as kaminide from 'kaminide'
@@ -120,6 +121,7 @@ export class SessionsBridge {
     this.subs.push(
       kaminide.sessions.onDidChangeActiveSession((s) => {
         this.onActive(s, true)
+        if (s) this.displayGap.activated(s.id)
         this.publishDisplayGap()
       }),
     )
@@ -394,22 +396,20 @@ export class SessionsBridge {
     }
   }
 
-  /** Mark the ACTIVE session as showing-or-not. Only the active one can be in
-   *  the gap: every other session's chat is not on screen at all, so a stale
-   *  flag left on it would render as a permanent spinner nothing would clear. */
+  /** Mark the ACTIVE session as showing-or-not (display-gap.ts). Only it can be in the gap:
+   *  a stale flag left on an off-screen session would be a spinner nothing clears. */
   private publishDisplayGap(): void {
     const tm = this.host.getTabManager()
     const activeTab = tm.getActiveTabId()
     if (!activeTab) return
     const kid = this.tabToKamin.get(activeTab)
     if (!kid) return
-    const showing = getDisplayedTab() === activeTab
-    if (this.lastPublishedGap === `${kid}:${String(showing)}`) return
-    this.lastPublishedGap = `${kid}:${String(showing)}`
-    void kaminide.sessions.updateSession(kid, { metadata: { bridgeShowing: showing } })
+    this.displayGap.changed(kid, getDisplayedTab() === activeTab)
   }
 
-  private lastPublishedGap = ''
+  private readonly displayGap = new DisplayGap((kid, showing) => {
+    void kaminide.sessions.updateSession(kid, { metadata: { bridgeShowing: showing } })
+  })
 
   /** Native sessions whose chat tab was closed. Only the user opening the
    *  session again brings the tab back; the warm pool and a config change do not. */

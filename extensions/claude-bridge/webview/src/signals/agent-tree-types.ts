@@ -8,6 +8,8 @@ export interface AgentInfo {
    *  error = failed; terminated = kicked/shut down by the lead (not a natural
    *  finish). */
   status: 'running' | 'done' | 'error' | 'stopped' | 'terminated'
+  /** Why a running agent was ended without a record of its own (its engine's session ended). */
+  endReason?: string
   agentType?: string
   taskId?: string
   agentId?: string

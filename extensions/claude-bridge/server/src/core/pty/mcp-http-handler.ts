@@ -140,7 +140,7 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
     (body.id !== undefined && typeof body.id !== 'string' && typeof body.id !== 'number')
   )
     return c.json(jsonRpcError(undefined, -32600, 'Invalid request'), 400)
-  const negotiated = modernRequest(body, (name) => c.req.header(name))
+  const negotiated = modernRequest(body, (name) => c.req.header(name), session)
   const modern = negotiated.modern
   if (negotiated.error) return c.json({ jsonrpc: '2.0', id: body.id, error: negotiated.error }, 400)
   function jsonRpcResponse(id: string | number | undefined, result: unknown): unknown {

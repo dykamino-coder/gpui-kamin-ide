@@ -23,7 +23,8 @@ import {
 } from './core'
 import type { HealthCheck } from './core'
 import { errorLog } from './core/logging'
-import { getSetting, injectProxyEnv } from './core/config/settings'
+import { getSetting } from './core/config/settings'
+import { engineProcessEnv } from './core/network/process-env'
 import { initializeOutboundTls } from './core/proxy/outbound-tls'
 import { registeredTimers } from './core/utils/registered-timers'
 
@@ -228,8 +229,7 @@ async function startup(): Promise<void> {
       const { execFile } = await import('child_process')
       const { promisify } = await import('util')
       const execFileAsync = promisify(execFile)
-      const env = { ...process.env, HOME: process.env.HOME || '/home/bridge' } as Record<string, string>
-      injectProxyEnv(env)
+      const env = engineProcessEnv('claude', process.env, { HOME: process.env.HOME || '/home/bridge' })
       const cli = claudeInvocation(['--dangerously-skip-permissions', 'auth', 'status'], 'claude')
       const { stdout } = await execFileAsync(cli.command, cli.args, {
         timeout: 10_000,

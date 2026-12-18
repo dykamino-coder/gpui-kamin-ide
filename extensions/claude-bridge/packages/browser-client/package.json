@@ -13,7 +13,8 @@
     "./socket": "./src/socket.ts",
     "./tab-open": "./src/tab-open.ts",
     "./transport": "./src/transport.ts",
-    "./types": "./src/types.ts"
+    "./types": "./src/types.ts",
+    "./workspace-http": "./src/workspace-http.ts"
   },
   "description": "Sources of @kaminide/bridge-browser-client: framework-agnostic browser client of a Kamin Bridge workspace host.",
   "engines": {

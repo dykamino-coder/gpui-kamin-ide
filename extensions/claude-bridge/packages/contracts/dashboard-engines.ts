@@ -42,6 +42,10 @@ export type EngineConsoleCommand = {
   notice?: string
 } & ({ launch: string } | { account: 'login' | 'logout' })
 
+/** The console's plain shell: no engine command, the console's environment.
+ *  Launched on /ws/terminal with `engine` empty and `command` = `launch`. */
+export const CONSOLE_SHELL = { label: 'Shell', icon: 'fa-solid fa-terminal', launch: 'shell' } as const
+
 export interface EnginePresentation {
   /** Embedded licensed SVG paths in 0–24 coordinates. */
   icon: { paths: readonly string[] }
