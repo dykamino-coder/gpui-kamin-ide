@@ -29,7 +29,7 @@ import type { SubmissionTransport } from './submission-transport'
 import { registeredTimers } from '../utils/registered-timers'
 import { onInputActivity } from './input-activity'
 import { logSubmissionHold } from './submission-hold-log'
-import { actionNotTaken, cutInByDefault, mayCutIn, notWaiting } from './submission-cut-in'
+import { INTERRUPTING, actionNotTaken, cutInByDefault, mayCutIn, notWaiting } from './submission-cut-in'
 const { setTimeout, clearTimeout } = registeredTimers('cli-submissions.deadline')
 export type { SubmissionTransport } from './submission-transport'
 import {
@@ -380,7 +380,7 @@ export class CliSubmissions {
       if (this.abort()) {
         if (item.state === 'queued') {
           item.interrupt = true
-          item.warning = 'Interrupting the current turn before delivering this message.'
+          item.warning = INTERRUPTING
           this.emit(item)
         }
       } else if (item.state === 'queued') {

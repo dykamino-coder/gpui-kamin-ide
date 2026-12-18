@@ -1145,9 +1145,8 @@ export class CodexSessionBinding {
       () => this.turnOpen || this.agent.running || this.delivering > 0 || !!this.recovering,
       (item) => this.send(item),
       () => this.agent.running && !this.delivering && !this.recovering && !this.navigation.blocked,
-      () => {
-        void this.agent.interrupt()
-      },
+      // A reason when the turn could not be asked to end: codex's refusal, or none to end yet.
+      () => this.agent.interrupt().catch((refused: Error) => refused.message || 'ChatGPT refused to end the turn'),
     ))
   }
 

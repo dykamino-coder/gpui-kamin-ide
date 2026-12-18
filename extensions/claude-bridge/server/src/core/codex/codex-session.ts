@@ -440,13 +440,13 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
     return next
   }
 
-  /** Stop: the running turn and every running subagent it started. */
-  async interrupt(): Promise<void> {
+  /** Stop: the running turn and every running subagent it started. A reason when no turn could be asked to end. */
+  async interrupt(): Promise<string | undefined> {
     const turnId = this.activeTurnId
-    if (this.stopped || !this.threadId || !this.options.host.alive) return
+    if (this.stopped || !this.threadId || !this.options.host.alive) return 'ChatGPT is not running'
     const children = this.subagents.interrupt()
     if (turnId) await this.options.host.rpc.request('turn/interrupt', { threadId: this.threadId, turnId })
-    await children
+    return children.then(() => (turnId ? undefined : 'ChatGPT has not started the turn yet'))
   }
 
   /** Best-effort native thread rename; older app-servers without thread/name/set ignore it. */
