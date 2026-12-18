@@ -3,7 +3,7 @@ import type { PlanUsageData as UsageData } from '../../../shared/plan-usage'
 import type { McpUsageReport } from '@kamin/bridge-contracts/mcp-report'
 import type { DashboardEngine, DashboardEngineId } from '@kamin/bridge-contracts/dashboard-engines'
 import type { EngineAccountError, EngineAccountStatus, EngineDeviceLogin } from '@kamin/bridge-contracts/engine-account'
-import type { NetworkSnapshot } from '../../../shared/network-check'
+import type { NetworkCustomSnapshot, NetworkSnapshot } from '../../../shared/network-check'
 import type { HttpRouteName } from '@kamin/bridge-contracts/http-routes'
 import type { RouteArgs } from '@kamin/bridge-client/transport/http'
 import type { SessionRow } from './session-rows'
@@ -36,6 +36,14 @@ const engineQuery = (name: string) => (name === 'all' ? undefined : name)
 export const api = {
   getNetworkCheck: () => callJson('dashboard.network.read') as Promise<NetworkSnapshot>,
   startNetworkCheck: () => callJson('dashboard.network.run') as Promise<NetworkSnapshot>,
+  getCustomNetworkCheck: () => callJson('dashboard.network.custom.read') as Promise<NetworkCustomSnapshot>,
+  /** `ok: false` carries the server's refusal (400: the address is not valid). */
+  startCustomNetworkCheck: async (address: string) => {
+    const answer = await callRoute('dashboard.network.custom.run', { json: { address } })
+    return answer.ok
+      ? { ok: true as const, snapshot: answer.data as NetworkCustomSnapshot }
+      : { ok: false as const, status: answer.status, data: answer.data }
+  },
   getEngineAccount: (id: string, force = false) =>
     callJson('engine.account', { ...engine(id), ...forced(force) }) as Promise<EngineAccountStatus>,
   getEngineLimits: (id: string, force = false) =>

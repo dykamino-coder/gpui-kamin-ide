@@ -1,10 +1,27 @@
+/** Task statuses with their own presentation. A status outside the list is
+ *  still carried as written and shown as text; it never makes the notice raw. */
+export const TASK_STATUSES = ['completed', 'failed', 'stopped', 'running', 'cancelled'] as const
+export type KnownTaskStatus = (typeof TASK_STATUSES)[number]
+export type TaskStatus = KnownTaskStatus | (string & {})
+/** One lowercase word: the shape every runtime status has. */
+export const TASK_STATUS_WORD = '[a-z][a-z_-]{0,31}'
+const STATUS = new RegExp(`^${TASK_STATUS_WORD}$`)
+
+export function isTaskStatus(value: string | undefined): value is TaskStatus {
+  return !!value && STATUS.test(value)
+}
+export function isKnownTaskStatus(value: string): value is KnownTaskStatus {
+  return (TASK_STATUSES as readonly string[]).includes(value)
+}
+
+const MCP_TASK = new RegExp(`^MCP task ([\\w-]+) \\(([^()\\r\\n]+)\\) (${TASK_STATUS_WORD})\\.$`)
+
 /** Engine-independent notification produced by the MCP task runtime. */
 export function parseMcpTaskNotification(text: string): {
-  taskId: string; tool: string; status: 'completed' | 'failed' | 'stopped' | 'running'
+  taskId: string; tool: string; status: TaskStatus
 } | null {
-  const match = /^MCP task ([\w-]+) \(([^()\r\n]+)\) (completed|failed|stopped|running)\.$/.exec(text.trim())
-  return match ? { taskId: match[1]!, tool: match[2]!.split('/').at(-1)!,
-    status: match[3] as 'completed' | 'failed' | 'stopped' | 'running' } : null
+  const match = MCP_TASK.exec(text.trim())
+  return match ? { taskId: match[1]!, tool: match[2]!.split('/').at(-1)!, status: match[3]! } : null
 }
 
 /** Only a standalone runtime envelope is service text; mixed human text is not. */

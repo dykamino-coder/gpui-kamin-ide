@@ -445,6 +445,7 @@ button.turn-steps-summary:hover .turn-steps-note,
 .task-notification-status.failed { color: var(--accent-red); }
 .task-notification-status.running { color: var(--accent-blue); }
 .task-notification-status.stopped { color: var(--accent-yellow); }
+.task-notification-status.cancelled { color: var(--text-secondary); text-decoration: line-through; }
 .task-notification-details .block-tool-result { margin: 4px 0; }
 .task-notification-details .result-body { color: var(--text-primary); word-break: normal; overflow-wrap: anywhere; }
 .task-notification-details dl { margin: 8px 0; font-size: var(--fs-sm); }

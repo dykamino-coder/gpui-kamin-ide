@@ -221,3 +221,68 @@
     width: 100%;
   }
 }
+
+/* Check any address: above the groups, one line at every width. */
+.custom {
+  margin: 0 0 20px;
+}
+.custom label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.customField {
+  display: flex;
+  gap: 8px;
+}
+.customField input {
+  flex: 1 1 auto;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 7px 10px;
+  border: 1px solid var(--border-secondary);
+  border-radius: var(--radius-md);
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 13px;
+}
+.customField input:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 1px;
+}
+.customField input[aria-invalid='true'] {
+  border-color: var(--accent-red);
+}
+.customField .check {
+  flex: none;
+}
+.customHint,
+.customError {
+  margin: 6px 0 0;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.customHint {
+  color: var(--text-secondary);
+}
+.customError {
+  color: var(--accent-red);
+}
+/* Details can be long: selectable, scrollable and reachable by keyboard. */
+.tooltip {
+  user-select: text;
+  cursor: text;
+}
+.tooltip:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 1px;
+}
+/* The typed-address result sits above the engine columns: separate it below. */
+.supplement.customGroup {
+  border-top: 0;
+  border-bottom: 1px solid var(--border-primary);
+  margin: 0 0 18px;
+  padding: 0 0 14px;
+}
