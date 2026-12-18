@@ -1,3 +1,4 @@
+import type { StartFrameFields } from './start.js'
 import { historyModel } from './model-label.js'
 import { cachePosition } from './jsonl-cache-order.js'
 
@@ -169,7 +170,7 @@ export class TabEngine implements StartFields {
     this.host.infoChanged(effort, model)
   }
 
-  startFields(): Record<string, unknown> {
+  startFields(): StartFrameFields {
     const effort = this.unsentEffort || this.lastEffort || this.host.config.effort
     if (this.host.conversationId() && !this.host.pendingNewConversation())
       return { ...(this.engine ? { engine: this.engine } : {}), ...(effort ? { effort } : {}) }

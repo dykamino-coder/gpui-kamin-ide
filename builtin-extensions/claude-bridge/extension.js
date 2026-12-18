@@ -49177,6 +49177,719 @@ var import_crypto3 = require("crypto");
 // ../packages/host/main/ws/kaminide-tab.ts
 init_host_compat();
 
+// ../packages/submission-contract/bridge-context.ts
+var OPEN = "<bridge-context>";
+var CLOSE = "</bridge-context>";
+function withoutBridgeContext(text4) {
+  const start = text4.indexOf(OPEN);
+  if (start < 0) return text4;
+  const end = text4.lastIndexOf(CLOSE);
+  if (end < start) return text4;
+  return `${text4.slice(0, start)}
+${text4.slice(end + CLOSE.length)}`.replace(SIGNATURE, "").trim();
+}
+var SIGNATURE = /<!-- bridge-context hmac=[a-f0-9]{64} length=\d+ -->\n?/g;
+
+// ../packages/submission-contract/prompt-text.ts
+var WRAPPED = /<pasted_content id="([^"]*)">\n?([\s\S]*?)\n?<\/pasted_content id="\1">/g;
+function withoutPasteWrapper(text4) {
+  if (!text4.includes("<pasted_content")) return text4;
+  const unwrapped = text4.replace(WRAPPED, (_all, _id, inner) => inner);
+  return unwrapped === text4 ? text4 : unwrapped.trim();
+}
+function normalizePrompt(text4) {
+  const visible = withoutPasteWrapper(withoutBridgeContext(text4)).trim();
+  return /[^\S ]| {2}/.test(visible) ? visible.replace(/\s+/g, " ") : visible;
+}
+function isMainTranscriptRow(row) {
+  return !row.isMeta && !row.isSidechain && !row.agentId && !row.subagentId;
+}
+function mainPromptText(row) {
+  if (!isMainTranscriptRow(row)) return;
+  if (row.type === "attachment") {
+    const attachment = row.attachment;
+    if (attachment?.type === "queued_command" && typeof attachment.prompt === "string") return attachment.prompt;
+    return;
+  }
+  if (row.type !== "user") return;
+  const content = row.message?.content;
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return;
+  const texts = [];
+  for (const block of content) {
+    if (block?.type === "tool_result") return;
+    if (block?.type === "text" && typeof block.text === "string") texts.push(block.text);
+  }
+  if (texts.length) return texts.join("\n");
+}
+
+// ../packages/submission-contract/submission-match.ts
+function queueWatermark(entries2) {
+  return entries2.reduce((max, row) => Math.max(max, row._ord ?? -1), -1);
+}
+function queueRowIdentity(row) {
+  if (row.uuid) return `uuid:${row.uuid}`;
+  if (typeof row._ord === "number") return `ord:${row._ord}`;
+}
+function attachmentOnly(content) {
+  const lines = content.trim().split(/\r?\n/);
+  return lines.every((line) => /^(?:\/|[A-Za-z]:[\\/]).*\.(?:png|jpg|jpeg|gif|webp|svg|pdf)$/i.test(line.trim()));
+}
+var IMAGE_PLACEHOLDER = /^(?:\[Image #\d+\]\s*)+$/i;
+function typedCommand(text4) {
+  const match = /^\s*\/([A-Za-z][\w:-]*)(?:[ \t]+([^\n]*))?(?:\n|$)/.exec(text4);
+  return match ? `${match[1].toLowerCase()} ${normalizePrompt(match[2] ?? "")}` : void 0;
+}
+function recordedCommand(text4) {
+  const name = /<command-name>\s*\/?([^<\s]+)\s*<\/command-name>/i.exec(text4)?.[1];
+  if (!name) return void 0;
+  return `${name.toLowerCase()} ${normalizePrompt(/<command-args>([\s\S]*?)<\/command-args>/i.exec(text4)?.[1] ?? "")}`;
+}
+var COMMAND_OUTPUT = /^\s*<local-command-(?:stdout|stderr|caveat)>/i;
+function firstEligible(rows, cursor, item) {
+  let lo = 0, hi = rows.length;
+  while (lo < hi) {
+    const mid = lo + hi >>> 1;
+    if (rows[mid].position < cursor) lo = mid + 1;
+    else hi = mid;
+  }
+  for (; lo < rows.length; lo++) {
+    const row = rows[lo];
+    if (!(row.ord > item.afterOrd) || item.requireOrdinal && typeof row.entry._ord !== "number") continue;
+    if (item.requireUuid && !row.entry.uuid) continue;
+    if (item.uuid && row.entry.uuid !== item.uuid) continue;
+    if (row.entry.submissionId && row.entry.submissionId !== item.id) continue;
+    if (item.engine && row.entry.engine && row.entry.engine !== item.engine) continue;
+    if (item.notBefore !== void 0 && Number.isFinite(row.ts) && row.ts < item.notBefore - 2e3) continue;
+    return row;
+  }
+}
+function matchSubmissionQueue(items, entries2, consumed) {
+  if (!items.length) return [];
+  const oldest = items.reduce((min, item) => Math.min(min, item.afterOrd), Infinity);
+  const rows = /* @__PURE__ */ new Map();
+  const commands8 = /* @__PURE__ */ new Map();
+  const attachments = [];
+  const pending5 = items.map((item) => {
+    const text4 = item.uuid ? "" : normalizePrompt(item.content);
+    const command = item.uuid ? void 0 : typedCommand(item.content);
+    rows.set(text4, []);
+    if (command !== void 0) commands8.set(command, []);
+    return { item, text: text4, command };
+  });
+  const identities = /* @__PURE__ */ new Map();
+  for (const { item } of pending5) identities.set(item.uuid ? `uuid:${item.uuid}` : `id:${item.id}`, []);
+  const textFallback = items.some((item) => !item.uuid);
+  const seen = /* @__PURE__ */ new Set();
+  for (const [position3, entry] of entries2.entries()) {
+    const identity2 = queueRowIdentity(entry);
+    if (identity2 && (consumed?.has(identity2) || seen.has(identity2))) continue;
+    if (identity2) seen.add(identity2);
+    const ord = entry._ord ?? Number.MAX_SAFE_INTEGER;
+    if (ord <= oldest) continue;
+    const key2 = entry.submissionId ? `id:${entry.submissionId}` : `uuid:${entry.uuid}`;
+    const direct = identities.get(key2) ?? (entry.submissionId ? identities.get(`uuid:${entry.uuid}`) : void 0);
+    if (direct && mainPromptText(entry) !== void 0) {
+      direct.push({ entry, position: position3, ord, ts: entry.timestamp ? Date.parse(entry.timestamp) : NaN });
+      continue;
+    }
+    if (entry.submissionId || !textFallback) continue;
+    let text4;
+    let command;
+    let repeated;
+    if (entry.type === "attachment") {
+      const prompt = mainPromptText(entry);
+      if (prompt === void 0) continue;
+      text4 = normalizePrompt(prompt);
+    } else if (entry.type === "system" && isMainTranscriptRow(entry) && typeof entry.content === "string" && /<command-name>/i.test(entry.content)) {
+      text4 = normalizePrompt(entry.content);
+      command = recordedCommand(entry.content);
+    } else if (entry.type === "user") {
+      const content = entry.message?.content;
+      const raw = mainPromptText(entry);
+      if (raw === void 0) continue;
+      const visible = withoutBridgeContext(raw);
+      if (COMMAND_OUTPUT.test(visible)) continue;
+      command = recordedCommand(visible);
+      text4 = normalizePrompt(visible);
+      if (!command && Array.isArray(content) && content.length > 1 && typeof content[0]?.text === "string" && content.every((block) => block?.type === "text" && block.text === content[0].text)) {
+        repeated = normalizePrompt(content[0].text);
+      }
+    } else continue;
+    const exact = rows.get(text4);
+    const echo = command && commands8.get(command);
+    const duplicate = repeated && rows.get(repeated);
+    const image = !command && IMAGE_PLACEHOLDER.test(text4);
+    if (!exact && !echo && !duplicate && !image) continue;
+    const row = { entry, position: position3, ord, ts: entry.timestamp ? Date.parse(entry.timestamp) : NaN };
+    exact?.push(row);
+    if (echo) echo.push(row);
+    if (duplicate && duplicate !== exact) duplicate.push(row);
+    if (image) attachments.push(row);
+  }
+  const matches = [];
+  let cursor = 0;
+  const used = /* @__PURE__ */ new Set();
+  const directMatches = /* @__PURE__ */ new Map();
+  for (const { item } of pending5) {
+    const candidates = identities.get(item.uuid ? `uuid:${item.uuid}` : `id:${item.id}`) ?? [];
+    const match = firstEligible(
+      candidates.filter((row) => !used.has(row.position)),
+      0,
+      item
+    );
+    if (match) {
+      directMatches.set(item, match);
+      used.add(match.position);
+    }
+  }
+  for (const { item, text: text4, command } of pending5) {
+    let match = directMatches.get(item);
+    const available2 = (rows2) => rows2.filter((row) => !used.has(row.position));
+    if (!match && !item.uuid) match = firstEligible(available2(rows.get(text4)), cursor, item);
+    if (!match && !item.uuid && command !== void 0) {
+      const echo = firstEligible(available2(commands8.get(command)), cursor, item);
+      if (echo) match = echo;
+    }
+    if (!match && !item.uuid && attachments.length && attachmentOnly(item.content))
+      match = firstEligible(available2(attachments), cursor, item);
+    if (match) {
+      matches.push({ item, entry: match.entry });
+      used.add(match.position);
+      if (!directMatches.has(item)) cursor = match.position + 1;
+    }
+  }
+  return matches;
+}
+
+// ../packages/submission-contract/submission-queue.ts
+function retainDeliveryProgress(previous, receipt) {
+  if (previous?.committed) receipt.committed = true;
+  receipt.fallbackQueue = mergeFallbackQueue(previous?.fallbackQueue, receipt.fallbackQueue);
+}
+function mergeFallbackQueue(previous, update) {
+  if (!previous) return update;
+  return {
+    ...previous,
+    ...update,
+    ...previous.consumed ? { consumed: true } : {},
+    ...previous.dismissed ? { dismissed: true } : {}
+  };
+}
+var SERVER_OWNED = /* @__PURE__ */ new Set(["queued", "sending", "native"]);
+var RECEIPT_PREVIEW_CHARS = 4096;
+function receiptForView(update) {
+  if (typeof update.text !== "string" && update.restore === void 0) return update;
+  const { text: text4, restore: _restore, ...rest } = update;
+  if (typeof text4 !== "string") return rest;
+  const shown = withoutBridgeContext(text4);
+  return shown.length > RECEIPT_PREVIEW_CHARS ? { ...rest, preview: shown.slice(0, RECEIPT_PREVIEW_CHARS), truncated: true } : { ...rest, preview: shown };
+}
+function eventForView(channel, args) {
+  if (channel !== "session:submission" || !args[1] || typeof args[1] !== "object") return args;
+  return [args[0], receiptForView(args[1]), ...args.slice(2)];
+}
+var LOST_RECEIPT_WARNING = "Bridge server no longer tracks this message after a restart. Check the transcript before resending.";
+function unresolvedReceipt(receipt) {
+  return !receipt.committed && !receipt.uuid && receipt.state === "uncertain" && !!receipt.text;
+}
+function lostAfterSnapshot(receipt, known) {
+  return !receipt.committed && !receipt.uuid && SERVER_OWNED.has(receipt.state) && !known.has(receipt.id);
+}
+function needsTextMatch(receipt, owner2) {
+  if (receipt.committed || receipt.uuid || receipt.fallbackQueue?.consumed) return false;
+  if (owner2 === "view" && (receipt.fallbackQueue || receipt.truncated)) return false;
+  return receipt.state === "fallback" && !!receipt.fallbackQueue || unresolvedReceipt(receipt);
+}
+function matchReceiptsToTranscript(receipts, entries2, consumed, owner2) {
+  const items = [];
+  for (const receipt of receipts) {
+    const queue = receipt.fallbackQueue;
+    if (!needsTextMatch(receipt, owner2)) continue;
+    if (queue && receipt.state === "fallback") {
+      items.push({
+        id: receipt.id,
+        engine: receipt.engine,
+        content: receipt.text ?? "",
+        afterOrd: queue.afterOrd,
+        enqueuedAt: queue.enqueuedAt
+      });
+    } else {
+      items.push({
+        id: receipt.id,
+        engine: receipt.engine,
+        content: receipt.text,
+        enqueuedAt: 0,
+        afterOrd: queue?.afterOrd ?? receipt.afterOrd ?? -1,
+        ...receipt.createdAt !== void 0 ? { notBefore: receipt.createdAt } : { requireOrdinal: true }
+      });
+    }
+  }
+  return matchSubmissionQueue(items, entries2, consumed).map(({ item, entry }) => ({ id: item.id, entry }));
+}
+
+// ../packages/submission-contract/submission-lifecycle.ts
+function endSubmission(receipt, how) {
+  if (receipt.committed || receipt.rejected || receipt.state === "cancelled") return receipt;
+  switch (how.end) {
+    case "delivered":
+      return { ...receipt, committed: true, actions: [] };
+    case "returned":
+      return {
+        ...receipt,
+        state: "cancelled",
+        rejected: true,
+        cancelable: false,
+        retryable: false,
+        actions: [],
+        warning: how.warning,
+        ...how.restore ? { restore: how.restore } : {}
+      };
+    case "unconfirmed":
+      return {
+        ...receipt,
+        state: "uncertain",
+        cancelable: !!how.cancel,
+        actions: [
+          ...how.retry ? ["push"] : [],
+          ...how.cancel ? ["cancel"] : [],
+          ...!how.retry && !how.cancel ? ["dismiss"] : []
+        ],
+        ...how.retry ? { retryable: true } : {},
+        warning: how.warning
+      };
+    case "withdrawn":
+      return {
+        ...receipt,
+        state: "cancelled",
+        retryable: false,
+        cancelable: false,
+        actions: [],
+        warning: void 0
+      };
+  }
+}
+function obsoleteSubmission(previous, next) {
+  if (!previous || next.kept !== void 0 || next.actionRejected) return false;
+  if (previous.committed || previous.fallbackQueue?.consumed) {
+    if (next.rejected || next.state === "cancelled") return true;
+    if (next.state === "uncertain" || next.state === "queued" || next.state === "sending" || next.state === "native")
+      return true;
+  }
+  if (previous.rejected || previous.state === "cancelled") return true;
+  return previous.state === "read" && !!next.snapshot && (next.state === "queued" || next.state === "sending" || next.state === "native");
+}
+function reconcileReturn(receipt, kind) {
+  if (!kind || receipt.committed) return;
+  if (kind === "queue") {
+    if (receipt.fallbackQueue) receipt.fallbackQueue = { ...receipt.fallbackQueue, dismissed: true };
+  } else {
+    receipt.state = "cancelled";
+    receipt.rejected = true;
+    receipt.kept = null;
+  }
+}
+var join4 = (a, b) => a && b ? `${a}
+${b}` : a || b;
+function withReturned(draft2, returned, block) {
+  const continues = !!block && block.attachments <= draft2.attachments.length && (!block.text || draft2.text === block.text || draft2.text[block.text.length] === "\n" && draft2.text.startsWith(block.text));
+  const head2 = continues ? block.text : "";
+  let rest = draft2.text.slice(head2.length);
+  if (head2 && rest.startsWith("\n")) rest = rest.slice(1);
+  const at2 = continues ? block.attachments : 0;
+  let attachments = draft2.attachments;
+  if (returned.attachments.length) {
+    const held = new Set(attachments.map((item) => item.path));
+    const fresh = returned.attachments.filter((item) => {
+      if (held.has(item.path)) return false;
+      held.add(item.path);
+      return true;
+    });
+    if (fresh.length) attachments = [...attachments.slice(0, at2), ...fresh, ...attachments.slice(at2)];
+  }
+  const text4 = join4(head2, returned.text);
+  return {
+    draft: { text: join4(text4, rest), attachments },
+    block: {
+      text: text4,
+      attachments: at2 + (attachments.length - draft2.attachments.length)
+    }
+  };
+}
+var sameFiles = (a, b) => a.attachments.length === b.attachments.length && a.attachments.every((item, i) => item.path === b.attachments[i].path);
+var NEWER_INPUT = "the input holds what was written after this message was sent";
+function returnInto(draft2, returned, block, asked, unedited = false) {
+  if (!asked) {
+    if (draft2.text === returned.text && sameFiles(draft2, returned)) return { verdict: "held" };
+    const untouched = !!block && draft2.text === block.text && draft2.attachments.length === block.attachments;
+    const empty4 = !draft2.text.trim() && !draft2.attachments.length;
+    if (!empty4 && !untouched && !unedited) return { verdict: "keep" };
+    if (empty4 && draft2.text) draft2 = { text: "", attachments: draft2.attachments };
+  }
+  return { verdict: "put", ...withReturned(draft2, returned, block) };
+}
+var ReturnOnce = class {
+  constructor(limit = 4096) {
+    this.limit = limit;
+  }
+  limit;
+  taken = /* @__PURE__ */ new Map();
+  /** True the first time this owner sees this return. */
+  take(owner2, id) {
+    const key2 = JSON.stringify([owner2, id]);
+    if (this.taken.has(key2)) return false;
+    this.taken.set(key2, owner2);
+    if (this.taken.size > this.limit) this.taken.delete(this.taken.keys().next().value);
+    return true;
+  }
+  /** The owner is gone (its tab closed): its ids may be used again. */
+  forget(owner2) {
+    for (const [key2, held] of this.taken) if (held === owner2) this.taken.delete(key2);
+  }
+};
+
+// ../packages/submission-contract/receipt-identities.ts
+function confirmedReceiptIds(entries2, receipts, consumed) {
+  const blocked = new Set(
+    receipts.filter((item) => item.committed).flatMap(
+      (item) => [item.uuid, item.matchedRow?.startsWith("uuid:") ? item.matchedRow.slice(5) : void 0].filter(Boolean)
+    )
+  );
+  const wanted = /* @__PURE__ */ new Map();
+  for (const item of receipts) {
+    if (item.uuid && !item.committed && !blocked.has(item.uuid) && !wanted.has(item.uuid)) wanted.set(item.uuid, item);
+  }
+  const confirmed = /* @__PURE__ */ new Set();
+  for (let index = entries2.length - 1; index >= 0 && wanted.size; index--) {
+    const entry = entries2[index];
+    const item = entry.uuid && wanted.get(entry.uuid);
+    if (!item || consumed?.has(`uuid:${entry.uuid}`) || entry.submissionId && entry.submissionId !== item.id) continue;
+    if (item.engine && entry.engine && item.engine !== entry.engine) continue;
+    if (mainPromptText(entry) === void 0) continue;
+    confirmed.add(item.id);
+    wanted.delete(entry.uuid);
+  }
+  return confirmed;
+}
+
+// ../packages/submission-contract/navigation.ts
+function parseNavigationDraft(value2) {
+  if (!value2 || typeof value2 !== "object") return void 0;
+  const d = value2;
+  if (typeof d.text !== "string" || d.text.length > 2e6 || !Array.isArray(d.attachments) || d.attachments.length > 64)
+    return void 0;
+  if (d.attachments.some(
+    (a) => !a || typeof a.path !== "string" || !a.path || typeof a.name !== "string" || typeof a.ext !== "string" || a.dataUri !== void 0 && typeof a.dataUri !== "string"
+  ))
+    return void 0;
+  return {
+    text: d.text,
+    attachments: d.attachments.map((a) => ({
+      path: a.path,
+      name: a.name,
+      ext: a.ext
+    }))
+  };
+}
+
+// ../packages/submission-contract/wire-validation.ts
+var SubmissionContractError = class extends Error {
+  constructor(field = "", kind = "shape") {
+    super(field ? `Invalid submission contract: ${field}` : "Invalid submission contract");
+    this.field = field;
+    this.kind = kind;
+    this.name = "SubmissionContractError";
+  }
+  field;
+  kind;
+};
+function invalid(kind = "shape") {
+  throw new SubmissionContractError("", kind);
+}
+function object(value2) {
+  if (!value2 || typeof value2 !== "object" || Array.isArray(value2)) return invalid();
+  return value2;
+}
+function string(value2) {
+  return typeof value2 === "string" ? value2 : invalid();
+}
+function boolean(value2) {
+  return typeof value2 === "boolean" ? value2 : invalid();
+}
+function timestamp(value2) {
+  return typeof value2 === "number" && Number.isFinite(value2) && value2 >= 0 ? value2 : invalid();
+}
+function oneOf(...values2) {
+  return (value2) => values2.includes(value2) ? value2 : invalid("value");
+}
+function strings(value2) {
+  if (!Array.isArray(value2)) return invalid();
+  return value2.map(string);
+}
+function required(read3) {
+  return { read: read3, required: true };
+}
+function optional(read3) {
+  return { read: read3, required: false };
+}
+function droppable(read3) {
+  return { read: read3, required: false, dropInvalid: true };
+}
+function at(key2, error) {
+  if (!(error instanceof SubmissionContractError)) throw error;
+  return new SubmissionContractError(error.field ? `${key2}.${error.field}` : key2, error.kind);
+}
+function shape(value2, schema2, dropped) {
+  const source = object(value2);
+  const result = {};
+  for (const key2 of Object.keys(schema2)) {
+    const rule = schema2[key2];
+    const item = source[key2];
+    if (item === void 0) {
+      if (rule.required) throw new SubmissionContractError(key2);
+      continue;
+    }
+    try {
+      result[key2] = rule.read(item);
+    } catch (error) {
+      const failure3 = at(key2, error);
+      if (rule.required) throw failure3;
+      if (dropped) dropped.push(failure3.field);
+      else if (!rule.dropInvalid) throw failure3;
+    }
+  }
+  return result;
+}
+
+// ../packages/submission-contract/wire-version.ts
+var SUBMISSION_WIRE = 1;
+var SUBMISSION_WIRE_VALUES = {
+  1: {
+    state: ["queued", "sending", "native", "read", "cancelled", "uncertain", "fallback"],
+    action: ["cancel", "push", "interrupt", "steer", "close-dialog", "dismiss"],
+    localResponseKind: ["session-help"]
+  }
+};
+var STATE_FALLBACK = {};
+function peerSubmissionWire(stated) {
+  return typeof stated === "number" && Number.isInteger(stated) && stated >= SUBMISSION_WIRE ? SUBMISSION_WIRE : 1;
+}
+
+// ../packages/submission-contract/submission-validation.ts
+function draft(value2) {
+  return parseNavigationDraft(value2) ?? invalid();
+}
+function context(value2) {
+  return shape(value2, { original: optional(draft) });
+}
+function navigation(value2) {
+  return shape(value2, {
+    id: optional(string),
+    title: required(string),
+    detail: required(string),
+    cancel: optional(string),
+    choices: optional((v) => {
+      if (!Array.isArray(v)) return invalid();
+      return v.map(
+        (choice) => shape(choice, {
+          label: required(string),
+          command: required(string)
+        })
+      );
+    }),
+    restore: optional(
+      (v) => shape(v, {
+        requestId: required(string),
+        draft: required(draft),
+        acknowledge: required(string)
+      })
+    ),
+    restoreGrant: optional(
+      (v) => shape(v, {
+        requestId: required(string),
+        draft: required(draft)
+      })
+    )
+  });
+}
+var values = SUBMISSION_WIRE_VALUES[SUBMISSION_WIRE];
+var version = optional(oneOf(SUBMISSION_WIRE));
+var requestSchema = {
+  type: required(oneOf("session:submitText")),
+  wireVersion: version,
+  data: required(string),
+  submissionId: optional(string),
+  submissionContext: droppable(context)
+};
+var actionSchema = {
+  type: required(oneOf("session:submission-action")),
+  wireVersion: version,
+  id: required(string),
+  action: required(oneOf(...values.action)),
+  dialogEpoch: optional(string)
+};
+var receiptSchema = {
+  type: required(oneOf("session:submission")),
+  sessionId: optional(string),
+  wireVersion: version,
+  id: required(string),
+  text: optional(string),
+  state: optional(oneOf(...values.state)),
+  uuid: optional(string),
+  cancelable: optional(boolean),
+  retryable: optional(boolean),
+  actions: optional((v) => {
+    if (!Array.isArray(v)) return invalid();
+    return v.map(oneOf(...values.action));
+  }),
+  warning: optional(string),
+  notice: optional(string),
+  capable: optional(boolean),
+  createdAt: optional(timestamp),
+  known: optional(strings),
+  navigation: optional(navigation),
+  actionRejected: optional(boolean),
+  localResponse: optional(string),
+  localResponseKind: optional(oneOf(...values.localResponseKind)),
+  localResponseEngine: optional(string),
+  localResponseTitle: optional(string),
+  receiptMissing: optional(boolean),
+  dialogEpoch: optional(string),
+  rejected: optional(boolean),
+  restore: optional(draft),
+  snapshot: optional(boolean),
+  committed: optional(boolean)
+};
+function parseSubmissionRequest(value2) {
+  return shape(value2, requestSchema);
+}
+function parseSubmissionAction(value2) {
+  return shape(value2, actionSchema);
+}
+function readSubmissionFrame(value2) {
+  const frame = object(value2);
+  try {
+    if (frame.type === "session:submitText") return { ok: true, frame: parseSubmissionRequest(frame), dropped: [] };
+    if (frame.type === "session:submission-action")
+      return { ok: true, frame: parseSubmissionAction(frame), dropped: [] };
+    if (frame.type === "session:submission") {
+      const dropped = [];
+      return {
+        ok: true,
+        frame: shape(frame, receiptSchema, dropped),
+        dropped
+      };
+    }
+  } catch (error) {
+    if (!(error instanceof SubmissionContractError)) throw error;
+    return { ok: false, refusal: refusalOf(frame, error) };
+  }
+  return { ok: true, frame: value2, dropped: [] };
+}
+function refusalOf(frame, error) {
+  const type = frame.type;
+  const id = type === "session:submitText" ? frame.submissionId : frame.id;
+  return {
+    type,
+    ...typeof id === "string" ? { id } : {},
+    ...type === "session:submitText" && typeof frame.data === "string" ? { text: frame.data } : {},
+    field: error.field,
+    reason: error.field === "wireVersion" ? "version" : error.kind
+  };
+}
+function encodeSubmissionFrame(value2, peer = 1) {
+  const frame = object(value2);
+  const known = SUBMISSION_WIRE_VALUES[peer];
+  const dropped = [];
+  let out = value2;
+  if (frame.type === "session:submitText") out = parseSubmissionRequest(frame);
+  else if (frame.type === "session:submission-action") {
+    const action = parseSubmissionAction(frame);
+    if (!known.action.includes(action.action))
+      throw new SubmissionContractError("action", "value");
+    out = action;
+  } else if (frame.type === "session:submission") {
+    const receipt = shape(frame, receiptSchema, dropped);
+    if (receipt.state && !known.state.includes(receipt.state))
+      receipt.state = STATE_FALLBACK[receipt.state] ?? "uncertain";
+    if (receipt.localResponseKind && !known.localResponseKind.includes(receipt.localResponseKind)) {
+      delete receipt.localResponseKind;
+      dropped.push("localResponseKind");
+    }
+    out = receipt;
+  }
+  return { json: JSON.stringify(out), dropped };
+}
+function serializeSubmissionFrame(value2, peer = 1) {
+  return encodeSubmissionFrame(value2, peer).json;
+}
+
+// ../packages/client/transport/frames.ts
+function encodeFrame(frame, peer = 1) {
+  return serializeSubmissionFrame(frame, peer);
+}
+function writeFrame(socket, frame, peer = 1) {
+  socket.send(typeof frame === "string" ? frame : encodeFrame(frame, peer));
+}
+function parseFrame(raw) {
+  let frame;
+  readFrame(raw, (msg) => frame = msg);
+  return frame;
+}
+function readFrame(raw, dispatch) {
+  const text4 = raw.toString();
+  let msg;
+  try {
+    msg = JSON.parse(text4);
+  } catch (error) {
+    return { kind: "malformed", bytes: text4.length, error: error instanceof Error ? error.name : "Error" };
+  }
+  if (!msg || typeof msg !== "object" || Array.isArray(msg) || typeof msg.type !== "string") {
+    return { kind: "malformed", bytes: text4.length, error: "Not a message" };
+  }
+  const read3 = readSubmissionFrame(msg);
+  if (!read3.ok) return { kind: "skipped", type: msg.type, bytes: text4.length, field: read3.refusal.field };
+  msg = read3.frame;
+  try {
+    dispatch(msg);
+    return read3.dropped.length ? { kind: "ok", type: msg.type, dropped: read3.dropped } : { kind: "ok" };
+  } catch (error) {
+    return { kind: "failed", type: msg.type, bytes: text4.length, error: error instanceof Error ? error.message : String(error) };
+  }
+}
+function statedSubmissionWire(msg, current2) {
+  if (msg.type !== "session:created" && msg.type !== "session:started") return current2;
+  return peerSubmissionWire(msg.submissionWire);
+}
+function describeLostFrame(outcome) {
+  return outcome.kind === "malformed" ? `unreadable server frame (${outcome.bytes} chars, ${outcome.error})` : `server event ${outcome.type} (${outcome.bytes} chars) failed: ${outcome.error}`;
+}
+var DegradedFrames = class {
+  count = 0;
+  reported = /* @__PURE__ */ new Set();
+  settle(outcome, label) {
+    if (outcome.kind !== "ok" && outcome.kind !== "skipped") return false;
+    const fields2 = outcome.kind === "skipped" ? [outcome.field] : outcome.dropped;
+    if (!fields2) return true;
+    this.count += 1;
+    const key2 = `${outcome.kind}:${outcome.type}:${fields2.join(",")}`;
+    if (this.reported.has(key2)) return true;
+    this.reported.add(key2);
+    const what = outcome.kind === "skipped" ? "skipped server event" : "read server event without";
+    console.warn(`[Bridge] ${label}: ${what} ${outcome.type} field(s) ${fields2.join(", ")} (newer or faulty server)`);
+    return true;
+  }
+};
+var LOST_FRAME_RESYNC_MS = 6e4;
+var LostFrames = class {
+  lastResync = -Infinity;
+  shouldResync(now) {
+    if (now - this.lastResync < LOST_FRAME_RESYNC_MS) return false;
+    this.lastResync = now;
+    return true;
+  }
+};
+
 // ../packages/contracts/model-id.ts
 function isSafeModelId(value2) {
   return typeof value2 === "string" && /^[A-Za-z0-9][A-Za-z0-9._:@/[\]-]{0,159}$/.test(value2);
@@ -49261,7 +49974,7 @@ function encode(outcome, sessionId) {
   const envelope = { ...outcome };
   delete envelope.sessionId;
   envelope.sessionId = sessionId;
-  return JSON.stringify(envelope);
+  return encodeFrame(envelope);
 }
 function rebind(slot, sessionId) {
   const suffix = ',"sessionId":' + JSON.stringify(slot.sessionId) + "}";
@@ -49487,7 +50200,7 @@ var TabElicitations = class {
    *  questions still open in the SAME server session, for every engine. */
   respond(requestId, action, content) {
     if (!this.pending.has(requestId) || this.answers.has(requestId)) return "unknown";
-    this.answers.set(requestId, { frame: { type: "elicitation:response", requestId, action, content }, sent: false });
+    this.answers.set(requestId, { frame: { type: "elicitation:response", requestId, action, ...content ? { content } : {} }, sent: false });
     this.deliver(requestId);
     return "answered";
   }
@@ -50334,7 +51047,7 @@ var ConfigHandshake = class {
     if (!wait3?.held || !wait3.result) return;
     this.wait = null;
     if (!this.host.current(wait3.sock)) return;
-    this.host.send({ type: "session:config-ready", attachId: wait3.attachId, ...wait3.result });
+    this.host.send({ type: "session:config-ready", ...wait3.attachId ? { attachId: wait3.attachId } : {}, ...wait3.result });
   }
 };
 
@@ -50367,708 +51080,6 @@ function stickyRefusal(previous, next, intentional) {
   if (next.closeCode === SESSION_LIMIT_CLOSE_CODE) return "session-limit";
   return previous;
 }
-
-// ../packages/submission-contract/bridge-context.ts
-var OPEN = "<bridge-context>";
-var CLOSE = "</bridge-context>";
-function withoutBridgeContext(text4) {
-  const start = text4.indexOf(OPEN);
-  if (start < 0) return text4;
-  const end = text4.lastIndexOf(CLOSE);
-  if (end < start) return text4;
-  return `${text4.slice(0, start)}
-${text4.slice(end + CLOSE.length)}`.replace(SIGNATURE, "").trim();
-}
-var SIGNATURE = /<!-- bridge-context hmac=[a-f0-9]{64} length=\d+ -->\n?/g;
-
-// ../packages/submission-contract/prompt-text.ts
-var WRAPPED = /<pasted_content id="([^"]*)">\n?([\s\S]*?)\n?<\/pasted_content id="\1">/g;
-function withoutPasteWrapper(text4) {
-  if (!text4.includes("<pasted_content")) return text4;
-  const unwrapped = text4.replace(WRAPPED, (_all, _id, inner) => inner);
-  return unwrapped === text4 ? text4 : unwrapped.trim();
-}
-function normalizePrompt(text4) {
-  const visible = withoutPasteWrapper(withoutBridgeContext(text4)).trim();
-  return /[^\S ]| {2}/.test(visible) ? visible.replace(/\s+/g, " ") : visible;
-}
-function isMainTranscriptRow(row) {
-  return !row.isMeta && !row.isSidechain && !row.agentId && !row.subagentId;
-}
-function mainPromptText(row) {
-  if (!isMainTranscriptRow(row)) return;
-  if (row.type === "attachment") {
-    const attachment = row.attachment;
-    if (attachment?.type === "queued_command" && typeof attachment.prompt === "string") return attachment.prompt;
-    return;
-  }
-  if (row.type !== "user") return;
-  const content = row.message?.content;
-  if (typeof content === "string") return content;
-  if (!Array.isArray(content)) return;
-  const texts = [];
-  for (const block of content) {
-    if (block?.type === "tool_result") return;
-    if (block?.type === "text" && typeof block.text === "string") texts.push(block.text);
-  }
-  if (texts.length) return texts.join("\n");
-}
-
-// ../packages/submission-contract/submission-match.ts
-function queueWatermark(entries2) {
-  return entries2.reduce((max, row) => Math.max(max, row._ord ?? -1), -1);
-}
-function queueRowIdentity(row) {
-  if (row.uuid) return `uuid:${row.uuid}`;
-  if (typeof row._ord === "number") return `ord:${row._ord}`;
-}
-function attachmentOnly(content) {
-  const lines = content.trim().split(/\r?\n/);
-  return lines.every((line) => /^(?:\/|[A-Za-z]:[\\/]).*\.(?:png|jpg|jpeg|gif|webp|svg|pdf)$/i.test(line.trim()));
-}
-var IMAGE_PLACEHOLDER = /^(?:\[Image #\d+\]\s*)+$/i;
-function typedCommand(text4) {
-  const match = /^\s*\/([A-Za-z][\w:-]*)(?:[ \t]+([^\n]*))?(?:\n|$)/.exec(text4);
-  return match ? `${match[1].toLowerCase()} ${normalizePrompt(match[2] ?? "")}` : void 0;
-}
-function recordedCommand(text4) {
-  const name = /<command-name>\s*\/?([^<\s]+)\s*<\/command-name>/i.exec(text4)?.[1];
-  if (!name) return void 0;
-  return `${name.toLowerCase()} ${normalizePrompt(/<command-args>([\s\S]*?)<\/command-args>/i.exec(text4)?.[1] ?? "")}`;
-}
-var COMMAND_OUTPUT = /^\s*<local-command-(?:stdout|stderr|caveat)>/i;
-function firstEligible(rows, cursor, item) {
-  let lo = 0, hi = rows.length;
-  while (lo < hi) {
-    const mid = lo + hi >>> 1;
-    if (rows[mid].position < cursor) lo = mid + 1;
-    else hi = mid;
-  }
-  for (; lo < rows.length; lo++) {
-    const row = rows[lo];
-    if (!(row.ord > item.afterOrd) || item.requireOrdinal && typeof row.entry._ord !== "number") continue;
-    if (item.requireUuid && !row.entry.uuid) continue;
-    if (item.uuid && row.entry.uuid !== item.uuid) continue;
-    if (row.entry.submissionId && row.entry.submissionId !== item.id) continue;
-    if (item.engine && row.entry.engine && row.entry.engine !== item.engine) continue;
-    if (item.notBefore !== void 0 && Number.isFinite(row.ts) && row.ts < item.notBefore - 2e3) continue;
-    return row;
-  }
-}
-function matchSubmissionQueue(items, entries2, consumed) {
-  if (!items.length) return [];
-  const oldest = items.reduce((min, item) => Math.min(min, item.afterOrd), Infinity);
-  const rows = /* @__PURE__ */ new Map();
-  const commands8 = /* @__PURE__ */ new Map();
-  const attachments = [];
-  const pending5 = items.map((item) => {
-    const text4 = item.uuid ? "" : normalizePrompt(item.content);
-    const command = item.uuid ? void 0 : typedCommand(item.content);
-    rows.set(text4, []);
-    if (command !== void 0) commands8.set(command, []);
-    return { item, text: text4, command };
-  });
-  const identities = /* @__PURE__ */ new Map();
-  for (const { item } of pending5) identities.set(item.uuid ? `uuid:${item.uuid}` : `id:${item.id}`, []);
-  const textFallback = items.some((item) => !item.uuid);
-  const seen = /* @__PURE__ */ new Set();
-  for (const [position3, entry] of entries2.entries()) {
-    const identity2 = queueRowIdentity(entry);
-    if (identity2 && (consumed?.has(identity2) || seen.has(identity2))) continue;
-    if (identity2) seen.add(identity2);
-    const ord = entry._ord ?? Number.MAX_SAFE_INTEGER;
-    if (ord <= oldest) continue;
-    const key2 = entry.submissionId ? `id:${entry.submissionId}` : `uuid:${entry.uuid}`;
-    const direct = identities.get(key2) ?? (entry.submissionId ? identities.get(`uuid:${entry.uuid}`) : void 0);
-    if (direct && mainPromptText(entry) !== void 0) {
-      direct.push({ entry, position: position3, ord, ts: entry.timestamp ? Date.parse(entry.timestamp) : NaN });
-      continue;
-    }
-    if (entry.submissionId || !textFallback) continue;
-    let text4;
-    let command;
-    let repeated;
-    if (entry.type === "attachment") {
-      const prompt = mainPromptText(entry);
-      if (prompt === void 0) continue;
-      text4 = normalizePrompt(prompt);
-    } else if (entry.type === "system" && isMainTranscriptRow(entry) && typeof entry.content === "string" && /<command-name>/i.test(entry.content)) {
-      text4 = normalizePrompt(entry.content);
-      command = recordedCommand(entry.content);
-    } else if (entry.type === "user") {
-      const content = entry.message?.content;
-      const raw = mainPromptText(entry);
-      if (raw === void 0) continue;
-      const visible = withoutBridgeContext(raw);
-      if (COMMAND_OUTPUT.test(visible)) continue;
-      command = recordedCommand(visible);
-      text4 = normalizePrompt(visible);
-      if (!command && Array.isArray(content) && content.length > 1 && typeof content[0]?.text === "string" && content.every((block) => block?.type === "text" && block.text === content[0].text)) {
-        repeated = normalizePrompt(content[0].text);
-      }
-    } else continue;
-    const exact = rows.get(text4);
-    const echo = command && commands8.get(command);
-    const duplicate = repeated && rows.get(repeated);
-    const image = !command && IMAGE_PLACEHOLDER.test(text4);
-    if (!exact && !echo && !duplicate && !image) continue;
-    const row = { entry, position: position3, ord, ts: entry.timestamp ? Date.parse(entry.timestamp) : NaN };
-    exact?.push(row);
-    if (echo) echo.push(row);
-    if (duplicate && duplicate !== exact) duplicate.push(row);
-    if (image) attachments.push(row);
-  }
-  const matches = [];
-  let cursor = 0;
-  const used = /* @__PURE__ */ new Set();
-  const directMatches = /* @__PURE__ */ new Map();
-  for (const { item } of pending5) {
-    const candidates = identities.get(item.uuid ? `uuid:${item.uuid}` : `id:${item.id}`) ?? [];
-    const match = firstEligible(
-      candidates.filter((row) => !used.has(row.position)),
-      0,
-      item
-    );
-    if (match) {
-      directMatches.set(item, match);
-      used.add(match.position);
-    }
-  }
-  for (const { item, text: text4, command } of pending5) {
-    let match = directMatches.get(item);
-    const available2 = (rows2) => rows2.filter((row) => !used.has(row.position));
-    if (!match && !item.uuid) match = firstEligible(available2(rows.get(text4)), cursor, item);
-    if (!match && !item.uuid && command !== void 0) {
-      const echo = firstEligible(available2(commands8.get(command)), cursor, item);
-      if (echo) match = echo;
-    }
-    if (!match && !item.uuid && attachments.length && attachmentOnly(item.content))
-      match = firstEligible(available2(attachments), cursor, item);
-    if (match) {
-      matches.push({ item, entry: match.entry });
-      used.add(match.position);
-      if (!directMatches.has(item)) cursor = match.position + 1;
-    }
-  }
-  return matches;
-}
-
-// ../packages/submission-contract/submission-queue.ts
-function retainDeliveryProgress(previous, receipt) {
-  if (previous?.committed) receipt.committed = true;
-  receipt.fallbackQueue = mergeFallbackQueue(previous?.fallbackQueue, receipt.fallbackQueue);
-}
-function mergeFallbackQueue(previous, update) {
-  if (!previous) return update;
-  return {
-    ...previous,
-    ...update,
-    ...previous.consumed ? { consumed: true } : {},
-    ...previous.dismissed ? { dismissed: true } : {}
-  };
-}
-var SERVER_OWNED = /* @__PURE__ */ new Set(["queued", "sending", "native"]);
-var RECEIPT_PREVIEW_CHARS = 4096;
-function receiptForView(update) {
-  if (typeof update.text !== "string" && update.restore === void 0) return update;
-  const { text: text4, restore: _restore, ...rest } = update;
-  if (typeof text4 !== "string") return rest;
-  const shown = withoutBridgeContext(text4);
-  return shown.length > RECEIPT_PREVIEW_CHARS ? { ...rest, preview: shown.slice(0, RECEIPT_PREVIEW_CHARS), truncated: true } : { ...rest, preview: shown };
-}
-function eventForView(channel, args) {
-  if (channel !== "session:submission" || !args[1] || typeof args[1] !== "object") return args;
-  return [args[0], receiptForView(args[1]), ...args.slice(2)];
-}
-var LOST_RECEIPT_WARNING = "Bridge server no longer tracks this message after a restart. Check the transcript before resending.";
-function unresolvedReceipt(receipt) {
-  return !receipt.committed && !receipt.uuid && receipt.state === "uncertain" && !!receipt.text;
-}
-function lostAfterSnapshot(receipt, known) {
-  return !receipt.committed && !receipt.uuid && SERVER_OWNED.has(receipt.state) && !known.has(receipt.id);
-}
-function needsTextMatch(receipt, owner2) {
-  if (receipt.committed || receipt.uuid || receipt.fallbackQueue?.consumed) return false;
-  if (owner2 === "view" && (receipt.fallbackQueue || receipt.truncated)) return false;
-  return receipt.state === "fallback" && !!receipt.fallbackQueue || unresolvedReceipt(receipt);
-}
-function matchReceiptsToTranscript(receipts, entries2, consumed, owner2) {
-  const items = [];
-  for (const receipt of receipts) {
-    const queue = receipt.fallbackQueue;
-    if (!needsTextMatch(receipt, owner2)) continue;
-    if (queue && receipt.state === "fallback") {
-      items.push({
-        id: receipt.id,
-        engine: receipt.engine,
-        content: receipt.text ?? "",
-        afterOrd: queue.afterOrd,
-        enqueuedAt: queue.enqueuedAt
-      });
-    } else {
-      items.push({
-        id: receipt.id,
-        engine: receipt.engine,
-        content: receipt.text,
-        enqueuedAt: 0,
-        afterOrd: queue?.afterOrd ?? receipt.afterOrd ?? -1,
-        ...receipt.createdAt !== void 0 ? { notBefore: receipt.createdAt } : { requireOrdinal: true }
-      });
-    }
-  }
-  return matchSubmissionQueue(items, entries2, consumed).map(({ item, entry }) => ({ id: item.id, entry }));
-}
-
-// ../packages/submission-contract/submission-lifecycle.ts
-function endSubmission(receipt, how) {
-  if (receipt.committed || receipt.rejected || receipt.state === "cancelled") return receipt;
-  switch (how.end) {
-    case "delivered":
-      return { ...receipt, committed: true, actions: [] };
-    case "returned":
-      return {
-        ...receipt,
-        state: "cancelled",
-        rejected: true,
-        cancelable: false,
-        retryable: false,
-        actions: [],
-        warning: how.warning,
-        ...how.restore ? { restore: how.restore } : {}
-      };
-    case "unconfirmed":
-      return {
-        ...receipt,
-        state: "uncertain",
-        cancelable: !!how.cancel,
-        actions: [
-          ...how.retry ? ["push"] : [],
-          ...how.cancel ? ["cancel"] : [],
-          ...!how.retry && !how.cancel ? ["dismiss"] : []
-        ],
-        ...how.retry ? { retryable: true } : {},
-        warning: how.warning
-      };
-    case "withdrawn":
-      return {
-        ...receipt,
-        state: "cancelled",
-        retryable: false,
-        cancelable: false,
-        actions: [],
-        warning: void 0
-      };
-  }
-}
-function obsoleteSubmission(previous, next) {
-  if (!previous || next.kept !== void 0 || next.actionRejected) return false;
-  if (previous.committed || previous.fallbackQueue?.consumed) {
-    if (next.rejected || next.state === "cancelled") return true;
-    if (next.state === "uncertain" || next.state === "queued" || next.state === "sending" || next.state === "native")
-      return true;
-  }
-  if (previous.rejected || previous.state === "cancelled") return true;
-  return previous.state === "read" && !!next.snapshot && (next.state === "queued" || next.state === "sending" || next.state === "native");
-}
-function reconcileReturn(receipt, kind) {
-  if (!kind || receipt.committed) return;
-  if (kind === "queue") {
-    if (receipt.fallbackQueue) receipt.fallbackQueue = { ...receipt.fallbackQueue, dismissed: true };
-  } else {
-    receipt.state = "cancelled";
-    receipt.rejected = true;
-    receipt.kept = null;
-  }
-}
-var join4 = (a, b) => a && b ? `${a}
-${b}` : a || b;
-function withReturned(draft2, returned, block) {
-  const continues = !!block && block.attachments <= draft2.attachments.length && (!block.text || draft2.text === block.text || draft2.text[block.text.length] === "\n" && draft2.text.startsWith(block.text));
-  const head2 = continues ? block.text : "";
-  let rest = draft2.text.slice(head2.length);
-  if (head2 && rest.startsWith("\n")) rest = rest.slice(1);
-  const at2 = continues ? block.attachments : 0;
-  let attachments = draft2.attachments;
-  if (returned.attachments.length) {
-    const held = new Set(attachments.map((item) => item.path));
-    const fresh = returned.attachments.filter((item) => {
-      if (held.has(item.path)) return false;
-      held.add(item.path);
-      return true;
-    });
-    if (fresh.length) attachments = [...attachments.slice(0, at2), ...fresh, ...attachments.slice(at2)];
-  }
-  const text4 = join4(head2, returned.text);
-  return {
-    draft: { text: join4(text4, rest), attachments },
-    block: {
-      text: text4,
-      attachments: at2 + (attachments.length - draft2.attachments.length)
-    }
-  };
-}
-var sameFiles = (a, b) => a.attachments.length === b.attachments.length && a.attachments.every((item, i) => item.path === b.attachments[i].path);
-var NEWER_INPUT = "the input holds what was written after this message was sent";
-function returnInto(draft2, returned, block, asked, unedited = false) {
-  if (!asked) {
-    if (draft2.text === returned.text && sameFiles(draft2, returned)) return { verdict: "held" };
-    const untouched = !!block && draft2.text === block.text && draft2.attachments.length === block.attachments;
-    const empty4 = !draft2.text.trim() && !draft2.attachments.length;
-    if (!empty4 && !untouched && !unedited) return { verdict: "keep" };
-    if (empty4 && draft2.text) draft2 = { text: "", attachments: draft2.attachments };
-  }
-  return { verdict: "put", ...withReturned(draft2, returned, block) };
-}
-var ReturnOnce = class {
-  constructor(limit = 4096) {
-    this.limit = limit;
-  }
-  limit;
-  taken = /* @__PURE__ */ new Map();
-  /** True the first time this owner sees this return. */
-  take(owner2, id) {
-    const key2 = JSON.stringify([owner2, id]);
-    if (this.taken.has(key2)) return false;
-    this.taken.set(key2, owner2);
-    if (this.taken.size > this.limit) this.taken.delete(this.taken.keys().next().value);
-    return true;
-  }
-  /** The owner is gone (its tab closed): its ids may be used again. */
-  forget(owner2) {
-    for (const [key2, held] of this.taken) if (held === owner2) this.taken.delete(key2);
-  }
-};
-
-// ../packages/submission-contract/receipt-identities.ts
-function confirmedReceiptIds(entries2, receipts, consumed) {
-  const blocked = new Set(
-    receipts.filter((item) => item.committed).flatMap(
-      (item) => [item.uuid, item.matchedRow?.startsWith("uuid:") ? item.matchedRow.slice(5) : void 0].filter(Boolean)
-    )
-  );
-  const wanted = /* @__PURE__ */ new Map();
-  for (const item of receipts) {
-    if (item.uuid && !item.committed && !blocked.has(item.uuid) && !wanted.has(item.uuid)) wanted.set(item.uuid, item);
-  }
-  const confirmed = /* @__PURE__ */ new Set();
-  for (let index = entries2.length - 1; index >= 0 && wanted.size; index--) {
-    const entry = entries2[index];
-    const item = entry.uuid && wanted.get(entry.uuid);
-    if (!item || consumed?.has(`uuid:${entry.uuid}`) || entry.submissionId && entry.submissionId !== item.id) continue;
-    if (item.engine && entry.engine && item.engine !== entry.engine) continue;
-    if (mainPromptText(entry) === void 0) continue;
-    confirmed.add(item.id);
-    wanted.delete(entry.uuid);
-  }
-  return confirmed;
-}
-
-// ../packages/submission-contract/navigation.ts
-function parseNavigationDraft(value2) {
-  if (!value2 || typeof value2 !== "object") return void 0;
-  const d = value2;
-  if (typeof d.text !== "string" || d.text.length > 2e6 || !Array.isArray(d.attachments) || d.attachments.length > 64)
-    return void 0;
-  if (d.attachments.some(
-    (a) => !a || typeof a.path !== "string" || !a.path || typeof a.name !== "string" || typeof a.ext !== "string" || a.dataUri !== void 0 && typeof a.dataUri !== "string"
-  ))
-    return void 0;
-  return {
-    text: d.text,
-    attachments: d.attachments.map((a) => ({
-      path: a.path,
-      name: a.name,
-      ext: a.ext
-    }))
-  };
-}
-
-// ../packages/submission-contract/wire-validation.ts
-var SubmissionContractError = class extends Error {
-  constructor(field = "", kind = "shape") {
-    super(field ? `Invalid submission contract: ${field}` : "Invalid submission contract");
-    this.field = field;
-    this.kind = kind;
-    this.name = "SubmissionContractError";
-  }
-  field;
-  kind;
-};
-function invalid(kind = "shape") {
-  throw new SubmissionContractError("", kind);
-}
-function object(value2) {
-  if (!value2 || typeof value2 !== "object" || Array.isArray(value2)) return invalid();
-  return value2;
-}
-function string(value2) {
-  return typeof value2 === "string" ? value2 : invalid();
-}
-function boolean(value2) {
-  return typeof value2 === "boolean" ? value2 : invalid();
-}
-function timestamp(value2) {
-  return typeof value2 === "number" && Number.isFinite(value2) && value2 >= 0 ? value2 : invalid();
-}
-function oneOf(...values2) {
-  return (value2) => values2.includes(value2) ? value2 : invalid("value");
-}
-function strings(value2) {
-  if (!Array.isArray(value2)) return invalid();
-  return value2.map(string);
-}
-function required(read3) {
-  return { read: read3, required: true };
-}
-function optional(read3) {
-  return { read: read3, required: false };
-}
-function droppable(read3) {
-  return { read: read3, required: false, dropInvalid: true };
-}
-function at(key2, error) {
-  if (!(error instanceof SubmissionContractError)) throw error;
-  return new SubmissionContractError(error.field ? `${key2}.${error.field}` : key2, error.kind);
-}
-function shape(value2, schema2, dropped) {
-  const source = object(value2);
-  const result = {};
-  for (const key2 of Object.keys(schema2)) {
-    const rule = schema2[key2];
-    const item = source[key2];
-    if (item === void 0) {
-      if (rule.required) throw new SubmissionContractError(key2);
-      continue;
-    }
-    try {
-      result[key2] = rule.read(item);
-    } catch (error) {
-      const failure3 = at(key2, error);
-      if (rule.required) throw failure3;
-      if (dropped) dropped.push(failure3.field);
-      else if (!rule.dropInvalid) throw failure3;
-    }
-  }
-  return result;
-}
-
-// ../packages/submission-contract/wire-version.ts
-var SUBMISSION_WIRE = 1;
-var SUBMISSION_WIRE_VALUES = {
-  1: {
-    state: ["queued", "sending", "native", "read", "cancelled", "uncertain", "fallback"],
-    action: ["cancel", "push", "interrupt", "steer", "close-dialog", "dismiss"],
-    localResponseKind: ["session-help"]
-  }
-};
-var STATE_FALLBACK = {};
-function peerSubmissionWire(stated) {
-  return typeof stated === "number" && Number.isInteger(stated) && stated >= SUBMISSION_WIRE ? SUBMISSION_WIRE : 1;
-}
-
-// ../packages/submission-contract/submission-validation.ts
-function draft(value2) {
-  return parseNavigationDraft(value2) ?? invalid();
-}
-function context(value2) {
-  return shape(value2, { original: optional(draft) });
-}
-function navigation(value2) {
-  return shape(value2, {
-    id: optional(string),
-    title: required(string),
-    detail: required(string),
-    cancel: optional(string),
-    choices: optional((v) => {
-      if (!Array.isArray(v)) return invalid();
-      return v.map(
-        (choice) => shape(choice, {
-          label: required(string),
-          command: required(string)
-        })
-      );
-    }),
-    restore: optional(
-      (v) => shape(v, {
-        requestId: required(string),
-        draft: required(draft),
-        acknowledge: required(string)
-      })
-    ),
-    restoreGrant: optional(
-      (v) => shape(v, {
-        requestId: required(string),
-        draft: required(draft)
-      })
-    )
-  });
-}
-var values = SUBMISSION_WIRE_VALUES[SUBMISSION_WIRE];
-var version = optional(oneOf(SUBMISSION_WIRE));
-var requestSchema = {
-  type: required(oneOf("session:submitText")),
-  wireVersion: version,
-  data: required(string),
-  submissionId: optional(string),
-  submissionContext: droppable(context)
-};
-var actionSchema = {
-  type: required(oneOf("session:submission-action")),
-  wireVersion: version,
-  id: required(string),
-  action: required(oneOf(...values.action)),
-  dialogEpoch: optional(string)
-};
-var receiptSchema = {
-  type: required(oneOf("session:submission")),
-  sessionId: optional(string),
-  wireVersion: version,
-  id: required(string),
-  text: optional(string),
-  state: optional(oneOf(...values.state)),
-  uuid: optional(string),
-  cancelable: optional(boolean),
-  retryable: optional(boolean),
-  actions: optional((v) => {
-    if (!Array.isArray(v)) return invalid();
-    return v.map(oneOf(...values.action));
-  }),
-  warning: optional(string),
-  notice: optional(string),
-  capable: optional(boolean),
-  createdAt: optional(timestamp),
-  known: optional(strings),
-  navigation: optional(navigation),
-  actionRejected: optional(boolean),
-  localResponse: optional(string),
-  localResponseKind: optional(oneOf(...values.localResponseKind)),
-  localResponseEngine: optional(string),
-  localResponseTitle: optional(string),
-  receiptMissing: optional(boolean),
-  dialogEpoch: optional(string),
-  rejected: optional(boolean),
-  restore: optional(draft),
-  snapshot: optional(boolean),
-  committed: optional(boolean)
-};
-function parseSubmissionRequest(value2) {
-  return shape(value2, requestSchema);
-}
-function parseSubmissionAction(value2) {
-  return shape(value2, actionSchema);
-}
-function readSubmissionFrame(value2) {
-  const frame = object(value2);
-  try {
-    if (frame.type === "session:submitText") return { ok: true, frame: parseSubmissionRequest(frame), dropped: [] };
-    if (frame.type === "session:submission-action")
-      return { ok: true, frame: parseSubmissionAction(frame), dropped: [] };
-    if (frame.type === "session:submission") {
-      const dropped = [];
-      return {
-        ok: true,
-        frame: shape(frame, receiptSchema, dropped),
-        dropped
-      };
-    }
-  } catch (error) {
-    if (!(error instanceof SubmissionContractError)) throw error;
-    return { ok: false, refusal: refusalOf(frame, error) };
-  }
-  return { ok: true, frame: value2, dropped: [] };
-}
-function refusalOf(frame, error) {
-  const type = frame.type;
-  const id = type === "session:submitText" ? frame.submissionId : frame.id;
-  return {
-    type,
-    ...typeof id === "string" ? { id } : {},
-    ...type === "session:submitText" && typeof frame.data === "string" ? { text: frame.data } : {},
-    field: error.field,
-    reason: error.field === "wireVersion" ? "version" : error.kind
-  };
-}
-function encodeSubmissionFrame(value2, peer = 1) {
-  const frame = object(value2);
-  const known = SUBMISSION_WIRE_VALUES[peer];
-  const dropped = [];
-  let out = value2;
-  if (frame.type === "session:submitText") out = parseSubmissionRequest(frame);
-  else if (frame.type === "session:submission-action") {
-    const action = parseSubmissionAction(frame);
-    if (!known.action.includes(action.action))
-      throw new SubmissionContractError("action", "value");
-    out = action;
-  } else if (frame.type === "session:submission") {
-    const receipt = shape(frame, receiptSchema, dropped);
-    if (receipt.state && !known.state.includes(receipt.state))
-      receipt.state = STATE_FALLBACK[receipt.state] ?? "uncertain";
-    if (receipt.localResponseKind && !known.localResponseKind.includes(receipt.localResponseKind)) {
-      delete receipt.localResponseKind;
-      dropped.push("localResponseKind");
-    }
-    out = receipt;
-  }
-  return { json: JSON.stringify(out), dropped };
-}
-function serializeSubmissionFrame(value2, peer = 1) {
-  return encodeSubmissionFrame(value2, peer).json;
-}
-
-// ../packages/client/transport/frames.ts
-function readFrame(raw, dispatch) {
-  const text4 = raw.toString();
-  let msg;
-  try {
-    msg = JSON.parse(text4);
-  } catch (error) {
-    return { kind: "malformed", bytes: text4.length, error: error instanceof Error ? error.name : "Error" };
-  }
-  if (!msg || typeof msg !== "object" || Array.isArray(msg) || typeof msg.type !== "string") {
-    return { kind: "malformed", bytes: text4.length, error: "Not a message" };
-  }
-  const read3 = readSubmissionFrame(msg);
-  if (!read3.ok) return { kind: "skipped", type: msg.type, bytes: text4.length, field: read3.refusal.field };
-  msg = read3.frame;
-  try {
-    dispatch(msg);
-    return read3.dropped.length ? { kind: "ok", type: msg.type, dropped: read3.dropped } : { kind: "ok" };
-  } catch (error) {
-    return { kind: "failed", type: msg.type, bytes: text4.length, error: error instanceof Error ? error.message : String(error) };
-  }
-}
-function statedSubmissionWire(msg, current2) {
-  if (msg.type !== "session:created" && msg.type !== "session:started") return current2;
-  return peerSubmissionWire(msg.submissionWire);
-}
-function describeLostFrame(outcome) {
-  return outcome.kind === "malformed" ? `unreadable server frame (${outcome.bytes} chars, ${outcome.error})` : `server event ${outcome.type} (${outcome.bytes} chars) failed: ${outcome.error}`;
-}
-var DegradedFrames = class {
-  count = 0;
-  reported = /* @__PURE__ */ new Set();
-  settle(outcome, label) {
-    if (outcome.kind !== "ok" && outcome.kind !== "skipped") return false;
-    const fields2 = outcome.kind === "skipped" ? [outcome.field] : outcome.dropped;
-    if (!fields2) return true;
-    this.count += 1;
-    const key2 = `${outcome.kind}:${outcome.type}:${fields2.join(",")}`;
-    if (this.reported.has(key2)) return true;
-    this.reported.add(key2);
-    const what = outcome.kind === "skipped" ? "skipped server event" : "read server event without";
-    console.warn(`[Bridge] ${label}: ${what} ${outcome.type} field(s) ${fields2.join(", ")} (newer or faulty server)`);
-    return true;
-  }
-};
-var LOST_FRAME_RESYNC_MS = 6e4;
-var LostFrames = class {
-  lastResync = -Infinity;
-  shouldResync(now) {
-    if (now - this.lastResync < LOST_FRAME_RESYNC_MS) return false;
-    this.lastResync = now;
-    return true;
-  }
-};
 
 // ../packages/client/transport/socket.ts
 var SOCKET_CONNECTING = 0;
@@ -51318,7 +51329,7 @@ var SessionLink = class {
   transmit(frame) {
     const socket = this.socket;
     if (socket?.readyState !== SOCKET_OPEN) throw new Error("The session socket is not open");
-    socket.send(serializeSubmissionFrame(frame, this.peerWire));
+    writeFrame(socket, frame, this.peerWire);
   }
   /** Best effort: false when the frame did not reach an open socket. */
   send(frame) {
@@ -51904,7 +51915,7 @@ var CoreBase = class {
     const socket = this.link.socket;
     if (!socket || !this.link.open || this.identity.hold) return false;
     try {
-      socket.send(frame);
+      writeFrame(socket, frame);
       return true;
     } catch {
       return false;
@@ -51962,7 +51973,7 @@ var CoreBase = class {
     };
     this.handoffWait = { sessionId: this.host.sessionId(), finish };
     try {
-      socket.send(JSON.stringify({ type: "session:end", handoff: true }));
+      writeFrame(socket, { type: "session:end", handoff: true });
     } catch {
       finish();
     }
@@ -52228,7 +52239,7 @@ function sessionStartFrame(start) {
   const common = {
     ...fields2,
     token: start.token,
-    cwd: start.cwd,
+    ...start.cwd !== void 0 ? { cwd: start.cwd } : {},
     cols: START_COLUMNS,
     rows: START_ROWS,
     protocolVersion: CLIENT_STREAM_PROTOCOL,
@@ -54086,7 +54097,7 @@ var TranscriptDownload = class {
         void this.closed(t);
       });
       try {
-        this.send({ type: "jsonl:download-request", agentId, transferId: id });
+        this.send({ type: "jsonl:download-request", ...agentId !== void 0 ? { agentId } : {}, transferId: id });
       } catch (error) {
         this.fail(t, String(error));
       }
@@ -55359,19 +55370,15 @@ function waitForSessionClosed(sock, runHook2, onMessage = () => {
     if (sock.readyState === SOCKET_OPEN || sock.readyState === SOCKET_CONNECTING) sock.close();
   };
   const send = (reply) => {
-    if (sock.readyState === SOCKET_OPEN) sock.send(JSON.stringify(reply));
+    if (sock.readyState === SOCKET_OPEN) writeFrame(sock, reply);
   };
   sock.removeAllListeners();
   sock.on("error", finish);
   sock.on("close", finish);
   sock.on("message", (raw) => {
     if (closed) return;
-    let msg;
-    try {
-      msg = JSON.parse(raw.toString());
-    } catch {
-      return;
-    }
+    const msg = parseFrame(raw);
+    if (!msg) return;
     if (msg.type === "hook:execute") void runHook2(msg, send).catch(() => {
     });
     else if (msg.type === "session:closed" || msg.type === "session:handoff" && handoffSession && msg.sessionId === handoffSession) finish();
@@ -55659,7 +55666,7 @@ var SessionTab = class {
     this.ports = ports;
     this.mcpResults = new McpResultOutbox((frame, bytes) => {
       if (this.ws?.readyState !== OPEN2 || this.ws.bufferedAmount + bytes > MCP_RESULT_LIMITS.frameBytes) return false;
-      this.ws.send(frame);
+      writeFrame(this.ws, frame);
       return true;
     }, ports.results);
     this.stateAuthorityGeneration = ports.generation;
@@ -56226,7 +56233,7 @@ var SessionTab = class {
       send: (frame) => this.send(frame),
       sendNow: (frame) => {
         if (!this.ws || this.ws.readyState !== OPEN2) return false;
-        this.ws.send(JSON.stringify(frame));
+        writeFrame(this.ws, frame);
         return true;
       },
       socket: () => this.ws,
@@ -56269,7 +56276,7 @@ var SessionTab = class {
     if (this.ws && opts.endSession && !opts.acknowledged && this.ws.readyState === OPEN2) {
       let sent = true;
       try {
-        if (!this.handoffWait) this.ws.send(JSON.stringify({ type: "session:end" }));
+        if (!this.handoffWait) writeFrame(this.ws, { type: "session:end" });
       } catch {
         sent = false;
       }
@@ -57928,7 +57935,7 @@ var ElicitationRelays = class {
     const request = parseClientElicitationRequest({ ...question, type: CLIENT_ELICITATION_REQUEST, v: CLIENT_ELICITATION_VERSION, id: newId(), ...link.keeps ? { reconnect: true } : {} });
     if ("error" in request) return void 0;
     try {
-      link.socket.send(JSON.stringify(request));
+      writeFrame(link.socket, request);
     } catch {
       return void 0;
     }
@@ -57953,19 +57960,15 @@ var ElicitationRelays = class {
   cancel(link, id) {
     if (!link.socket.open()) return false;
     try {
-      link.socket.send(JSON.stringify({ type: CLIENT_ELICITATION_CANCEL, v: CLIENT_ELICITATION_VERSION, id }));
+      writeFrame(link.socket, { type: CLIENT_ELICITATION_CANCEL, v: CLIENT_ELICITATION_VERSION, id });
       return true;
     } catch {
       return false;
     }
   }
   receive(link, text4) {
-    let frame;
-    try {
-      frame = JSON.parse(text4());
-    } catch {
-      return;
-    }
+    const frame = parseFrame(text4());
+    if (!frame) return;
     if (frame.type === "session:created" || frame.type === "session:started") {
       link.supported = advertisesClientElicitation(frame);
       link.keeps = keepsClientElicitations(frame);
