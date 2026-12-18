@@ -20,6 +20,8 @@ import { errorHandlerMiddleware } from '../middleware/error-handler'
 import { VERSION } from '../config'
 import { contractMiddleware } from '../api/registry'
 import { registerDocumentation } from '../api/docs'
+import { httpWire } from './http-wire'
+import { WIRE_HEADER } from '@kamin/bridge-contracts/wire-versions'
 
 /** Find latest desktop-app installer in ./installer/ (semver-aware sort).
  *  Matches both the KaminIDE NSIS setup (`KaminIDE_X.Y.Z_x64-setup.exe`,
@@ -63,6 +65,7 @@ export function createApp() {
     cors({
       origin: ['http://localhost:3456', 'http://localhost:5173', 'http://127.0.0.1:3456'],
       credentials: true,
+      exposeHeaders: [WIRE_HEADER],
     }),
   )
 
@@ -72,6 +75,9 @@ export function createApp() {
     c.header('X-Content-Type-Options', 'nosniff')
     c.header('X-Frame-Options', 'DENY')
   })
+
+  // The HTTP wire of every request and answer (X-Bridge-Wire)
+  app.use('*', httpWire)
 
   // Request context — attaches reqCtx to every request (includes token auth)
   app.use('*', requestContextMiddleware)

@@ -4,6 +4,7 @@
 // bounds the body too, two different 404s, and an export that never calls an
 // incomplete transcript done.
 import { afterEach, expect, it, vi } from 'vitest'
+import { WIRE, WIRE_HEADER, agreeWire } from '../transport/wire-versions.js'
 import { BridgeHttp, deleteConversationOnServer, exportTranscripts, HttpError, type HttpFetch, type HttpRequest, type HttpResponse } from '../http.js'
 
 afterEach(() => vi.useRealTimers())
@@ -218,4 +219,19 @@ it('exports into any sink and never reports an incomplete transcript as done', a
   }, () => {})
   expect(saved).toEqual(new Map([['whole', 'hello']]))
   expect(result).toEqual({ success: false, count: 1, error: '1/2 failed: cut: Incomplete transcript range at offset 0' })
+})
+
+it('names its HTTP wire on every request and refuses an answer it cannot read, typed', async () => {
+  const sent: HttpRequest[] = []
+  const http = (answer: () => HttpResponse) => new BridgeHttp('https://bridge.example', undefined, { fetch: async (_url, init) => (sent.push(init), answer()) })
+  // A 1.0.182 server answers without the header: wire 1.
+  expect(await http(() => response('{"version":"6.3.1"}')).serverVersion()).toEqual({ version: '6.3.1' })
+  expect(sent[0]!.headers).toMatchObject({ [WIRE_HEADER]: String(WIRE.http) })
+  const newer = response('{}', { headers: { [WIRE_HEADER.toLowerCase()]: String(WIRE.http + 1) } })
+  await expect(http(() => newer).call('server.version')).rejects.toMatchObject({ name: 'HttpError', reason: 'wire', body: { kind: 'wire-refused', channel: 'http' } })
+  const refusal = (agreeWire('http', 0) as { refusal: unknown }).refusal
+  const refused = response(JSON.stringify({ error: 'x', wireRefused: refusal }), { status: 400, headers: { [WIRE_HEADER.toLowerCase()]: String(WIRE.http) } })
+  const error = await http(() => refused).call('server.version').catch((e: unknown) => e)
+  expect(error).toMatchObject({ reason: 'wire', status: 400 })
+  expect((error as Error).message).toMatch(/http wire .* Update the older side/)
 })

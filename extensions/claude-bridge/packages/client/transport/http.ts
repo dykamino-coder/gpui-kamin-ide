@@ -3,6 +3,7 @@
 // the caller's signal, and the token on the routes that need it. The transport
 // is the runtime's fetch or one the host passes (a proxy, a test).
 import { routeTarget, type HttpRouteName, type RouteParams, type RouteQuery } from './http-routes.js'
+import { WIRE, WIRE_HEADER, readWireAnswer, readWireRefusal } from './wire-versions.js'
 
 type Signal = AbortController['signal']
 
@@ -203,7 +204,9 @@ export interface HttpAnswer {
  *  answer is not what the route promises (`invalid-answer`), its body is over
  *  `maxBytes` (`too-large`), the deadline passed (`timeout`), a signal
  *  cancelled it (`aborted`), or the network failed (`transport`). */
-export type HttpFailure = 'status' | 'invalid-answer' | 'too-large' | 'timeout' | 'aborted' | 'transport'
+/** `wire`: the server and this client do not speak one HTTP wire; the error's
+ *  body is the WireRefusal and its message says which side to update. */
+export type HttpFailure = 'status' | 'invalid-answer' | 'too-large' | 'timeout' | 'aborted' | 'transport' | 'wire'
 
 export class HttpError extends Error {
   override readonly name = 'HttpError'
@@ -298,6 +301,8 @@ export class BridgeHttp {
     // A string body is JSON unless the caller says otherwise; a form sets its own type.
     const bearer = this.options.bearer?.()
     const headers = {
+      // Every request names this client's HTTP wire; the server echoes the agreed one.
+      [WIRE_HEADER]: String(WIRE.http),
       ...(typeof authenticated?.body === 'string' ? { 'Content-Type': 'application/json' } : {}),
       ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}),
       ...(authenticated?.headers ?? {}),
@@ -313,6 +318,14 @@ export class BridgeHttp {
         ...(redirect ? { redirect } : {}),
         ...(this.options.session ? { credentials: 'same-origin', cache: 'no-store' } : {}),
       })
+      // A server without the header (1.0.182, the workspace host) speaks wire 1;
+      // a host's own fetch may answer without headers at all.
+      const echoed = response.headers?.get?.(WIRE_HEADER) ?? null
+      const wire = echoed === null ? null : readWireAnswer('http', echoed)
+      if (wire && !wire.ok) {
+        void response.body?.getReader().cancel().catch(() => {})
+        throw new HttpError('wire', wire.refusal.message, response.status, wire.refusal)
+      }
       return boundedBy(response, limit)
     } catch (error) {
       limit.clear()
@@ -375,6 +388,9 @@ export class BridgeHttp {
     } catch {
       data = text
     }
+    // The server refused this client's HTTP wire: not an answer about the route.
+    const refused = response.ok ? null : readWireRefusal((data as { wireRefused?: unknown } | null)?.wireRefused)
+    if (refused) throw new HttpError('wire', refused.message, response.status, refused)
     return { ok: response.ok, status: response.status, data }
   }
 
