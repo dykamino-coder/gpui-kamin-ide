@@ -495,6 +495,43 @@ var init_command_runtime = __esm({
   }
 });
 
+// ../packages/host/main/utils/powershell-status.ts
+function powerShellStatusTrailer(scriptPath, scriptLength) {
+  return [
+    "",
+    "if (-not $?) {",
+    "$__kaminCode = $LASTEXITCODE",
+    "try {",
+    `$__kaminLast = [${LANGUAGE}.Parser]::ParseFile(${powerShellSingleQuote(scriptPath)}, [ref]$null, [ref]$null).EndBlock.Statements |`,
+    `  Microsoft.PowerShell.Core\\Where-Object { $_.Extent.StartOffset -lt ${scriptLength} } | Microsoft.PowerShell.Utility\\Select-Object -Last 1`,
+    `$__kaminCmd = $__kaminLast.FindAll({ param($n) $n -is [${LANGUAGE}.CommandAst] }, $true) | Microsoft.PowerShell.Utility\\Select-Object -Last 1`,
+    "$__kaminName = if ($__kaminCmd) { $__kaminCmd.GetCommandName() }",
+    "$__kaminText = @($__kaminLast.Extent.Text -split '\\r?\\n')[0]",
+    "if ($__kaminText.Length -gt 160) { $__kaminText = $__kaminText.Substring(0, 157) + '...' }",
+    "$__kaminWhy = $null",
+    "if ($__kaminName -and $__kaminCode -and (Microsoft.PowerShell.Core\\Get-Command -Name $__kaminName -CommandType Application -ErrorAction Ignore)) {",
+    "  $__kaminWhy = 'exited with code ' + $__kaminCode",
+    `} elseif ($__kaminLast.Extent.Text -match '-(ErrorAction|EA)\\s*:?\\s*(Ignore|SilentlyContinue)\\b|2>\\s*\\$null' -or "$ErrorActionPreference" -in 'Ignore', 'SilentlyContinue') {`,
+    "  $__kaminErr = if ($Error.Count -and $__kaminName -and $Error[0].InvocationInfo.MyCommand.Name -eq $__kaminName) { $Error[0] }",
+    "  $__kaminWhy = if ($__kaminErr) { 'failed with ' + $__kaminName + ': ' + $__kaminErr.Exception.Message + ' (its error output was suppressed)' }",
+    "    else { 'failed; its error was suppressed, so PowerShell kept no error record' }",
+    "}",
+    "if ($__kaminWhy) { [Console]::Error.WriteLine('[Exit code 1: the last statement ' + [char]96 + $__kaminText + [char]96 + ' ' + $__kaminWhy + '.]') }",
+    "} catch {}",
+    "exit 1",
+    "}",
+    ""
+  ].join("\n");
+}
+var LANGUAGE;
+var init_powershell_status = __esm({
+  "../packages/host/main/utils/powershell-status.ts"() {
+    "use strict";
+    init_command_runtime();
+    LANGUAGE = "System.Management.Automation.Language";
+  }
+});
+
 // ../packages/host/main/utils/script-file.ts
 function scriptDirectory() {
   return shellStorage("scripts");
@@ -561,7 +598,7 @@ function createFile(content, prefix, extension) {
   const fd = import_node_fs5.default.openSync(file, "wx", 384);
   try {
     try {
-      import_node_fs5.default.writeFileSync(fd, content, "utf8");
+      import_node_fs5.default.writeFileSync(fd, typeof content === "function" ? content(file) : content, "utf8");
     } finally {
       import_node_fs5.default.closeSync(fd);
     }
@@ -581,7 +618,7 @@ function createFile(content, prefix, extension) {
 }
 function scriptInvocation(kind, flags, script, platform = process.platform) {
   if (kind === "powershell") {
-    const file2 = writeScriptFile(script + POWERSHELL_STATUS_TRAILER, ".ps1");
+    const file2 = writeScriptFile((at2) => script + powerShellStatusTrailer(at2, script.length), ".ps1");
     const location = platform === "win32" ? "Set-Location -LiteralPath ([IO.Directory]::GetCurrentDirectory()) -ErrorAction Stop; " : "";
     const loader2 = location + `Invoke-Expression ([System.IO.File]::ReadAllText(${powerShellSingleQuote(file2.path)}))`;
     return { args: [...flags, loader2], loader: loader2, file: file2 };
@@ -600,7 +637,7 @@ function assertCmdLineFits(command, args = [], platform = process.platform, coms
     );
   }
 }
-var import_node_crypto, import_node_fs5, import_node_path5, STALE_MS, REMOVE_FIRST_PAUSE_MS, REMOVE_MAX_PAUSE_MS, REMOVE_DEADLINE_MS, swept, realRemoval, POWERSHELL_STATUS_TRAILER, CMD_LINE_LIMIT;
+var import_node_crypto, import_node_fs5, import_node_path5, STALE_MS, REMOVE_FIRST_PAUSE_MS, REMOVE_MAX_PAUSE_MS, REMOVE_DEADLINE_MS, swept, realRemoval, CMD_LINE_LIMIT;
 var init_script_file = __esm({
   "../packages/host/main/utils/script-file.ts"() {
     "use strict";
@@ -609,6 +646,7 @@ var init_script_file = __esm({
     init_shell_storage();
     import_node_path5 = __toESM(require("node:path"), 1);
     init_command_runtime();
+    init_powershell_status();
     STALE_MS = 24 * 36e5;
     REMOVE_FIRST_PAUSE_MS = 100;
     REMOVE_MAX_PAUSE_MS = 5e3;
@@ -620,7 +658,6 @@ var init_script_file = __esm({
       now: () => Date.now(),
       report: (file, code) => console.warn(`[script-file] could not remove ${file} within ${REMOVE_DEADLINE_MS} ms (${code})`)
     };
-    POWERSHELL_STATUS_TRAILER = "\nif (-not $?) { exit 1 }\n";
     CMD_LINE_LIMIT = 8191;
   }
 });
@@ -9344,6 +9381,9 @@ var init_host_compat = __esm({
 function emitPageEvent(target, channel, ...args) {
   target.send(channel, ...args);
 }
+function pageEventFrame(channel, ...args) {
+  return { kind: "event", channel, args };
+}
 function pageEventSender(target) {
   return (channel, ...args) => target.send(channel, ...args);
 }
@@ -9353,6 +9393,63 @@ function tabEventPublisher(target, tabId) {
 var init_page_events = __esm({
   "../packages/contracts/page-events.ts"() {
     "use strict";
+  }
+});
+
+// ../packages/client/transport/wire-versions.ts
+function peerWire(value2) {
+  if (value2 === void 0 || value2 === null) return 1;
+  if (typeof value2 === "string" && /^[1-9][0-9]{0,8}$/.test(value2)) return Number(value2);
+  return typeof value2 === "number" && Number.isSafeInteger(value2) && value2 >= 1 ? value2 : null;
+}
+function wireRefusalPrefix(channel) {
+  return `Bridge ${channel} wire `;
+}
+function refused(channel, theirs, reason) {
+  const oldest = WIRE_OLDEST[channel], newest = WIRE[channel];
+  const speaks = oldest === newest ? `${newest}` : `${oldest}-${newest}`;
+  return {
+    ok: false,
+    refusal: { kind: "wire-refused", channel, oldest, newest, theirs, message: `${wireRefusalPrefix(channel)}${speaks} cannot talk to a peer that ${reason}. Update the older side.` }
+  };
+}
+function readWireAnswer(channel, answered) {
+  const theirs = peerWire(answered);
+  if (theirs === null) return refused(channel, answered, `answered wire ${JSON.stringify(answered)}`);
+  if (theirs < WIRE_OLDEST[channel] || theirs > WIRE[channel]) return refused(channel, answered, `answered wire ${theirs}`);
+  return { ok: true, version: theirs };
+}
+function readWireRefusal(value2) {
+  const r = value2;
+  return r && r.kind === "wire-refused" && typeof r.channel === "string" && r.channel in WIRE && typeof r.message === "string" && typeof r.oldest === "number" && typeof r.newest === "number" ? r : null;
+}
+var WIRE, WIRE_OLDEST, WIRE_HEADER;
+var init_wire_versions = __esm({
+  "../packages/client/transport/wire-versions.ts"() {
+    "use strict";
+    WIRE = {
+      /** The session socket (client library <-> server). */
+      session: 1,
+      /** The browser workspace socket (page <-> workspace host). */
+      workspace: 1,
+      /** The dashboard feed socket. */
+      dashboard: 1,
+      /** A dashboard console socket. */
+      console: 1,
+      /** The Bridge HTTP API (`X-Bridge-Wire` on a request and its answer). */
+      http: 1,
+      /** KaminIDE host <-> page IPC: one bundle, so the number is only reported. */
+      page: 1
+    };
+    WIRE_OLDEST = {
+      session: 1,
+      workspace: 1,
+      dashboard: 1,
+      console: 1,
+      http: 1,
+      page: 1
+    };
+    WIRE_HEADER = "X-Bridge-Wire";
   }
 });
 
@@ -9675,11 +9772,11 @@ function withSyncAuthorization(path93, init, token) {
   if (!path93.startsWith("/api/sync/") || !token) return init;
   return { ...init, headers: { ...init?.headers ?? {}, Authorization: `Bearer ${token}` } };
 }
-function bridgeToken(data) {
+function bridgeToken(data, asked) {
   const token = data;
-  if (!token || !isText(token.name) || !isText(token.token) || !token.token) return null;
+  if (!token || token.name !== void 0 && !isText(token.name) || !isText(token.token) || !token.token) return null;
   return {
-    name: token.name,
+    name: token.name ?? asked,
     token: token.token,
     ...isText(token.id) ? { id: token.id } : {},
     ...isText(token.createdAt) ? { createdAt: token.createdAt } : {}
@@ -9704,6 +9801,7 @@ var init_http = __esm({
   "../packages/client/transport/http.ts"() {
     "use strict";
     init_http_routes();
+    init_wire_versions();
     TOO_LARGE = "Bridge response exceeds the browser limit";
     HttpError = class extends Error {
       constructor(reason, message, status = 0, body = null, options) {
@@ -9746,6 +9844,8 @@ var init_http = __esm({
         const authenticated = withSyncAuthorization(route, init, this.token);
         const bearer = this.options.bearer?.();
         const headers = {
+          // Every request names this client's HTTP wire; the server echoes the agreed one.
+          [WIRE_HEADER]: String(WIRE.http),
           ...typeof authenticated?.body === "string" ? { "Content-Type": "application/json" } : {},
           ...bearer ? { Authorization: `Bearer ${bearer}` } : {},
           ...authenticated?.headers ?? {}
@@ -9761,6 +9861,13 @@ var init_http = __esm({
             ...redirect ? { redirect } : {},
             ...this.options.session ? { credentials: "same-origin", cache: "no-store" } : {}
           });
+          const echoed = response.headers?.get?.(WIRE_HEADER) ?? null;
+          const wire = echoed === null ? null : readWireAnswer("http", echoed);
+          if (wire && !wire.ok) {
+            void response.body?.getReader().cancel().catch(() => {
+            });
+            throw new HttpError("wire", wire.refusal.message, response.status, wire.refusal);
+          }
           return boundedBy(response, limit);
         } catch (error) {
           limit.clear();
@@ -9812,6 +9919,8 @@ var init_http = __esm({
         } catch {
           data = text4;
         }
+        const refused2 = response.ok ? null : readWireRefusal(data?.wireRefused);
+        if (refused2) throw new HttpError("wire", refused2.message, response.status, refused2);
         return { ok: response.ok, status: response.status, data };
       }
       /** A token named `name` (the existing one when the name is taken). Throws an
@@ -9820,9 +9929,19 @@ var init_http = __esm({
       async createToken(name, signal) {
         const result = await this.call("tokens.create", { json: { name }, ...signal ? { signal } : {} });
         if (!result.ok) throw new HttpError("status", errorText(result), result.status, result.data);
-        const token = bridgeToken(result.data);
+        const token = bridgeToken(result.data, name);
         if (!token) throw new HttpError("invalid-answer", "The server did not answer with a token", result.status, result.data);
         return token;
+      }
+      /** Whose token `token` is: its id, or null when the server refuses it (a
+       *  redirect or a 4xx: revoked, unknown, sign-in off). Throws an HttpError when
+       *  no answer came or the server failed (5xx): that is not a refusal. */
+      async resolveToken(token, signal) {
+        const result = await this.call("tokens.resolve", { json: { token }, redirect: "manual", ...signal ? { signal } : {} });
+        if (result.status >= 300 && result.status < 500) return null;
+        if (!result.ok) throw new HttpError("status", errorText(result), result.status, result.data);
+        const id = result.data?.id;
+        return typeof id === "string" && id ? { id } : null;
       }
       /** The server's version, or null when neither route answers with one (the
        *  legacy /health is asked second; a cancel ends the search). */
@@ -49393,13 +49512,13 @@ var ViewResyncs = class {
     const state = this.state(view);
     state.running = true;
     let pending5 = 0;
-    let refused = false;
+    let refused2 = false;
     let produced = false;
     let judged = false;
     const judge = () => {
       if (judged || !produced || pending5 > 0) return;
       judged = true;
-      if (this.states.get(view) === state) this.finish(view, state, !refused);
+      if (this.states.get(view) === state) this.finish(view, state, !refused2);
     };
     return {
       sent: () => {
@@ -49407,7 +49526,7 @@ var ViewResyncs = class {
       },
       settled: (accepted) => {
         pending5--;
-        if (!accepted) refused = true;
+        if (!accepted) refused2 = true;
         judge();
       },
       produced: () => {
@@ -49448,6 +49567,7 @@ var ViewResyncs = class {
 };
 
 // ../packages/host/folder-change.ts
+init_page_events();
 var FOLDER_CHANGED = "workspace:folder-changed";
 var FolderChanges = class {
   epoch = 0;
@@ -49469,7 +49589,7 @@ var FolderChanges = class {
     this.seen.set(view, epoch);
     let taken;
     try {
-      taken = Promise.resolve(post2({ kind: "event", channel: FOLDER_CHANGED, args: [epoch] }));
+      taken = Promise.resolve(post2(pageEventFrame(FOLDER_CHANGED, epoch)));
     } catch {
       taken = Promise.resolve(false);
     }
@@ -52773,6 +52893,9 @@ var SessionCore = class extends CoreBase {
 // ../packages/client/session/resume-not-found.ts
 var RESUME_NOT_FOUND = "This conversation was not found on the Bridge server. Choose Retry or Start new conversation to continue.";
 
+// ../packages/client/session/start.ts
+init_wire_versions();
+
 // ../packages/client/session/history.ts
 function historyStart(cursor, proveFirst = false) {
   return { mode: "paged", ...!cursor ? {} : proveFirst ? { pageProof: cursor } : { cursor } };
@@ -52823,7 +52946,7 @@ function historyStatus(frame) {
 var CLIENT_STREAM_PROTOCOL = 1;
 var START_COLUMNS = 120;
 var START_ROWS = 40;
-var PROTOCOL_FIELDS = ["type", "token", "cwd", "cols", "rows", "protocolVersion", "history", "noSpawnOnNotFound", "conversationId", "previousSessionId"];
+var PROTOCOL_FIELDS = ["type", "token", "cwd", "cols", "rows", "protocolVersion", "wire", "history", "noSpawnOnNotFound", "conversationId", "previousSessionId"];
 function sessionStartFrame(start) {
   const fields2 = { ...start.fields };
   for (const key2 of PROTOCOL_FIELDS) delete fields2[key2];
@@ -52834,6 +52957,8 @@ function sessionStartFrame(start) {
     cols: START_COLUMNS,
     rows: START_ROWS,
     protocolVersion: CLIENT_STREAM_PROTOCOL,
+    // The session wire; the server answers with the one both speak.
+    wire: WIRE.session,
     // Newest submission format this client reads; the server answers with its own.
     submissionWire: SUBMISSION_WIRE,
     history: start.history ?? historyStart()
@@ -55688,6 +55813,7 @@ function infoFrame(msg, ctx) {
 
 // ../packages/client/host/session-frames.ts
 init_page_events();
+init_wire_versions();
 
 // ../packages/client/session/session-error-frame.ts
 var SESSION_ERROR_FALLBACK = "Session error";
@@ -55704,6 +55830,12 @@ function sessionFrame(msg, ctx) {
   const rules = ctx.rules;
   switch (msg.type) {
     case "session:created": {
+      const wire = readWireAnswer("session", msg.wire);
+      if (!wire.ok) {
+        ctx.holdRefusal(wire.refusal.message);
+        ctx.terminateSessionWithError(wire.refusal.message, false);
+        break;
+      }
       ctx.resetReconnectAttempt();
       ctx.noteSessionCreated();
       emitPageEvent(ctx.window.webContents, "jsonl-status", ctx.tabId, { status: "searching" });
@@ -55766,13 +55898,13 @@ function sessionFrame(msg, ctx) {
       if (!ctx.isIntentionallyDisconnected()) ctx.scheduleReconnect();
       break;
     case "session:error": {
-      const refused = classifySessionError(msg);
-      if (refused.kind === "configuration") ctx.rejectConfiguration(refused.error);
-      else if (refused.kind === "action")
-        emitPageEvent(ctx.window.webContents, "session-restarted", ctx.tabId, { inPlace: true, engineNotice: refused.error });
+      const refused2 = classifySessionError(msg);
+      if (refused2.kind === "configuration") ctx.rejectConfiguration(refused2.error);
+      else if (refused2.kind === "action")
+        emitPageEvent(ctx.window.webContents, "session-restarted", ctx.tabId, { inPlace: true, engineNotice: refused2.error });
       else {
-        if (!refused.retry) ctx.holdRefusal(refused.error);
-        ctx.terminateSessionWithError(refused.error, refused.awaitClosed);
+        if (!refused2.retry) ctx.holdRefusal(refused2.error);
+        ctx.terminateSessionWithError(refused2.error, refused2.awaitClosed);
       }
       break;
     }
@@ -58316,6 +58448,15 @@ init_todo_view();
 
 // ../packages/client/session/order-entries.ts
 var MAX = Number.MAX_SAFE_INTEGER;
+
+// ../packages/client/session/session-gate.ts
+init_wire_versions();
+
+// ../packages/client/session/session-frames.ts
+init_wire_versions();
+
+// ../packages/client/index.ts
+init_wire_versions();
 
 // ../packages/client/host/commands.ts
 var KEPT_ON_CLEAR = ["running", "stopping", "disconnected", "indeterminate"];
@@ -61909,7 +62050,7 @@ var WorkspacePresentation = class {
     const ids = this.unsettled.get(tabId);
     if (!known || !ids || this.awaitsDisk(tabId)) return;
     this.reconcileTranscript(tabId, this.entries(tabId));
-    let refused = false;
+    let refused2 = false;
     this.unsettled.delete(tabId);
     for (const id of ids) {
       const held = this.submissions.get(tabId, id);
@@ -61920,9 +62061,9 @@ var WorkspacePresentation = class {
         { end: "returned", warning: NEVER_SENT_WARNING, restore: held.source }
       ));
       if (!held.receipt.kept) this.submissions.retire(held);
-      refused = true;
+      refused2 = true;
     }
-    if (refused) this.save();
+    if (refused2) this.save();
   }
   /** Restored messages of this tab wait for the server's list (its chat has
    *  not attached since the restart): the embedder attaches it to settle them. */
@@ -62559,6 +62700,11 @@ var NativeSubmissions = class {
   }
 };
 
+// ../packages/contracts/workspace-protocol.ts
+function invokeReply(invoke, outcome) {
+  return { kind: "invoke-reply", id: invoke.id, generation: invoke.generation, ...outcome };
+}
+
 // ../packages/host/view-outbox.ts
 var SEND_WINDOW = 8;
 var MAX_WAITING = 4096;
@@ -62726,6 +62872,7 @@ var ViewFrames = class {
 };
 
 // ../packages/host/catch-up.ts
+init_page_events();
 function receiptChat(frame) {
   const receipt = frame.args[1];
   return frame.channel === "session:submission" && typeof receipt?.id === "string" ? frame.args[0] : void 0;
@@ -62766,7 +62913,7 @@ function catchUp(host, views, parts, sink) {
 }
 function* windowFrames(tabs, id) {
   const state = tabs.getConnection(id)?.getViewSnapshot();
-  const event = (channel, ...args) => ({ kind: "event", channel, args });
+  const event = pageEventFrame;
   yield event("jsonl-status", id, { status: "watching", replayComplete: false });
   const slices = (entries2, frame) => entryFrames(entries2, frame);
   yield* slices(state?.entries ?? [], (slice) => event("jsonl-entries", id, slice));
@@ -70515,6 +70662,7 @@ function registerSyncIPC(ctx) {
 
 // ../packages/host/invoke-diagnostics.ts
 var import_node_crypto25 = require("node:crypto");
+init_wire_versions();
 var key = (0, import_node_crypto25.randomBytes)(32);
 var boot = (0, import_node_crypto25.randomBytes)(8).toString("hex");
 var MAX_INPUT_CHARS = 256;
@@ -70579,6 +70727,7 @@ var InvokeDiagnostics = class {
         stage,
         hidden: state.hidden,
         count,
+        wire: WIRE.page,
         elapsedMs: Math.min(1e9, Math.max(0, Math.trunc(elapsedMs)))
       });
     } catch {
@@ -71471,19 +71620,16 @@ var BridgeHost = class {
       const trace = this.invokeDiagnostics.begin(source, msg.id, msg.channel, msg.generation);
       const ticket = this.deferredReplies.reserve(source, msg.generation, msg.id);
       if (!ticket) {
-        await trace.reply(() => this.sendTo(source, {
-          kind: "invoke-reply",
-          id: msg.id,
-          generation: msg.generation,
+        await trace.reply(() => this.sendTo(source, invokeReply(msg, {
           ok: false,
           errorCode: "INVOKE_CAPACITY",
           error: "Invoke rejected before execution: document, request ID or capacity unavailable"
-        }));
+        })));
         return;
       }
       const reply = async (frame) => {
         if (!this.deferredReplies.isCurrent(source, ticket)) return;
-        const full = { kind: "invoke-reply", id: msg.id, generation: msg.generation, ...frame };
+        const full = invokeReply(msg, frame);
         const outcome = await trace.reply(() => this.sendTo(source, full));
         if (outcome === "refused") this.deferredReplies.defer(source, { ticket, frame: full, flushed: trace.deferred() });
         else this.deferredReplies.release(source, ticket);

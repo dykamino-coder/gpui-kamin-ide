@@ -14,6 +14,7 @@ import { awaitPtyEnd, loadNodePty, ownPty } from '../pty/pty-lifetime'
 import { registeredTimers } from '../utils/registered-timers'
 import { onSocketWritable, socketWriteCompleted } from '../utils/socket-writes'
 import { readTerminalClientFrame, sendTerminalFrame } from '@kamin/bridge-contracts/dashboard-wire'
+import { consoleWire } from './terminal-wire'
 
 const { clearTimeout, setTimeout } = registeredTimers('core.server.terminal')
 export { TERMINAL_STOP_GRACE_MS } from './terminal-stop'
@@ -34,6 +35,7 @@ export function attachTerminalWebSocket(_server: HttpServer): void {
     let pendingType: EngineTerminalLaunch['typeWhenReady']
     let release: (() => Promise<void>) | undefined
     let disconnected = false
+    const wireServed = consoleWire(ws)
     const cancelled = () => disconnected || generation !== sessions.generation
     let onDisconnect: (() => void) | undefined
     function disconnectedOnce() {
@@ -175,6 +177,7 @@ export function attachTerminalWebSocket(_server: HttpServer): void {
       if (disconnected || exited) return
       try {
         const msg = readTerminalClientFrame(typeof raw === 'string' ? raw : raw.toString())
+        if (msg && !wireServed(msg)) return
         if (msg?.type === 'input') {
           // The client marks keyboard and paste input; xterm's automatic replies
           // to the CLI's queries (device attributes, colours, focus, mouse) are not.

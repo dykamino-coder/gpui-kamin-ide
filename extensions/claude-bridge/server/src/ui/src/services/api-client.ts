@@ -6,7 +6,7 @@ import type { EngineAccountError, EngineAccountStatus, EngineDeviceLogin } from 
 import type { NetworkCustomSnapshot, NetworkSnapshot } from '../../../shared/network-check'
 import type { HttpRouteName } from '@kamin/bridge-contracts/http-routes'
 import type { RouteArgs } from '@kamin/bridge-client/transport/http'
-import type { SessionRow } from './ws-client'
+import type { SessionRow } from './session-rows'
 import { callJson, callRoute, http, noteStatus } from './http'
 import {
   toCodexError,

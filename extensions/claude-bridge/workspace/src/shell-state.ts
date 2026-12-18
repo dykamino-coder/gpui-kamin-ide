@@ -3,6 +3,7 @@ import path from 'node:path'
 import { replaceState } from '@kamin/bridge-host/atomic-state'
 import { applyShellOperation, defaultShellState, validateShellState } from '@kamin/bridge-contracts/workspace-shell'
 import type { WorkspaceBackend, ClientView } from './protocol.js'
+import { invokeReply, invokeResult } from '@kamin/bridge-contracts/workspace-protocol'
 
 /** Authoritative shell preferences survive browser disconnects and host restarts. */
 export function withWorkspaceShell(backend: WorkspaceBackend, file?: string): WorkspaceBackend {
@@ -35,9 +36,9 @@ export function withWorkspaceShell(backend: WorkspaceBackend, file?: string): Wo
             result = state = next
             await Promise.allSettled([...views].map(v => v.postMessage({ kind: 'event', channel: 'workspace:shell:state', args: [next] })))
           }
-          if (!closed) await view.postMessage({ kind: 'invoke-reply', id: frame.id, generation: frame.generation, ok: true, result })
+          if (!closed) await view.postMessage(invokeResult(frame, result))
         } catch {
-          if (!closed) await view.postMessage({ kind: 'invoke-reply', id: frame.id, generation: frame.generation, ok: false, error: 'Workspace layout could not be saved' })
+          if (!closed) await view.postMessage(invokeReply(frame, { ok: false, error: 'Workspace layout could not be saved' }))
         }
       },
       dispose() { if (!closed) { closed = true; views.delete(view); inner.dispose() } },
