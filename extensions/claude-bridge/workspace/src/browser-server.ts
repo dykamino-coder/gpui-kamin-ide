@@ -2,6 +2,7 @@ import { tokenHash } from '@kamin/bridge-host/sync-namespace'
 import { createWorkspaceRedactor, WORKSPACE_CREDENTIAL } from '@kamin/bridge-host/workspace-credentials'
 import { BridgeHttp, type HttpRequest as ServerFetchInit } from '@kamin/bridge-client/http'
 import type { WorkspaceBackend } from './protocol.js'
+import { invokeReply, invokeResult } from '@kamin/bridge-contracts/workspace-protocol'
 
 /** Browser API callers cannot choose the HTTP destination or recover host credentials. */
 export function withBrowserServer(backend: WorkspaceBackend, options: { serverUrl: string; token: string }): WorkspaceBackend {
@@ -55,9 +56,9 @@ export function withBrowserServer(backend: WorkspaceBackend, options: { serverUr
             }
             result = await http.serverFetch(route, init, signal)
           }
-          if (!signal.aborted) await view.postMessage({ kind: 'invoke-reply', id: frame.id, generation: frame.generation, ok: true, result: redact(result) })
+          if (!signal.aborted) await view.postMessage(invokeResult(frame, redact(result)))
         } catch {
-          if (!signal.aborted) await view.postMessage({ kind: 'invoke-reply', id: frame.id, generation: frame.generation, ok: false, error: 'Bridge server request failed' })
+          if (!signal.aborted) await view.postMessage(invokeReply(frame, { ok: false, error: 'Bridge server request failed' }))
         } finally {
           pending.delete(key)
         }

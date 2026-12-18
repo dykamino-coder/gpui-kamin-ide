@@ -1,6 +1,7 @@
 // Session lifecycle frames of a tab: created, started, restarted, exited, failed.
 import type { ReadyHandlerCtx, ServerFrame } from './server-frame-types.js'
 import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
+import { readWireAnswer } from '../transport/wire-versions.js'
 import { classifySessionError } from '../session/session-error-frame.js'
 
 /** Handles a session lifecycle frame; false when the frame is not one. */
@@ -8,6 +9,14 @@ export function sessionFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean {
   const rules = ctx.rules
   switch (msg.type) {
     case 'session:created': {
+      // A server answering with a session wire this client does not speak:
+      // refused and shown, never read as a session.
+      const wire = readWireAnswer('session', msg.wire)
+      if (!wire.ok) {
+        ctx.holdRefusal(wire.refusal.message)
+        ctx.terminateSessionWithError(wire.refusal.message, false)
+        break
+      }
       ctx.resetReconnectAttempt()
       ctx.noteSessionCreated()
       // NOTE: do NOT send `{compacted:true}` here. session:created fires on
