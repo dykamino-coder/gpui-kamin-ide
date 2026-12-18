@@ -101,7 +101,14 @@ export async function previewFixture(t, { sampleMemory = false, persistentAuth =
       return { code, signal, forced }
     }
     cleanup.push(stop)
-    const [ready] = await once(child, 'message', { signal: AbortSignal.timeout(15000) })
+    // A child that fails or exits says so at once instead of leaving a bare 15 s abort.
+    let started = false
+    const [ready] = await Promise.race([
+      once(child, 'message', { signal: AbortSignal.timeout(15000) }).finally(() => { started = true })
+        .catch(error => { throw error?.name === 'AbortError' ? new Error('Preview child was not ready within 15 s') : error }),
+      exited.then(([code, signal]) => started ? new Promise(() => {}) : Promise.reject(new Error(`Preview child exited before it was ready (${code ?? signal})`))),
+    ])
+    if (ready.failed) throw new Error(`Preview child failed to start: ${ready.failed}`)
     async function memory() {
       assert.ok(sampleMemory && !filePanel, 'Memory sampling needs a dedicated fixture IPC channel')
       const pending = once(child, 'message', { signal: AbortSignal.timeout(5000) })
