@@ -52905,7 +52905,7 @@ var TabEngine = class {
     const switching = engine !== this.getEngine();
     const basePrompt = this.host.basePrompt();
     const common = { model, ...basePrompt !== void 0 ? { basePrompt } : {} };
-    const sent = this.host.authenticated() && this.host.port.send(switching ? { type: "session:switch-engine", ...common, engine, ...shownTurn === void 0 ? {} : { shownTurn } } : { type: "session:change-model", ...common });
+    const sent = this.host.authenticated() && this.host.port.send(switching ? { type: "session:switch-engine", ...common, engine, keepHistory: true, ...shownTurn === void 0 ? {} : { shownTurn } } : { type: "session:change-model", ...common });
     if (!sent) {
       this.unsentPick = { model, picked, shownTurn };
       return;
@@ -55763,7 +55763,7 @@ function sessionFrame(msg, ctx) {
       break;
     case "session:restarted": {
       ctx.resetReconnectAttempt();
-      ctx.clearJsonlCache();
+      if (msg.historyKept !== true) ctx.clearJsonlCache();
       ctx.setState({ status: "authenticated", sessionId: msg.sessionId });
       const engine = rules.isAgentEngine(msg.engine) ? msg.engine : void 0;
       emitPageEvent(ctx.window.webContents, "session-restarted", ctx.tabId, {

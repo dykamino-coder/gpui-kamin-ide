@@ -62,6 +62,7 @@ export async function handleSessionSwitchEngine(
       contextBytes,
       carried,
       engineNotice,
+      historyKept,
     } = await switchSessionEngine(
       oldSessionId,
       { engine: msg.engine, model },
@@ -69,6 +70,7 @@ export async function handleSessionSwitchEngine(
       ctx.authenticatedUser,
       session.tokenId,
       msg.shownTurn,
+      msg.keepHistory === true,
     )
     if (!ctx.ownsStartup(operation)) {
       ctx.releaseLateSession(next, operation)
@@ -88,6 +90,7 @@ export async function handleSessionSwitchEngine(
       engine: next.engine ?? 'claude',
       engineSwitch: { ...timings, contextBytes },
       ...(engineNotice ? { engineNotice } : {}),
+      ...(historyKept ? { historyKept: true as const } : {}),
     })
     ctx.publishAttachedState(next)
     // The leaving CLI's queue, after the client knows the new session

@@ -110,6 +110,9 @@ function startJsonlWatcher(
     session.segmentPump = startSegmentPump(conversation, () => scheduleConversationSync(conversation)) ?? undefined
   }
   const frames = transcriptFrames(hooks.engine, !!conversation, sessionId)
+  // An engine switch hands over the leaving watcher's place in the same file (session-core).
+  const history = session.continuedHistory ?? config.history
+  session.continuedHistory = undefined
   // All watcher callbacks send via session.ws (not the captured ws) so a
   // reattached client keeps receiving entries.
   const jsonlWatcher: JsonlWatcher = new JsonlWatcher(
@@ -208,7 +211,7 @@ function startJsonlWatcher(
     // Bulk replay only goes out while the CURRENT socket (reattach swaps it)
     // is open and under the replay high-water mark.
     () => socketWritable(session.ws),
-    config.history,
+    history,
     captureSubagentSender,
   )
   // Sub-agents live under each engine's native session: the reader follows the running one, the index all.
