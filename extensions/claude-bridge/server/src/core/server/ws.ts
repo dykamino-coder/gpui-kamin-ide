@@ -9,7 +9,8 @@ import { getTerminalSessionCount } from './terminal'
 import { getAllSessions } from '../pty/session-manager'
 import { warnLog } from '../logging'
 import { encodeDashboardFrame, readDashboardClientFrame } from '@kamin/bridge-contracts/dashboard-wire'
-import { WIRE, agreeWire } from '@kamin/bridge-contracts/wire-versions'
+import { WIRE } from '@kamin/bridge-contracts/wire-versions'
+import { feedWireRefused } from './feed-wire'
 import { sendFeed } from './feed-writes'
 import {
   CommandFeed,
@@ -171,13 +172,7 @@ export function attachWebSocket(_server: HttpServer): void {
         // The client saw a gap in the event numbers: it gets a new snapshot.
         if (msg.type === 'dashboard:resync') return sendInit()
         if (msg.type === 'commands:subscribe') {
-          // A dashboard whose wire this server cannot read is told so and closed.
-          const wire = agreeWire('dashboard', msg.wire)
-          if (!wire.ok) {
-            sendFeed(ws, encodeDashboardFrame({ type: 'wire-refused', refusal: wire.refusal, timestamp: Date.now() }))
-            ws.close(4002, 'Dashboard wire refused')
-            return
-          }
+          if (feedWireRefused(ws, msg.wire)) return
           if (!(await allowedCommands(msg.token ?? undefined))) return
           commandFeed.subscribe(ws, msg.token ?? undefined)
           await commandFeed.tick()
