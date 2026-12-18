@@ -2,6 +2,7 @@
 
 use crate::colors::{rgba, tint};
 use crate::host_link::ShellEvent;
+use crate::ui::activate::Activate;
 use crate::ui::palette_filter::CommandItem;
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
@@ -57,7 +58,7 @@ pub(crate) fn command_row(
         // `.list > li:first-child .row` (0,3,1) перебивает `.row:hover`
         // (0,2,0): у первой строки ховер НЕ поднимает фон до 18 %
         .when(!first, |r| r.hover(move |s| s.bg(hover)))
-        .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
+        .on_press(move |_, cx| {
             cx.stop_propagation();
             let _ = tx.try_send(ShellEvent::RunCommand(id.clone()));
         })

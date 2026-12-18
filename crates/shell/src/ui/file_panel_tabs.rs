@@ -4,6 +4,8 @@
 //! 90° 26→14% + бордер 45% + primary-текст. Переключает filePanelMode (persist).
 
 use crate::events::EdEvent;
+use crate::ui::activate::Activate;
+use crate::ui::focus_ring::FocusRing;
 use gpui::prelude::*;
 use gpui::{AnyElement, div, linear_color_stop, linear_gradient, px};
 use kamin_metrics as m;
@@ -31,6 +33,7 @@ pub(crate) fn tab(
     let divider = tint(rgba(p.text_primary), 0.06); // --divider-soft
     let mut btn = div()
         .id(id)
+        .focus_ring(id, 4.0, rgba(p.accent_primary))
         .flex()
         .items_center()
         .gap(px(5.0))
@@ -62,7 +65,7 @@ pub(crate) fn tab(
         btn = btn.hover(move |s| s.text_color(hf));
     }
     let tx = tx.clone();
-    btn.on_mouse_down(gpui::MouseButton::Left, move |_, _, _| {
+    btn.on_press(move |_, _| {
         let _ = tx.try_send(ShellEvent::Ed(EdEvent::SetFileMode(mode)));
     })
     .child(codicon(glyph, 16.0)) // базовые 16

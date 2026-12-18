@@ -27,6 +27,7 @@ pub(crate) fn pin_btn(
     let pinned = s.pinned;
     let mut btn = div()
         .id(SharedString::from(format!("pin-{}", s.id)))
+        .debug_selector(|| format!("session-pin:{}", s.id))
         .flex_shrink_0()
         .w(px(20.0))
         .h(px(20.0))

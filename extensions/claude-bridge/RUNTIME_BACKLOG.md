@@ -1,5 +1,16 @@
 # Runtime backlog: что осталось и как продолжать
 
+## Shell PROJECTS and keyboard audit awaiting acceptance — 2026-12-18
+
+[INC-2026-0166](runtime-issues/INC-2026-0166.md) and
+[INC-2026-0173](runtime-issues/INC-2026-0173.md) are prepared in
+[PR #1824](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1824), based on
+main c1128f0df and including the focus-test isolation fix in #1836. PROJECTS
+layout/pointer regressions and hidden synthetic captures pass; earlier GitHub
+checks passed for keyboard and disabled states. The refreshed head requires
+GitHub CI under the lead's low-disk instruction. Lead owns merge and deployment
+observation.
+
 ## KaminIDE 1.0.182 / Bridge 6.3.259 delivery — 2026-12-18
 
 Source snapshot: release commit `9d7fafc33`. Published in

@@ -5,6 +5,8 @@
 //! Скролл-оффсет — из vendored-патча gpui-component (pub scroll_handle).
 
 use crate::events::EdEvent;
+use crate::ui::activate::Activate;
+use crate::ui::focus_ring::FocusRing;
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
 use kamin_metrics as m;
@@ -108,6 +110,7 @@ pub fn sticky_overlay(
         col = col.child(
             div()
                 .id(SharedString::from(format!("sticky-{idx}")))
+                .focus_ring(&format!("sticky-{idx}"), 4.0, rgba(p.accent_primary))
                 .flex()
                 .items_center()
                 .h(px(EDITOR_LINE_H))
@@ -115,7 +118,7 @@ pub fn sticky_overlay(
                 .whitespace_nowrap()
                 .cursor_pointer()
                 .hover(move |s| s.bg(hover_bg))
-                .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
+                .on_press(move |_, cx| {
                     cx.stop_propagation();
                     let _ = tx.try_send(ShellEvent::Ed(EdEvent::GotoLine(
                         path.to_string(),

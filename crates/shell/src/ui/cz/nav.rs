@@ -3,7 +3,9 @@
 use crate::colors::{rgba, tint};
 use crate::events::CzEvent;
 use crate::host_link::ShellEvent;
+use crate::ui::activate::Activate;
 use crate::ui::codicon_map::codicon_by_name;
+use crate::ui::focus_ring::FocusRing;
 use crate::ui::icon::codicon;
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
@@ -78,6 +80,7 @@ pub fn customize_nav(
         let tx = tx.clone();
         let mut row = div()
             .id(SharedString::from(format!("cz-{id}")))
+            .focus_ring(&format!("cz-{id}"), 4.0, rgba(p.accent_primary))
             .flex()
             .items_center()
             .gap(px(m::SPACE_2))
@@ -92,7 +95,7 @@ pub fn customize_nav(
             .when(!is_active, |d| {
                 d.hover(move |s| s.bg(hover_bg).text_color(rgba(p.text_primary)))
             })
-            .on_mouse_down(gpui::MouseButton::Left, move |_, _, _| {
+            .on_press(move |_, _| {
                 let _ = tx.try_send(ShellEvent::Cz(CzEvent::SetCustomizePanel(id)));
             })
             // `.item :global(.codicon)` задаёт только размер 14 — цвет
@@ -127,6 +130,7 @@ pub fn customize_nav(
         };
         let mut group_row = div()
             .id(SharedString::from(format!("cz-contrib-{}", c.id)))
+            .focus_ring(&format!("cz-contrib-{}", c.id), 4.0, rgba(p.accent_primary))
             .flex()
             .items_center()
             .gap(px(m::SPACE_2))
@@ -140,7 +144,7 @@ pub fn customize_nav(
             .when(!child_active, |d| {
                 d.hover(move |s| s.bg(hover_bg).text_color(rgba(p.text_primary)))
             })
-            .on_mouse_down(gpui::MouseButton::Left, move |_, _, _| {
+            .on_press(move |_, _| {
                 let _ = tx_grp.try_send(ShellEvent::Cz(CzEvent::ToggleCustomizeContribGroup(
                     grp_id.clone(),
                 )));
@@ -174,6 +178,7 @@ pub fn customize_nav(
             let ev_id = v.id.clone();
             let mut row = div()
                 .id(SharedString::from(format!("czc-{}", v.id)))
+                .focus_ring(&format!("czc-{}", v.id), 4.0, rgba(p.accent_primary))
                 .flex()
                 .items_center()
                 .gap(px(m::SPACE_2))
@@ -188,7 +193,7 @@ pub fn customize_nav(
                 .when(!is_active, |d| {
                     d.hover(move |s| s.bg(hover_bg).text_color(rgba(p.text_primary)))
                 })
-                .on_mouse_down(gpui::MouseButton::Left, move |_, _, _| {
+                .on_press(move |_, _| {
                     let _ = tx.try_send(ShellEvent::Cz(CzEvent::SetCustomizeContribPage(
                         ev_id.clone(),
                     )));

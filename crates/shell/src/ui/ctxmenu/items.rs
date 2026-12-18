@@ -4,6 +4,7 @@ use crate::colors::{parse_hex, rgba, tint};
 use crate::host_link::ShellEvent;
 use crate::ui::ctxmenu::colors::resolve_session_color;
 use crate::ui::icon::codicon;
+use crate::ui::{activate::Activate, focus_ring::FocusRing};
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
 use kamin_metrics as m;
@@ -57,7 +58,7 @@ pub(crate) fn menu_item(
         .text_color(base_fg)
         .cursor_pointer()
         .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
-        .on_mouse_down(gpui::MouseButton::Left, move |_, w, cx| {
+        .on_press(move |w, cx| {
             cx.stop_propagation();
             on_click(w, cx);
         })
@@ -97,7 +98,7 @@ pub(crate) fn swatch(
         .cursor_pointer()
         // `transform: scale(1.15)` оригинала в gpui недоступен; выдуманного
         // ховера лучше не иметь совсем
-        .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
+        .on_press(move |_, cx| {
             cx.stop_propagation();
             rpc_then_close(
                 &tx,
@@ -105,5 +106,6 @@ pub(crate) fn swatch(
                 vec![json!(sid), json!(color)],
             );
         })
+        .focus_ring(id, 8.0, rgba(p.accent_primary))
         .into_any_element()
 }

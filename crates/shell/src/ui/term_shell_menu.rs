@@ -1,6 +1,8 @@
 //! Дропдаун профилей у кнопки «+» терминала (PowerShell / cmd / Git Bash).
 
 use crate::events::TermEvent;
+use crate::ui::activate::Activate;
+use crate::ui::focus_ring::FocusRing;
 use gpui::prelude::*;
 use gpui::{SharedString, div, px};
 use kamin_metrics as m;
@@ -85,7 +87,7 @@ fn profile_row(
     is_default: bool,
     tx: &Sender<ShellEvent>,
     p: &'static Palette,
-) -> gpui::Stateful<gpui::Div> {
+) -> gpui::AnyElement {
     let hover_bg = tint(rgba(p.text_primary), 0.10);
     let open_tx = tx.clone();
     let id = prof.id.clone();
@@ -103,7 +105,7 @@ fn profile_row(
         .text_color(rgba(p.text_primary))
         .cursor_pointer()
         .hover(move |s| s.bg(hover_bg))
-        .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
+        .on_press(move |_, cx| {
             cx.stop_propagation();
             let _ = open_tx.try_send(ShellEvent::Term(TermEvent::TermNew(id.clone())));
         })
@@ -133,7 +135,12 @@ fn profile_row(
                 .child("DEFAULT"),
         );
     }
-    row
+    row.focus_ring(
+        &format!("term-prof-{}", prof.id),
+        m::RADIUS_SM,
+        rgba(p.accent_primary),
+    )
+    .into_any_element()
 }
 
 /// Звезда «шелл по умолчанию» справа от строки профиля.
@@ -142,11 +149,16 @@ fn default_star(
     is_default: bool,
     tx: &Sender<ShellEvent>,
     p: &'static Palette,
-) -> gpui::Stateful<gpui::Div> {
+) -> gpui::AnyElement {
     let star_tx = tx.clone();
     let id = prof.id.clone();
     div()
         .id(SharedString::from(format!("term-star-{}", prof.id)))
+        .focus_ring(
+            &format!("term-star-{}", prof.id),
+            m::RADIUS_SM,
+            rgba(p.accent_primary),
+        )
         .w(px(24.0))
         .h(px(24.0))
         .flex()
@@ -174,7 +186,7 @@ fn default_star(
         } else {
             "Set as default"
         }))
-        .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
+        .on_press(move |_, cx| {
             cx.stop_propagation();
             let _ = star_tx.try_send(ShellEvent::Term(TermEvent::TermSetDefaultShell(id.clone())));
         })
@@ -183,4 +195,5 @@ fn default_star(
             if is_default { "\u{eb59}" } else { "\u{ea6a}" },
             12.0,
         ))
+        .into_any_element()
 }
