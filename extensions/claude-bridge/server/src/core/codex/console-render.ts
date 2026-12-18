@@ -94,6 +94,11 @@ export class CodexConsoleRenderer {
     return this.close() + consoleNotice(level, message, at)
   }
 
+  /** A reply from the chat's history, under the agent that wrote it. */
+  earlierReply(author: string, text: string, at: number): string {
+    return this.close() + heading('●', plainText(author), BOLD + MAGENTA, at) + body(text) + '\r\n'
+  }
+
   private summary(id: string, index: number, delta: string, at: number, final = false): string {
     const parts = this.summaries.get(id) ?? new Map<number, { raw: string; pending: string; heading: boolean }>()
     const part = parts.get(index) ?? { raw: '', pending: '', heading: true }
