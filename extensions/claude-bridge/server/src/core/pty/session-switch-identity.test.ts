@@ -1,3 +1,4 @@
+import type { ServerMessage } from '@kamin/bridge-contracts/mcp-protocol'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PtySession } from '../types/pty'
 import {
@@ -26,6 +27,9 @@ const chat = () => {
       .filter((frame) => frame.type === 'session:conversation-id')
   return { send, source, target, announced }
 }
+
+/** Frames the hold must also judge: names a server never sends with these fields. */
+const outsideContract = (frame: object) => frame as ServerMessage
 
 describe('conversation identity during an engine switch', () => {
   beforeEach(() => vi.useFakeTimers())
@@ -91,7 +95,7 @@ describe('publication hold', () => {
     [{ type: 'session:output', data: 'x' }, false],
   ])('only receipts without chat identity pass a hold: %j', (frame, passes) => {
     const publication = holdSessionPublication('held-chat')
-    const sent = deferSessionPublication({ ...frame, sessionId: 'held-chat' }, 10, vi.fn())
+    const sent = deferSessionPublication(outsideContract({ ...frame, sessionId: 'held-chat' }), 10, vi.fn())
     expect(sent).toBe(passes ? undefined : 'held')
     publication.finish(true)
   })
@@ -99,11 +103,15 @@ describe('publication hold', () => {
   it('replays the held cut once', () => {
     const publication = holdSessionPublication('held-chat')
     const replay = vi.fn()
-    expect(deferSessionPublication({ type: 'session:output', sessionId: 'held-chat' }, 10, replay)).toBe('held')
+    expect(deferSessionPublication({ type: 'session:output', sessionId: 'held-chat', data: '' }, 10, replay)).toBe(
+      'held',
+    )
     publication.finish(false)
     publication.finish(false)
     publication.finish(true)
     expect(replay).toHaveBeenCalledTimes(1)
-    expect(deferSessionPublication({ type: 'session:output', sessionId: 'held-chat' }, 10, replay)).toBeUndefined()
+    expect(
+      deferSessionPublication({ type: 'session:output', sessionId: 'held-chat', data: '' }, 10, replay),
+    ).toBeUndefined()
   })
 })

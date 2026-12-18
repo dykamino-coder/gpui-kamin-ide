@@ -1,4 +1,5 @@
-import { peerSubmissionWire, readSubmissionFrame, type SubmissionWireVersion } from '@kamin/bridge-submissions'
+import { peerSubmissionWire, readSubmissionFrame, serializeSubmissionFrame, type SubmissionRequest, type SubmissionWireVersion } from '@kamin/bridge-submissions'
+import type { ClientMessage } from '../session/client-frames.js'
 // Reading one frame of the session socket. A frame that cannot be read and a
 // frame whose handling throws are different faults, and neither may vanish:
 // the chat would stay on a state the server has already left. Both are
@@ -7,6 +8,33 @@ import { peerSubmissionWire, readSubmissionFrame, type SubmissionWireVersion } f
 // A submission receipt of a newer or faulty server is not such a fault: it is
 // read without the fields that fail (or skipped when it names no message),
 // counted and reported by field, and the session goes on.
+
+/** A submit before the serializer: the id may still be unset and the original draft rides along (client-only). */
+export type SubmitFrame = Omit<SubmissionRequest, 'submissionId' | 'submissionContext'> & {
+  submissionId?: string | undefined
+  submissionContext?: { original: unknown }
+}
+
+/** What a client hands the session socket: a declared frame, or a submit the serializer completes. */
+export type OutgoingFrame = ClientMessage | SubmitFrame
+
+/** A frame serialized by `encodeFrame` and written later (retained MCP results). */
+export type EncodedFrame = string & { readonly encodedFrame: true }
+
+/** The socket side a writer needs. */
+export interface FrameSocket {
+  send(data: string): void
+}
+
+/** One frame as the server reads it: submissions validated and written in the peer's format. */
+export function encodeFrame(frame: OutgoingFrame, peer: SubmissionWireVersion = 1): EncodedFrame {
+  return serializeSubmissionFrame(frame, peer) as EncodedFrame
+}
+
+/** Write one frame on a socket the caller holds; throws when the socket or the contract refuses it. */
+export function writeFrame(socket: FrameSocket, frame: OutgoingFrame | EncodedFrame, peer: SubmissionWireVersion = 1): void {
+  socket.send(typeof frame === 'string' ? frame : encodeFrame(frame, peer))
+}
 
 /** A server frame as it arrives: a `type` and its fields. Hosts narrow it to their message union. */
 export interface ServerFrame {
@@ -19,6 +47,13 @@ export type FrameOutcome =
   | { kind: 'skipped'; type: string; bytes: number; field: string }
   | { kind: 'malformed'; bytes: number; error: string }
   | { kind: 'failed'; type: string; bytes: number; error: string }
+
+/** One frame read by a side reader (the close wait, the question relay): undefined when it is not a message. */
+export function parseFrame(raw: { toString(): string }): ServerFrame | undefined {
+  let frame: ServerFrame | undefined
+  readFrame(raw, (msg) => (frame = msg))
+  return frame
+}
 
 /** Parse one frame and hand it to `dispatch`. */
 export function readFrame<M extends { type: string } = ServerFrame>(

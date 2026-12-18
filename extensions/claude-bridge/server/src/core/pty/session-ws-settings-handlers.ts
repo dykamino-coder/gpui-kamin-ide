@@ -1,3 +1,4 @@
+import { sendFrameNow } from './session-wire'
 import { WebSocket as WS } from 'ws'
 import { noteSegmentModel } from '../conversation/conversation'
 import { engineOrLegacy } from '../engine/engines'
@@ -66,16 +67,14 @@ export async function handleSessionChangeEffort(
           noteSegmentModel(session.conversation, session.model)
         }
       }
-      ctx.ws.send(
-        JSON.stringify({
-          type: 'session:model-changed',
-          sessionId,
-          model: session.model,
-          effort: session.effort,
-          // An in-place change does not restart: no console to clear.
-          inPlace: true,
-        }),
-      )
+      sendFrameNow(ctx.ws, {
+        type: 'session:model-changed',
+        sessionId,
+        model: session.model,
+        effort: session.effort,
+        // An in-place change does not restart: no console to clear.
+        inPlace: true,
+      })
       debugLog('Model or effort changed in place', { sessionId, model: session.model, effort: session.effort })
       return
     }
@@ -126,15 +125,13 @@ export async function handleSessionChangeEffort(
         ctx.authenticatedTokenId = session.tokenId
         if (!ctx.tokenWsMap.has(session.tokenId)) ctx.tokenWsMap.set(session.tokenId, new Set())
         ctx.tokenWsMap.get(session.tokenId)!.add(ctx.ws)
-        ctx.ws.send(
-          JSON.stringify({
-            type: 'session:restarted',
-            sessionId: newSession.id,
-            mcpTaskOwner: newSession.mcpEndpoint?.id,
-            effort: newSession.effort,
-            model: newSession.model,
-          }),
-        )
+        sendFrameNow(ctx.ws, {
+          type: 'session:restarted',
+          sessionId: newSession.id,
+          mcpTaskOwner: newSession.mcpEndpoint?.id,
+          effort: newSession.effort,
+          model: newSession.model,
+        })
         publishClaudePermissions(newSession)
         settleCarried(newSession)
       }
@@ -171,7 +168,7 @@ export async function handleSessionChangeEffort(
             'send the message again then.'
           failCarried(ctx.restartLost)
           sendActionError(ctx.ws, ctx.restartLost)
-          ctx.ws.send(JSON.stringify({ type: 'session:exit', code: 1, sessionId: oldSessionId }))
+          sendFrameNow(ctx.ws, { type: 'session:exit', code: 1, sessionId: oldSessionId })
         } else {
           // Refused before the old CLI was stopped: it is still the chat's.
           if (getSession(oldSessionId)) {
@@ -194,15 +191,13 @@ export async function handleSessionChangeEffort(
       if (!ctx.tokenWsMap.has(session.tokenId)) ctx.tokenWsMap.set(session.tokenId, new Set())
       ctx.tokenWsMap.get(session.tokenId)!.add(ctx.ws)
 
-      ctx.ws.send(
-        JSON.stringify({
-          type: 'session:restarted',
-          sessionId: newSession.id,
-          mcpTaskOwner: newSession.mcpEndpoint?.id,
-          effort: newSession.effort || outcome.effort,
-          model: newSession.model || outcome.model,
-        }),
-      )
+      sendFrameNow(ctx.ws, {
+        type: 'session:restarted',
+        sessionId: newSession.id,
+        mcpTaskOwner: newSession.mcpEndpoint?.id,
+        effort: newSession.effort || outcome.effort,
+        model: newSession.model || outcome.model,
+      })
 
       publishClaudePermissions(newSession)
       settleCarried(newSession)

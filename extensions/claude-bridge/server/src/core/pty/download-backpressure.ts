@@ -13,6 +13,7 @@
 // ждём, пока буфер опустеет, а если он не опустеет — выгрузка честно
 // прекращается с ошибкой.
 
+import { sendFrameNow } from './session-wire'
 import fsp, { type FileHandle } from 'fs/promises'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -102,7 +103,7 @@ export async function streamFileChunks(
       sent += bytesRead
       let chunk = decoder.write(buf.subarray(0, bytesRead))
       if (sent >= total) chunk += decoder.end()
-      ws.send(JSON.stringify({ type: 'jsonl:download-chunk', ...extra, chunk, sent, total }))
+      sendFrameNow(ws, { type: 'jsonl:download-chunk', ...extra, chunk, sent, total })
       onSent?.(sent)
     }
     return null
@@ -133,7 +134,7 @@ export async function sendTranscriptDownload(ws: ChunkSocket, filePath: string, 
   const transferId = opts.transferId ?? randomUUID()
   const fail = (error: string) => {
     if (ws.readyState === OPEN)
-      ws.send(JSON.stringify({ type: 'jsonl:download-response', transferId, content: null, fileName: null, error }))
+      sendFrameNow(ws, { type: 'jsonl:download-response', transferId, content: null, fileName: null, error })
   }
   if (transferring.has(ws)) return fail('Another transcript download is already in progress on this connection')
   transferring.add(ws)
@@ -151,17 +152,15 @@ export async function sendTranscriptDownload(ws: ChunkSocket, filePath: string, 
           read += bytesRead
         }
         if (read < total) return fail(incomplete(read, total))
-        ws.send(
-          JSON.stringify({ type: 'jsonl:download-response', transferId, content: buf.toString('utf8'), fileName }),
-        )
+        sendFrameNow(ws, { type: 'jsonl:download-response', transferId, content: buf.toString('utf8'), fileName })
         return
       }
-      ws.send(JSON.stringify({ type: 'jsonl:download-begin', transferId, fileName, total }))
+      sendFrameNow(ws, { type: 'jsonl:download-begin', transferId, fileName, total })
       let sent = 0
       const outcome = await streamFileChunks(ws, fh, total, opts.chunkBytes, opts.drain, { transferId }, (n) => {
         sent = n
       })
-      if (outcome === null) ws.send(JSON.stringify({ type: 'jsonl:download-end', transferId, fileName, total, sent }))
+      if (outcome === null) sendFrameNow(ws, { type: 'jsonl:download-end', transferId, fileName, total, sent })
       else if (outcome === 'truncated') fail(incomplete(sent, total))
       // Молчания быть не должно: клиент обязан узнать, что файл неполон.
       else if (outcome === 'timeout') fail('Download aborted: the connection did not drain')
