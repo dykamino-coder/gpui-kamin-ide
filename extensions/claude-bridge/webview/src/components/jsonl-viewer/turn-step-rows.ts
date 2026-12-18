@@ -6,6 +6,7 @@
 import type { ContentBlock, JsonlEntryData } from '../../types/jsonl'
 import { isToolResultEntry, prettyToolName } from './utils'
 import { conversationRecordKind } from '@kamin/bridge-contracts/conversation-records'
+import { turnEndNotice } from '@kamin/bridge-contracts/turn-end-notice'
 
 /** Tools whose rows hold something the reader answers or must see. */
 const READER_TOOLS = new Set(['AskUserQuestion', 'ExitPlanMode', 'ShowWidget'])
@@ -39,6 +40,8 @@ export function staysOut(entry: JsonlEntryData): boolean {
   if (entry.__streaming !== undefined) return true
   const kind = conversationRecordKind(entry)
   if (kind === 'human' || kind === 'assistant' || kind === 'action') return true
+  // An engine error that ended the turn is its last word (contracts turn-end-notice.ts).
+  if (turnEndNotice(entry)) return true
   // A model may verify the generated picture with another tool before answering.
   if (entry.type === 'assistant' && blocks(entry).some(b => b.type === 'image' || b.type === 'attachment')) return true
   return toolUses(entry).some((b) => READER_TOOLS.has(prettyToolName(b.name ?? '')))
