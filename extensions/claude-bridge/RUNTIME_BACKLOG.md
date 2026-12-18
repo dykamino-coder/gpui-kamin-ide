@@ -1,5 +1,21 @@
 # Runtime backlog: что осталось и как продолжать
 
+## KaminIDE 1.0.184 / Bridge 6.3.261 delivery — 2026-12-19
+
+Source snapshot: release commit `1003b9eb8`. Published in
+[kaminide-v1.0.184](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.184).
+The published image passed a post-release check on the stand. The per-card
+table, gates and owners are in
+[RUNTIME_EXECUTION.md](RUNTIME_EXECUTION.md#пачка-10184--сверка-после-релиза-2026-12-19).
+
+- Delivered, `verify`: [INC-0181](runtime-issues/INC-2026-0181.md) (visible
+  card and Retry, through a shell test hook) and [INC-0182](runtime-issues/INC-2026-0182.md) (long
+  chat gate).
+- New, `confirmed`, fix merged after the tag:
+  [INC-0183](runtime-issues/INC-2026-0183.md) (a CLI panel holds the chat;
+  ships in 1.0.185).
+- Still open from 1.0.182: INC-0174, 0175, 0176, 0177 and 0180.
+
 ## KaminIDE 1.0.182 / Bridge 6.3.259 delivery — 2026-12-18
 
 Source snapshot: release commit `9d7fafc33`. Published in
