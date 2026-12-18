@@ -9,7 +9,7 @@ import { settleQuestion } from '../../signals/widgets'
 import { useBridge } from '../../hooks/useBridge'
 import { WidgetHeader } from './WidgetHeader'
 import { WidgetBody } from './WidgetBody'
-import { schemaAnswer, schemaField } from './schema-answer'
+import { schemaAnswer, schemaDefault, schemaField } from './schema-answer'
 import { WidgetSchemaField } from './WidgetSchemaField'
 import { WidgetActions } from './WidgetActions'
 import { WidgetButton } from './WidgetButton'
@@ -68,7 +68,7 @@ export function McpElicitationWidget({ data }: { data: McpElicitationData }) {
             <WidgetSchemaField
               key={key}
               {...schemaField(key, properties[key])}
-              value={fieldValues.value[key] ?? ''}
+              value={fieldValues.value[key] ?? schemaDefault(properties[key])}
               onChange={val => { fieldValues.value = { ...fieldValues.value, [key]: val } }}
             />
           )
