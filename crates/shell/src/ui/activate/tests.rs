@@ -50,7 +50,6 @@ fn fixture(
     cx: &mut TestAppContext,
     disabled: bool,
 ) -> (Rc<Cell<usize>>, Rc<Cell<usize>>, &mut VisualTestContext) {
-    reset_for_tests();
     cx.update(crate::startup::configure);
     let calls = Rc::new(Cell::new(0));
     let fallback = Rc::new(Cell::new(0));
@@ -72,7 +71,7 @@ fn key(cx: &mut VisualTestContext, key: &str) {
 
 #[gpui::test]
 fn focused_button_activates_once_before_the_root_enter_action(cx: &mut TestAppContext) {
-    let _guard = TEST_SERIAL.lock().unwrap_or_else(|err| err.into_inner());
+    let _scope = test_scope::isolate(cx);
     let (calls, fallback, cx) = fixture(cx, false);
     cx.update(|window, cx| {
         focus_id("tested-button", window, cx);
@@ -99,7 +98,7 @@ fn focused_button_activates_once_before_the_root_enter_action(cx: &mut TestAppCo
 
 #[gpui::test]
 fn disabled_button_is_not_a_tab_stop_and_does_not_click(cx: &mut TestAppContext) {
-    let _guard = TEST_SERIAL.lock().unwrap_or_else(|err| err.into_inner());
+    let _scope = test_scope::isolate(cx);
     let (calls, _, cx) = fixture(cx, true);
     assert_eq!(debug_state().2, ["next-button"]);
     cx.update(|window, cx| window.focus_next(cx));
@@ -111,23 +110,31 @@ fn disabled_button_is_not_a_tab_stop_and_does_not_click(cx: &mut TestAppContext)
 }
 
 #[gpui::test]
-fn enabled_and_disabled_hover_render_different_backgrounds(cx: &mut TestAppContext) {
-    let _guard = TEST_SERIAL.lock().unwrap_or_else(|err| err.into_inner());
-    for disabled in [false, true] {
-        let (_, _, cx) = fixture(cx, disabled);
-        let bounds = cx.debug_bounds("button").unwrap();
-        cx.simulate_event(gpui::MouseMoveEvent {
-            position: bounds.center(),
-            ..Default::default()
-        });
-        draw(cx);
-        cx.update(|window, _| {
-            let blue = gpui::blue();
-            let hovered = window
-                .painted_quads()
-                .iter()
-                .any(|quad| quad.background.as_solid() == Some(blue));
-            assert_eq!(hovered, !disabled, "disabled={disabled}");
-        });
-    }
+fn enabled_hover_paints_feedback(cx: &mut TestAppContext) {
+    let _scope = test_scope::isolate(cx);
+    assert_hover_feedback(cx, false);
+}
+
+#[gpui::test]
+fn disabled_hover_does_not_paint_feedback(cx: &mut TestAppContext) {
+    let _scope = test_scope::isolate(cx);
+    assert_hover_feedback(cx, true);
+}
+
+fn assert_hover_feedback(cx: &mut TestAppContext, disabled: bool) {
+    let (_, _, cx) = fixture(cx, disabled);
+    let bounds = cx.debug_bounds("button").unwrap();
+    cx.simulate_event(gpui::MouseMoveEvent {
+        position: bounds.center(),
+        ..Default::default()
+    });
+    draw(cx);
+    cx.update(|window, _| {
+        let blue = gpui::blue();
+        let hovered = window
+            .painted_quads()
+            .iter()
+            .any(|quad| quad.background.as_solid() == Some(blue));
+        assert_eq!(hovered, !disabled, "disabled={disabled}");
+    });
 }

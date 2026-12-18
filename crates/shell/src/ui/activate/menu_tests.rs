@@ -102,8 +102,7 @@ fn draw(cx: &mut VisualTestContext) {
 
 #[gpui::test]
 fn menu_families_consume_enter_and_space_and_skip_disabled_controls(cx: &mut TestAppContext) {
-    let _guard = TEST_SERIAL.lock().unwrap_or_else(|err| err.into_inner());
-    reset_for_tests();
+    let _scope = test_scope::isolate(cx);
     cx.update(crate::startup::configure);
     let (tx, rx) = smol::channel::unbounded();
     let fallback = Rc::new(Cell::new(0));
