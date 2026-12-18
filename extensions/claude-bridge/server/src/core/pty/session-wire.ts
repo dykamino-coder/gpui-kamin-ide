@@ -1,3 +1,4 @@
+import { readClientMessage } from '@kamin/bridge-contracts/client-frame-reader'
 // The session socket's submission wire on the server: what the client reads,
 // how its frames are read, and what is answered when one is refused.
 //
@@ -6,6 +7,8 @@
 // action marked rejected) and the session and socket stay. Only a frame that
 // is not JSON or not a message closes the socket (the caller does), and the
 // reason is logged. Logs name the field and the message id, never values.
+import type { ServerMessage } from '@kamin/bridge-contracts/mcp-protocol'
+export type { ServerMessage }
 import {
   encodeSubmissionFrame,
   peerSubmissionWire,
@@ -28,12 +31,23 @@ export function readClientFrame(
   ws: WS,
   raw: Buffer | string,
   sessionId: string | null,
-  answer: (ws: WS, frame: Record<string, unknown>) => void,
+  answer: (ws: WS, frame: ServerMessage) => void,
 ): ClientToServerMsg | null | 'unparseable' {
   const text = typeof raw === 'string' ? raw : raw.toString()
   let read: ReturnType<typeof readSubmissionFrame>
   try {
-    read = readSubmissionFrame(JSON.parse(text))
+    const parsed: unknown = JSON.parse(text)
+    const envelope = readClientMessage(parsed)
+    if (!envelope.ok && envelope.type !== undefined) {
+      // A field of the wrong kind: the handler would misread it. Refused by type and field only.
+      warnLog('Session WS: refused a client frame that breaks its contract', {
+        sessionId,
+        type: envelope.type,
+        field: envelope.field,
+      })
+      return null
+    }
+    read = readSubmissionFrame(parsed)
   } catch (error) {
     warnLog('Session WS: unparseable client frame, closing', {
       sessionId,
@@ -62,7 +76,7 @@ function refuse(
   ws: WS,
   refusal: SubmissionRefusal,
   sessionId: string | null,
-  answer: (ws: WS, frame: Record<string, unknown>) => void,
+  answer: (ws: WS, frame: ServerMessage) => void,
 ): void {
   const { type, id, field, reason } = refusal
   warnLog('Session WS: refused a client submission frame', { sessionId, type, id, field, reason })
@@ -84,11 +98,35 @@ function refuse(
   else answer(ws, { type: 'session:submission', ...session, id, actionRejected: true, warning })
 }
 
+/** A frame written at once, outside the send budget and the switch hold: the
+ *  start, error and liveness frames of the binding itself, and transfers whose
+ *  caller drains the socket between chunks. False when it was not written.
+ *  With written, a write that throws is reported there instead. */
+export function sendFrameNow(
+  ws: { readyState: number; send(data: string, written?: (error?: Error) => void): void },
+  frame: ServerMessage,
+  written?: (error?: Error) => void,
+): boolean {
+  if (ws.readyState !== 1 /* OPEN */) return false
+  const json = encodeClientFrame(ws, frame)
+  if (json === 'oversized') return false
+  if (!written) ws.send(json)
+  else {
+    try {
+      ws.send(json, written)
+    } catch (error) {
+      written(error instanceof Error ? error : new Error(String(error)))
+    }
+  }
+  return true
+}
+
 /** One server frame as the socket's client reads it, or `oversized` when it
  *  can never be sent (callers that redeliver split or replace it). A receipt
  *  with a field that fails is sent without it and the field is logged, so the
  *  client's row still settles; one without an id cannot be sent. */
-export function encodeClientFrame(ws: WS, msg: Record<string, unknown>): string | 'oversized' {
+export function encodeClientFrame(ws: object, frame: ServerMessage): string | 'oversized' {
+  const msg = frame as Readonly<Record<string, unknown>>
   try {
     const { json, dropped } = encodeSubmissionFrame(msg, peerWire.get(ws) ?? 1)
     if (dropped.length)
