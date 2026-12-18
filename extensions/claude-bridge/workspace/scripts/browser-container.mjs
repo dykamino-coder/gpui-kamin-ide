@@ -5,6 +5,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import os from 'node:os'
 import { fileURLToPath } from 'node:url'
+import { releaseBrowserStorage } from './browser-storage.mjs'
 
 const repo = fileURLToPath(new URL('../../../../', import.meta.url))
 const lock = JSON.parse(await fs.readFile(new URL('../package-lock.json', import.meta.url), 'utf8'))
@@ -16,7 +17,7 @@ await fs.mkdir(output, { recursive: true })
 // CI exports evidence under runner.temp, inside the runner's real home. Prepare
 // that harness-owned directory before guarding test code and its descendants.
 await import('../../packages/test-support/setup.mjs')
-const run = args => spawnSync('podman', args, { stdio: 'inherit', windowsHide: true })
+const run = (args, options = {}) => spawnSync('podman', args, { stdio: 'inherit', windowsHide: true, ...options })
 const script = `set -eu
 mkdir -p /tmp/task/extensions/claude-bridge /tmp/browser-output /workspace
 mkdir -p /tmp/task/builtin-extensions/claude-bridge
@@ -51,17 +52,18 @@ npm run test:browser > /tmp/browser-output/tests.log 2>&1 || result=$?
 cat /tmp/browser-output/tests.log
 exit $result
 `
-const created = run(['create', '--name', name, '--mount', `type=bind,source=${repo},target=/source,readonly`,
-  '--env', 'PLAYWRIGHT_SKIP_BROWSER_GC=1', '--env', 'PLAYWRIGHT_BROWSERS_PATH=/tmp/bridgeweb-playwright',
-  '--env', 'BRIDGE_BROWSER_SCREENSHOT=/tmp/browser-output/bridge-browser-fixture.png',
-  '--env', 'BRIDGE_PREVIEW_ROOT=/workspace',
-  `mcr.microsoft.com/playwright:v${version}-noble`, 'sh', '-lc', script])
-if (created.error || created.status !== 0) throw new Error('Could not create the browser test container')
 try {
+  const created = run(['create', '--name', name, '--mount', `type=bind,source=${repo},target=/source,readonly`,
+    '--env', 'PLAYWRIGHT_SKIP_BROWSER_GC=1', '--env', 'PLAYWRIGHT_BROWSERS_PATH=/tmp/bridgeweb-playwright',
+    '--env', 'BRIDGE_BROWSER_SCREENSHOT=/tmp/browser-output/bridge-browser-fixture.png',
+    '--env', 'BRIDGE_PREVIEW_ROOT=/workspace',
+    `mcr.microsoft.com/playwright:v${version}-noble`, 'sh', '-lc', script])
+  if (created.error || created.status !== 0) throw new Error('Could not create the browser test container')
   const result = run(['start', '--attach', name])
   const copied = run(['cp', `${name}:/tmp/browser-output/.`, path.resolve(output)])
   console.log(`Browser evidence: ${path.resolve(output)}`)
   process.exitCode = result.error || result.status !== 0 || copied.error || copied.status !== 0 ? 1 : 0
 } finally {
-  if (run(['rm', name]).status !== 0) process.exitCode = 1
+  if (run(['rm', '--ignore', name]).status !== 0) process.exitCode = 1
+  else if (process.platform === 'linux' && process.getuid() !== 0) await releaseBrowserStorage(run, process.env.HOME)
 }
