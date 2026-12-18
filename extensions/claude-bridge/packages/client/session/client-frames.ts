@@ -53,6 +53,8 @@ export interface SessionEndFrame {
  *  fields as `session:create` plus the conversation. */
 export interface SessionResumeFrame {
   type: 'session:resume'
+  /** The session wire the client speaks (WIRE.session); absent: 1. */
+  wire?: number
   workspacePermission?: ChatPermissionPolicy
   effort?: string
   hookSyncFailed?: boolean

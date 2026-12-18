@@ -1,3 +1,4 @@
+import type { WireRefusal } from './wire-versions.js'
 // The browser carries existing BridgeHost frames; no alternate tool protocol.
 /** Internal catch-up projection. Omit it to restore every tab after reconnect. */
 export type DeliveryScope = { shown: string } | { receipts: string }
@@ -45,6 +46,41 @@ export interface InvokeFrame {
   generation: string
   channel: string
   args: unknown[]
+}
+
+/** How an invoke ended: its result, or why it failed (`errorCode` for a
+ *  failure the page acts on, such as INVOKE_CAPACITY). */
+export type InvokeOutcome =
+  | { ok: true; result?: unknown }
+  | { ok: false; error: string; errorCode?: string }
+
+/** The invoke a reply answers. A host that refuses a malformed invoke still answers with what it named. */
+export interface InvokeRef { readonly id?: number; readonly generation?: string }
+
+/** The answer to one invoke: it carries that invoke's id and document generation. */
+export type InvokeReplyFrame = { kind: 'invoke-reply'; id?: number; generation?: string } & InvokeOutcome
+
+/** The one way to answer an invoke: the reply names the invoke it answers. */
+export function invokeReply(invoke: InvokeRef, outcome: InvokeOutcome): InvokeReplyFrame {
+  return { kind: 'invoke-reply', id: invoke.id, generation: invoke.generation, ...outcome }
+}
+/** A successful answer. */
+export function invokeResult(invoke: InvokeRef, result: unknown): InvokeReplyFrame {
+  return invokeReply(invoke, { ok: true, result })
+}
+/** A failed answer: `error` is the text the page shows; `fallback` when it is not an Error. */
+export function invokeFailure(invoke: InvokeRef, error: unknown, fallback: string, errorCode?: string): InvokeReplyFrame {
+  const text = error instanceof Error ? error.message : typeof error === 'string' && error ? error : fallback
+  return invokeReply(invoke, { ok: false, error: text, ...(errorCode ? { errorCode } : {}) })
+}
+
+/** The host's answer to the workspace wire of a page's first command (page event \workspace:wire\). */
+export function wireAnswerFrame(version: number): { kind: 'event'; channel: 'workspace:wire'; args: [number] } {
+  return { kind: 'event', channel: 'workspace:wire', args: [version] }
+}
+/** The host cannot read the page's workspace wire (page event \workspace:wire-refused\); it closes the socket next. */
+export function wireRefusedFrame(refusal: WireRefusal): { kind: 'event'; channel: 'workspace:wire-refused'; args: [WireRefusal] } {
+  return { kind: 'event', channel: 'workspace:wire-refused', args: [refusal] }
 }
 
 export interface SendFrame {

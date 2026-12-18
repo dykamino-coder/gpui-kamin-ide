@@ -10,8 +10,9 @@ export type SessionStatus = 'disconnected' | 'connecting' | 'connected' | 'authe
  *  chat back; `not-found`/`parked` → conversation.startNew() or retry();
  *  `rejected` → the server refused the start for good (its reason in `error`);
  *  `configuration` → the server refused this configuration and keeps the
- *  socket: fix it, then conversation.retry(). */
-export type SessionRefusal = 'invalid-token' | 'session-taken' | 'not-found' | 'parked' | 'rejected' | 'configuration'
+ *  socket: fix it, then conversation.retry();
+ *  `wire` → the server or this client cannot speak the other's session wire. */
+export type SessionRefusal = 'invalid-token' | 'session-taken' | 'not-found' | 'parked' | 'rejected' | 'configuration' | 'wire'
 
 interface StateDetails {
   /** Human-readable reason of `error`, or of the last disconnect. */

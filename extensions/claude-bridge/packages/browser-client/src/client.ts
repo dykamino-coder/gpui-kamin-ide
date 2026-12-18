@@ -9,7 +9,8 @@ import { deferred } from './deferred'
 import { workspaceSync } from './workspace-sync'
 import { mintTabId, openTab } from './tab-open'
 import { hostAddresses, type HostBase } from './address'
-import { BridgeHttp, type HttpFetch } from '@kamin/bridge-client/transport/http'
+import type { HttpFetch } from '@kamin/bridge-client/transport/http'
+import { workspaceHttp } from './workspace-http'
 import type {
   Agent,
   BrowseProgress,
@@ -242,10 +243,11 @@ export function createBridgeClient(options: BridgeClientOptions = {}): BridgeCli
   const origin = new URL(options.origin ?? location.origin).origin
   const addresses = hostAddresses(options.base, origin)
   const socketUrl = addresses.ws('/bridge')
-  // The host's HTTP routes, with the page's session cookie; a passed fetch replaces the runtime's.
+  // The host's HTTP methods, with the page's session cookie; a passed fetch replaces the runtime's.
   const request = options.fetch
-  const http = new BridgeHttp(addresses.http('/').href, undefined, {
-    session: true,
+  const http = workspaceHttp({
+    origin,
+    ...(options.base ? { base: options.base } : {}),
     ...(request ? { fetch: ((url, init) => request(url, init as RequestInit)) as HttpFetch } : {}),
   })
   const stateListeners = new Set<(state: ConnectionState) => void>()
@@ -587,14 +589,10 @@ export function createBridgeClient(options: BridgeClientOptions = {}): BridgeCli
         return on('workspace:preview-state', (state) => listener(state as PreviewState))
       },
       async fetchState() {
-        const answer = await http.call('workspace.preview.state')
-        if (!answer.ok)
-          throw new Error(answer.status === 404 ? 'Preview is not configured' : 'Workspace session unavailable')
-        return answer.data as PreviewState
+        return http.previewState()
       },
       async unmount() {
-        const answer = await http.call('workspace.preview.unmount')
-        if (!answer.ok) throw new Error('Preview unmount failed')
+        await http.unmountPreview()
       },
     },
   }

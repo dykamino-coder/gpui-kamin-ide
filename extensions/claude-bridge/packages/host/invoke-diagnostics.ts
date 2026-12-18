@@ -1,4 +1,5 @@
 import { createHmac, randomBytes } from 'node:crypto'
+import { WIRE } from '@kamin/bridge-client/transport/wire-versions'
 
 const key = randomBytes(32)
 const boot = randomBytes(8).toString('hex')
@@ -25,6 +26,8 @@ export interface SafeInvokeBoundary {
   hidden: boolean
   elapsedMs: number
   count: number
+  /** The page IPC wire (WIRE.page): host and page ship in one bundle, so it is only reported. */
+  wire: number
 }
 interface ViewState { id: number; documentRef: string; detached: boolean; hidden: boolean }
 
@@ -63,7 +66,7 @@ export class InvokeDiagnostics<T extends object> {
     try {
       this.emit({ event: 'invoke-boundary', boot, view: state.id, documentRef,
         channelRef: ref('channel', channel), channel: typeof channel === 'string' && knownChannels.has(channel) ? channel : 'other',
-        id: safeId(id), stage, hidden: state.hidden, count,
+        id: safeId(id), stage, hidden: state.hidden, count, wire: WIRE.page,
         elapsedMs: Math.min(1_000_000_000, Math.max(0, Math.trunc(elapsedMs))) })
     } catch { /* diagnostic sink failure must not alter handler or delivery */ }
   }

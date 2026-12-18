@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import { WIRE } from '../wire-versions.js'
+import { readDashboardServerFrame as feed, readTerminalServerFrame as consoleFrame, terminalResize } from '../dashboard-wire.js'
 import {
   encodeDashboardFrame,
   readDashboardClientFrame,
@@ -40,5 +42,21 @@ describe('dashboard sockets', () => {
     const done = () => {}
     sendTerminalFrame({ send: (...args: unknown[]) => { sent.push(args) } }, { type: 'output', data: 'x' }, done)
     expect(sent).toEqual([['{"type":"output","data":"x"}', done]])
+  })
+})
+
+describe('dashboard socket wires', () => {
+  it('reads a 1.0.182 snapshot and console answer as wire 1 and names the console wire first', () => {
+    expect(feed(JSON.stringify({ type: 'init', seq: 1, data: {}, timestamp: 1 }))).toMatchObject({ type: 'init' })
+    expect(consoleFrame(JSON.stringify({ type: 'wire', wire: WIRE.console }))).toEqual({ type: 'wire', wire: WIRE.console })
+    expect(terminalResize(80, 24)).toEqual({ type: 'resize', cols: 80, rows: 24, wire: WIRE.console })
+  })
+
+  it('reads a wire this side does not speak as the typed, shown refusal', () => {
+    const snapshot = feed(JSON.stringify({ type: 'init', seq: 1, data: {}, timestamp: 5, wire: WIRE.dashboard + 1 }))
+    expect(snapshot).toMatchObject({ type: 'wire-refused', timestamp: 5, refusal: { kind: 'wire-refused', channel: 'dashboard', theirs: WIRE.dashboard + 1 } })
+    const answer = consoleFrame(JSON.stringify({ type: 'wire', wire: 'x' }))
+    expect(answer).toMatchObject({ type: 'error', refusal: { channel: 'console' } })
+    expect((answer as { data: string }).data).toMatch(/^Bridge console wire .*Update the older side\.$/)
   })
 })

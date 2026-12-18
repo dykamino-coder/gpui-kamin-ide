@@ -99,6 +99,7 @@
     "./types": "./types.ts",
     "./voice": "./voice.ts",
     "./workspace-draft": "./workspace-draft.ts",
+    "./wire-versions": "./wire-versions.ts",
     "./workspace-protocol": "./workspace-protocol.ts",
     "./workspace-shell": "./workspace-shell.ts"
   }
