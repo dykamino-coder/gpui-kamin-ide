@@ -21,7 +21,7 @@ function trackPending(tabs: Map<string, Set<string>>, tabId: string, id: string)
   if (ids) ids.add(id)
   else tabs.set(tabId, new Set([id]))
 }
-const TAB_EVENTS = new Set(['session:activity', 'session:usage', 'session:title', 'connection-state-changed'])
+const TAB_EVENTS = new Set(['session:activity', 'session:usage', 'session:cost', 'session:title', 'connection-state-changed'])
 const GLOBAL_EVENTS = new Set(['tree-update', 'mcp-servers-changed', 'mcp-loading', 'mcp-ready', 'config-ready'])
 /** Receipt status changes are written together: one write per burst. */
 export const PERSIST_DELAY_MS = 200
