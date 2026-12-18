@@ -6,24 +6,7 @@ import type { MonitorError, MonitorLine } from './monitor-log.js'
 export interface PluginsApi {
   // ─── Skills ─────────────────────────────────────────
   listSkills(tabId?: string): Promise<import('./skill-item.js').SkillItem[]>
-  listAgents(): Promise<
-    Array<{
-      name: string
-      fileName: string
-      description: string
-      model: string | null
-      tools: string[]
-      path: string
-      source: string
-      color?: string
-      effort?: string | number
-      maxTurns?: number
-      disallowedTools?: string[]
-      memory?: string
-      isolation?: string
-      background?: boolean
-    }>
-  >
+  listAgents(): Promise<import('./agent-info.js').AgentInfo[]>
   listOutputStyles(): Promise<Array<{ name: string; description: string; path: string; source: string }>>
   createSkill(name: string, content: string): Promise<{ name: string; fileName: string; path: string }>
   deleteSkill(skillPath: string): Promise<void>

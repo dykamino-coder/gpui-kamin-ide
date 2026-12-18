@@ -1,16 +1,17 @@
+import { sendFrameNow } from './session-wire'
 import { WebSocket as WS } from 'ws'
 
 type ErrorSocket = Pick<WS, 'readyState' | 'send' | 'close'>
 
 /** A rejected action leaves the authenticated session and its CLI alive. */
 export function sendActionError(ws: ErrorSocket, error: string): void {
-  if (ws.readyState === WS.OPEN) ws.send(JSON.stringify({ type: 'session:error', error, fatal: false }))
+  if (ws.readyState === WS.OPEN) sendFrameNow(ws, { type: 'session:error', error, fatal: false })
 }
 
 /** Keep the socket available for configuration repair and explicit retry. */
 export function sendConfigurationError(ws: ErrorSocket, error: string): void {
   if (ws.readyState === WS.OPEN)
-    ws.send(JSON.stringify({ type: 'session:error', error, fatal: false, configurationRejected: true }))
+    sendFrameNow(ws, { type: 'session:error', error, fatal: false, configurationRejected: true })
 }
 
 /** `session:error` is terminal for the current WS/session binding. Send the
@@ -24,6 +25,6 @@ export function sendSessionError(
   retry = true,
 ): void {
   if (ws.readyState !== WS.OPEN) return
-  ws.send(JSON.stringify({ type: 'session:error', error, fatal: true, ...(retry ? {} : { retry: false }) }))
+  sendFrameNow(ws, { type: 'session:error', error, fatal: true, ...(retry ? {} : { retry: false }) })
   ws.close(closeCode, closeReason)
 }

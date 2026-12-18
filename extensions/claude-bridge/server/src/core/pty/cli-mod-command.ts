@@ -5,6 +5,7 @@ export type Command =
 export type Pending = {
   command: Command
   claimed: boolean
+  replay?: boolean
   fallback: () => void
   accepted?: () => void
   progressAt?: number

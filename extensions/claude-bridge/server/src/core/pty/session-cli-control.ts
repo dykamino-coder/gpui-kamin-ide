@@ -217,7 +217,6 @@ export class SessionCliControl {
         this.turnId = null
         this.oscWorkingTurnId = null
         this.oscDoneTurnId = null
-        this.submissions?.uncertain()
         this.snapshot()
         this.warnFallback()
       }

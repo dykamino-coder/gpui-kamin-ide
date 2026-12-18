@@ -4,6 +4,7 @@ import type { ExtendedConnectionState } from './connection-state.js'
 import type { JsonlBatcher } from './jsonl-batcher.js'
 import type { LiveStreamCache } from './live-stream-cache.js'
 import type { SessionActivity } from '../session/session-activity.js'
+import type { SessionUsage } from '@kamin/bridge-contracts/types'
 
 /** A frame from the Bridge server, as it comes off the wire: the dispatch reads
  *  and checks each field it uses. */
@@ -72,13 +73,13 @@ export interface HandlerCtx {
   /** Background (warm-pool) tab — live streaming has no render target. */
   isRendererMuted?: () => boolean
   notifyAuthenticated: () => void
-  notifyElicitationRequest: (payload: { requestId: string; toolName: string; message: string }) => void
+  notifyElicitationRequest: (payload: { requestId: string; toolName: string; message: string }) => boolean | void
   /** The server no longer asks this (answered in the Console or the menu, or ended). */
   settleElicitation: (requestId: string) => void
   /** After a reattach: what the server still asks; other cards of the session close. */
   reconcileOpenRequests: (open: { elicitations: string[]; mcpCalls: string[] }) => void
   /** The last usage snapshot (limits, context), given back to a reloaded page. */
-  noteUsage: (usage: object) => void
+  noteUsage: (usage: SessionUsage) => void
   notifySessionTitle: (title: string) => void
   notifyConversationId: (id: string, continues?: string) => void // continues: the chat's identity it takes over
   notifySessionInfo: (effort?: string, model?: string) => void

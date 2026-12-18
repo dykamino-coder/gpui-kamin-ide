@@ -12,7 +12,7 @@ import { QueueWidget } from './QueueWidget'
 // for two minutes; the host's words and the way to the picker never showed.
 
 let root: HTMLDivElement
-const bridge = { openPermissionConsole: vi.fn(), submissionAction: vi.fn(), interruptSession: vi.fn(), invoke: vi.fn() }
+const bridge = { openPermissionConsole: vi.fn(), submissionAction: vi.fn(), interruptSession: vi.fn(), dismissQueued: vi.fn(async () => {}) }
 beforeEach(() => {
   root = document.createElement('div')
   document.body.append(root)

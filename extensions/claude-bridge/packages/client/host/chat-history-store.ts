@@ -1,3 +1,4 @@
+import type { ClientMessage } from '../session/client-frames.js'
 import {
   segmentRequest,
   type HistoryCursor
@@ -20,6 +21,8 @@ import { TabPermissions } from '../session/tab-permissions.js'
 import type { TabPort } from '../session/tab-ports.js'
 import { TranscriptDownload, type DownloadResult } from './transcript-download.js'
 import { TranscriptMirror } from './transcript-mirror.js'
+import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
+import type { SessionUsage, TreeNode } from '@kamin/bridge-contracts/types'
 
 export interface HistoryHost {
   port: TabPort
@@ -31,8 +34,8 @@ export interface HistoryHost {
   rendererMuted(): boolean
   socket(): HistorySocket | null
   todos(): HistoryTodos
-  sendRaw(msg: Record<string, unknown>): void
-  currentTree(): unknown[] | null
+  sendRaw(msg: ClientMessage): void
+  currentTree(): TreeNode[] | null
   replayHandoff(): void
 }
 export class ChatHistoryStore {
@@ -48,7 +51,7 @@ export class ChatHistoryStore {
   get todos() { return this.host.todos() }
   get permissionResetNotice() { return this.host.permissions.permissionResetNotice }
   permissionNotice() { return this.host.permissions.permissionNotice() }
-  lastUsage: object | undefined
+  lastUsage: SessionUsage | undefined
   cachedJsonlEntries: any[] = []
   cachedSubagentEntries = new SubagentCache()
   readonly jsonlKeys = new EntryKeyIndex()
@@ -60,7 +63,7 @@ export class ChatHistoryStore {
   batcher: JsonlBatcher
   readonly download = new TranscriptDownload(
     (msg) => this.host.sendRaw(msg),
-    (p) => this.window.webContents.send('jsonl:download-progress', this.tabId, p),
+    (p) => emitPageEvent(this.window.webContents, 'jsonl:download-progress', this.tabId, p),
   )
   mirror: TranscriptMirror | null = null
   mirrorHead: string | null = null
@@ -106,7 +109,7 @@ export class ChatHistoryStore {
   stopImageProgress(): void {
     if (!this.streams.imageProgress?.__streaming) return
     this.streams.set({ __imageGeneration: true, __streaming: false }, this.rendererMuted)
-    if (!this.rendererMuted && !this.window.isDestroyed()) this.window.webContents.send('streaming-entry', this.tabId, this.streams.imageProgress)
+    if (!this.rendererMuted && !this.window.isDestroyed()) emitPageEvent(this.window.webContents, 'streaming-entry', this.tabId, this.streams.imageProgress)
   }
 
   clearJsonlCache(): void {
@@ -130,7 +133,7 @@ export class ChatHistoryStore {
     if (!this.lastUsage) return
     try {
       if (to) to('session:usage', this.tabId, this.lastUsage)
-      else this.window.webContents.send('session:usage', this.tabId, this.lastUsage)
+      else emitPageEvent(this.window.webContents, 'session:usage', this.tabId, this.lastUsage)
     } catch {
       // No page to show it: the next replay brings it.
     }
@@ -138,7 +141,7 @@ export class ChatHistoryStore {
 
   loadBoundaries(): void {
     const index = this.lastSegmentIndex ?? { boundaries: [], counts: [] }
-    this.window.webContents.send('jsonl:boundaries-result', this.tabId, index)
+    emitPageEvent(this.window.webContents, 'jsonl:boundaries-result', this.tabId, index)
   }
 
   loadSegment(fromTs: string, toTs: string): void {
@@ -213,7 +216,7 @@ export class ChatHistoryStore {
     this.lastSegmentIndex = null
     this.batcher.clear()
     if (!this.disposed && !this.window.isDestroyed())
-      this.window.webContents.send('jsonl-status', this.tabId, { status: 'searching', compacted: true })
+      emitPageEvent(this.window.webContents, 'jsonl-status', this.tabId, { status: 'searching', compacted: true })
   }
 }
 export type { HistoryRange } from '../session/history-range.js'

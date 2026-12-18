@@ -1,3 +1,4 @@
+import { parseFrame, writeFrame } from '../transport/frames.js'
 // The client end of the MCP question relay (packages/elicitation-contract):
 // each tab's session socket is watched for the server's `session:created`,
 // which says whether that server runs the relay, and for its answers. A
@@ -101,7 +102,7 @@ export class ElicitationRelays {
     const request = parseClientElicitationRequest({ ...question, type: CLIENT_ELICITATION_REQUEST, v: CLIENT_ELICITATION_VERSION, id: newId(), ...(link.keeps ? { reconnect: true } : {}) })
     if ('error' in request) return undefined
     try {
-      link.socket.send(JSON.stringify(request))
+      writeFrame(link.socket, request)
     } catch {
       return undefined
     }
@@ -127,7 +128,7 @@ export class ElicitationRelays {
   private cancel(link: Link, id: string): boolean {
     if (!link.socket.open()) return false
     try {
-      link.socket.send(JSON.stringify({ type: CLIENT_ELICITATION_CANCEL, v: CLIENT_ELICITATION_VERSION, id }))
+      writeFrame(link.socket, { type: CLIENT_ELICITATION_CANCEL, v: CLIENT_ELICITATION_VERSION, id })
       return true
     } catch {
       return false
@@ -135,12 +136,8 @@ export class ElicitationRelays {
   }
 
   private receive(link: Link, text: () => string): void {
-    let frame: Record<string, unknown>
-    try {
-      frame = JSON.parse(text())
-    } catch {
-      return
-    }
+    const frame = parseFrame(text())
+    if (!frame) return
     if (frame.type === 'session:created' || frame.type === 'session:started') {
       link.supported = advertisesClientElicitation(frame)
       link.keeps = keepsClientElicitations(frame)

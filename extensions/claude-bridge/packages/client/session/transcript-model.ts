@@ -67,6 +67,30 @@ export type ContentBlock = ThinkingBlock | RedactedThinkingBlock | TextBlock | T
 // JSONL entry (one line in the .jsonl file)
 // ---------------------------------------------------------------------------
 
+/** A compact_boundary's payload. Field names are the CLI's (verified on real
+ *  2.1.x transcripts), not the `*TokenCount` guesses that never resolved. */
+export interface CompactMetadata {
+  /** The native API exposes only an opaque provider payload, not a summary. */
+  contextExport?: 'unavailable'
+  trigger?: string
+  preTokens?: number
+  postTokens?: number
+  durationMs?: number
+  preCompactDiscoveredTools?: string[]
+  preservedSegment?: { headUuid?: string; anchorUuid?: string; tailUuid?: string }
+  preservedMessages?: number
+  cumulativeDroppedTokens?: number
+}
+
+/** An `attachment` row's payload; the chat draws a queued prompt and an edited file. */
+export interface EntryAttachment {
+  type?: string
+  prompt?: string
+  filename?: string
+  snippet?: string
+  [k: string]: unknown
+}
+
 export interface JsonlEntry {
   // Core message types render in the viewer.
   // CHAT_STORED_ENTRY_TYPES (packages/client/session/chat-stored-entries.ts)
@@ -166,20 +190,7 @@ export interface JsonlEntry {
   // entries don't need to carry them.
   isCompactSummary?: boolean
   isMeta?: boolean
-  // Field names match the CLI's actual compact_boundary payload (verified on
-  // real 2.1.x transcripts) — NOT the `*TokenCount` guesses that never resolved.
-  compactMetadata?: {
-    /** The native API exposes only an opaque provider payload, not a summary. */
-    contextExport?: 'unavailable'
-    trigger?: string
-    preTokens?: number
-    postTokens?: number
-    durationMs?: number
-    preCompactDiscoveredTools?: string[]
-    preservedSegment?: { headUuid?: string; anchorUuid?: string; tailUuid?: string }
-    preservedMessages?: number
-    cumulativeDroppedTokens?: number
-  }
+  compactMetadata?: CompactMetadata
   interruptedByUser?: boolean
   /** Native producer of a Bridge-retained entry, independent of its public
    * conversation/session ID. Never send it back to that native session. */
@@ -191,13 +202,7 @@ export interface JsonlEntry {
   }
   bridgeRecoveryMatched?: number
   skippedByUser?: boolean
-  attachment?: {
-    type?: string
-    prompt?: string
-    filename?: string
-    snippet?: string
-    [k: string]: unknown
-  }
+  attachment?: EntryAttachment
   /** Tool-burst pseudo-entry: collapses N consecutive tool_use turns into
    *  one card. Renderer fills this when grouping. */
   _groupEntries?: JsonlEntry[]
@@ -213,7 +218,9 @@ export interface JsonlEntry {
 // ---------------------------------------------------------------------------
 
 export interface JsonlStatus {
-  status: 'searching' | 'watching' | 'error'
+  status: 'searching' | 'watching' | 'error' | 'offline'
+  /** Offline on purpose (a restored chat connects when the user acts): the history comes then. */
+  historyOffline?: boolean
   filePath?: string
   error?: string
   /** True when watcher switched to a new JSONL file (compaction/new conversation).
@@ -239,4 +246,6 @@ export interface JsonlStatus {
    *  after boundaries[k]. Lets the strip show EVERY segment with visible-message
    *  counts, independent of the client's bounded local mirror. */
   segmentIndex?: { boundaries: { ts: string }[]; counts: number[] }
+  /** The host has no such tab: no history will come. */
+  unknownTab?: boolean
 }

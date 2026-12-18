@@ -11,6 +11,7 @@ import { activateSessionForTab } from '../../session-activation'
 import { reportDisplayedTab, forgetDisplayedTab } from '../../displayed-tab'
 import { isAgentEngine, type ConnectionConfig, type PermissionDecision, type PersistedTabState, type StartState } from '../../shared/types'
 import { loadTabsState } from '../tabs-state-store'
+import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
 
 export interface SessionsIpcContext {
   configStore: ConfigStore
@@ -366,7 +367,7 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
   // jsonl:request-replay, который зовут только панели, которым он нужен.
   ipcMain.on('tree:request', (event) => {
     const tree = tm()?.hooks.currentTree()
-    if (tree) event.sender.send('tree-update', tree)
+    if (tree) emitPageEvent(event.sender, 'tree-update', tree)
   })
 
   // ─── JSONL Replay (after renderer reload) ────────────────
@@ -393,11 +394,11 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
         // previous app run, or a tab torn down mid-request). Silence here left
         // the chat's load-cover spinning forever — answer with an explicit
         // "nothing will come" so the viewer settles into the empty state.
-        const status = { status: 'watching', replayComplete: true, unknownTab: true }
+        const status = { status: 'watching' as const, replayComplete: true, unknownTab: true }
         if (to) { to('jsonl-status', id, status); continue }
         const win = ctx.getMainWindow()
         if (win && !win.isDestroyed()) {
-          win.webContents.send('jsonl-status', id, status)
+          emitPageEvent(win.webContents, 'jsonl-status', id, status)
         }
         continue
       }
@@ -500,7 +501,7 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
     })
     if (picked.canceled || !picked.filePaths[0]) return { success: false, error: 'Cancelled' }
     return exportTranscripts(cfg.serverUrl, cfg.token, picked.filePaths[0],
-      progress => win.webContents.send('jsonl:download-all-progress', progress))
+      progress => emitPageEvent(win.webContents, 'jsonl:download-all-progress', progress))
   })
 
   // ─── Session diagnostic → file ──────────────────────────

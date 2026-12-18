@@ -46,6 +46,28 @@ merge Diagnostic PR. Отсутствие PR реализации или стр�
 - `observation` — только заранее определённая полевая проверка;
 - `none` — новых PR по задаче сейчас не требуется.
 
+## Пачка 1.0.182 — сверка после релиза, 2026-12-18
+
+Published in [kaminide-v1.0.182](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.182) and Bridge server 6.3.259 (release commit `9d7fafc33`, [#1832](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1832)). Every merge commit below is an ancestor of the tag. Live acceptance: lead acceptors oplive7 (batch candidate, 2026-12-17) and opsdk (candidates 2dfb0ef8e and a9925c352, 2026-12-18). `done` only where that acceptance confirmed the card.
+
+| Card | In kaminide-v1.0.182 | Status | Remaining gate | Owner | Next artifact |
+| --- | --- | --- | --- | --- | --- |
+| 0157 | [#1745](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1745) | verify | E1 passed on the batch candidate before #1806/#1817; accept it or repeat on installed 1.0.182 | lead | closing decision |
+| 0158 | [#1753](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1753) | verify | idle CPU and memory on the stand with published 6.3.259 | lead | stand measurement |
+| 0159 | [#1770](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1770) | verify | automated acceptance only; card defines no live gate | lead | closing decision |
+| 0160 | [#1786](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1786), [#1803](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1803) | done | none (5/5 model switches with outages, effort kept) | — | — |
+| 0161 | [#1815](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1815) | verify | Claude and Codex accepted; Antigravity remainder in 0175 | cxwave3 | 0175 fix |
+| 0163, 0164, 0165 | [#1806](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1806) | verify | menus at minimum height; hover/focus pause; failing PowerShell text, on installed 1.0.182 | lead | live check |
+| 0167 | [#1817](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1817) | verify | test-only; 50 local runs and Windows jobs | lead | closing decision |
+| 0168 | [#1829](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1829) | done | lease recovery 3/3; held message moved to 0174 | — | — |
+| 0169 | [#1829](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1829) | done | none (MCP answer while down: Codex 2/2, Claude and Antigravity 1/1) | — | — |
+| 0174 (new) | — | confirmed | message sent during a lease lapse delivered 2/6 | cxwave3 | bounded fix PR |
+| 0175 (new) | — | investigation | Antigravity offers no Send now | cxwave3 | root cause |
+| 0176 (new) | — | confirmed | dropped folder sends raw paths (pre-existing) | lead to assign | bounded fix PR |
+| 0177 (new) | — | investigation | long-history page memory and frame time | cxflaky | PR for `perf/bridge-feed-large-transcript` |
+
+Chat titles (#1814, [#1830](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1830)) have no card; they were accepted live on a9925c352 on all three engines. INC-0077 received only a clarification (finding F-B) and keeps its status.
+
 ## Целевая пачка `RC-2026-11-27-BRIDGE-INTEGRATION`
 
 Опубликованы [KaminIDE 1.0.132 и Bridge 6.3.209](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.132). Сборка клиента и OCI-образ сверены с release commit [`6ec09fff3da0`](https://github.com/dykamino-coder/gpui-kamin-ide/commit/6ec09fff3da0742e01c6d39fa4e78ef9f05b7df9). Прогоны установленного клиента и результаты сверки указаны в [release PR #1270](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1270). Полевую приёмку проводит оператор.

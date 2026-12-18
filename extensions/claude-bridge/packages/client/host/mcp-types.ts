@@ -1,3 +1,4 @@
+import type { ClientMessage } from '../session/client-frames.js'
 // The shapes TabMcpCalls keeps and the ports a host gives it. The host's own
 // types (its pending call, outcome and permission decision) extend these.
 
@@ -30,7 +31,7 @@ export interface McpTransport<O> {
   sessionId: string
   /** Still the socket, session and owner the step started on. */
   current(): boolean
-  send(frame: { type: string; [field: string]: unknown }): void
+  send(frame: ClientMessage): void
   deliver(outcome: O): Promise<O>
 }
 
@@ -57,7 +58,7 @@ export interface McpResults<O> {
 }
 
 export interface McpCallsPort<C, O> {
-  send(frame: { type: string; [field: string]: unknown }): void
+  send(frame: ClientMessage): void
   /** Sends a frame on the current socket now; false when it is not open. */
   sendNow(frame: O): boolean
   /** The current socket (compared by identity only). */
@@ -83,7 +84,7 @@ export interface McpCallsPort<C, O> {
   commandsChanged?: () => void
   /** The tab's background shells, for `commands:request` and `commands:stop-shell`. */
   shells: {
-    snapshot(owner: string | undefined): unknown
+    snapshot(owner: string | undefined): import('@kamin/bridge-contracts/commands').ShellSnapshot[]
     stop(owner: string | undefined, id: string): void
   }
   warn(message: string, error: unknown): void

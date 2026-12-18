@@ -28,32 +28,8 @@ interface HookMatcher {
 }
 type HooksByEvent = Record<string, HookMatcher[]>
 
-interface LibraryTemplate {
-  id: string
-  title: string
-  description: string
-  event: string
-  matcher?: string
-  handler: HookHandler
-  rationale: string
-  category: string
-  recommendedHost?: string
-}
-
-interface LogEntry {
-  ts: number
-  sessionId: string
-  hookId: string
-  event: string
-  matcher?: string
-  source: { kind: string; pluginId?: string; projectPath?: string }
-  effectiveHost: string
-  outcome: string
-  exitCode: number
-  durationMs: number
-  stdoutPreview?: string
-  stderrPreview?: string
-}
+type LibraryTemplate = import('@kamin/bridge-contracts/api-hooks').HookTemplate<HookHandler>
+type LogEntry = import('@kamin/bridge-contracts/api-hooks').HookLogEntry
 
 function escapeHtml(s: string): string {
   return s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!))

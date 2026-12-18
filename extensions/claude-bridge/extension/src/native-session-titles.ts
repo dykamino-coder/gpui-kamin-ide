@@ -4,14 +4,17 @@ import type { BridgeHost } from './bridge-host'
 import { readBridgeMeta } from './agent-session'
 import { NativeTitleSync, type NativeTitle } from './native-title-sync'
 
-/** Native saved session names, including user renames, are the title source. */
+/** A name the person typed in the IDE is the chat's title on the server. Any
+ *  other IDE name is the IDE's automatic "Session N" or the server's own title
+ *  echoed back, and is never sent: it would outrank the first prompt and the
+ *  engine's title. */
 export function installNativeSessionTitles(host: BridgeHost): { dispose(): void } {
   const sync = new NativeTitleSync()
   const update = (): void => {
     const names = kaminide.sessions.all.flatMap((session): NativeTitle[] => {
       const id = readBridgeMeta(session.metadata)?.conversationId
-      const source = session.metadata?.nameSetByUser === true ? 'custom' : 'saved'
-      return id && session.name.trim() ? [{ id, title: session.name.slice(0, 256), source }] : []
+      if (!id || session.metadata?.nameSetByUser !== true || !session.name.trim()) return []
+      return [{ id, title: session.name.slice(0, 256), source: 'custom' }]
     })
     sync.update(host.getConfigStore().get(), names)
   }

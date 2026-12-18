@@ -1,3 +1,4 @@
+import { writeFrame } from '../transport/frames.js'
 // SessionTab: one chat tab on a Bridge server, as a host runs it (KaminIDE's
 // extension and the browser workspace host): the session protocol, its
 // history store, permissions, engine, tool calls and their outcomes. What only
@@ -61,10 +62,10 @@ import { SessionHelpSnapshots } from './session-help-snapshots.js'
 import { SessionIdleTracker } from './session-idle-tracker.js'
 import { hostStartFields } from './session-start-fields.js'
 import type { HookResult, SessionTabPorts, TabCommandsView, TabSocket, TabTodos, TabView } from './session-tab-ports.js'
-import { publishQuestionUndelivered } from './question-undelivered.js'
 import { TabHooks, type TabToolCatalog } from './tab-hooks.js'
 import { TerminalDrawnRelay } from './terminal-drawn-relay.js'
 import type { DownloadResult } from './transcript-download.js'
+import { emitPageEvent, tabEventPublisher } from '@kamin/bridge-contracts/page-events'
 
 /** How much of the local copy is painted before the network answers. The chat
  *  windows ~150 rows and grows on scroll, so a couple of thousand records is
@@ -199,17 +200,16 @@ export class SessionTab<S extends TabSocket = TabSocket> {
   private readonly mcpResults: McpResultOutbox<McpOutcome>
   /** The questions this session asked and the person has not answered yet. */
   private readonly elicitations = new TabElicitations({
-    send: (frame) => this.trySend(frame as ClientMessage),
+    send: (frame) => this.trySend(frame),
     asked: (question) => this.tabHooks.onElicitationRequest?.(this.tabId, question),
     resolved: (requestId, closed) => {
       this.tabHooks.onElicitationResolved?.(this.tabId, requestId)
       try {
-        this.window.webContents.send('elicitation-resolved', this.tabId, { requestId, ...(closed ? { closed } : {}) })
+        emitPageEvent(this.window.webContents, 'elicitation-resolved', this.tabId, { requestId, ...(closed ? { closed } : {}) })
       } catch {
         // A detached view reconciles its cards on its next catch-up.
       }
     },
-    undelivered: (requestId) => publishQuestionUndelivered(this.window, this.tabId, requestId, 'elicitation'),
   })
   private readonly deletion = new ConversationDeletion({
     ready: () => this.ws?.readyState === OPEN && this.state.status === 'authenticated',
@@ -272,7 +272,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
     this.ports = ports
     this.mcpResults = new McpResultOutbox((frame, bytes) => {
       if (this.ws?.readyState !== OPEN || this.ws.bufferedAmount + bytes > MCP_RESULT_LIMITS.frameBytes) return false
-      this.ws.send(frame)
+      writeFrame(this.ws, frame)
       return true
     }, ports.results)
     this.stateAuthorityGeneration = ports.generation
@@ -311,7 +311,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
     })
     this.commands = ports.commands(
       tabId,
-      (event, value) => window.webContents.send(event, tabId, value),
+      tabEventPublisher(window.webContents, tabId),
       () => this.commandReporter.changed(),
     )
     this.core = new SessionCore(this.coreHost(), ports.socket, conversationId ?? null, (entry) =>
@@ -341,7 +341,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
     this.rendererShown = true
     const withheld = this.streams.takeWithheld()
     if (returning && behind) this.replayJsonlToRenderer()
-    else if (returning) for (const entry of withheld) this.window.webContents.send('streaming-entry', this.tabId, entry)
+    else if (returning) for (const entry of withheld) emitPageEvent(this.window.webContents, 'streaming-entry', this.tabId, entry)
   }
   getLastModel(): string | null { return this.tabEngine.getLastModel() }
   getTabId(): string {
@@ -444,7 +444,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
         this.history.resetForNewConversation()
         if (kind === 'started-new') {
           this.tabHooks.onConversationId?.(this.tabId, null)
-          this.window.webContents.send('bridge:console-reset', this.tabId)
+          emitPageEvent(this.window.webContents, 'bridge:console-reset', this.tabId)
           return
         }
         this.unsentEffort = undefined
@@ -457,7 +457,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
         this.hibernating = false
       },
       desk: {
-        emit: (update) => this.window.webContents.send('session:submission', this.tabId, update),
+        emit: (update) => emitPageEvent(this.window.webContents, 'session:submission', this.tabId, update),
         keep: (id, text, drafts) =>
           this.restores.note(
             id,
@@ -479,7 +479,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
     // open, whose working→idle would otherwise fire a bogus toast on session open.
     this.idleTracker.armSettle()
     if (this.resync.opened()) {
-      try { this.window.webContents.send('bridge:reconnected') } catch { /* window gone */ }
+      try { emitPageEvent(this.window.webContents, 'bridge:reconnected') } catch { /* window gone */ }
     }
     // Defer session:create/resume until the external MCP servers have settled
     // so the CLI's initial tool set is complete (see whenExternalToolsReady).
@@ -542,7 +542,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
   }
 
   private publishState(state = this.getState()): void {
-    this.window.webContents.send('connection-state-changed', this.tabId, state)
+    emitPageEvent(this.window.webContents, 'connection-state-changed', this.tabId, state)
     this.tabHooks.onStatus?.(this.tabId, state.status)
   }
 
@@ -578,10 +578,10 @@ export class SessionTab<S extends TabSocket = TabSocket> {
   private mcpPort(): McpCallsPort<PendingMcpExecution, McpOutcome> {
     const manager = this
     return {
-      send: (frame) => this.send(frame as ClientMessage),
+      send: (frame) => this.send(frame),
       sendNow: (frame) => {
         if (!this.ws || this.ws.readyState !== OPEN) return false
-        this.ws.send(JSON.stringify(frame))
+        writeFrame(this.ws, frame)
         return true
       },
       socket: () => this.ws,
@@ -594,7 +594,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
       existingExecutor: () => this.executor,
       announce: () => this.mcp.announce(),
       run: (offer) => runMcpCall(this.mcpCallCtx(), offer as Parameters<typeof runMcpCall>[1]),
-      activity: (id, call, ending) => this.window.webContents.send('mcp-activity', this.tabId, mcpActivity(id, call, ending)),
+      activity: (id, call, ending) => emitPageEvent(this.window.webContents, 'mcp-activity', this.tabId, mcpActivity(id, call, ending)),
       commandsChanged: () => this.commandReporter.changed(),
       deliveryFailed: () => this.reportMcpDeliveryFailure(),
       nextSession: () => {
@@ -627,7 +627,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
     if (this.ws && opts.endSession && !opts.acknowledged && this.ws.readyState === OPEN) {
       let sent = true
       try {
-        if (!this.handoffWait) this.ws.send(JSON.stringify({ type: 'session:end' }))
+        if (!this.handoffWait) writeFrame(this.ws, { type: 'session:end' })
       } catch {
         sent = false
       }
@@ -820,7 +820,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
     requestId: string,
     action: 'accept' | 'deny' | 'dismiss',
     content?: Record<string, unknown>,
-  ): 'answered' | 'unknown' | 'undelivered' {
+  ): 'answered' | 'unknown' {
     return this.elicitations.respond(requestId, action, content)
   }
   get unsentEffort(): TabEngine['unsentEffort'] { return this.tabEngine.unsentEffort }
@@ -870,7 +870,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
   // ─── Private ────────────────────────────────────────────
 
   commandAction(action: 'list' | 'stop' | 'output' | 'clear', id = ''): void {
-    this.commands.action(action, id, this.state.sessionId ?? '', (frame) => this.send(frame as ClientMessage))
+    this.commands.action(action, id, this.state.sessionId ?? '', (frame) => this.send(frame))
   }
 
   private dispatchMessage(msg: ServerMessage): void {
@@ -987,7 +987,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
         },
         notifyTreeUpdate: (tree) => {
           this.tabHooks.lastTree = tree
-          this.window.webContents.send('tree-update', this.tabHooks.currentTree())
+          emitPageEvent(this.window.webContents, 'tree-update', this.tabHooks.currentTree())
         },
         trackActivityForIdle: (rawTitle, isWorking, hookDriven) =>
           this.idleTracker.track(rawTitle, isWorking, hookDriven),
@@ -1012,7 +1012,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
           })
         },
         handleHookExecute: (m) => {
-          void this.runHook(m, (reply) => this.send(reply as ClientMessage))
+          void this.runHook(m, (reply) => this.send(reply))
         },
       },
     }
@@ -1028,7 +1028,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
       availableTools: this.sessionHost?.tools,
       window: this.window,
       tabId: this.tabId,
-      send: (m) => this.send(m as ClientMessage),
+      send: (m) => this.send(m),
       reportDeliveryFailure: () => this.reportMcpDeliveryFailure(),
       deliverResult: (outcome) => this.queueMcpResult(outcome),
       registerCancellation: (owner, id, cancel) => this.taskExecutor.attachCancellation(owner, id, cancel),
@@ -1057,8 +1057,8 @@ export class SessionTab<S extends TabSocket = TabSocket> {
   }
 
   /** Send a raw JSON message (for server commands like session:delete-data) */
-  sendRaw(msg: Record<string, unknown>): void {
-    this.core.sendRaw(msg as { type: string })
+  sendRaw(msg: ClientMessage): void {
+    this.core.sendRaw(msg)
   }
 
   /** Update internal state and notify renderer via IPC. */
@@ -1101,7 +1101,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
   }
 
   /** Run a server's hook command on the host; a failure answers as a failed hook. */
-  private async runHook(msg: any, reply: (frame: unknown) => void): Promise<void> {
+  private async runHook(msg: any, reply: (frame: ClientMessage) => void): Promise<void> {
     let result: HookResult
     try {
       result = await this.ports.runHook(msg, this.ports.workingDirectory(this.config.cwd), this.tabId)

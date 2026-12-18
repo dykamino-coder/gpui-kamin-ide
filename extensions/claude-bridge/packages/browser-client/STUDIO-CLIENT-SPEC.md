@@ -54,7 +54,7 @@
 | `browser/browser-socket.ts` | Открытие `/bridge` WebSocket и прокачка кадров в транспорт. |
 | `browser/browser-entry.ts` (часть) | Сборка URL `/bridge`, старт соединения, `workspace:sync`. |
 | `browser/preview-panel.ts`, `preview-renderer.ts`, `preview-hot.ts` | Клиент превью: `GET /preview/state`, монтирование MF-remote, hot-reload WS `/preview/remotes/<name>/ws`, `POST /preview/unmount`. |
-| `lib/bridge-channels.ts` | Карты каналов INVOKE/SEND/EVENT — основа типизированного фасада. |
+| `contracts/page-channels.ts`, `contracts/page-events.ts` | Карты каналов INVOKE/SEND/EVENT — основа типизированного фасада. |
 
 Визуальное (Preact-компоненты, codemirror, xterm, CSS) — **не** брать.
 

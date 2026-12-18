@@ -1,6 +1,8 @@
+import type { ClientMessage } from '../session/client-frames.js'
 // The shapes one MCP tool call runs with: the call a tab keeps while it runs,
 // and the port to the host's tools, permission policy and views.
 import type { McpOutcome } from './mcp-types.js'
+import type { ToolCategory } from '@kamin/bridge-contracts/client-tools'
 
 /** A cancellation signal (the runtime's AbortSignal fits). */
 export interface CallSignal {
@@ -82,7 +84,7 @@ export interface McpExecuteOptions {
 
 /** The host's permission policy for one tab. */
 export interface McpPermissionPolicy {
-  getToolCategory(toolName: string): string
+  getToolCategory(toolName: string): ToolCategory
   checkPermission(toolName: string, input: Record<string, unknown>, acceptFileEdits?: boolean): 'allow' | 'deny' | 'ask'
   setSessionPermission(toolName: string, decision: 'allow' | 'deny'): void
 }
@@ -97,7 +99,7 @@ export interface McpCallCtx<D extends string = string> {
   tabId: string
   todos?: unknown
   availableTools?: readonly string[] | undefined
-  send: (msg: { type: string; [field: string]: unknown }) => void
+  send: (msg: ClientMessage) => void
   reportDeliveryFailure: () => void
   deliverResult: (outcome: McpOutcome) => Promise<McpOutcome>
   pendingMcpCalls: Map<string, PendingMcpExecution>

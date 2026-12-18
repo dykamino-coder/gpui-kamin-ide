@@ -8,31 +8,43 @@ import { CLI_MOD_VERSION } from './version.js'
 /** @typedef {{turnId: string | null}} Turn */
 /** @typedef {{turnId: string | null, active: boolean, polling: boolean, waiting: boolean, reporting: boolean, emptyPolls: number, socketPath: string, session: string, instance: string, version: string, acks: Ack[], turns: Turn[], inputEvents: {id: number, state: string, sequence?: number}[], inputObservations: {sequence: number, state: string}[], inputDelivery: ReturnType<typeof createInputDelivery>, conditionEnabled: boolean, conditionSeen: string | null, conditionSequence: number, conditionAgents: Map<string, Set<{agentId?: string}>>, conditionLocal: {marker?: string, value: string} | null}} State */
 
-/** @param {import('claude-code').EngineInterface} $ @param {State} state @param {string} route @param {boolean} [wait] */
-export async function exchange($, state, route, wait = false) {
+/** @param {import('claude-code').EngineInterface} $ @param {State} state @param {string} route @param {boolean} [wait] @param {boolean} [recover] */
+export async function exchange($, state, route, wait = false, recover = true) {
   const acks = state.acks.splice(0)
   const turns = state.turns.splice(0)
   const inputEvents = state.inputEvents.splice(0)
   const inputObservations = state.inputObservations.splice(0)
   try {
-    const response = await $.http.fetch(`http://bridge${route}`, {
-      socketPath: state.socketPath,
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        protocol: 1,
-        session: state.session,
-        instance: state.instance,
-        version: state.version,
-        turnId: state.turnId,
-        acks,
-        turns,
-        inputEvents,
-        inputObservations,
-        // The server holds an idle poll open until a command arrives (long poll).
-        ...(wait ? { wait: true } : {}),
-      }),
-    })
+    const request = (path) =>
+      $.http.fetch(`http://bridge${path}`, {
+        socketPath: state.socketPath,
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          protocol: 1,
+          session: state.session,
+          instance: state.instance,
+          version: state.version,
+          turnId: state.turnId,
+          acks,
+          turns,
+          inputEvents,
+          inputObservations,
+          // The server holds an idle poll open until a command arrives (long poll).
+          ...(wait && path === '/poll' ? { wait: true } : {}),
+        }),
+      })
+    const response = await request(route)
+    if (response.status === 409 && route !== '/hello' && recover) {
+      // A suspended CLI can outlive the server's lease. Register the SAME
+      // instance again; retained input jobs and completed ids must survive.
+      const hello = await request('/hello')
+      if (!hello.ok) throw new Error('Bridge transport registration unavailable')
+      // /hello accepted these reports. A failed subsequent poll must not
+      // restore them, nor replay a prompt already claimed by this module.
+      acks.length = turns.length = inputEvents.length = inputObservations.length = 0
+      return await exchange($, state, route, wait, false)
+    }
     if (!response.ok) throw new Error('Bridge transport unavailable')
     return JSON.parse(response.text)
   } catch (error) {
@@ -84,7 +96,7 @@ async function poll($, state, wait) {
     else if (!wait) state.emptyPolls++
     for (const command of commands) {
       if (command.kind === 'submit' || command.kind === 'steer' || command.kind === 'arm') {
-        enqueueInput(state.inputDelivery, command)
+        enqueueInput(state.inputDelivery, command, state)
       } else if (command.kind === 'abort' && typeof command.turnId === 'string') {
         void $.turn.abort({ turnId: command.turnId }).then(
           () => state.acks.push({ id: command.id }),
@@ -94,7 +106,7 @@ async function poll($, state, wait) {
     }
     await advanceInput($, state.inputDelivery, state)
   } catch {
-    // PTY remains alive. Lease expiry on the server activates the legacy path.
+    // Keep unsent reports for the next tick after a temporary transport loss.
   }
 }
 
