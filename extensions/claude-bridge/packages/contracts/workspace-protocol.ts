@@ -9,8 +9,34 @@ export interface WorkspacePageSends {
   /** The effect waits for the person (true) or not. */
   'workspace:effect-state': [id: string, waiting: boolean]
   'workspace:terminal-sync': [tabId: string]
-  'workspace:sync': []
+  /** A full snapshot. Older pages send no argument. */
+  'workspace:sync': [request?: WorkspaceSyncRequest]
   'workspace:file-panel': [state: import('./file-panel-state.js').FilePanelState]
+}
+
+/** `workspace:sync` as it is on the wire: the page names the request (the
+ *  snapshot's bracket echoes `syncId`), and the browser transport adds the
+ *  page's opaque file view before it encodes the frame. */
+export interface WorkspaceSyncRequest {
+  syncId?: number
+  fileViewId?: string
+}
+
+/** The browser transport's addition to a sync: the same request, with its file view. */
+export function withFileView(request: WorkspaceSyncRequest | undefined, fileViewId: string): [WorkspaceSyncRequest] {
+  return [{ ...(request?.syncId === undefined ? {} : { syncId: request.syncId }), fileViewId }]
+}
+
+/** The fields of a received `workspace:sync`; a field of the wrong kind is
+ *  dropped (an older page sends none). */
+export function readWorkspaceSync(args: readonly unknown[]): WorkspaceSyncRequest {
+  const request = args[0]
+  if (!request || typeof request !== 'object') return {}
+  const { syncId, fileViewId } = request as Record<string, unknown>
+  return {
+    ...(typeof syncId === 'number' && Number.isSafeInteger(syncId) && syncId > 0 ? { syncId } : {}),
+    ...(typeof fileViewId === 'string' && fileViewId ? { fileViewId } : {}),
+  }
 }
 
 export interface InvokeFrame {

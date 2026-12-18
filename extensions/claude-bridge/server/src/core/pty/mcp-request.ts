@@ -12,7 +12,19 @@ export function logMcpRequest(
   stickyError = true,
   phases?: McpPhases,
 ): void {
-  session.mcpLog.push({ ts: Date.now(), method, status, error, durationMs, ...(phases ? { phases } : {}) })
+  session.mcpLog.push({
+    ts: Date.now(),
+    method,
+    status,
+    error,
+    durationMs,
+    ...(phases ? { phases } : {}),
+    // The revision the engine negotiated (and, on initialize, what it asked for).
+    ...(session.mcpProtocolVersion ? { protocolVersion: session.mcpProtocolVersion } : {}),
+    ...(method === 'initialize' && session.mcpRequestedVersion
+      ? { requestedVersion: session.mcpRequestedVersion }
+      : {}),
+  })
   if (phases) debugLog('MCP tool call phases', { sessionId: session.id, method, durationMs, ...phases })
   if (session.mcpLog.length > MCP_LOG_MAX) {
     session.mcpLog = session.mcpLog.slice(-MCP_LOG_MAX)

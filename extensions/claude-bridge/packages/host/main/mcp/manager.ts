@@ -35,7 +35,7 @@ import {
 import { loadTokens, deleteTokens, migrateLegacyStore, type StoredTokens } from './oauth-store'
 import * as oauthBridge from './oauth-bridge'
 import { teardownServer, dispatchRpcRequest } from './connection-lifecycle'
-import { handleServerMessage as handleServerMessageImpl, type MessageHandlerCtx } from './server-message-handlers'
+import { handleServerFrame as handleServerMessageImpl, type MessageHandlerCtx } from './server-frames'
 import {
   discoverPluginConfigs,
   discoverProjectConfigs,
@@ -555,7 +555,7 @@ export class McpServerManager {
       resources: s.resources,
       resourceTemplates: s.resourceTemplates,
       prompts: s.prompts,
-      error: s.error,
+      error: s.error, protocolVersion: s.protocolVersion, revisionRefusal: s.revisionRefusal,
     }))
   }
 
