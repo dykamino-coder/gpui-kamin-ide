@@ -27,7 +27,7 @@ it('renders only server-advertised actions, including an empty or absent list', 
     actions: ['cancel', 'push'],
   })
   act(() => render(<SubmissionBadge entry={{ submissionId: 'capabilities' } as JsonlEntryData} />, root))
-  expect([...root.querySelectorAll('button')].map((button) => button.textContent)).toEqual(['Cancel', 'Send now'])
+  expect([...root.querySelectorAll('button')].map((button) => button.textContent)).toEqual(['Send now', 'Cancel'])
   expect(root.querySelector('button[title*="without interrupting"]')).not.toBeNull()
   act(() =>
     receiveSubmission('tab', {
@@ -59,7 +59,7 @@ it('sends Dismiss to the receipt owner instead of deleting local state', () => {
   expect(action).toHaveBeenCalledExactlyOnceWith('tab', 'old', 'dismiss')
   expect(submissions.value.get('tab')![0].state).toBe('uncertain')
 })
-it('renders the original message before its status, reason and actions', () => {
+it('keeps the queue caption above the message and the reason and actions below', () => {
   activeTabId.value = 'tab'
   receiveSubmission('tab', {
     id: 'order',
@@ -83,7 +83,8 @@ it('renders the original message before its status, reason and actions', () => {
   )
   const text = root.querySelector('.entry-text')!
   const status = root.querySelector('[role="status"]')!
-  expect(text.compareDocumentPosition(status) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(status.compareDocumentPosition(text) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(text.compareDocumentPosition(root.querySelector('.submission-actions')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   expect(root.textContent!.indexOf('CLI is waiting')).toBeLessThan(root.textContent!.indexOf('Open terminal'))
 })
 it('shows the dialog action with its epoch and removes it when that state ends', () => {
