@@ -21,6 +21,7 @@ import {
   type ClientElicitationRequest,
 } from '@kamin/bridge-elicitation'
 import { SUBMISSION_WIRE } from '@kamin/bridge-submissions'
+import { WIRE } from '@kamin/bridge-contracts/wire-versions'
 import type { McpElicitation, McpElicitationAnswer } from '../types/elicitation'
 import type { PtySession } from '../types/pty'
 import { warnLog } from '../logging'
@@ -30,6 +31,9 @@ import { sendToClient } from './session-io'
 /** The session protocol fields every `session:created` and `session:started`
  *  carries, the submission format this server reads among them. */
 export const SESSION_PROTOCOLS = {
+  // The agreed session wire. This server reads only its newest, so a client it
+  // admits (session-wire-version.ts) agrees on exactly this number.
+  wire: WIRE.session,
   sessionEndProtocol: 1,
   submissionWire: SUBMISSION_WIRE,
   [CLIENT_ELICITATION_FEATURE]: CLIENT_ELICITATION_VERSION,

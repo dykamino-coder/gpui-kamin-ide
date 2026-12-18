@@ -26,6 +26,7 @@ export { RECONNECTING_REFUSAL, RETURNED_BY_ESCAPE, UNREADABLE_REFUSAL, ACTION_NO
 export type { ActionRefusal } from './session/receipts.js'
 export type { ToolCallContext, ToolCallHandler } from './session/tool-calls.js'
 export type { Unsubscribe } from './session/util.js'
+export { WIRE, type WireChannel, type WireRefusal } from './transport/wire-versions.js'
 export type { SubmissionUpdate } from '@kamin/bridge-submissions'
 
 // Transport port: bring your own socket, or use the standard WebSocket.

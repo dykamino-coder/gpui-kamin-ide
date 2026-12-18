@@ -12,6 +12,7 @@ import type { SessionReplies } from './replies.js'
 import type { SessionState } from './session-types.js'
 import type { SessionToolCalls } from './tool-calls.js'
 import { admits } from './admission.js'
+import { readWireAnswer, readWireRefusal } from '../transport/wire-versions.js'
 
 /** The parts of a BridgeSession a frame changes. */
 export interface FrameTarget {
@@ -46,6 +47,15 @@ export function dispatchFrame(received: ServerFrame, s: FrameTarget): void {
 function handleFrame(frame: ServerFrame, s: FrameTarget): void {
   const core = s.core
   if (frame.type === 'session:created' || frame.type === 'session:started') {
+    // A server that answers with a session wire this client does not speak is
+    // refused before anything of the session is taken (WIRE.session).
+    const wire = readWireAnswer('session', frame.wire)
+    if (!wire.ok) {
+      core.heldRefusal = wire.refusal.message
+      s.setState(failedState(s.current(), wire.refusal.message, { refusal: 'wire' }))
+      core.link.socket?.close(1002, 'Session wire refused')
+      return
+    }
     const sessionId = frame.sessionId as string // admission checked it
     s.started()
     s.setState({ status: 'authenticated', sessionId })
@@ -73,7 +83,8 @@ function handleFrame(frame: ServerFrame, s: FrameTarget): void {
   } else if (frame.type === 'session:error' && frame.fatal !== false) {
     const error = typeof frame.error === 'string' ? frame.error : 'Session error'
     if (frame.retry === false) core.heldRefusal = error
-    s.setState(failedState(s.current(), error, frame.retry === false ? { refusal: 'rejected' } : {}))
+    const refusal = readWireRefusal(frame.wireRefused) ? 'wire' : 'rejected'
+    s.setState(failedState(s.current(), error, frame.retry === false ? { refusal } : {}))
     core.link.socket?.close(1011, 'Session error')
   } else if (!s.tools.receive(frame) && !s.history.receive(frame)) s.replies.receive(frame)
 }

@@ -8,7 +8,7 @@ export type SessionStatus = 'disconnected' | 'connecting' | 'connected' | 'authe
  *  `invalid-token` → reauthenticate(); `session-taken` → connect() to take the
  *  chat back; `not-found`/`parked` → conversation.startNew() or retry();
  *  `rejected` → the server refused the start for good (its reason in `error`). */
-export type SessionRefusal = 'invalid-token' | 'session-taken' | 'not-found' | 'parked' | 'rejected'
+export type SessionRefusal = 'invalid-token' | 'session-taken' | 'not-found' | 'parked' | 'rejected' | 'wire'
 
 interface StateDetails {
   /** Human-readable reason of `error`, or of the last disconnect. */
