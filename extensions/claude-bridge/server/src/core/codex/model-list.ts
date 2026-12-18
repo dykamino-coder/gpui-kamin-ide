@@ -2,7 +2,7 @@ import type { CodexHost } from './codex-host'
 import type { ModelCatalog } from './model-catalog'
 import { currentModels } from './model-list-filter'
 import { catalogCapacity } from '../engine/native-capacity'
-import { codexAutoCompactThreshold } from '../pty/auto-compact'
+import { codexAutoCompactThreshold } from '@kamin/bridge-contracts/auto-compact'
 
 export interface CodexModelOption {
   id: string

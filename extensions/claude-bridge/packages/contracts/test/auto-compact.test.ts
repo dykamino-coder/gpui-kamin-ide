@@ -5,7 +5,7 @@ import {
   autoCompactEnv,
   autoCompactThreshold,
   codexAutoCompactThreshold,
-} from './auto-compact'
+} from '../auto-compact'
 
 /** What Claude Code 2.1.336 computes from the env Bridge sets (read from the
  *  CLI on the stand): the window by its token parser ("600k"), clamped to the

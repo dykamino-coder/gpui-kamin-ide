@@ -1,7 +1,7 @@
 import type { EngineAccountSnapshot } from '@kamin/bridge-contracts/engine-account-snapshot'
 import type { EngineRateLimits } from '../../shared/engine-rate-limits'
 import { codexLimitView } from '../../shared/engine-rate-limits'
-import type { PlanUsageData } from '../../shared/plan-usage'
+import type { PlanUsageData } from '@kamin/bridge-contracts/plan-usage'
 import type { AgyBucket } from '../pty/antigravity-usage'
 
 export function emptyAccountSnapshot(error?: string): EngineAccountSnapshot {

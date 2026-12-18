@@ -1,6 +1,9 @@
-import type { PlanUsageData, UsageWindow } from '../../../shared/plan-usage'
-
-const COMMON = ['five_hour', 'seven_day']
+import type { PlanUsageData, UsageWindow } from '@kamin/bridge-contracts/plan-usage'
+import {
+  STATUSLINE_WINDOW_IDS as COMMON,
+  isUsagePercent as percent,
+  parseStatusline,
+} from '@kamin/bridge-contracts/statusline'
 const MAX_WINDOWS = 16
 export function emptyPlanUsage(reason = 'not-reported', now = new Date().toISOString()): PlanUsageData {
   return {
@@ -19,50 +22,6 @@ export function emptyPlanUsage(reason = 'not-reported', now = new Date().toISOSt
     timestamp: now,
   }
 }
-function percent(value: unknown): value is number {
-  return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 100
-}
-function version(value: unknown): string | null {
-  return typeof value === 'string' && /^\d+\.\d+\.\d+(?:[-+][\w.-]{1,32})?$/.test(value) ? value : null
-}
-export function parseStatusline(raw: unknown): { windows: UsageWindow[]; version: string | null } {
-  if (!raw || typeof raw !== 'object') return { windows: [], version: null }
-  const data = raw as Record<string, unknown>
-  const observedAt =
-    typeof data.observedAt === 'string' && Number.isFinite(Date.parse(data.observedAt))
-      ? data.observedAt
-      : new Date().toISOString()
-  const limits =
-    data.rate_limits && typeof data.rate_limits === 'object' ? (data.rate_limits as Record<string, unknown>) : {}
-  const windows: UsageWindow[] = []
-  for (const id of COMMON) {
-    const rawWindow = limits[id]
-    if (!rawWindow || typeof rawWindow !== 'object') continue
-    const value = rawWindow as Record<string, unknown>
-    if (
-      !percent(value.used_percentage) ||
-      typeof value.resets_at !== 'number' ||
-      !Number.isSafeInteger(value.resets_at) ||
-      value.resets_at <= 0 ||
-      value.resets_at > 253402300799
-    )
-      continue
-    if (value.resets_at * 1000 <= Date.now()) continue
-    windows.push({
-      id,
-      label: id === 'five_hour' ? '5 hours' : 'Week (all)',
-      percent: value.used_percentage,
-      resetsAt: new Date(value.resets_at * 1000).toISOString(),
-      resetText: null,
-      observedAt,
-      source: 'statusline',
-      freshness: 'fresh',
-      reason: null,
-    })
-  }
-  return { windows, version: version(data.version) }
-}
-
 /** Input is the final visible terminal screen, never concatenated redraws. */
 export function parseUsageScreen(screen: string, observedAt: string): PlanUsageData {
   const data = emptyPlanUsage('missing-common-window', observedAt)

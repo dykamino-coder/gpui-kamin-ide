@@ -1,8 +1,8 @@
 // Pure status-line snapshot parsing, shared by the runtime and its wire/UI contract tests.
-import { parseStatusline } from '../server/utils/plan-usage'
-import { autoCompactThreshold } from './auto-compact'
-import { contextOccupancy } from '@kamin/bridge-contracts/context-occupancy'
-import type { EngineContextFact } from '@kamin/bridge-contracts/engine-accounting'
+import { parseStatusline } from './statusline.js'
+import { autoCompactThreshold } from './auto-compact.js'
+import { contextOccupancy } from './context-occupancy.js'
+import type { EngineContextFact } from './engine-accounting.js'
 
 export interface SessionUsageWindow {
   scope?: string
@@ -37,7 +37,7 @@ export interface SessionUsage {
 }
 
 /** The context fields of a snapshot from an engine's own count (one fact for
- *  every engine, shared/engine-accounting.ts). Unknown occupancy has no
+ *  every engine, engine-accounting.ts). Unknown occupancy has no
  *  `contextTokens` and a null percent; a zero reading stays zero. `window` is
  *  the engine's window when the fact does not name one. */
 export function engineContextUsage(

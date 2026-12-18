@@ -25,7 +25,7 @@ import { replaceSkillsOverlay, type ConfigurationRejection } from './skills-snap
 import { preModelSwitchAllowMatcher } from './live-switch'
 import { writeStatusLineScript } from './session-statusline'
 import { declareUserStatusLine, readUserStatusLine, USER_STATUSLINE_EVENT } from './user-statusline'
-import { autoCompactEnv } from './auto-compact'
+import { autoCompactEnv } from '@kamin/bridge-contracts/auto-compact'
 import { MCP_TOOL_TIMEOUT_MS } from './mcp-call-timeout'
 import {
   hasCliHandlerConditions,

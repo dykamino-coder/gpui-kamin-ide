@@ -19,7 +19,7 @@
 // ============================================================================
 
 import { INTERACTIVE_TOOLS } from '../pty/interactive-tools'
-import { AUTO_COMPACT_TARGET_TOKENS } from '../pty/auto-compact'
+import { AUTO_COMPACT_TARGET_TOKENS } from '@kamin/bridge-contracts/auto-compact'
 
 export type TomlScalar = string | number | boolean
 export type TomlValue = TomlScalar | TomlValue[] | TomlTable

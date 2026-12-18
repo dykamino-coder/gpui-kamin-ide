@@ -35,8 +35,6 @@
     ["test","server/test-support/workspace-lsp.ts","workspace/test/fixtures/external-mcp.ts"],
     ["test","server/test-support/workspace-lsp.ts","workspace/test/fixtures/lsp-plugin.ts"],
     ["test","webview/src/components/agent-tiles/AgentsToolPanel.test.tsx","server/src/core/pty/segment-index.ts"],
-    ["test","webview/src/components/chat-header/engine-context-parity.test.tsx","server/src/core/pty/session-statusline-snapshot.ts"],
-    ["test","webview/src/utils/context-occupancy.test.ts","server/src/core/pty/session-statusline-snapshot.ts"],
     ["test","workspace/acceptance/preview-remote.mjs","webview/package.json"],
     ["test","workspace/test/browser-environment.smoke.mjs","webview/dist/browser"],
     ["test","workspace/test/browser-retention.smoke.mjs","webview/dist/browser"],

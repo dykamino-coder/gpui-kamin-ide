@@ -3,7 +3,8 @@
 // compact at 500,000 tokens of a 600,000-token session window, or at each
 // engine's own clamp on a model whose window is smaller.
 
-import { NATIVE_OUTPUT_RESERVE_TOKENS } from '../engine/native-capacity'
+/** Bridge's output allowance below a model's window, not an invented model window. */
+export const NATIVE_OUTPUT_RESERVE_TOKENS = 20_000
 
 /** Token count every engine compacts at when the model's window allows. */
 export const AUTO_COMPACT_TARGET_TOKENS = 500_000
