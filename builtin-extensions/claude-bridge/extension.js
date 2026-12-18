@@ -495,6 +495,43 @@ var init_command_runtime = __esm({
   }
 });
 
+// ../packages/host/main/utils/powershell-status.ts
+function powerShellStatusTrailer(scriptPath, scriptLength) {
+  return [
+    "",
+    "if (-not $?) {",
+    "$__kaminCode = $LASTEXITCODE",
+    "try {",
+    `$__kaminLast = [${LANGUAGE}.Parser]::ParseFile(${powerShellSingleQuote(scriptPath)}, [ref]$null, [ref]$null).EndBlock.Statements |`,
+    `  Microsoft.PowerShell.Core\\Where-Object { $_.Extent.StartOffset -lt ${scriptLength} } | Microsoft.PowerShell.Utility\\Select-Object -Last 1`,
+    `$__kaminCmd = $__kaminLast.FindAll({ param($n) $n -is [${LANGUAGE}.CommandAst] }, $true) | Microsoft.PowerShell.Utility\\Select-Object -Last 1`,
+    "$__kaminName = if ($__kaminCmd) { $__kaminCmd.GetCommandName() }",
+    "$__kaminText = @($__kaminLast.Extent.Text -split '\\r?\\n')[0]",
+    "if ($__kaminText.Length -gt 160) { $__kaminText = $__kaminText.Substring(0, 157) + '...' }",
+    "$__kaminWhy = $null",
+    "if ($__kaminName -and $__kaminCode -and (Microsoft.PowerShell.Core\\Get-Command -Name $__kaminName -CommandType Application -ErrorAction Ignore)) {",
+    "  $__kaminWhy = 'exited with code ' + $__kaminCode",
+    `} elseif ($__kaminLast.Extent.Text -match '-(ErrorAction|EA)\\s*:?\\s*(Ignore|SilentlyContinue)\\b|2>\\s*\\$null' -or "$ErrorActionPreference" -in 'Ignore', 'SilentlyContinue') {`,
+    "  $__kaminErr = if ($Error.Count -and $__kaminName -and $Error[0].InvocationInfo.MyCommand.Name -eq $__kaminName) { $Error[0] }",
+    "  $__kaminWhy = if ($__kaminErr) { 'failed with ' + $__kaminName + ': ' + $__kaminErr.Exception.Message + ' (its error output was suppressed)' }",
+    "    else { 'failed; its error was suppressed, so PowerShell kept no error record' }",
+    "}",
+    "if ($__kaminWhy) { [Console]::Error.WriteLine('[Exit code 1: the last statement ' + [char]96 + $__kaminText + [char]96 + ' ' + $__kaminWhy + '.]') }",
+    "} catch {}",
+    "exit 1",
+    "}",
+    ""
+  ].join("\n");
+}
+var LANGUAGE;
+var init_powershell_status = __esm({
+  "../packages/host/main/utils/powershell-status.ts"() {
+    "use strict";
+    init_command_runtime();
+    LANGUAGE = "System.Management.Automation.Language";
+  }
+});
+
 // ../packages/host/main/utils/script-file.ts
 function scriptDirectory() {
   return shellStorage("scripts");
@@ -561,7 +598,7 @@ function createFile(content, prefix, extension) {
   const fd = import_node_fs5.default.openSync(file, "wx", 384);
   try {
     try {
-      import_node_fs5.default.writeFileSync(fd, content, "utf8");
+      import_node_fs5.default.writeFileSync(fd, typeof content === "function" ? content(file) : content, "utf8");
     } finally {
       import_node_fs5.default.closeSync(fd);
     }
@@ -581,7 +618,7 @@ function createFile(content, prefix, extension) {
 }
 function scriptInvocation(kind, flags, script, platform = process.platform) {
   if (kind === "powershell") {
-    const file2 = writeScriptFile(script + POWERSHELL_STATUS_TRAILER, ".ps1");
+    const file2 = writeScriptFile((at2) => script + powerShellStatusTrailer(at2, script.length), ".ps1");
     const location = platform === "win32" ? "Set-Location -LiteralPath ([IO.Directory]::GetCurrentDirectory()) -ErrorAction Stop; " : "";
     const loader2 = location + `Invoke-Expression ([System.IO.File]::ReadAllText(${powerShellSingleQuote(file2.path)}))`;
     return { args: [...flags, loader2], loader: loader2, file: file2 };
@@ -600,7 +637,7 @@ function assertCmdLineFits(command, args = [], platform = process.platform, coms
     );
   }
 }
-var import_node_crypto, import_node_fs5, import_node_path5, STALE_MS, REMOVE_FIRST_PAUSE_MS, REMOVE_MAX_PAUSE_MS, REMOVE_DEADLINE_MS, swept, realRemoval, POWERSHELL_STATUS_TRAILER, CMD_LINE_LIMIT;
+var import_node_crypto, import_node_fs5, import_node_path5, STALE_MS, REMOVE_FIRST_PAUSE_MS, REMOVE_MAX_PAUSE_MS, REMOVE_DEADLINE_MS, swept, realRemoval, CMD_LINE_LIMIT;
 var init_script_file = __esm({
   "../packages/host/main/utils/script-file.ts"() {
     "use strict";
@@ -609,6 +646,7 @@ var init_script_file = __esm({
     init_shell_storage();
     import_node_path5 = __toESM(require("node:path"), 1);
     init_command_runtime();
+    init_powershell_status();
     STALE_MS = 24 * 36e5;
     REMOVE_FIRST_PAUSE_MS = 100;
     REMOVE_MAX_PAUSE_MS = 5e3;
@@ -620,7 +658,6 @@ var init_script_file = __esm({
       now: () => Date.now(),
       report: (file, code) => console.warn(`[script-file] could not remove ${file} within ${REMOVE_DEADLINE_MS} ms (${code})`)
     };
-    POWERSHELL_STATUS_TRAILER = "\nif (-not $?) { exit 1 }\n";
     CMD_LINE_LIMIT = 8191;
   }
 });
