@@ -107,6 +107,20 @@ it('releases the deadline once the body is read, failed or cancelled', async () 
   expect([count(), vi.getTimerCount()]).toEqual([0, 0])
 })
 
+it('resolves a token to its owner, reads a refusal as null and throws when the server fails', async () => {
+  const sent: HttpRequest[] = []
+  const http = (status: number, body: string) =>
+    new BridgeHttp('https://bridge.example', undefined, { fetch: async (_url, init) => (sent.push(init), response(body, { status })) })
+  expect(await http(200, '{"id":"owner-1"}').resolveToken('secret')).toEqual({ id: 'owner-1' })
+  expect(sent[0]).toMatchObject({ method: 'POST', body: '{"token":"secret"}', redirect: 'manual' })
+  expect(await http(401, '{"error":"revoked"}').resolveToken('secret')).toBeNull()
+  expect(await http(302, '').resolveToken('secret')).toBeNull()
+  expect(await http(200, '{"id":""}').resolveToken('secret')).toBeNull()
+  await expect(http(503, 'down').resolveToken('secret')).rejects.toMatchObject({ name: 'HttpError', reason: 'status', status: 503 })
+  // A create answer without the name keeps the one asked for.
+  expect(await http(201, '{"token":"t"}').createToken('workspace-1')).toEqual({ name: 'workspace-1', token: 't' })
+})
+
 it('answers createToken and serverVersion with typed results and tells why a request failed', async () => {
   const answer = (route: string): HttpResponse => {
     if (route.endsWith('/tokens')) return response(JSON.stringify({ id: 't1', name: 'me', token: 'secret', createdAt: '2026-12-17T00:00:00Z' }), { status: 201 })

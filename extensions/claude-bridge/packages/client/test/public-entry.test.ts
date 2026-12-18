@@ -88,6 +88,7 @@ const HTTP = [
   'RouteQuery',
   'routeTarget',
   'ServerVersion',
+  'TokenOwner',
   'Transcript',
   'TranscriptProgress',
   'TranscriptSink',

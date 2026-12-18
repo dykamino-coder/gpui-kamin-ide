@@ -187,6 +187,11 @@ export type RouteCall<N extends HttpRouteName> = ([RouteParams<N>] extends [neve
 /** The arguments after a route's name: its call, required when the route has params. */
 export type RouteArgs<N extends HttpRouteName> = [RouteParams<N>] extends [never] ? [call?: RouteCall<N>] : [call: RouteCall<N>]
 
+/** The identity of a token the server knows. */
+export interface TokenOwner {
+  id: string
+}
+
 export interface HttpAnswer {
   ok: boolean
   status: number
@@ -235,11 +240,12 @@ export interface ServerVersion {
 
 const isText = (value: unknown): value is string => typeof value === 'string'
 
-function bridgeToken(data: unknown): BridgeToken | null {
+/** The token in a create answer; an answer that leaves out the name keeps the one asked for. */
+function bridgeToken(data: unknown, asked: string): BridgeToken | null {
   const token = data as Partial<BridgeToken> | null
-  if (!token || !isText(token.name) || !isText(token.token) || !token.token) return null
+  if (!token || (token.name !== undefined && !isText(token.name)) || !isText(token.token) || !token.token) return null
   return {
-    name: token.name,
+    name: token.name ?? asked,
     token: token.token,
     ...(isText(token.id) ? { id: token.id } : {}),
     ...(isText(token.createdAt) ? { createdAt: token.createdAt } : {}),
@@ -378,9 +384,20 @@ export class BridgeHttp {
   async createToken(name: string, signal?: Signal): Promise<BridgeToken> {
     const result = await this.call('tokens.create', { json: { name }, ...(signal ? { signal } : {}) })
     if (!result.ok) throw new HttpError('status', errorText(result), result.status, result.data)
-    const token = bridgeToken(result.data)
+    const token = bridgeToken(result.data, name)
     if (!token) throw new HttpError('invalid-answer', 'The server did not answer with a token', result.status, result.data)
     return token
+  }
+
+  /** Whose token `token` is: its id, or null when the server refuses it (a
+   *  redirect or a 4xx: revoked, unknown, sign-in off). Throws an HttpError when
+   *  no answer came or the server failed (5xx): that is not a refusal. */
+  async resolveToken(token: string, signal?: Signal): Promise<TokenOwner | null> {
+    const result = await this.call('tokens.resolve', { json: { token }, redirect: 'manual', ...(signal ? { signal } : {}) })
+    if (result.status >= 300 && result.status < 500) return null
+    if (!result.ok) throw new HttpError('status', errorText(result), result.status, result.data)
+    const id = (result.data as { id?: unknown } | null)?.id
+    return typeof id === 'string' && id ? { id } : null
   }
 
   /** The server's version, or null when neither route answers with one (the
