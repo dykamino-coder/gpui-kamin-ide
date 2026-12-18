@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { MCP_TOOLS } from './mcp-tools-defs'
+import { MCP_TOOLS } from '../mcp-tools'
 
 const tool = (name: string) => MCP_TOOLS.find((t) => t.name === name)!
 

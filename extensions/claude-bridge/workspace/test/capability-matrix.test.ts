@@ -6,7 +6,7 @@ import { test } from 'node:test'
 import { inventoryReader } from './capability-sources.js'
 import { capabilityInventory } from './capability-inventory.js'
 import { assertBrowserHostReady, assertCapabilityMatrix, bridgeRoot, readMatrix } from './capability-matrix.js'
-import { MCP_TOOL_NAMES } from '../../server/src/core/pty/mcp-tools-defs.js'
+import { MCP_TOOL_NAMES } from '@kamin/bridge-contracts/mcp-tools'
 
 const inventory = capabilityInventory()
 const matrix = readMatrix()

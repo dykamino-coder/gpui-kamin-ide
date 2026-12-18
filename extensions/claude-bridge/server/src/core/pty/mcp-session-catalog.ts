@@ -5,12 +5,12 @@
 
 import { clientTool, isCatalogRelay } from '@kamin/bridge-contracts/client-tools'
 import type { PtySession } from '../types/pty'
-import { MCP_TOOLS } from './mcp-tools-defs'
+import { MCP_TOOLS } from '@kamin/bridge-contracts/mcp-tools'
 import { hasWorkspaceSkills, hostHasTool, mcpToolsFor, WORKSPACE_SKILLS_TOOL } from './host-declaration'
 import { PROJECT_SESSION_TOOLS, isProjectSessionTool, projectSessionToolsEnabled } from '../project-sessions/tools'
 import { engineDriver } from './engine-drivers'
 import { engineOrLegacy } from '../engine/engines'
-import { GATEWAY_PLAN_TOOLS } from './plan-tool-definitions'
+import { GATEWAY_PLAN_TOOLS } from '@kamin/bridge-contracts/mcp-tools-plan'
 
 /** What the catalog reads of a session; a driver can ask before the session
  *  exists, from its launch config. */

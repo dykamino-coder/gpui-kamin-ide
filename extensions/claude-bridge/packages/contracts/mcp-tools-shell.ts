@@ -1,4 +1,7 @@
-import { SHELL_DEFAULT_MS, SHELL_MAX_MS } from '@kamin/bridge-contracts/shell-limits'
+// The shell tools of the Bridge MCP catalog (Bash, PowerShell, BashOutput, KillShell)
+// and the shell guidance the session instructions repeat.
+import { SHELL_DEFAULT_MS, SHELL_MAX_MS } from './shell-limits.js'
+import { READ_ONLY } from './mcp-tool-annotations.js'
 
 const limits = `default ${SHELL_DEFAULT_MS / 60_000} minutes, maximum ${SHELL_MAX_MS / 60_000} minutes`
 export const COMMAND_LIMITS = `Foreground commands and MCP background tasks share the command timeout (${limits}). An earlier task deadline takes precedence.`
@@ -43,3 +46,49 @@ export const SHELL_INPUT = {
   },
   required: ['command'],
 }
+
+const SHELL_GUIDANCE = `${COMMAND_LIMITS}
+With MCP Tasks, foreground calls finish inline within two minutes or return a durable task. Background tasks notify on completion. Without Tasks, poll BashOutput for background results.`
+export const POWERSHELL_GUIDANCE = `Each call starts fresh in the session working directory with -NonInteractive. Avoid prompts and interactive editors. Use & "path with spaces" for executables. Pipe objects with Where-Object or Select-Object. Use Glob/Grep for searches and Read/Edit/Write for files.
+${SHELL_GUIDANCE}`
+const BACKGROUND_ID = { type: 'string', description: 'Legacy run_in_background bash_id or background MCP task id.' }
+
+export const SHELL_TOOLS = [
+  {
+    name: 'Bash',
+    description: `Run Bash in a fresh shell at the session working directory. Double-quote paths containing spaces. Use Glob/Grep for searches and Read/Edit/Write for files.
+${SHELL_GUIDANCE}
+Output including task results is capped at 100 KB per stream. Filter more narrowly if truncated or redirect and Read in chunks.`,
+    inputSchema: SHELL_INPUT,
+  },
+  {
+    name: 'PowerShell',
+    description: `Run PowerShell on the user's Windows host (pwsh or Windows PowerShell 5.1). Check $PSVersionTable.PSVersion before using 7+ syntax such as && or ||.
+${POWERSHELL_GUIDANCE}`,
+    inputSchema: SHELL_INPUT,
+  },
+  {
+    name: 'BashOutput',
+    annotations: READ_ONLY,
+    description: `Poll a legacy Bash/PowerShell bash_id for new stdout/stderr since the previous poll and running status or exit code. Pass the MCP task ID as bash_id for status and final output when available.`,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        bash_id: BACKGROUND_ID,
+        filter: { type: 'string', description: 'Optional regex — only stdout lines matching it are returned.' },
+      },
+      required: ['bash_id'],
+    },
+  },
+  {
+    name: 'KillShell',
+    description: `Stop a background MCP task or a legacy Bash/PowerShell shell by bash_id (SIGTERM to the POSIX process group, shell process termination on Windows).`,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        bash_id: BACKGROUND_ID,
+      },
+      required: ['bash_id'],
+    },
+  },
+]
