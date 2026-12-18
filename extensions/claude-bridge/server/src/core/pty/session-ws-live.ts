@@ -2,6 +2,7 @@
 // of a live conversation and a tab's reconnect to its previous session
 // (`session:create` with `previousSessionId`) differ only in how the session
 // was found; both continue it here instead of starting another engine.
+import { sendFrameNow } from './session-wire'
 import { WebSocket as WS } from 'ws'
 import type { PtySession } from '../types/pty'
 import type { SessionCreateMessage as WsMsgSessionCreate } from '@kamin/bridge-contracts/session-create-message'
@@ -63,22 +64,20 @@ export function attachLiveSession(o: LiveAttach): void {
   const declared = normalizeHostDeclaration(msg.host)
   const hostChanged = !sameHostDeclaration(live.host, declared)
   live.host = declared
-  ws.send(
-    JSON.stringify({
-      type: 'session:created',
-      ...SESSION_PROTOCOLS,
-      inputBytes: INPUT_BUDGET.bytes,
-      sessionId: live.id,
-      mcpTaskOwner: live.mcpEndpoint?.id,
-      codexCollaboration: codexBinding(live)?.agent.collaboration,
-      effort: live.effort,
-      model: live.model,
-      settingsDir: live.settingsDir,
-      reattached: true,
-      engine: live.engine ?? 'claude',
-      ...o.created,
-    }),
-  )
+  sendFrameNow(ws, {
+    type: 'session:created',
+    ...SESSION_PROTOCOLS,
+    inputBytes: INPUT_BUDGET.bytes,
+    sessionId: live.id,
+    mcpTaskOwner: live.mcpEndpoint?.id,
+    codexCollaboration: codexBinding(live)?.agent.collaboration,
+    effort: live.effort,
+    model: live.model,
+    settingsDir: live.settingsDir,
+    reattached: true,
+    engine: live.engine ?? 'claude',
+    ...o.created,
+  })
   synchronizeAttachedSession({
     session: live,
     ws,

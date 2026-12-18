@@ -1,3 +1,4 @@
+import type { ServerMessage } from '@kamin/bridge-contracts/mcp-protocol'
 /** Freeze the visible source cut while the target accepts it. The source keeps
  * generating: a rejected switch releases its frames in order, without Esc. */
 const held = new Map<string, { bytes: number; overflow: boolean; sealed: boolean; frames: Array<() => void> }>()
@@ -43,11 +44,8 @@ export function holdSessionPublication(sessionId: string) {
   }
 }
 
-export function deferSessionPublication(
-  frame: Record<string, unknown>,
-  bytes: number,
-  send: () => void,
-): 'held' | undefined {
+export function deferSessionPublication(message: ServerMessage, bytes: number, send: () => void): 'held' | undefined {
+  const frame = message as Readonly<Record<string, unknown>>
   if (passesPublicationHold(frame)) return
   const sessionId = frame.sessionId
   const state = typeof sessionId === 'string' ? held.get(sessionId) : undefined

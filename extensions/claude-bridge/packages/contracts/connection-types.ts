@@ -22,7 +22,7 @@ export interface CodexModelsPayload {
  *  entries have the codex list's shape. `engine` null: the request was refused. */
 export interface EngineModelsPayload {
   engine: AgentEngine | null
-  models: CodexModelInfo[]
+  models: readonly CodexModelInfo[]
   error?: string
   /** This server cannot run the engine (not installed, does not start). */
   unavailable?: string | null

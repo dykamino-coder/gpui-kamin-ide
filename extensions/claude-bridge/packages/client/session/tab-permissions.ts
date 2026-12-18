@@ -1,3 +1,4 @@
+import type { StartFrameFields } from './start.js'
 import { DEFAULT_WORKSPACE_PERMISSION, PERMISSION_RESET_NOTICE, nativePermission, permissionSelection, workspacePermission as workspaceMode, type PermissionSelection } from './permission-policy.js'
 import type { PolicyMessage as ClientMessage } from './tab-ports.js'
 import type { AgentEngine, AgentEngineInfo } from './engine-description.js'
@@ -203,7 +204,7 @@ export class TabPermissions implements StartFields {
       uuid: `permissions-reset:${this.host.conversationId() ?? this.host.port.tabId()}`, content: PERMISSION_RESET_NOTICE }] : []
   }
 
-  startFields(): Record<string, unknown> { return { workspacePermission: this.permissionMode } }
+  startFields(): StartFrameFields { return { workspacePermission: this.permissionMode } }
   onSessionStarted(_frame?: unknown): void {
     syncWorkspacePermission(this.host.port.sessionId(), this.permissionMode, msg => this.host.sendRaw(msg))
     if (this.permissionChoice) this.host.workspaceChanged(this.permissionMode)
