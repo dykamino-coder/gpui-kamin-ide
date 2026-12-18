@@ -32,6 +32,8 @@ const bridgeMock = vi.hoisted(() => {
 vi.mock('../../hooks/useBridge', () => ({ useBridge: () => bridgeMock }))
 
 import { JsonlViewer } from './JsonlViewer'
+import { PreparedJsonlRow } from './JsonlEntry'
+import { dropRenderModelCache } from './derived-cache'
 import { activeTabId, tabs } from '../../signals/tabs'
 import { jsonlEntriesByTab } from '../../signals/jsonl'
 import { clearTabLoad } from '../../signals/tab-load'
@@ -57,6 +59,7 @@ beforeEach(() => {
   boundTabId.value = null
   tabs.value = [{ id: TAB, label: 'Session', status: 'connected' } as never]
   jsonlEntriesByTab.value = new Map()
+  dropRenderModelCache(TAB)
   segmentIndexByTab.value = new Map()
   bridgeMock.requestJsonlReplay.mockClear()
   bridgeMock.loadOlderPage.mockClear()
@@ -80,6 +83,48 @@ it('binds cached history at DOM commit without waiting for a background frame', 
   render(<JsonlViewer />, root)
   expect(root.textContent).toContain('visible history')
   expect(boundTabId.value).toBe(TAB)
+})
+
+it('keeps committed rows mounted without rendering them again during a history shift', () => {
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(500)
+  vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(1000)
+  const rows = Array.from({ length: 24 }, (_, i) => ({
+    type: 'user', uuid: `cached-${i}`, parentUuid: i ? `cached-${i - 1}` : null, _pos: i + 1,
+    timestamp: '2026-12-01T00:00:00Z', message: { role: 'user', content: `message ${i}` },
+  }))
+  jsonlEntriesByTab.value = new Map([[TAB, rows as never]])
+  activeTabId.value = TAB
+  act(() => render(<JsonlViewer />, root))
+  act(() => { vi.advanceTimersByTime(50) })
+  // Warm the cache after the tab-change effect clears the previous tab.
+  act(() => render(<JsonlViewer />, root))
+  const renders = vi.spyOn(PreparedJsonlRow.prototype, 'render')
+  const oldNodes = new Set(root.querySelectorAll('[data-row-key]'))
+  panel.scrollTop = 0
+  act(() => { panel.dispatchEvent(new WheelEvent('wheel', { deltaY: -100 })) })
+  const nodes = [...root.querySelectorAll('[data-row-key]')]
+  expect(nodes.filter(node => oldNodes.has(node))).toHaveLength(14)
+  expect(renders, 'only the two newly exposed rows need rendering').toHaveBeenCalledTimes(2)
+})
+
+it.each([true, false])('refreshes a stream stub with __streaming=%s', streaming => {
+  const entry = {
+    type: 'assistant', uuid: 'mutable', _pos: 1, __streaming: streaming,
+    timestamp: '2026-12-01T00:00:00Z', message: { id: 'stream', role: 'assistant', content: [{ type: 'text', text: 'before update' }] },
+  }
+  jsonlEntriesByTab.value = new Map([[TAB, [entry] as never]])
+  activeTabId.value = TAB
+  act(() => render(<JsonlViewer />, root))
+  act(() => { vi.advanceTimersByTime(50) })
+  act(() => render(<JsonlViewer />, root))
+  // The stream flush publishes a cloned stub without a structural change.
+  act(() => {
+    jsonlEntriesByTab.value = new Map([[TAB, [{
+      ...entry, message: { ...entry.message, content: [{ type: 'text', text: 'after update' }] },
+    }] as never]])
+  })
+  expect(root.textContent).toContain('after update')
+  expect(root.textContent).not.toContain('before update')
 })
 
 it('a replay that never answers shows the failure but does not let Send act on an unseen history', () => {
