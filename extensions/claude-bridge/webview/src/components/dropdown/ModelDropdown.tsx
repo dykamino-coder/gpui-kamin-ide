@@ -73,8 +73,7 @@ export function ModelDropdown(): JSX.Element {
   // null = it runs (or the server has not said yet).
   const blocked = (engine: ModelEngine): string | null => engineBlock(engine, engineAuth.value, catalogs[engine])
   const noEngine = engines.length > 0 && engines.every(info => blocked(info.id) !== null)
-  // A switch the user started shows its engine and model at once, with the step it reached.
-  const running = tabId ? engineSwitchByTab.value.get(tabId) : undefined
+  const running = tabId ? engineSwitchByTab.value.get(tabId) : undefined // a switch shows its pick and step at once
 
   // Per-tab model wins — the session's own history (JSONL → lastModel → tab.model) is authoritative. A dormant
   // chat reports none: its history's last answer or switch names it. A fresh chat without either shows its engine's

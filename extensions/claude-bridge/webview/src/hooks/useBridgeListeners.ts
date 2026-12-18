@@ -523,8 +523,7 @@ export function useBridgeListeners(
         // "Landed" means the conversation came back, not that the store is
         // non-empty: the live tail writes bookkeeping rows within seconds of the
         // switch, and those used to cancel the re-request (see tabOwesHistory).
-        // A few spaced attempts, because the re-requested replay can be
-        // superseded too.
+        // A few spaced attempts, because the re-requested replay can be superseded too.
         if (tabId === activeTabId.value) {
           const check = (attempt: number): void => {
             setTimeout(() => {

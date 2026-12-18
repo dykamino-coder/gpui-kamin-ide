@@ -195,20 +195,6 @@ describe('agent engine on the client connection', () => {
     expect(frames.at(-1)).toMatchObject({ type: 'session:resume', conversationId: '00000000-0000-4000-8000-000000000001' })
   })
 
-  it('undoes the tab request when the server refuses the switch', async () => {
-    const { m, internal, frames, socket } = manager({ engine: 'claude' })
-    internal.dispatchMessage({ type: 'session:created', sessionId: 's1', model: 'claude-opus-5-5', engine: 'claude' })
-    m.changeModel('gpt-6.1-sol', 'codex')
-    internal.dispatchMessage({ type: 'session:engine-switch-failed', error: 'Failed to switch engine: boom' })
-    expect(m.getEngine()).toBe('claude')
-    // A reconnect of the still-empty chat creates it on Claude again, without
-    // the GPT pick.
-    await internal.startSession(socket)
-    expect(frames.filter((f) => f.type === 'session:create').at(-1)).toMatchObject({ engine: 'claude' })
-    internal.dispatchMessage({ type: 'session:created', sessionId: 's2', model: 'claude-opus-5-5', engine: 'claude' })
-    expect(frames.some((f) => f.type === 'session:change-model' && f.model === 'gpt-6.1-sol')).toBe(false)
-  })
-
   it('sends one switch for a pick made twice, relays its steps, and takes a pick again once it ends', () => {
     const { m, internal, frames, sent } = manager({ engine: 'claude' }, '00000000-0000-4000-8000-000000000001')
     internal.dispatchMessage({ type: 'session:created', sessionId: 's1', model: 'claude-opus-5-5', engine: 'claude' })
@@ -223,6 +209,20 @@ describe('agent engine on the client connection', () => {
     internal.dispatchMessage({ type: 'session:engine-switch-failed', error: 'The chat has no running session on the server' })
     m.changeModel('gpt-6.1-sol', 'codex')
     expect(switches()).toHaveLength(2)
+  })
+
+  it('undoes the tab request when the server refuses the switch', async () => {
+    const { m, internal, frames, socket } = manager({ engine: 'claude' })
+    internal.dispatchMessage({ type: 'session:created', sessionId: 's1', model: 'claude-opus-5-5', engine: 'claude' })
+    m.changeModel('gpt-6.1-sol', 'codex')
+    internal.dispatchMessage({ type: 'session:engine-switch-failed', error: 'Failed to switch engine: boom' })
+    expect(m.getEngine()).toBe('claude')
+    // A reconnect of the still-empty chat creates it on Claude again, without
+    // the GPT pick.
+    await internal.startSession(socket)
+    expect(frames.filter((f) => f.type === 'session:create').at(-1)).toMatchObject({ engine: 'claude' })
+    internal.dispatchMessage({ type: 'session:created', sessionId: 's2', model: 'claude-opus-5-5', engine: 'claude' })
+    expect(frames.some((f) => f.type === 'session:change-model' && f.model === 'gpt-6.1-sol')).toBe(false)
   })
 
   it('shows the native history fallback notice after a successful switch', () => {
