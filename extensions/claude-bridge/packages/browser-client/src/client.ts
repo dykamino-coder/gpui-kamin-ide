@@ -1,7 +1,7 @@
 // Framework-agnostic client of one workspace host: the same socket and frame
 // transport as the bundled browser UI, plus a typed facade over the channels
 // an embedding chat UI needs. Raw invoke/send/on remain available for the rest
-// (see the channel tables in webview/src/lib/bridge-channels.ts).
+// (see the channel tables in packages/contracts/page-channels.ts and page-events.ts).
 import { createBrowserSocket, type BridgeSocket, type BridgeSocketLike, type BridgeSocketOptions, type ConnectionState } from './socket'
 import { createBridgeTransport, type BridgeTransport, type Dispose } from './transport'
 import { sessionStorageIdentity } from './file-view'

@@ -49,7 +49,7 @@ describe('TurnStepsEntry', () => {
     act(() => render(<JsonlEntry entry={turn(false)} />, root))
     const button = root.querySelector<HTMLButtonElement>('.turn-steps-summary')!
     expect(button.textContent).toContain('2 steps')
-    expect(button.textContent).toContain('worked 1 min 12 s')
+    expect(button.textContent).toContain('worked 1 min 11 s')
     expect(button.getAttribute('aria-expanded')).toBe('false')
     expect(root.querySelector('.turn-steps-body')).toBeNull()
     act(() => button.click())

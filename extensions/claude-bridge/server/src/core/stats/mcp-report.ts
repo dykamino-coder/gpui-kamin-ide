@@ -5,7 +5,7 @@ import type {
   McpUsageReport,
   McpUsageRow,
   McpServerUsage,
-} from '../../shared/mcp-report'
+} from '@kamin/bridge-contracts/mcp-report'
 import { MCP_TOOLS } from '../pty/mcp-tools-defs'
 import { PROJECT_SESSION_TOOLS } from '../project-sessions/tools'
 

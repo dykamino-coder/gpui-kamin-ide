@@ -44,6 +44,14 @@ it('titles a resumed native conversation by its first prompt before any client a
   expect(session.sessionTitle).toBe('My chat')
 })
 
+// Published 1.0.182 after a server restart: the next prompt renamed the chat.
+it('keeps a recovered first prompt when a later prompt arrives', async () => {
+  const session = nativeSession('restart-then-prompt')
+  await seedResumedSessionTitle(session, ['restart-then-prompt'], acceptSessionTitle)
+  acceptSessionTitle(session, 'Reply with only: OK', 'prompt')
+  expect(session.sessionTitle).toBe('List the files in the folder')
+})
+
 it('titles a resumed unified conversation from its log', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'resume-unified-'))
   roots.push(dir)

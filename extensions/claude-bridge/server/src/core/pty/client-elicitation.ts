@@ -39,11 +39,17 @@ export const SESSION_PROTOCOLS = {
 const CANCEL: McpElicitationAnswer = { action: 'cancel' }
 interface Held {
   controller: AbortController
+  releaseClose?: () => void
   /** Reached while no open socket could carry it: sent on the reattach. */
   answer?: McpElicitationAnswer
 }
 /** The questions each session has open, by the client's id. */
 const held = new Map<string, Map<string, Held>>()
+
+function releaseClose(question: Held): void {
+  question.releaseClose?.()
+  question.releaseClose = undefined
+}
 
 function deliver(session: PtySession, id: string, question: Held): void {
   if (!question.answer || session.ws?.readyState !== 1 /* OPEN */) return
@@ -62,7 +68,10 @@ export function resendClientElicitationAnswers(session: PtySession): void {
 export function dropClientElicitations(sessionId: string): void {
   const questions = held.get(sessionId)
   held.delete(sessionId)
-  for (const question of questions?.values() ?? []) question.controller.abort(new Error('the session ended'))
+  for (const question of questions?.values() ?? []) {
+    releaseClose(question)
+    question.controller.abort(new Error('the session ended'))
+  }
 }
 
 function toMcpElicitation(request: ClientElicitationRequest): McpElicitation {
@@ -114,10 +123,15 @@ export function handleClientWsMessage(
   if (questions.has(request.id)) return
   const question: Held = { controller: new AbortController() }
   questions.set(request.id, question)
-  if (!request.reconnect) ws.once('close', () => question.controller.abort(new Error('the client disconnected')))
+  if (!request.reconnect) {
+    const onClose = () => question.controller.abort(new Error('the client disconnected'))
+    ws.once('close', onClose)
+    question.releaseClose = () => ws.off('close', onClose)
+  }
   void ask(session, toMcpElicitation(request), question.controller.signal, 'client')
     .catch(() => CANCEL)
     .then((result) => {
+      releaseClose(question)
       if (held.get(session.id)?.get(request.id) !== question) return
       question.answer = question.controller.signal.aborted ? CANCEL : result
       deliver(session, request.id, question)

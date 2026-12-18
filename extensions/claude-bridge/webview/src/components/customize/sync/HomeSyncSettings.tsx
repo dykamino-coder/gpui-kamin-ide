@@ -5,14 +5,9 @@ import type { JSX } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
 import { Switch } from '../../ui/Switch'
+import type { HomeSyncView } from '@kamin/bridge-contracts/api-app'
 
-export interface HomeSyncView {
-  enabled: boolean
-  off: string[]
-  categories: ReadonlyArray<{ id: string; label: string }>
-  server: string
-  error?: string
-}
+export type { HomeSyncView }
 
 function isView(value: unknown): value is HomeSyncView {
   const view = value as HomeSyncView | null
@@ -25,13 +20,13 @@ export function HomeSyncSettings({ onChanged }: { onChanged: () => void }): JSX.
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
-    void bridge.invoke('home-sync:get').then(value => { if (isView(value)) setView(value) }, () => {})
+    void bridge.getHomeSync().then(value => { if (isView(value)) setView(value) }, () => {})
   }, [bridge])
 
   if (!view) return null
   const change = (patch: { enabled?: boolean; off?: string[] }) => {
     setBusy(true)
-    void bridge.invoke('home-sync:set', patch)
+    void bridge.setHomeSync(patch)
       .then(value => { if (isView(value)) setView(value) }, (error: unknown) => setView({ ...view, error: String(error) }))
       .finally(() => { setBusy(false); onChanged() })
   }

@@ -47,6 +47,15 @@ function textFromContent(content: string | ContentBlock[] | undefined): string {
  *  next prompt then names the chat. Only a chat without a prompt falls back to
  *  recent assistant text. */
 export function deriveTitleFromEntries(entries: readonly JsonlEntry[], avoid?: string | null): string | null {
+  return titleFromEntries(entries, avoid)?.title ?? null
+}
+
+/** The derived title and whether it is a user prompt (rank `prompt`) or
+ *  assistant text (rank `fallback`). */
+function titleFromEntries(
+  entries: readonly JsonlEntry[],
+  avoid?: string | null,
+): { title: string; source: 'prompt' | 'fallback' } | null {
   const prompts: string[] = []
   const assistantCandidates: string[] = []
   for (const entry of entries) {
@@ -61,11 +70,9 @@ export function deriveTitleFromEntries(entries: readonly JsonlEntry[], avoid?: s
   }
   const all = [...prompts, ...assistantCandidates.reverse()]
   if (!all.length) return null
-  if (avoid) {
-    const distinct = all.find((candidate) => candidate.toLowerCase() !== avoid.toLowerCase())
-    if (distinct) return distinct
-  }
-  return all[0]!
+  const at = avoid ? all.findIndex((candidate) => candidate.toLowerCase() !== avoid.toLowerCase()) : -1
+  const index = Math.max(at, 0)
+  return { title: all[index]!, source: index < prompts.length ? 'prompt' : 'fallback' }
 }
 
 function parseEntries(raw: string, root?: string): JsonlEntry[] {
@@ -99,8 +106,12 @@ function transcriptFileFor(session: PtySession, nativeId?: string | null): strin
 }
 
 /** The title the start of a session's transcript gives (its first 64 KB, where
- *  the first prompt is), or null when there is no transcript or nothing to name. */
-export async function transcriptTitleAsync(session: PtySession, nativeId?: string | null): Promise<string | null> {
+ *  the first prompt is) with its source, or null when there is no transcript or
+ *  nothing to name. */
+export async function transcriptTitleAsync(
+  session: PtySession,
+  nativeId?: string | null,
+): Promise<{ title: string; source: 'prompt' | 'fallback' } | null> {
   const file = transcriptFileFor(session, nativeId)
   if (!file) return null
   let fh: fsp.FileHandle | undefined
@@ -111,7 +122,7 @@ export async function transcriptTitleAsync(session: PtySession, nativeId?: strin
     const len = Math.min(size, MAX_TRANSCRIPT_SCAN_BYTES)
     const buf = Buffer.allocUnsafe(len)
     await fh.read(buf, 0, len, 0)
-    return deriveTitleFromEntries(
+    return titleFromEntries(
       parseEntries(buf.toString('utf8'), session.conversation?.dir ?? session.settingsDir),
       session.sessionTitle,
     )
@@ -128,7 +139,7 @@ export async function deriveSessionTitleAsync(
   session: PtySession,
   fallbackHint?: string | null,
 ): Promise<string | null> {
-  return (await transcriptTitleAsync(session)) ?? fallbackTitle(session, fallbackHint)
+  return (await transcriptTitleAsync(session))?.title ?? fallbackTitle(session, fallbackHint)
 }
 
 /** Bounded synchronous variant (reads at most the first 64 KB) for sync submit paths. */

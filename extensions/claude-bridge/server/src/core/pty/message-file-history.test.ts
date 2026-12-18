@@ -56,9 +56,10 @@ it('uses the original text for a reopened title and bare rename', async () => {
   const session = { settingsDir: root, cliConversationId: 'message-session' } as PtySession
   expect(deriveSessionTitle(session)).toBe('Review the complete shipping checklist')
   expect(await deriveSessionTitleAsync(session)).toBe('Review the complete shipping checklist')
-  expect(await transcriptTitleAsync({ ...session, cliConversationId: null }, 'message-session')).toBe(
-    'Review the complete shipping checklist',
-  )
+  expect(await transcriptTitleAsync({ ...session, cliConversationId: null }, 'message-session')).toEqual({
+    title: 'Review the complete shipping checklist',
+    source: 'prompt',
+  })
 })
 
 it.each(['claude', 'codex', 'antigravity'] as const)(

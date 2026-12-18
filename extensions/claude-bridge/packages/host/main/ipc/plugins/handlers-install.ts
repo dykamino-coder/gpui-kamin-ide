@@ -14,6 +14,7 @@ import {
   readEffectivePluginManifest,
 } from '../../plugin-helpers'
 import crypto from 'crypto'
+import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
 
 export interface PendingPluginHookApproval {
   pluginId: string
@@ -74,7 +75,7 @@ export async function requestHookApproval(pluginId: string, pluginRoot: string, 
   // Chat and Customize can belong to different BridgeHost sinks. Registration
   // order must not decide which approval UI receives a new request.
   for (const win of BrowserWindow.getAllWindows()) {
-    if (!win.isDestroyed()) win.webContents.send('plugin-hooks:awaiting-approval', pending)
+    if (!win.isDestroyed()) emitPageEvent(win.webContents, 'plugin-hooks:awaiting-approval', pending)
   }
 }
 

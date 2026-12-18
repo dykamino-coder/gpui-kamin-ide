@@ -17,6 +17,7 @@
 // their row classification aligned with the chat when changing these rules.
 
 export { agentReceipt, agentNotices, isAgentTerminal } from './agent-receipt.js'
+import { taskNotificationContent } from './task-notification.js'
 
 /** The line the Claude CLI puts before a mailbox delivery (CLI 2.1.x). */
 export const PEER_PREFIX = 'Another Claude session sent a message'
@@ -70,6 +71,7 @@ export function isMainChatUserEntry(entry: TranscriptUserRow): boolean {
   const kind = (entry.origin as { kind?: unknown } | null | undefined)?.kind
   if (kind !== undefined && kind !== 'human' && kind !== 'user') return false
   const content = entry.message?.content
+  if (taskNotificationContent(content) !== null) return false
   if (Array.isArray(content) && content.length > 0 && content.every((b: Block) => b?.type === 'tool_result'))
     return false
   return !isPeerMessage(entry)

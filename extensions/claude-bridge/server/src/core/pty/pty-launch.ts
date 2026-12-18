@@ -1,4 +1,5 @@
 // Общая механика интерактивных CLI; настройки и источник потока принадлежат драйверу.
+import { startupStep } from './session-startup'
 import type { IPty } from 'node-pty'
 import type { EngineLaunch } from './engine-driver'
 import type { PtySession } from '../types/pty'
@@ -12,7 +13,7 @@ export async function spawnInteractivePty(
   args: string[],
   env: Record<string, string>,
 ): Promise<IPty> {
-  const nodePty = await loadNodePty()
+  const nodePty = await startupStep(launch.signal, 'Loading PTY runtime', loadNodePty)
   launch.signal?.throwIfAborted()
   return ownPty(
     nodePty.spawn(command, args, {
