@@ -3,6 +3,9 @@ import { conversationRecordKind, isConversationMessage, type ConversationRecord 
 
 const cases: [string, ConversationRecord, string, boolean][] = [
   ['human', { type: 'user', message: { content: 'Please inspect this file' } }, 'human', true],
+  // Claude CLI writes every Bridge-delivered prompt with this origin; the 1.0.183 candidate hid them.
+  ['bridge-delivered', { type: 'user', origin: { kind: 'plugin', name: 'kamin-bridge', asUser: true }, message: { content: 'Name three colors' } } as ConversationRecord, 'human', true],
+  ['plugin text', { type: 'user', origin: { kind: 'plugin', name: 'other' }, message: { content: 'From a plugin' } } as ConversationRecord, 'system', false],
   ['main agent', { type: 'assistant', message: { content: [{ type: 'text', text: 'Progress report' }] } }, 'assistant', true],
   ['thought', { type: 'assistant', message: { content: [{ type: 'thinking', thinking: 'Consider the result' }] } }, 'thought', false],
   ['tool call', { type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Read' }] } }, 'tool', false],
