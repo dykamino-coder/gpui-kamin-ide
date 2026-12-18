@@ -5,7 +5,7 @@ import { createState, registerTransport } from '../../cli-mod/hooks/transport.js
 import { SessionCliControl } from './session-cli-control'
 import type { PtySession } from '../types/pty'
 
-vi.mock('./session-io', () => ({ sendToClient: (ws: any, frame: any) => ws.send(frame) }))
+vi.mock('./session-io', () => ({ sendToClient: (ws: { send(frame: unknown): void }, frame: unknown) => ws.send(frame) }))
 vi.mock('./session-input-coordinator', async (original) => ({
   ...(await original<typeof import('./session-input-coordinator')>()),
   getSessionInputSnapshot: () => ({
@@ -29,13 +29,13 @@ async function fixture(client = false) {
   vi.spyOn(Date, 'now').mockImplementation(() => now)
   const transport = new CliModTransport('session-a')
   transports.push(transport)
-  const frames: any[] = []
+  const frames: Array<{ type: string; id?: string; state?: string; uuid?: string }> = []
   const control = client
     ? new SessionCliControl(
         {
           id: 'session-a',
           state: 'running',
-          ws: { send: (frame: any) => frames.push(frame) },
+          ws: { send: (frame: (typeof frames)[number]) => frames.push(frame) },
           pty: { write: vi.fn() },
         } as unknown as PtySession,
         transport,
@@ -75,7 +75,7 @@ async function fixture(client = false) {
   let tick: () => Promise<void>
   let dialog = false
   const submit = vi.fn(async () => ({}))
-  type Hook = (...args: any[]) => unknown
+  type Hook = (engine: unknown, event: unknown, next: () => void) => unknown
   const hooks = new Map<string, Hook>()
   const state = createState()
   registerTransport((name: string, hook: Hook) => hooks.set(name, hook), state)
@@ -187,7 +187,7 @@ it.each([false, true])('keeps the client receipt recoverable across a lease gap,
       type: 'user',
       message: { role: 'user', content: 'client message during pause' },
     },
-  ] as any)
+  ])
   expect(f.submit).toHaveBeenCalledOnce()
   const receipts = f.frames.filter((frame) => frame.type === 'session:submission' && frame.id === 'client-paused')
   expect(receipts.some((frame) => frame.state === 'uncertain')).toBe(false)
