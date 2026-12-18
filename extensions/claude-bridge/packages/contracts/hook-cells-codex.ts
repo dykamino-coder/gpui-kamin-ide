@@ -76,14 +76,14 @@ export const CODEX_CLI_CELLS: Record<CliHookEvent, HookCell> = {
     `codex's mcpServer/elicitation/request (an MCP server or app that codex runs asks the person), and ${c.CLIENT_ELICITATION_SOURCE}`,
     c.ELICITATION_FIELDS,
     c.ELICITATION_DECIDES,
-    c.REAL_PENDING,
+    `${c.LIVE_1_0_182}: a form question accepted on the card; a command hook that answered alone ran once and opened no card`,
     `client relay: ${c.CLIENT_ELICITATION_LIMIT}; codex's device verification requests are declined without a hook`,
   ),
   ElicitationResult: bridge(
     "the person's answer on the chat card of that request",
     c.RESULT_FIELDS,
     c.RESULT_DECIDES,
-    c.REAL_PENDING,
+    `${c.LIVE_1_0_182}: ran once after the person answered the card`,
   ),
   TaskCreated: bridge(c.TASK_SOURCE, 'task_id, task_subject', 'a block stops the whole replacement', UNIT),
   TaskCompleted: bridge(
