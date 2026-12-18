@@ -278,7 +278,7 @@ export function JsonlViewer(): JSX.Element {
     const raf = requestAnimationFrame(() => {
       const host = containerRef.current?.closest('.chat-panel') as HTMLElement | null | undefined
       if (!host) return
-      if (viewportUnfilled(host.scrollHeight, host.clientHeight, NEAR_TOP_PX)) paging.older()
+      if (viewportUnfilled(host.scrollHeight, host.clientHeight, NEAR_TOP_PX)) paging.fill()
     })
     return () => {
       cancelAnimationFrame(raf)

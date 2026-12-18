@@ -28,12 +28,14 @@ export function useHistoryPaging(bridge: KaminBridgeApi, tab: string | null, vie
   const pages = useRef<HistoryPages<JsonlEntryData> | null>(null)
   pages.current = saved?.view === view && saved.generation === generation ? saved.pages : null
   const pending = useRef<Pending | null>(null)
+  const fillDirection = useRef<Direction>('older')
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const [retry, setRetry] = useState(0)
   const current = useRef({ tab, view, generation, window })
   current.current = { tab, view, generation, window }
   useLayoutEffect(() => {
     pending.current = null
+    fillDirection.current = 'older'
     clearTimeout(timer.current)
   }, [tab, view, generation])
   useEffect(() => () => clearTimeout(timer.current), [])
@@ -55,6 +57,7 @@ export function useHistoryPaging(bridge: KaminBridgeApi, tab: string | null, vie
     bridge.loadOlderPage(request.tab, request.before, HISTORY_PAGE_SIZE, request.range)
   }
   function move(direction: Direction): void {
+    fillDirection.current = direction
     const c = current.current
     if (pending.current || !c.tab || segmentNavByTab.peek().get(c.tab)?.status === 'loading') return
     if (c.window.shift(direction)) return
@@ -117,5 +120,5 @@ export function useHistoryPaging(bridge: KaminBridgeApi, tab: string | null, vie
     pages.current = null
     current.current.window.reset()
   }
-  return { older: () => moveRef.current('older'), newer: () => moveRef.current('newer'), jumpToEnd, retry, hasNewer: () => !!pages.current?.hasNewer || current.current.window.hasNewer() }
+  return { older: () => moveRef.current('older'), newer: () => moveRef.current('newer'), fill: () => moveRef.current(fillDirection.current), jumpToEnd, retry, hasNewer: () => !!pages.current?.hasNewer || current.current.window.hasNewer() }
 }
