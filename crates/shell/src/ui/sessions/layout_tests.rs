@@ -103,10 +103,7 @@ fn check_columns(cx: &mut VisualTestContext, width: f32, hover_row: bool) {
 
 #[gpui::test]
 fn projects_share_a_stable_trailing_column_with_or_without_scrollbar(cx: &mut TestAppContext) {
-    let _guard = crate::ui::focus_ring::TEST_SERIAL
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
-    crate::ui::focus_ring::reset_for_tests();
+    let _scope = crate::ui::focus_ring::test_scope::isolate(cx);
     cx.update(crate::startup::configure);
     for width in [240., 320., 440.] {
         for overflow in [false, true] {
