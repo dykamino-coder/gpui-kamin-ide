@@ -8,7 +8,7 @@ import { setGeneratingImage } from './image-generation'
 import { noteCompactionStream } from './compaction'
 import { activeTabId } from './tabs'
 import type { JsonlEntryData } from '../types/jsonl'
-import { appendInOrder, carryOrder, orderEntries } from '@kamin/bridge-client/session/order-entries'
+import { appendInOrder, orderEntries } from '@kamin/bridge-client/session/order-entries'
 import { mergeAssistantEntry, foldAssistantEntries, foldAssistantParts } from './merge-assistant'
 import { setReplayProgress } from './replay-progress'
 import { dropRenderModelCache } from '../components/jsonl-viewer/derived-cache'
@@ -21,6 +21,7 @@ import { setThinkingExpanded, clearThinkingExpanded } from './thinking-display'
 import { jsonlEntriesByTab } from './jsonl-store'
 import { clearTaskProjection } from './jsonl-project'
 import { scheduleQueueReconciliation } from './queue'
+import { assistantIndex, assistantIdsOf, carryWindow, findByMsgIdFromTail } from './jsonl-window-index'
 
 export { jsonlEntriesByTab }
 
@@ -201,38 +202,6 @@ export function abortStreamingForTab(tabId: string): void {
   if (buffered) for (const id of buffered.keys()) stopped.add(id)
   while (stopped.size > 100) stopped.delete(stopped.values().next().value!)
   if (stopped.size) abortedStreams.set(tabId, stopped)
-}
-
-// Assistant message.id → its (last) position, kept with the exact window array
-// it indexes. A batch of new answers looks each id up in O(1) instead of
-// scanning the window per id; the index moves to the next window when the rows
-// keep their positions, and is rebuilt once otherwise.
-const assistantIndex = new WeakMap<readonly JsonlEntryData[], Map<string, number>>()
-function assistantIdsOf(entries: readonly JsonlEntryData[]): Map<string, number> {
-  let index = assistantIndex.get(entries)
-  if (!index) {
-    index = new Map()
-    for (let i = 0; i < entries.length; i++) {
-      const e = entries[i]!
-      const id = e.message?.id
-      if (e.type === 'assistant' && id) index.set(id, i)
-    }
-    assistantIndex.set(entries, index)
-  }
-  return index
-}
-/** `to` keeps every row of `from` at its position: hand over what is known about it. */
-function carryWindow(from: readonly JsonlEntryData[], to: readonly JsonlEntryData[]): void {
-  carryOrder(from, to)
-  const index = assistantIndex.get(from)
-  if (!index) return
-  assistantIndex.delete(from) // one window owns an index: it is updated in place
-  assistantIndex.set(to, index)
-}
-
-function findByMsgIdFromTail(entries: JsonlEntryData[], msgId: string): number {
-  for (let i = entries.length - 1; i >= 0; i--) if (entries[i]!.message?.id === msgId) return i
-  return -1
 }
 
 export function applyStreamingEntry(tabId: string, entry: JsonlEntryData): void {
