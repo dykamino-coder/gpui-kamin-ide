@@ -7,16 +7,13 @@ import { join } from 'node:path'
 import { Hono } from 'hono'
 import { beforeEach, afterEach, expect, it, vi } from 'vitest'
 import { initSchema } from './schema'
-import { attachSessionJsonlWatcher } from '../../pty/session-jsonl-wiring'
-import { registerStatsRoutes } from '../../dashboard/controllers/stats'
-import { sweepOneByPath } from '../jsonl-sweeper'
 import { writeSessionToken } from './session-owners'
 import { drainRollup } from './rollup'
 import { statsWriteDepth } from './write-lock'
 import type { PtySession, SessionConfig } from '../../types/pty'
 // Loaded with the file, not inside a test: the session wiring pulls in most of
 // the server, and a cold load of it takes seconds on Windows, which must not
-// count against a test's own time. vi.mock above is hoisted over these imports.
+// count against a test's own time. vi.mock calls are hoisted over these imports.
 import { attachSessionJsonlWatcher } from '../../pty/session-jsonl-wiring'
 import { registerStatsRoutes } from '../../dashboard/controllers/stats'
 import { sweepOneByPath } from '../jsonl-sweeper'
