@@ -218,7 +218,9 @@ export interface JsonlEntry {
 // ---------------------------------------------------------------------------
 
 export interface JsonlStatus {
-  status: 'searching' | 'watching' | 'error'
+  status: 'searching' | 'watching' | 'error' | 'offline'
+  /** Offline on purpose (a restored chat connects when the user acts): the history comes then. */
+  historyOffline?: boolean
   filePath?: string
   error?: string
   /** True when watcher switched to a new JSONL file (compaction/new conversation).
@@ -244,4 +246,6 @@ export interface JsonlStatus {
    *  after boundaries[k]. Lets the strip show EVERY segment with visible-message
    *  counts, independent of the client's bounded local mirror. */
   segmentIndex?: { boundaries: { ts: string }[]; counts: number[] }
+  /** The host has no such tab: no history will come. */
+  unknownTab?: boolean
 }

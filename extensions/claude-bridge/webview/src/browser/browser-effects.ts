@@ -1,5 +1,5 @@
 import { downloadExport } from './download-export'
-import type { WebviewApi } from '../lib/webview-api'
+import { sendToWorkspaceHost, type WebviewApi } from '../lib/webview-api'
 
 interface Effect { id: string; operation: string; payload: Record<string, unknown> }
 
@@ -77,7 +77,7 @@ export function installBrowserEffects(api: WebviewApi): void {
     void render(effect).then(value => reply(effect.id, value), error => reply(effect.id, undefined, error instanceof Error ? error.message : 'Browser effect failed'))
   })
   function reply(id: string, value: unknown, error?: string) {
-    try { api.postMessage({ kind: 'send', channel: 'workspace:effect-result', args: error === undefined ? [id, value] : [id, value, error] }) }
+    try { if (error === undefined) sendToWorkspaceHost(api, 'workspace:effect-result', id, value); else sendToWorkspaceHost(api, 'workspace:effect-result', id, value, error) }
     catch { /* A detached view cannot complete an effect. Host rejects on detach. */ }
   }
   async function render({ id, operation, payload }: Effect): Promise<unknown> {
@@ -117,7 +117,7 @@ export function installBrowserEffects(api: WebviewApi): void {
       function human(value: boolean) {
         if (waiting === value) return
         waiting = value
-        try { api.postMessage({ kind: 'send', channel: 'workspace:effect-state', args: [id, value] }) }
+        try { sendToWorkspaceHost(api, 'workspace:effect-state', id, value) }
         catch { /* Detached views reject their pending effects in the host. */ }
       }
       let timer: ReturnType<typeof setTimeout> | undefined

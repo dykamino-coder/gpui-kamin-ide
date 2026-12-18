@@ -1,3 +1,4 @@
+import { startupStep } from './session-startup'
 import type { PtySession } from '../types/pty'
 import { runtimeCounter } from '../utils/runtime-counters'
 
@@ -50,17 +51,7 @@ export async function withConversationOwner<T>(
     assertConversationAvailable(sessions(), tokenId, names, replaces)
     const waiting = keys.map((key) => pending.get(key)).filter((p): p is Promise<void> => !!p)
     if (!waiting.length) break
-    await new Promise<void>((resolve, reject) => {
-      const abort = () => {
-        signal?.removeEventListener('abort', abort)
-        reject(signal!.reason)
-      }
-      signal?.addEventListener('abort', abort, { once: true })
-      void Promise.all(waiting)
-        .then(() => resolve())
-        .finally(() => signal?.removeEventListener('abort', abort))
-      if (signal?.aborted) abort()
-    })
+    await startupStep(signal, 'Waiting for conversation owner', () => Promise.all(waiting))
   }
   let release!: () => void
   const claim = new Promise<void>((resolve) => {
@@ -68,7 +59,7 @@ export async function withConversationOwner<T>(
   })
   for (const key of keys) pending.set(key, claim)
   try {
-    return await start()
+    return await startupStep(signal, 'Opening conversation', start)
   } finally {
     for (const key of keys) if (pending.get(key) === claim) pending.delete(key)
     release()

@@ -38,6 +38,7 @@ export function registeredBy(session: PtySession, hook: RegisteredHook): boolean
 export function removeSessionHooks(sessionId: string, predicate: (hook: RegisteredHook) => boolean): void {
   const bucket = bySession.get(sessionId)
   if (bucket) for (const [id, hook] of bucket) if (predicate(hook)) bucket.delete(id)
+  if (bucket?.size === 0) bySession.delete(sessionId)
 }
 
 /** Re-insert previously snapshotted hooks (e.g. deferred SessionEnd of a sleeping chat). */
