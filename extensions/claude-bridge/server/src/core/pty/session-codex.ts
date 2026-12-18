@@ -64,6 +64,7 @@ import { declareConversationIdentity } from './session-conversation-identity'
 import { askPlanApproval } from './plan-approval'
 import { elicitInChat } from './mcp-elicitation'
 import { CodexHeldSubmissions, type HeldSubmission } from './codex-held-submissions'
+import { SteerRefused } from '../codex/steer-refusal'
 import { CODEX_CHAT_COMMANDS } from '@kamin/bridge-contracts/codex-chat-commands'
 import { costCommand, mcpCommand, reviewCommand, skillsCommand, type CommandTarget } from '../codex/app-server-commands'
 import { codexModelCommand } from './codex-model-command'
@@ -576,12 +577,9 @@ export async function createCodexSession(
     const transcript = codexTranscriptPath(settingsDir, threadId, projectsDir(deps))
     const resumed = Boolean(placement.resumeThreadId) && !resumeNotFound && !freshThread
     session.model = agent.model
-    // A chat that chose no effort runs on ONE level that the selector shows, the
-    // model line names and every turn/start sends: the one the engine reports
-    // for the thread, else the model's default from the catalog (a real
-    // app-server can answer thread/start with `reasoningEffort: null`, and a
-    // turn without effort ran on a level nobody showed, REAL-121). With neither,
-    // no level is sent and the chat shows none.
+    // A chat that chose no effort runs on ONE level that the selector shows, the model line names and every
+    // turn/start sends: the engine's for the thread, else the model's catalog default (a real app-server can
+    // answer `reasoningEffort: null`, REAL-121). With neither, no level is sent and the chat shows none.
     const resolved = effectiveEffort(agent.model ?? lineModel, agent.reasoningEffort, deps.runtime)
     agent.setEffort(resolved)
     session.effort = resolved ?? null
@@ -1155,15 +1153,17 @@ export class CodexSessionBinding {
 
   private send(item: HeldSubmission): void {
     this.delivering++
-    void this.deliver(item.text, item.id || undefined, item.userText, item.accepted).finally(() => {
-      this.delivering--
-      this.held.next()
-    })
+    void this.deliver(item.text, item.id || undefined, item.userText, item.accepted)
+      .catch((refused: SteerRefused) => this.held.requeue(item, refused.message))
+      .finally(() => {
+        this.delivering--
+        this.held.next()
+      })
   }
 
   /** Server-advertised actions on an addressed waiting message. */
-  action(id: string, action: string): void {
-    this.held.action(id, action)
+  action(id: string, action: string): string | undefined {
+    return this.held.action(id, action)
   }
 
   /** Escape: the messages that still wait go back to their senders. */
@@ -1286,9 +1286,10 @@ export class CodexSessionBinding {
       accepted?.()
       this.receipt(userText, submissionId, 'read', undefined, typeof answer === 'string' ? answer : undefined)
     } catch (error) {
+      // codex said no to the steer: not delivered, it waits for the next turn (send).
+      if (error instanceof SteerRefused && submissionId) throw error
       const info = classifyCodexError((error as Error).message)
-      // A chat command that failed started no turn: its failure is the answer,
-      // and the chat is free. A message's fate stays unconfirmed.
+      // A failed chat command started no turn: its failure is the answer. A message's fate stays unconfirmed.
       if (command) this.receipt(userText, submissionId, 'read', undefined, describeCodexError(info))
       else this.receipt(userText, submissionId, 'uncertain', describeCodexError(info))
     }
@@ -1296,8 +1297,7 @@ export class CodexSessionBinding {
 
   /** The session context the thread has not seen yet, recorded once codex took it. */
   private turnContext(): TurnContext | null {
-    // Recompute live from launchConfig + synced files so mid-conversation Base
-    // Prompt or CLAUDE.md/AGENTS.md edits reach the model on the very next turn.
+    // Recomputed live, so Base Prompt or CLAUDE.md/AGENTS.md edits reach the very next turn.
     const instructions = this.session.launchConfig
       ? developerInstructions(this.session.launchConfig)
       : this.hooks?.instructions
