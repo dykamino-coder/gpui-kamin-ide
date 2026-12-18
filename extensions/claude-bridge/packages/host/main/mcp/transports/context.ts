@@ -15,7 +15,7 @@ import type {
   McpPromptInfo,
 } from '../../../shared/types'
 import type { McpTestLogEntry } from '../test-log'
-import type { McpHandshakeRevision, McpRevisionRefusal } from '@kamin/bridge-contracts/mcp-revisions'
+import type { McpRevision, McpRevisionRefusal } from '@kamin/bridge-contracts/mcp-revisions'
 
 /** One of our JSON-RPC requests awaiting the server's reply. */
 export interface McpPendingRequest {
@@ -36,18 +36,24 @@ export interface McpServerState {
   config: ExternalMcpServerConfig
   status: 'disconnected' | 'connecting' | 'connected' | 'error'
   tools: string[]
-  toolSchemas: Map<string, { name: string; description: string; inputSchema: Record<string, unknown> }>
+  toolSchemas: Map<string, { name: string; description: string; inputSchema: Record<string, unknown>; outputSchema?: unknown; annotations?: unknown }>
   resources: McpResourceInfo[]
   resourceTemplates: McpResourceTemplateInfo[]
   prompts: McpPromptInfo[]
   /** Server-declared capabilities, as returned by `initialize`. */
   capabilities: Record<string, unknown>
-  /** The revision the server answered in `initialize` (handshake.ts). */
-  protocolVersion?: McpHandshakeRevision
+  /** The agreed revision: answered in `initialize` (handshake.ts) or picked
+   *  from `server/discover` (stateless.ts); a stateless one names every request. */
+  protocolVersion?: McpRevision
+  /** The connection (url or command line) whose `server/discover` probe showed a
+   *  handshake-only server: later connects go straight to `initialize`. */
+  mcpHandshakeOnly?: string
   /** The server answered a revision this client does not speak. */
   revisionRefusal?: McpRevisionRefusal
-  /** Streamable HTTP: the session the server assigned at initialize. */
+  /** Streamable HTTP: the session the server assigned at initialize, and the
+   *  headers (auth included) that end it with DELETE on disconnect. */
   httpSessionId?: string
+  httpSessionHeaders?: Record<string, string>
   error?: string
   // stdio
   process?: ChildProcess

@@ -833,7 +833,7 @@ export class McpServerManager {
             method: 'tools/call',
             params: { name: rawToolName, arguments: input },
           })
-          return externalToolResult(result)
+          return externalToolResult(result, state.toolSchemas.get(rawToolName))
         } else if (state.config.type === 'http') {
           return callHttpTool(ctx, id, rawToolName, input)
         } else if (state.config.type === 'ws') {

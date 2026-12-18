@@ -278,7 +278,7 @@ async function whereOnPath(command, env4 = process.env, list = listFiles, cwd = 
   const lower = command.toLowerCase();
   const names = [...pathext.some((ext) => lower.endsWith(ext)) ? [lower] : [], ...pathext.map((ext) => lower + ext)];
   const dirs = [cwd, ...(envValue(env4, "PATH") ?? "").split(";")].map((dir) => dir.trim().replace(/^"(.*)"$/, "$1")).filter(Boolean);
-  const matches = [...new Set(dirs)].map(async (dir) => {
+  const matches2 = [...new Set(dirs)].map(async (dir) => {
     const entries2 = await sharedListing(list, dir);
     let best = names.length;
     let found;
@@ -291,7 +291,7 @@ async function whereOnPath(command, env4 = process.env, list = listFiles, cwd = 
     }
     return found === void 0 ? null : import_node_path3.default.win32.join(dir, found);
   });
-  for (const match of matches) {
+  for (const match of matches2) {
     const result = await match;
     if (result) return result;
   }
@@ -4871,11 +4871,11 @@ var require_errors = __commonJS({
         if (end?.line === line && end.col > col) {
           count = Math.max(1, Math.min(end.col - col, 80 - ci));
         }
-        const pointer = " ".repeat(ci) + "^".repeat(count);
+        const pointer2 = " ".repeat(ci) + "^".repeat(count);
         error.message += `:
 
 ${lineStr}
-${pointer}
+${pointer2}
 `;
       }
     };
@@ -10078,6 +10078,157 @@ var init_shell_output_tail = __esm({
   }
 });
 
+// ../packages/host/main/mcp/json-schema-check.ts
+function object2(value2) {
+  return !!value2 && typeof value2 === "object" && !Array.isArray(value2);
+}
+function typeOf(value2) {
+  if (value2 === null) return "null";
+  if (Array.isArray(value2)) return "array";
+  return typeof value2;
+}
+function hasType(type, value2) {
+  switch (type) {
+    case "integer":
+      return Number.isInteger(value2);
+    case "number":
+      return typeof value2 === "number" && Number.isFinite(value2);
+    case "object":
+      return object2(value2);
+    default:
+      return typeOf(value2) === type;
+  }
+}
+function equal(a, b) {
+  if (a === b) return true;
+  if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((item, i) => equal(item, b[i]));
+  if (object2(a) && object2(b)) {
+    const keys = Object.keys(a);
+    return keys.length === Object.keys(b).length && keys.every((key2) => key2 in b && equal(a[key2], b[key2]));
+  }
+  return false;
+}
+function pointer(root, ref2) {
+  if (!ref2.startsWith("#")) return void 0;
+  const parts = ref2.slice(1).split("/").slice(1).map((part) => decodeURIComponent(part).replace(/~1/g, "/").replace(/~0/g, "~"));
+  return parts.reduce((node, part) => object2(node) || Array.isArray(node) ? node[part] : void 0, root);
+}
+function matches(pattern, text4) {
+  if (typeof pattern !== "string") return true;
+  try {
+    return new RegExp(pattern, "u").test(text4);
+  } catch {
+    return true;
+  }
+}
+function schemaMismatch(schema2, value2) {
+  return check(schema2, value2, "", schema2, 0);
+}
+function check(schema2, value2, path93, root, depth) {
+  if (schema2 === false) return `${path93 || "/"}: no value is allowed here`;
+  if (!object2(schema2) || depth > MAX_DEPTH) return void 0;
+  const at2 = path93 || "/";
+  const s = schema2;
+  const nested = (next, item, where = path93) => check(next, item, where, root, depth + 1);
+  if (typeof s.$ref === "string") {
+    const failed = nested(pointer(root, s.$ref), value2);
+    if (failed) return failed;
+  }
+  if (s.type !== void 0) {
+    const types = Array.isArray(s.type) ? s.type : [s.type];
+    if (!types.some((type) => hasType(type, value2))) return `${at2}: expected ${types.join(" or ")}, got ${typeOf(value2)}`;
+  }
+  if ("const" in s && !equal(s.const, value2)) return `${at2}: expected ${JSON.stringify(s.const)}`;
+  if (Array.isArray(s.enum) && !s.enum.some((option) => equal(option, value2))) return `${at2}: not one of the allowed values`;
+  if (typeof value2 === "number") {
+    if (typeof s.minimum === "number" && value2 < s.minimum) return `${at2}: below the minimum ${s.minimum}`;
+    if (typeof s.maximum === "number" && value2 > s.maximum) return `${at2}: above the maximum ${s.maximum}`;
+    if (typeof s.exclusiveMinimum === "number" && value2 <= s.exclusiveMinimum) return `${at2}: not above ${s.exclusiveMinimum}`;
+    if (typeof s.exclusiveMaximum === "number" && value2 >= s.exclusiveMaximum) return `${at2}: not below ${s.exclusiveMaximum}`;
+    if (typeof s.multipleOf === "number" && s.multipleOf > 0 && !Number.isInteger(value2 / s.multipleOf)) return `${at2}: not a multiple of ${s.multipleOf}`;
+  }
+  if (typeof value2 === "string") {
+    const length = [...value2].length;
+    if (typeof s.minLength === "number" && length < s.minLength) return `${at2}: shorter than ${s.minLength}`;
+    if (typeof s.maxLength === "number" && length > s.maxLength) return `${at2}: longer than ${s.maxLength}`;
+    if (!matches(s.pattern, value2)) return `${at2}: does not match ${s.pattern}`;
+  }
+  if (Array.isArray(value2)) {
+    if (typeof s.minItems === "number" && value2.length < s.minItems) return `${at2}: fewer than ${s.minItems} items`;
+    if (typeof s.maxItems === "number" && value2.length > s.maxItems) return `${at2}: more than ${s.maxItems} items`;
+    if (s.uniqueItems === true && value2.some((item, i) => value2.findIndex((other) => equal(other, item)) !== i)) return `${at2}: items are not unique`;
+    const prefix = Array.isArray(s.prefixItems) ? s.prefixItems : Array.isArray(s.items) ? s.items : [];
+    const rest = Array.isArray(s.items) ? s.additionalItems : s.items;
+    for (let i = 0; i < value2.length; i++) {
+      const failed = nested(i < prefix.length ? prefix[i] : rest, value2[i], `${path93}/${i}`);
+      if (failed) return failed;
+    }
+    if (s.contains !== void 0) {
+      const count = value2.filter((item) => !nested(s.contains, item)).length;
+      const least = typeof s.minContains === "number" ? s.minContains : 1;
+      if (count < least) return `${at2}: fewer than ${least} matching items`;
+      if (typeof s.maxContains === "number" && count > s.maxContains) return `${at2}: more than ${s.maxContains} matching items`;
+    }
+  }
+  if (object2(value2)) {
+    const keys = Object.keys(value2);
+    for (const key2 of Array.isArray(s.required) ? s.required : []) {
+      if (!(key2 in value2)) return `${at2}: missing required property "${key2}"`;
+    }
+    if (typeof s.minProperties === "number" && keys.length < s.minProperties) return `${at2}: fewer than ${s.minProperties} properties`;
+    if (typeof s.maxProperties === "number" && keys.length > s.maxProperties) return `${at2}: more than ${s.maxProperties} properties`;
+    const properties = object2(s.properties) ? s.properties : {};
+    const patterns = object2(s.patternProperties) ? s.patternProperties : {};
+    for (const key2 of keys) {
+      const where = `${path93}/${key2.replace(/~/g, "~0").replace(/\//g, "~1")}`;
+      if (s.propertyNames !== void 0) {
+        const failed = nested(s.propertyNames, key2, where);
+        if (failed) return failed;
+      }
+      let known = key2 in properties;
+      if (known) {
+        const failed = nested(properties[key2], value2[key2], where);
+        if (failed) return failed;
+      }
+      for (const [pattern, next] of Object.entries(patterns)) {
+        if (!matches(pattern, key2)) continue;
+        known = true;
+        const failed = nested(next, value2[key2], where);
+        if (failed) return failed;
+      }
+      if (!known && s.additionalProperties !== void 0) {
+        if (s.additionalProperties === false) return `${at2}: property "${key2}" is not allowed`;
+        const failed = nested(s.additionalProperties, value2[key2], where);
+        if (failed) return failed;
+      }
+    }
+    for (const [key2, needed] of Object.entries(object2(s.dependentRequired) ? s.dependentRequired : {})) {
+      const missing2 = key2 in value2 && Array.isArray(needed) ? needed.find((other) => !(other in value2)) : void 0;
+      if (missing2 !== void 0) return `${at2}: "${key2}" requires "${missing2}"`;
+    }
+  }
+  for (const part of Array.isArray(s.allOf) ? s.allOf : []) {
+    const failed = nested(part, value2);
+    if (failed) return failed;
+  }
+  if (Array.isArray(s.anyOf) && !s.anyOf.some((part) => !nested(part, value2))) return `${at2}: matches none of anyOf`;
+  if (Array.isArray(s.oneOf) && s.oneOf.filter((part) => !nested(part, value2)).length !== 1) return `${at2}: does not match exactly one of oneOf`;
+  if (s.not !== void 0 && !nested(s.not, value2)) return `${at2}: matches a schema it must not`;
+  if (s.if !== void 0) {
+    const branch = nested(s.if, value2) ? s.else : s.then;
+    const failed = branch === void 0 ? void 0 : nested(branch, value2);
+    if (failed) return failed;
+  }
+  return void 0;
+}
+var MAX_DEPTH;
+var init_json_schema_check = __esm({
+  "../packages/host/main/mcp/json-schema-check.ts"() {
+    "use strict";
+    MAX_DEPTH = 64;
+  }
+});
+
 // ../packages/host/main/mcp/tool-result.ts
 function textResult(text4) {
   return { content: [{ type: "text", text: text4 }] };
@@ -10085,10 +10236,17 @@ function textResult(text4) {
 function errorResult(message) {
   return { isError: true, content: [{ type: "text", text: message.startsWith("Error:") ? message : `Error: ${message}` }] };
 }
-function externalToolResult(value2) {
+function outputMismatch(value2, tool2) {
+  if (!tool2 || tool2.outputSchema === void 0 || value2.isError === true) return void 0;
+  if (value2.structuredContent === void 0) return `MCP tool "${tool2.name}" declares an output schema but returned no structured content`;
+  const failed = schemaMismatch(tool2.outputSchema, value2.structuredContent);
+  return failed && `MCP tool "${tool2.name}" returned structured content that breaks its output schema: ${failed}`;
+}
+function externalToolResult(value2, tool2) {
   if (value2 === void 0) return errorResult("MCP server returned no result");
   if (value2 && typeof value2 === "object" && "content" in value2 && Array.isArray(value2.content)) {
-    return value2;
+    const mismatch = outputMismatch(value2, tool2);
+    return mismatch ? errorResult(mismatch) : value2;
   }
   const result = textResult(typeof value2 === "string" ? value2 : JSON.stringify(value2));
   if (value2 && typeof value2 === "object" && "isError" in value2 && value2.isError === true) result.isError = true;
@@ -10097,6 +10255,7 @@ function externalToolResult(value2) {
 var init_tool_result = __esm({
   "../packages/host/main/mcp/tool-result.ts"() {
     "use strict";
+    init_json_schema_check();
   }
 });
 
@@ -12989,7 +13148,7 @@ function isRedirectionOperator(text4, i) {
   return prev === ">";
 }
 function extractShellSubcommands(command, dialect = "bash", depth = 0) {
-  if (depth > MAX_DEPTH) return [command.trim()].filter(Boolean);
+  if (depth > MAX_DEPTH2) return [command.trim()].filter(Boolean);
   const esc = escapeChar(dialect);
   const out = [];
   const nested = [];
@@ -13156,11 +13315,11 @@ function expandBraces(word) {
   expand(word.value);
   return out.length <= 1 ? [word] : out.filter(Boolean).map((value2) => ({ raw: value2, value: value2 }));
 }
-var MAX_DEPTH, OPEN_TO_CLOSE, REDIRECTION, NULL_TARGETS, MAX_BRACE_WORDS;
+var MAX_DEPTH2, OPEN_TO_CLOSE, REDIRECTION, NULL_TARGETS, MAX_BRACE_WORDS;
 var init_user_deny_shell = __esm({
   "../packages/host/main/mcp/user-deny-shell.ts"() {
     "use strict";
-    MAX_DEPTH = 8;
+    MAX_DEPTH2 = 8;
     OPEN_TO_CLOSE = { "(": ")", "{": "}" };
     REDIRECTION = /^(?:\d+|&|\*)?(>>|>\||>|<)(.*)$/;
     NULL_TARGETS = /* @__PURE__ */ new Set(["/dev/null", "nul", "$null"]);
@@ -13303,7 +13462,7 @@ function shellCommandCandidates(command, dialect, depth = 0) {
       add([programName(first), ...rest].join(" "));
       if (dialect === "powershell") add([canonicalPowerShellCommand(first), ...rest].join(" "));
     }
-    if (depth >= MAX_DEPTH2) continue;
+    if (depth >= MAX_DEPTH3) continue;
     for (const script of scripts)
       for (const inner of shellCommandCandidates(script.body, script.dialect, depth + 1)) add(inner);
   }
@@ -13338,12 +13497,12 @@ function shellCommandMatchesRule(specifier, command, dialect = "bash") {
   }
   return shellCommandCandidates(command, dialect).some((candidate) => patterns.some((p) => p.test(candidate)));
 }
-var MAX_DEPTH2, BASH_KEYWORDS, ASSIGNMENT, POWERSHELL_ALIASES, WRAPPERS, POSIX_SHELLS, POWERSHELLS, FIND_EXEC;
+var MAX_DEPTH3, BASH_KEYWORDS, ASSIGNMENT, POWERSHELL_ALIASES, WRAPPERS, POSIX_SHELLS, POWERSHELLS, FIND_EXEC;
 var init_user_deny_shell_commands = __esm({
   "../packages/host/main/mcp/user-deny-shell-commands.ts"() {
     "use strict";
     init_user_deny_shell();
-    MAX_DEPTH2 = 8;
+    MAX_DEPTH3 = 8;
     BASH_KEYWORDS = /* @__PURE__ */ new Set(["if", "then", "else", "elif", "do", "while", "until", "!", "coproc", "function"]);
     ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
     POWERSHELL_ALIASES = {
@@ -15820,11 +15979,11 @@ var require_is_glob = __commonJS({
       if (isExtglob(str)) {
         return true;
       }
-      var check = strictCheck;
+      var check2 = strictCheck;
       if (options && options.strict === false) {
-        check = relaxedCheck;
+        check2 = relaxedCheck;
       }
-      return check(str);
+      return check2(str);
     };
   }
 });
@@ -18726,8 +18885,8 @@ var require_micromatch = __commonJS({
         }
       }
       let result = negatives === patterns.length ? [...items] : [...keep];
-      let matches = result.filter((item) => !omit.has(item));
-      if (options && matches.length === 0) {
+      let matches2 = result.filter((item) => !omit.has(item));
+      if (options && matches2.length === 0) {
         if (options.failglob === true) {
           throw new Error(`No matches found for "${patterns.join(", ")}"`);
         }
@@ -18735,7 +18894,7 @@ var require_micromatch = __commonJS({
           return options.unescape ? patterns.map((p) => p.replace(/\\/g, "")) : patterns;
         }
       }
-      return matches;
+      return matches2;
     };
     micromatch2.match = micromatch2;
     micromatch2.matcher = (pattern, options) => picomatch(pattern, options);
@@ -18749,9 +18908,9 @@ var require_micromatch = __commonJS({
         if (options.onResult) options.onResult(state);
         items.push(state.output);
       };
-      let matches = new Set(micromatch2(list, patterns, { ...options, onResult }));
+      let matches2 = new Set(micromatch2(list, patterns, { ...options, onResult }));
       for (let item of items) {
-        if (!matches.has(item)) {
+        if (!matches2.has(item)) {
           result.add(item);
         }
       }
@@ -21963,10 +22122,10 @@ function localGrep(o, budget = defaultBudget()) {
       if (remaining < 0) throw new WalkAbort();
       newest.add(file, mtime);
     },
-    emit(record3) {
-      remaining -= Buffer.byteLength(record3);
+    emit(record4) {
+      remaining -= Buffer.byteLength(record4);
       if (remaining < 0) throw new WalkAbort();
-      stdout += record3;
+      stdout += record4;
     }
   };
   try {
@@ -22057,18 +22216,18 @@ function rankSmallTree(regex, root, limit, globs, expired, denied) {
   const newest = new NewestFiles(limit);
   const budget = defaultBudget();
   const rank = rankLiteral(regex, newest, expired);
-  const check = () => {
+  const check2 = () => {
     if (expired()) throw new WalkAbort();
     if (performance.now() > budget.deadline) throw new WalkBudgetExceeded("time");
   };
   const done = walk(root, budget, {
     route: JSON.stringify(globs),
     dir: (file) => {
-      check();
+      check2();
       return !skip2.has(import_node_path37.default.basename(file));
     },
     file: (file) => {
-      check();
+      check2();
       if (VCS_DIRECTORIES.includes(import_node_path37.default.basename(file)) || denied?.(file)) return;
       budget.bytes -= rank(file, budget.bytes);
     }
@@ -22133,8 +22292,8 @@ function orderedFilter(globs, root) {
     const parsed = parseRgGlobLine(glob);
     if (parsed && parsed !== "skip") {
       const { glob: pattern2, bang } = parsed;
-      const matches = (relative, directory) => (directory || !pattern2.dirOnly) && rgGlobMatch(pattern2, relative);
-      return { include: !bang, matches };
+      const matches2 = (relative, directory) => (directory || !pattern2.dirOnly) && rgGlobMatch(pattern2, relative);
+      return { include: !bang, matches: matches2 };
     }
     const include = !glob.startsWith("!");
     const pattern = fastGlobPattern(include ? glob : glob.slice(1));
@@ -23661,8 +23820,8 @@ var require_NodeUtils = __commonJS({
         return rawText;
       }
       const result = [...rawText];
-      const matches = rawText.matchAll(new RegExp(parentClosingTag, "ig"));
-      for (const match of matches) {
+      const matches2 = rawText.matchAll(new RegExp(parentClosingTag, "ig"));
+      for (const match of matches2) {
         result[match.index] = "&lt;";
       }
       return result.join("");
@@ -33891,7 +34050,7 @@ var require_HTMLParser = __commonJS({
       var count = 0;
       for (var i = this.list.length - 1; i >= 0; i--) {
         if (this.list[i] === this.MARKER) break;
-        if (equal(elt, this.list[i], this.attrs[i])) {
+        if (equal2(elt, this.list[i], this.attrs[i])) {
           count++;
           if (count === 3) {
             this.list.splice(i, 1);
@@ -33906,7 +34065,7 @@ var require_HTMLParser = __commonJS({
         attrcopy[ii] = attrs[ii];
       }
       this.attrs.push(attrcopy);
-      function equal(newelt, oldelt, oldattrs) {
+      function equal2(newelt, oldelt, oldattrs) {
         if (newelt.localName !== oldelt.localName) return false;
         if (newelt._numattrs !== oldattrs.length) return false;
         for (var i2 = 0, n = oldattrs.length; i2 < n; i2++) {
@@ -39732,8 +39891,8 @@ var require_turndown_cjs = __commonJS({
         content = content.replace(/\r?\n|\r/g, " ");
         var extraSpace = /^`|^ .*?[^ ].* $|`$/.test(content) ? " " : "";
         var delimiter2 = "`";
-        var matches = content.match(/`+/gm) || [];
-        while (matches.indexOf(delimiter2) !== -1) delimiter2 = delimiter2 + "`";
+        var matches2 = content.match(/`+/gm) || [];
+        while (matches2.indexOf(delimiter2) !== -1) delimiter2 = delimiter2 + "`";
         return delimiter2 + extraSpace + content + extraSpace + delimiter2;
       }
     };
@@ -41058,7 +41217,7 @@ async function skillFiles(root, refs, recursive, metadata, budget, context3) {
   }
   async function visit(location, depth) {
     if (visited.has(location) || budget.remaining <= 0) return;
-    if (depth > MAX_DEPTH3) {
+    if (depth > MAX_DEPTH4) {
       budget.incomplete = true;
       return;
     }
@@ -41198,7 +41357,7 @@ async function listWorkspaceSkills(input, context3) {
   signal?.throwIfAborted();
   return textResult(JSON.stringify({ skills: [...skills.values()], incomplete: budget.incomplete }));
 }
-var import_promises22, import_node_path42, import_node_os11, import_yaml2, MAX_DEPTH3, MAX_ENTRIES, summaries;
+var import_promises22, import_node_path42, import_node_os11, import_yaml2, MAX_DEPTH4, MAX_ENTRIES, summaries;
 var init_workspace_skills = __esm({
   "../packages/host/main/mcp/tools/workspace-skills.ts"() {
     "use strict";
@@ -41212,7 +41371,7 @@ var init_workspace_skills = __esm({
     init_file_read_cache();
     init_component_resources();
     init_plugin_helpers();
-    MAX_DEPTH3 = 16;
+    MAX_DEPTH4 = 16;
     MAX_ENTRIES = 16384;
     summaries = /* @__PURE__ */ new WeakMap();
   }
@@ -41230,10 +41389,10 @@ async function toolSearch(input, context3) {
   const tools = getRegisteredTools().filter((name) => !available2 || available2.includes(name));
   if (!query) return textResult(`Available tools (${tools.length}):
 ${tools.join(", ")}`);
-  const matches = tools.filter((name) => name.toLowerCase().includes(query)).slice(0, limit);
-  if (!matches.length) return textResult(`No tools found matching "${query}". Available tools: ${tools.join(", ")}`);
-  return textResult(`Tools matching "${query}" (${matches.length}):
-${matches.join("\n")}`);
+  const matches2 = tools.filter((name) => name.toLowerCase().includes(query)).slice(0, limit);
+  if (!matches2.length) return textResult(`No tools found matching "${query}". Available tools: ${tools.join(", ")}`);
+  return textResult(`Tools matching "${query}" (${matches2.length}):
+${matches2.join("\n")}`);
 }
 var init_search_tools = __esm({
   "../packages/host/main/mcp/tools/search-tools.ts"() {
@@ -49900,7 +50059,7 @@ function matchSubmissionQueue(items, entries2, consumed) {
     if (duplicate && duplicate !== exact) duplicate.push(row);
     if (image) attachments.push(row);
   }
-  const matches = [];
+  const matches2 = [];
   let cursor = 0;
   const used = /* @__PURE__ */ new Set();
   const directMatches = /* @__PURE__ */ new Map();
@@ -49927,12 +50086,12 @@ function matchSubmissionQueue(items, entries2, consumed) {
     if (!match && !item.uuid && attachments.length && attachmentOnly(item.content))
       match = firstEligible(available2(attachments), cursor, item);
     if (match) {
-      matches.push({ item, entry: match.entry });
+      matches2.push({ item, entry: match.entry });
       used.add(match.position);
       if (!directMatches.has(item)) cursor = match.position + 1;
     }
   }
-  return matches;
+  return matches2;
 }
 
 // ../packages/submission-contract/submission-queue.ts
@@ -50976,8 +51135,8 @@ async function handleMcpCall(ctx, msg, publishSkills) {
   let waitedMs = 0;
   try {
     checkedMode = ctx.permissionMode();
-    const check = controller.signal.aborted ? { allowed: false, reason: "Execution cancelled before start" } : checkToolPermission(ctx, msg.requestId, msg.toolName, msg.input, msg.permissionHook);
-    permission = await check;
+    const check2 = controller.signal.aborted ? { allowed: false, reason: "Execution cancelled before start" } : checkToolPermission(ctx, msg.requestId, msg.toolName, msg.input, msg.permissionHook);
+    permission = await check2;
     if (call.askedAt !== void 0) waitedMs = performance.now() - call.askedAt;
   } catch (error) {
     permission = { allowed: false, reason: `Permission check failed: ${String(error)}` };
@@ -52284,9 +52443,9 @@ var SubmissionDesk = class {
 var MAX_RESUME_FAILURES_BEFORE_FRESH = 3;
 var RESUME_LOOP_ALIVE_MS = 8e3;
 var ConversationIdentity = class {
-  constructor(id, record3 = () => {
+  constructor(id, record4 = () => {
   }, now = () => Date.now()) {
-    this.record = record3;
+    this.record = record4;
     this.now = now;
     this.id = id;
     this.log("bind", { reason: id ? "restored" : "none" });
@@ -53083,17 +53242,17 @@ function permissionSelection(value2) {
   const legacy = workspacePermission(value2);
   if (legacy) return { workspace: legacy, engine: legacy, origin: "manual" };
   if (!value2 || typeof value2 !== "object") return;
-  const record3 = value2;
-  const workspace3 = workspacePermission(record3.workspace);
-  if (!workspace3 || record3.origin !== "manual" && record3.origin !== "default") return;
+  const record4 = value2;
+  const workspace3 = workspacePermission(record4.workspace);
+  if (!workspace3 || record4.origin !== "manual" && record4.origin !== "default") return;
   return {
     workspace: workspace3,
-    engine: workspacePermission(record3.engine),
-    origin: record3.origin,
-    ...record3.beforePlan && workspacePermission(record3.beforePlan.workspace) ? {
+    engine: workspacePermission(record4.engine),
+    origin: record4.origin,
+    ...record4.beforePlan && workspacePermission(record4.beforePlan.workspace) ? {
       beforePlan: {
-        workspace: workspacePermission(record3.beforePlan.workspace),
-        engine: workspacePermission(record3.beforePlan.engine)
+        workspace: workspacePermission(record4.beforePlan.workspace),
+        engine: workspacePermission(record4.beforePlan.engine)
       }
     } : {}
   };
@@ -57543,13 +57702,13 @@ var ReceiptIndex = class {
     return this.records.get(key2)?.state;
   }
   get(key2) {
-    const record3 = this.records.get(key2);
-    return record3 && JSON.parse(record3.json);
+    const record4 = this.records.get(key2);
+    return record4 && JSON.parse(record4.json);
   }
   pending(owner2) {
     const pending5 = [];
-    for (const record3 of this.records.values()) {
-      if (record3.owner === owner2 && record3.state !== "running") pending5.push(JSON.parse(record3.json));
+    for (const record4 of this.records.values()) {
+      if (record4.owner === owner2 && record4.state !== "running") pending5.push(JSON.parse(record4.json));
     }
     return pending5;
   }
@@ -58058,9 +58217,9 @@ var RollingLogWriter = class {
    * `false`) instead of weakening the retention cap; the caller decides what
    * bounded marker to emit instead.
    */
-  writeRecord(record3) {
+  writeRecord(record4) {
     if (this.permanentlyClosed) return false;
-    const data = Buffer.isBuffer(record3) ? record3 : Buffer.from(record3, "utf8");
+    const data = Buffer.isBuffer(record4) ? record4 : Buffer.from(record4, "utf8");
     if (data.length === 0) return true;
     if (data.length > this.options.maxBytes) return false;
     if (this.fd === null) this.open();
@@ -58250,25 +58409,25 @@ function debugAgentRetention(raw) {
 function normalizeConversationIdentity(tabId, raw) {
   const r = raw && typeof raw === "object" ? raw : {};
   if (typeof r.action !== "string" || !IDENTITY_ACTIONS.has(r.action)) return null;
-  const record3 = {
+  const record4 = {
     event: "conversation-identity",
     tabRef: tabRef(tabId),
     action: r.action,
     storedRef: convRef(r.stored)
   };
-  if ("next" in r) record3.nextRef = convRef(r.next);
-  if (typeof r.reason === "string" && IDENTITY_REASONS.has(r.reason)) record3.reason = r.reason;
-  if (r.count !== void 0) record3.count = boundedCount(r.count);
-  return record3;
+  if ("next" in r) record4.nextRef = convRef(r.next);
+  if (typeof r.reason === "string" && IDENTITY_REASONS.has(r.reason)) record4.reason = r.reason;
+  if (r.count !== void 0) record4.count = boundedCount(r.count);
+  return record4;
 }
-function formatIncidentLine(record3) {
+function formatIncidentLine(record4) {
   return `[incident] ${JSON.stringify({
     schema: 1,
     ts: (/* @__PURE__ */ new Date()).toISOString(),
     appVersion: process.env.KAMIN_APP_VERSION ?? "unknown",
     processRole: "extension-host",
     pid: process.pid,
-    ...record3
+    ...record4
   })}`;
 }
 var lastConnectionByTab = /* @__PURE__ */ new Map();
@@ -58276,47 +58435,47 @@ var lastSampleByRole = /* @__PURE__ */ new Map();
 var installed2 = false;
 var incidentLog = null;
 var dropMarked = false;
-function emit(record3) {
+function emit(record4) {
   const log = incidentLog;
   if (!log) return;
-  if (log.writeRecord(`${formatIncidentLine(record3)}
+  if (log.writeRecord(`${formatIncidentLine(record4)}
 `)) return;
   if (dropMarked) return;
   dropMarked = true;
-  log.writeRecord(`${formatIncidentLine({ event: "record-dropped", dropped: record3.event })}
+  log.writeRecord(`${formatIncidentLine({ event: "record-dropped", dropped: record4.event })}
 `);
 }
-function recordInvokeBoundary(record3) {
-  emit(record3);
+function recordInvokeBoundary(record4) {
+  emit(record4);
 }
 function recordConversationIdentity(tabId, fields2) {
-  const record3 = normalizeConversationIdentity(tabId, fields2);
-  if (record3) emit(record3);
+  const record4 = normalizeConversationIdentity(tabId, fields2);
+  if (record4) emit(record4);
 }
 function recordBridgeOutbound(channel, args) {
   if (channel !== "connection-state-changed") return;
-  const record3 = normalizeConnectionTransition(args[0], args[1]);
-  const signature = `${record3.status}:${record3.transportFailure ?? record3.cause}:${String(record3.retryAttempt)}`;
-  if (lastConnectionByTab.get(record3.tabRef) === signature) return;
-  lastConnectionByTab.set(record3.tabRef, signature);
+  const record4 = normalizeConnectionTransition(args[0], args[1]);
+  const signature = `${record4.status}:${record4.transportFailure ?? record4.cause}:${String(record4.retryAttempt)}`;
+  if (lastConnectionByTab.get(record4.tabRef) === signature) return;
+  lastConnectionByTab.set(record4.tabRef, signature);
   while (lastConnectionByTab.size > MAX_TRACKED_TABS) {
     const oldest = lastConnectionByTab.keys().next().value;
     if (oldest === void 0) break;
     lastConnectionByTab.delete(oldest);
   }
-  emit(record3);
+  emit(record4);
 }
 function recordRendererSample(raw, now = Date.now()) {
-  const record3 = normalizeRendererSample(raw);
-  const last = lastSampleByRole.get(record3.role) ?? 0;
+  const record4 = normalizeRendererSample(raw);
+  const last = lastSampleByRole.get(record4.role) ?? 0;
   if (now - last < MIN_SAMPLE_INTERVAL_MS) return;
-  lastSampleByRole.set(record3.role, now);
+  lastSampleByRole.set(record4.role, now);
   while (lastSampleByRole.size > MAX_TRACKED_RENDERERS) {
     const oldest = lastSampleByRole.keys().next().value;
     if (oldest === void 0) break;
     lastSampleByRole.delete(oldest);
   }
-  emit(record3);
+  emit(record4);
 }
 function installIncidentDiagnostics(logDir, subscribe) {
   if (installed2) return;
@@ -61098,12 +61257,12 @@ function workspaceScope(root, serverUrl, token) {
 // ../packages/host/draft-state.ts
 var MAX_DRAFT = MAX_DRAFT_BYTES;
 var MAX_STORE = 32 * 1024 * 1024;
-var object2 = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+var object3 = (v) => !!v && typeof v === "object" && !Array.isArray(v);
 var idValid = (id) => /^[\w-]{1,128}$/.test(id) && !["__proto__", "constructor", "prototype"].includes(id);
 function value(input) {
-  if (!object2(input) || typeof input.text !== "string" || Buffer.byteLength(input.text) > MAX_DRAFT_BYTES || !Array.isArray(input.attachments) || input.attachments.length > 32 || Object.keys(input).some((key2) => !["text", "attachments"].includes(key2))) throw new Error("Invalid workspace draft");
+  if (!object3(input) || typeof input.text !== "string" || Buffer.byteLength(input.text) > MAX_DRAFT_BYTES || !Array.isArray(input.attachments) || input.attachments.length > 32 || Object.keys(input).some((key2) => !["text", "attachments"].includes(key2))) throw new Error("Invalid workspace draft");
   const attachments = input.attachments.map((item) => {
-    if (!object2(item) || !validAttachment(item) || ![item.path, item.name, item.ext].every((field) => field.length <= 4096) || Object.keys(item).some((key2) => !["path", "name", "ext", "dataUri"].includes(key2))) throw new Error("Invalid draft attachment");
+    if (!object3(item) || !validAttachment(item) || ![item.path, item.name, item.ext].every((field) => field.length <= 4096) || Object.keys(item).some((key2) => !["path", "name", "ext", "dataUri"].includes(key2))) throw new Error("Invalid draft attachment");
     return { path: item.path, name: item.name, ext: item.ext, ...item.dataUri === void 0 ? {} : { dataUri: item.dataUri } };
   });
   const draft2 = { text: input.text, attachments };
@@ -61161,12 +61320,12 @@ var WorkspaceDrafts = class {
     if (this.legacyPresent) {
       if (import_node_fs42.default.statSync(this.legacy).size > MAX_STORE) throw new Error("Workspace draft store exceeds 32 MiB");
       const saved = JSON.parse(import_node_fs42.default.readFileSync(this.legacy, "utf8"));
-      if (!object2(saved) || ![1, 2].includes(saved.version) || typeof saved.scope !== "string") throw new Error("Invalid workspace draft store");
+      if (!object3(saved) || ![1, 2].includes(saved.version) || typeof saved.scope !== "string") throw new Error("Invalid workspace draft store");
       this.legacyPresent = saved.scope === this.scope;
       if (this.legacyPresent) {
-        if (!object2(saved.states) || Object.keys(saved.states).length > 128) throw new Error("Invalid workspace draft sessions");
+        if (!object3(saved.states) || Object.keys(saved.states).length > 128) throw new Error("Invalid workspace draft sessions");
         for (const [id, state] of Object.entries(saved.states)) {
-          if (!object2(state)) throw new Error("Invalid draft revision");
+          if (!object3(state)) throw new Error("Invalid draft revision");
           accept(id, state, saved.version, 0);
         }
       }
@@ -61177,7 +61336,7 @@ var WorkspaceDrafts = class {
       const physical = import_node_fs42.default.statSync(file).size;
       if (physical > MAX_STORE) throw new Error("Workspace draft store exceeds 32 MiB");
       const saved = JSON.parse(import_node_fs42.default.readFileSync(file, "utf8"));
-      if (!object2(saved) || saved.version !== 3 || typeof saved.id !== "string" || this.fileName(saved.id) !== name) throw new Error("Invalid workspace draft store");
+      if (!object3(saved) || saved.version !== 3 || typeof saved.id !== "string" || this.fileName(saved.id) !== name) throw new Error("Invalid workspace draft store");
       accept(saved.id, saved, 3, physical);
     }
     if (Object.keys(this.states).length > 128) throw new Error("Invalid workspace draft sessions");
@@ -61207,7 +61366,7 @@ var WorkspaceDrafts = class {
     if (!idValid(id)) throw new Error("Invalid draft session");
     const before = this.states[id] ?? { revision: 0, value: emptyDraft() };
     if (!Number.isSafeInteger(revision3) || revision3 < 0) throw new Error("Invalid draft revision");
-    if (!object2(input) || typeof input.text !== "string" || Buffer.byteLength(input.text) > MAX_DRAFT_BYTES || Object.keys(input).some((key2) => !["text", "attachments"].includes(key2))) throw new Error("Invalid workspace draft");
+    if (!object3(input) || typeof input.text !== "string" || Buffer.byteLength(input.text) > MAX_DRAFT_BYTES || Object.keys(input).some((key2) => !["text", "attachments"].includes(key2))) throw new Error("Invalid workspace draft");
     const next = {
       text: input.text,
       attachments: "attachments" in input ? value({ text: "", attachments: input.attachments }).attachments : before.value.attachments
@@ -61650,8 +61809,8 @@ function boundClaims(groups) {
   return recent;
 }
 var TranscriptClaims = class extends Map {
-  remember(tab, matches) {
-    this.rememberIdentities(tab, matches.map(({ entry }) => queueRowIdentity(entry)));
+  remember(tab, matches2) {
+    this.rememberIdentities(tab, matches2.map(({ entry }) => queueRowIdentity(entry)));
   }
   rememberIdentities(tab, identities) {
     const rows = this.get(tab) ?? /* @__PURE__ */ new Set();
@@ -62126,10 +62285,10 @@ var WorkspacePresentation = class {
     if (!entries2.length || !this.awaitingText(tabId)) return;
     const receipts = this.pendingFor(tabId);
     const used = this.consumedQueueRows.get(tabId) ?? /* @__PURE__ */ new Set();
-    const matches = matchReceiptsToTranscript(receipts, entries2, this.claimedRows(receipts, used), "host");
-    if (!matches.length) return;
-    this.consumedQueueRows.remember(tabId, matches);
-    for (const { id } of matches) {
+    const matches2 = matchReceiptsToTranscript(receipts, entries2, this.claimedRows(receipts, used), "host");
+    if (!matches2.length) return;
+    this.consumedQueueRows.remember(tabId, matches2);
+    for (const { id } of matches2) {
       const held = this.submissions.get(tabId, id);
       if (!held) continue;
       if (held.receipt.state === "fallback")
@@ -64784,8 +64943,8 @@ function packageInstall(packages) {
   }
   return void 0;
 }
-function toRegistryEntry(record3) {
-  const server = isRegistryObject(record3) && isRegistryObject(record3.server) ? record3.server : record3;
+function toRegistryEntry(record4) {
+  const server = isRegistryObject(record4) && isRegistryObject(record4.server) ? record4.server : record4;
   if (!isRegistryObject(server)) return null;
   const name = registryText(server.name);
   if (!name) return null;
@@ -64823,8 +64982,8 @@ async function listMcpRegistry(fetchPage = fetch) {
       }
       const data = await res.json();
       const records2 = Array.isArray(data) ? data : isRegistryObject(data) && Array.isArray(data.servers) ? data.servers : [];
-      for (const record3 of records2) {
-        const entry = toRegistryEntry(record3);
+      for (const record4 of records2) {
+        const entry = toRegistryEntry(record4);
         if (entry) servers.push(entry);
       }
       const next = isRegistryObject(data) && isRegistryObject(data.metadata) ? registryText(data.metadata.nextCursor) : void 0;
@@ -65498,8 +65657,8 @@ function registerOptionsHandlers(reloadRuntime) {
     const creds = readJsonObject(credsPath);
     const existingOptions = settings2.pluginConfigs?.[pluginId]?.options ?? {};
     const existingSecrets = creds.pluginSecrets?.[pluginId] ?? {};
-    for (const record3 of [settings2.pluginConfigs, settings2.pluginConfigs?.[pluginId], existingOptions, creds.pluginSecrets, existingSecrets]) {
-      if (record3 !== void 0 && (!record3 || typeof record3 !== "object" || Array.isArray(record3))) {
+    for (const record4 of [settings2.pluginConfigs, settings2.pluginConfigs?.[pluginId], existingOptions, creds.pluginSecrets, existingSecrets]) {
+      if (record4 !== void 0 && (!record4 || typeof record4 !== "object" || Array.isArray(record4))) {
         throw new Error("Invalid plugin configuration");
       }
     }
@@ -67212,10 +67371,16 @@ function endMcpStream(ctx, id, state, error) {
 
 // ../packages/contracts/mcp-revisions.ts
 var MCP_HANDSHAKE_REVISIONS = ["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"];
+var MCP_STATELESS_REVISIONS = ["2026-07-28"];
 var MCP_OLDEST_REVISION = "2024-11-05";
 var MCP_HTTP_VERSION_HEADER_SINCE = "2025-06-18";
+var MCP_CLIENT_STATELESS_REVISIONS = MCP_STATELESS_REVISIONS;
+var MCP_CLIENT_STATELESS_OFFER = "2026-07-28";
 var MCP_CLIENT_REVISIONS = MCP_HANDSHAKE_REVISIONS;
 var MCP_CLIENT_OFFER = "2025-11-25";
+function isMcpStatelessRevision(value2) {
+  return MCP_STATELESS_REVISIONS.includes(value2);
+}
 function mcpRevisionAtLeast(revision3, floor) {
   return revision3 >= floor;
 }
@@ -67232,6 +67397,25 @@ function acceptMcpInitialize(server, answered, offered = MCP_CLIENT_OFFER) {
       answered: shown,
       supported: MCP_CLIENT_REVISIONS,
       message: `MCP server "${server}" answered protocol ${shown}; this client offered ${offered} and speaks ${MCP_CLIENT_REVISIONS.join(", ")}.`
+    }
+  };
+}
+function pickMcpStatelessRevision(server, supported2, offered = MCP_CLIENT_STATELESS_OFFER) {
+  const listed = Array.isArray(supported2) ? supported2.filter((value2) => typeof value2 === "string") : [];
+  const revision3 = [...MCP_CLIENT_STATELESS_REVISIONS].reverse().find((candidate) => listed.includes(candidate));
+  if (revision3) return { ok: true, revision: revision3 };
+  const speaks = [...MCP_CLIENT_REVISIONS, ...MCP_CLIENT_STATELESS_REVISIONS];
+  const shown = listed.join(", ").slice(0, 128) || "none";
+  return {
+    ok: false,
+    handshake: listed.some((value2) => MCP_CLIENT_REVISIONS.includes(value2)),
+    refusal: {
+      kind: "mcp-revision-refused",
+      server,
+      offered,
+      answered: shown,
+      supported: speaks,
+      message: `MCP server "${server}" supports protocol ${shown}; this client offered ${offered} and speaks ${speaks.join(", ")}.`
     }
   };
 }
@@ -67346,7 +67530,7 @@ async function callWsTool(ctx, id, toolName, input) {
       method: "tools/call",
       params: { name: toolName, arguments: input }
     });
-    return externalToolResult(result);
+    return externalToolResult(result, state.toolSchemas.get(toolName));
   } catch (err) {
     return errorResult(err instanceof Error ? err.message : String(err));
   }
@@ -67962,19 +68146,270 @@ async function fetchDispatcher(deadline2) {
   return dispatcher;
 }
 
+// ../packages/host/main/mcp/transports/stateless.ts
+var META2 = "io.modelcontextprotocol/";
+var STATELESS_ERRORS = /* @__PURE__ */ new Set([-32020, -32021, -32022]);
+var DISCOVER_PROBE_MS = 5e3;
+var MAX_INPUT_ROUNDS = 8;
+var McpStreamLostError = class extends Error {
+  name = "McpStreamLostError";
+};
+function record3(value2) {
+  return value2 && typeof value2 === "object" && !Array.isArray(value2) ? value2 : void 0;
+}
+function isStateless(state) {
+  return isMcpStatelessRevision(state?.protocolVersion);
+}
+function statelessBody(state, body) {
+  if (!isStateless(state) || typeof body.method !== "string") return body;
+  const params = record3(body.params) ?? {};
+  const meta = {
+    ...record3(params._meta),
+    [`${META2}protocolVersion`]: state.protocolVersion,
+    [`${META2}clientCapabilities`]: MCP_CLIENT_CAPABILITIES,
+    [`${META2}clientInfo`]: MCP_CLIENT_INFO
+  };
+  return { ...body, params: { ...params, _meta: meta } };
+}
+function mcpHeaderValue(value2) {
+  const plain = /^[\x21-\x7e](?:[\x20-\x7e\t]*[\x21-\x7e])?$/.test(value2) && !(value2.startsWith("=?base64?") && value2.endsWith("?="));
+  return plain ? value2 : `=?base64?${Buffer.from(value2, "utf8").toString("base64")}?=`;
+}
+function mirroredParams(schema2) {
+  const params = [];
+  const seen = /* @__PURE__ */ new Set();
+  const walk2 = (node, path93) => {
+    for (const [key2, property] of Object.entries(record3(node?.properties) ?? {})) {
+      const prop = record3(property);
+      const name = prop?.["x-mcp-header"];
+      if (name !== void 0) {
+        if (typeof name !== "string" || !/^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/.test(name)) return `x-mcp-header of "${key2}" is not a header name`;
+        if (seen.has(name.toLowerCase())) return `x-mcp-header "${name}" is repeated`;
+        if (!["string", "integer", "boolean"].includes(prop?.type)) return `x-mcp-header "${name}" is on a ${String(prop?.type ?? "untyped")} property`;
+        seen.add(name.toLowerCase());
+        params.push([name, [...path93, key2]]);
+      }
+      const nested = walk2(prop, [...path93, key2]);
+      if (nested) return nested;
+    }
+    return void 0;
+  };
+  const error = walk2(record3(schema2), []);
+  if (error) return { error };
+  const total = (JSON.stringify(schema2 ?? null).match(/"x-mcp-header":/g) ?? []).length;
+  return total === params.length ? { params } : { error: "x-mcp-header is on a property not reachable through properties" };
+}
+function statelessHeaders(state, body) {
+  const method = String(body.method);
+  const params = record3(body.params);
+  const headers = { "MCP-Protocol-Version": String(state.protocolVersion), "Mcp-Method": method };
+  const name = method === "resources/read" ? params?.uri : method === "tools/call" || method === "prompts/get" ? params?.name : void 0;
+  if (typeof name === "string") headers["Mcp-Name"] = mcpHeaderValue(name);
+  const mirrored = method === "tools/call" && typeof name === "string" ? mirroredParams(state.toolSchemas.get(name)?.inputSchema) : void 0;
+  for (const [header, path93] of mirrored && "params" in mirrored ? mirrored.params : []) {
+    const value2 = path93.reduce((node, key2) => record3(node)?.[key2], params?.arguments);
+    if (typeof value2 === "string" || typeof value2 === "boolean" || Number.isSafeInteger(value2)) {
+      headers[`Mcp-Param-${header}`] = mcpHeaderValue(String(value2));
+    }
+  }
+  return headers;
+}
+function statelessTools(ctx, id, tools) {
+  if (!isStateless(ctx.servers.get(id))) return tools;
+  return tools.filter((tool2) => {
+    const mirrored = mirroredParams(tool2.inputSchema);
+    if ("params" in mirrored) return true;
+    ctx.appendLog(id, "warn", `[http] tool "${tool2.name}" left out: ${mirrored.error}`);
+    return false;
+  });
+}
+async function discoverStateless(ctx, id, transport, send, probeFailure) {
+  const state = ctx.servers.get(id);
+  const c = state.config;
+  const connection = JSON.stringify([c.type, c.url, c.command, c.args]);
+  if (state.mcpHandshakeOnly === connection) return false;
+  const handshake = (why, remember2 = true) => {
+    state.protocolVersion = void 0;
+    if (remember2) state.mcpHandshakeOnly = connection;
+    ctx.appendLog(id, "info", `[${transport}] server/discover: ${why}; using initialize`);
+    return false;
+  };
+  for (let offered = MCP_CLIENT_STATELESS_OFFER, round = 0; ; round++) {
+    state.protocolVersion = offered;
+    ctx.appendLog(id, "info", `[${transport}] \u2192 server/discover (protocol ${offered})`);
+    let reply;
+    try {
+      reply = await send({ jsonrpc: "2.0", id: state.nextRequestId++, method: "server/discover", params: {} });
+    } catch (error2) {
+      state.protocolVersion = void 0;
+      const why = error2 instanceof Error ? error2.message : String(error2);
+      const failure3 = probeFailure(error2);
+      if (failure3) return handshake(why, failure3 === "answer");
+      if (transport === "stdio") state.mcpHandshakeOnly = connection;
+      throw error2;
+    }
+    const error = reply?.error;
+    if (!reply) return handshake("no answer");
+    if (error && !STATELESS_ERRORS.has(error.code)) return handshake(`error ${error.code} ${error.message}`);
+    if (error && error.code !== -32022) {
+      state.protocolVersion = void 0;
+      throw new Error(`MCP server "${c.name}" refused server/discover: ${error.message}`);
+    }
+    const supported2 = error ? record3(error.data)?.supported : reply.result?.supportedVersions;
+    if (!error && !Array.isArray(supported2)) return handshake("not a discover result");
+    const picked = pickMcpStatelessRevision(c.name, supported2, offered);
+    if (!picked.ok) {
+      if (picked.handshake) return handshake(`stateless revisions in common: none (server: ${picked.refusal.answered})`);
+      state.protocolVersion = void 0;
+      state.revisionRefusal = picked.refusal;
+      state.permanentFailure = picked.refusal.message;
+      ctx.appendLog(id, "error", `[${transport}] ${picked.refusal.message}`);
+      throw new McpRevisionError(picked.refusal);
+    }
+    if (error || picked.revision !== offered) {
+      if (round > 0) throw new Error(`MCP server "${c.name}" refused protocol ${picked.revision} it listed as supported`);
+      offered = picked.revision;
+      continue;
+    }
+    state.protocolVersion = picked.revision;
+    state.revisionRefusal = void 0;
+    state.capabilities = record3(reply.result?.capabilities) ?? {};
+    const info = record3(record3(reply.result?._meta)?.[`${META2}serverInfo`]) ?? record3(reply.result?.serverInfo);
+    const server = info?.name ? `server "${info.name}" v${info.version ?? "?"}, ` : "";
+    ctx.appendLog(id, "info", `[${transport}] \u2190 server/discover ok: ${server}protocol ${picked.revision} (stateless)`);
+    return true;
+  }
+}
+async function openStdio(ctx, id, send) {
+  const state = ctx.servers.get(id);
+  const request = (body, waitMs) => new Promise((resolve2, reject) => {
+    const requestId = body.id;
+    const timer = waitMs ? setTimeout(() => {
+      state.pendingRequests.delete(requestId);
+      resolve2(void 0);
+    }, waitMs) : void 0;
+    state.pendingRequests.set(requestId, {
+      resolve: (reply) => {
+        clearTimeout(timer);
+        resolve2(reply);
+      },
+      reject: (error) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+      timer
+    });
+    send(statelessBody(state, body));
+  });
+  if (await discoverStateless(ctx, id, "stdio", (body) => request(body, DISCOVER_PROBE_MS), () => false)) return;
+  ctx.appendLog(id, "info", "[stdio] \u2192 initialize");
+  const init = await request(initializeRequest(state.nextRequestId++));
+  if (init?.error) {
+    ctx.appendLog(id, "error", `[stdio] initialize error: ${init.error.message}`);
+    throw new Error(init.error.message);
+  }
+  acceptInitialize(ctx, id, "stdio", init?.result);
+  send({ jsonrpc: "2.0", method: "notifications/initialized" });
+}
+function reissuable(state, body) {
+  if (body.method !== "tools/call") return true;
+  const annotations = record3(record3(state.toolSchemas.get(record3(body.params)?.name))?.annotations);
+  return annotations?.readOnlyHint === true || annotations?.idempotentHint === true;
+}
+function retryBody(state, body, params) {
+  const id = state.nextRequestId++;
+  const meta = record3(params._meta);
+  return { ...body, id, params: meta && "progressToken" in meta ? { ...params, _meta: { ...meta, progressToken: id } } : params };
+}
+async function answerInputs(ctx, id, requests) {
+  const answers = {};
+  for (const [key2, request] of Object.entries(record3(requests) ?? {})) {
+    answers[key2] = await new Promise((resolve2, reject) => {
+      const signal = ctx.shutdownSignal;
+      const cancelled = () => reject(new Error("MCP request cancelled"));
+      if (signal?.aborted) return cancelled();
+      signal?.addEventListener("abort", cancelled, { once: true });
+      const message = { jsonrpc: "2.0", id: `input:${key2}`, method: record3(request)?.method, params: record3(request)?.params };
+      ctx.handleServerMessage(id, message, (reply) => {
+        signal?.removeEventListener("abort", cancelled);
+        if (reply?.error) reject(new Error(`MCP input request "${key2}" (${String(message.method)}) failed: ${reply.error.message}`));
+        else resolve2(reply?.result);
+      }, signal);
+    });
+  }
+  return answers;
+}
+function statelessRounds(ctx, state, body, send) {
+  return isStateless(state) && body.id !== void 0 ? rounds(ctx, state, body, send) : send(body);
+}
+async function rounds(ctx, state, body, send) {
+  const base = { ...record3(body.params) };
+  let reply;
+  try {
+    reply = await send(body);
+  } catch (error) {
+    if (!(error instanceof McpStreamLostError) || !reissuable(state, body)) throw error;
+    reply = await send(retryBody(state, body, base));
+  }
+  for (let round = 0; reply.result?.resultType === "input_required"; round++) {
+    if (round >= MAX_INPUT_ROUNDS) throw new Error(`MCP server "${state.config.name}" asked for input more than ${MAX_INPUT_ROUNDS} times`);
+    const { inputRequests, requestState } = reply.result;
+    const serverId = [...ctx.servers].find(([, candidate]) => candidate === state)?.[0];
+    const params = { ...base };
+    if (inputRequests !== void 0 && serverId) params.inputResponses = await answerInputs(ctx, serverId, inputRequests);
+    if (requestState !== void 0) params.requestState = requestState;
+    reply = await send(retryBody(state, body, params));
+  }
+  const type = reply.result?.resultType;
+  if (type !== void 0 && type !== "complete") {
+    throw new Error(`MCP server "${state.config.name}" answered result type "${String(type)}", which this client does not handle`);
+  }
+  return reply;
+}
+
 // ../packages/host/main/mcp/transports/http-session.ts
+var HttpStatusError = class extends Error {
+  constructor(status, detail) {
+    super(`HTTP ${status}: ${detail}`);
+    this.status = status;
+  }
+  status;
+};
+async function httpFailure(state, res) {
+  const text4 = await res.text();
+  if (res.status === 400 && isStateless(state)) {
+    try {
+      const parsed = JSON.parse(text4);
+      if (typeof parsed?.error?.code === "number") return { error: parsed.error };
+    } catch {
+    }
+  }
+  throw new HttpStatusError(res.status, text4);
+}
 var MAX_STREAM_RESUMES = 20;
-function httpSessionHeaders(state, method) {
-  if (method === "initialize") return {};
+function httpSessionHeaders(state, body) {
+  if (isStateless(state)) return statelessHeaders(state, body);
+  if (body.method === "initialize") return {};
   return {
     ...state.httpSessionId ? { "Mcp-Session-Id": state.httpSessionId } : {},
     ...state.protocolVersion && mcpRevisionAtLeast(state.protocolVersion, MCP_HTTP_VERSION_HEADER_SINCE) ? { "MCP-Protocol-Version": state.protocolVersion } : {}
   };
 }
-function noteHttpSession(state, method, response) {
-  if (method !== "initialize") return;
-  const session = response.headers.get("mcp-session-id");
-  state.httpSessionId = session && /^[\x21-\x7e]{1,256}$/.test(session) ? session : void 0;
+function noteHttpSession(state, method, response, headers) {
+  if (method === "initialize") {
+    const session = response.headers.get("mcp-session-id");
+    state.httpSessionId = session && /^[\x21-\x7e]{1,256}$/.test(session) ? session : void 0;
+  }
+  if (state.httpSessionId) state.httpSessionHeaders = headers;
+}
+function endHttpSession(state) {
+  const session = state.httpSessionId;
+  const headers = { ...state.httpSessionHeaders, ...httpSessionHeaders(state, { method: "DELETE" }) };
+  state.httpSessionId = void 0;
+  state.httpSessionHeaders = void 0;
+  if (state.config.type !== "http" || !state.config.url || !session) return;
+  void fetch(state.config.url, { method: "DELETE", headers: { ...headers, "Mcp-Session-Id": session }, signal: AbortSignal.timeout(5e3) }).then((res) => res.body?.cancel()).catch(() => {
+  });
 }
 function httpSessionExpired(state, method, status) {
   return status === 404 && method !== "initialize" && !!state.httpSessionId;
@@ -68002,13 +68437,6 @@ async function resumeHttpStream(url, headers, cursor, signal, dispatcher) {
 }
 
 // ../packages/host/main/mcp/transports/http.ts
-var HttpStatusError = class extends Error {
-  constructor(status, detail) {
-    super(`HTTP ${status}: ${detail}`);
-    this.status = status;
-  }
-  status;
-};
 function retryableHttpHandshake(error) {
   if (error instanceof HttpStatusError) return [502, 503, 504].includes(error.status);
   const temporary = ["ECONNREFUSED", "ECONNRESET", "ETIMEDOUT", "EAI_AGAIN", "ENETUNREACH", "UND_ERR_CONNECT_TIMEOUT", "UND_ERR_SOCKET"];
@@ -68017,25 +68445,33 @@ function retryableHttpHandshake(error) {
   }
   return false;
 }
+function httpProbeFailure(error) {
+  if (error instanceof HttpStatusError)
+    return retryableHttpHandshake(error) || error.status === 401 || error.status === 403 ? "unsure" : "answer";
+  const unreachable = ["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "ENETUNREACH", "UND_ERR_CONNECT_TIMEOUT"];
+  for (const candidate of [error, error instanceof Error ? error.cause : null]) {
+    if (candidate instanceof Error && unreachable.includes(candidate.code ?? "")) return false;
+  }
+  return "unsure";
+}
 async function connectHttp(ctx, id) {
   const state = ctx.servers.get(id);
   const url = state.config.url;
   if (!url) throw new Error("HTTP server URL is required");
-  ctx.appendLog(id, "info", `[http] POST ${url} \u2192 initialize`);
   state.httpSessionId = void 0;
   state.protocolVersion = void 0;
-  const initResult = await httpJsonRpcAuth(ctx, id, initializeRequest(state.nextRequestId++));
-  if (initResult.error) {
-    ctx.appendLog(id, "error", `[http] initialize error: ${initResult.error.message}`);
-    throw new Error(initResult.error.message);
+  if (!await discoverStateless(ctx, id, "http", (body) => httpJsonRpcAuth(ctx, id, body), httpProbeFailure)) {
+    ctx.appendLog(id, "info", `[http] POST ${url} \u2192 initialize`);
+    const initResult = await httpJsonRpcAuth(ctx, id, initializeRequest(state.nextRequestId++));
+    if (initResult.error) {
+      ctx.appendLog(id, "error", `[http] initialize error: ${initResult.error.message}`);
+      throw new Error(initResult.error.message);
+    }
+    acceptInitialize(ctx, id, "http", initResult.result);
+    await httpJsonRpcAuth(ctx, id, { jsonrpc: "2.0", method: "notifications/initialized" });
   }
-  acceptInitialize(ctx, id, "http", initResult.result);
-  await httpJsonRpcAuth(ctx, id, {
-    jsonrpc: "2.0",
-    method: "notifications/initialized"
-  });
   ctx.appendLog(id, "info", "[http] \u2192 tools/list");
-  const tools = await collectMcpList(async (method, params) => {
+  const tools = statelessTools(ctx, id, await collectMcpList(async (method, params) => {
     const response = await httpJsonRpcAuth(ctx, id, {
       jsonrpc: "2.0",
       id: state.nextRequestId++,
@@ -68044,7 +68480,7 @@ async function connectHttp(ctx, id) {
     });
     if (response.error) throw new Error(response.error.message);
     return response.result;
-  }, "tools/list", "tools");
+  }, "tools/list", "tools"));
   state.tools = tools.map((tool2) => tool2.name);
   state.toolSchemas.clear();
   for (const tool2 of tools) {
@@ -68061,17 +68497,21 @@ async function callHttpTool(ctx, id, toolName, input) {
     method: "tools/call",
     params: withProgressToken("tools/call", reqId, { name: toolName, arguments: input })
   });
-  return result.error ? errorResult(result.error.message) : externalToolResult(result.result);
+  return result.error ? errorResult(result.error.message) : externalToolResult(result.result, state.toolSchemas.get(toolName));
 }
-async function httpJsonRpcAuth(ctx, id, body, renewed = false) {
+function httpJsonRpcAuth(ctx, id, body, renewed = false) {
+  return statelessRounds(ctx, ctx.servers.get(id), body, (next) => httpJsonRpcOnce(ctx, id, next, renewed));
+}
+async function httpJsonRpcOnce(ctx, id, request, renewed) {
   const state = ctx.servers.get(id);
   const url = state.config.url;
+  const body = statelessBody(state, request);
   const method = String(body.method);
   const deadline2 = fetchDeadline(method);
   const dispatcher = await fetchDispatcher(deadline2);
   const total = AbortSignal.timeout(mcpRequestDeadline(method).maxMs);
   const signal = ctx.shutdownSignal ? AbortSignal.any([ctx.shutdownSignal, total]) : total;
-  let headers = { ...await ctx.buildHttpHeaders(id), ...httpSessionHeaders(state, method) };
+  let headers = { ...await ctx.buildHttpHeaders(id), ...httpSessionHeaders(state, body) };
   let res = await httpFetch(url, headers, body, signal, dispatcher);
   if (res.status === 401) {
     if (!state.config.oauth) {
@@ -68085,7 +68525,7 @@ async function httpJsonRpcAuth(ctx, id, body, renewed = false) {
     if (!refreshed) {
       throw new Error("OAuth authorization required \u2014 please reconnect this server");
     }
-    headers = { ...await ctx.buildHttpHeaders(id), ...httpSessionHeaders(state, method) };
+    headers = { ...await ctx.buildHttpHeaders(id), ...httpSessionHeaders(state, body) };
     res = await httpFetch(url, headers, body, signal, dispatcher);
     if (res.status === 401) {
       throw new Error("OAuth authorization expired \u2014 please reconnect this server");
@@ -68096,17 +68536,15 @@ async function httpJsonRpcAuth(ctx, id, body, renewed = false) {
     });
     ctx.appendLog(id, "warn", "[http] session expired (404); initializing a new one");
     await connectHttp(ctx, id);
-    return httpJsonRpcAuth(ctx, id, body, true);
+    return httpJsonRpcOnce(ctx, id, request, true);
   }
-  noteHttpSession(state, method, res);
+  noteHttpSession(state, method, res, headers);
   if (res.status === 202) {
     void res.body?.cancel().catch(() => {
     });
     return {};
   }
-  if (!res.ok) {
-    throw new HttpStatusError(res.status, await res.text());
-  }
+  if (!res.ok) return httpFailure(state, res);
   const contentType = res.headers.get("content-type") || "";
   if (contentType.includes("text/event-stream")) {
     let prompts;
@@ -68144,7 +68582,7 @@ async function httpJsonRpcAuth(ctx, id, body, renewed = false) {
     } finally {
       prompts?.abort();
     }
-    if (body.id !== void 0) throw new Error("MCP event stream closed before the matching reply");
+    if (body.id !== void 0) throw new McpStreamLostError("MCP event stream closed before the matching reply");
     return {};
   }
   return res.json();
@@ -68423,20 +68861,7 @@ async function connectStdio(ctx, id) {
         circuitTripped ? "stderr-flood" : void 0
       );
     });
-    const initId = state.nextRequestId++;
-    const initPromise = new Promise((res, rej) => {
-      state.pendingRequests.set(initId, { resolve: res, reject: rej });
-    });
-    ctx.appendLog(id, "info", "[stdio] \u2192 initialize");
-    stdioSend(state, initializeRequest(initId));
-    initPromise.then(async (initResult) => {
-      if (initResult.error) {
-        ctx.appendLog(id, "error", `[stdio] initialize error: ${initResult.error.message}`);
-        finish(false, new Error(initResult.error.message));
-        return;
-      }
-      acceptInitialize(ctx, id, "stdio", initResult.result);
-      stdioSend(state, { jsonrpc: "2.0", method: "notifications/initialized" });
+    openStdio(ctx, id, (message) => stdioSend(state, message)).then(async () => {
       ctx.appendLog(id, "info", "[stdio] \u2192 tools/list");
       const tools = await collectMcpList(
         (method, params) => stdioJsonRpc(ctx, id, method, params),
@@ -68463,7 +68888,7 @@ async function callStdioTool(ctx, id, toolName, input) {
     return errorResult('Server "' + state.config.name + '" process not running');
   }
   const result = await stdioRequest(ctx, state, "tools/call", { name: toolName, arguments: input });
-  return result.error ? errorResult(result.error.message) : externalToolResult(result.result);
+  return result.error ? errorResult(result.error.message) : externalToolResult(result.result, state.toolSchemas.get(toolName));
 }
 function stdioSend(state, msg) {
   if (state.process?.stdin?.writable) {
@@ -68478,6 +68903,9 @@ async function stdioJsonRpc(ctx, id, method, params) {
   return msg.result;
 }
 function stdioRequest(ctx, state, method, params) {
+  return statelessRounds(ctx, state, { id: 0, method, params }, (body) => stdioRequestOnce(ctx, state, method, body.params));
+}
+function stdioRequestOnce(ctx, state, method, params) {
   if (ctx.shutdownSignal?.aborted) return Promise.reject(new Error("MCP request cancelled"));
   if (!state.process?.stdin?.writable) return Promise.reject(new Error("MCP server stdin is closed"));
   const reqId = state.nextRequestId++;
@@ -68485,14 +68913,14 @@ function stdioRequest(ctx, state, method, params) {
     method,
     signal: ctx.shutdownSignal,
     onProgress: ctx.onProgress,
-    cancel: (requestId, reason) => stdioSend(state, {
+    cancel: (requestId, reason) => stdioSend(state, statelessBody(state, {
       jsonrpc: "2.0",
       method: "notifications/cancelled",
       params: { requestId, reason }
-    })
+    }))
   });
   try {
-    stdioSend(state, { jsonrpc: "2.0", id: reqId, method, params: withProgressToken(method, reqId, params) });
+    stdioSend(state, statelessBody(state, { jsonrpc: "2.0", id: reqId, method, params: withProgressToken(method, reqId, params) }));
   } catch (error) {
     state.pendingRequests.get(reqId)?.reject(error instanceof Error ? error : new Error(String(error)));
   }
@@ -68502,6 +68930,7 @@ function stdioRequest(ctx, state, method, params) {
 // ../packages/host/main/mcp/connection-lifecycle.ts
 function teardownServer(state) {
   if (!state) return;
+  endHttpSession(state);
   if (state.process) {
     const peer = state.process;
     state.process = void 0;
@@ -68542,6 +68971,7 @@ function teardownServer(state) {
 async function dispatchRpcRequest(ctx, id, method, params) {
   ctx.shutdownSignal?.throwIfAborted();
   const state = ctx.servers.get(id);
+  if (method === "ping" && isStateless(state)) method = "server/discover";
   if (!state.config.type || state.config.type === "stdio") return stdioJsonRpc(ctx, id, method, params);
   const body = { jsonrpc: "2.0", id: state.nextRequestId++, method, params };
   if (state.config.type === "ws") return wsJsonRpc(ctx, id, body);
@@ -69190,7 +69620,7 @@ var McpServerManager = class _McpServerManager {
             method: "tools/call",
             params: { name: rawToolName, arguments: input }
           });
-          return externalToolResult(result);
+          return externalToolResult(result, state.toolSchemas.get(rawToolName));
         } else if (state.config.type === "http") {
           return callHttpTool(ctx, id, rawToolName, input);
         } else if (state.config.type === "ws") {
@@ -69762,8 +70192,8 @@ async function readCommittedUpload(file, storage, workspace3) {
     for (const location of [root, dir, import_node_path57.default.dirname(file)]) {
       if (!(await import_promises27.default.lstat(location)).isDirectory()) return null;
     }
-    const record3 = await import_promises27.default.lstat(meta);
-    if (!record3.isFile() || record3.size > 2048) return null;
+    const record4 = await import_promises27.default.lstat(meta);
+    if (!record4.isFile() || record4.size > 2048) return null;
     const manifest = JSON.parse(await import_promises27.default.readFile(meta, "utf8"));
     if (manifest.name !== name) return null;
     const info = await import_promises27.default.lstat(file);
@@ -69828,8 +70258,8 @@ async function saveAttachmentBytes(bytes, name, root = import_node_os17.default.
     await handle.writeFile(bytes);
     return digest2;
   }, async (committed) => {
-    const record3 = JSON.parse(await import_promises28.default.readFile(import_node_path58.default.join(committed, "result.json"), "utf8"));
-    if (record3.name !== filename || record3.digest !== digest2) throw new Error("Attachment operation was already committed with different data");
+    const record4 = JSON.parse(await import_promises28.default.readFile(import_node_path58.default.join(committed, "result.json"), "utf8"));
+    if (record4.name !== filename || record4.digest !== digest2) throw new Error("Attachment operation was already committed with different data");
     const file = import_node_path58.default.join(committed, "payload", filename);
     const info = await import_promises28.default.lstat(file);
     if (!info.isFile() || info.size !== bytes.length) throw new Error("Saved attachment has changed");
@@ -70368,29 +70798,29 @@ var InvokeDiagnostics = class {
     const documentRef = ref("document", generation3);
     state.documentRef = documentRef;
     const started2 = Date.now();
-    const record3 = (stage) => this.record(state, documentRef, channel, id, stage, Date.now() - started2);
-    record3("host-received");
+    const record4 = (stage) => this.record(state, documentRef, channel, id, stage, Date.now() - started2);
+    record4("host-received");
     return {
-      handler: (outcome) => record3(`handler-${outcome}`),
+      handler: (outcome) => record4(`handler-${outcome}`),
       /** `refused` = postMessage returned false (hidden view); the caller may
        *  hold the reply and send it on reveal (`DeferredReplies`). */
       reply: async (send) => {
-        if (state.detached) record3("reply-source-disposed");
-        if (state.documentRef !== documentRef) record3("reply-document-replaced");
+        if (state.detached) record4("reply-source-disposed");
+        if (state.documentRef !== documentRef) record4("reply-document-replaced");
         try {
           const accepted = await send();
-          record3(accepted ? "reply-accepted" : "reply-false");
+          record4(accepted ? "reply-accepted" : "reply-false");
           return accepted ? "accepted" : "refused";
         } catch {
-          record3("reply-rejected");
+          record4("reply-rejected");
           return "rejected";
         }
       },
       /** A refused reply is being held until the view is shown; the returned
        *  callback records the outcome of that later send. */
       deferred: () => {
-        record3("reply-deferred");
-        return (accepted) => record3(accepted ? "reply-flushed" : "reply-flush-false");
+        record4("reply-deferred");
+        return (accepted) => record4(accepted ? "reply-flushed" : "reply-flush-false");
       }
     };
   }
@@ -71722,15 +72152,15 @@ function sessionRecordOf(saved, choice, cwd = (dir) => dir) {
     permissionSelection: saved.permissionSelection
   };
 }
-function openSessionRecord(tabs, base, record3, creation = {}) {
-  const config = { ...base, cwd: record3.cwd };
-  for (const key2 of ["engine", "model", "effort"]) if (key2 in record3) Object.assign(config, { [key2]: record3[key2] });
+function openSessionRecord(tabs, base, record4, creation = {}) {
+  const config = { ...base, cwd: record4.cwd };
+  for (const key2 of ["engine", "model", "effort"]) if (key2 in record4) Object.assign(config, { [key2]: record4[key2] });
   const opts = {
     ...creation,
-    workspacePermission: record3.workspacePermission,
-    permissionSelection: record3.permissionSelection
+    workspacePermission: record4.workspacePermission,
+    permissionSelection: record4.permissionSelection
   };
-  return record3.conversationId ? tabs.resumeSession({ ...config, conversationId: record3.conversationId, sessionLabel: record3.title }, opts) : tabs.createTab(config, opts);
+  return record4.conversationId ? tabs.resumeSession({ ...config, conversationId: record4.conversationId, sessionLabel: record4.title }, opts) : tabs.createTab(config, opts);
 }
 
 // src/native-respawn-state.ts
@@ -72286,14 +72716,14 @@ var SessionsBridge = class {
       return;
     }
     const meta = readBridgeMeta(s.metadata);
-    let record3 = this.record(s);
+    let record4 = this.record(s);
     if (!meta?.conversationId) {
       const draft2 = isAgentEngine(s.metadata?.bridgeEngine) ? { engine: s.metadata.bridgeEngine } : meta;
       const choice = agentForNewChat(draft2, this.pendingChoice, this.host.getConfigStore().getDefaultEngine());
       if (!draft2?.engine) this.pendingChoice = null;
-      record3 = { ...record3, ...choice };
+      record4 = { ...record4, ...choice };
     }
-    const tabId = openSessionRecord(tm, { serverUrl: cfg.serverUrl, token: cfg.token }, record3);
+    const tabId = openSessionRecord(tm, { serverUrl: cfg.serverUrl, token: cfg.token }, record4);
     const reused = this.tabToKamin.has(tabId);
     if (reused) this.forgetTab(tabId, true);
     this.bind(s.id, tabId);

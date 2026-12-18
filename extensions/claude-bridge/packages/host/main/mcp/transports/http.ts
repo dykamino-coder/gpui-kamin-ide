@@ -15,13 +15,10 @@ import type { TransportContext } from './context'
 import { fetchDeadline, fetchDispatcher } from './fetch-deadline'
 import { mcpRequestDeadline, withProgressToken } from './request-deadline'
 import { acceptInitialize, initializeRequest } from './handshake'
-import { MAX_STREAM_RESUMES, httpSessionExpired, httpSessionHeaders, noteHttpSession, resumeHttpStream } from './http-session'
+import { HttpStatusError, MAX_STREAM_RESUMES, httpFailure, httpSessionExpired, httpSessionHeaders, noteHttpSession, resumeHttpStream } from './http-session'
 import type { SseCursor } from './sse-events'
 import { mcpFrames } from '../server-frames'
-
-class HttpStatusError extends Error {
-  constructor(readonly status: number, detail: string) { super(`HTTP ${status}: ${detail}`) }
-}
+import { McpStreamLostError, discoverStateless, statelessBody, statelessRounds, statelessTools, type McpBody, type McpReply } from './stateless'
 
 /** A bad URL, policy/auth refusal or JSON-RPC schema error needs attention.
  * Connection reset/refusal, temporary DNS and unavailable gateways can recover. */
@@ -34,36 +31,46 @@ export function retryableHttpHandshake(error: unknown): boolean {
   return false
 }
 
+/** A handshake-era server answers the unknown server/discover any way at all:
+ *  any status, any body, a closed stream. All of it means "use initialize";
+ *  only a server that cannot be reached fails the connect (stateless.ts). */
+export function httpProbeFailure(error: unknown): 'answer' | 'unsure' | false {
+  if (error instanceof HttpStatusError)
+    return retryableHttpHandshake(error) || error.status === 401 || error.status === 403 ? 'unsure' : 'answer'
+  const unreachable = ['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'ENETUNREACH', 'UND_ERR_CONNECT_TIMEOUT']
+  for (const candidate of [error, error instanceof Error ? error.cause : null]) {
+    if (candidate instanceof Error && unreachable.includes((candidate as NodeJS.ErrnoException).code ?? '')) return false
+  }
+  return 'unsure'
+}
+
 export async function connectHttp(ctx: TransportContext, id: string): Promise<void> {
   const state = ctx.servers.get(id)!
   const url = state.config.url
   if (!url) throw new Error('HTTP server URL is required')
 
-  ctx.appendLog(id, 'info', `[http] POST ${url} → initialize`)
-  // A new initialize starts a new session with no revision agreed yet.
+  // A new connection has no session and no revision agreed yet.
   state.httpSessionId = undefined
   state.protocolVersion = undefined
-  const initResult = await httpJsonRpcAuth(ctx, id, initializeRequest(state.nextRequestId++))
-
-  if (initResult.error) {
-    ctx.appendLog(id, 'error', `[http] initialize error: ${initResult.error.message}`)
-    throw new Error(initResult.error.message)
+  if (!await discoverStateless(ctx, id, 'http', body => httpJsonRpcAuth(ctx, id, body), httpProbeFailure)) {
+    ctx.appendLog(id, 'info', `[http] POST ${url} → initialize`)
+    const initResult = await httpJsonRpcAuth(ctx, id, initializeRequest(state.nextRequestId++))
+    if (initResult.error) {
+      ctx.appendLog(id, 'error', `[http] initialize error: ${initResult.error.message}`)
+      throw new Error(initResult.error.message)
+    }
+    acceptInitialize(ctx, id, 'http', initResult.result)
+    await httpJsonRpcAuth(ctx, id, { jsonrpc: '2.0', method: 'notifications/initialized' })
   }
-  acceptInitialize(ctx, id, 'http', initResult.result)
-
-  await httpJsonRpcAuth(ctx, id, {
-    jsonrpc: '2.0',
-    method: 'notifications/initialized',
-  })
 
   ctx.appendLog(id, 'info', '[http] → tools/list')
-  const tools = await collectMcpList<any>(async (method, params) => {
+  const tools = statelessTools(ctx, id, await collectMcpList<any>(async (method, params) => {
     const response = await httpJsonRpcAuth(ctx, id, {
       jsonrpc: '2.0', id: state.nextRequestId++, method, params,
     })
     if (response.error) throw new Error(response.error.message)
     return response.result
-  }, 'tools/list', 'tools')
+  }, 'tools/list', 'tools'))
   state.tools = tools.map((tool: { name: string }) => tool.name)
   state.toolSchemas.clear()
   for (const tool of tools) {
@@ -88,7 +95,12 @@ export async function callHttpTool(
     params: withProgressToken('tools/call', reqId, { name: toolName, arguments: input }),
   })
 
-  return result.error ? errorResult(result.error.message) : externalToolResult(result.result)
+  return result.error ? errorResult(result.error.message) : externalToolResult(result.result, state.toolSchemas.get(toolName))
+}
+
+/** One request to its final answer (stateless input rounds: stateless.ts). */
+export function httpJsonRpcAuth(ctx: TransportContext, id: string, body: McpBody, renewed = false): Promise<McpReply> {
+  return statelessRounds(ctx, ctx.servers.get(id)!, body, next => httpJsonRpcOnce(ctx, id, next, renewed))
 }
 
 /**
@@ -96,14 +108,10 @@ export async function callHttpTool(
  * retries once on 401 after refreshing the token. Throws on unrecoverable 401
  * so the UI can prompt for re-authorization.
  */
-export async function httpJsonRpcAuth(
-  ctx: TransportContext,
-  id: string,
-  body: Record<string, unknown>,
-  renewed = false,
-): Promise<{ result?: any; error?: { code: number; message: string } }> {
+async function httpJsonRpcOnce(ctx: TransportContext, id: string, request: McpBody, renewed: boolean): Promise<McpReply> {
   const state = ctx.servers.get(id)!
   const url = state.config.url!
+  const body = statelessBody(state, request)
 
   const method = String(body.method)
   const deadline = fetchDeadline(method)
@@ -112,7 +120,7 @@ export async function httpJsonRpcAuth(
   // reply that keeps streaming progress is bounded by the same total here.
   const total = AbortSignal.timeout(mcpRequestDeadline(method).maxMs)
   const signal = ctx.shutdownSignal ? AbortSignal.any([ctx.shutdownSignal, total]) : total
-  let headers = { ...await ctx.buildHttpHeaders(id), ...httpSessionHeaders(state, method) }
+  let headers = { ...await ctx.buildHttpHeaders(id), ...httpSessionHeaders(state, body) }
   let res = await httpFetch(url, headers, body, signal, dispatcher)
 
   if (res.status === 401) {
@@ -131,7 +139,7 @@ export async function httpJsonRpcAuth(
     if (!refreshed) {
       throw new Error('OAuth authorization required — please reconnect this server')
     }
-    headers = { ...await ctx.buildHttpHeaders(id), ...httpSessionHeaders(state, method) }
+    headers = { ...await ctx.buildHttpHeaders(id), ...httpSessionHeaders(state, body) }
     res = await httpFetch(url, headers, body, signal, dispatcher)
     if (res.status === 401) {
       throw new Error('OAuth authorization expired — please reconnect this server')
@@ -143,17 +151,15 @@ export async function httpJsonRpcAuth(
     void res.body?.cancel().catch(() => {})
     ctx.appendLog(id, 'warn', '[http] session expired (404); initializing a new one')
     await connectHttp(ctx, id)
-    return httpJsonRpcAuth(ctx, id, body, true)
+    return httpJsonRpcOnce(ctx, id, request, true)
   }
-  noteHttpSession(state, method, res)
+  noteHttpSession(state, method, res, headers)
 
   if (res.status === 202) {
     void res.body?.cancel().catch(() => {})
     return {}
   }
-  if (!res.ok) {
-    throw new HttpStatusError(res.status, await res.text())
-  }
+  if (!res.ok) return httpFailure(state, res)
 
   const contentType = res.headers.get('content-type') || ''
 
@@ -193,11 +199,11 @@ export async function httpJsonRpcAuth(
     } finally {
       prompts?.abort()
     }
-    if (body.id !== undefined) throw new Error('MCP event stream closed before the matching reply')
+    if (body.id !== undefined) throw new McpStreamLostError('MCP event stream closed before the matching reply')
     return {}
   }
 
-  return res.json() as Promise<{ result?: any; error?: { code: number; message: string } }>
+  return res.json() as Promise<McpReply>
 }
 
 /**

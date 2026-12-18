@@ -2,7 +2,7 @@
 // from it. Primitive fields as MCP 2025-06-18 defines them, plus the enum forms
 // of 2025-11-25: titled single-select (`oneOf` of `const`/`title`, or the
 // legacy `enumNames`) and multi-select (`type: array` with `items.enum` or
-// `items.anyOf`), answered as an array.
+// `items.anyOf`), answered as an array. A field's `default` is its starting value.
 // https://modelcontextprotocol.io/specification/2025-11-25/client/elicitation#supported-schema-types
 type Field = Record<string, any> | undefined
 
@@ -42,6 +42,14 @@ export function schemaField(key: string, field: Field): SchemaField {
   return { label, type: 'text' }
 }
 
+/** A field's starting value in the form's string encoding: its schema default, or empty. */
+export function schemaDefault(field: Field): string {
+  const value = field?.default
+  if (field?.type === 'array') return Array.isArray(value) ? JSON.stringify(value.map(String)) : ''
+  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') return String(value)
+  return ''
+}
+
 /** A multi-select's value is kept as a JSON array of the chosen values. */
 export function multiValues(raw: string): string[] {
   try {
@@ -56,7 +64,7 @@ export function schemaAnswer(properties: Record<string, Field> | undefined,
   values: Record<string, string>): Record<string, unknown> {
   const answer: Record<string, unknown> = Object.create(null)
   for (const [key, field] of Object.entries(properties ?? {})) {
-    const raw = values[key] ?? ''
+    const raw = values[key] ?? schemaDefault(field)
     if (field?.type === 'array') {
       if (raw) answer[key] = multiValues(raw)
     } else if (field?.type === 'boolean') {
