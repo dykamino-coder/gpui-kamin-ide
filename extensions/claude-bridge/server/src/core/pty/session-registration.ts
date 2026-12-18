@@ -19,6 +19,14 @@ export function registerStartingSession(
   signal?.throwIfAborted()
   session.engine = engine
   if (config.replaces) continueConversationIdentity(session, config.replaces)
+  // Drivers have copied the catalogs and identity. Their callbacks keep the
+  // original config alive; both it and the restart snapshot must release the
+  // retired session (or sleeping chat) once the handoff has been consumed.
+  for (const launch of [config, session.launchConfig]) {
+    if (!launch) continue
+    delete launch.replaces
+    delete launch.carryRegistrations
+  }
   session.conversationAliases = [
     ...new Set(
       [
