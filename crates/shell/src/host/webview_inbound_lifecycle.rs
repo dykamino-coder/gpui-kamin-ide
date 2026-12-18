@@ -1,7 +1,27 @@
 //! Ordered document lifecycle controls, separate from journaled business frames.
-use super::{Job, QUEUE, admission, wake};
+use super::{Address, Job, QUEUE, REPLAY, admission, wake};
 use serde_json::{Value, json};
 use std::time::Instant;
+
+/// An answered frame leaves the journal; a refused one ends its document.
+pub(super) fn complete(address: &Address, job: Job, result: &'static str) {
+    if job.notice {
+        return;
+    }
+    if address.1 != REPLAY {
+        crate::host::webview_journal::done(&address.0, address.1, job.sequence);
+    }
+    if result != "ok" {
+        crate::web::startup_log(format!(
+            "[wv:reverse-{result}] view={:?} document={} sequence={}",
+            job.id, address.1, job.sequence
+        ));
+        // The page already moved on; a refusal ends its document visibly.
+        if address.1 != REPLAY {
+            crate::web::reverse_complete(&job.id, &address.0, address.1, job.sequence, result);
+        }
+    }
+}
 
 /// Announce a native load before its first accepted business frame.
 pub(super) fn loaded(id: &str, owner: &str, epoch: u64) -> Option<Job> {

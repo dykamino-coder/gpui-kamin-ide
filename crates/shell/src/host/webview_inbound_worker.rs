@@ -4,7 +4,8 @@
 //! start: invokes, their diagnostics, sends) costs one round trip, not one per
 //! frame, and a user's frame never waits behind more than the request already
 //! on its way.
-use super::{Address, Entry, Job, QUEUE, REPLAY};
+use super::lifecycle::complete;
+use super::{Address, Entry, Job, QUEUE};
 use serde_json::{Value, json};
 use std::sync::Mutex;
 
@@ -153,7 +154,11 @@ fn send(address: &Address, entry: &mut Entry, generation: u64, client: &kamin_ws
         ("kamin:webview:inboundBatch", Value::Array(msgs))
     };
     entry.flight = Some(Flight {
-        request: client.request_pending(method, vec![json!(id), msg, json!(address.0)]),
+        request: client.request_pending_with_wake(
+            method,
+            vec![json!(id), msg, json!(address.0)],
+            super::WAKE.0.clone(),
+        ),
         link: generation,
         count,
         batch: !single,
@@ -229,24 +234,4 @@ fn answered(
         .into_iter()
         .filter_map(|answer| entry.jobs.pop_front().map(|job| (job, answer)))
         .collect()
-}
-
-/// An answered frame leaves the journal; a refused one ends its document.
-fn complete(address: &Address, job: Job, result: &'static str) {
-    if job.notice {
-        return;
-    }
-    if address.1 != REPLAY {
-        crate::host::webview_journal::done(&address.0, address.1, job.sequence);
-    }
-    if result != "ok" {
-        crate::web::startup_log(format!(
-            "[wv:reverse-{result}] view={:?} document={} sequence={}",
-            job.id, address.1, job.sequence
-        ));
-        // The page already moved on; a refusal ends its document visibly.
-        if address.1 != REPLAY {
-            crate::web::reverse_complete(&job.id, &address.0, address.1, job.sequence, result);
-        }
-    }
 }

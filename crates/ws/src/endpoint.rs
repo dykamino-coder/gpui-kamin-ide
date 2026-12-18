@@ -13,6 +13,7 @@ use std::sync::{Arc, Mutex};
 use serde_json::Value;
 
 use crate::frame::RpcFrame;
+use crate::request::Completion;
 
 pub type RequestResult = Result<Value, String>;
 /// Ответ на host→клиент запрос: сразу или отложенно (диалоги ждут юзера —
@@ -27,7 +28,7 @@ pub type EventListener = Arc<dyn Fn(&str, &Value) + Send + Sync>;
 #[derive(Default)]
 struct Shared {
     next_id: u64,
-    pending: HashMap<u64, Sender<RequestResult>>,
+    pending: HashMap<u64, Completion>,
 }
 
 /// Unsent bytes one connection may hold before new frames are refused: a host
@@ -102,12 +103,21 @@ impl Endpoint {
         method: &str,
         params: Vec<Value>,
     ) -> (u64, Receiver<RequestResult>) {
+        self.start_request_with_wake(method, params, None)
+    }
+
+    pub(crate) fn start_request_with_wake(
+        &self,
+        method: &str,
+        params: Vec<Value>,
+        wake: Option<smol::channel::Sender<()>>,
+    ) -> (u64, Receiver<RequestResult>) {
         let (tx, rx) = channel();
         let id = {
             let mut s = self.shared.lock().unwrap();
             s.next_id += 1;
             let id = s.next_id;
-            s.pending.insert(id, tx);
+            s.pending.insert(id, Completion { result: tx, wake });
             id
         };
         let sent = self.post(&RpcFrame::Req {
@@ -118,7 +128,7 @@ impl Endpoint {
         if let Err(error) = sent {
             let tx = self.shared.lock().unwrap().pending.remove(&id);
             if let Some(tx) = tx {
-                let _ = tx.send(Err(error));
+                tx.finish(Err(error));
             }
         }
         (id, rx)
@@ -183,7 +193,7 @@ impl Endpoint {
                     } else {
                         Err(error.unwrap_or_else(|| "unknown error".into()))
                     };
-                    let _ = tx.send(result);
+                    tx.finish(result);
                 }
             }
             RpcFrame::Evt { channel, payload } => (self.on_event)(&channel, &payload),
@@ -223,7 +233,7 @@ impl Endpoint {
     pub fn fail_all(&self, reason: &str) {
         let pending = std::mem::take(&mut self.shared.lock().unwrap().pending);
         for (_, tx) in pending {
-            let _ = tx.send(Err(reason.to_string()));
+            tx.finish(Err(reason.to_string()));
         }
     }
 }
