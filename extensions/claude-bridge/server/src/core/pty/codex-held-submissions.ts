@@ -12,7 +12,14 @@ import type { PtySession } from '../types/pty'
 import { deferUntilConfigured } from './session-configuration-gate'
 import type { SubmissionAction } from '@kamin/bridge-submissions'
 import { onInputActivity } from './input-activity'
-import { actionNotTaken, cutInByDefault, mayCutIn, notWaiting, steerRefusedWarning } from './submission-cut-in'
+import {
+  INTERRUPTING,
+  actionNotTaken,
+  cutInByDefault,
+  mayCutIn,
+  notWaiting,
+  steerRefusedWarning,
+} from './submission-cut-in'
 
 export interface HeldSubmission {
   id: string
@@ -24,6 +31,8 @@ export interface HeldSubmission {
   cutIn?: boolean
   /** codex turned its steer away: it goes as the next turn. */
   steerRefused?: string
+  /** "Interrupt and send" asked codex to end the running turn. */
+  interrupting?: boolean
 }
 
 export class CodexHeldSubmissions {
@@ -38,7 +47,8 @@ export class CodexHeldSubmissions {
     /** Hands the message to the thread (it starts a turn, or steers one). */
     private readonly deliver: (item: HeldSubmission) => void,
     private readonly canSteer: () => boolean = busy,
-    private readonly abort?: () => void,
+    /** Ends the running turn; resolves to a reason when it could not. */
+    private readonly abort?: () => Promise<string | undefined> | void,
   ) {
     this.offInput = onInputActivity(session, () => this.refresh())
   }
@@ -48,7 +58,8 @@ export class CodexHeldSubmissions {
   }
 
   refresh(): void {
-    for (const item of [...this.held.values()]) if (!this.cutIn(item)) this.publish(item, 'queued', item.steerRefused)
+    for (const item of [...this.held.values()])
+      if (!this.cutIn(item)) this.publish(item, 'queued', item.interrupting ? INTERRUPTING : item.steerRefused)
   }
 
   /** Send now by default: into the running turn as soon as codex can take it there. */
@@ -122,7 +133,14 @@ export class CodexHeldSubmissions {
     if (!this.actions(item).includes('interrupt'))
       return this.publish(item, 'queued', actionNotTaken('interrupt', this.busy()))
     this.prioritized = id
-    this.abort?.()
+    item.interrupting = true
+    this.publish(item, 'queued', INTERRUPTING)
+    // Every outcome is answered: the turn's end delivers it, or the row says why it could not end.
+    void Promise.resolve(this.abort?.()).then((why) => {
+      if (!why || this.held.get(id) !== item) return
+      item.interrupting = undefined
+      this.publish(item, 'queued', actionNotTaken('interrupt', this.busy(), why))
+    })
   }
 
   cancel(id: string): void {
