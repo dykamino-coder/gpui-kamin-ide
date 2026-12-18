@@ -24,7 +24,7 @@ function refusalOn(text: string, frameEnd: string) {
     },
   }
 }
-const settle = () => new Promise((resolve) => setTimeout(resolve, 30))
+const painted = (input: TerminalInputScreen) => new Promise<void>((resolve) => input.flush(resolve))
 
 describe('command refusal screen', () => {
   it.each(['>', '›', '❯'])(
@@ -34,10 +34,11 @@ describe('command refusal screen', () => {
       try {
         t.delivered('compact-id')
         t.output(`${marker} Nothing to compact yet.\r\n? for shortcuts`)
-        await expect.poll(() => t.refused.mock.calls, { timeout: 300 }).toEqual([['compact-id']])
+        await painted(t.input)
+        expect(t.refused.mock.calls).toEqual([['compact-id']])
         t.delivered('next-id')
         t.output(`\x1b[2J\x1b[H${marker} Nothing to compact yet.\r\n? for shortcuts`)
-        await settle()
+        await painted(t.input)
         expect(t.refused.mock.calls).toEqual([['compact-id']])
       } finally {
         t.dispose()
@@ -50,9 +51,10 @@ describe('command refusal screen', () => {
       t.output('Nothing to compact yet.\r\nagy> ')
       t.delivered('new')
       t.output('\x1b[2J\x1b[Hagy> ')
-      await settle()
+      await painted(t.input)
       t.output('\x1b[2J\x1b[HNothing to compact yet.\r\nagy> ')
-      await expect.poll(() => t.refused.mock.calls).toEqual([['new']])
+      await painted(t.input)
+      expect(t.refused.mock.calls).toEqual([['new']])
     } finally {
       t.dispose()
     }
@@ -64,10 +66,11 @@ describe('command refusal screen', () => {
       t.input.resize(10, 80)
       t.delivered('new')
       t.output('The CLI said "Nothing to compact yet" in an earlier turn.\r\n')
-      await settle()
+      await painted(t.input)
       expect(t.refused).not.toHaveBeenCalled()
       t.output('Nothing to compact yet.\r\n')
-      await expect.poll(() => t.refused.mock.calls).toEqual([['new']])
+      await painted(t.input)
+      expect(t.refused.mock.calls).toEqual([['new']])
     } finally {
       t.dispose()
     }
@@ -78,14 +81,15 @@ describe('command refusal screen', () => {
       t.output('Nothing to compact yet.\r\nagy> ')
       t.delivered('new-command')
       t.output('\x1b[2J\x1b[H')
-      await settle()
+      await painted(t.input)
       t.output('Nothing to com')
-      await settle()
+      await painted(t.input)
       t.output('pact yet.\r\nagy> ')
-      await settle()
+      await painted(t.input)
       expect(t.refused).not.toHaveBeenCalled()
       t.output('\r\nNothing to compact yet.\r\nagy> ')
-      await expect.poll(() => t.refused.mock.calls).toEqual([['new-command']])
+      await painted(t.input)
+      expect(t.refused.mock.calls).toEqual([['new-command']])
     } finally {
       t.dispose()
     }
@@ -96,10 +100,11 @@ describe('command refusal screen', () => {
     try {
       t.delivered('refused-command')
       t.output(`Nothing to compact yet.\r\n${'footer '.repeat(900)}`)
-      await expect.poll(() => t.refused.mock.calls).toEqual([['refused-command']])
+      await painted(t.input)
+      expect(t.refused.mock.calls).toEqual([['refused-command']])
       t.delivered('next-command')
       t.output('\r\nCompaction completed.\r\nagy> ')
-      await settle()
+      await painted(t.input)
       expect(t.refused.mock.calls).toEqual([['refused-command']])
     } finally {
       t.dispose()
@@ -119,7 +124,7 @@ describe('command refusal screen', () => {
       expect(t.input.stats.refusalRows).toBe(before)
       // Late refusal text of an ended command settles nothing.
       t.output('\r\nNothing to compact yet.\r\nagy> ')
-      await settle()
+      await painted(t.input)
       expect(t.refused).not.toHaveBeenCalled()
     } finally {
       t.dispose()

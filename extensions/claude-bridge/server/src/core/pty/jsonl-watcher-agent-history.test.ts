@@ -1,5 +1,6 @@
+import { testDirectory } from '../../../test-support/test-directory.mts'
 import { expect, it } from 'vitest'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { JsonlWatcher } from './jsonl-watcher'
@@ -7,7 +8,7 @@ import type { JsonlEntry, JsonlStatus } from '@kamin/bridge-contracts/jsonl-type
 import { fingerprintTranscript } from './jsonl-fingerprint'
 
 it('replays a cold page with a proof and discards stale indexed agents on a mismatch', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'bridge-agent-history-'))
+  const dir = await testDirectory(join(tmpdir(), 'bridge-agent-history-'))
   const file = join(dir, 'main.jsonl')
   const entries: JsonlEntry[] = []
   const statuses: JsonlStatus[] = []

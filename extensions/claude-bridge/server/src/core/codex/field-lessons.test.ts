@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 // Field lessons of the Codex agent driver (codex_driver.py: the same
 // `codex app-server` protocol, run for hundreds of agent sessions), each pinned
 // to the Bridge mechanism that closes it. End-to-end counterparts with a real
@@ -60,7 +61,7 @@ describe('(1) one writer per codex thread', () => {
         [101, 's101'],
         [202, 's202'],
       ])
-      home = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-codex-lock-'))
+      home = testDirectorySync(path.join(os.tmpdir(), 'bridge-codex-lock-'))
     })
     afterEach(() => fs.rmSync(home, { recursive: true, force: true }))
 

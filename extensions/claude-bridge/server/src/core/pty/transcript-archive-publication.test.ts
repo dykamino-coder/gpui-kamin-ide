@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import 'reflect-metadata'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
@@ -27,7 +28,7 @@ function onCopyStart(during: () => void) {
 }
 
 beforeEach(async () => {
-  state.root = fs.mkdtempSync(path.join(os.tmpdir(), 'archive-publish-'))
+  state.root = testDirectorySync(path.join(os.tmpdir(), 'archive-publish-'))
   live = path.join(state.root, 'live.jsonl')
   tip = archivedTranscriptPath(id)!
   fs.writeFileSync(live, record(1))

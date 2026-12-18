@@ -81,12 +81,21 @@ export function interactiveSession(
 }
 
 export function wireInteractiveLifecycle(launch: EngineLaunch, session: PtySession): void {
+  wireInteractiveExit(launch, session)
+  announceInteractiveSession(session)
+}
+
+/** Install before fallible watcher setup so failed launches still release admission. */
+export function wireInteractiveExit(launch: EngineLaunch, session: PtySession): void {
   session.pty.onExit(({ exitCode }) => {
     lifecycleLog('pty_exit', { sessionId: session.id, exitCode, suppressed: session.isRestarting })
     if (session.isRestarting) return
     session.state = 'exited'
     launch.host.finalizeExit(session.id, exitCode)
   })
+}
+
+export function announceInteractiveSession(session: PtySession): void {
   eventBus.emit('session:created', {
     sessionId: session.id,
     tokenId: session.tokenId,

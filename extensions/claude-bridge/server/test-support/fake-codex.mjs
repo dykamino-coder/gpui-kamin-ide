@@ -23,7 +23,7 @@
 //
 // Knobs: FAKE_CODEX_LOGGED_IN=1 (start signed in), FAKE_CODEX_LOGIN_DELAY_MS,
 // FAKE_CODEX_LOGIN_FAIL=<error>, FAKE_CODEX_INIT_FAIL=<error> (stderr + exit 2),
-// FAKE_CODEX_START_DELAY_MS (app-server answers nothing for that long),
+// FAKE_CODEX_START_GATE (loopback port: app-server waits for an explicit release),
 // FAKE_CODEX_THREAD_START_FAIL=<error> (thread/start answers with that error),
 // FAKE_CODEX_THREAD_WRITER_BUSY=1 (thread/resume of a stored thread answers
 // codex's "already has an active writer", as while the Codex terminal has it),
@@ -36,6 +36,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import readline from 'node:readline'
+import { createConnection } from 'node:net'
 import { randomUUID } from 'node:crypto'
 import { commandHandlers } from './fake-codex-commands.mjs'
 import { forkHandlers } from './fake-codex-fork.mjs'
@@ -559,9 +560,12 @@ async function runTurn(t, turnId, text, context = []) {
   })
 }
 
-// A slow app-server start (requests wait in the stdin buffer meanwhile).
-const startDelay = Number(process.env.FAKE_CODEX_START_DELAY_MS ?? 0)
-if (startDelay > 0) await new Promise((r) => setTimeout(r, startDelay))
+// Запросы остаются в stdin, пока тест явно не разрешит старт процесса.
+if (process.env.FAKE_CODEX_START_GATE) {
+  const gate = createConnection({ host: '127.0.0.1', port: Number(process.env.FAKE_CODEX_START_GATE) })
+  await new Promise((resolve, reject) => gate.once('data', resolve).once('error', reject))
+  gate.destroy()
+}
 const rl = readline.createInterface({ input: process.stdin })
 rl.on('line', (line) => {
   if (!line.trim()) return

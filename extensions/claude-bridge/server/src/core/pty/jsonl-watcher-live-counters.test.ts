@@ -1,8 +1,9 @@
+import { testDirectory } from '../../../test-support/test-directory.mts'
 // The dashboard's live session counters (User/Asst/Context/Total) as the real
 // watcher feeds them: a long paged session with a live tail, reattaches,
 // a resume onto a transcript with history, and a client that is not attached.
 import { afterEach, expect, it } from 'vitest'
-import { appendFile, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { appendFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { JsonlWatcher } from './jsonl-watcher'
@@ -42,7 +43,7 @@ const turns = (from: number, to: number) => {
 }
 
 async function setup(initial: string, opts: { writable?: () => boolean } = {}) {
-  const dir = await mkdtemp(join(tmpdir(), 'live-counters-'))
+  const dir = await testDirectory(join(tmpdir(), 'live-counters-'))
   dirs.push(dir)
   const file = join(dir, 'conv.jsonl')
   await writeFile(file, initial)

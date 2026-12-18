@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 // A slash command Bridge types on its own is journaled with its cause; the
 // argument (model id, level) and ordinary text never reach the file.
 import fs from 'node:fs'
@@ -12,7 +13,7 @@ vi.mock('./model-selection', () => ({ rememberModelSelection: vi.fn() }))
 
 let directory: string
 beforeEach(() => {
-  directory = fs.mkdtempSync(path.join(process.env.BRIDGE_TEST_TMP || os.tmpdir(), 'bridge-command-'))
+  directory = testDirectorySync(path.join(process.env.BRIDGE_TEST_TMP || os.tmpdir(), 'bridge-command-'))
   vi.stubEnv('BRIDGE_LIFECYCLE_LOG_DIR', directory)
 })
 afterEach(() => {

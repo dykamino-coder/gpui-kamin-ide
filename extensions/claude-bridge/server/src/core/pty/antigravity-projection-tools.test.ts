@@ -5,45 +5,42 @@ import { describe, expect, it } from 'vitest'
 import { ANTIGRAVITY_STEP_TYPES, bridgeToolName, stepKind } from './antigravity-steps'
 
 describe('Antigravity transcript projection', () => {
-  it('places every actionable step type of agy 1.5.24 and shows an unknown one as an unsupported step', () => {
-    for (const type of ANTIGRAVITY_STEP_TYPES.filter((type) => type !== 'UNSPECIFIED')) {
-      fs.rmSync(path.join(root, 'projected.jsonl'), { force: true })
-      fs.rmSync(path.join(root, 'projected.jsonl.cursor'), { force: true })
-      const { rows: out, diagnostic } = project(stepLine(type, { content: `body of ${type}` }))
-      const kind = stepKind(type)
-      expect(diagnostic, type).not.toHaveBeenCalled()
-      if (kind === 'silent') expect(out, type).toEqual([])
-      else if (kind === 'user')
-        expect(
-          out.map((r) => r.type),
-          type,
-        ).toEqual(['user'])
-      else if (kind === 'planner')
-        expect(
-          out.map((r) => r.type),
-          type,
-        ).toEqual(['assistant'])
-      else if (kind === 'compact') {
-        expect(out[0], type).toMatchObject({ subtype: 'compact_boundary' })
-        // The summary agy continues from: collapsed like Claude's.
-        expect(out[1], type).toMatchObject({ type: 'user', isCompactSummary: true, isMeta: true })
-      } else if (kind === 'context')
-        // Context for the model: in the journal, hidden in the chat like Claude's meta lines.
-        expect(out, type).toMatchObject([
-          { type: 'user', isMeta: true, message: { content: [{ text: `${type}: body of ${type}` }] } },
-        ])
-      else if (kind === 'error')
-        expect(out[0], type).toMatchObject({ type: 'system', level: 'error', content: `body of ${type}` })
-      else {
-        // A tool step without a call shows as its own tool card with its result.
-        expect(kind, type).toBe('tool')
-        expect(out[0].message.content[0], type).toMatchObject({ type: 'tool_use', name: type.toLowerCase() })
-        expect(out[1].message.content[0], type).toMatchObject({ type: 'tool_result', content: `body of ${type}` })
-      }
-      expect(JSON.stringify(out), type).not.toContain('unsupported')
+  it.each(ANTIGRAVITY_STEP_TYPES.filter((type) => type !== 'UNSPECIFIED'))('places actionable step %s', (type) => {
+    const { rows: out, diagnostic } = project(stepLine(type, { content: `body of ${type}` }))
+    const kind = stepKind(type)
+    expect(diagnostic, type).not.toHaveBeenCalled()
+    if (kind === 'silent') expect(out, type).toEqual([])
+    else if (kind === 'user')
+      expect(
+        out.map((r) => r.type),
+        type,
+      ).toEqual(['user'])
+    else if (kind === 'planner')
+      expect(
+        out.map((r) => r.type),
+        type,
+      ).toEqual(['assistant'])
+    else if (kind === 'compact') {
+      expect(out[0], type).toMatchObject({ subtype: 'compact_boundary' })
+      // The summary agy continues from: collapsed like Claude's.
+      expect(out[1], type).toMatchObject({ type: 'user', isCompactSummary: true, isMeta: true })
+    } else if (kind === 'context')
+      // Context for the model: in the journal, hidden in the chat like Claude's meta lines.
+      expect(out, type).toMatchObject([
+        { type: 'user', isMeta: true, message: { content: [{ text: `${type}: body of ${type}` }] } },
+      ])
+    else if (kind === 'error')
+      expect(out[0], type).toMatchObject({ type: 'system', level: 'error', content: `body of ${type}` })
+    else {
+      // A tool step without a call shows as its own tool card with its result.
+      expect(kind, type).toBe('tool')
+      expect(out[0].message.content[0], type).toMatchObject({ type: 'tool_use', name: type.toLowerCase() })
+      expect(out[1].message.content[0], type).toMatchObject({ type: 'tool_result', content: `body of ${type}` })
     }
-    fs.rmSync(path.join(root, 'projected.jsonl'), { force: true })
-    fs.rmSync(path.join(root, 'projected.jsonl.cursor'), { force: true })
+    expect(JSON.stringify(out), type).not.toContain('unsupported')
+  })
+
+  it('shows an unknown type as unsupported and waits for an unknown status', () => {
     // An unknown type is likeliest a new tool: a visible card marked unsupported.
     // An unknown status may be a new intermediate one: the step waits for a final line.
     const { rows: out, diagnostic } = project(

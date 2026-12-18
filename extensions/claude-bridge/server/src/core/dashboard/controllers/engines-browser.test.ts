@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../../test-support/test-directory.mts'
 import { expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -24,7 +25,7 @@ it.skipIf(process.env.BRIDGE_BROWSER_ACCEPTANCE !== '1')(
     const { serve } = await import('@hono/node-server')
     const { serveStatic } = await import('@hono/node-server/serve-static')
     const { default: puppeteer } = await import('puppeteer-core')
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'engine-dashboard-'))
+    const root = testDirectorySync(path.join(os.tmpdir(), 'engine-dashboard-'))
     const app = new Hono()
     const engines = ADMIN_ENGINES
     settings.value = JSON.stringify(Object.fromEntries(engines.map((e) => [e.id, true])))

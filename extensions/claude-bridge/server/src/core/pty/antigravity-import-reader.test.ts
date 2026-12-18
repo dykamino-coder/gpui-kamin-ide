@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import 'reflect-metadata'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -8,7 +9,7 @@ import { antigravityDatabase, antigravityImports } from './antigravity-journal'
 import { AntigravityTranscript } from './antigravity-transcript'
 
 const id = '11111111-1111-1111-1111-111111111111'
-const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-read-'))
+const home = testDirectorySync(path.join(os.tmpdir(), 'agy-read-'))
 afterEach(() => {
   vi.restoreAllMocks()
   vi.unstubAllEnvs()

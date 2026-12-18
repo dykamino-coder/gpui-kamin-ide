@@ -1,3 +1,4 @@
+import { testDirectory } from '../../../../test-support/test-directory.mts'
 import { expect, it, vi } from 'vitest'
 import fs from 'node:fs/promises'
 import os from 'node:os'
@@ -22,7 +23,7 @@ vi.mock('node:os', async (original) => {
 it.skipIf(process.platform !== 'linux' || process.env.KAMIN_BR20_PTY_GATE !== '1')(
   'BR-20 real disposable Linux PTY final screen and scoped statusline pipeline',
   async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'br20-live-'))
+    const root = await testDirectory(path.join(os.tmpdir(), 'br20-live-'))
     fixture.root = root
     const cleanup = async () => {
       if (

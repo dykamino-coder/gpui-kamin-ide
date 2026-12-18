@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 // Настройки беседы общие для resume, но адреса hooks принадлежат одному CLI.
 import 'reflect-metadata'
 import fs from 'node:fs'
@@ -75,7 +76,7 @@ const conversation = '00000000-0000-4000-8000-000000000001'
 const sibling = '00000000-0000-4000-8000-000000000002'
 beforeEach(async () => {
   vi.resetModules()
-  h.root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-hook-identity-'))
+  h.root = testDirectorySync(path.join(os.tmpdir(), 'bridge-hook-identity-'))
   h.sync = path.join(h.root, 'sync')
   vi.stubEnv('HOME', h.root)
   vi.stubEnv('USERPROFILE', h.root)

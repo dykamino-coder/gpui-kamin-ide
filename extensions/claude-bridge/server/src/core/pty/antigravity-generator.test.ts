@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -49,7 +50,7 @@ it('restricts native generator and return address', () => {
 })
 
 it.each(['own', 'foreign', 'link', 'wrongSender'])('projects only a verified child JPEG after restart (%s)', (mode) => {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'agy-child-')))
+  const dir = fs.realpathSync(testDirectorySync(path.join(os.tmpdir(), 'agy-child-')))
   try {
     const parent = randomUUID(),
       child = randomUUID()

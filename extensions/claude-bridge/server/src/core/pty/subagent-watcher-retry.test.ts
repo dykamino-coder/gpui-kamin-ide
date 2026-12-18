@@ -1,5 +1,6 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import { afterEach, describe, expect, it } from 'vitest'
-import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { SubagentJsonlWatcher } from './subagent-jsonl-watcher'
@@ -20,7 +21,7 @@ const line = (uuid: string, text = 'x') =>
   JSON.stringify({ type: 'assistant', uuid, message: { content: text } }) + '\n'
 
 function setup(content: string, send: (n: number, entries: { uuid?: string }[]) => SendOutcome | boolean) {
-  const dir = mkdtempSync(join(tmpdir(), 'subagent-retry-'))
+  const dir = testDirectorySync(join(tmpdir(), 'subagent-retry-'))
   dirs.push(dir)
   const file = join(dir, 'agent-a.jsonl')
   writeFileSync(file, content)

@@ -1,5 +1,6 @@
+import { testDirectory } from '../../../test-support/test-directory.mts'
 import { afterEach, expect, it } from 'vitest'
-import { appendFile, mkdir, mkdtemp, rm, stat, utimes, writeFile } from 'node:fs/promises'
+import { appendFile, mkdir, rm, stat, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { JsonlWatcher } from './jsonl-watcher'
@@ -15,7 +16,7 @@ afterEach(async () => {
 const line = (uuid: string) => `${JSON.stringify({ type: 'assistant', uuid, message: { content: uuid } })}\n`
 
 it('cancels a paged replay blocked on transport when switching conversations', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'paged-switch-'))
+  const dir = await testDirectory(join(tmpdir(), 'paged-switch-'))
   dirs.push(dir)
   const oldFile = join(dir, 'old.jsonl')
   const newFile = join(dir, 'new.jsonl')
@@ -55,7 +56,7 @@ it('cancels a paged replay blocked on transport when switching conversations', a
 })
 
 it('replaces a same-size rewritten transcript after reattach', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'paged-rewrite-'))
+  const dir = await testDirectory(join(tmpdir(), 'paged-rewrite-'))
   dirs.push(dir)
   const file = join(dir, 'conv.jsonl')
   await writeFile(file, line('old-tail'))
@@ -84,7 +85,7 @@ it('replaces a same-size rewritten transcript after reattach', async () => {
 })
 
 it('reattaches by verified offset, retains the tail and reads records arriving during replay exactly once', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'paged-reattach-'))
+  const dir = await testDirectory(join(tmpdir(), 'paged-reattach-'))
   dirs.push(dir)
   const file = join(dir, 'conv.jsonl')
   const prefix = Array.from({ length: 6000 }, (_, i) => line(`row-${i}`)).join('')
@@ -132,7 +133,7 @@ it('reattaches by verified offset, retains the tail and reads records arriving d
 })
 
 it('opens none of 300 subagent transcripts until selected and bounds the selected replay', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'paged-subagents-'))
+  const dir = await testDirectory(join(tmpdir(), 'paged-subagents-'))
   dirs.push(dir)
   const file = join(dir, 'conv.jsonl')
   await writeFile(file, line('main'))

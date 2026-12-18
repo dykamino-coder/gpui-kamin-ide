@@ -40,14 +40,31 @@ export class Client {
     })
   }
 
-  protected static async connect(port: number): Promise<WebSocket> {
+  protected static async connect<T extends Client>(port: number, create: (ws: WebSocket) => T): Promise<T> {
     const ws = new WebSocket(`ws://127.0.0.1:${port}/ws/session`)
-    await new Promise((resolve, reject) => ws.once('open', resolve).once('error', reject))
-    return ws
+    // ws может разобрать первый frame сразу после handshake, до продолжения
+    // await open. Подключаем обработчики клиента до начала чтения транспорта.
+    const client = create(ws)
+    await new Promise<void>((resolve, reject) => {
+      const cleanup = () => {
+        ws.off('open', opened)
+        ws.off('error', failed)
+      }
+      const opened = () => {
+        cleanup()
+        resolve()
+      }
+      const failed = (error: Error) => {
+        cleanup()
+        reject(error)
+      }
+      ws.once('open', opened).once('error', failed)
+    })
+    return client
   }
 
   static async open(port: number): Promise<Client> {
-    return new Client(await this.connect(port))
+    return this.connect(port, (ws) => new Client(ws))
   }
 
   /** An assertion can skip close(), and an ended session no longer owns its
@@ -89,7 +106,7 @@ export class Client {
   }
 
   /** PTY output is a byte stream: a marker may span several WebSocket frames. */
-  async output(text: string, from = 0): Promise<void> {
+  async output(text: string, from = 0, timeoutMs = this.waitMs): Promise<void> {
     await this.next(
       (frame) =>
         frame.type === 'session:output' &&
@@ -99,6 +116,7 @@ export class Client {
           .map((f) => String(f.data))
           .join('')
           .includes(text),
+      timeoutMs,
     ).catch((error: Error) => {
       const output = this.frames
         .slice(from)

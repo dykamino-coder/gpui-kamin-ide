@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import 'reflect-metadata'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'fs'
@@ -29,9 +30,10 @@ vi.mock('../pty/session-settings', () => ({ refreshSessionSkills: vi.fn() }))
 import { createSyncRoutes, getProjectSyncDir, getUserSyncDir, syncSkillsSnapshot, tokenHash } from './routes'
 
 const tempDirs: string[] = []
+let pendingRoute: Promise<void> | undefined
 
 function tempDir(): string {
-  const dir = fs.mkdtempSync(path.join(process.env.TMPDIR || '/tmp', 'bridge-sync-skills-'))
+  const dir = testDirectorySync(path.join(process.env.TMPDIR || '/tmp', 'bridge-sync-skills-'))
   tempDirs.push(dir)
   return dir
 }
@@ -47,7 +49,11 @@ function write(root: string, relativePath: string, content: string): void {
   fs.writeFileSync(target, content, 'utf-8')
 }
 
-afterEach(() => {
+afterEach(async () => {
+  // A failed assertion or test deadline must not remove a transaction's home
+  // while its route is still publishing the candidate tree.
+  await pendingRoute?.catch(() => {})
+  pendingRoute = undefined
   for (const dir of tempDirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true })
   fs.rmSync(mocked.home, { recursive: true, force: true })
   fs.rmSync(process.env.BRIDGE_SYNC_BASE!, { recursive: true, force: true })
@@ -113,40 +119,32 @@ describe('skills sync wire contract', () => {
     expect(fs.readFileSync(path.join(skillsDir, 'kept/SKILL.md'), 'utf-8')).toBe('new')
   })
 
-  it('preserves omission and clears explicit empty snapshots through both routes', async () => {
-    const app = createSyncRoutes()
-    const hash = tokenHash('owner-secret')
-    const headers = {
-      Authorization: 'Bearer owner-secret',
-      'Content-Type': 'application/json',
-    }
-    const post = (scope: 'user' | 'project', body: Record<string, unknown>) =>
-      app.request(`/api/sync/${hash}/${scope}`, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(body),
-      })
+  it.each(['user', 'project'] as const)(
+    'preserves omission and clears explicit empty snapshots through the %s route',
+    (scope) =>
+      (pendingRoute = (async () => {
+        const app = createSyncRoutes()
+        const hash = tokenHash('owner-secret')
+        const headers = {
+          Authorization: 'Bearer owner-secret',
+          'Content-Type': 'application/json',
+        }
+        const post = (scope: 'user' | 'project', body: Record<string, unknown>) =>
+          app.request(`/api/sync/${hash}/${scope}`, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify(body),
+          })
 
-    expect((await post('user', { skills: { 'user/SKILL.md': 'user' } })).status).toBe(200)
-    expect((await post('user', {})).status).toBe(200)
-    const userSkills = path.join(getUserSyncDir(hash), 'skills')
-    expect(fs.readFileSync(path.join(userSkills, 'user/SKILL.md'), 'utf-8')).toBe('user')
-    expect((await post('user', { skills: {} })).status).toBe(200)
-    expect(fs.existsSync(userSkills)).toBe(false)
-
-    const projectPath = '/repo'
-    expect(
-      (
-        await post('project', {
-          projectPath,
-          skills: { 'project/SKILL.md': 'project' },
-        })
-      ).status,
-    ).toBe(200)
-    expect((await post('project', { projectPath })).status).toBe(200)
-    const projectSkills = path.join(getProjectSyncDir(hash, projectPath), 'skills')
-    expect(fs.readFileSync(path.join(projectSkills, 'project/SKILL.md'), 'utf-8')).toBe('project')
-    expect((await post('project', { projectPath, skills: {} })).status).toBe(200)
-    expect(fs.existsSync(projectSkills)).toBe(false)
-  })
+        const projectPath = '/repo'
+        const base = scope === 'project' ? { projectPath } : {}
+        const directory = scope === 'project' ? getProjectSyncDir(hash, projectPath) : getUserSyncDir(hash)
+        const skills = path.join(directory, 'skills')
+        expect((await post(scope, { ...base, skills: { 'kept/SKILL.md': scope } })).status).toBe(200)
+        expect((await post(scope, base)).status).toBe(200)
+        expect(fs.readFileSync(path.join(skills, 'kept/SKILL.md'), 'utf-8')).toBe(scope)
+        expect((await post(scope, { ...base, skills: {} })).status).toBe(200)
+        expect(fs.existsSync(skills)).toBe(false)
+      })()),
+  )
 })

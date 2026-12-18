@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import { expect, it, vi } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
@@ -16,7 +17,7 @@ vi.mock('./bridge-lifecycle', () => ({ runObservedLifecycle: vi.fn() }))
 
 it('allows replies only from a verified live child to its own parent and fences interrupted calls', () => {
   const session = {} as PtySession
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'agy-parent-')))
+  const dir = fs.realpathSync(testDirectorySync(path.join(os.tmpdir(), 'agy-parent-')))
   try {
     const journal = (id: string) => path.join(dir, 'brain', id, '.system_generated/logs/transcript_full.jsonl')
     const nativeId = randomUUID()
@@ -63,7 +64,7 @@ it.each(['NO_TOOL_CALL', 'USER_CANCELED', 'ERROR'])(
   (reason) => {
     vi.clearAllMocks()
     const session = {} as PtySession
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-event-'))
+    const dir = testDirectorySync(path.join(os.tmpdir(), 'agy-event-'))
     try {
       const input = path.join(dir, 'input'),
         output = path.join(dir, 'out')
@@ -135,7 +136,7 @@ it('ends a running child at the user Stop as stopped, and its later idle Stop at
   // child running for about 90 s and then done, with its result.
   vi.clearAllMocks()
   const session = { engine: 'antigravity' } as PtySession
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-stop-'))
+  const dir = testDirectorySync(path.join(os.tmpdir(), 'agy-stop-'))
   try {
     const nativeId = randomUUID(),
       child = randomUUID(),

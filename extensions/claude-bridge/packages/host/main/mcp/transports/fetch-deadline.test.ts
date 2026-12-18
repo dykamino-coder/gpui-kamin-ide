@@ -20,6 +20,7 @@ const { callHttpTool, httpJsonRpcAuth } = await import('./http')
 const UNDICI_DEFAULT_TIMEOUT_MS = 300_000
 let server: Server | undefined
 afterEach(() => new Promise<void>((resolve) => {
+  vi.restoreAllMocks()
   if (!server) return resolve()
   server.closeAllConnections()
   server.close(() => resolve())
@@ -41,7 +42,6 @@ async function mcpServer(respond: Responder): Promise<TransportContext> {
   } as unknown as TransportContext
 }
 
-const later = (ms: number, run: () => void) => setTimeout(run, ms)
 const json = (res: import('node:http').ServerResponse, body: unknown) => {
   res.writeHead(200, { 'content-type': 'application/json' })
   res.end(JSON.stringify(body))
@@ -55,33 +55,39 @@ describe('Streamable HTTP request deadlines', () => {
     expect(MCP_REQUEST_TIMEOUT_MS).toBe(120_000)
   })
 
-  it('accepts a JSON tool result that arrives after the service deadline', async () => {
-    const ctx = await mcpServer((body, res) => later(700, () =>
-      json(res, { jsonrpc: '2.0', id: body.id, result: { content: [{ type: 'text', text: 'star' }] } })))
+  it('uses the tool deadline for a JSON result', async () => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout')
+    const ctx = await mcpServer((body, res) =>
+      json(res, { jsonrpc: '2.0', id: body.id, result: { content: [{ type: 'text', text: 'star' }] } }))
     await expect(callHttpTool(ctx, 'remote', 'choose_icon', {}))
       .resolves.toEqual({ content: [{ type: 'text', text: 'star' }] })
+    expect(timeout).toHaveBeenCalledWith(1_500)
   })
 
   it('applies the short header deadline to a service request', async () => {
-    const ctx = await mcpServer((body, res) => later(700, () => json(res, { jsonrpc: '2.0', id: body.id, result: {} })))
+    const ctx = await mcpServer(() => {})
     await expect(httpJsonRpcAuth(ctx, 'remote', { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }))
       .rejects.toThrow(/Headers Timeout|timeout/i)
   })
 
   it('keeps an SSE tool reply alive while progress events stream, within the total cap', async () => {
+    let next!: () => void
     const ctx = await mcpServer((body, res) => {
       res.writeHead(200, { 'content-type': 'text/event-stream' })
       let progress = 0
-      const tick = setInterval(() => {
+      next = () => {
         progress += 1
         res.write(`data: ${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/progress', params: { progressToken: body.params._meta.progressToken, progress } })}\n\n`)
         if (progress === 4) {
-          clearInterval(tick)
           res.end(`data: ${JSON.stringify({ jsonrpc: '2.0', id: body.id, result: { content: [] } })}\n\n`)
         }
-      }, 250)
+      }
+      next()
     })
+    const progress = vi.fn(() => { if (progress.mock.calls.length < 4) next() })
+    ctx.onProgress = progress
     await expect(callHttpTool(ctx, 'remote', 'choose_icon', {})).resolves.toEqual({ content: [] })
+    expect(progress).toHaveBeenCalledTimes(4)
   })
 
 
@@ -135,25 +141,28 @@ describe('Streamable HTTP request deadlines', () => {
   })
 
   it('stops an SSE tool reply that falls silent past the idle deadline', async () => {
+    // Isolate the dispatcher's idle timeout from the independent total cap.
+    vi.spyOn(AbortSignal, 'timeout').mockReturnValue(new AbortController().signal)
     const ctx = await mcpServer((_body, res) => {
       res.writeHead(200, { 'content-type': 'text/event-stream' })
       res.write(': started\n\n')
     })
-    const started = Date.now()
-    await expect(callHttpTool(ctx, 'remote', 'choose_icon', {})).rejects.toThrow(/terminated/i)
-    // fetch's default body timeout is 300 s and the total cap 1.5 s: only the
-    // composed dispatcher can end the call this early.
-    expect(Date.now() - started).toBeLessThan(1_200)
+    await expect(callHttpTool(ctx, 'remote', 'choose_icon', {})).rejects.toMatchObject({
+      cause: { code: 'UND_ERR_BODY_TIMEOUT' },
+    })
   })
 
   it('stops an SSE tool reply at the total cap even while progress keeps arriving', async () => {
-    const ctx = await mcpServer((_body, res) => {
+    const cap = new AbortController()
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(cap.signal)
+    const ctx = await mcpServer((body, res) => {
       res.writeHead(200, { 'content-type': 'text/event-stream' })
-      const tick = setInterval(() => res.write(': progress\n\n'), 200)
-      res.on('close', () => clearInterval(tick))
+      res.write(`data: ${JSON.stringify({ method: 'notifications/progress', params: {
+        progressToken: body.params._meta.progressToken, progress: 1,
+      } })}\n\n`)
     })
-    const started = Date.now()
+    ctx.onProgress = () => cap.abort(new DOMException('Total timeout', 'TimeoutError'))
     await expect(callHttpTool(ctx, 'remote', 'choose_icon', {})).rejects.toThrow(/abort|timeout/i)
-    expect(Date.now() - started).toBeGreaterThanOrEqual(1_400)
+    expect(timeout).toHaveBeenCalledWith(1_500)
   })
 })

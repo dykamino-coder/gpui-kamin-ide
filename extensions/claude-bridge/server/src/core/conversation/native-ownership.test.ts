@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -18,7 +19,7 @@ afterEach(() => {
 })
 
 async function returnedDelta(engine: AgentEngineId, compactions: number, missed: boolean) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'native-ownership-'))
+  const dir = testDirectorySync(path.join(os.tmpdir(), 'native-ownership-'))
   dirs.push(dir)
   const session = {
     id: `bridge-${engine}`,

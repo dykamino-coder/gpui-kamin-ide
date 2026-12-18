@@ -1,5 +1,6 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import { afterEach, describe, expect, it } from 'vitest'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { readJsonlLines, type JsonlLine } from './jsonl-lines'
@@ -10,7 +11,7 @@ afterEach(() => {
 })
 
 function file(content: string | Buffer): string {
-  const dir = mkdtempSync(join(tmpdir(), 'jsonl-lines-'))
+  const dir = testDirectorySync(join(tmpdir(), 'jsonl-lines-'))
   dirs.push(dir)
   const p = join(dir, 't.jsonl')
   writeFileSync(p, content)

@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 // Offline gate on the image-pinned Codex: the Bridge endpoint of a running
 // thread changes its tool list and announces it with
 // `notifications/tools/list_changed` on Bridge's own event streams
@@ -46,7 +47,7 @@ function outputOf(requests: Array<{ body: any }>, callId: string): string {
 it.runIf(enabled)(
   'a changed Bridge tool list reaches the next code-mode turn of a running thread, and only after the change',
   async () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-tool-list-'))
+    const root = testDirectorySync(path.join(os.tmpdir(), 'codex-tool-list-'))
     const home = path.join(root, 'home'),
       cwd = path.join(root, 'ws')
     const command = resolveCodexCommand()

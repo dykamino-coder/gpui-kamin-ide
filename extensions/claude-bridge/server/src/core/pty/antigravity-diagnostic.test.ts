@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -11,7 +12,7 @@ afterEach(() => {
 })
 
 it('appends one JSON line per diagnostic', () => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-diagnostic-'))
+  dir = testDirectorySync(path.join(os.tmpdir(), 'agy-diagnostic-'))
   expect(appendAntigravityDiagnostic(dir, 'first')).toBe(true)
   expect(appendAntigravityDiagnostic(dir, 'second', { shape: 'a:string' })).toBe(true)
   const lines = fs
@@ -26,7 +27,7 @@ it('appends one JSON line per diagnostic', () => {
 })
 
 it('reports a journal it cannot write instead of throwing', () => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-diagnostic-'))
+  dir = testDirectorySync(path.join(os.tmpdir(), 'agy-diagnostic-'))
   // The session folder is gone, or its path is a file.
   expect(appendAntigravityDiagnostic(path.join(dir, 'removed'), 'late')).toBe(false)
   const file = path.join(dir, 'not-a-folder')

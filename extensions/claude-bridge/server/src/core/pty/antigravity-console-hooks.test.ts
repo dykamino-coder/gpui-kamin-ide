@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 // The dashboard's Antigravity console is agy in the server's shared home, next
 // to the chats. agy runs the hooks of that home (~/.gemini/config/hooks.json),
 // where Bridge puts its relays for the chats. The console is no Bridge session:
@@ -17,7 +18,7 @@ import { AGY_HOOK_BASE_ENV, ANTIGRAVITY_HOME_ENV } from './antigravity-home'
 
 let root: string
 beforeEach(() => {
-  root = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-console-'))
+  root = testDirectorySync(path.join(os.tmpdir(), 'agy-console-'))
   vi.resetModules()
 })
 afterEach(() => fs.rmSync(root, { recursive: true, force: true }))

@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -10,7 +11,7 @@ afterEach(() => {
   for (const dir of dirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true })
 })
 const file = () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'delivery-integrity-'))
+  const dir = testDirectorySync(path.join(os.tmpdir(), 'delivery-integrity-'))
   dirs.push(dir)
   return path.join(dir, 'log.jsonl')
 }

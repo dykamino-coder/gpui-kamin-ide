@@ -1,5 +1,6 @@
 // Spawn only synthetic Node programs. Never load a user shell or profile.
 import fs from 'node:fs'
+import { setImmediate } from 'node:timers/promises'
 import { describe, expect, it, vi } from 'vitest'
 import { runForegroundCommand } from '@kamin/bridge-host/main/mcp/tools/shell-foreground'
 import { REGISTER_CHILD, treeEnv } from './tree-kill.test-double'
@@ -16,36 +17,24 @@ vi.mock('node:child_process', async (load) => {
 })
 
 describe('foreground shell local process acceptance', () => {
-  it('settles a timed-out process tree without loading a user shell', async () => {
+  for (const { how, deadline, budget } of [
+    { how: 'timeout', deadline: 300, budget: 6000 },
+    { how: 'timeout', deadline: 1500, budget: 15000 },
+    { how: 'cancel', deadline: 30000, budget: 15000 },
+  ] as const) it(`${how} (${deadline} ms) settles and ends every process the command started`, async () => {
+    // Only the parent's timers are virtual. The synthetic processes and their
+    // output are real; readiness must precede expiration of the deadline.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const controller = new AbortController()
+    let resolveDescendant!: (pid: number) => void
+    let rejectDescendant!: (error: Error) => void
+    const descendant = new Promise<number>((resolve, reject) => {
+      resolveDescendant = resolve
+      rejectDescendant = reject
+    })
+    let seen = '', pid = 0
     const program = `
       const { spawn } = require('node:child_process');
-      const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 15000)'], {
-        stdio: ['ignore', process.stdout, process.stderr], windowsHide: true
-      });
-      ${REGISTER_CHILD}
-      console.log('synthetic-descendant=' + child.pid);
-      child.unref();
-      ${process.platform === 'win32' ? 'setTimeout(() => {}, 15000);' : ''}
-    `
-    const start = Date.now()
-    const result = await runForegroundCommand(program, process.execPath, 300, ['-e'], treeEnv())
-    const text = result.content.map(item => item.text).join('')
-    const ownPid = Number(/synthetic-descendant=(\d+)/.exec(text)?.[1])
-    // This PID comes only from the test program we just launched.
-    try {
-      expect(ownPid).toBeGreaterThan(0)
-      expect(text).toContain('timed out')
-      expect(Date.now() - start).toBeLessThan(4000)
-    } finally {
-      if (ownPid > 0) { try { process.kill(ownPid, 'SIGKILL') } catch { /* tree termination already succeeded */ } }
-    }
-  }, 6000)
-
-  it.each(['cancel', 'timeout'] as const)('%s ends every process the command started, on every platform', async (how) => {
-    const program = `
-      const { spawn } = require('node:child_process');
-      // Like the children of Git Bash (MSYS) on Windows, this one does not end
-      // with its parent: Node would otherwise end it through its own job object.
       const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], {
         stdio: ['ignore', process.stdout, process.stderr], windowsHide: true,
         detached: process.platform === 'win32'
@@ -54,29 +43,42 @@ describe('foreground shell local process acceptance', () => {
       console.log('synthetic-descendant=' + child.pid);
       setTimeout(() => {}, 30000);
     `
-    const controller = new AbortController()
-    let seen = ''
-    const descendant = new Promise<number>((resolve) => {
-      const done = (chunk: string) => {
+    const result = runForegroundCommand(program, process.execPath, deadline, ['-e'], treeEnv(),
+      controller.signal, chunk => {
         seen += chunk
-        const pid = Number(/synthetic-descendant=(\d+)/.exec(seen)?.[1])
-        if (pid > 0) resolve(pid)
-      }
-      void runForegroundCommand(program, process.execPath, how === 'timeout' ? 1500 : 30000, ['-e'], treeEnv(),
-        controller.signal, done).then(result => { expect(result.isError).toBe(true) })
-    })
-    const pid = await descendant
-    if (how === 'cancel') controller.abort()
-    const alive = () => { try { process.kill(pid, 0); return true } catch { return false } }
-    try {
-      // The tree kill may be slow (taskkill takes seconds on Windows); its
-      // result must still be that nothing of the command keeps running.
-      for (let i = 0; i < 300 && alive(); i++) await new Promise(resolve => setTimeout(resolve, 25))
-      expect(alive()).toBe(false)
-    } finally {
-      if (alive()) process.kill(pid, 'SIGKILL')
+        const value = Number(/synthetic-descendant=(\d+)/.exec(seen)?.[1])
+        if (value > 0) resolveDescendant(value)
+      })
+    void result.then(() => rejectDescendant(new Error('Command ended before publishing its descendant')))
+    const alive = () => {
+      try {
+        process.kill(pid, 0)
+        if (process.platform === 'linux') {
+          const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8')
+          if (stat.slice(stat.lastIndexOf(')') + 2).startsWith('Z')) return false
+        }
+        return true
+      } catch { return false }
     }
-  }, 15000)
+    try {
+      pid = await descendant
+      if (how === 'cancel') controller.abort()
+      else await vi.advanceTimersByTimeAsync(deadline)
+      await vi.advanceTimersByTimeAsync(1000)
+      const settled = await result
+      expect(settled.isError).toBe(true)
+      expect(settled.content.map(item => item.text).join('')).toContain(how === 'cancel' ? 'cancelled' : 'timed out')
+      // Settlement precedes the delayed Windows tree killer. Release it, then
+      // observe actual process exit rather than elapsed wall time.
+      await vi.advanceTimersByTimeAsync(2000)
+      while (alive()) await setImmediate()
+    } finally {
+      controller.abort()
+      await vi.advanceTimersByTimeAsync(3000)
+      vi.useRealTimers()
+      if (pid > 0 && alive()) process.kill(pid, 'SIGKILL')
+    }
+  }, budget)
 
   it('streams a character split between chunks intact on both streams', async () => {
     const program = `

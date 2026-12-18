@@ -1,5 +1,6 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import { afterEach, describe, expect, it } from 'vitest'
-import { mkdtempSync, rmSync, truncateSync, writeFileSync } from 'node:fs'
+import { rmSync, truncateSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { sendTranscriptDownload, streamFileChunks } from './download-backpressure'
@@ -13,14 +14,16 @@ afterEach(() => {
 })
 
 function file(content: string): { path: string; size: number } {
-  const dir = mkdtempSync(join(tmpdir(), 'dl-stream-'))
+  const dir = testDirectorySync(join(tmpdir(), 'dl-stream-'))
   dirs.push(dir)
   const path = join(dir, 't.jsonl')
   writeFileSync(path, content)
   return { path, size: Buffer.byteLength(content) }
 }
 
-const drain = { limit: 1024, pollMs: 1, timeoutMs: 1000 }
+// Здесь проверяется чтение чанков; переходы буфера и дедлайн покрыты отдельно.
+// Даже свободный буфер уступает управление через внедрённый sleep(0).
+const drain = { limit: 1024, pollMs: 1, timeoutMs: 1000, now: () => 0, sleep: async () => {} }
 
 describe('streamFileChunks', () => {
   it('reassembles exactly, with multi-byte characters split across chunk edges', async () => {

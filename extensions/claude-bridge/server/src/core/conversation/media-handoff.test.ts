@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
@@ -15,7 +16,7 @@ afterEach(() => {
 })
 
 it.each(engines)('recovers an old %s upload only from its own shared chat', async (engine) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shared-upload-'))
+  const dir = testDirectorySync(path.join(os.tmpdir(), 'shared-upload-'))
   vi.spyOn(process, 'cwd').mockReturnValue(dir)
   try {
     const file = '/client/uploads/only.png'
@@ -47,7 +48,7 @@ for (const engine of engines) {
     it.each(['user', 'assistant'] as const)(
       `${engine} to ${target} carries the %s image once without an extra path cache`,
       async (role) => {
-        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'handoff-image-'))
+        const dir = testDirectorySync(path.join(os.tmpdir(), 'handoff-image-'))
         try {
           const input: LogItem = {
             offset: 0,

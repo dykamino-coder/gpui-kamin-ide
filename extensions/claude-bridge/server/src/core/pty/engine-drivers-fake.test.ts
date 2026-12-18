@@ -1,6 +1,7 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 // Same polyfill the entry point loads (the real drivers pull in the proxy).
 import 'reflect-metadata'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -88,18 +89,21 @@ vi.mock('./engine-drivers', async (original) => {
   }
 })
 
-let core: typeof import('./session-core')
+// Дом и граф драйверов принадлежат файлу и готовы до timed hooks.
+h.root = testDirectorySync(path.join(os.tmpdir(), 'fake-engine-'))
+const core = await import('./session-core')
+const { eventBus } = await import('../events/bus')
 const socket = { readyState: 1, send: vi.fn(), close: vi.fn() } as any
 
-beforeEach(async () => {
-  h.root = fs.mkdtempSync(path.join(os.tmpdir(), 'fake-engine-'))
+beforeEach(() => {
   h.launches.length = 0
   h.killed.length = 0
-  core = await import('./session-core')
 })
 
 afterEach(() => {
   core.sessions.clear()
+})
+afterAll(() => {
   fs.rmSync(h.root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
 })
 
@@ -135,9 +139,16 @@ describe('a third engine through the driver registry', () => {
     expect(core.sessions.get(session.id)).toBe(session)
     expect(session.engine).toBe('fake')
     expect(core.countUserSessions('tid-a')).toBe(1)
+    const destroyed = new Promise<void>((resolve) => {
+      const unsubscribe = eventBus.on('session:destroyed', ({ data }) => {
+        if ((data as { sessionId: string }).sessionId !== session.id) return
+        unsubscribe()
+        resolve()
+      })
+    })
     core.destroySession(session.id, 'explicit_end')
     expect(h.killed).toEqual([session.id])
-    await new Promise((r) => setTimeout(r, 0))
+    await destroyed
     expect(core.sessions.has(session.id)).toBe(false)
   })
 

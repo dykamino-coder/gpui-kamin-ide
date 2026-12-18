@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import 'reflect-metadata'
 import { execFile } from 'node:child_process'
 import { EventEmitter } from 'node:events'
@@ -23,7 +24,7 @@ const id = 'user-statusline'
 let tmp: string | null = null
 
 function dir(): string {
-  tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-user-statusline-'))
+  tmp = testDirectorySync(path.join(os.tmpdir(), 'bridge-user-statusline-'))
   return tmp
 }
 

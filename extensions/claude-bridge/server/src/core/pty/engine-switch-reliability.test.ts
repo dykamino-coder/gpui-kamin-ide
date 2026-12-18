@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import 'reflect-metadata'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
@@ -82,7 +83,7 @@ function makeManifest(
 }
 
 beforeEach(() => {
-  tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'switch-reliability-'))
+  tempDir = testDirectorySync(path.join(os.tmpdir(), 'switch-reliability-'))
   coordinator.home = tempDir
 })
 

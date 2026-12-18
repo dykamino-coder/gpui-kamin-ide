@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import 'reflect-metadata'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -46,7 +47,7 @@ function session(subagentSelection?: string): PtySession {
 }
 
 function attach(s: PtySession): string | null {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'subagent-selection-'))
+  const dir = testDirectorySync(path.join(os.tmpdir(), 'subagent-selection-'))
   dirs.push(dir)
   const file = path.join(dir, 'conv.jsonl')
   fs.writeFileSync(

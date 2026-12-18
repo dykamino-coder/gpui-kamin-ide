@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -15,7 +16,7 @@ afterEach(() => {
 })
 
 function fixture() {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-condition-test-'))
+  const directory = testDirectorySync(path.join(os.tmpdir(), 'bridge-condition-test-'))
   directories.push(directory)
   const file = path.join(directory, 'settings.local.json')
   fs.writeFileSync(file, JSON.stringify({ env: { KEEP: 'original' }, permissions: { allow: ['Read'] } }))

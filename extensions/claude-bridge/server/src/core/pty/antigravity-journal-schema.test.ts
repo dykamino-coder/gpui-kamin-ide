@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import 'reflect-metadata'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -98,7 +99,7 @@ it('writes only current fields across text, tool calls/results, errors and all m
     expect(hash(bytes)).toBe(pinned.fingerprint)
     capture = extractProtobuf(bytes, version, hash(bytes))
   }
-  home = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-schema-'))
+  home = testDirectorySync(path.join(os.tmpdir(), 'agy-schema-'))
   vi.stubEnv('BRIDGE_ANTIGRAVITY_HOME', home)
   const images = [
     { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'aGVsbG8=' } },

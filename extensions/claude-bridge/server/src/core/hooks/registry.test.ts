@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -61,7 +62,7 @@ describe('hook host for client settings', () => {
   })
 
   it('marks hooks merged from synced settings files as client hooks', () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-synced-hooks-'))
+    const dir = testDirectorySync(path.join(os.tmpdir(), 'bridge-synced-hooks-'))
     try {
       const userFile = path.join(dir, 'user.json')
       const projectFile = path.join(dir, 'project.json')

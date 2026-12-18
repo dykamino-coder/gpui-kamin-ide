@@ -1,5 +1,6 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import { afterEach, expect, it } from 'vitest'
-import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { JsonlWatcher } from './jsonl-watcher'
@@ -17,7 +18,7 @@ const row = (uuid: string) =>
   JSON.stringify({ type: 'user', uuid, timestamp: new Date().toISOString(), message: { content: uuid } }) + '\n'
 
 it('offers the first read of a file and later appends to onEntries, even with no writable client', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'jsonl-entries-'))
+  const dir = testDirectorySync(join(tmpdir(), 'jsonl-entries-'))
   dirs.push(dir)
   const file = join(dir, 'chat.jsonl')
   writeFileSync(file, row('first-prompt'))

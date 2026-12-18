@@ -1,5 +1,6 @@
+import { testDirectorySync } from '../../../../test-support/test-directory.mts'
 import 'reflect-metadata'
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest'
@@ -28,7 +29,7 @@ const num = (rs: Array<Record<string, unknown>>) =>
   rs.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, typeof v === 'bigint' ? Number(v) : v])))
 
 beforeAll(async () => {
-  dir = mkdtempSync(join(tmpdir(), 'bridge-rollup-'))
+  dir = testDirectorySync(join(tmpdir(), 'bridge-rollup-'))
   vi.spyOn(process, 'cwd').mockReturnValue(dir)
   vi.resetModules()
   lc = await import('./lifecycle')

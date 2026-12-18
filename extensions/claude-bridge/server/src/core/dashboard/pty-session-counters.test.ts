@@ -17,7 +17,7 @@ const source = (id: string, contextTokens = 0) => ({
 })
 
 beforeAll(async () => {
-  instance = await DuckDBInstance.create(':memory:')
+  instance = await DuckDBInstance.create(':memory:', { threads: '1', memory_limit: '256MB' })
   db = await instance.connect()
   mocks.getDb.mockResolvedValue(db)
   await initSchema(db)

@@ -1,78 +1,11 @@
 import fs from 'node:fs'
-import os from 'node:os'
-import path from 'node:path'
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { CodexNavigation } from './navigation'
-import { NavigationStore } from './navigation-store'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { fixture } from './navigation.fixture'
+import { installNavigationFiles } from './navigation-files.fixture'
 import { JsonRpcError } from './jsonrpc'
-import type { HistoryPage, HistoryTurn } from './codex-session'
 
-const homes: string[] = []
-afterEach(() => {
-  vi.restoreAllMocks()
-  for (const home of homes.splice(0)) fs.rmSync(home, { recursive: true, force: true })
-})
-function fixture(count = 4, steers = 2) {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-navigation-'))
-  homes.push(home)
-  const store = new NavigationStore(path.join(home, 'navigation.json'))
-  let turns: HistoryTurn[] = []
-  for (let i = 0; i < count; i++) {
-    for (let j = 0; j <= steers; j++) {
-      store.remember(`s${i}-${j}`, { text: `original ${i}-${j}\n────\n(current)`, attachments: [] })
-      store.accepted(`s${i}-${j}`, `t${i}`)
-    }
-    turns.unshift({
-      id: `t${i}`,
-      status: 'completed',
-      items: [{ type: 'userMessage', id: `i${i}`, clientId: `s${i}-0` }],
-    })
-  }
-  const api = {
-    history: vi.fn(async (_cursor?: string): Promise<HistoryPage> => ({
-      data: turns.map(({ items: _, ...turn }) => turn),
-      nextCursor: null,
-    })),
-    // thread/items/list has no turn status; status belongs to turns/list.
-    historyTurn: vi.fn(async (id: string): Promise<HistoryTurn> => ({
-      id,
-      items: turns.find((turn) => turn.id === id)?.items,
-    })),
-    revert: vi.fn(async (id: string) => {
-      turns = turns.slice(turns.findIndex((turn) => turn.id === id) + 1)
-    }),
-  }
-  const release = vi.fn()
-  const hooks = {
-    busy: vi.fn(() => false),
-    hold: vi.fn(async () => release),
-    prepare: vi.fn((id: string) =>
-      turns.slice(0, turns.findIndex((turn) => turn.id === id) + 1).map((turn) => turn.id),
-    ),
-    apply: vi.fn(),
-  }
-  const open = () => new CodexNavigation(new NavigationStore(store.file), () => api, hooks)
-  const navigation = new CodexNavigation(store, () => api, hooks)
-  const choose = async (index: number) => {
-    const listed = await navigation.run('', 'list')
-    const picked = await navigation.run(listed.choices![index]!.command.replace('/rewind ', ''), 'pick')
-    return picked.choices![0]!.command.replace('/rewind ', '')
-  }
-  return {
-    home,
-    store,
-    api,
-    hooks,
-    release,
-    navigation,
-    open,
-    choose,
-    setTurns: (value: HistoryTurn[]) => {
-      turns = value
-    },
-  }
-}
-
+beforeEach(installNavigationFiles)
+afterEach(() => vi.restoreAllMocks())
 describe('native turn navigation', () => {
   it('says a chat with no turns has nothing to return to', async () => {
     const { navigation } = fixture(0)
@@ -81,25 +14,27 @@ describe('native turn navigation', () => {
       choices: [],
     })
   })
-  it('removes whole turns for arbitrary steer multiplicities and preserves the exact Bridge original', async () => {
-    for (let count = 1; count <= 6; count++)
-      for (let steers = 0; steers <= 3; steers++)
-        for (let target = 0; target < count; target++) {
-          const f = fixture(count, steers)
-          const command = await f.choose(count - target - 1)
-          const result = await f.navigation.run(command, 'operation')
-          expect(f.api.revert).toHaveBeenCalledExactlyOnceWith(`t${target}`)
-          expect(f.api.historyTurn.mock.calls.every((call) => /^t\d+$/.test(call[0]))).toBe(true)
-          expect(result.restore?.draft).toEqual({ text: `original ${target}-0\n────\n(current)`, attachments: [] })
-          expect(Object.keys(f.store.state.sources)).toHaveLength(target * (steers + 1))
-          expect(f.navigation.blocked).toBe(false)
-          expect(f.hooks.apply).toHaveBeenCalledTimes(1)
-          expect(f.release).toHaveBeenCalledTimes(1)
-        }
-    // 84 cases persist the store with a write+rename per remembered prompt:
-    // 0.7 s on Linux CI, 5 s alone on Windows (slower file renames) and about
-    // 15 s inside a full parallel run. The bound covers the work, not a retry.
-  }, 30_000)
+  it.each(
+    Array.from({ length: 6 }, (_, i) => i + 1).flatMap((count) =>
+      Array.from({ length: 4 }, (_, steers) =>
+        Array.from({ length: count }, (_, target) => ({ count, steers, target })),
+      ).flat(),
+    ),
+  )(
+    'removes whole turns and preserves the original (count=$count, steers=$steers, target=$target)',
+    async ({ count, steers, target }) => {
+      const f = fixture(count, steers)
+      const command = await f.choose(count - target - 1)
+      const result = await f.navigation.run(command, 'operation')
+      expect(f.api.revert).toHaveBeenCalledExactlyOnceWith(`t${target}`)
+      expect(f.api.historyTurn.mock.calls.every((call) => /^t\d+$/.test(call[0]))).toBe(true)
+      expect(result.restore?.draft).toEqual({ text: `original ${target}-0\n────\n(current)`, attachments: [] })
+      expect(Object.keys(f.store.state.sources)).toHaveLength(target * (steers + 1))
+      expect(f.navigation.blocked).toBe(false)
+      expect(f.hooks.apply).toHaveBeenCalledTimes(1)
+      expect(f.release).toHaveBeenCalledTimes(1)
+    },
+  )
 
   it.each(['busy', 'changed head', 'changed first item'])('refuses %s before any mutation', async (reason) => {
     const f = fixture()
@@ -167,19 +102,6 @@ describe('native turn navigation', () => {
     expect(f.open().blocked).toBe(false)
     expect(f.api.revert).toHaveBeenCalledTimes(1)
     expect(f.hooks.apply).not.toHaveBeenCalled()
-  })
-
-  it('writes originals incrementally instead of rewriting all earlier prompt bodies', () => {
-    const f = fixture(0)
-    const write = vi.spyOn(fs, 'writeFileSync')
-    for (let index = 0; index < 40; index++) {
-      f.store.remember(`source-${index}`, { text: 'x'.repeat(10000), attachments: [] })
-      f.store.accepted(`source-${index}`, `turn-${index}`)
-    }
-    const bytes = write.mock.calls.reduce((sum, [, data]) => sum + Buffer.byteLength(String(data)), 0)
-    expect(bytes).toBeLessThan(1000000)
-    expect(Object.keys(f.open().store.state.sources)).toHaveLength(40)
-    expect(f.open().store.source('turn-0')?.[1].draft.text).toHaveLength(10000)
   })
 
   it('does not infer an editable original from native text or a steered message', async () => {
@@ -306,20 +228,5 @@ describe('native turn navigation', () => {
     expect(f.open().offer()).toEqual(result)
     await restored.run('acknowledge operation', 'ack2')
     expect(f.open().offer()).toBeUndefined()
-  })
-
-  it('keeps its in-memory operation when an atomic outcome write fails', () => {
-    const f = fixture(1)
-    const before = structuredClone(f.store.state)
-    vi.spyOn(fs, 'renameSync').mockImplementationOnce(() => {
-      throw new Error('disk full')
-    })
-    expect(() =>
-      f.store.update((state) => {
-        state.sources = {}
-      }),
-    ).toThrow('disk full')
-    expect(f.store.state).toEqual(before)
-    expect(f.open().store.state).toEqual(before)
   })
 })

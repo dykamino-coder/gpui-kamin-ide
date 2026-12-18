@@ -1,7 +1,8 @@
+import { testDirectorySync } from '../../../../test-support/test-directory.mts'
 import 'reflect-metadata'
 import { DuckDBConnection } from '@duckdb/node-api'
 import { Hono } from 'hono'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest'
@@ -9,32 +10,39 @@ import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 vi.mock('../jsonl-sweeper', () => ({ sweepAll: async () => ({ files: 0, inserted: 0 }) }))
 
 const app = new Hono()
-let dir: string
-let db: typeof import('./lifecycle')
-let clear: () => void
+const dir = testDirectorySync(join(tmpdir(), 'bridge-stats-window-'))
+vi.spyOn(process, 'cwd').mockReturnValue(dir)
+vi.resetModules()
+// Load the controller graph before timing the database fixture. Its cold
+// transforms are unrelated to cache expiry and must use this fixture's cwd.
+const db = await import('./lifecycle')
+const rollup = await import('./rollup')
+const stats = await import('../../dashboard/controllers/stats')
+const users = await import('../../dashboard/controllers/users')
+const { engineAdminDeps } = await import('../../dashboard/controllers/engines')
+stats.registerStatsRoutes(app)
+users.registerUserRoutes(app)
+const clear = stats.clearOverviewCache
+let preparing: Promise<void> | undefined
 const start = Date.parse('2026-01-08T00:59:59Z')
 
-beforeAll(async () => {
-  dir = mkdtempSync(join(tmpdir(), 'bridge-stats-window-'))
-  vi.spyOn(process, 'cwd').mockReturnValue(dir)
-  vi.resetModules()
-  db = await import('./lifecycle')
+beforeAll(() => (preparing = prepare()))
+
+async function prepare() {
   const conn = await db.initStatsDb()
   await conn.run(`INSERT INTO session_tokens (session_id, token_id, user_name, created_at, deleted)
     VALUES ('one', 'key', 'alice', '2026-01-01T00:10:00Z', 0)`)
   await conn.run(`INSERT INTO jsonl_events (uuid, session_id, timestamp, type, model, input_tokens, output_tokens,
       cache_read_tokens, cache_write_tokens, cache_write_1h_tokens, message_id, token_id, is_subagent, engine)
     VALUES ('event', 'one', '2026-01-01T00:10:00Z', 'assistant', 'gpt-5.5', 17, 0, 0, 0, 0, 'msg', 'key', 0, 'codex')`)
-  await (await import('./rollup')).startRollupBuild(async () => conn)
-  const stats = await import('../../dashboard/controllers/stats')
-  stats.registerStatsRoutes(app)
-  clear = stats.clearOverviewCache
-  const users = await import('../../dashboard/controllers/users')
-  users.registerUserRoutes(app)
-})
+  await rollup.startRollupBuild(async () => conn)
+}
 
 beforeEach(() => clear())
 afterAll(async () => {
+  // A hook deadline does not cancel native work. Closing its instance while
+  // prepare is still executing can crash the worker instead of reporting it.
+  await preparing?.catch(() => {})
   await db.closeDb()
   vi.restoreAllMocks()
   rmSync(dir, { recursive: true, force: true })
@@ -115,7 +123,6 @@ it.each(['tz=Asia/Kathmandu', 'tzOffset=-345'])('refreshes the heatmap at viewer
 })
 
 it('counts only the answering models of the requested engine in one query', async () => {
-  const { engineAdminDeps } = await import('../../dashboard/controllers/engines')
   const reads = vi.spyOn(DuckDBConnection.prototype, 'runAndReadAll')
   try {
     expect(await engineAdminDeps.historyModels('codex')).toBe(1)

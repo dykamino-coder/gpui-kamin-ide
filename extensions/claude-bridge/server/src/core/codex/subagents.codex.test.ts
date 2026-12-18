@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 // Real-binary gate for Codex subagents (CI: BRIDGE_CODEX_GATE=1 with the
 // Dockerfile's CODEX_VERSION). Every model gets the subagent runtime its catalog
 // entry declares (v2: `collaboration` tools; v1: `multi_agent_v1`, nested in
@@ -113,7 +114,7 @@ async function until(check: () => boolean, ms: number): Promise<void> {
 const finished = (events: AgentEvent[] | undefined) => !!events?.some((e) => e.kind === 'turn.completed')
 
 describe.runIf(enabled)('codex subagents on every runtime (real codex binary, offline mocks)', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-codex-subagents-'))
+  const root = testDirectorySync(path.join(os.tmpdir(), 'bridge-codex-subagents-'))
   const home = path.join(root, 'home')
   const cwd = path.join(root, 'ws')
   let mock: Awaited<ReturnType<typeof startCodexMock>>

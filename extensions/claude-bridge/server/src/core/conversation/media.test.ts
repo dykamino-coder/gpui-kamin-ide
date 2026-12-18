@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import 'reflect-metadata'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -14,7 +15,7 @@ import { AntigravityTranscript } from '../pty/antigravity-transcript'
 
 const dirs: string[] = []
 const temp = () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-media-'))
+  const dir = testDirectorySync(path.join(os.tmpdir(), 'bridge-media-'))
   dirs.push(dir)
   return dir
 }

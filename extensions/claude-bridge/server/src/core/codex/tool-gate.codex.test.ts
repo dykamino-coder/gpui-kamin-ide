@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 // Mandatory offline gate for each pinned Codex. Verify both direct tools
 // and code mode against Bridge's allowlist, including the current Astra;
 //   - built-in exec/shell/apply_patch calls are refused without side effects;
@@ -75,7 +76,7 @@ describe.runIf(enabled)('Codex terminal CLI compatibility', () => {
   it.each(['interactive', 'usage', 'resume', 'status'])(
     'accepts the %s argv in the pinned CLI',
     async (action) => {
-      const home = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-terminal-args-'))
+      const home = testDirectorySync(path.join(os.tmpdir(), 'codex-terminal-args-'))
       try {
         const command = resolveCodexCommand()
         const { stdout } = await promisify(execFile)(
@@ -143,7 +144,7 @@ function filesContaining(dir: string, needle: string): string[] {
 }
 
 describe.runIf(enabled)('codex tool gate (real codex binary, offline mocks)', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-gate-'))
+  const root = testDirectorySync(path.join(os.tmpdir(), 'codex-gate-'))
   const home = path.join(root, 'home')
   const cwd = path.join(root, 'ws')
   const command = resolveCodexCommand()

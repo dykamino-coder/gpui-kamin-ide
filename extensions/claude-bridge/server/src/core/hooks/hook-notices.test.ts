@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -52,7 +53,7 @@ function everyEvent() {
 }
 
 function withLog(run: (dir: string, file: string) => void) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hook-notice-'))
+  const dir = testDirectorySync(path.join(os.tmpdir(), 'hook-notice-'))
   const file = path.join(dir, 'conversation.jsonl')
   const locate = vi.spyOn(conversation, 'unifiedLogPath').mockReturnValue(file)
   try {

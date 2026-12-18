@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { InvokeDiagnostics, type SafeInvokeBoundary } from './invoke-diagnostics'
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve, dirname, basename } from 'node:path'
 import { vi } from 'vitest'
@@ -89,10 +89,17 @@ describe('BR-24 host invoke boundaries', () => {
     try {
       vi.resetModules()
       const log = await import('./incident-diagnostics')
+      // Seed whole safe records near the real boundary in four writes. The
+      // observer below still exercises live appends and rotation.
+      const seed = fixture()
+      seed.observer.renderer(seed.view, { stage: 'renderer-unknown', id: 1, channel: 'synthetic-private-channel' })
+      const line = log.formatIncidentLine(seed.records[0]!) + '\n'
+      const content = line.repeat(Math.floor((1024 * 1024) / Buffer.byteLength(line)))
+      for (const suffix of ['', '.1', '.2', '.3']) writeFileSync(join(root, 'incident.log' + suffix), content)
       log.installIncidentDiagnostics(root, () => undefined)
       const observer = new InvokeDiagnostics<object>(log.recordInvokeBoundary)
       const view = {}; observer.attach(view)
-      for (let i = 0; i < 14000; i++) observer.renderer(view, { stage: 'renderer-unknown',
+      for (let i = 0; i < 20; i++) observer.renderer(view, { stage: 'renderer-unknown',
         id: i, channel: 'synthetic-private-channel', generation: 'synthetic-private-document',
         args: 'synthetic-private-payload', result: 'synthetic-private-result' })
       const files = readdirSync(root).filter(name => name.startsWith('incident.log'))

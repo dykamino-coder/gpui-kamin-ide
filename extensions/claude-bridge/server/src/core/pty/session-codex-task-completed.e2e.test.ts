@@ -4,7 +4,7 @@ import { Client, type Frame } from '../../../test-support/session-client'
 
 class TasksClient extends Client {
   static override async open(port: number) {
-    return new TasksClient(await this.connect(port))
+    return this.connect(port, (ws) => new TasksClient(ws))
   }
   protected override respond(frame: Frame) {
     if (frame.type === 'mcp:call' && frame.taskCreationHook) {

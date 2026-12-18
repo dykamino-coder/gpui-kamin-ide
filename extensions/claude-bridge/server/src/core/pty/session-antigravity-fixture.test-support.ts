@@ -18,7 +18,7 @@ class Client extends SessionClient {
   mcpResponse?: (frame: Frame) => Promise<void>
 
   static override async open(port: number) {
-    return new Client(await this.connect(port), 20_000)
+    return this.connect(port, (ws) => new Client(ws, 20_000))
   }
 
   protected override respond(frame: Frame) {
@@ -211,21 +211,26 @@ const chat = async (cwd: string, token = 'tok-a') => {
   const session = getSession(created.sessionId)!
   await expect.poll(() => engineModeChangeBlocker(session, 'plan'), { timeout: 20_000 }).toBeUndefined()
   const loaded = () => JSON.parse(fs.readFileSync(path.join(session.settingsDir, 'fake-configuration.json'), 'utf8'))
-  const send = async (data: string) => {
+  // A policy test may deliberately hold the hook while uploading configuration.
+  // Do not spend the completion deadline while the test itself prevents completion.
+  const start = async (data: string) => {
     const from = client.frames.length
     const submissionId = `test-${Date.now()}`
     client.send({ type: 'session:submitText', data, submissionId })
     await client.next((f) => f.type === 'session:submission' && f.id === submissionId, 20_000, from)
     const busy = await client.next((f) => f.type === 'session:activity' && f.isWorking, 20_000, from)
-    await client.next((f) => f.type === 'session:activity' && !f.isWorking, 20_000, client.frames.indexOf(busy) + 1)
-    // Stop can publish idle before the CLI has finished writing its prompt.
-    await client.output(`turn-end ${data}`, from)
+    return async () => {
+      await client.next((f) => f.type === 'session:activity' && !f.isWorking, 20_000, client.frames.indexOf(busy) + 1)
+      // Stop can publish idle before the CLI has finished writing its prompt.
+      await client.output(`turn-end ${data}`, from)
+    }
   }
+  const send = async (data: string) => (await start(data))()
   const close = () => {
     client.send({ type: 'session:end' })
     client.close()
   }
-  return { client, session, loaded, send, close }
+  return { client, session, loaded, start, send, close }
 }
 
 export { Client, port, withChat, storedRequests, receipt, hookSettings, plugin, success, upload, chat }

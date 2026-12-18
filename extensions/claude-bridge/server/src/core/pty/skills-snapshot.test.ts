@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import fs from 'fs'
 import os from 'os'
@@ -7,7 +8,7 @@ import { replaceSkillsOverlay } from './skills-snapshot'
 const tempDirs: string[] = []
 
 function tempDir(): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-skills-snapshot-'))
+  const dir = testDirectorySync(path.join(os.tmpdir(), 'bridge-skills-snapshot-'))
   tempDirs.push(dir)
   return dir
 }

@@ -1,5 +1,6 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import { afterEach, describe, expect, it } from 'vitest'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { JsonlWatcher } from './jsonl-watcher'
@@ -25,7 +26,7 @@ const row = (i: number, text: string, extra: Record<string, unknown> = {}): Reco
 })
 
 function transcript(rows: Record<string, unknown>[]): string {
-  const dir = mkdtempSync(join(tmpdir(), 'jsonl-replay-'))
+  const dir = testDirectorySync(join(tmpdir(), 'jsonl-replay-'))
   dirs.push(dir)
   const file = join(dir, 't.jsonl')
   writeFileSync(file, rows.map((r) => JSON.stringify(r)).join('\n') + '\n')

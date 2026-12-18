@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 // A saved native title survives engine switches; without one the first prompt
 // provides a fallback, excluding assistant text and Bridge context.
 import fs from 'node:fs'
@@ -13,7 +14,7 @@ import { deriveSessionTitleAsync } from './session-rename'
 
 let home: string
 beforeAll(() => {
-  home = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-title-'))
+  home = testDirectorySync(path.join(os.tmpdir(), 'bridge-title-'))
   vi.spyOn(os, 'homedir').mockReturnValue(home)
 })
 afterAll(() => {
@@ -57,7 +58,7 @@ it.each(['claude', 'codex', 'antigravity'])('%s keeps the saved native title thr
 })
 
 it('names a switched chat without a title after its first prompt, also when the journal tail holds none', async () => {
-  const dir = fs.mkdtempSync(path.join(home, 'conv-'))
+  const dir = testDirectorySync(path.join(home, 'conv-'))
   const conversation = { id: 'shared-chat', dir }
   const file = unifiedLogPath(conversation)
   fs.mkdirSync(path.dirname(file), { recursive: true })

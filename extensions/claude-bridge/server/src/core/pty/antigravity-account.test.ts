@@ -1,7 +1,9 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
+import { antigravityCardDriver, claudeCardDriver, codexCardDriver } from '../engine/card-drivers'
 import {
   antigravityAccount,
   antigravityObservedSignIn,
@@ -73,13 +75,12 @@ vi.mock('../dashboard/controllers/account', () => ({
   loadDashboardAccount: async () => ({}),
 }))
 it('shows no TLS setting for engines whose connections the Bridge does not make', async () => {
-  const { antigravityCardDriver, claudeCardDriver, codexCardDriver } = await import('../engine/card-drivers')
   expect((await antigravityCardDriver.details(false)).network).not.toHaveProperty('tlsVerify')
   expect((await claudeCardDriver.details(false)).network).toHaveProperty('tlsVerify')
   expect(codexCardDriver.details).toBeTypeOf('function')
 })
 it('lets chats back in once a token is written after the CLI asked for a sign-in', () => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-token-'))
+  const home = testDirectorySync(path.join(os.tmpdir(), 'agy-token-'))
   vi.stubEnv('BRIDGE_ANTIGRAVITY_HOME', home)
   observeAntigravitySignIn(false)
   expect(antigravityObservedSignIn()).toBe(false)

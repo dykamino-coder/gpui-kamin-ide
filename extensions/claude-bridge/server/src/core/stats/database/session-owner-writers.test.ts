@@ -1,6 +1,7 @@
+import { testDirectorySync } from '../../../../test-support/test-directory.mts'
 import 'reflect-metadata'
 import { DuckDBInstance, type DuckDBConnection } from '@duckdb/node-api'
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
+import { mkdirSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Hono } from 'hono'
@@ -12,7 +13,7 @@ import { statsWriteDepth } from './write-lock'
 import type { PtySession, SessionConfig } from '../../types/pty'
 // Loaded with the file, not inside a test: the session wiring pulls in most of
 // the server, and a cold load of it takes seconds on Windows, which must not
-// count against a test's own time. vi.mock above is hoisted over these imports.
+// count against a test's own time. vi.mock calls are hoisted over these imports.
 import { attachSessionJsonlWatcher } from '../../pty/session-jsonl-wiring'
 import { registerStatsRoutes } from '../../dashboard/controllers/stats'
 import { sweepOneByPath } from '../jsonl-sweeper'
@@ -62,10 +63,10 @@ vi.mock('../../pty/jsonl-watcher', () => ({
 let instance: DuckDBInstance
 let dir: string
 beforeEach(async () => {
-  instance = await DuckDBInstance.create(':memory:')
+  instance = await DuckDBInstance.create(':memory:', { threads: '1', memory_limit: '256MB' })
   state.db = await instance.connect()
   await initSchema(state.db)
-  dir = mkdtempSync(join(tmpdir(), 'session-owner-writers-'))
+  dir = testDirectorySync(join(tmpdir(), 'session-owner-writers-'))
 })
 afterEach(async () => {
   state.ownerWrites.length = 0

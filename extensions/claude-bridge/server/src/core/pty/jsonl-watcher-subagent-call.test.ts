@@ -1,5 +1,6 @@
+import { testDirectory } from '../../../test-support/test-directory.mts'
 import { afterEach, expect, it } from 'vitest'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { JsonlWatcher } from './jsonl-watcher'
@@ -22,7 +23,7 @@ const record = (agentId: string, uuid: string) =>
   `${JSON.stringify({ type: 'assistant', isSidechain: true, agentId, uuid, message: { content: uuid } })}\n`
 
 async function pagedWatcher() {
-  const dir = await mkdtemp(join(tmpdir(), 'paged-agent-call-'))
+  const dir = await testDirectory(join(tmpdir(), 'paged-agent-call-'))
   dirs.push(dir)
   const file = join(dir, 'conv.jsonl')
   await writeFile(file, `${JSON.stringify({ type: 'user', uuid: 'main' })}\n`)

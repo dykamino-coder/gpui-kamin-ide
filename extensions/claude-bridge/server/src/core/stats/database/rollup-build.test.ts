@@ -3,7 +3,7 @@ import { expect, it } from 'vitest'
 import { BUILD_CHUNKS, planRollupBuild, saveBuildProgress } from './rollup-build'
 
 it('uses a single checkpoint for small fresh builds and preserves partial checkpoints', async () => {
-  const instance = await DuckDBInstance.create(':memory:')
+  const instance = await DuckDBInstance.create(':memory:', { threads: '1', memory_limit: '256MB' })
   const db = await instance.connect()
   try {
     const tables = ['jsonl_events', 'proxy_usage', 'stats_rollup']
@@ -55,7 +55,7 @@ it('uses a single checkpoint for small fresh builds and preserves partial checkp
 })
 
 it('publishes readiness and the final checkpoint together, including on retry', async () => {
-  const instance = await DuckDBInstance.create(':memory:')
+  const instance = await DuckDBInstance.create(':memory:', { threads: '1', memory_limit: '256MB' })
   const db = await instance.connect()
   try {
     await db.run('CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)')

@@ -1,3 +1,4 @@
+import { testDirectory } from '../../../test-support/test-directory.mts'
 import fsp from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -5,7 +6,7 @@ import { expect, it, vi } from 'vitest'
 import { CompactionScanner } from './compaction-scanner'
 
 it('does no metadata IO on idle ticks and detects a newly created compact file', async () => {
-  const dir = await fsp.mkdtemp(join(tmpdir(), 'compact-dirty-'))
+  const dir = await testDirectory(join(tmpdir(), 'compact-dirty-'))
   const file = join(dir, 'current.jsonl')
   await fsp.writeFile(file, '{}\n')
   await fsp.utimes(file, new Date(1000), new Date(1000))

@@ -1,8 +1,9 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { editFile, globSearch, readFile, writeFile } from './file-system'
+import * as globTool from './glob-tool'
 import { clearFileCache } from '../../utils/file-read-cache'
 
 // Read/Write/Edit must never distort a file silently: ambiguous edits fail like
@@ -12,7 +13,10 @@ beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fs-quality-'))
   clearFileCache()
 })
-afterEach(() => fs.rmSync(dir, { recursive: true, force: true }))
+afterEach(() => {
+  vi.restoreAllMocks()
+  fs.rmSync(dir, { recursive: true, force: true })
+})
 
 const text = (r: { content: Array<{ text?: string }> }): string => r.content.map((c) => c.text ?? '').join('')
 const file = (name: string, data: string | Buffer): string => {
@@ -110,7 +114,21 @@ describe('Write', () => {
 
 describe('Glob', () => {
   it('returns at most 100 paths and says how many matched', async () => {
-    for (let i = 0; i < 120; i++) file(`f${i}.txt`, '')
+    // Enumeration and metadata I/O have their own integration tests. Exercise
+    // the result cap with 120 matches without creating 120 disk fixtures.
+    const files = Array.from({ length: 120 }, (_, i) => path.join(dir, `f${i}.txt`))
+    vi.spyOn(globTool, 'listGlob').mockResolvedValue({ files, capped: false })
+    const stat = fs.stat
+    const statSync = fs.statSync
+    vi.spyOn(fs, 'stat').mockImplementation(((target, ...args) => {
+      if (!files.includes(String(target))) return Reflect.apply(stat, fs, [target, ...args])
+      const callback = args.at(-1) as (error: null, stats: { mtimeMs: number }) => void
+      queueMicrotask(() => callback(null, { mtimeMs: 1 }))
+    }) as typeof fs.stat)
+    vi.spyOn(fs, 'statSync').mockImplementation(((target, ...args) => {
+      if (files.includes(String(target))) return { mtimeMs: 1 }
+      return Reflect.apply(statSync, fs, [target, ...args])
+    }) as typeof fs.statSync)
     const out = text(await globSearch({ pattern: '*.txt', path: dir }))
     expect(out.split('\n').filter((l) => l.endsWith('.txt'))).toHaveLength(100)
     expect(out).toContain('of 120 matching files')

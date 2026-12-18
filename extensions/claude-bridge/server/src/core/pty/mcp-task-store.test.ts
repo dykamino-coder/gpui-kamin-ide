@@ -1,3 +1,4 @@
+import { testDirectory } from '../../../test-support/test-directory.mts'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
 import { randomUUID } from 'node:crypto'
@@ -10,7 +11,7 @@ let clock: number
 let store: McpTaskStore
 beforeEach(async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-  directory = await fs.mkdtemp(path.join(os.tmpdir(), 'kamin-mcp-task-test-'))
+  directory = await testDirectory(path.join(os.tmpdir(), 'kamin-mcp-task-test-'))
   clock = Date.now()
   store = new McpTaskStore(directory, () => clock)
 })

@@ -1,6 +1,5 @@
-import fs from 'node:fs'
 import { randomUUID } from 'node:crypto'
-import { setTimeout as sleep } from 'node:timers/promises'
+import { waitForFile } from './file-signal.mjs'
 
 const result = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII='
 
@@ -19,10 +18,6 @@ export async function antigravityImage(hook, respond, step, state, stepIdx) {
   const permission = await hook('PreToolUse', { toolCall, stepIdx })
   if (permission.decision !== 'auto_approve') throw new Error('Image generation denied')
   respond({ tool_calls: [{ name, args }] })
-  const deadline = Date.now() + 10000
-  while (!fs.existsSync(state('image-started'))) {
-    if (Date.now() >= deadline) throw new Error('Missing image progress acknowledgement')
-    await sleep(25)
-  }
+  await waitForFile(state('image-started'))
   step('GENERATE_IMAGE', 'MODEL', { media: [{ uri: 'data:image/png;base64,' + result, mime_type: 'image/png' }] })
 }

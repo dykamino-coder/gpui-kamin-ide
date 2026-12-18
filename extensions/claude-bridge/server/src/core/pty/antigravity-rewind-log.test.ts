@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -33,7 +34,7 @@ function stamped(text: string, at = Date.now()): string {
   return text.replace(/^(.+)$/gm, `${time}$1`)
 }
 function fixture(now = () => Date.now()) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-rewind-log-'))
+  const dir = testDirectorySync(path.join(os.tmpdir(), 'agy-rewind-log-'))
   roots.push(dir)
   const file = path.join(dir, 'cli-debug.log')
   fs.writeFileSync(file, '')

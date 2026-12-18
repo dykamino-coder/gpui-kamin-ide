@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -42,7 +43,7 @@ afterEach(() => {
 })
 
 it("writes a subagent's transcript beside the thread's, as its side chain", () => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-subagents-'))
+  dir = testDirectorySync(path.join(os.tmpdir(), 'codex-subagents-'))
   const transcript = path.join(dir, 't1.jsonl')
   const transcripts = new CodexSubagentTranscripts(() => transcript, '/w')
   const at = Date.now()

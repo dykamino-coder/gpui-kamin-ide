@@ -1,3 +1,4 @@
+import { testDirectory } from '../../../test-support/test-directory.mts'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { promises as fs } from 'node:fs'
 import os from 'node:os'
@@ -11,7 +12,7 @@ let clock: number
 let store: McpTaskStore
 const files = async () => (await fs.readdir(directory)).filter((name) => name.endsWith('.json'))
 beforeEach(async () => {
-  directory = await fs.mkdtemp(path.join(os.tmpdir(), 'kamin-mcp-task-memory-'))
+  directory = await testDirectory(path.join(os.tmpdir(), 'kamin-mcp-task-memory-'))
   clock = Date.now()
   store = new McpTaskStore(directory, () => clock)
 })

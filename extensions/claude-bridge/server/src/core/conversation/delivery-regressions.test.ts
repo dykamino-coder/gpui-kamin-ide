@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import 'reflect-metadata'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -202,7 +203,7 @@ it('makes background delivery available through the Codex driver property', () =
 })
 
 it('keeps one shown fragment when the CLI writes it late, including after restart', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-late-native-'))
+  const dir = testDirectorySync(path.join(os.tmpdir(), 'bridge-late-native-'))
   dirs.push(dir)
   const file = path.join(dir, 'log.jsonl')
   const entry = (uuid: string, text: string, interruptedByUser = false) =>
@@ -230,7 +231,7 @@ it('keeps one shown fragment when the CLI writes it late, including after restar
 })
 
 it('deduplicates late native chunks across restarts and repeated pump delivery', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-late-chunks-'))
+  const dir = testDirectorySync(path.join(os.tmpdir(), 'bridge-late-chunks-'))
   dirs.push(dir)
   const file = path.join(dir, 'log.jsonl')
   const row = (uuid: string, text: string, recovery = false) =>

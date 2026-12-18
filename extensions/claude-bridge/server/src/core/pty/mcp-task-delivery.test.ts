@@ -1,3 +1,4 @@
+import { testDirectory } from '../../../test-support/test-directory.mts'
 // Real task persistence in a temporary home, synthetic socket; logical clock.
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
@@ -16,7 +17,7 @@ let tasks: typeof import('./mcp-tasks')
 
 beforeAll(async () => {
   vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] })
-  mock.home = await fs.mkdtemp(path.join(os.tmpdir(), 'kamin-mcp-delivery-'))
+  mock.home = await testDirectory(path.join(os.tmpdir(), 'kamin-mcp-delivery-'))
   tasks = await import('./mcp-tasks')
 })
 afterAll(async () => {

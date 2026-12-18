@@ -1,7 +1,8 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 // Тянет logging → потоковый прокси → @peculiar/x509 → tsyringe (нужен reflect).
 import 'reflect-metadata'
 
-import { mkdtempSync, rmSync } from 'node:fs'
+import { rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Hono } from 'hono'
@@ -21,7 +22,7 @@ let tokens: typeof import('../auth/tokens')
 let app: Hono
 
 beforeAll(async () => {
-  dir = mkdtempSync(join(tmpdir(), 'token-cache-db-'))
+  dir = testDirectorySync(join(tmpdir(), 'token-cache-db-'))
   vi.spyOn(process, 'cwd').mockReturnValue(dir)
   vi.stubEnv('DASHBOARD_USER', 'admin')
   vi.stubEnv('DASHBOARD_PASSWORD', 'synthetic-admin-password')

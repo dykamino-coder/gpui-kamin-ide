@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import { afterEach, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -25,7 +26,7 @@ it('counts the batch gap from delivery even when EOF completion finishes later',
   vi.spyOn(fs, 'watch').mockImplementation(() => {
     throw new Error('poll only')
   })
-  dir = fs.mkdtempSync(join(tmpdir(), 'subagent-batch-deadline-'))
+  dir = testDirectorySync(join(tmpdir(), 'subagent-batch-deadline-'))
   const file = join(dir, 'agent.jsonl')
   fs.writeFileSync(
     file,

@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 // CA assembly and separation of server policy from child CLI trust.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as fs from 'node:fs'
@@ -41,7 +42,7 @@ const originalAgentOptions = { ...https.globalAgent.options }
 beforeEach(() => {
   vi.clearAllMocks()
   vi.stubEnv('BRIDGE_TLS_VERIFY', '')
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-ca-unit-'))
+  dir = testDirectorySync(path.join(os.tmpdir(), 'bridge-ca-unit-'))
   bridge = path.join(dir, 'bridge.pem')
   corporate = path.join(dir, 'corporate.pem')
   // Public bundled roots stand in for two independent, valid PEM certificates.

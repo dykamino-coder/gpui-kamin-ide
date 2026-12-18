@@ -57,14 +57,19 @@ describe('skills:list cache invalidation', () => {
 
   it('keeps simultaneous command reads bounded while preserving every entry', async () => {
     const dir = path.join(project, '.claude', 'commands')
-    fs.mkdirSync(dir, { recursive: true })
-    for (let i = 0; i < 128; ++i) fs.writeFileSync(path.join(dir, i + '.md'), 'Command ' + i)
+    const readdir = fs.promises.readdir.bind(fs.promises)
+    vi.spyOn(fs.promises, 'readdir').mockImplementation((async (p: fs.PathLike, options: unknown) =>
+      String(p) === dir
+        ? Array.from({ length: 128 }, (_, i) => ({ name: i + '.md', isFile: () => true, isDirectory: () => false }))
+        : readdir(p, options as any)) as typeof readdir)
     const read = fs.promises.readFile.bind(fs.promises)
     let active = 0, peak = 0
     vi.spyOn(fs.promises, 'readFile').mockImplementation((async (p: string, encoding: 'utf8') => {
       if (path.dirname(p) !== dir) return read(p, encoding)
       peak = Math.max(peak, ++active)
-      try { return await read(p, encoding) } finally { active-- }
+      // Overlap at a microtask barrier without depending on disk latency.
+      try { await Promise.resolve(); return 'Command ' + path.basename(p) }
+      finally { active-- }
     }) as typeof read)
     expect(await invoke('skills:list')).toHaveLength(128)
     expect(peak).toBeGreaterThan(1)

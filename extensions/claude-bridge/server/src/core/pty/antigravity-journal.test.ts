@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import 'reflect-metadata'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -26,7 +27,7 @@ import { codexItems } from './codex-continuation'
 
 let home = ''
 beforeEach(() => {
-  home = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-native-'))
+  home = testDirectorySync(path.join(os.tmpdir(), 'agy-native-'))
   vi.stubEnv('BRIDGE_ANTIGRAVITY_HOME', home)
 })
 

@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -28,7 +29,7 @@ const row = (uuid: string, type: 'user' | 'assistant', content: unknown, offset 
   entry: { uuid, type, engine: 'claude', sessionId: 'foreign', message: { role: type, content } } as never,
 })
 const native = async (items: LogItem[]) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-media-budget-'))
+  const dir = testDirectorySync(path.join(os.tmpdir(), 'bridge-media-budget-'))
   dirs.push(dir)
   return nativeMedia(items, { log: path.join(dir, 'log.jsonl'), conversationId: 'chat' })
 }
@@ -39,7 +40,7 @@ const directions = Object.keys(drivers).flatMap((from) =>
     .map((to) => [from, to] as const),
 )
 it.each(directions)('maps uploaded pixels for %s → %s independently of their source envelope', async (from, to) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-upload-transfer-'))
+  const dir = testDirectorySync(path.join(os.tmpdir(), 'bridge-upload-transfer-'))
   dirs.push(dir)
   const file = '/workspace/.bridge-uploads/upload-17/pasted-image.png'
   const bytes = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.alloc(400 * 1024, 17)])
@@ -213,7 +214,7 @@ it('resolves Windows workspace uploads on a Linux journal host without treating 
     data: Buffer.from('89504e470d0a1a0a', 'hex').toString('base64'),
   }))
   const content = `Look.\n${file}\n`
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-windows-upload-'))
+  const dir = testDirectorySync(path.join(os.tmpdir(), 'bridge-windows-upload-'))
   dirs.push(dir)
   vi.spyOn(process, 'cwd').mockReturnValue(dir)
   rememberAttachments('claude', 'foreign', content, [file])

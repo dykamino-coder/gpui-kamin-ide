@@ -1,5 +1,6 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import { describe, it, expect, afterEach, vi } from 'vitest'
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
+import { writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { JsonlWatcher } from './jsonl-watcher'
@@ -16,7 +17,7 @@ describe('JsonlWatcher — empty transcript', () => {
   })
 
   function emptyFile(): string {
-    const dir = mkdtempSync(join(tmpdir(), 'jsonl-watcher-'))
+    const dir = testDirectorySync(join(tmpdir(), 'jsonl-watcher-'))
     dirs.push(dir)
     const file = join(dir, 'empty.jsonl')
     writeFileSync(file, '')

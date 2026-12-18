@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
@@ -16,7 +17,7 @@ vi.mock('../logging', () => ({ warnLog: vi.fn(), debugLog: vi.fn() }))
 const token = '1234567890abcdef'
 let root: string
 beforeEach(() => {
-  root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-publication-'))
+  root = testDirectorySync(path.join(os.tmpdir(), 'bridge-publication-'))
   vi.stubEnv('BRIDGE_SYNC_BASE', root)
 })
 afterEach(() => {

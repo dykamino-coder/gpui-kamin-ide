@@ -1,3 +1,4 @@
+import { testDirectory } from '../../../test-support/test-directory.mts'
 import fsp from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -11,7 +12,7 @@ afterEach(async () => {
 })
 
 it('counts bounded slices once under concurrent requests, then reads only the appended delta', async () => {
-  const dir = await fsp.mkdtemp(join(tmpdir(), 'summary-cursor-'))
+  const dir = await testDirectory(join(tmpdir(), 'summary-cursor-'))
   dirs.push(dir)
   const file = join(dir, 'conv.jsonl')
   const line =
@@ -34,7 +35,7 @@ it('counts bounded slices once under concurrent requests, then reads only the ap
 })
 
 it('invalidates summaries on same-size rewrites and file replacement', async () => {
-  const dir = await fsp.mkdtemp(join(tmpdir(), 'summary-rewrite-'))
+  const dir = await testDirectory(join(tmpdir(), 'summary-rewrite-'))
   dirs.push(dir)
   const file = join(dir, 'conv.jsonl')
   const row = (text: string) => JSON.stringify({ type: 'user', message: { content: text } }) + '\n'
@@ -50,7 +51,7 @@ it('invalidates summaries on same-size rewrites and file replacement', async () 
 })
 
 it('reads a short transcript just once for metadata and counts including an unterminated line', async () => {
-  const dir = await fsp.mkdtemp(join(tmpdir(), 'summary-once-'))
+  const dir = await testDirectory(join(tmpdir(), 'summary-once-'))
   dirs.push(dir)
   const file = join(dir, 'conv.jsonl')
   await fsp.writeFile(file, '{"type":"custom-title","customTitle":"sample"}\n{}')
@@ -62,7 +63,7 @@ it('reads a short transcript just once for metadata and counts including an unte
 })
 
 it.each([1, 2])('retains a complete last row right at the tail boundary with %i preceding windows', async (n) => {
-  const dir = await fsp.mkdtemp(join(tmpdir(), 'summary-boundary-'))
+  const dir = await testDirectory(join(tmpdir(), 'summary-boundary-'))
   dirs.push(dir)
   const file = join(dir, 'conv.jsonl')
   const last = '{"type":"custom-title","customTitle":"boundary"}'.padEnd(SUMMARY_BYTES - 1) + '\n'
@@ -73,7 +74,7 @@ it.each([1, 2])('retains a complete last row right at the tail boundary with %i 
 })
 
 it('shares temporary errors only until the read settles and retries on the same snapshot', async () => {
-  const dir = await fsp.mkdtemp(join(tmpdir(), 'summary-retry-'))
+  const dir = await testDirectory(join(tmpdir(), 'summary-retry-'))
   dirs.push(dir)
   const file = join(dir, 'conv.jsonl')
   await fsp.writeFile(file, '{}\n')
@@ -86,7 +87,7 @@ it('shares temporary errors only until the read settles and retries on the same 
 })
 
 it('keeps the latest summary when the previous snapshot finishes last', async () => {
-  const dir = await fsp.mkdtemp(join(tmpdir(), 'summary-race-'))
+  const dir = await testDirectory(join(tmpdir(), 'summary-race-'))
   dirs.push(dir)
   const file = join(dir, 'conv.jsonl')
   await fsp.writeFile(file, '{}\n')

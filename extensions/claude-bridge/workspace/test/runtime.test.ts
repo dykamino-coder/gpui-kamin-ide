@@ -246,11 +246,12 @@ test(`real BridgeHost pins identity, runs tools and ${lifecycle} cancels owned w
     b.close()
     await closed
     // Zero browser sockets: neither sessions nor their work belong to the page.
-    await new Promise(resolve => setTimeout(resolve, 250))
+    // A completed upstream request proves the host still processes work after
+    // both detach events; elapsed wall time cannot establish that ordering.
+    assert.match(JSON.stringify((await tool('Read', { file_path: file })).result), /after/)
     assert.equal(cancelled, false, 'Socket loss must not abort an external MCP call')
     for (const pid of shellPids) assert.doesNotThrow(() => process.kill(pid, 0))
     assert.equal(peer!.readyState, WebSocket.OPEN, 'Socket loss must keep the upstream connection')
-    assert.match(JSON.stringify((await tool('Read', { file_path: file })).result), /after/)
     receipt({ id: 'offline-refusal', text: rejectedText,
       state: 'cancelled', rejected: true })
     peer!.send(JSON.stringify({ type: 'streaming:delta', sessionId: 'fixture-session', msgId: 'stream-turn', blockIdx: 0, appendText: ' during absence', kind: 'text' }))

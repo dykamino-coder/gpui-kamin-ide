@@ -1,9 +1,10 @@
+import { testDirectory } from '../../../test-support/test-directory.mts'
 // Live tail wake-ups: a change signal that lands while a tail read is running
 // must not be lost (it left the newest records waiting for the 10s safety
 // poll under load), and an outside poke never reads before tailing started.
 import { afterEach, expect, it } from 'vitest'
 import { appendFileSync } from 'node:fs'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { JsonlWatcher } from './jsonl-watcher'
@@ -24,7 +25,7 @@ const line = (i: number) =>
   }) + '\n'
 
 async function setup(onSend: (entries: JsonlEntry[]) => void) {
-  const dir = await mkdtemp(join(tmpdir(), 'tail-wakeup-'))
+  const dir = await testDirectory(join(tmpdir(), 'tail-wakeup-'))
   dirs.push(dir)
   const file = join(dir, 'conv.jsonl')
   await writeFile(file, '')

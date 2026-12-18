@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 // End-to-end over the real JSON-RPC transport to test-support/fake-codex.mjs:
 // the ChatGPT chat commands /review, /mcp, /skills and /cost send the request
 // codex's own TUI sends, and answer with what app-server returned.
@@ -13,7 +14,7 @@ import { costCommand, mcpCommand, reviewCommand, skillsCommand, type CommandTarg
 import { codexChatCommand, undeclaredCodexCommands } from '../pty/session-codex'
 
 const FAKE_CODEX = fileURLToPath(new URL('../../../test-support/fake-codex.mjs', import.meta.url))
-const home = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-commands-'))
+const home = testDirectorySync(path.join(os.tmpdir(), 'codex-commands-'))
 const runtime = new CodexRuntime({
   home: path.join(home, 'codex-home'),
   command: { command: process.execPath, args: [FAKE_CODEX] },

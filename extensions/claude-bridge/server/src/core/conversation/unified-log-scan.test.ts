@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -8,7 +9,7 @@ import { cutTornTail, lastUuidIn, readLogEntries, seedUnifiedLog, UnifiedLog, wh
 
 let dir = ''
 beforeEach(() => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'unified-scan-'))
+  dir = testDirectorySync(path.join(os.tmpdir(), 'unified-scan-'))
   UnifiedLog.resetForTests()
 })
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }))

@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -15,7 +16,7 @@ function rollout(root = 'sessions'): string {
 }
 
 beforeEach(() => {
-  home = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-forget-'))
+  home = testDirectorySync(path.join(os.tmpdir(), 'codex-forget-'))
 })
 afterEach(() => fs.rmSync(home, { recursive: true, force: true }))
 

@@ -1,3 +1,4 @@
+import { testDirectory } from '../../../test-support/test-directory.mts'
 import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -14,7 +15,7 @@ let store: McpTaskStore
 const limits = { ...TASK_LIMITS }
 beforeEach(async () => {
   vi.useFakeTimers()
-  directory = await fs.mkdtemp(path.join(os.tmpdir(), 'task-metadata-'))
+  directory = await testDirectory(path.join(os.tmpdir(), 'task-metadata-'))
   store = new McpTaskStore(directory)
 })
 afterEach(async () => {

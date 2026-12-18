@@ -1,6 +1,7 @@
+import { testDirectory } from '../../../test-support/test-directory.mts'
 import { afterEach, expect, it, vi } from 'vitest'
 import fsp from 'node:fs/promises'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { SubagentFiles } from './subagent-files'
@@ -11,7 +12,7 @@ afterEach(async () => {
   for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true })
 })
 async function fixture() {
-  const dir = await mkdtemp(join(tmpdir(), 'subagent-call-'))
+  const dir = await testDirectory(join(tmpdir(), 'subagent-call-'))
   dirs.push(dir)
   const write = (file: string, call: string) =>
     writeFile(join(dir, 'agent-' + file + '.meta.json'), JSON.stringify({ toolUseId: call }))

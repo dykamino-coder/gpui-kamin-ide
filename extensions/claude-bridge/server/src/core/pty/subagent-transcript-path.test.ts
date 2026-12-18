@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import { afterEach, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -9,7 +10,7 @@ afterEach(() => {
   for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true, force: true })
 })
 function fixture() {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-export-'))
+  const root = testDirectorySync(path.join(os.tmpdir(), 'agent-export-'))
   roots.push(root)
   const directory = path.join(root, 'conversation', 'subagents')
   fs.mkdirSync(directory, { recursive: true })

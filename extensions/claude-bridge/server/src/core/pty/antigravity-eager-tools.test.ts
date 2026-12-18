@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -76,7 +77,7 @@ describe('undeclaredBuiltins', () => {
     )
 
   async function scan(db: Buffer, wal?: Buffer, signal?: AbortSignal) {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-declarations-'))
+    const dir = testDirectorySync(path.join(os.tmpdir(), 'agy-declarations-'))
     const file = path.join(dir, 'steps.db')
     try {
       fs.writeFileSync(file, db)
@@ -115,7 +116,7 @@ describe('undeclaredBuiltins', () => {
 })
 
 describe('bridgeToolGate', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-gate-'))
+  const dir = testDirectorySync(path.join(os.tmpdir(), 'agy-gate-'))
   const root = path.join(dir, 'mcp', 'bridge')
   fs.mkdirSync(path.join(root, 'nested'), { recursive: true })
   // ext_9.json: another chat's tool — agy writes every chat's schemas into this one folder.

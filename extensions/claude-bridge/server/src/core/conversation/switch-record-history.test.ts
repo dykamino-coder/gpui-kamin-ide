@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import 'reflect-metadata'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -22,7 +23,7 @@ let tmp = ''
 let envBefore: { HOME?: string; USERPROFILE?: string } = {}
 
 beforeEach(() => {
-  tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-switch-hist-'))
+  tmp = testDirectorySync(path.join(os.tmpdir(), 'bridge-switch-hist-'))
   holder.dataDir = path.join(tmp, 'data')
   envBefore = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE }
   process.env.HOME = tmp

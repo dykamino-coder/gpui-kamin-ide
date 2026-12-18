@@ -1,3 +1,4 @@
+import { testDirectory } from '../../../test-support/test-directory.mts'
 // Real HTTP handler and task persistence, synthetic WS only; no CLI or host profile.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
@@ -22,7 +23,10 @@ vi.mock('./session-ws', () => ({ getSessionWs: vi.fn() }))
 vi.mock('./session-io', () => ({ sendToClient: mock.send }))
 vi.mock('../logging', () => ({ debugLog: vi.fn(), warnLog: vi.fn(), errorLog: vi.fn() }))
 vi.mock('../events/bus', () => ({ eventBus: { emit: vi.fn() } }))
-let tasks: typeof import('./mcp-tasks')
+// Загрузка графа модулей не является частью HTTP-сценария или его дедлайна.
+mock.home = await testDirectory(path.join(os.tmpdir(), 'kamin-mcp-wire-'))
+const tasks = await import('./mcp-tasks')
+const { handleMcpRequest } = await import('./mcp-http-handler')
 let deliveryTick: () => void
 let app: Hono
 let session: PtySession
@@ -76,9 +80,6 @@ async function create(command = 'synthetic long command') {
   return handle.taskId as string
 }
 beforeAll(async () => {
-  mock.home = await fs.mkdtemp(path.join(os.tmpdir(), 'kamin-mcp-wire-'))
-  tasks = await import('./mcp-tasks')
-  const { handleMcpRequest } = await import('./mcp-http-handler')
   app = new Hono().post('/mcp/:sessionId', handleMcpRequest)
   session = {
     id: 'first-pty',

@@ -12,7 +12,7 @@ vi.mock('../../pty/session-manager', () => ({ getAllSessions: () => [] }))
 let instance: DuckDBInstance
 let db: DuckDBConnection
 beforeEach(async () => {
-  instance = await DuckDBInstance.create(':memory:')
+  instance = await DuckDBInstance.create(':memory:', { threads: '1', memory_limit: '256MB' })
   db = await instance.connect()
   state.db = db
   await initSchema(db)

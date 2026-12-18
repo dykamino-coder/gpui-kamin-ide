@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 // Fault-injection contract with real WS sockets; production client owns retries.
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
@@ -12,7 +13,7 @@ it.each([
   { type: 'mcp:response', result: 'Error: synthetic failure' },
   { type: 'mcp:denied', result: 'synthetic denial' },
 ])('cuts $result before delivery, then permits exactly one explicit retry', async ({ type, result }) => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fake-transport-'))
+  const root = testDirectorySync(path.join(os.tmpdir(), 'fake-transport-'))
   const upstream = new WebSocketServer({ host: '127.0.0.1', port: 0 })
   await once(upstream, 'listening')
   const frames: unknown[] = []
@@ -44,7 +45,7 @@ it.each([
 })
 describe('transport disconnection control', () => {
   it('disconnects live pairs using the external barrier without persisting messages', async () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fake-disconnect-'))
+    const root = testDirectorySync(path.join(os.tmpdir(), 'fake-disconnect-'))
     const upstream = new WebSocketServer({ host: '127.0.0.1', port: 0 })
     await once(upstream, 'listening')
     const proxy = await startTransportProxy({ root, targetPort: (upstream.address() as any).port, port: 0 })

@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 // The history block a joining engine's first turn carries is delivered once:
 // two messages prepared before either is accepted must not both carry it.
 import 'reflect-metadata'
@@ -15,7 +16,7 @@ afterEach(() => {
 })
 
 function conversation(pendingContextSubmissionId: string | null = null) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'turn-context-'))
+  const dir = testDirectorySync(path.join(os.tmpdir(), 'turn-context-'))
   dirs.push(dir)
   const manifest: ConversationManifest = {
     version: 1,

@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -37,7 +38,7 @@ function guard(event: string, matcher: string) {
 }
 beforeEach(() => {
   sessions = [chat('one', 'owner', 'a', 1), chat('two', 'owner', 'b'), chat('three', 'other', 'a')]
-  paths.home = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-tool-hooks-'))
+  paths.home = testDirectorySync(path.join(os.tmpdir(), 'bridge-tool-hooks-'))
   fs.mkdirSync(path.join(paths.home, 'owner', 'a'), { recursive: true })
   fs.writeFileSync(path.join(paths.home, 'owner', 'a', 'codex-tool-hooks.json'), '[]')
   vi.mocked(dispatchHook).mockReset().mockResolvedValue(success)

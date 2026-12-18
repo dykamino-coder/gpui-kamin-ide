@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import 'reflect-metadata'
 import fs from 'node:fs'
 import http from 'node:http'
@@ -57,7 +58,7 @@ function listen(server: net.Server): Promise<number> {
 }
 
 beforeAll(async () => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-net-probe-'))
+  dir = testDirectorySync(path.join(os.tmpdir(), 'codex-net-probe-'))
   const ca = await privateCa()
   caFile = path.join(dir, 'corp-ca.pem')
   fs.writeFileSync(caFile, ca.certPem)

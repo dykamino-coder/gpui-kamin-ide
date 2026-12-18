@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import 'reflect-metadata'
 import { afterEach, describe, expect, it } from 'vitest'
 import fs from 'fs'
@@ -8,7 +9,7 @@ import { buildSessionClaudeArgs, cliDebugLogPath, getSessionPluginDirs } from '.
 const tempDirs: string[] = []
 
 function tempDir(): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-plugin-args-'))
+  const dir = testDirectorySync(path.join(os.tmpdir(), 'bridge-plugin-args-'))
   tempDirs.push(dir)
   return dir
 }

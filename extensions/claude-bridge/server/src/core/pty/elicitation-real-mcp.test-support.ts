@@ -1,10 +1,11 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 // The real parts around an MCP elicitation, for elicitation-real-mcp.test.ts:
 // a real MCP server process (test-support/elicitation-mcp-server.mjs) behind a
 // stdio client, and the chat client's socket, which runs a relayed hook as the
 // client host does — a real process with the hook input on its stdin
 // (test-support/elicitation-hook.mjs) — and records the cards it was sent.
 import { spawn, type ChildProcess } from 'node:child_process'
-import { EventEmitter } from 'node:events'
+import { EventEmitter, once } from 'node:events'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -25,13 +26,18 @@ type Frame = { id?: string | number; method?: string; params?: Record<string, un
 /** A stdio MCP client over the real server process. */
 export class McpServerProcess {
   private readonly proc: ChildProcess
+  private readonly closed: Promise<unknown>
   private readonly replies = new Map<string | number, (result: unknown) => void>()
   private next = 1
   /** How the client answers the server's `elicitation/create`: the adapter under test. */
   onElicitation: (params: Record<string, unknown>) => Promise<unknown> = async () => ({ action: 'cancel' })
 
   constructor() {
-    this.proc = spawn(process.execPath, [support('elicitation-mcp-server.mjs')], { stdio: ['pipe', 'pipe', 'inherit'] })
+    this.proc = spawn(process.execPath, [support('elicitation-mcp-server.mjs')], {
+      stdio: ['pipe', 'pipe', 'inherit'],
+      windowsHide: true,
+    })
+    this.closed = once(this.proc, 'close')
     createInterface({ input: this.proc.stdout! }).on('line', (line) => this.receive(JSON.parse(line) as Frame))
   }
 
@@ -74,8 +80,9 @@ export class McpServerProcess {
     return JSON.parse(result.content[0].text)
   }
 
-  stop(): void {
-    this.proc.kill()
+  async stop(): Promise<void> {
+    if (this.proc.exitCode === null && this.proc.signalCode === null) this.proc.kill()
+    await this.closed
   }
 }
 
@@ -98,7 +105,10 @@ export class ClientSocket extends EventEmitter {
   private execute(message: Record<string, unknown>): Promise<void> {
     return new Promise((resolve) => {
       const start = Date.now()
-      const proc = spawn(message.command as string, (message.args as string[]) ?? [], { stdio: 'pipe' })
+      const proc = spawn(message.command as string, (message.args as string[]) ?? [], {
+        stdio: 'pipe',
+        windowsHide: true,
+      })
       let stdout = ''
       let stderr = ''
       proc.stdout.on('data', (chunk) => (stdout += chunk))
@@ -160,7 +170,7 @@ export function registerHooks(session: PtySession, engine: AgentEngineId, settin
 
 /** A hook declaration whose executions are logged, one JSON line each. */
 export function loggedHooks() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-elicitation-'))
+  const dir = testDirectorySync(path.join(os.tmpdir(), 'bridge-elicitation-'))
   const file = (name: string) => path.join(dir, `${name}.jsonl`)
   return {
     /** The command a user declares: `node elicitation-hook.mjs <log> <behaviour>`. */

@@ -1,5 +1,6 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import 'reflect-metadata'
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
+import { mkdirSync, writeFileSync, rmSync } from 'node:fs'
 import os, { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -17,7 +18,7 @@ const ts = '2026-11-10T12:00:00.000Z'
 const SESSION = 'claude-native'
 
 beforeAll(async () => {
-  dir = mkdtempSync(join(tmpdir(), 'bridge-records-accounting-'))
+  dir = testDirectorySync(join(tmpdir(), 'bridge-records-accounting-'))
   vi.spyOn(process, 'cwd').mockReturnValue(dir)
   vi.spyOn(os, 'homedir').mockReturnValue(dir)
   vi.resetModules()

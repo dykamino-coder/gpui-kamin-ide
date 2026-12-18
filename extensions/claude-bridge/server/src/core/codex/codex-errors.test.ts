@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -111,7 +112,7 @@ describe('VirtualPty', () => {
 
 describe('transcriptEngine', () => {
   it('tells codex projections from Claude transcripts', () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'engine-'))
+    const dir = testDirectorySync(path.join(os.tmpdir(), 'engine-'))
     try {
       const codex = path.join(dir, 'a.jsonl')
       const claude = path.join(dir, 'b.jsonl')

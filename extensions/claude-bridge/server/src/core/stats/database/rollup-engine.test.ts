@@ -1,5 +1,6 @@
+import { testDirectorySync } from '../../../../test-support/test-directory.mts'
 import 'reflect-metadata'
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
@@ -17,7 +18,7 @@ let app: Hono
 const timestamp = new Date().toISOString()
 
 beforeAll(async () => {
-  dir = mkdtempSync(join(tmpdir(), 'bridge-rollup-engine-'))
+  dir = testDirectorySync(join(tmpdir(), 'bridge-rollup-engine-'))
   vi.spyOn(process, 'cwd').mockReturnValue(dir)
   vi.resetModules()
   lc = await import('./lifecycle')

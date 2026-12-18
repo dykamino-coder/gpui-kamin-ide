@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import 'reflect-metadata'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -18,7 +19,7 @@ import { FrameSocket as FakeSocket } from './testing/frame-socket'
 
 const dirs: string[] = []
 function tempDir(prefix: string): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix))
+  const dir = testDirectorySync(path.join(os.tmpdir(), prefix))
   dirs.push(dir)
   return dir
 }

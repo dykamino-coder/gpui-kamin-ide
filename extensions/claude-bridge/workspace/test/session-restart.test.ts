@@ -49,12 +49,19 @@ test('real host restores open conversations, titles and active selection from di
     const runtime = await startRuntimeProcess(root, tmp, home, upstreamUrl, cleanup)
     const login = await fetch(runtime.ready.origin + '/auth/login', { method: 'POST',
       headers: { Origin: runtime.ready.origin, 'Content-Type': 'application/json' }, body: JSON.stringify({ token: 'synthetic-workspace-token' }) })
+    await login.arrayBuffer()
     const socket = new WebSocket(runtime.ready.origin.replace('http:', 'ws:') + '/bridge',
       { headers: { Origin: runtime.ready.origin, Cookie: login.headers.get('set-cookie')!.split(';')[0] } })
     const frames: any[] = [], events = new EventEmitter()
     socket.on('message', raw => { frames.push(JSON.parse(raw.toString())); events.emit('frame') })
     await once(socket, 'open')
-    cleanup.push(() => socket.terminate())
+    async function closeSocket() {
+      if (socket.readyState === WebSocket.CLOSED) return
+      const closed = once(socket, 'close')
+      socket.terminate()
+      await closed
+    }
+    cleanup.push(closeSocket)
     let id = 0
     return { frames, events, send(channel: string, ...args: unknown[]) { socket.send(JSON.stringify({ kind: 'send', channel, args })) },
       async invoke(channel: string, ...args: unknown[]) {
@@ -64,11 +71,11 @@ test('real host restores open conversations, titles and active selection from di
         assert.equal(reply.ok, true, channel)
         return reply.result
       }, async stop(crash = false) {
-        socket.close()
+        await closeSocket()
         if (!crash) runtime.child.send('shutdown')
         else if (process.platform === 'win32') endProcessTreeSync(runtime.child.pid)
         else runtime.child.kill('SIGKILL')
-        await runtime.exited
+        await runtime.closed
       } }
   }
   async function todo(sessionId: string, requestId: string, todos?: unknown[]) {
@@ -102,6 +109,7 @@ test('real host restores open conversations, titles and active selection from di
   assert.match(restoredDraft.manifest, /^[a-f0-9]{64}$/)
   assert.equal(upstreamFrames.filter(f => f.type === 'session:submitText' && f.submissionId === 'offline-identity').length, 0)
   const secondTab = await view.invoke('session:resume', { cwd: root, conversationId: second })
+  await waitFrame(view.frames, view.events, f => f.channel === 'connection-state-changed' && f.args[0] === secondTab && f.args[1].status === 'connected' && f.args[1].sessionId === second)
   view.send('tab:switch', firstTab)
   const before = await view.invoke('tab:list')
   assert.equal(await view.invoke('tab:get-active'), firstTab)

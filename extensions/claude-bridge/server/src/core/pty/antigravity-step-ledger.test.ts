@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 // A long Antigravity history: its projected steps stay on disk and are read in
 // pages; only a bounded window of them is kept in memory, on first projection,
 // on resume, after a repeated old line, a /rewind far back and a rewritten file.
@@ -15,7 +16,7 @@ let root: string
 let input: string
 let output: string
 beforeEach(() => {
-  root = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-ledger-'))
+  root = testDirectorySync(path.join(os.tmpdir(), 'agy-ledger-'))
   input = path.join(root, 'transcript.jsonl')
   output = path.join(root, 'projected.jsonl')
 })

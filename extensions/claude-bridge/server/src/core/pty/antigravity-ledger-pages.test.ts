@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -7,7 +8,7 @@ import { StepLedger } from './antigravity-step-ledger'
 let root: string
 let file: string
 beforeEach(() => {
-  root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-steps-'))
+  root = testDirectorySync(path.join(os.tmpdir(), 'bridge-steps-'))
   file = path.join(root, 'history.steps')
 })
 afterEach(() => {

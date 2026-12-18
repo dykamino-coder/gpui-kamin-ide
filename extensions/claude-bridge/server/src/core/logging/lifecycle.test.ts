@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 // Filesystem bounds/privacy and failure isolation on the production journal.
 import fs from 'node:fs'
 import os from 'node:os'
@@ -7,7 +8,7 @@ import { lifecycleLog, LIFECYCLE_BACKUPS, LIFECYCLE_FILE_BYTES } from './lifecyc
 
 let directory: string
 beforeEach(() => {
-  directory = fs.mkdtempSync(path.join(process.env.BRIDGE_TEST_TMP || os.tmpdir(), 'lifecycle-files-'))
+  directory = testDirectorySync(path.join(process.env.BRIDGE_TEST_TMP || os.tmpdir(), 'lifecycle-files-'))
   vi.stubEnv('BRIDGE_LIFECYCLE_LOG_DIR', directory)
 })
 afterEach(() => {

@@ -1,5 +1,6 @@
 import '../packages/test-support/setup.mjs'
 import path from 'node:path'
+import { availableParallelism } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { bridgeHostDependencies } from './build-packages.mjs'
 
@@ -29,6 +30,8 @@ export default {
     ],
   },
   test: {
+    // Integration workers also launch shells, Git and native build services.
+    maxWorkers: Math.min(2, availableParallelism()),
     fsModuleCachePath: `${process.env.HOME}/.vitest-cache`,
     setupFiles: [fileURLToPath(new URL('../packages/test-support/setup.mjs', import.meta.url))],
     // The client library's own suite runs here: this host is its first consumer.

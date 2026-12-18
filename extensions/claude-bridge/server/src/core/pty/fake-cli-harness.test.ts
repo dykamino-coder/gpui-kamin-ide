@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 // Exercise real child processes/PTY/JSONL watcher and loopback HTTP, no Claude account.
 import { afterEach, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
@@ -19,7 +20,7 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup()
 })
 function sandbox() {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-fake-'))
+  const root = testDirectorySync(path.join(os.tmpdir(), 'bridge-fake-'))
   cleanups.push(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }))
   const cwd = path.join(root, 'session')
   fs.mkdirSync(cwd)
@@ -38,6 +39,7 @@ function sandbox() {
 }
 function launch(s: ReturnType<typeof sandbox>, args: string[] = []) {
   const child = spawn(process.execPath, [fakeCliPath, ...args], { cwd: s.cwd, env: s.env, windowsHide: true })
+  const closed = once(child, 'close')
   let output = ''
   let errors = ''
   child.stdout.on('data', (data) => (output += data))
@@ -46,10 +48,10 @@ function launch(s: ReturnType<typeof sandbox>, args: string[] = []) {
   cleanups.push(async () => {
     if (child.exitCode === null && child.signalCode === null) {
       child.kill()
-      await once(child, 'exit')
     }
+    await closed
   })
-  return { child, output: () => output, errors: () => errors }
+  return { child, closed, output: () => output, errors: () => errors }
 }
 function entries(s: ReturnType<typeof sandbox>) {
   const dir = path.join(s.root, '.claude/projects', computeProjectSlug(s.cwd))
@@ -84,7 +86,7 @@ describe('credential-free fake Claude', { timeout: 0 }, () => {
     const s = sandbox()
     s.env.NODE_ENV = 'production'
     const cli = launch(s)
-    await once(cli.child, 'exit')
+    await cli.closed
     expect(cli.child.exitCode).not.toBe(0)
     expect(cli.errors()).toContain('dev/test only')
     expect(entries(s)).toEqual([])
@@ -120,7 +122,13 @@ describe('credential-free fake Claude', { timeout: 0 }, () => {
     })
     server.listen(0, '127.0.0.1')
     await once(server, 'listening')
-    cleanups.push(() => new Promise<void>((done) => server.close(() => done())))
+    cleanups.push(
+      () =>
+        new Promise<void>((done) => {
+          server.closeAllConnections()
+          server.close(() => done())
+        }),
+    )
     const { port } = server.address() as { port: number }
     const names = ['SessionStart', 'UserPromptSubmit', 'Stop']
     const hooks = Object.fromEntries(
@@ -129,7 +137,6 @@ describe('credential-free fake Claude', { timeout: 0 }, () => {
     const settings = path.join(s.cwd, 'hooks.json')
     fs.writeFileSync(settings, JSON.stringify({ hooks }))
     const cli = launch(s, [...flags, '--settings', settings])
-    await expect.poll(() => events.length).toBe(1)
     const started = Date.now()
     await command(cli.child, s, '/fake-note mode')
     expect(events).toEqual(names.map((event) => ({ event, mode: event === 'SessionStart' ? undefined : expected })))
@@ -160,7 +167,7 @@ describe('credential-free fake Claude', { timeout: 0 }, () => {
     await expect.poll(() => entries(s).filter((e) => e.type === 'assistant').length).toBe(2)
     const id = entries(s)[0].sessionId
     cli.child.kill()
-    await once(cli.child, 'exit')
+    await cli.closed
     const resumed = launch(s, ['--resume', id])
     await command(resumed.child, s, '/fake-compact-missing')
     expect(new Set(entries(s).map((e) => e.sessionId))).toEqual(new Set([id]))

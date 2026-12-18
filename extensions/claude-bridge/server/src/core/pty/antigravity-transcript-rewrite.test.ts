@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 // agy's /rewind that rewrites transcript.jsonl instead of appending to it
 // (board item ag-rewind-transcript). The chat must show the new branch under
 // the last step left unchanged, with its own uuids, as for an appended rewind
@@ -12,7 +13,7 @@ let root: string
 let input: string
 let output: string
 beforeEach(() => {
-  root = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-rewrite-'))
+  root = testDirectorySync(path.join(os.tmpdir(), 'agy-rewrite-'))
   input = path.join(root, 'transcript.jsonl')
   output = path.join(root, 'projected.jsonl')
 })

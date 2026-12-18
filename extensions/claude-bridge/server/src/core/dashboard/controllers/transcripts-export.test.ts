@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../../test-support/test-directory.mts'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -19,7 +20,7 @@ afterEach(() => {
 
 it.each([false, true])('scopes listing and byte ranges to the owner (hidden token=%s)', async (hidden) => {
   const parent = !hidden && os.tmpdir().length > 50 ? os.homedir() : os.tmpdir()
-  root = fs.mkdtempSync(path.join(parent, 'export-test-'))
+  root = testDirectorySync(path.join(parent, 'export-test-'))
   const home = hidden ? path.join(root, 'x'.repeat(Math.max(1, 201 - root.length))) : root
   vi.stubEnv('HOME', home)
   vi.stubEnv('USERPROFILE', home)

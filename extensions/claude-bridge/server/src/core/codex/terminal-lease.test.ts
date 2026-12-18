@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -30,7 +31,7 @@ function fakeRuntime(home: string, account: () => { type: string; email: string 
 }
 
 it('keeps the shared app-server and its chats running while a Codex terminal is open', async () => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-terminal-'))
+  const home = testDirectorySync(path.join(os.tmpdir(), 'bridge-terminal-'))
   signIn(home, 'account-a')
   const { runtime, processes } = fakeRuntime(home, () => ({ type: 'chatgpt', email: 'a@example.test' }))
   const changed = vi.fn()
@@ -60,7 +61,7 @@ it('keeps the shared app-server and its chats running while a Codex terminal is 
 })
 
 it('moves new chats and the account to a new app-server as soon as the terminal changes the sign-in', async () => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-terminal-'))
+  const home = testDirectorySync(path.join(os.tmpdir(), 'bridge-terminal-'))
   signIn(home, 'account-a')
   let email = 'a@example.test'
   const { runtime, processes } = fakeRuntime(home, () => ({ type: 'chatgpt', email }))
@@ -95,7 +96,7 @@ it('moves new chats and the account to a new app-server as soon as the terminal 
 })
 
 it('replaces an idle app-server right after the terminal signs out', async () => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-terminal-'))
+  const home = testDirectorySync(path.join(os.tmpdir(), 'bridge-terminal-'))
   signIn(home, 'account-a')
   let account: { type: string; email: string } | null = { type: 'chatgpt', email: 'a@example.test' }
   const { runtime, processes } = fakeRuntime(home, () => account)
@@ -117,7 +118,7 @@ it('replaces an idle app-server right after the terminal signs out', async () =>
 })
 
 it('takes a half-written auth.json for no change, and tells a terminal logout from an account change', async () => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-terminal-'))
+  const home = testDirectorySync(path.join(os.tmpdir(), 'bridge-terminal-'))
   signIn(home, 'account-a')
   const { runtime, processes } = fakeRuntime(home, () => ({ type: 'chatgpt', email: 'a@example.test' }))
   try {
@@ -147,7 +148,7 @@ it('takes a half-written auth.json for no change, and tells a terminal logout fr
 })
 
 it('sees a sign-in change written whole only after the terminal closed on a half-written auth.json', async () => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-terminal-'))
+  const home = testDirectorySync(path.join(os.tmpdir(), 'bridge-terminal-'))
   signIn(home, 'account-a')
   const { runtime } = fakeRuntime(home, () => ({ type: 'chatgpt', email: 'b@example.test' }))
   try {
@@ -166,7 +167,7 @@ it('sees a sign-in change written whole only after the terminal closed on a half
 })
 
 it('takes no change from a terminal opened while auth.json was half-written', async () => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-terminal-'))
+  const home = testDirectorySync(path.join(os.tmpdir(), 'bridge-terminal-'))
   signIn(home, 'account-a')
   const { runtime, processes } = fakeRuntime(home, () => ({ type: 'chatgpt', email: 'a@example.test' }))
   try {
@@ -185,7 +186,7 @@ it('takes no change from a terminal opened while auth.json was half-written', as
 })
 
 it('identifies the sign-in by mode and account id only', () => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-terminal-id-'))
+  const home = testDirectorySync(path.join(os.tmpdir(), 'bridge-terminal-id-'))
   try {
     expect(codexAuthIdentity(home)).toBe('signed-out')
     signIn(home, 'account-a')
@@ -212,7 +213,7 @@ it('identifies the sign-in by mode and account id only', () => {
 })
 
 it('prepares the runtime home before the first CLI and honors its container environment', async () => {
-  const operator = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-terminal-env-'))
+  const operator = testDirectorySync(path.join(os.tmpdir(), 'bridge-terminal-env-'))
   const home = path.join(operator, '.codex')
   const homeProbe = vi.spyOn(os, 'homedir').mockReturnValue(operator)
   const startHost = vi.fn(

@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -127,7 +128,7 @@ describe('session context a codex thread has not seen', () => {
 
 describe('effort choices saved across Bridge versions', () => {
   it('restores the legacy Extra high alias and the native Max selection', () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-choice-'))
+    const root = testDirectorySync(path.join(os.tmpdir(), 'bridge-choice-'))
     const filename = path.join(root, 'codex-choice-thread.json')
     try {
       fs.writeFileSync(filename, JSON.stringify({ effort: 'max' }))

@@ -1,11 +1,12 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { testDirectory } from '../../../test-support/test-directory.mts'
+import { rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { expect, it } from 'vitest'
 import { recentConsoleMessages } from './console-history'
 
 it('restores only visible messages in this thread, in saved order, from a bounded tail', async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), 'codex-console-'))
+  const dir = await testDirectory(path.join(tmpdir(), 'codex-console-'))
   const file = path.join(dir, 'session.jsonl')
   const row = (role: string, content: unknown, overrides = {}) =>
     JSON.stringify({
@@ -45,7 +46,7 @@ it('restores only visible messages in this thread, in saved order, from a bounde
 })
 
 it('renders transferred turns from earlier engines and switch notices from a unified log', async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), 'codex-console-multi-'))
+  const dir = await testDirectory(path.join(tmpdir(), 'codex-console-multi-'))
   const file = path.join(dir, 'unified.jsonl')
   try {
     await writeFile(

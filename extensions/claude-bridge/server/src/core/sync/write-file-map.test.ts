@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import os from 'node:os'
@@ -7,7 +8,7 @@ import { writeFileMap } from './write-file-map'
 
 let root: string
 beforeEach(() => {
-  root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-file-map-'))
+  root = testDirectorySync(path.join(os.tmpdir(), 'bridge-file-map-'))
 })
 afterEach(() => {
   vi.restoreAllMocks()

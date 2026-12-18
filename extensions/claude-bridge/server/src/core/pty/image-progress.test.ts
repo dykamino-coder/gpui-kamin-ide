@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -42,7 +43,7 @@ it('tracks concurrent Codex calls through failure, completion and interruption w
 })
 
 it('Antigravity only signals a pending native generate_image call', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-generation-'))
+  const root = testDirectorySync(path.join(os.tmpdir(), 'agy-generation-'))
   try {
     const input = path.join(root, 'transcript.jsonl')
     const transcript = new AntigravityTranscript(input, path.join(root, 'out.jsonl'), 'native', vi.fn())

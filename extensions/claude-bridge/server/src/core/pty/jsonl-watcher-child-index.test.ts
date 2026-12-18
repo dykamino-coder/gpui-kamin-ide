@@ -1,5 +1,6 @@
+import { testDirectory } from '../../../test-support/test-directory.mts'
 import { afterEach, expect, it } from 'vitest'
-import { appendFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { appendFile, mkdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { JsonlWatcher } from './jsonl-watcher'
@@ -35,7 +36,7 @@ const launched = (call: string, child: string) =>
 // running engine's folder, so an Antigravity child and a Claude teammate of the
 // earlier segment lost their models (the tile then had only the transcript row).
 it('after an engine switch keeps every segment’s children, each with the model its journal names', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'paged-child-segments-'))
+  const dir = await testDirectory(join(tmpdir(), 'paged-child-segments-'))
   dirs.push(dir)
   const file = join(dir, 'unified.jsonl')
   await writeFile(file, spawn('call-a') + launched('call-a', 'agy1') + spawn('toolu_t'))
@@ -94,7 +95,7 @@ it('after an engine switch keeps every segment’s children, each with the model
 })
 
 it('sends every child at any depth with the segment index, with no child reader open', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'paged-child-index-'))
+  const dir = await testDirectory(join(tmpdir(), 'paged-child-index-'))
   dirs.push(dir)
   const file = join(dir, 'conv.jsonl')
   await writeFile(file, spawn('call-c') + launched('call-c', 'c'))

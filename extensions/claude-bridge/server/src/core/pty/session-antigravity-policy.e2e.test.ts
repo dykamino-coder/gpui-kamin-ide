@@ -80,14 +80,15 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
         release = resolve
       })
     try {
-      const turn = own.send('tool read')
+      const finish = await own.start('tool read')
       await expect.poll(() => own.client.hookCalls.length, { timeout: 20_000 }).toBe(1)
       await upload('tok-a', 'user', { settings, skills: { 'fresh/SKILL.md': 'NEW_SKILL' } })
       release(success({ hookSpecificOutput: { permissionDecision: 'allow' } }))
-      await turn
+      await finish()
       expect(own.client.mcpCalls).toHaveLength(1)
       await expect.poll(() => own.loaded().skills.fresh, { timeout: 20_000 }).toBeTruthy()
     } finally {
+      release?.(success({ hookSpecificOutput: { permissionDecision: 'allow' } }))
       own.close()
     }
   }, 90_000)
@@ -101,13 +102,13 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
         release = resolve
       })
     try {
-      const turn = own.send('tool read')
+      const finish = await own.start('tool read')
       await expect.poll(() => own.client.hookCalls.length, { timeout: 20_000 }).toBe(1)
       const accepted = { settings: hookSettings('accepted-A'), skills: { 'fresh/SKILL.md': 'ACCEPTED_A' } }
       await upload('tok-a', 'user', accepted)
       await upload('tok-a', 'user', { ...accepted, commands: { 'fresh.md': 'CONFLICT_B' } })
       release(success({ hookSpecificOutput: { permissionDecision: 'allow' } }))
-      await turn
+      await finish()
       await expect.poll(() => own.loaded().skills.fresh, { timeout: 20_000 }).toBeTruthy()
       own.client.hookResponse = () => success({ hookSpecificOutput: { permissionDecision: 'allow' } })
       await own.send('tool read')
@@ -115,6 +116,7 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
       expect(own.client.mcpCalls).toHaveLength(1)
       expect(own.client.ws.readyState).toBe(WebSocket.OPEN)
     } finally {
+      release?.(success({ hookSpecificOutput: { permissionDecision: 'allow' } }))
       own.close()
     }
   }, 90_000)
@@ -128,7 +130,7 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
         release = resolve
       })
     try {
-      const turn = own.send('tool read')
+      const finish = await own.start('tool read')
       await expect.poll(() => own.client.mcpCalls.length, { timeout: 20_000 }).toBe(1)
       await upload('tok-a', 'user', {
         settings: JSON.stringify({
@@ -138,9 +140,10 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
         }),
       })
       release()
-      await turn
+      await finish()
       expect(JSON.stringify(own.client.frames)).toContain('result withheld')
     } finally {
+      release?.()
       own.close()
     }
   }, 90_000)

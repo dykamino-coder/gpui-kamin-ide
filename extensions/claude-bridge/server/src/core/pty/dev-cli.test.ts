@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 // Verify fail-closed selection and release packaging, including forced dev env.
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
@@ -66,7 +67,7 @@ describe('checkout-only fake CLI selection', () => {
   )
 
   it('a release-layout subprocess stays unreachable even with a forced development mode', () => {
-    const release = fs.mkdtempSync(path.join(os.tmpdir(), 'fake-release-'))
+    const release = testDirectorySync(path.join(os.tmpdir(), 'fake-release-'))
     try {
       const module = path.join(release, 'src/core/pty/dev-cli.ts')
       fs.mkdirSync(path.dirname(module), { recursive: true })

@@ -1,5 +1,5 @@
 import { root, files, chat, closeServers } from './antigravity-test-env.test-support'
-import { start, exited } from './antigravity-test-driver.test-support'
+import { start, exited, reloadRuntime } from './antigravity-test-driver.test-support'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
@@ -90,6 +90,7 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', { tim
     await closeServers()
     ;(await import('./antigravity-home')).releaseAntigravityHomeForTests()
     vi.resetModules()
+    await reloadRuntime()
     const third = await start({ dir: path.join(root, 'session-c') })
     expect(third.output()).toContain('signed-in')
     const sessionFiles = ['session-a', 'session-b', 'session-c'].flatMap((dir) => files(path.join(root, dir)))

@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import { describe, expect, it } from 'vitest'
 import { selectEngineHooks, hookCapability } from './hook-capabilities'
 import { clearSession, listSession, registerSessionHooks } from './registry'
@@ -11,7 +12,7 @@ import { mergeClientHooks } from './source-merger'
 describe('hook admission is independent from tool authorization', () => {
   for (const engine of ['claude', 'codex', 'antigravity'] as const) {
     it(`${engine}: isolates an unreadable settings file without losing a healthy plugin or its source`, () => {
-      const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hook-admission-'))
+      const root = testDirectorySync(path.join(os.tmpdir(), 'hook-admission-'))
       try {
         const settings = path.join(root, 'settings.json')
         const plugins = path.join(root, 'plugins.json')

@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import 'reflect-metadata'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'fs'
@@ -27,7 +28,7 @@ const tempDirs: string[] = []
 
 function tempDir(): string {
   const base = process.env.TMPDIR || '/tmp'
-  const dir = fs.mkdtempSync(path.join(base, 'bridge-session-settings-'))
+  const dir = testDirectorySync(path.join(base, 'bridge-session-settings-'))
   tempDirs.push(dir)
   return dir
 }
@@ -50,37 +51,50 @@ afterEach(() => {
 })
 
 describe('session settings skills integration', () => {
-  it('uses the exact user + project overlay on initial apply and refresh', () => {
-    const settingsDir = path.join(tempDir(), 'session')
-    write(settingsDir, 'CLAUDE.md', '# Session')
-    write(settingsDir, '.claude/skills/stale/SKILL.md', 'stale')
-    write(syncRoots.user, 'skills/shared/SKILL.md', 'user')
-    write(syncRoots.user, 'skills/user-only/SKILL.md', 'user-only')
-    write(syncRoots.project, 'skills/shared/SKILL.md', 'project')
-    write(syncRoots.project, 'skills/project-only/SKILL.md', 'project-only')
-
-    applySyncData(settingsDir, '0123456789abcdef', '/repo')
-
-    const destination = path.join(settingsDir, '.claude', 'skills')
-    expect(fs.existsSync(path.join(destination, 'stale/SKILL.md'))).toBe(false)
-    expect(fs.readFileSync(path.join(destination, 'shared/SKILL.md'), 'utf-8')).toBe('project')
-    expect(fs.readFileSync(path.join(destination, 'user-only/SKILL.md'), 'utf-8')).toBe('user-only')
-    expect(fs.readFileSync(path.join(destination, 'project-only/SKILL.md'), 'utf-8')).toBe('project-only')
-    expect(fs.existsSync(path.join(syncRoots.user, 'skills/project-only/SKILL.md'))).toBe(false)
-
-    fs.rmSync(path.join(syncRoots.project, 'skills'), {
-      recursive: true,
-      force: true,
+  describe('user + project overlay', () => {
+    let settingsDir: string
+    let destination: string
+    beforeEach(() => {
+      settingsDir = path.join(tempDir(), 'session')
+      destination = path.join(settingsDir, '.claude', 'skills')
+      write(settingsDir, 'CLAUDE.md', '# Session')
+      write(settingsDir, '.claude/skills/stale/SKILL.md', 'stale')
+      write(syncRoots.user, 'skills/shared/SKILL.md', 'user')
+      write(syncRoots.user, 'skills/user-only/SKILL.md', 'user-only')
+      write(syncRoots.project, 'skills/shared/SKILL.md', 'project')
+      write(syncRoots.project, 'skills/project-only/SKILL.md', 'project-only')
     })
-    fs.rmSync(path.join(syncRoots.user, 'skills/user-only'), {
-      recursive: true,
-      force: true,
-    })
-    applySyncData(settingsDir, '0123456789abcdef', '/repo')
 
-    expect(fs.existsSync(path.join(destination, 'project-only/SKILL.md'))).toBe(false)
-    expect(fs.existsSync(path.join(destination, 'user-only/SKILL.md'))).toBe(false)
-    expect(fs.readFileSync(path.join(destination, 'shared/SKILL.md'), 'utf-8')).toBe('user')
+    it('uses the exact overlay on initial apply', () => {
+      applySyncData(settingsDir, '0123456789abcdef', '/repo')
+
+      expect(fs.existsSync(path.join(destination, 'stale/SKILL.md'))).toBe(false)
+      expect(fs.readFileSync(path.join(destination, 'shared/SKILL.md'), 'utf-8')).toBe('project')
+      expect(fs.readFileSync(path.join(destination, 'user-only/SKILL.md'), 'utf-8')).toBe('user-only')
+      expect(fs.readFileSync(path.join(destination, 'project-only/SKILL.md'), 'utf-8')).toBe('project-only')
+      expect(fs.existsSync(path.join(syncRoots.user, 'skills/project-only/SKILL.md'))).toBe(false)
+    })
+
+    describe('refresh', () => {
+      beforeEach(() => {
+        applySyncData(settingsDir, '0123456789abcdef', '/repo')
+        fs.rmSync(path.join(syncRoots.project, 'skills'), {
+          recursive: true,
+          force: true,
+        })
+        fs.rmSync(path.join(syncRoots.user, 'skills/user-only'), {
+          recursive: true,
+          force: true,
+        })
+      })
+      it('removes absent skills and restores the user fallback', () => {
+        applySyncData(settingsDir, '0123456789abcdef', '/repo')
+
+        expect(fs.existsSync(path.join(destination, 'project-only/SKILL.md'))).toBe(false)
+        expect(fs.existsSync(path.join(destination, 'user-only/SKILL.md'))).toBe(false)
+        expect(fs.readFileSync(path.join(destination, 'shared/SKILL.md'), 'utf-8')).toBe('user')
+      })
+    })
   })
 
   it('keeps the Bridge team contract once and before synced instructions', () => {

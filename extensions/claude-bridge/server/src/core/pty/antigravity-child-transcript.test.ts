@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
@@ -8,7 +9,7 @@ import { AntigravityChildTranscript } from './antigravity-child-transcript'
 import { subagentTranscriptPath } from './subagent-transcript-path'
 
 it('publishes incremental child messages only after verifying sender and conversation', async () => {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'agy-reader-')))
+  const dir = fs.realpathSync(testDirectorySync(path.join(os.tmpdir(), 'agy-reader-')))
   try {
     const parent = randomUUID(),
       child = randomUUID()

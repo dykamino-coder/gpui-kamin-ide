@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -44,7 +45,7 @@ it.each([
   ['truncated write', 15, 8, Buffer.from([162, 1, 100]), undefined],
   ['unknown text encoding', 15, 8, message(20, Buffer.from([8, 1])), undefined],
 ] as const)('reads a transient native preview: %s', (_name, type, status, bytes, expected) => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-preview-'))
+  const root = testDirectorySync(path.join(os.tmpdir(), 'agy-preview-'))
   const id = '44f4c72d-53ff-4af7-8e70-edb4970f205e'
   try {
     fs.mkdirSync(path.join(root, 'conversations'))
@@ -84,7 +85,7 @@ it.each([
 })
 
 it('follows edits, locks, conversation switches and replaced databases during live polling', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-live-'))
+  const root = testDirectorySync(path.join(os.tmpdir(), 'agy-live-'))
   const id = '30af9b66-c0a6-40a8-95d3-85658961ef92'
   const other = '44f4c72d-53ff-4af7-8e70-edb4970f205e'
   const reader = new PlannerReader(root)
@@ -121,7 +122,7 @@ it('follows edits, locks, conversation switches and replaced databases during li
 })
 
 it('skips locked metadata promptly and reads again once the native writer releases it', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-lock-'))
+  const root = testDirectorySync(path.join(os.tmpdir(), 'agy-lock-'))
   const id = '30af9b66-c0a6-40a8-95d3-85658961ef92'
   fs.mkdirSync(path.join(root, 'conversations'))
   const db = new Database(path.join(root, 'conversations', id + '.db'))
@@ -146,7 +147,7 @@ it('skips locked metadata promptly and reads again once the native writer releas
 })
 
 it('reads only the requested native planner step and the CLI display setting', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-thinking-'))
+  const root = testDirectorySync(path.join(os.tmpdir(), 'agy-thinking-'))
   const id = '30af9b66-c0a6-40a8-95d3-85658961ef92'
   try {
     fs.mkdirSync(path.join(root, 'conversations'))
@@ -175,7 +176,7 @@ it.each([
   ['invalid settings shape', '[]', undefined],
   ['missing file', undefined, undefined],
 ] as const)('follows the native /thinking setting: %s', (_name, contents, expected) => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-thinking-setting-'))
+  const root = testDirectorySync(path.join(os.tmpdir(), 'agy-thinking-setting-'))
   try {
     if (contents !== undefined) fs.writeFileSync(path.join(root, 'settings.json'), contents)
     expect(antigravityThinkingExpanded(root)).toBe(expected)

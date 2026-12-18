@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -10,7 +11,7 @@ const entrypoint = fileURLToPath(new URL('../../../docker-entrypoint.sh', import
 describe.skipIf(process.platform === 'win32')('image-owned CLI installations', () => {
   for (const installation of ['writable', 'symlinked', 'mounted', 'read-only']) {
     it(`excludes ${installation} account launchers for all engines and preserves data across starts`, () => {
-      const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-cli-installations-'))
+      const tmp = testDirectorySync(path.join(os.tmpdir(), 'bridge-cli-installations-'))
       try {
         const home = path.join(tmp, 'home')
         const image = path.join(tmp, 'image-bin')

@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 // One fact for the chat's context meter, from what each engine itself reports.
 // Shapes are recorded ones (numbers only): codex 0.173 token reports, agy 1.5.x
 // status lines and a Claude status line.
@@ -57,7 +58,7 @@ const agyStarting = { ...agyBeforeTurn, context_window_size: 0, remaining_percen
 
 describe('codex: its own count of its context window', () => {
   it('resumes without appending the last report again and retains a new total in the same turn', () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-replay-'))
+    const dir = testDirectorySync(path.join(os.tmpdir(), 'codex-replay-'))
     try {
       const file = path.join(dir, 't.jsonl')
       const report = usage(codexAfterTurn, 475000)
@@ -175,7 +176,7 @@ describe('Antigravity: its status line count, zero included', () => {
   describe('in the journal', () => {
     let root: string
     beforeEach(() => {
-      root = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-context-'))
+      root = testDirectorySync(path.join(os.tmpdir(), 'agy-context-'))
     })
     afterEach(() => fs.rmSync(root, { recursive: true, force: true }))
 

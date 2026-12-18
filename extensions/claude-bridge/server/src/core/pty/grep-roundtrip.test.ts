@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 // Opt in after building ../workspace. Real HTTP/SSE → session WebSocket →
 // isolated BridgeHost → filesystem and back. Only identity, statistics and
 // the interactive provider are synthetic.
@@ -41,7 +42,7 @@ it.runIf(process.env.BRIDGE_GREP_ACCEPTANCE === '1')(
   'delivers workspace tools through MCP and the shared workspace host',
   async () => {
     const { tmpdir } = await vi.importActual<typeof import('node:os')>('node:os')
-    const root = fs.mkdtempSync(path.join(tmpdir(), 'bridge-grep-'))
+    const root = testDirectorySync(path.join(tmpdir(), 'bridge-grep-'))
     const project = path.join(root, 'workspace')
     fixture.home = path.join(root, 'server')
     const tmp = path.join(root, 'tmp')

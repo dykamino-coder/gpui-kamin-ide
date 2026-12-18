@@ -1,3 +1,4 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -34,7 +35,7 @@ const tool = {
 }
 
 beforeEach(() => {
-  state.root = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-hooks-'))
+  state.root = testDirectorySync(path.join(os.tmpdir(), 'agy-hooks-'))
   state.dispatch.mockReset().mockResolvedValue({ exitCode: 0, outcome: 'success', stdout: '', stderr: '' })
 })
 afterEach(() => {

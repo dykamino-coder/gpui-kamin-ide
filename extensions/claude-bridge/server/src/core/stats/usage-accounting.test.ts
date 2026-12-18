@@ -1,5 +1,6 @@
+import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import 'reflect-metadata'
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
+import { mkdirSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -15,7 +16,7 @@ const timestamp = '2026-10-01T12:00:00.000Z'
 const owner = { sessionId: 'main', tokenId: 'alice-token', userName: 'alice' }
 
 beforeAll(async () => {
-  dir = mkdtempSync(join(tmpdir(), 'bridge-accounting-'))
+  dir = testDirectorySync(join(tmpdir(), 'bridge-accounting-'))
   vi.spyOn(process, 'cwd').mockReturnValue(dir)
   vi.resetModules()
   lc = await import('./database/lifecycle')
