@@ -4,7 +4,8 @@ import type { AddressInfo } from 'node:net'
 import { WebSocketServer, WebSocket } from 'ws'
 import { json, readLogin } from './http-json.js'
 import { readSessionCookie, type WorkspaceAuthPolicy } from './auth.js'
-import { parseClientFrame } from '@kamin/bridge-contracts/workspace-protocol'
+import { parseClientFrame, wireAnswerFrame, wireRefusedFrame } from '@kamin/bridge-contracts/workspace-protocol'
+import { agreeWire } from '@kamin/bridge-contracts/wire-versions'
 import type { ClientView, HostAttachment, WorkspaceBackend } from './protocol.js'
 import { createPreviewFeed } from './preview-feed.js'
 import type { WorkspacePreview } from './preview.js'
@@ -197,6 +198,8 @@ export async function startWorkspaceServer(options: WorkspaceServerOptions) {
   wss.on('connection', socket => {
     let inflight = 0
     let attachment: HostAttachment
+    // The page's first command names its workspace wire (absent: 1, a page of 1.0.182).
+    let agreed = false, refused = false
     let stopPreview: (() => void) | undefined
     alive.add(socket)
     socket.on('pong', () => { alive.add(socket) })
@@ -215,6 +218,20 @@ export async function startWorkspaceServer(options: WorkspaceServerOptions) {
       let frame
       try { frame = parseClientFrame(raw.toString()) }
       catch { socket.close(4002, 'Invalid frame'); return }
+      if (refused) return
+      if (!agreed && (frame.kind === 'invoke' || frame.kind === 'send')) {
+        agreed = true
+        const wire = agreeWire('workspace', (frame as { wire?: unknown }).wire)
+        if (!wire.ok) {
+          refused = true
+          void view.postMessage(wireRefusedFrame(wire.refusal))
+            .finally(() => socket.close(4002, 'Workspace wire refused'))
+          return
+        }
+        // Only a page that named its wire reads the answer; a 1.0.182 page gets none.
+        const offered = (frame as { wire?: unknown }).wire
+        if (offered !== undefined) void view.postMessage(wireAnswerFrame(wire.version))
+      }
       inflight++
       void Promise.resolve().then(() => attachment.receive(frame)).catch(() => {
         // Backend replies carry handler errors. Unexpected failures close the view.

@@ -1,4 +1,5 @@
 import type { CommandSnapshot } from './commands'
+import type { WireRefusal } from './wire-versions'
 import type {
   AgentEngine,
   AgentPreferencesPayload,
@@ -70,6 +71,8 @@ export type ServerMessage =
     }
   | {
       type: 'session:created'
+      /** The session wire both sides speak (the client's WIRE.session or lower); absent: 1. */
+      wire?: number
       sessionEndProtocol?: 1
       /** Newest submission format the server reads. */
       submissionWire?: number
@@ -94,6 +97,7 @@ export type ServerMessage =
   /** The CLI of a `cliPending` session runs (same session, same transcript). */
   | {
       type: 'session:started'
+      wire?: number
       sessionEndProtocol?: 1
       submissionWire?: number
       clientElicitation?: number
@@ -124,6 +128,8 @@ export type ServerMessage =
       error: string
       fatal?: boolean
       configurationRejected?: boolean
+      /** The client's session wire is one this server cannot read (with retry: false). */
+      wireRefused?: WireRefusal
       /** The server stops the session and relays its SessionEnd on this
        *  socket first; session:closed ends it (sessionEndProtocol 1). */
       awaitClosed?: boolean
