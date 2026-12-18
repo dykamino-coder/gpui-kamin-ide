@@ -11,7 +11,6 @@
  "packages/client/host/jsonl-batcher.ts\twebcontents-send": 2,
  "packages/client/host/mcp-permission.ts\twebcontents-send": 2,
  "packages/client/host/mcp-pipeline.ts\twebcontents-send": 1,
- "packages/client/host/question-undelivered.ts\twebcontents-send": 1,
  "packages/client/host/session-close.ts\tframe-parse": 1,
  "packages/client/host/session-close.ts\tsocket-send": 1,
  "packages/client/host/session-frames.ts\twebcontents-send": 10,
