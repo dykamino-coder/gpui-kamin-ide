@@ -14,6 +14,7 @@ import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import type { ChatPermissionPolicy } from '@kamin/bridge-contracts/permission-policy'
 
 import type { SessionAgentInput } from './session-agent-input'
+import type { McpLogEntry } from './mcp-log'
 export type { SessionAgentInput } from './session-agent-input'
 
 // ---------------------------------------------------------------------------
@@ -25,19 +26,7 @@ export type { HostDeclaration } from '@kamin/bridge-contracts/client-tools'
 
 export type SessionState = 'starting' | 'running' | 'exiting' | 'exited'
 
-export interface McpLogEntry {
-  ts: number
-  method: string
-  status: 'ok' | 'error'
-  error?: string
-  durationMs?: number
-  /** Where a forwarded tool call spent its time (mcp-trace). */
-  phases?: import('../pty/mcp-trace').McpPhases
-  /** The MCP revision the session's engine negotiated. */
-  protocolVersion?: string
-  /** On initialize: the revision the engine asked for. */
-  requestedVersion?: string
-}
+export type { McpLogEntry }
 
 export interface SessionTeardown {
   startedAt: number

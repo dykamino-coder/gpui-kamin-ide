@@ -45,7 +45,6 @@ export function registerSessionRoutes(api: Hono): void {
         // Total columns) — recomputed on replay, incremented on tail.
         ...ptySessionCounters(s, persisted),
         mcpInitialized: s.mcpInitialized,
-        mcpProtocolVersion: s.mcpProtocolVersion ?? null,
         mcpLastError: s.mcpLastError,
         mcpLog: s.mcpLog.slice(-20), // last 20 entries
         cpuPercent: proc?.cpuPercent ?? null,
@@ -90,8 +89,6 @@ export function registerSessionRoutes(api: Hono): void {
     return c.json({
       sessionId: session.id,
       mcpInitialized: session.mcpInitialized,
-      mcpProtocolVersion: session.mcpProtocolVersion ?? null,
-      mcpRequestedVersion: session.mcpRequestedVersion ?? null,
       mcpLastError: session.mcpLastError,
       mcpCallCount: session.mcpCallCount,
       log: session.mcpLog,
