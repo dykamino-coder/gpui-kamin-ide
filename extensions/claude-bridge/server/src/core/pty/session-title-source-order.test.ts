@@ -33,13 +33,37 @@ it('cleans pasted-content wrappers once for prompt, engine and explicit titles',
   expect(sanitizeSessionTitle('<pasted_content id="private-identifier"></pasted_content>')).toBeNull()
 })
 
-it('replays a cached native name without promoting a prompt echo to a human rename', () => {
-  const row = { type: 'ai-title', aiTitle: 'Saved native name', nativeSaved: true } as any
-  const cached = extractTranscriptTitle(row)!
-  const session = { tokenId: 'owner', sessionTitle: null } as PtySession
-  acceptSessionTitle(session, cached.title, cached.source)
-  acceptSessionTitle(session, 'Replayed prompt', 'prompt')
-  expect(session.sessionTitle).toBe('Saved native name')
-  acceptSessionTitle(session, 'Claude console topic', 'osc')
-  expect(session.sessionTitle).toBe('Claude console topic')
-})
+// Live acceptance 1.0.182-b (TITLE-DEFAULT-NAME-182): a 1.0.182 candidate IDE
+// stored its automatic "Session 112" as a saved title record, and replaying it
+// outranked the first prompt for good. Such records are not a title source.
+it.each(['claude', 'codex', 'antigravity'] as const)(
+  '%s: a stored IDE "Session N" record never pins the title; prompt, then engine, then human',
+  (engine) => {
+    const replay = (session: PtySession, rows: object[]) => {
+      for (const row of rows) {
+        const title = extractTranscriptTitle(row as any)
+        if (title) acceptSessionTitle(session, title.title, title.source)
+      }
+    }
+    const stored = { type: 'ai-title', aiTitle: 'Session 112', nativeSaved: true }
+    expect(extractTranscriptTitle(stored as any)).toBeNull()
+    const prompt = { type: 'user', message: { role: 'user', content: 'List the files in the folder' } }
+    const session = { engine, tokenId: 'owner', sessionTitle: null } as PtySession
+    replay(session, [stored, prompt, stored])
+    expect(session.sessionTitle).toBe('List the files in the folder')
+    replay(session, [{ type: 'ai-title', aiTitle: 'Folder listing' }, stored])
+    expect(session.sessionTitle).toBe('Folder listing')
+    replay(session, [{ type: 'custom-title', customTitle: 'My chat' }, stored, { type: 'ai-title', aiTitle: 'Later' }])
+    expect(session.sessionTitle).toBe('My chat')
+    // Restart: a new session replaying the same transcript lands on the human name.
+    const restarted = { engine, tokenId: 'owner', sessionTitle: null } as PtySession
+    replay(restarted, [
+      stored,
+      prompt,
+      { type: 'ai-title', aiTitle: 'Folder listing' },
+      { type: 'custom-title', customTitle: 'My chat' },
+      stored,
+    ])
+    expect(restarted.sessionTitle).toBe('My chat')
+  },
+)
