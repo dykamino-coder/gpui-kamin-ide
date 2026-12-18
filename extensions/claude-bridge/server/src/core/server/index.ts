@@ -3,7 +3,6 @@
 // ============================================================================
 
 import { Hono, type Context } from 'hono'
-import { cors } from 'hono/cors'
 import { serveStatic } from '@hono/node-server/serve-static'
 import fs from 'fs'
 import path from 'path'
@@ -20,8 +19,7 @@ import { errorHandlerMiddleware } from '../middleware/error-handler'
 import { VERSION } from '../config'
 import { contractMiddleware } from '../api/registry'
 import { registerDocumentation } from '../api/docs'
-import { httpWire } from './http-wire'
-import { WIRE_HEADER } from '@kamin/bridge-contracts/wire-versions'
+import { useHttpEdge } from './http-wire'
 
 /** Find latest desktop-app installer in ./installer/ (semver-aware sort).
  *  Matches both the KaminIDE NSIS setup (`KaminIDE_X.Y.Z_x64-setup.exe`,
@@ -59,25 +57,7 @@ function findInstaller(): { path: string; name: string } | null {
 export function createApp() {
   const app = new Hono()
 
-  // CORS — restricted to localhost origins
-  app.use(
-    '*',
-    cors({
-      origin: ['http://localhost:3456', 'http://localhost:5173', 'http://127.0.0.1:3456'],
-      credentials: true,
-      exposeHeaders: [WIRE_HEADER],
-    }),
-  )
-
-  // Security headers
-  app.use('*', async (c, next) => {
-    await next()
-    c.header('X-Content-Type-Options', 'nosniff')
-    c.header('X-Frame-Options', 'DENY')
-  })
-
-  // The HTTP wire of every request and answer (X-Bridge-Wire)
-  app.use('*', httpWire)
+  useHttpEdge(app)
 
   // Request context — attaches reqCtx to every request (includes token auth)
   app.use('*', requestContextMiddleware)

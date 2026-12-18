@@ -2,7 +2,7 @@ import { commandSnapshots, commandOutput } from '../signals/commands'
 import { engineAccountsEventAt } from '../signals/engines'
 import { getSessionToken } from '../signals/auth'
 import * as wire from '@kamin/bridge-contracts/dashboard-wire'
-import { WIRE, readWireAnswer, type WireRefusal } from '@kamin/bridge-contracts/wire-versions'
+import { WIRE, type WireRefusal } from '@kamin/bridge-contracts/wire-versions'
 import {
   serverHealth,
   healthCheckedAt,
@@ -20,72 +20,7 @@ import {
 import { isCodexAccountEvent } from '../components/dashboard/codex-account-model'
 import { addRequest, updateRequest, addError, seedErrors } from '../signals/requests'
 import type { BridgeEvent, InitData, ExtendedStats, HealthCheck, RequestLogEntry } from '../types'
-
-/** A row of GET /api/dashboard/sessions. */
-export interface SessionRow {
-  id: string
-  userName: string
-  tokenId?: string
-  engine?: string
-  cwd: string
-  state: string
-  createdAt: string
-  lastActivityAt: string
-  mcpCallCount: number
-  inputCount?: number
-  mcpInitialized?: boolean
-  mcpLastError?: string | null
-  cpuPercent?: number | null
-  memBytes?: number | null
-  attached?: boolean
-  detachedForSec?: number | null
-  userMessages?: number
-  assistantMessages?: number
-  contextTokens?: number
-  totalTokens?: number
-  engineCosts?: PtySessionInfo['engineCosts']
-}
-
-function newRow(st: SessionRow): PtySessionInfo {
-  return {
-    id: st.id,
-    userName: st.userName,
-    tokenId: st.tokenId,
-    engine: st.engine ?? 'claude',
-    cwd: st.cwd || '',
-    state: st.state || 'running',
-    createdAt: st.createdAt,
-    lastActivityAt: st.lastActivityAt,
-    mcpCallCount: st.mcpCallCount || 0,
-    inputCount: st.inputCount || 0,
-    mcpInitialized: st.mcpInitialized,
-    mcpLastError: st.mcpLastError,
-  }
-}
-
-// Live CPU%/RSS, presence and counters from the REST list over the WS row,
-// which carries the richer title/model fields.
-function mergeRow(p: PtySessionInfo, st: SessionRow): PtySessionInfo {
-  return {
-    ...p,
-    tokenId: st.tokenId ?? p.tokenId,
-    engine: st.engine ?? p.engine,
-    userName: st.userName ?? p.userName,
-    state: st.state ?? p.state,
-    lastActivityAt: st.lastActivityAt ?? p.lastActivityAt,
-    mcpCallCount: st.mcpCallCount ?? p.mcpCallCount,
-    cpuPercent: st.cpuPercent ?? null,
-    memBytes: st.memBytes ?? null,
-    // The WS snapshot omits presence; only this merge lights "detached".
-    attached: st.attached,
-    detachedForSec: st.detachedForSec ?? null,
-    userMessages: st.userMessages ?? p.userMessages,
-    assistantMessages: st.assistantMessages ?? p.assistantMessages,
-    contextTokens: st.contextTokens ?? p.contextTokens,
-    totalTokens: st.totalTokens ?? p.totalTokens,
-    engineCosts: st.engineCosts ?? p.engineCosts,
-  }
-}
+import { mergeRow, newRow, type SessionRow } from './session-rows'
 
 class DashboardWSClient {
   private ws: WebSocket | null = null
@@ -178,14 +113,9 @@ class DashboardWSClient {
       socket.onmessage = (e: MessageEvent) => {
         if (!current()) return
         const frame = wire.readDashboardServerFrame(e.data)
-        if (!frame) return
-        // The feed's wire: the server's own in its snapshot, or its refusal of ours.
-        if (frame.type === 'wire-refused') return this.refuseWire(frame.refusal)
-        if (frame.type === 'init') {
-          const agreed = readWireAnswer('dashboard', frame.wire)
-          if (!agreed.ok) return this.refuseWire(agreed.refusal)
-        }
-        this.handleMessage(frame)
+        // No feed wire both sides speak (the server's refusal, or its snapshot's wire).
+        if (frame?.type === 'wire-refused') return this.refuseWire(frame.refusal)
+        if (frame) this.handleMessage(frame)
       }
     } catch {
       this.scheduleReconnect(generation)
@@ -194,14 +124,8 @@ class DashboardWSClient {
 
   /** No wire both sides speak: stop for good and say which side to update. */
   private refuseWire(refusal: WireRefusal) {
+    this.disconnect()
     feedWireRefusal.value = refusal
-    this.stopped = true
-    if (this.reconnectTimer) clearTimeout(this.reconnectTimer)
-    this.reconnectTimer = null
-    const socket = this.ws
-    this.ws = null
-    isConnected.value = false
-    socket?.close(4002, 'Dashboard wire refused')
   }
 
   private scheduleReconnect(generation: number) {

@@ -75,7 +75,6 @@ export function SingleDashboard() {
   const health = serverHealth.value
   const stats = serverStats.value
   const connected = isConnected.value
-  const wireRefusal = feedWireRefusal.value
   const sessions = ptySessions.value
 
   const [_tick, setTick] = useState(0)
@@ -226,7 +225,7 @@ export function SingleDashboard() {
               { label: 'Version', value: status?.version || '—', color: 'var(--accent-purple)' },
               {
                 label: 'WebSocket',
-                value: wireRefusal ? wireRefusal.message : connected ? 'Connected' : 'Disconnected',
+                value: feedWireRefusal.value?.message ?? (connected ? 'Connected' : 'Disconnected'),
                 color: connected ? 'var(--accent-green)' : 'var(--accent-red)',
               },
               { label: 'Started / Uptime', value: `${startedStr} / ${liveUptime}` },

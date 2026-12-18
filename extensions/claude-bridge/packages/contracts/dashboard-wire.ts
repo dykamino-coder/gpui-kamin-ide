@@ -2,7 +2,7 @@
 // (/terminal). Both ends write a frame only through these encoders and read
 // one only through these readers, so a frame either side does not declare
 // neither compiles nor reaches a handler.
-import type { WireRefusal } from './wire-versions.js'
+import { WIRE, readWireAnswer, type WireRefusal } from './wire-versions.js'
 
 /** Events of the server's bus the feed forwards, numbered (`seq`). */
 export type DashboardEventType =
@@ -130,7 +130,15 @@ export function readDashboardClientFrame(raw: unknown): DashboardClientFrame | n
 /** A feed frame from the server, or null when its stamp or number is not a number. */
 export function readDashboardServerFrame(raw: unknown): DashboardServerFrame | null {
   const f = parse(raw)
-  return f && (f.timestamp === undefined || count(f.timestamp)) && (f.seq === undefined || count(f.seq)) ? (f as DashboardServerFrame) : null
+  if (!(f && (f.timestamp === undefined || count(f.timestamp)) && (f.seq === undefined || count(f.seq)))) return null
+  // A snapshot of a feed wire this dashboard does not speak reads as the refusal.
+  const agreed = f.type === 'init' ? readWireAnswer('dashboard', f.wire) : null
+  return agreed && !agreed.ok ? { type: 'wire-refused', refusal: agreed.refusal, timestamp: Number(f.timestamp ?? 0) } : (f as DashboardServerFrame)
+}
+
+/** A console's first frame: its size, naming the console's wire. */
+export function terminalResize(cols: number, rows: number): TerminalClientFrame {
+  return { type: 'resize', cols, rows, wire: WIRE.console }
 }
 
 /** A console frame from a dashboard, or null. */
@@ -162,8 +170,11 @@ export function readTerminalServerFrame(raw: unknown): TerminalServerFrame | nul
       return typeof f.data === 'string' ? (f as TerminalServerFrame) : null
     case 'exit':
       return count(f.code) ? (f as TerminalServerFrame) : null
-    case 'wire':
-      return count(f.wire) ? (f as TerminalServerFrame) : null
+    case 'wire': {
+      // A console wire this console does not speak reads as the typed refusal.
+      const agreed = readWireAnswer('console', f.wire)
+      return agreed.ok ? (f as TerminalServerFrame) : { type: 'error', data: agreed.refusal.message, refusal: agreed.refusal }
+    }
     default:
       return null
   }

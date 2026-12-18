@@ -14,7 +14,7 @@ import { awaitPtyEnd, loadNodePty, ownPty } from '../pty/pty-lifetime'
 import { registeredTimers } from '../utils/registered-timers'
 import { onSocketWritable, socketWriteCompleted } from '../utils/socket-writes'
 import { readTerminalClientFrame, sendTerminalFrame } from '@kamin/bridge-contracts/dashboard-wire'
-import { agreeWire } from '@kamin/bridge-contracts/wire-versions'
+import { consoleWire } from './terminal-wire'
 
 const { clearTimeout, setTimeout } = registeredTimers('core.server.terminal')
 export { TERMINAL_STOP_GRACE_MS } from './terminal-stop'
@@ -35,9 +35,7 @@ export function attachTerminalWebSocket(_server: HttpServer): void {
     let pendingType: EngineTerminalLaunch['typeWhenReady']
     let release: (() => Promise<void>) | undefined
     let disconnected = false
-    // The console's wire, read from its first frame.
-    let wireAgreed = false
-    let wireRefused = false
+    const wireServed = consoleWire(ws)
     const cancelled = () => disconnected || generation !== sessions.generation
     let onDisconnect: (() => void) | undefined
     function disconnectedOnce() {
@@ -176,23 +174,10 @@ export function attachTerminalWebSocket(_server: HttpServer): void {
     }
 
     ws.on('message', (raw: Buffer | string) => {
-      if (disconnected || exited || wireRefused) return
+      if (disconnected || exited) return
       try {
         const msg = readTerminalClientFrame(typeof raw === 'string' ? raw : raw.toString())
-        if (msg && !wireAgreed) {
-          // The console's first frame names its wire; only a console that named
-          // one gets the answer (an older console would not read it).
-          wireAgreed = true
-          const offered = (msg as { wire?: unknown }).wire
-          const wire = agreeWire('console', offered)
-          if (!wire.ok) {
-            wireRefused = true
-            sendTerminalFrame(ws, { type: 'error', data: wire.refusal.message, refusal: wire.refusal })
-            ws.close(4002, 'Console wire refused')
-            return
-          }
-          if (offered !== undefined) sendTerminalFrame(ws, { type: 'wire', wire: wire.version })
-        }
+        if (msg && !wireServed(msg)) return
         if (msg?.type === 'input') {
           // The client marks keyboard and paste input; xterm's automatic replies
           // to the CLI's queries (device attributes, colours, focus, mouse) are not.
