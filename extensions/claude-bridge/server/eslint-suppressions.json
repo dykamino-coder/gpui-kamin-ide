@@ -628,7 +628,7 @@
   },
   "src/core/pty/session-title-source-order.test.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 1
+      "count": 2
     }
   },
   "src/core/pty/session-title-unified.test.ts": {
