@@ -15,7 +15,7 @@ afterEach(() => {
 })
 
 it('debounces only successful uploads per origin, token and path and expires them at 60 seconds', async () => {
-  const fetch = vi.fn(async () => ({ ok: true }))
+  const fetch = vi.fn(async () => new Response('{}'))
   vi.stubGlobal('fetch', fetch)
   const now = vi.spyOn(performance, 'now').mockReturnValue(0)
   expect(target.base).toBe('https://fixture.test/api/sync/795fe33564e5168a')
@@ -36,7 +36,7 @@ it('debounces only successful uploads per origin, token and path and expires the
 })
 
 it('an explicit refresh collects again after a failed read and ordinary callers share its upload', async () => {
-  const fetch = vi.fn(async () => ({ ok: true }))
+  const fetch = vi.fn(async () => new Response('{}'))
   vi.stubGlobal('fetch', fetch)
   const first = publishSync(target, { collect: async () => { throw new Error('read failed') } })
   const retry = publishSync(target, { collect, force: true })
@@ -48,8 +48,8 @@ it('an explicit refresh collects again after a failed read and ordinary callers 
 })
 
 it('allows immediate retry after the server refuses a publication', async () => {
-  const fetch = vi.fn().mockResolvedValueOnce({ ok: false, status: 503, text: async () => 'busy' })
-    .mockResolvedValueOnce({ ok: true })
+  const fetch = vi.fn().mockResolvedValueOnce(new Response('busy', { status: 503 }))
+    .mockResolvedValueOnce(new Response('{}'))
   vi.stubGlobal('fetch', fetch)
   expect(await publishSync(target, project('a'))).toEqual({ ok: false, error: 'Project sync failed: 503 busy' })
   expect(await publishSync(target, project('a'))).toEqual({ ok: true })
@@ -57,9 +57,9 @@ it('allows immediate retry after the server refuses a publication', async () => 
 })
 
 it('retries an unsuccessful forced refresh even while an earlier success is still recent', async () => {
-  const fetch = vi.fn().mockResolvedValueOnce({ ok: true })
-    .mockResolvedValueOnce({ ok: false, status: 503, text: async () => 'busy' })
-    .mockResolvedValueOnce({ ok: true })
+  const fetch = vi.fn().mockResolvedValueOnce(new Response('{}'))
+    .mockResolvedValueOnce(new Response('busy', { status: 503 }))
+    .mockResolvedValueOnce(new Response('{}'))
   vi.stubGlobal('fetch', fetch)
   await publishSync(target, project('changed'))
   expect((await publishSync(target, { ...project('changed'), force: true })).ok).toBe(false)
@@ -68,7 +68,7 @@ it('retries an unsuccessful forced refresh even while an earlier success is stil
 })
 
 it('counts both content and provenance against the server node limit', async () => {
-  const fetch = vi.fn(async (_url: string, _options: RequestInit) => ({ ok: true }))
+  const fetch = vi.fn(async (_url: string, _options: RequestInit) => new Response('{}'))
   vi.stubGlobal('fetch', fetch)
   const result = await publishSync(target, {
     collect: async budget => {
@@ -95,7 +95,7 @@ it('counts both content and provenance against the server node limit', async () 
 })
 
 it('rejects an oversized mandatory snapshot locally and allows a retry', async () => {
-  const fetch = vi.fn(async () => ({ ok: true }))
+  const fetch = vi.fn(async () => new Response('{}'))
   vi.stubGlobal('fetch', fetch)
   const commands = Object.fromEntries(Array.from({ length: 25000 }, (_, i) => [String(i), 'x']))
   const result = await publishSync(target, { collect: async () => ({ ...await collect(), commands }) })
