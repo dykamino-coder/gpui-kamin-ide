@@ -25,6 +25,7 @@ import { elicitInChat } from './mcp-elicitation'
 import { handleMcpRequest } from './mcp-http-handler'
 import { handleClientWsMessage } from './client-elicitation'
 import { chatSession, loggedHooks, McpServerProcess, registerHooks, until } from './elicitation-real-mcp.test-support'
+import { TabElicitations } from '../../../../packages/client/host/elicitations'
 
 type Params = Record<string, unknown>
 interface Adapter {
@@ -131,6 +132,7 @@ let cleanup: Array<() => void> = []
 afterEach(() => {
   for (const undo of cleanup.splice(0)) undo()
   live.sessions.clear()
+  vi.useRealTimers()
 })
 
 /** One chat of `engine` with `declare`d hooks, a real MCP server process, and an adapter between them.
@@ -165,6 +167,40 @@ const both = (name: string, behaviour: string) => (logs: ReturnType<typeof logge
 describe.each(['appServer', 'gateway', 'client'] as const)(
   'codex chat, %s: an MCP server process asks the person',
   (via) => {
+    it('delivers an answer queued during a ten-second chat disconnect to the real MCP process once', async () => {
+      const s = await stage(via, () => ({}))
+      const answer = s.server.ask(form)
+      const pending = await s.card()
+      const requestId = s.socket.cards()[0]!.requestId as string
+      let online = false
+      let delivered = 0
+      const deliver = vi.fn((frame: { action: 'accept' | 'deny' | 'dismiss'; content?: Record<string, unknown> }) => {
+        if (!online) return false
+        delivered++
+        pending.resolve({ action: frame.action, content: frame.content })
+        return true
+      })
+      const questions = new TabElicitations({ send: deliver, asked: vi.fn(), resolved: vi.fn() })
+      questions.asked({ requestId, toolName: 'deploy', message: form.message })
+      expect(questions.respond(requestId, 'accept', { env: 'staging' })).toBe('answered')
+      expect(s.session.pendingElicitations.size).toBe(1)
+      vi.useFakeTimers({ toFake: ['Date'] })
+      vi.setSystemTime(Date.now() + 10_000)
+      online = true
+      questions.reconcile([requestId])
+      expect(await answer).toEqual({ action: 'accept', content: { env: 'staging' } })
+      expect(s.session.pendingElicitations.size).toBe(0)
+      questions.reconcile([])
+      expect(deliver).toHaveBeenCalledTimes(2)
+      expect(delivered).toBe(1)
+      expect(deliver).toHaveBeenLastCalledWith({
+        type: 'elicitation:response',
+        requestId,
+        action: 'accept',
+        content: { env: 'staging' },
+      })
+    })
+
     it('form: each hook runs once with the request and the answer, and the server gets what the person answered', async () => {
       const s = await stage(via, (logs, server) => ({
         Elicitation: [{ matcher: server, ...both('before', 'observe')(logs) }],
