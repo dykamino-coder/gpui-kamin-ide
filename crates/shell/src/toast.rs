@@ -13,7 +13,7 @@ mod win32;
 pub use win32::{cursor_over, focus_main, raw_hwnd};
 
 pub(crate) use stack::set_height;
-use stack::{ensure_ticker, publish_overflow, pump_queue, relayout, room_for, slot_position};
+use stack::{publish_overflow, pump_queue, relayout, room_for, slot_position};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex};
@@ -139,7 +139,6 @@ pub fn show(opts: ToastOpts, cx: &mut App) {
     if let Some((id, slot, opts)) = spawn {
         open_window(id, slot, opts, cx);
     }
-    ensure_ticker(cx);
     publish_overflow(cx);
 }
 
@@ -233,8 +232,6 @@ pub fn close_all_if_alone(cx: &mut App) {
         let _ = handle.update(cx, |_, window, _| window.remove_window());
     }
 }
-
-pub(crate) static TICKER: LazyLock<Mutex<bool>> = LazyLock::new(|| Mutex::new(false));
 
 /// Сколько прошло с учётом пауз — доля 1.0 значит «пора закрывать».
 pub fn progress(elapsed: Duration) -> f32 {
