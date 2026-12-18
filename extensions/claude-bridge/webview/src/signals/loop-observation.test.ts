@@ -81,3 +81,26 @@ it('clears stale live observations when a tab is reset or closed', async () => {
   tabs.value = []
   expect(loopObservations.value.size).toBe(0)
 })
+
+it('analyzes only new committed calls when the transcript prefix is unchanged', async () => {
+  const { tabs } = await import('./tabs')
+  const { appendJsonlEntries } = await import('./jsonl')
+  const { loopObservations } = await import('./loop-observation')
+  const read = vi.fn(() => 'fixture')
+  const input = Object.defineProperty({}, 'path', { enumerable: true, get: read })
+  const call = (id: string, args: unknown): JsonlEntryData => ({
+    type: 'assistant',
+    uuid: id,
+    timestamp: stamp(1000),
+    message: { role: 'assistant', content: [{ type: 'tool_use', id, name: 'Read', input: args }] },
+  })
+  tabs.value = [tab('live')]
+  appendJsonlEntries('live', [prompt('current'), call('one', input), call('two', { path: 'fixture' })])
+  const before = loopObservations.value.get('live')!.current!
+  expect(before.toolCalls).toBe(2)
+  read.mockClear()
+  appendJsonlEntries('live', [call('three', { path: 'fixture' })])
+  expect(loopObservations.value.get('live')!.current).toMatchObject({ toolCalls: 3, repeatedCalls: 3 })
+  expect(before.toolCalls).toBe(2)
+  expect(read).not.toHaveBeenCalled()
+})
