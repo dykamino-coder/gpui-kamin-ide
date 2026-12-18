@@ -9611,6 +9611,7 @@ var init_http_routes = __esm({
       "dashboard.proxy.update": { method: "PUT", path: "/api/dashboard/proxy-settings" },
       "dashboard.proxy.reset": { method: "DELETE", path: "/api/dashboard/proxy-settings" },
       "dashboard.proxy.cert": post("/api/dashboard/proxy-settings/cert"),
+      "dashboard.proxy.certInfo": get("/api/dashboard/proxy-settings/cert"),
       // Engines and accounts
       "dashboard.engines": get("/api/dashboard/engines"),
       "dashboard.engine.set": { method: "PUT", path: "/api/dashboard/engines/:id" },
