@@ -1,3 +1,4 @@
+import fs from 'node:fs'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fixture } from './navigation.fixture'
 import { installNavigationFiles } from './navigation-files.fixture'
