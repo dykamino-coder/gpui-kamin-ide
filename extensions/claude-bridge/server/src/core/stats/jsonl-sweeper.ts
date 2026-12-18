@@ -660,11 +660,9 @@ async function processOneFileUnguarded(info: JsonlFileInfo, maxBytes: number): P
       metaPeakInSegment = legacy.contextBefore ?? 0
     }
     if (isEngineUsageLine(e)) legacy.contextBefore = metaPeakInSegment
-    // Capture per-session metadata from auxiliary entry types — they
-    // don't go into jsonl_events but drive the sessions list UI.
-    // Precedence: custom-title > ai-title > first user message fallback.
+    // Session-list metadata (not jsonl_events). Precedence: custom-title > ai-title
+    // (never an IDE-cached nativeSaved name) > first user message fallback.
     if (e?.type === 'ai-title' && typeof e.aiTitle === 'string' && e.aiTitle) {
-      // An IDE-cached name (nativeSaved) is not the engine's title: skip it.
       if (projection.state.titleSource !== 'custom' && !isIdeCachedTitle(e)) {
         if (e.aiTitle !== metaTitle) {
           metaTitle = e.aiTitle
