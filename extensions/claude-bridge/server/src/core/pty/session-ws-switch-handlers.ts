@@ -15,18 +15,18 @@ export async function handleSessionSwitchEngine(
   ctx: SocketContext,
   msg: SocketMessage<'session:switch-engine'>,
 ): Promise<void> {
+  // Every switch that does not commit answers so, from the first check on: the client undoes its
+  // request and names the reason instead of waiting for a reply that never comes.
+  const refuse = (error: string) => sendToClient(ctx.ws, { type: 'session:engine-switch-failed', error })
   if (!ctx.authenticatedSessionId || !ctx.authenticatedUser) {
-    ctx.sendError(ctx.ws, 'Not authenticated — send session:create first')
+    refuse('The chat is not connected to the server yet')
     return
   }
   const session = getSession(ctx.authenticatedSessionId)
   if (!session) {
-    ctx.sendError(ctx.ws, 'Session not found')
+    refuse('The chat has no running session on the server')
     return
   }
-  // Every switch that does not commit answers so: the client undoes its
-  // request instead of waiting for a reply that never comes.
-  const refuse = (error: string) => sendToClient(ctx.ws, { type: 'session:engine-switch-failed', error })
   const model = typeof msg.model === 'string' && msg.model ? msg.model : null
   if (!isAgentEngineId(msg.engine) || (model !== null && !isSafeModelId(model))) {
     refuse('Unsupported engine or model')

@@ -51,6 +51,8 @@ export class TabEngine implements StartFields {
   changeModel(model: string, picked?: AgentEngine, shownTurn?: unknown): void {
     const engine = picked ?? this.getEngine()
     const switching = engine !== this.getEngine()
+    // One switch at a time: another while one runs (a second click) is not sent; the page shows the running one.
+    if (switching && this.switchUndo) return
     const basePrompt = this.host.basePrompt()
     const common = { model, ...(basePrompt !== undefined ? { basePrompt } : {}) }
     const sent = this.host.authenticated() && this.host.port.send(switching

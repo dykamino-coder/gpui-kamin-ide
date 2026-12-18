@@ -51132,6 +51132,7 @@ function capabilitiesOf(engine) {
 }
 
 // ../packages/contracts/engine-switch-timing.ts
+var ENGINE_SWITCH_STEPS = ["handover", "stopping", "finishing"];
 function switchTimingFields(value2) {
   const valid = (n) => typeof n === "number" && Number.isFinite(n) && n >= 0;
   if (!value2 || !valid(value2.prepareMs) || !valid(value2.startMs)) return {};
@@ -52903,6 +52904,7 @@ var TabEngine = class {
   changeModel(model, picked, shownTurn) {
     const engine = picked ?? this.getEngine();
     const switching = engine !== this.getEngine();
+    if (switching && this.switchUndo) return;
     const basePrompt = this.host.basePrompt();
     const common = { model, ...basePrompt !== void 0 ? { basePrompt } : {} };
     const sent = this.host.authenticated() && this.host.port.send(switching ? { type: "session:switch-engine", ...common, engine, ...shownTurn === void 0 ? {} : { shownTurn } } : { type: "session:change-model", ...common });
@@ -55777,10 +55779,14 @@ function sessionFrame(msg, ctx) {
       if (engine) ctx.noteSessionEngine?.(engine, msg.model);
       ctx.noteClaudePermissions?.(void 0);
       ctx.noteCollaboration?.(rules.isCollaborationState(msg.codexCollaboration) ? msg.codexCollaboration : void 0);
-      if (msg.engineSwitch) ctx.settleEngineSwitch?.(true);
+      if (msg.engineSwitch || engine) ctx.settleEngineSwitch?.(true);
       ctx.notifySessionInfo(msg.effort, msg.model);
       break;
     }
+    case "session:engine-switch-progress":
+      if (ENGINE_SWITCH_STEPS.includes(msg.step))
+        emitPageEvent(ctx.window.webContents, "engine-switch-progress", ctx.tabId, { step: msg.step });
+      break;
     case "session:engine-switch-failed":
       ctx.settleEngineSwitch?.(false);
       emitPageEvent(ctx.window.webContents, "session-restarted", ctx.tabId, {

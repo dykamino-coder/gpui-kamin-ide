@@ -209,6 +209,22 @@ describe('agent engine on the client connection', () => {
     expect(frames.some((f) => f.type === 'session:change-model' && f.model === 'gpt-6.1-sol')).toBe(false)
   })
 
+  it('sends one switch for a pick made twice, relays its steps, and takes a pick again once it ends', () => {
+    const { m, internal, frames, sent } = manager({ engine: 'claude' }, '00000000-0000-4000-8000-000000000001')
+    internal.dispatchMessage({ type: 'session:created', sessionId: 's1', model: 'claude-opus-5-5', engine: 'claude' })
+    const switches = () => frames.filter((f) => f.type === 'session:switch-engine' || f.type === 'session:change-model')
+    m.changeModel('gpt-6.1-sol', 'codex')
+    m.changeModel('gpt-6.1-sol', 'codex') // a second click while it runs
+    m.changeModel('claude-opus-5-5', 'antigravity') // or a switch elsewhere: the running one decides first
+    expect(switches()).toHaveLength(1)
+    internal.dispatchMessage({ type: 'session:engine-switch-progress', step: 'stopping' })
+    internal.dispatchMessage({ type: 'session:engine-switch-progress', step: 'unknown-step' })
+    expect(sent.filter((e) => e.channel === 'engine-switch-progress').map((e) => e.args)).toEqual([['tab', { step: 'stopping' }]])
+    internal.dispatchMessage({ type: 'session:engine-switch-failed', error: 'The chat has no running session on the server' })
+    m.changeModel('gpt-6.1-sol', 'codex')
+    expect(switches()).toHaveLength(2)
+  })
+
   it('shows the native history fallback notice after a successful switch', () => {
     const { internal, sent } = manager({ engine: 'claude' })
     const engineNotice = 'The history is included with your next message.'
