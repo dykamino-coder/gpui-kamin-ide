@@ -10,6 +10,7 @@ import { publishSessionTitle } from './session-title-publication'
 import { titleSnippet } from './session-title'
 
 interface Entry {
+  sentAsFile?: boolean
   text: string
   /** The composer draft that produced this submission (text and attachments). */
   original?: NavigationDraft
@@ -25,6 +26,10 @@ interface Entry {
 export function setSubmissionNotice(session: PtySession, id: string, notice: string): void {
   const entry = entries(session).get(id)
   if (entry) entry.notice = notice
+}
+export function setSubmissionSentAsFile(session: PtySession, id: string): void {
+  const entry = entries(session).get(id)
+  if (entry) entry.sentAsFile = true
 }
 const receipts = new WeakMap<PtySession, Map<string, Entry>>()
 const nativeSubmissionIds = new WeakMap<PtySession, string>()
@@ -137,6 +142,7 @@ export function publishSubmission(session: PtySession, receipt: PublishedSubmiss
     ...receipt,
     actions: receipt.actions ?? (receipt.state === 'uncertain' && !receipt.committed ? ['dismiss'] : []),
     text: entry.text,
+    ...(entry.sentAsFile ? { sentAsFile: true } : {}),
     ...(restore ? { restore } : {}),
     ...(entry.notice ? { notice: entry.notice } : {}),
   }

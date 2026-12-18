@@ -30,6 +30,7 @@ import { warnLog } from '../logging'
 import {
   HANDOFF_BUDGET_BYTES,
   TurnDigest,
+  readHandoff,
   fromDigest,
   withoutContextBlocks,
   type DigestState,
@@ -428,8 +429,6 @@ async function update(file: string, budget: number, persist: boolean): Promise<D
     let d = cache.get(file)
     if (d && (d.handoff.budget !== budget || (persist && !d.persisted))) d = undefined
     if (d && d.identity === identity && d.size === st.size && d.mtimeMs === st.mtimeMs) return touch(d)
-    // A known digest still holds when the log only grew past its end and its
-    // last line is unchanged; anything else goes through the checkpoints.
     if (d && !(st.size >= d.end && d.identity === identity && (await lastLineHolds(fh, d)))) d = undefined
     const built = !d
     d ??= await load(file, fh, st.size, budget, persist)
@@ -554,11 +553,12 @@ export async function handoffFromLog(
   source: HandoffSource,
   options: { budgetBytes?: number } = {},
 ): Promise<Handoff | null> {
+  if (source.messageFileRoots?.some((root) => fs.existsSync(root + '/.bridge-uploads')))
+    return readHandoff(file, source, options)
   const budget = options.budgetBytes ?? HANDOFF_BUDGET_BYTES
   const d = await digestOf(file, budget)
   const h = d ? d.handoff.clone() : new TurnDigest(budget)
   if (d && d.size > d.end) {
-    // A last line without its newline yet: counted for this block only.
     try {
       const fh = await fsp.open(file, 'r')
       try {

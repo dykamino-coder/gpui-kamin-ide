@@ -16,7 +16,7 @@ import { writeWithTaskHooks } from '../hooks/task-completed'
 import { permissionOffer } from '../hooks/permission-request'
 import { mcpCallFrame } from './mcp-progress'
 import { traceSent } from './mcp-trace'
-import { MEDIA_URI, readMedia } from '../conversation/media'
+import { readServerAttachment } from './attachment-read'
 import { COMPONENT_URI, listComponentSkills, readComponent } from './user-components'
 import { onSocketWritable } from '../utils/socket-writes'
 import { commandsChanged } from './commands-change'
@@ -77,10 +77,10 @@ function sendWorkspaceCall(
     lastActivityAt: session.lastActivityAt.toISOString(),
   })
 
-  if (toolName === 'Read' && typeof input.file_path === 'string' && input.file_path.startsWith(MEDIA_URI)) {
+  if (toolName === 'Read') {
     try {
-      if (!session.conversation) throw new Error('No active conversation for Bridge media')
-      return Promise.resolve(readMedia(session.conversation.dir, input.file_path, input))
+      const attachment = readServerAttachment(session, input)
+      if (attachment) return Promise.resolve(attachment)
     } catch (error) {
       return Promise.reject(error)
     }

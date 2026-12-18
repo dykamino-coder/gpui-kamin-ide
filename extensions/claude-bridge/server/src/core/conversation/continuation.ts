@@ -11,6 +11,7 @@
 // date is the driver's. A driver that cannot (or fails) is a fallback with a
 // named reason, logged with the switch.
 
+import { restoreHistoryItem } from '../pty/message-file'
 import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import type { ContentBlock, JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import type { ConversationManifest, ConversationSegment } from './manifest'
@@ -435,7 +436,9 @@ function originalHistory(items: readonly LogItem[], source: HandoffSource): LogI
   // Compaction summaries are derived context, not original conversation.
   // Keep every original message and tool result on both sides of a boundary.
   return stripLegacyContexts(
-    items.filter(({ entry }) => !entry.isCompactSummary),
+    items
+      .filter(({ entry }) => !entry.isCompactSummary)
+      .map((item) => restoreHistoryItem(item, source.messageFileRoots)),
     source.legacyContexts,
   )
 }
@@ -474,8 +477,7 @@ export function prepareSegmentDelivery(
   if (!segment.syncDelivery) {
     const parts = deliveryParts(target, items, source, budget)
     const { delivery } = parts
-    // A service row needs no receipt. Freezing it would bound every later
-    // retry to a range that cannot deliver anything.
+    // Service rows need no receipt; freezing one would bound later deliveries.
     if (!hasTurns(delivery.items) && !delivery.earlier) return delivery
     segment.syncDelivery = {
       from: items[0]?.offset ?? 0,
@@ -548,8 +550,6 @@ export async function seedNative(
   }
 }
 
-// One continuation step at a time per conversation: the background sync and a
-// switch never write the same native session together.
 const queues = new Map<string, Promise<unknown>>()
 
 export function serialized<T>(conversationId: string, step: () => Promise<T>): Promise<T> {

@@ -121,11 +121,9 @@ import {
 } from './session-conversation-owner'
 
 const { clearTimeout, setTimeout } = registeredTimers('core.pty.session-core')
-// Re-export the per-session MCP-call helpers so callers that historically
-// imported them from session-core/session-manager keep working.
+// Preserve historical session-core/session-manager MCP-call imports.
 export { handleMcpResponse, handleMcpDenied } from './session-mcp-call'
-// Re-export `sendToClient` for other modules in this package that pulled it
-// from session-manager historically.
+// Preserve historical session-manager sendToClient imports.
 export { sendToClient }
 // ---------------------------------------------------------------------------
 // State (shared across this package)
@@ -378,6 +376,7 @@ async function createAdmittedSession(
       // session's watcher will tail, while preparation and the engine start go on.
       if (opening && !config.segmentStart) {
         opening.placed({
+          settingsDir: manifest?.dir ?? settingsDir,
           sessionId,
           conversationId: manifest?.id ?? resumeId,
           engine,

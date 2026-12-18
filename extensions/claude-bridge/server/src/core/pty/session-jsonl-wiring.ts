@@ -1,3 +1,4 @@
+import { restoreMessageFileEntry } from './message-file'
 // Transcript watcher wiring shared by every engine. Claude CLI writes its
 // JSONL itself; a codex session writes Bridge's normalized projection into the
 // same slug directory, so both are tailed, replayed, paged and indexed by the
@@ -40,7 +41,12 @@ export interface JsonlWiringHooks {
  *  watcher and an opening's history preview (session-history-preview.ts).
  *  `replay: true` marks history/preview batches outside file order: the client
  *  must not move its mirror cursor by them (records went missing otherwise). */
-export function transcriptFrames(engine: AgentEngineId | undefined, conversation: boolean, sessionId: string) {
+export function transcriptFrames(
+  engine: AgentEngineId | undefined,
+  conversation: boolean,
+  sessionId: string,
+  settingsDir?: string,
+) {
   const switchMerger = createSingleEngineSwitchMerger()
   return {
     reset: () => switchMerger.reset(),
@@ -53,7 +59,11 @@ export function transcriptFrames(engine: AgentEngineId | undefined, conversation
       const withSwitches = replay && currentFile ? withBridgeNotices(currentFile, merged) : merged
       return {
         type: 'jsonl:entries' as const,
-        entries: leanEntries(replay ? [...withSwitches, ...hookNoticeEntries(sessionId)] : withSwitches),
+        entries: leanEntries(
+          (replay ? [...withSwitches, ...hookNoticeEntries(sessionId)] : withSwitches).map((entry) =>
+            restoreMessageFileEntry(entry, settingsDir),
+          ),
+        ),
         ...(replay ? { replay: true } : {}),
       }
     },
@@ -109,7 +119,7 @@ function startJsonlWatcher(
     startTime = 0
     session.segmentPump = startSegmentPump(conversation, () => scheduleConversationSync(conversation)) ?? undefined
   }
-  const frames = transcriptFrames(hooks.engine, !!conversation, sessionId)
+  const frames = transcriptFrames(hooks.engine, !!conversation, sessionId, settingsDir)
   // All watcher callbacks send via session.ws (not the captured ws) so a
   // reattached client keeps receiving entries.
   const jsonlWatcher: JsonlWatcher = new JsonlWatcher(
@@ -122,11 +132,16 @@ function startJsonlWatcher(
         ...frames.entries(entries, replay, jsonlWatcher.getFilePath()),
         ...identityStamp,
       })
-      if (outcome === 'sent') noteDisplayedMessages(session, entries, replay)
+      if (outcome === 'sent')
+        noteDisplayedMessages(
+          session,
+          entries.map((entry) => restoreMessageFileEntry(entry, settingsDir)),
+          replay,
+        )
       return outcome
     },
     (status) => sendToClient(session.ws, { type: 'jsonl:status', ...status, ...identityStamp }),
-    (entry) => handleJsonlUserEntry(session, entry),
+    (entry) => handleJsonlUserEntry(session, restoreMessageFileEntry(entry, settingsDir)),
     settingsDir,
     (conversationId, reason) => {
       // Смена id (авто-compact → новый файл): помнить ПРЕЖНИЕ id — клиент,
@@ -202,7 +217,7 @@ function startJsonlWatcher(
     },
     (entry) => {
       accumulateJsonlStats(session, entry)
-      const detected = extractTranscriptTitle(entry)
+      const detected = extractTranscriptTitle(restoreMessageFileEntry(entry, settingsDir))
       if (detected) publishSessionTitle(session, detected.title, detected.source)
     },
     // Bulk replay only goes out while the CURRENT socket (reattach swaps it)
