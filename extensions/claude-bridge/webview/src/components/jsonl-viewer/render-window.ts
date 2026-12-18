@@ -28,6 +28,24 @@ export interface DrawableWindow<T> {
   nullRows: number
 }
 
+export interface ReadingWindow {
+  scope: string
+  start: string
+  cap: number
+}
+
+/** Remember only a drawable row, and discard anchors from another conversation. */
+export function selectReadingWindow<R, T>(
+  rows: readonly R[], cap: number, render: (row: R, index: number) => T | null | undefined,
+  key: (row: R) => string | null, scope: string, reading: boolean, previous?: ReadingWindow,
+): DrawableWindow<T> & { retained: ReadingWindow | undefined } {
+  const win = selectDrawableWindow(rows, cap, render,
+    reading && previous?.scope === scope ? { ...previous, key } : undefined)
+  const first = win.drawn[0]
+  const start = first ? key(rows[first.index]!) : null
+  return { ...win, retained: start ? { scope, start, cap } : undefined }
+}
+
 export function selectDrawableWindow<R, T>(
   rows: readonly R[],
   cap: number,

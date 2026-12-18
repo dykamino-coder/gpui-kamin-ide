@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { selectDrawableWindow } from './render-window'
+import { selectDrawableWindow, selectReadingWindow } from './render-window'
 
 const render = (row: string) => row.startsWith('hidden') ? null : row
 const key = (row: string) => row
@@ -36,5 +36,18 @@ describe('the mounted window while reading a live turn', () => {
   it('falls back to the current tail after a replacement removes the retained row', () => {
     expect(values(selectDrawableWindow(['replacement'], 12, render,
       { start: 'row-18', cap: 12, key }))).toEqual(['replacement'])
+  })
+
+  it('discards a retained key shared with a different conversation or segment', () => {
+    const win = selectReadingWindow(initial, 12, render, key, 'other-segment', true,
+      { scope: 'old-segment', start: 'row-3', cap: 12 })
+    expect(values(win)).toEqual(initial.slice(-12))
+    expect(win.retained).toEqual({ scope: 'other-segment', start: 'row-18', cap: 12 })
+  })
+
+  it('remembers the first drawable key rather than a skipped housekeeping row', () => {
+    const win = selectReadingWindow(['hidden-first', 'visible'], 12, render, key, 'chat', false)
+    expect(win.retained?.start).toBe('visible')
+    expect(selectReadingWindow(['hidden-only'], 12, render, key, 'chat', true, win.retained).retained).toBeUndefined()
   })
 })
