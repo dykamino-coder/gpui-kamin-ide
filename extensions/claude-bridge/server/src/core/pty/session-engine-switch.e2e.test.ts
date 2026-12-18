@@ -214,6 +214,7 @@ async function switchTo(client: Client, engine: Engine): Promise<string> {
     30_000,
   )
   expect(restarted, JSON.stringify(restarted)).toMatchObject({ type: 'session:restarted', engine })
+  expect(restarted.engineNotice).toBeUndefined()
   return restarted.sessionId // the joining engine's session behind the same chat
 }
 

@@ -217,16 +217,15 @@ function summaryEntry(state: SessionNotices, scope: string): Summary | undefined
   }
 }
 
-function entriesOf(state: SessionNotices, scope: string): JsonlEntry[] {
-  return withSummary(state, scope).entries
-}
-
 function withSummary(state: SessionNotices, scope: string): { entries: JsonlEntry[]; summary?: Summary } {
   const summary = summaryEntry(state, scope)
   return { summary, entries: [...(summary ? [summary.entry] : []), ...state.single.values()] }
 }
 
-export function flushHookNotices(session: PtySession): void {
+export function flushHookNotices(
+  session: Pick<PtySession, 'id' | 'conversation'> & { ws: PtySession['ws'] | null },
+  identity = conversationIdentityStamp(session),
+): void {
   const state = sessions.get(keyOf(session.id))
   if (!state) return
   state.scope = session.conversation?.id ?? session.id
@@ -255,7 +254,7 @@ export function flushHookNotices(session: PtySession): void {
       trySendToClient(session.ws, {
         type: 'jsonl:entries',
         sessionId: session.id,
-        ...conversationIdentityStamp(session),
+        ...identity,
         entries: [entry],
         replay: true,
       }) === 'sent'
@@ -271,7 +270,7 @@ export function hookNoticeEntries(sessionId: string): JsonlEntry[] {
   const key = keyOf(sessionId)
   const state = sessions.get(key)
   if (!state) return []
-  return entriesOf(state, state.scope ?? key).filter((entry) => !state.persisted.has(entry.uuid as string))
+  return withSummary(state, state.scope ?? key).entries.filter((entry) => !state.persisted.has(entry.uuid as string))
 }
 
 /** A session ends. The chat's notices go only with its last session: a
