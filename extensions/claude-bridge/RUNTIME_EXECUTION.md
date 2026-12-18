@@ -46,6 +46,33 @@ merge Diagnostic PR. Отсутствие PR реализации или стр�
 - `observation` — только заранее определённая полевая проверка;
 - `none` — новых PR по задаче сейчас не требуется.
 
+## Пачка 1.0.184 — сверка после релиза, 2026-12-19
+
+Published in [kaminide-v1.0.184](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.184) and Bridge server 6.3.261 (release commit `1003b9eb8`, [#1873](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1873)). Every merge commit below is an ancestor of the tag.
+
+Live acceptance by lead acceptor opsdk:
+- 2026-12-18: candidate image of `1b7216013`.
+- 2026-12-19: the release build.
+- 2026-12-19: the published image `docker.io/dykamino/open-claude-bridge:6.3.261`. Passed: one Claude turn, a message into the running turn, a switch to ChatGPT and back, the admin pages and the shell.
+
+| Card | In kaminide-v1.0.184 | Status | Remaining gate | Owner | Next artifact |
+| --- | --- | --- | --- | --- | --- |
+| 0181 | [#1851](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1851) | verify | no false card in 29 switches on the release build; the visible card and Retry cannot be forced from outside | lead | gate decision or test hook |
+| 0182 | [#1855](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1855) | verify | short chat: figure stable through a switch; a long chat with many history pages is not checked | lead | live check on 6.3.261 |
+| 0183 (new) | diagnostic [#1872](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1872) only | confirmed | fix [#1875](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1875) merged after the tag; ships in 1.0.185 | opsdk | live check on the 1.0.185 image |
+
+Notes:
+- The other changes shipped in 1.0.184 have no card. Of these, the following were accepted live on the candidate:
+  - message cut-in ([#1858](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1858)), 3/3;
+  - engine switch ([#1861](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1861), [#1862](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1862), [#1863](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1863));
+  - error view ([#1860](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1860));
+  - compaction ([#1859](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1859));
+  - server shell ([#1865](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1865));
+  - console network environment ([#1864](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1864));
+  - proxy CA ([#1871](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1871)).
+- [#1860](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1860) stops toasting tool failures, which overlaps INC-0165. Its status is unchanged here; the closing decision for 0165 stays with the lead.
+- INC-0183 as merged by #1872 described "Interrupt and send". This reconciliation replaces that text with the confirmed cause, a CLI panel opened by a slash command. The ChatGPT "Interrupt and send" answers are [#1874](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1874), still open.
+
 ## Пачка 1.0.182 — сверка после релиза, 2026-12-18
 
 Published in [kaminide-v1.0.182](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.182) and Bridge server 6.3.259 (release commit `9d7fafc33`, [#1832](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1832)). Every merge commit below is an ancestor of the tag. Live acceptance: lead acceptors oplive7 (batch candidate, 2026-12-17) and opsdk (candidates 2dfb0ef8e and a9925c352, 2026-12-18). `done` only where that acceptance confirmed the card.
