@@ -51121,7 +51121,7 @@ var CODEX = {
     caEnv: ["CODEX_CA_CERTIFICATE", "SSL_CERT_FILE"],
     proxyEnv: ["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"],
     loopbackNoProxy: true,
-    interception: false
+    interception: "shared"
   }
 };
 var ANTIGRAVITY = {
