@@ -61,7 +61,6 @@ import { SessionHelpSnapshots } from './session-help-snapshots.js'
 import { SessionIdleTracker } from './session-idle-tracker.js'
 import { hostStartFields } from './session-start-fields.js'
 import type { HookResult, SessionTabPorts, TabCommandsView, TabSocket, TabTodos, TabView } from './session-tab-ports.js'
-import { publishQuestionUndelivered } from './question-undelivered.js'
 import { TabHooks, type TabToolCatalog } from './tab-hooks.js'
 import { TerminalDrawnRelay } from './terminal-drawn-relay.js'
 import type { DownloadResult } from './transcript-download.js'
@@ -209,7 +208,6 @@ export class SessionTab<S extends TabSocket = TabSocket> {
         // A detached view reconciles its cards on its next catch-up.
       }
     },
-    undelivered: (requestId) => publishQuestionUndelivered(this.window, this.tabId, requestId, 'elicitation'),
   })
   private readonly deletion = new ConversationDeletion({
     ready: () => this.ws?.readyState === OPEN && this.state.status === 'authenticated',
@@ -820,7 +818,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
     requestId: string,
     action: 'accept' | 'deny' | 'dismiss',
     content?: Record<string, unknown>,
-  ): 'answered' | 'unknown' | 'undelivered' {
+  ): 'answered' | 'unknown' {
     return this.elicitations.respond(requestId, action, content)
   }
   get unsentEffort(): TabEngine['unsentEffort'] { return this.tabEngine.unsentEffort }

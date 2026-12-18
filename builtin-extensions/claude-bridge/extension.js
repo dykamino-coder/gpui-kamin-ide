@@ -48665,7 +48665,7 @@ var PermissionConsoleFocus = class {
 };
 
 // src/index.ts
-var kaminide6 = __toESM(require("kaminide"), 1);
+var kaminide7 = __toESM(require("kaminide"), 1);
 
 // src/webview-html.ts
 var import_node_fs9 = __toESM(require("node:fs"), 1);
@@ -49446,16 +49446,23 @@ var TabElicitations = class {
   }
   port;
   pending = /* @__PURE__ */ new Set();
+  // Keep answers until the server acknowledges them or lists the question as
+  // closed. A successful socket send alone cannot prove server receipt.
+  answers = /* @__PURE__ */ new Map();
   has(requestId) {
     return this.pending.has(requestId);
   }
   asked(question) {
+    if (this.answers.has(question.requestId)) return false;
     this.pending.add(question.requestId);
     this.port.asked(question);
+    return true;
   }
   /** The question ended without an answer from this chat: its card goes. */
   settle(requestId) {
-    if (this.pending.delete(requestId)) this.port.resolved(requestId);
+    const answer = this.answers.get(requestId);
+    this.answers.delete(requestId);
+    if (this.pending.delete(requestId) && !answer?.sent) this.port.resolved(requestId);
   }
   /** A new server session: the old session's questions can no longer be answered. */
   withdrawAll() {
@@ -49465,22 +49472,35 @@ var TabElicitations = class {
    *  other was ended while the socket was away and can no longer be answered. */
   reconcile(open) {
     const asked = new Set(open);
-    for (const requestId of [...this.pending]) if (!asked.has(requestId)) this.close(requestId);
+    for (const requestId of [...this.pending]) {
+      if (!asked.has(requestId)) this.close(requestId);
+      else this.deliver(requestId);
+    }
   }
   /** Ended by the connection, not answered: the card says so. */
   close(requestId) {
-    if (this.pending.delete(requestId)) this.port.resolved(requestId, CONNECTION_LOST);
+    const answer = this.answers.get(requestId);
+    this.answers.delete(requestId);
+    if (this.pending.delete(requestId) && !answer?.sent) this.port.resolved(requestId, CONNECTION_LOST);
   }
-  /** Answer a question this session asked ('unknown' otherwise). An answer the
-   *  socket cannot carry now keeps the request open and offers its card again. */
+  /** Accept one answer locally, including while offline. Reattach retries only
+   *  questions still open in the SAME server session, for every engine. */
   respond(requestId, action, content) {
-    if (!this.pending.has(requestId)) return "unknown";
-    if (!this.port.send({ type: "elicitation:response", requestId, action, content })) {
-      this.port.undelivered(requestId);
-      return "undelivered";
-    }
-    this.settle(requestId);
+    if (!this.pending.has(requestId) || this.answers.has(requestId)) return "unknown";
+    this.answers.set(requestId, { frame: { type: "elicitation:response", requestId, action, content }, sent: false });
+    this.deliver(requestId);
     return "answered";
+  }
+  deliver(requestId) {
+    const answer = this.answers.get(requestId);
+    if (!answer) return;
+    try {
+      if (!this.port.send(answer.frame)) return;
+    } catch {
+      return;
+    }
+    if (!answer.sent) this.port.resolved(requestId);
+    answer.sent = true;
   }
 };
 
@@ -54964,6 +54984,7 @@ function infoFrame(msg, ctx) {
       const requestId = msg.requestId;
       const toolName = msg.toolName;
       const message = msg.message;
+      if (ctx.notifyElicitationRequest({ requestId, toolName, message }) === false) break;
       ctx.window.webContents.send("elicitation-request", ctx.tabId, {
         requestId,
         toolName,
@@ -54971,7 +54992,6 @@ function infoFrame(msg, ctx) {
         requestedSchema: msg.requestedSchema,
         ...msg.permission ? { permission: msg.permission } : {}
       });
-      ctx.notifyElicitationRequest({ requestId, toolName, message });
       break;
     }
     case "elicitation:resolved": {
@@ -55496,15 +55516,6 @@ function hostStartFields(basePrompt, externalTools, host) {
   };
 }
 
-// ../packages/client/host/question-undelivered.ts
-var ANSWER_NOT_DELIVERED = "Your answer did not reach the chat (it is not connected). Answer again once it is back.";
-function publishQuestionUndelivered(window8, tabId, requestId, kind, reason = ANSWER_NOT_DELIVERED) {
-  try {
-    if (window8 && !window8.isDestroyed?.()) window8.webContents.send("question-undelivered", tabId, { requestId, kind, reason });
-  } catch {
-  }
-}
-
 // ../packages/client/host/tab-hooks.ts
 var TabHooks = class {
   /** The registered engines as the server last described them (agent:preferences). */
@@ -55833,8 +55844,7 @@ var SessionTab = class {
         this.window.webContents.send("elicitation-resolved", this.tabId, { requestId, ...closed ? { closed } : {} });
       } catch {
       }
-    },
-    undelivered: (requestId) => publishQuestionUndelivered(this.window, this.tabId, requestId, "elicitation")
+    }
   });
   deletion = new ConversationDeletion({
     ready: () => this.ws?.readyState === OPEN2 && this.state.status === "authenticated",
@@ -59936,11 +59946,11 @@ var ConfigStore = class {
         this.data.config = { ...this.data.config, ...raw.config };
       }
       const src = raw.savedSessionsByToken ?? {};
-      for (const [key2, sessions7] of Object.entries(src)) {
-        if (!Array.isArray(sessions7) || sessions7.length === 0) continue;
+      for (const [key2, sessions8] of Object.entries(src)) {
+        if (!Array.isArray(sessions8) || sessions8.length === 0) continue;
         const byId = /* @__PURE__ */ new Map();
         for (const s of map[key2] ?? []) if (s?.conversationId) byId.set(s.conversationId, s);
-        for (const s of sessions7) if (s?.conversationId && !byId.has(s.conversationId)) byId.set(s.conversationId, s);
+        for (const s of sessions8) if (s?.conversationId && !byId.has(s.conversationId)) byId.set(s.conversationId, s);
         map[key2] = [...byId.values()].sort((a, b) => activityMs(b) - activityMs(a)).slice(0, 50);
         importedTokens++;
       }
@@ -71238,7 +71248,7 @@ var NativeRespawnState = class {
     }
   }
   /** True when a previous child's journal was consumed (this is a respawn). */
-  restore(sessions7, active3) {
+  restore(sessions8, active3) {
     if (this.generation <= 1 || !this.config().token) return false;
     let saved;
     try {
@@ -71248,7 +71258,7 @@ var NativeRespawnState = class {
     }
     if (!saved || !Array.isArray(saved.tabs) || saved.parent !== process.ppid || saved.generation >= this.generation || saved.scope !== this.scope())
       return false;
-    const nativeSessions = new Map(sessions7.map((s) => [s.id, s]));
+    const nativeSessions = new Map(sessions8.map((s) => [s.id, s]));
     const cfg = this.config();
     for (const tab of saved.tabs) {
       if (tab.nativeId && !nativeSessions.get(tab.nativeId)?.open) continue;
@@ -71807,6 +71817,106 @@ var SessionsBridge = class {
   }
 };
 
+// src/native-session-titles.ts
+var kaminide6 = __toESM(require("kaminide"), 1);
+init_host_compat();
+
+// src/native-title-sync.ts
+var NativeTitleSync = class {
+  constructor(request = fetch) {
+    this.request = request;
+  }
+  request;
+  entries = /* @__PURE__ */ new Map();
+  disposed = false;
+  config = { serverUrl: "", token: "" };
+  update(config, names) {
+    if (this.disposed) return;
+    this.config = { ...config };
+    const wanted = new Set(names.map((name) => name.id));
+    for (const [id, entry] of this.entries) {
+      if (!wanted.has(id)) {
+        entry.request?.abort();
+        this.entries.delete(id);
+      }
+    }
+    for (const { id, title, source } of names) {
+      let entry = this.entries.get(id);
+      if (!entry) this.entries.set(id, entry = { title, source });
+      entry.title = title;
+      entry.source = source;
+      if (!config.serverUrl || !config.token || entry.request) continue;
+      this.send(config, id, entry);
+    }
+  }
+  send(config, id, entry) {
+    let url;
+    try {
+      url = new URL(config.serverUrl);
+      url.protocol = url.protocol === "wss:" ? "https:" : url.protocol === "ws:" ? "http:" : url.protocol;
+      url.pathname = `/api/conversations/${encodeURIComponent(id)}/title`;
+      url.search = "";
+      url.hash = "";
+    } catch {
+      return;
+    }
+    const { title, source } = entry;
+    const fingerprint = JSON.stringify([config.serverUrl, config.token, title, source]);
+    if (entry.sent === fingerprint) return;
+    const controller = new AbortController();
+    entry.request = controller;
+    void this.request(url, {
+      method: "PUT",
+      headers: { Authorization: `Bearer ${config.token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ title, source }),
+      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(1e4)])
+    }).then(async (response) => {
+      if (response.ok) entry.sent = fingerprint;
+      await response.body?.cancel();
+    }).catch(() => {
+    }).finally(() => {
+      entry.request = void 0;
+      if (!this.disposed && this.entries.get(id) === entry && (entry.title !== title || entry.source !== source || this.config.serverUrl !== config.serverUrl || this.config.token !== config.token)) {
+        this.send(this.config, id, entry);
+      }
+    });
+  }
+  dispose() {
+    this.disposed = true;
+    for (const entry of this.entries.values()) entry.request?.abort();
+    this.entries.clear();
+  }
+};
+
+// src/native-session-titles.ts
+function installNativeSessionTitles(host) {
+  const sync = new NativeTitleSync();
+  const update = () => {
+    const names = kaminide6.sessions.all.flatMap((session) => {
+      const id = readBridgeMeta(session.metadata)?.conversationId;
+      if (!id || session.metadata?.nameSetByUser !== true || !session.name.trim()) return [];
+      return [{ id, title: session.name.slice(0, 256), source: "custom" }];
+    });
+    sync.update(host.getConfigStore().get(), names);
+  };
+  const changed2 = kaminide6.sessions.onDidChangeSessions(update);
+  const hooks = host.getTabManager().hooks;
+  const previous = hooks.onStatus;
+  const status = (...args) => {
+    previous?.(...args);
+    if (args[1] === "connected") update();
+  };
+  hooks.onStatus = status;
+  ipcMain.on("set-config", update);
+  update();
+  return { dispose() {
+    changed2.dispose();
+    ipcMain.removeListener("set-config", update);
+    if (hooks.onStatus === status) hooks.onStatus = previous;
+    sync.dispose();
+  } };
+}
+
 // src/index.ts
 init_host_compat();
 init_toast_window();
@@ -71861,7 +71971,7 @@ var CUSTOMIZE_VIEW_IDS = [
 ];
 function activate(context3) {
   setTimeout(() => sweepOutputDirectory(), 0).unref?.();
-  const kWindow = kaminide6.window;
+  const kWindow = kaminide7.window;
   if (typeof kWindow?.showTransientMessage === "function") {
     configureTransientNotice((message, options, ...items) => kWindow.showTransientMessage(message, options, ...items));
   } else {
@@ -71904,6 +72014,7 @@ function activate(context3) {
   );
   const sessionsBridge = new SessionsBridge(host, openChat, context3.globalStorageUri.fsPath);
   sessionsBridge.install();
+  context3.subscriptions.push(installNativeSessionTitles(host));
   const menuChannel = "session:menu";
   ipcMain.handle(menuChannel, (_event, tabId, action) => sessionsBridge.runSessionMenu(tabId, action));
   context3.subscriptions.push({ dispose: () => {
@@ -71981,11 +72092,11 @@ function activate(context3) {
     vscode8.commands.registerCommand("claude-bridge.openToolUsage", host.openToolUsage),
     // Жизненный цикл сессий (правило тестируемости): создание/активация идут
     // через нативный sessions-API хоста — sessionsBridge сам поднимет вкладку.
-    vscode8.commands.registerCommand("claude-bridge.newSession", async (projectId, name) => await kaminide6.sessions.createSession({
+    vscode8.commands.registerCommand("claude-bridge.newSession", async (projectId, name) => await kaminide7.sessions.createSession({
       ...typeof projectId === "string" ? { projectId } : {},
       ...typeof name === "string" ? { name } : {}
     })),
-    vscode8.commands.registerCommand("claude-bridge.activateSession", async (kaminId) => typeof kaminId === "string" ? await kaminide6.sessions.setActiveSession(kaminId) : false),
+    vscode8.commands.registerCommand("claude-bridge.activateSession", async (kaminId) => typeof kaminId === "string" ? await kaminide7.sessions.setActiveSession(kaminId) : false),
     vscode8.commands.registerCommand("claude-bridge.closeSession", (expectedTabId) => host.cmdCloseSession(expectedTabId)),
     vscode8.commands.registerCommand(
       "claude-bridge.deleteSession",
