@@ -37,11 +37,15 @@ vi.mock('./rollup', async (importOriginal) => {
     },
   }
 })
-/** Run a discovery and wait for its owner write, however long the machine takes. */
+/** Run a discovery and wait for its owner write and the rollup it triggers,
+ *  however long the machine takes. */
 async function discovered(id: string) {
   const written = new Promise<void>((resolve) => state.ownerWrites.push(resolve))
   state.discovered(id)
   await written
+  // The mark schedules a rollup drain (debounced): run it now, so no writer is
+  // left behind this discovery when the test checks the write queue.
+  await drainRollup()
 }
 vi.mock('./lifecycle', () => ({ getDb: async () => state.db, getDbBackground: async () => state.db }))
 vi.mock('../../pty/session-manager', () => ({ getAllSessions: () => [] }))
