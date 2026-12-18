@@ -9477,6 +9477,380 @@ var init_todo_view = __esm({
   }
 });
 
+// ../packages/client/transport/http-routes.ts
+function routeTarget(name, ...[params, query]) {
+  const route = HTTP_ROUTES[name];
+  const filled = route.path.replace(/:([A-Za-z]+)/g, (_, key2) => {
+    const value2 = params?.[key2];
+    if (value2 === void 0) throw new Error(`Route ${name} needs ${key2}`);
+    return encodeURIComponent(value2);
+  });
+  const text4 = Object.entries(query ?? {}).filter((entry) => entry[1] !== void 0).map(([key2, value2]) => `${encodeURIComponent(key2)}=${encodeURIComponent(String(value2))}`).join("&");
+  return { method: route.method, path: text4 ? `${filled}?${text4}` : filled };
+}
+var get, post, HTTP_ROUTES;
+var init_http_routes = __esm({
+  "../packages/client/transport/http-routes.ts"() {
+    "use strict";
+    get = (path93) => ({ method: "GET", path: path93 });
+    post = (path93) => ({ method: "POST", path: path93 });
+    HTTP_ROUTES = {
+      // Dashboard sign-in
+      "dashboard.session": get("/api/dashboard/auth/session"),
+      "dashboard.login": post("/api/dashboard/auth/login"),
+      "dashboard.logout": post("/api/dashboard/auth/logout"),
+      // Server state
+      "server.version": get("/api/bridge-version"),
+      "server.health": get("/health"),
+      "download.check": get("/api/download/check"),
+      "dashboard.status": get("/api/dashboard/status"),
+      "dashboard.config": get("/api/dashboard/config"),
+      "dashboard.health.refresh": post("/api/dashboard/health/refresh"),
+      "dashboard.network.read": get("/api/dashboard/network-check"),
+      "dashboard.network.run": post("/api/dashboard/network-check"),
+      "dashboard.network.custom.read": get("/api/dashboard/network-check/custom"),
+      "dashboard.network.custom.run": post("/api/dashboard/network-check/custom"),
+      "dashboard.proxy.read": get("/api/dashboard/proxy-settings"),
+      "dashboard.proxy.update": { method: "PUT", path: "/api/dashboard/proxy-settings" },
+      "dashboard.proxy.reset": { method: "DELETE", path: "/api/dashboard/proxy-settings" },
+      "dashboard.proxy.cert": post("/api/dashboard/proxy-settings/cert"),
+      // Engines and accounts
+      "dashboard.engines": get("/api/dashboard/engines"),
+      "dashboard.engine.set": { method: "PUT", path: "/api/dashboard/engines/:id" },
+      "engine.account": get("/api/engines/:id/account/status"),
+      "engine.limits": get("/api/engines/:id/account/limits"),
+      "engine.login": post("/api/engines/:id/account/login"),
+      "engine.login.cancel": post("/api/engines/:id/account/cancel"),
+      "engine.logout": post("/api/engines/:id/account/logout"),
+      "dashboard.account": get("/api/dashboard/account"),
+      "dashboard.usage": get("/api/dashboard/usage"),
+      "dashboard.auth-status": get("/api/dashboard/auth-status"),
+      "codex.limits": get("/api/dashboard/codex/limits"),
+      "codex.account": get("/api/dashboard/codex/account"),
+      "codex.login": post("/api/dashboard/codex/login"),
+      "codex.login.cancel": post("/api/dashboard/codex/login/cancel"),
+      "codex.logout": post("/api/dashboard/codex/logout"),
+      // Sessions, requests and statistics
+      "dashboard.sessions": get("/api/dashboard/sessions"),
+      "dashboard.session.kill": post("/api/dashboard/sessions/:id/kill"),
+      "dashboard.session.delete": { method: "DELETE", path: "/api/dashboard/sessions/:id" },
+      "dashboard.mcp-report": get("/api/dashboard/mcp-report"),
+      "dashboard.stats": get("/api/dashboard/stats"),
+      "dashboard.stats.timeseries": get("/api/dashboard/stats/timeseries"),
+      "dashboard.stats.users": get("/api/dashboard/stats/users-overview"),
+      "dashboard.requests": get("/api/dashboard/requests"),
+      "dashboard.requests.clear": { method: "DELETE", path: "/api/dashboard/requests" },
+      "dashboard.requests.delete": { method: "DELETE", path: "/api/dashboard/requests/filter" },
+      "dashboard.request": get("/api/dashboard/requests/:id"),
+      "dashboard.user-chat": get("/api/dashboard/user-chat/:user"),
+      "dashboard.users": get("/api/dashboard/users"),
+      "dashboard.user.requests": get("/api/dashboard/users/:user/requests"),
+      "dashboard.costs": get("/api/dashboard/costs"),
+      "dashboard.errors.count": get("/api/dashboard/errors/count"),
+      "dashboard.errors.timeseries": get("/api/dashboard/errors/timeseries"),
+      "dashboard.errors.recent": get("/api/dashboard/errors/recent"),
+      "dashboard.transcripts": get("/api/dashboard/transcripts"),
+      "dashboard.transcript": get("/api/dashboard/transcripts/:id"),
+      "conversation.delete": { method: "DELETE", path: "/api/conversations/:id" },
+      // API tokens
+      "tokens.list": get("/api/dashboard/tokens"),
+      "tokens.create": post("/api/dashboard/tokens"),
+      "tokens.resolve": post("/api/dashboard/tokens/resolve"),
+      "token.update": { method: "PATCH", path: "/api/dashboard/tokens/:id" },
+      "token.delete": { method: "DELETE", path: "/api/dashboard/tokens/:id" },
+      "token.sessions": get("/api/dashboard/tokens/:id/sessions"),
+      // Hooks
+      "hooks.library": get("/api/hooks/library"),
+      "hooks.log": get("/api/hooks/log"),
+      "hooks.log.clear": post("/api/hooks/log/clear"),
+      "hooks.active": get("/api/hooks/active/:sessionId"),
+      "hooks.test": post("/api/hooks/test"),
+      "hooks.emit": post("/api/hooks/emit/:event"),
+      // Customization sync, by the token's hash
+      "sync.user": post("/api/sync/:tokenId/user"),
+      "sync.project": post("/api/sync/:tokenId/project"),
+      "sync.remove": { method: "DELETE", path: "/api/sync/:tokenId" },
+      // Browser workspace host
+      "workspace.session": { method: "GET", path: "/auth/session", host: "workspace" },
+      "workspace.login": { method: "POST", path: "/auth/login", host: "workspace" },
+      "workspace.logout": { method: "POST", path: "/auth/logout", host: "workspace" },
+      "workspace.preview.state": { method: "GET", path: "/preview/state", host: "workspace" },
+      "workspace.preview.unmount": { method: "POST", path: "/preview/unmount", host: "workspace" }
+    };
+  }
+});
+
+// ../packages/client/transport/http.ts
+function runtimeFetch() {
+  return (url, init) => {
+    const fetch2 = globalThis.fetch;
+    if (!fetch2) return Promise.reject(new Error("This runtime has no fetch; pass one"));
+    return fetch2(url, init);
+  };
+}
+function bridgeHttpBase(serverUrl) {
+  return serverUrl.trim().replace(/^ws/i, "http").replace(/\/+$/, "").replace(/\/ws(?:\/[a-z]+)?$/, "").replace(/\/\/localhost(?=[:/]|$)/i, "//127.0.0.1");
+}
+function deadline(ms, ...signals) {
+  const controller = new AbortController();
+  const sources = signals.filter((signal) => signal !== void 0);
+  let expired = false;
+  const clear = () => {
+    clearTimeout(timer);
+    for (const signal of sources) signal.removeEventListener("abort", abort);
+  };
+  const abort = () => {
+    clear();
+    controller.abort();
+  };
+  const timer = setTimeout(() => {
+    expired = true;
+    abort();
+  }, ms);
+  timer.unref?.();
+  if (sources.some((signal) => signal.aborted)) abort();
+  else for (const signal of sources) signal.addEventListener("abort", abort, { once: true });
+  return { signal: controller.signal, timedOut: () => expired, clear };
+}
+function boundedBy(response, limit) {
+  const body = response.body;
+  if (!body) {
+    limit.clear();
+    return response;
+  }
+  return {
+    ok: response.ok,
+    status: response.status,
+    headers: response.headers,
+    body: {
+      getReader: () => {
+        const reader = body.getReader();
+        return {
+          read: async () => {
+            try {
+              const next = await reader.read();
+              if (next.done) limit.clear();
+              return next;
+            } catch (error) {
+              limit.clear();
+              throw error;
+            }
+          },
+          cancel: async () => {
+            limit.clear();
+            await reader.cancel();
+          }
+        };
+      }
+    },
+    text: async () => {
+      try {
+        return await response.text();
+      } finally {
+        limit.clear();
+      }
+    }
+  };
+}
+async function responseText(response, maxBytes) {
+  if (!maxBytes || !response.body) return response.text();
+  const reader = response.body.getReader();
+  const decoder2 = new TextDecoder();
+  let text4 = "";
+  let size = 0;
+  try {
+    for (; ; ) {
+      const next = await reader.read();
+      if (next.done || !next.value) return text4 + decoder2.decode();
+      size += next.value.byteLength;
+      if (size > maxBytes) throw new Error(TOO_LARGE);
+      text4 += decoder2.decode(next.value, { stream: true });
+    }
+  } finally {
+    await reader.cancel().catch(() => {
+    });
+  }
+}
+function withSyncAuthorization(path93, init, token) {
+  if (!path93.startsWith("/api/sync/") || !token) return init;
+  return { ...init, headers: { ...init?.headers ?? {}, Authorization: `Bearer ${token}` } };
+}
+function bridgeToken(data) {
+  const token = data;
+  if (!token || !isText(token.name) || !isText(token.token) || !token.token) return null;
+  return {
+    name: token.name,
+    token: token.token,
+    ...isText(token.id) ? { id: token.id } : {},
+    ...isText(token.createdAt) ? { createdAt: token.createdAt } : {}
+  };
+}
+function serverVersionOf(data) {
+  const answer = data;
+  if (!answer || !isText(answer.version) || !answer.version) return null;
+  return {
+    version: answer.version,
+    ...typeof answer.installerAvailable === "boolean" ? { installerAvailable: answer.installerAvailable } : {},
+    ...isText(answer.installerName) || answer.installerName === null ? { installerName: answer.installerName } : {},
+    ...isText(answer.feedUrl) ? { feedUrl: answer.feedUrl } : {}
+  };
+}
+function errorText(answer) {
+  const said = answer.data?.error;
+  return isText(said) && said ? said : `HTTP ${answer.status}`;
+}
+var TOO_LARGE, HttpError, isText, BridgeHttp;
+var init_http = __esm({
+  "../packages/client/transport/http.ts"() {
+    "use strict";
+    init_http_routes();
+    TOO_LARGE = "Bridge response exceeds the browser limit";
+    HttpError = class extends Error {
+      constructor(reason, message, status = 0, body = null, options) {
+        super(message, options);
+        this.reason = reason;
+        this.status = status;
+        this.body = body;
+      }
+      reason;
+      status;
+      body;
+      name = "HttpError";
+    };
+    isText = (value2) => typeof value2 === "string";
+    BridgeHttp = class {
+      constructor(origin, token, options = {}) {
+        this.token = token;
+        this.options = options;
+        this.base = new URL(origin);
+        if (!["http:", "https:"].includes(this.base.protocol) || this.base.username || this.base.password) throw new Error("Invalid Bridge HTTP origin");
+        this.fetch = options.fetch ?? runtimeFetch();
+      }
+      token;
+      options;
+      base;
+      fetch;
+      /** The absolute URL of `route`. */
+      target(route) {
+        const pinned = this.options.pinned;
+        if (pinned && (!route.startsWith("/") || route.startsWith("//") || route.includes("\\"))) throw new Error("Expected a relative Bridge API path");
+        const url = new URL(`${this.base.href.replace(/\/$/, "")}${route}`);
+        if (pinned && url.origin !== this.base.origin) throw new Error("Bridge HTTP origin is pinned");
+        return url.href;
+      }
+      /** The response of `route`; `timeoutMs`, the request's own signal and the
+       *  caller's `signal` bound it until its body is read, and every listener
+       *  and timer goes when the body ends, fails or is cancelled. The request's
+       *  `redirect` is kept; a pinned origin always refuses redirects. */
+      async fetchResponse(route, init, timeoutMs = this.options.timeoutMs ?? 8e3, signal) {
+        const authenticated = withSyncAuthorization(route, init, this.token);
+        const bearer = this.options.bearer?.();
+        const headers = {
+          ...typeof authenticated?.body === "string" ? { "Content-Type": "application/json" } : {},
+          ...bearer ? { Authorization: `Bearer ${bearer}` } : {},
+          ...authenticated?.headers ?? {}
+        };
+        const redirect = this.options.pinned ? "error" : authenticated?.redirect;
+        const limit = deadline(timeoutMs, authenticated?.signal, signal);
+        try {
+          const response = await this.fetch(this.target(route), {
+            method: authenticated?.method ?? "GET",
+            ...authenticated?.body !== void 0 ? { body: authenticated.body } : {},
+            ...Object.keys(headers).length ? { headers } : {},
+            signal: limit.signal,
+            ...redirect ? { redirect } : {},
+            ...this.options.session ? { credentials: "same-origin", cache: "no-store" } : {}
+          });
+          return boundedBy(response, limit);
+        } catch (error) {
+          limit.clear();
+          throw error;
+        }
+      }
+      /** The request of a declared route (./http-routes.ts). */
+      routeRequest(name, call) {
+        const { method, path: path93 } = routeTarget(name, ...[call.params, call.query]);
+        const body = call.form ?? call.body ?? (call.json === void 0 ? void 0 : JSON.stringify(call.json));
+        return {
+          path: path93,
+          init: {
+            method,
+            ...body !== void 0 ? { body } : {},
+            ...call.headers ? { headers: call.headers } : {},
+            ...call.redirect ? { redirect: call.redirect } : {}
+          }
+        };
+      }
+      /** A declared route read whole, as request() reads one. */
+      call(name, ...[call]) {
+        const { path: path93, init } = this.routeRequest(name, call ?? {});
+        return this.request(path93, init, call?.signal, call?.timeoutMs);
+      }
+      /** A declared route's response, for a caller that reads its headers or streams its body. */
+      callResponse(name, ...[call]) {
+        const { path: path93, init } = this.routeRequest(name, call ?? {});
+        return this.fetchResponse(path93, init, call?.timeoutMs, call?.signal);
+      }
+      /** `route` read whole: its JSON, or its text when it is not JSON. An error
+       *  status is an answer, not a failure; a failure to get one throws an
+       *  HttpError (`timeout`, `aborted`, `too-large` or `transport`). */
+      async request(route, init, signal, timeoutMs) {
+        let response;
+        let text4;
+        try {
+          response = await this.fetchResponse(route, init, timeoutMs, signal);
+          text4 = await responseText(response, this.options.maxBytes);
+        } catch (error) {
+          if (error instanceof HttpError) throw error;
+          const message = error instanceof Error ? error.message : String(error);
+          const reason = signal?.aborted || init?.signal?.aborted ? "aborted" : error?.name === "AbortError" ? "timeout" : message === TOO_LARGE ? "too-large" : "transport";
+          throw new HttpError(reason, message, 0, null, { cause: error });
+        }
+        let data = null;
+        try {
+          data = text4 ? JSON.parse(text4) : null;
+        } catch {
+          data = text4;
+        }
+        return { ok: response.ok, status: response.status, data };
+      }
+      /** A token named `name` (the existing one when the name is taken). Throws an
+       *  HttpError: `status` with the server's error text and body, `invalid-answer`
+       *  when the answer is not a token, or why no answer came. */
+      async createToken(name, signal) {
+        const result = await this.call("tokens.create", { json: { name }, ...signal ? { signal } : {} });
+        if (!result.ok) throw new HttpError("status", errorText(result), result.status, result.data);
+        const token = bridgeToken(result.data);
+        if (!token) throw new HttpError("invalid-answer", "The server did not answer with a token", result.status, result.data);
+        return token;
+      }
+      /** The server's version, or null when neither route answers with one (the
+       *  legacy /health is asked second; a cancel ends the search). */
+      async serverVersion(signal) {
+        for (const route of ["server.version", "server.health"]) {
+          if (signal?.aborted) return null;
+          try {
+            const result = await this.call(route, signal ? { signal } : {});
+            const version2 = result.ok ? serverVersionOf(result.data) : null;
+            if (version2) return version2;
+          } catch {
+          }
+        }
+        return null;
+      }
+      /** request() that never throws: a transport failure is `status: 0` with its reason. */
+      async serverFetch(route, init, signal) {
+        try {
+          return await this.request(route, init, signal);
+        } catch (error) {
+          const reason = this.options.pinned ? "Bridge server request failed" : error instanceof Error ? error.message : String(error);
+          return { ok: false, status: 0, data: null, error: reason };
+        }
+      }
+    };
+  }
+});
+
 // ../packages/contracts/commands.ts
 function shellCommand(shell2, disconnected = false) {
   const status = shell2.running ? disconnected ? "disconnected" : shell2.stopped ? "stopping" : "running" : shell2.stopped ? "stopped" : shell2.exitCode === 0 ? "completed" : "failed";
@@ -19309,7 +19683,7 @@ var require_reusify = __commonJS({
     function reusify(Constructor) {
       var head2 = new Constructor();
       var tail3 = head2;
-      function get() {
+      function get2() {
         var current2 = head2;
         if (current2.next) {
           head2 = current2.next;
@@ -19325,7 +19699,7 @@ var require_reusify = __commonJS({
         tail3 = obj;
       }
       return {
-        get,
+        get: get2,
         release
       };
     }
@@ -48290,22 +48664,17 @@ function setHookEmitConfigStore(cs) {
 function emitBridgeHookEvent(event, payload = {}) {
   const cfg = configStoreRef?.get();
   if (!cfg?.serverUrl || !cfg?.token) return;
-  const httpBase = cfg.serverUrl.replace(/^wss?:\/\//, (m) => m === "wss://" ? "https://" : "http://").replace(/\/ws.*$/, "");
-  const url = `${httpBase}/api/hooks/emit/${encodeURIComponent(event)}`;
-  fetch(url, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${cfg.token}`
-    },
-    body: JSON.stringify(payload)
-  }).catch(() => {
-  });
+  try {
+    void new BridgeHttp(bridgeHttpBase(cfg.serverUrl), void 0, { bearer: () => cfg.token }).call("hooks.emit", { params: { event }, json: payload }).catch(() => {
+    });
+  } catch {
+  }
 }
 var configStoreRef;
 var init_emit_bridge_event = __esm({
   "../packages/host/main/hooks/emit-bridge-event.ts"() {
     "use strict";
+    init_http();
     configStoreRef = null;
   }
 });
@@ -48494,7 +48863,7 @@ function startCallbackServer(port, expectedState, signal) {
       codeResolve = res;
       codeReject = rej;
     });
-    const server = (0, import_http3.createServer)((req, res) => {
+    const server = (0, import_http6.createServer)((req, res) => {
       try {
         if (!req.url || !req.url.startsWith("/callback")) {
           res.writeHead(404).end("Not found");
@@ -48563,11 +48932,11 @@ function renderCallbackHtml(message) {
 h1{margin:0 0 8px;font-size:18px}p{margin:0;color:#a6adc8;font-size:14px}</style>
 </head><body><div class="card"><h1>Open Claude Bridge</h1><p>${safe}</p></div></body></html>`;
 }
-var import_http3, import_crypto7;
+var import_http6, import_crypto7;
 var init_oauth_flow = __esm({
   "../packages/host/main/mcp/oauth-flow.ts"() {
     "use strict";
-    import_http3 = require("http");
+    import_http6 = require("http");
     import_crypto7 = require("crypto");
   }
 });
@@ -48897,13 +49266,13 @@ var FolderChanges = class {
   /** Tells `view` about the latest switch unless it already knows or is hidden.
    *  `post` resolves whether the view took the frame; a refused one is retried
    *  on the next call. */
-  deliver(view, hidden, post) {
+  deliver(view, hidden, post2) {
     const epoch = this.epoch;
     if (hidden || (this.seen.get(view) ?? 0) >= epoch) return;
     this.seen.set(view, epoch);
     let taken;
     try {
-      taken = Promise.resolve(post({ kind: "event", channel: FOLDER_CHANGED, args: [epoch] }));
+      taken = Promise.resolve(post2({ kind: "event", channel: FOLDER_CHANGED, args: [epoch] }));
     } catch {
       taken = Promise.resolve(false);
     }
@@ -49295,6 +49664,7 @@ function matchSubmissionQueue(items, entries2, consumed) {
     if (command !== void 0) commands8.set(command, []);
     return { item, text: text4, command };
   });
+  const textLengths = new Set([...rows.keys()].map((text4) => text4.length));
   const identities = /* @__PURE__ */ new Map();
   for (const { item } of pending5) identities.set(item.uuid ? `uuid:${item.uuid}` : `id:${item.id}`, []);
   const textFallback = items.some((item) => !item.uuid);
@@ -49334,9 +49704,9 @@ function matchSubmissionQueue(items, entries2, consumed) {
         repeated = normalizePrompt(content[0].text);
       }
     } else continue;
-    const exact = rows.get(text4);
+    const exact = textLengths.has(text4.length) ? rows.get(text4) : void 0;
     const echo = command && commands8.get(command);
-    const duplicate = repeated && rows.get(repeated);
+    const duplicate = repeated && textLengths.has(repeated.length) && rows.get(repeated);
     const image = !command && IMAGE_PLACEHOLDER.test(text4);
     if (!exact && !echo && !duplicate && !image) continue;
     const row = { entry, position: position3, ord, ts: entry.timestamp ? Date.parse(entry.timestamp) : NaN };
@@ -58028,241 +58398,11 @@ var ElicitationRelays = class {
   }
 };
 
-// ../packages/client/transport/http.ts
-function runtimeFetch() {
-  return (url, init) => {
-    const fetch2 = globalThis.fetch;
-    if (!fetch2) return Promise.reject(new Error("This runtime has no fetch; pass one"));
-    return fetch2(url, init);
-  };
-}
-function bridgeHttpBase(serverUrl) {
-  return serverUrl.trim().replace(/^ws/i, "http").replace(/\/+$/, "").replace(/\/ws\/session$/, "").replace(/\/\/localhost(?=[:/]|$)/i, "//127.0.0.1");
-}
-function deadline(ms, ...signals) {
-  const controller = new AbortController();
-  const sources = signals.filter((signal) => signal !== void 0);
-  let expired = false;
-  const clear = () => {
-    clearTimeout(timer);
-    for (const signal of sources) signal.removeEventListener("abort", abort);
-  };
-  const abort = () => {
-    clear();
-    controller.abort();
-  };
-  const timer = setTimeout(() => {
-    expired = true;
-    abort();
-  }, ms);
-  timer.unref?.();
-  if (sources.some((signal) => signal.aborted)) abort();
-  else for (const signal of sources) signal.addEventListener("abort", abort, { once: true });
-  return { signal: controller.signal, timedOut: () => expired, clear };
-}
-function boundedBy(response, limit) {
-  const body = response.body;
-  if (!body) {
-    limit.clear();
-    return response;
-  }
-  return {
-    ok: response.ok,
-    status: response.status,
-    headers: response.headers,
-    body: {
-      getReader: () => {
-        const reader = body.getReader();
-        return {
-          read: async () => {
-            try {
-              const next = await reader.read();
-              if (next.done) limit.clear();
-              return next;
-            } catch (error) {
-              limit.clear();
-              throw error;
-            }
-          },
-          cancel: async () => {
-            limit.clear();
-            await reader.cancel();
-          }
-        };
-      }
-    },
-    text: async () => {
-      try {
-        return await response.text();
-      } finally {
-        limit.clear();
-      }
-    }
-  };
-}
-var TOO_LARGE = "Bridge response exceeds the browser limit";
-async function responseText(response, maxBytes) {
-  if (!maxBytes || !response.body) return response.text();
-  const reader = response.body.getReader();
-  const decoder2 = new TextDecoder();
-  let text4 = "";
-  let size = 0;
-  try {
-    for (; ; ) {
-      const next = await reader.read();
-      if (next.done || !next.value) return text4 + decoder2.decode();
-      size += next.value.byteLength;
-      if (size > maxBytes) throw new Error(TOO_LARGE);
-      text4 += decoder2.decode(next.value, { stream: true });
-    }
-  } finally {
-    await reader.cancel().catch(() => {
-    });
-  }
-}
-function withSyncAuthorization(path93, init, token) {
-  if (!path93.startsWith("/api/sync/") || !token) return init;
-  return { ...init, headers: { ...init?.headers ?? {}, Authorization: `Bearer ${token}` } };
-}
-var HttpError = class extends Error {
-  constructor(reason, message, status = 0, body = null, options) {
-    super(message, options);
-    this.reason = reason;
-    this.status = status;
-    this.body = body;
-  }
-  reason;
-  status;
-  body;
-  name = "HttpError";
-};
-var isText = (value2) => typeof value2 === "string";
-function bridgeToken(data) {
-  const token = data;
-  if (!token || !isText(token.name) || !isText(token.token) || !token.token) return null;
-  return {
-    name: token.name,
-    token: token.token,
-    ...isText(token.id) ? { id: token.id } : {},
-    ...isText(token.createdAt) ? { createdAt: token.createdAt } : {}
-  };
-}
-function serverVersionOf(data) {
-  const answer = data;
-  if (!answer || !isText(answer.version) || !answer.version) return null;
-  return {
-    version: answer.version,
-    ...typeof answer.installerAvailable === "boolean" ? { installerAvailable: answer.installerAvailable } : {},
-    ...isText(answer.installerName) || answer.installerName === null ? { installerName: answer.installerName } : {},
-    ...isText(answer.feedUrl) ? { feedUrl: answer.feedUrl } : {}
-  };
-}
-function errorText(answer) {
-  const said = answer.data?.error;
-  return isText(said) && said ? said : `HTTP ${answer.status}`;
-}
-var BridgeHttp = class {
-  constructor(origin, token, options = {}) {
-    this.token = token;
-    this.options = options;
-    this.base = new URL(origin);
-    if (!["http:", "https:"].includes(this.base.protocol) || this.base.username || this.base.password) throw new Error("Invalid Bridge HTTP origin");
-    this.fetch = options.fetch ?? runtimeFetch();
-  }
-  token;
-  options;
-  base;
-  fetch;
-  /** The absolute URL of `route`. */
-  target(route) {
-    const pinned = this.options.pinned;
-    if (pinned && (!route.startsWith("/") || route.startsWith("//") || route.includes("\\"))) throw new Error("Expected a relative Bridge API path");
-    const url = new URL(`${this.base.href.replace(/\/$/, "")}${route}`);
-    if (pinned && url.origin !== this.base.origin) throw new Error("Bridge HTTP origin is pinned");
-    return url.href;
-  }
-  /** The response of `route`; `timeoutMs`, the request's own signal and the
-   *  caller's `signal` bound it until its body is read, and every listener
-   *  and timer goes when the body ends, fails or is cancelled. The request's
-   *  `redirect` is kept; a pinned origin always refuses redirects. */
-  async fetchResponse(route, init, timeoutMs = 8e3, signal) {
-    const authenticated = withSyncAuthorization(route, init, this.token);
-    const headers = authenticated?.headers ?? (authenticated?.body ? { "Content-Type": "application/json" } : void 0);
-    const redirect = this.options.pinned ? "error" : authenticated?.redirect;
-    const limit = deadline(timeoutMs, authenticated?.signal, signal);
-    try {
-      const response = await this.fetch(this.target(route), {
-        method: authenticated?.method ?? "GET",
-        ...authenticated?.body !== void 0 ? { body: authenticated.body } : {},
-        ...headers ? { headers } : {},
-        signal: limit.signal,
-        ...redirect ? { redirect } : {}
-      });
-      return boundedBy(response, limit);
-    } catch (error) {
-      limit.clear();
-      throw error;
-    }
-  }
-  /** `route` read whole: its JSON, or its text when it is not JSON. An error
-   *  status is an answer, not a failure; a failure to get one throws an
-   *  HttpError (`timeout`, `aborted`, `too-large` or `transport`). */
-  async request(route, init, signal) {
-    let response;
-    let text4;
-    try {
-      response = await this.fetchResponse(route, init, void 0, signal);
-      text4 = await responseText(response, this.options.maxBytes);
-    } catch (error) {
-      if (error instanceof HttpError) throw error;
-      const message = error instanceof Error ? error.message : String(error);
-      const reason = signal?.aborted || init?.signal?.aborted ? "aborted" : error?.name === "AbortError" ? "timeout" : message === TOO_LARGE ? "too-large" : "transport";
-      throw new HttpError(reason, message, 0, null, { cause: error });
-    }
-    let data = null;
-    try {
-      data = text4 ? JSON.parse(text4) : null;
-    } catch {
-      data = text4;
-    }
-    return { ok: response.ok, status: response.status, data };
-  }
-  /** A token named `name` (the existing one when the name is taken). Throws an
-   *  HttpError: `status` with the server's error text and body, `invalid-answer`
-   *  when the answer is not a token, or why no answer came. */
-  async createToken(name, signal) {
-    const result = await this.request("/api/dashboard/tokens", { method: "POST", body: JSON.stringify({ name }) }, signal);
-    if (!result.ok) throw new HttpError("status", errorText(result), result.status, result.data);
-    const token = bridgeToken(result.data);
-    if (!token) throw new HttpError("invalid-answer", "The server did not answer with a token", result.status, result.data);
-    return token;
-  }
-  /** The server's version, or null when neither route answers with one (the
-   *  legacy /health is asked second; a cancel ends the search). */
-  async serverVersion(signal) {
-    for (const route of ["/api/bridge-version", "/health"]) {
-      if (signal?.aborted) return null;
-      try {
-        const result = await this.request(route, void 0, signal);
-        const version2 = result.ok ? serverVersionOf(result.data) : null;
-        if (version2) return version2;
-      } catch {
-      }
-    }
-    return null;
-  }
-  /** request() that never throws: a transport failure is `status: 0` with its reason. */
-  async serverFetch(route, init, signal) {
-    try {
-      return await this.request(route, init, signal);
-    } catch (error) {
-      const reason = this.options.pinned ? "Bridge server request failed" : error instanceof Error ? error.message : String(error);
-      return { ok: false, status: 0, data: null, error: reason };
-    }
-  }
-};
+// ../packages/client/host.ts
+init_http();
 
 // ../packages/client/session/conversation-delete.ts
+init_http();
 var HTTP_DELETION_TIMEOUT_MS = 45e3;
 var LEGACY_NOT_FOUND = "Conversation not found in caller token namespace";
 async function deleteConversationOnServer(server, conversationId, connection = () => null, fetch2 = runtimeFetch()) {
@@ -58272,59 +58412,49 @@ async function deleteConversationOnServer(server, conversationId, connection = (
   return result;
 }
 async function deleteConversation(serverUrl, token, conversationId, connection, fetch2) {
-  const limit = deadline(HTTP_DELETION_TIMEOUT_MS);
-  let status;
-  let body = null;
+  let result;
   try {
-    const response = await fetch2(`${bridgeHttpBase(serverUrl)}/api/conversations/${encodeURIComponent(conversationId)}`, {
-      method: "DELETE",
-      headers: { Authorization: `Bearer ${token}` },
-      signal: limit.signal
-    });
-    status = response.status;
-    try {
-      body = JSON.parse(await response.text());
-    } catch {
-      body = null;
-    }
-    if (response.ok && body?.ok === true) return { ok: true };
+    const http = new BridgeHttp(bridgeHttpBase(serverUrl), void 0, { fetch: fetch2 });
+    result = await http.call("conversation.delete", { params: { id: conversationId }, headers: { Authorization: `Bearer ${token}` }, timeoutMs: HTTP_DELETION_TIMEOUT_MS });
   } catch (error) {
-    if (limit.timedOut() || error?.name === "TimeoutError") return { ok: false, error: "The server did not confirm the deletion in time; try again." };
+    const cause = error instanceof HttpError ? error.cause : error;
+    if (error instanceof HttpError && error.reason === "timeout" || cause?.name === "TimeoutError") return { ok: false, error: "The server did not confirm the deletion in time; try again." };
     return { ok: false, error: "The Bridge server could not be reached; the conversation was not deleted." };
-  } finally {
-    limit.clear();
   }
+  const { status, data: body } = result;
+  if (result.ok && body?.ok === true) return { ok: true };
   const answer = body && typeof body === "object" ? body : {};
   if (status === 404 && answer.code === "not-found") return { ok: true };
   if (typeof answer.error === "string") return { ok: false, error: answer.error };
   if (status === 404) {
     const conn = connection();
     if (!conn) return { ok: false, error: "This Bridge server deletes only from an open chat; open one or update the server." };
-    const result = await conn.deleteConversationData(conversationId);
-    return result.error === LEGACY_NOT_FOUND ? { ok: true } : result;
+    const result2 = await conn.deleteConversationData(conversationId);
+    return result2.error === LEGACY_NOT_FOUND ? { ok: true } : result2;
   }
   return { ok: false, error: `The server refused the deletion (HTTP ${String(status)}); the conversation was not deleted.` };
 }
 async function forgetConversationStats(serverUrl, token, conversationId, fetch2) {
-  const route = `/api/dashboard/sessions/${encodeURIComponent(conversationId)}?rmFile=1`;
   try {
-    await new BridgeHttp(bridgeHttpBase(serverUrl), token, { pinned: true, fetch: fetch2 }).serverFetch(route, { method: "DELETE", headers: { Authorization: `Bearer ${token}` } });
+    const http = new BridgeHttp(bridgeHttpBase(serverUrl), token, { pinned: true, fetch: fetch2 });
+    await http.call("dashboard.session.delete", { params: { id: conversationId }, query: { rmFile: 1 }, headers: { Authorization: `Bearer ${token}` } });
   } catch {
   }
 }
 
 // ../packages/client/session/transcript-export.ts
-var TRANSCRIPTS_ROUTE = "/api/dashboard/transcripts";
+init_http_routes();
+var TRANSCRIPTS_ROUTE = HTTP_ROUTES["dashboard.transcripts"].path;
 var TRANSCRIPT_RANGE_BYTES = 4 * 1024 * 1024;
 function validTranscript(item) {
   const id = item?.conversationId;
   return typeof id === "string" && /^[a-zA-Z0-9_-]{1,200}$/.test(id) && !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(id) && Number.isSafeInteger(item.size) && item.size >= 0;
 }
-async function* transcriptRanges(state, get, report) {
+async function* transcriptRanges(state, get2, report) {
   do {
     const offset = state.bytes;
     const len = offset === 0 ? TRANSCRIPT_RANGE_BYTES : Math.min(TRANSCRIPT_RANGE_BYTES, state.size - offset);
-    const response = await get(offset, len);
+    const response = await get2(offset, len);
     const reader = response.body?.getReader();
     try {
       if (!response.ok) throw new Error("HTTP " + response.status + " at offset " + offset);
@@ -58351,7 +58481,7 @@ async function* transcriptRanges(state, get, report) {
 }
 async function exportTranscripts(http, token, sink, report) {
   const headers = { Authorization: "Bearer " + token };
-  const listed = await http.serverFetch(TRANSCRIPTS_ROUTE, { headers });
+  const listed = await http.call("dashboard.transcripts", { headers }).catch(() => ({ ok: false, status: 0, data: null }));
   if (!listed.ok) return { success: false, error: "List failed (HTTP " + listed.status + ")" };
   const items = listed.data?.transcripts;
   if (!Array.isArray(items)) return { success: false, error: "Invalid transcript list" };
@@ -58366,8 +58496,8 @@ async function exportTranscripts(http, token, sink, report) {
     const { conversationId, size } = item;
     seen.add(conversationId.toLowerCase());
     const state = { fileIndex, fileTotal: items.length, conversationId, size, bytes: 0 };
-    const get = (offset, len) => http.fetchResponse(TRANSCRIPTS_ROUTE + "/" + conversationId + "?offset=" + offset + "&len=" + len, { headers }, 3e4);
-    const error = await exportOne(state, transcriptRanges(state, get, report), sink);
+    const get2 = (offset, len) => http.callResponse("dashboard.transcript", { params: { id: conversationId }, query: { offset, len }, headers, timeoutMs: 3e4 });
+    const error = await exportOne(state, transcriptRanges(state, get2, report), sink);
     if (error) errors.push(conversationId + ": " + error);
     else done += 1;
     report({ ...state, fileIndex: fileIndex + 1 });
@@ -58644,6 +58774,7 @@ var import_path5 = __toESM(require("path"), 1);
 var import_os4 = __toESM(require("os"), 1);
 
 // ../packages/host/main/sync/sync-publication.ts
+init_http();
 init_publication_budget();
 
 // ../packages/host/sync-namespace.ts
@@ -58764,8 +58895,17 @@ function reportSyncFailure(base, error) {
 
 // ../packages/host/main/sync/sync-publication.ts
 function syncTarget(serverUrl, token) {
-  const http = serverUrl.replace(/^ws(s?):\/\//, "http$1://");
-  return { base: `${http}/api/sync/${tokenHash(token)}`, token };
+  const origin = serverUrl.replace(/^ws(s?):\/\//, "http$1://");
+  const tokenId = tokenHash(token);
+  return { base: `${origin}/api/sync/${tokenId}`, token, origin, tokenId };
+}
+function syncCall(target, route, body) {
+  const http = new BridgeHttp(bridgeHttpBase(target.origin), void 0, { timeoutMs: 1e4 });
+  return http.call(route, {
+    params: { tokenId: target.tokenId },
+    headers: { Authorization: `Bearer ${target.token}` },
+    ...body !== void 0 ? { body } : {}
+  });
 }
 var DEBOUNCE_MS2 = 6e4;
 var published = /* @__PURE__ */ new Map();
@@ -58802,13 +58942,8 @@ function publishSync(target, request) {
     const data = withoutDisabled(collected, off);
     const scope = user2 ? "User" : "Project";
     try {
-      const resp = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${target.token}` },
-        body: budget.serialize(data),
-        signal: AbortSignal.timeout(1e4)
-      });
-      if (!resp.ok) return failure(target, `${scope} sync failed: ${resp.status} ${await resp.text()}`);
+      const resp = await syncCall(target, user2 ? "sync.user" : "sync.project", budget.serialize(data));
+      if (!resp.ok) return failure(target, `${scope} sync failed: ${resp.status} ${typeof resp.data === "string" ? resp.data : JSON.stringify(resp.data)}`);
       published.set(key2, now);
       return { ok: true };
     } catch (err) {
@@ -58831,11 +58966,7 @@ async function kept(target, user2, key2, now) {
 }
 async function removeSnapshots(target) {
   try {
-    const response = await fetch(target.base, {
-      method: "DELETE",
-      headers: { Authorization: `Bearer ${target.token}` },
-      signal: AbortSignal.timeout(1e4)
-    });
+    const response = await syncCall(target, "sync.remove");
     return response.ok ? void 0 : `the server did not remove its copy: ${response.status}`;
   } catch (error) {
     return `the server did not remove its copy: ${error instanceof Error ? error.message : String(error)}`;
@@ -63144,6 +63275,7 @@ function registerSkillsAgentsIPC(ctx) {
 }
 
 // ../packages/host/main/ipc/hooks.ts
+init_http();
 init_host_compat();
 var import_fs17 = __toESM(require("fs"), 1);
 
@@ -64096,15 +64228,11 @@ function mergeHooksOnHost(cwd) {
   }
   return { hooks: flat };
 }
-async function bridgeFetch(ctx, suffix, init) {
+function bridgeCall(ctx, name, ...args) {
   const cfg = ctx.configStore.get();
   if (!cfg?.serverUrl || !cfg?.token) throw new Error("Server URL or token not configured");
-  const httpBase = cfg.serverUrl.replace(/^wss?:\/\//, (m) => m === "wss://" ? "https://" : "http://").replace(/\/ws.*$/, "");
-  return fetch(`${httpBase}${suffix}`, {
-    signal: AbortSignal.timeout(15e3),
-    ...init,
-    headers: { ...init?.headers ?? {}, Authorization: `Bearer ${cfg.token}` }
-  });
+  const token = cfg.token;
+  return new BridgeHttp(bridgeHttpBase(cfg.serverUrl), void 0, { bearer: () => token, timeoutMs: 15e3 }).call(name, ...args);
 }
 function registerHooksIPC(ctx) {
   const syncHookConfig = async () => {
@@ -64125,25 +64253,23 @@ function registerHooksIPC(ctx) {
   });
   ipcMain.handle("hooks:get-library", async () => {
     try {
-      const r = await bridgeFetch(ctx, "/api/hooks/library");
-      if (!r.ok) return { templates: [] };
-      return await r.json();
+      const r = await bridgeCall(ctx, "hooks.library");
+      return r.ok ? r.data : { templates: [] };
     } catch {
       return { templates: [] };
     }
   });
   ipcMain.handle("hooks:get-log", async (_e, limit = 200) => {
     try {
-      const r = await bridgeFetch(ctx, `/api/hooks/log?limit=${limit}`);
-      if (!r.ok) return { entries: [] };
-      return await r.json();
+      const r = await bridgeCall(ctx, "hooks.log", { query: { limit } });
+      return r.ok ? r.data : { entries: [] };
     } catch {
       return { entries: [] };
     }
   });
   ipcMain.handle("hooks:clear-log", async () => {
     try {
-      const response = await bridgeFetch(ctx, "/api/hooks/log/clear", { method: "POST" });
+      const response = await bridgeCall(ctx, "hooks.log.clear");
       if (!response.ok) throw new Error("Bridge returned " + response.status);
       return { ok: true };
     } catch (err) {
@@ -64152,9 +64278,8 @@ function registerHooksIPC(ctx) {
   });
   ipcMain.handle("hooks:active", async (_e, sessionId) => {
     try {
-      const r = await bridgeFetch(ctx, `/api/hooks/active/${sessionId}`);
-      if (!r.ok) return { hooks: [] };
-      return await r.json();
+      const r = await bridgeCall(ctx, "hooks.active", { params: { sessionId } });
+      return r.ok ? r.data : { hooks: [] };
     } catch {
       return { hooks: [] };
     }
@@ -64163,11 +64288,8 @@ function registerHooksIPC(ctx) {
     try {
       let templates = [];
       try {
-        const lib = await bridgeFetch(ctx, "/api/hooks/library");
-        if (lib.ok) {
-          const j = await lib.json();
-          templates = j?.templates ?? [];
-        }
+        const lib = await bridgeCall(ctx, "hooks.library");
+        if (lib.ok) templates = lib.data?.templates ?? [];
       } catch {
       }
       if (templates.length === 0) {
@@ -64227,16 +64349,14 @@ function registerHooksIPC(ctx) {
           result: { ...result, durationMs: result.durationMs ?? Date.now() - start }
         };
       }
-      const r = await bridgeFetch(ctx, "/api/hooks/test", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(draft2),
-        signal: AbortSignal.timeout(Math.min(2147483647, Math.ceil((handler2.timeout ?? 60) * 1e3) + 5e3))
+      const r = await bridgeCall(ctx, "hooks.test", {
+        json: draft2,
+        timeoutMs: Math.min(2147483647, Math.ceil((handler2.timeout ?? 60) * 1e3) + 5e3)
       });
       if (!r.ok) {
         return { ok: false, error: `Bridge returned ${r.status}` };
       }
-      return await r.json();
+      return r.data;
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) };
     }
@@ -67159,8 +67279,8 @@ async function sseJsonRpcRequest(ctx, id, body) {
     }
   });
   const params = body.params ?? {};
-  const post = new AbortController();
-  const signals = [post.signal, AbortSignal.timeout(mcpRequestDeadline(method).maxMs)];
+  const post2 = new AbortController();
+  const signals = [post2.signal, AbortSignal.timeout(mcpRequestDeadline(method).maxMs)];
   if (ctx.shutdownSignal) signals.push(ctx.shutdownSignal);
   const signal = AbortSignal.any(signals);
   const posted = fetch(endpoint, {
@@ -67175,7 +67295,7 @@ async function sseJsonRpcRequest(ctx, id, body) {
     const [result] = await Promise.all([responsePromise, posted]);
     return result;
   } finally {
-    post.abort();
+    post2.abort();
     state.pendingRequests.get(reqId)?.reject(new Error("MCP request abandoned"));
   }
 }
@@ -70602,7 +70722,7 @@ var BridgeHost = class {
     if (!before && posts.length === 1) return this.postOne(view, frame, posts[0], posts.length);
     const run2 = (async () => {
       await before;
-      for (const post of posts) if (!await this.postOne(view, frame, post, posts.length)) return false;
+      for (const post2 of posts) if (!await this.postOne(view, frame, post2, posts.length)) return false;
       return true;
     })();
     const tail3 = run2.then(() => {
@@ -70617,9 +70737,9 @@ var BridgeHost = class {
   /** One post to a page; a refusal is logged with what it was and why, so a
    *  page left without its frames is explained by the log (10.12: a reloaded
    *  chat stayed on "Restoring your session..." with 20 refusals and no reason). */
-  async postOne(view, frame, post, parts) {
+  async postOne(view, frame, post2, parts) {
     const started2 = Date.now();
-    const accepted = await view.postMessage(post);
+    const accepted = await view.postMessage(post2);
     if (!accepted) {
       const waitMs = Date.now() - started2;
       try {
@@ -70628,7 +70748,7 @@ var BridgeHost = class {
           channel: frame.kind === "event" ? frame.channel : void 0,
           kind: frame.kind,
           parts,
-          chars: JSON.stringify(post)?.length,
+          chars: JSON.stringify(post2)?.length,
           waitMs,
           reason: this.refusalReason(view, waitMs)
         })}`);

@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { operation as op, type Contract } from './contract'
 import { dashboardStatus } from './dashboard-status'
 import * as s from './schemas'
+import { networkContracts } from './network-contracts'
 
 const p = '/api/dashboard'
 const d = (method: string, path: string, summary: string, response?: z.ZodType, extra: Partial<Contract> = {}) =>
@@ -9,13 +10,7 @@ const d = (method: string, path: string, summary: string, response?: z.ZodType, 
 const admin = { security: ['basicAuth', 'adminBearer'] }
 const building = z.looseObject({ ready: s.bool, pct: s.num })
 export const dashboardContracts: Contract[] = [
-  d('GET', '/network-check', 'Read network inventory and current check progress', s.networkSnapshot, admin),
-  d('POST', '/network-check', 'Start or reuse the active bounded network check', s.networkSnapshot, {
-    ...admin,
-    statuses: [202],
-    description:
-      'Checks only registered addresses. Poll GET for per-address progress; concurrent starts reuse the active run. Credentials are never returned.',
-  }),
+  ...networkContracts,
   op('GET', '/api/engines/:id/account/status', 'Read the registered engine account', s.codexAccount, {
     ...admin,
     query: s.forceQuery,

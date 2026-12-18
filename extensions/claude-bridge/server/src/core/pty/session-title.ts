@@ -158,7 +158,6 @@ function stripNoise(text: string): string {
     .replace(/```[\s\S]*?```/g, ' ')
     .replace(/`([^`]+)`/g, '$1')
     .replace(/https?:\/\/\S+/g, ' ')
-    .replace(/\s+/g, ' ')
     .trim()
 }
 

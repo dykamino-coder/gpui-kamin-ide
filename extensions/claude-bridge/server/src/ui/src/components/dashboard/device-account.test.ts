@@ -26,7 +26,8 @@ it('uses only the selected device-code engine API for status, login, cancel and 
   await account.cancel()
   account.signOut()
   await vi.waitFor(() => expect(fetch.mock.calls.some(([path]) => path.endsWith('/logout'))).toBe(true))
-  const paths = fetch.mock.calls.map(([path]) => path)
+  // The dashboard client calls its own origin; the paths are what it asks for.
+  const paths = fetch.mock.calls.map(([path]) => path.replace(/^https?:\/\/[^/]+/, ''))
   expect(paths).toContain('/api/engines/fixture-device/account/status?force=true')
   // Limits come from the registry card snapshot, not a second device-only fetch.
   expect(paths.some((path) => path.includes('/limits'))).toBe(false)

@@ -48,7 +48,7 @@ it.each(['claude', 'codex', 'antigravity'])('%s preserves thinking and complete 
       expect(block.textContent).toContain(['OPENING', 'PROJECT', 'SERVER'][i] + ' line 79')
     }
     if (index === 2) {
-      expect(root.querySelector('.turn-steps-summary')?.textContent).toContain('1 step · worked 2 s')
+      expect(root.querySelector('.turn-steps-summary')?.textContent).toContain('1 step · worked 0 s')
       expect(root.querySelector('.turn-steps-summary')?.tagName).toBe('BUTTON')
       expect(root.querySelector('.block-thinking')).toBeNull()
       act(() => setTurnStepsMode('expanded'))

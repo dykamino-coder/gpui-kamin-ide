@@ -31,21 +31,24 @@ const fold = (rows: JsonlEntryData[], working = false): TurnStepsEntry => foldTu
 describe('worked time leaves out the wait for the person', () => {
   it('a question cancelled 13 min later', () => {
     const info = fold([prompt('p', 0), call('a', 1, 'Read', 3), call('q', 7, 'AskUserQuestion', 7 + 804)])._turnSteps
-    expect(workedMs(info, Date.parse(at(2000)))).toBe(7000)
+    expect(workedMs(info, Date.parse(at(2000)))).toBe(6000)
   })
 
   it('a question answered after 5 min, then more work', () => {
     const rows = [prompt('p', 0), call('a', 1, 'Read', 3), call('q', 4, 'AskUserQuestion', 304), call('b', 305, 'Read', 306), say('ans', 310)]
-    expect(workedMs(fold(rows)._turnSteps, Date.parse(at(2000)))).toBe(10_000)
+    const blocks = foldTurnSteps(rows, { working: false }).rows.filter(isTurnSteps)
+    const times = blocks.map(block => workedMs(block._turnSteps, Date.parse(at(2000))))
+    expect(times).toEqual([2000, 7000])
+    expect(times.reduce<number>((sum, time) => sum + (time ?? 0), 0)).toBe(9000)
   })
 
   it('a running turn stops counting while its question is open', () => {
     const rows = [prompt('p', 0), call('a', 1, 'Read', 3), call('q', 6, 'AskUserQuestion')]
-    expect(workedMs(fold(rows, true)._turnSteps, Date.parse(at(600)))).toBe(6000)
+    expect(workedMs(fold(rows, true)._turnSteps, Date.parse(at(600)))).toBe(5000)
   })
 
   it('a tool the agent runs counts in full', () => {
     const rows = [prompt('p', 0), call('a', 1, 'Bash', 400), say('ans', 401)]
-    expect(workedMs(fold(rows)._turnSteps, Date.parse(at(2000)))).toBe(401_000)
+    expect(workedMs(fold(rows)._turnSteps, Date.parse(at(2000)))).toBe(400_000)
   })
 })

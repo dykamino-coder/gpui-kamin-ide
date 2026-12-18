@@ -5,6 +5,7 @@ import { hostAddresses } from '@kamin/bridge-browser-client/address'
 import './browser.css'
 import { installBrowserEffects } from './browser-effects'
 import { installPreviewPanel } from './preview-panel'
+import { workspaceHttp } from './workspace-http'
 
 // Authentication precedes importing the shared renderer: module initialization
 // reads the API and starts version requests. No token enters renderer state.
@@ -39,10 +40,9 @@ function locked(text: string, login = false): void {
 }
 
 async function session(): Promise<boolean> {
-  const response = await fetch('/auth/session', { credentials: 'same-origin', cache: 'no-store' })
-  if (!response.ok) throw new Error('Session unavailable')
-  const data = await response.json() as { authenticated?: unknown }
-  return data.authenticated === true
+  const answer = await workspaceHttp.call('workspace.session')
+  if (!answer.ok) throw new Error('Session unavailable')
+  return (answer.data as { authenticated?: unknown } | null)?.authenticated === true
 }
 
 function connection(state: ConnectionState): void {
@@ -106,10 +106,7 @@ form.addEventListener('submit', event => {
   // Clear the field immediately. Keep the value only in this request body.
   const body = JSON.stringify({ token: token.value })
   token.value = ''
-  void fetch('/auth/login', {
-    method: 'POST', credentials: 'same-origin', cache: 'no-store',
-    headers: { 'Content-Type': 'application/json' }, body,
-  }).then(response => {
+  void workspaceHttp.call('workspace.login', { body }).then(response => {
     if (!response.ok) {
       locked(response.status === 429 ? 'Too many attempts. Try again later.' : 'Sign-in failed.', true)
       return
@@ -122,7 +119,7 @@ form.addEventListener('submit', event => {
 
 logout.addEventListener('click', () => {
   logout.disabled = true
-  void fetch('/auth/logout', { method: 'POST', credentials: 'same-origin' }).then(response => {
+  void workspaceHttp.call('workspace.logout').then(response => {
     if (!response.ok) throw new Error('Sign-out failed')
     transport?.dispose()
     location.reload()

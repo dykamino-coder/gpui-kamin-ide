@@ -33,7 +33,7 @@ function home() {
     'fetch',
     vi.fn(async (_url, options) => {
       bodies.push(options.body)
-      return { ok: true, json: async () => ({}) }
+      return new Response('{}')
     }),
   )
   const claude = path.join(root, '.claude')

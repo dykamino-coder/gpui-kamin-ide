@@ -2,7 +2,6 @@
 
 use crate::host_link::ShellEvent;
 use crate::state::model::RootView;
-use crate::ui::focus_ring::TEST_SERIAL as SERIAL;
 use crate::ui::focus_ring::*;
 use gpui::{
     Context, Entity, IntoElement, Keystroke, Render, TestAppContext, VisualTestContext, Window,
@@ -64,7 +63,6 @@ fn fixture(
     Receiver<ShellEvent>,
     &mut VisualTestContext,
 ) {
-    reset_for_tests();
     cx.update(crate::startup::configure);
     let (tx, rx) = smol::channel::unbounded();
     let (keys, visual) = cx.add_window_view(|window, cx| {
@@ -118,7 +116,7 @@ fn commits(rx: &Receiver<ShellEvent>) -> usize {
 
 #[gpui::test]
 fn enter_commits_the_focused_rename_input_once_and_escape_still_cancels(cx: &mut TestAppContext) {
-    let _guard = SERIAL.lock().unwrap_or_else(|err| err.into_inner());
+    let _scope = crate::ui::focus_ring::test_scope::isolate(cx);
     let (_, root, rx, cx) = fixture(cx);
     rename(&root, cx);
     assert!(press("enter", cx));
@@ -139,7 +137,7 @@ fn enter_commits_the_focused_rename_input_once_and_escape_still_cancels(cx: &mut
 
 #[gpui::test]
 fn keyboard_rename_exit_returns_focus_to_its_row(cx: &mut TestAppContext) {
-    let _guard = SERIAL.lock().unwrap_or_else(|err| err.into_inner());
+    let _scope = crate::ui::focus_ring::test_scope::isolate(cx);
     let (_, root, rx, cx) = fixture(cx);
     for key in ["enter", "escape"] {
         rename(&root, cx);
@@ -166,7 +164,7 @@ fn keyboard_rename_exit_returns_focus_to_its_row(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn tab_and_shift_tab_move_the_visible_focus_ring_and_respect_webview(cx: &mut TestAppContext) {
-    let _guard = SERIAL.lock().unwrap_or_else(|err| err.into_inner());
+    let _scope = crate::ui::focus_ring::test_scope::isolate(cx);
     let (keys, _, _, cx) = fixture(cx);
     cx.update(|window, cx| assert!(focus_id(FIRST, window, cx)));
     draw(cx);

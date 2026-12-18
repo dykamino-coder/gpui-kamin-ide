@@ -2,24 +2,21 @@
 // hosts and for embedders of this library).
 //
 // A turn runs from a real user prompt to the next one. Its steps — tool calls
-// and their results, thinking-only and intermediate notes between them — sit
+// and their results, thinking and service deliveries — sit
 // between the prompt and the answer; a long turn of 40 tool calls was 40+ rows
 // of tape before the answer. The fold pass replaces each run of steps with one
 // synthetic `turn_steps` row holding the steps it stands for (the same pattern
 // as `tool_group`'s `_groupEntries`), so a folded turn takes one slot of the
 // render window and its steps are neither rendered nor measured.
 //
-// What needs the reader is never folded: the prompt, the answer, a question or
-// plan approval, a widget, an error that ended the turn, a compaction, a visible
-// attachment, a task notification, and the live streaming row. Such a row splits
+// Human prompts and main-agent prose are never folded. Questions, plan approvals,
+// widgets, generated media and the live streaming row also stay visible. They split
 // the run where it stands. Rows arrive from every engine in the same projected
 // shape, so nothing here knows an engine.
 //
-// Time comes from record timestamps only (never a page timer), so a reload,
-// replay or restart shows the same "worked" time: start = the prompt's
-// timestamp, end = the latest stamped row of the turn. A running turn shows
-// now - start. A turn a compaction cut starts at its prompt in the earlier
-// segment (`turnStartAt`, from the server's segment index).
+// Each block owns a consecutive part of the engine's recorded work. Queued
+// time before its first engine record is excluded. Only the last block counts
+// to now while running; waits on the person are clipped to each block once.
 //
 // Where a turn begins does not depend on which rows are loaded: a step whose
 // record parent the store has never held answers a prompt that has not arrived
@@ -27,8 +24,9 @@
 // instead of joining the turn of whatever prompt row happens to sit above it.
 
 import type { JsonlEntryData } from '../../types/jsonl'
-import { earliestTime, isPromptRow, isStep, isThinkingOnly, latestTime, members, stepLabel, timeOf, toolUses, userWait } from './turn-step-rows'
-import { isToolResultEntry } from './utils'
+import { earliestTime, isPromptRow, isStep, isThinkingOnly, latestTime, members, stepLabel, toolUses, userWait } from './turn-step-rows'
+import { serviceCounts } from './service-counts'
+import { workPauses, type WorkPauses } from './turn-work-pauses'
 
 export { isPromptRow, stepLabel, workedText } from './turn-step-rows'
 
@@ -41,7 +39,14 @@ export interface TurnSteps {
   steps: number
   /** Tool calls whose result is an error. */
   failed: number
-  /** Prompt timestamp (ms) and the latest stamped row of the turn (ms). */
+  taskFailed?: number
+  taskCompleted?: number
+  taskStopped?: number
+  taskRunning?: number
+  teammateReports?: number
+  serviceEvents?: number
+  serviceFailed?: number
+  /** This block's share of the engine's recorded time (ms). */
   startMs?: number
   endMs?: number
   /** Time the turn waited on the person (a question, a plan approval) until
@@ -81,6 +86,8 @@ export interface FoldOptions {
   known?: (uuid: string) => boolean
   /** When the turn a compaction boundary cut began (ms), if known. */
   turnStartAt?: (boundary: JsonlEntryData) => number | undefined
+  /** Stops collected before invisible CLI interrupt records are filtered. */
+  pauses?: WorkPauses
 }
 
 function parentOf(row: JsonlEntryData): string | undefined {
@@ -99,18 +106,6 @@ function turnStarts(rows: readonly JsonlEntryData[], known: FoldOptions['known']
   })
 }
 
-/** The start of the turn that the rows before the first turn start continue. */
-function continuedStart(rows: readonly JsonlEntryData[], end: number, options: FoldOptions): number | undefined {
-  for (let k = 0; k < end; k++) {
-    const row = rows[k]!
-    if (row.type === 'system' && (row as { subtype?: string }).subtype === 'compact_boundary') {
-      const start = options.turnStartAt?.(row)
-      if (start !== undefined) return start
-    }
-  }
-  return earliestTime(rows.slice(0, end))
-}
-
 function sameRows(a: readonly JsonlEntryData[], b: readonly JsonlEntryData[]): boolean {
   if (a.length !== b.length) return false
   for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false
@@ -127,28 +122,20 @@ export function foldTurnSteps(rows: readonly JsonlEntryData[], options: FoldOpti
   const out: JsonlEntryData[] = []
   const starts = turnStarts(rows, options.known)
   const lastStart = starts.lastIndexOf(true)
+  const pauses = options.pauses ?? workPauses(rows)
   let i = 0
   // Rows before the first prompt continue a turn whose prompt is in an earlier
   // segment (after a compaction): they fold the same way, timed from their first row.
   let prompt: JsonlEntryData | undefined
   let promptIndex = -1
   let turnEnd = 0
-  let lastTool = -1
-  let lastThought = -1
-  let timing: Pick<TurnSteps, 'startMs' | 'endMs' | 'waitMs' | 'waitingSince'> | undefined
-  // One pass per turn: where it ends, its last tool row and its last
-  // thinking-only row (the answer comes after them). A turn with neither has no
-  // steps to fold: its prose is the answer.
+  let timing: { cursor?: number; end?: number; waits: ReturnType<typeof userWait> } | undefined
+  // Find the turn once; each uninterrupted run of service rows becomes a fold.
   // `own`: the turn's first row when it is a step itself (no prompt row).
   const bounds = (from: number, own = -1) => {
     timing = undefined
     turnEnd = from
-    lastTool = -1
-    lastThought = -1
     while (turnEnd < rows.length && (turnEnd === own || !starts[turnEnd])) {
-      const row = rows[turnEnd]!
-      if (row.type === 'tool_group' || (row.type === 'user' && isToolResultEntry(row))) lastTool = turnEnd
-      else if (isThinkingOnly(row)) lastThought = turnEnd
       turnEnd++
     }
   }
@@ -173,13 +160,9 @@ export function foldTurnSteps(rows: readonly JsonlEntryData[], options: FoldOpti
       i++
       continue
     }
-    // The answer is the turn's last assistant row with text after its last
-    // tool call: it stays in view, as does anything after it. While the turn
-    // runs there is no answer yet: a note after the latest call is a step too,
-    // so the row does not split and rejoin as the model goes on. A turn without
-    // tool calls folds up to its last thought: its text after that is the answer.
+    // Prose splits runs, including progress reports before the final answer.
     const running = options.working && promptIndex === lastStart
-    const foldEnd = lastTool < 0 ? lastThought : running ? turnEnd - 1 : Math.max(lastTool, lastThought)
+    const foldEnd = turnEnd - 1
     if (i > foldEnd) {
       out.push(row)
       i++
@@ -198,21 +181,28 @@ export function foldTurnSteps(rows: readonly JsonlEntryData[], options: FoldOpti
     if (!timing) {
       const turnRows = rows.slice(Math.max(0, promptIndex), turnEnd)
       timing = {
-        startMs: prompt ? timeOf(prompt)
-          : promptIndex >= 0 ? earliestTime(turnRows) : continuedStart(rows, turnEnd, options),
-        endMs: latestTime(turnRows),
-        ...userWait(turnRows),
+        cursor: earliestTime(turnRows),
+        end: latestTime(turnRows),
+        waits: userWait(turnRows, pauses.spans),
       }
     }
+    let next = j
+    while (next <= foldEnd && !isStep(rows[next]!)) next++
+    const last = next > foldEnd
+    const endMs = last ? timing.end : latestTime(steps)
     const info: TurnSteps = {
       turn,
       // Tool calls and thoughts are the steps; notes between them are not.
       steps: calls.length + steps.filter(isThinkingOnly).length || steps.length,
       failed: calls.filter((b) => b.id && options.toolResults?.get(b.id)?.isError).length,
-      ...timing,
-      running,
+      ...serviceCounts(steps),
+      startMs: timing.cursor,
+      endMs,
+      ...timing.waits(timing.cursor, endMs),
+      running: running && last && pauses.stoppedAt === undefined,
       current: stepLabel(steps),
     }
+    timing.cursor = endMs ?? timing.cursor
     const old = options.previous?.get(key)
     const reuse =
       old && sameRows(old._stepEntries, steps) && JSON.stringify(old._turnSteps) === JSON.stringify(info)

@@ -582,11 +582,11 @@ export function useBridgeListeners(
     const unsubElicitation = bridge.onElicitationRequest((tabId: string, req: ElicitationRequest) =>
       showQuestion(tabId, 'elicitation', req.requestId, { tabId, request: req }))
     const unsubElicitationResolved = bridge.onElicitationResolved?.((tabId, data) =>
-      settleQuestion(tabId, data.requestId, 'elicitation')) ?? (() => {})
+      settleQuestion(tabId, data.requestId, 'elicitation', data)) ?? (() => {})
     const unsubPermission = bridge.onPermissionRequest((tabId: string, req: PermissionRequest) =>
       showQuestion(tabId, 'permission', req.requestId, { tabId, request: req }))
     const unsubPermissionResolved = bridge.onPermissionResolved((tabId, data) =>
-      settleQuestion(tabId, data.requestId, 'permission'))
+      settleQuestion(tabId, data.requestId, 'permission', data))
     const unsubAskUser = bridge.onAskUserQuestion((tabId: string, data) =>
       showQuestion(tabId, 'askUser', data.requestId, { tabId, data }))
     const unsubAskUserResolved = bridge.onAskUserResolved?.((tabId, data) =>
