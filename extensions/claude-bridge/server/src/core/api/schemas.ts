@@ -94,8 +94,7 @@ export const dashboardEngine = z.object({
     })
     .optional(),
 }) satisfies z.ZodType<DashboardEngine>
-// Values arrive through JSON.parse (or Response.json), so {} is precisely the
-// JSON-valued extension contract, without recursive local $refs in OpenAPI.
+// Values arrive through JSON.parse, so {} is the JSON-valued extension contract (no recursive $refs in OpenAPI).
 export const json = z.unknown()
 export const object = z.record(str, json)
 export const numbers = z.record(str, num)
@@ -134,6 +133,7 @@ export const settings = proxy.extend({
   compression: bool,
   maxRequests: num,
   sessionCache: bool,
+  sendCutIn: bool,
 })
 export const settingsPatch = z.object({
   httpProxy: nullableString.optional(),
