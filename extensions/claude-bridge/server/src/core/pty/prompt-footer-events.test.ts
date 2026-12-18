@@ -67,14 +67,17 @@ it('retains the admission wakeup when the timer fires before the wall-clock dead
 })
 
 it.each(['unknown', 'panel'] as const)(
-  'cancels admission on a %s frame and disposes pending deadlines',
+  'publishes lost ownership on a %s frame and cancels pending admission',
   async (kind) => {
     vi.useFakeTimers({ now: 1000 })
     const f = fixture()
     f.publish('composer')
     f.publish(kind)
+    expect(f.changed).toHaveBeenCalledOnce()
+    expect(f.footer.ready(0)).toBe(false)
+    expect(vi.getTimerCount()).toBe(0)
     await vi.advanceTimersByTimeAsync(300)
-    expect(f.changed).not.toHaveBeenCalled()
+    expect(f.changed).toHaveBeenCalledOnce()
     expect(f.footer.ready(0)).toBe(false)
     f.publish('composer')
     f.footer.dispose()
