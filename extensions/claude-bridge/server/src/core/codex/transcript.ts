@@ -9,13 +9,13 @@
 // Tool names follow the MCP convention the viewer strips (`mcp__<server>__X`).
 // ============================================================================
 
-import type { AgentEvent, AgentToolOutput, AgentToolRef } from '../../shared/agent-events'
+import type { AgentEvent, AgentToolOutput, AgentToolRef } from '@kamin/bridge-contracts/agent-events'
 import {
   ENGINE_CONTEXT_SUBTYPE,
   ENGINE_USAGE_SUBTYPE,
   engineContextFact,
   type EngineContextFact,
-} from '../../shared/engine-accounting'
+} from '@kamin/bridge-contracts/engine-accounting'
 import type { ContentBlock, JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { projectActivity, spawnedAgent } from './agent-activity'
 import { codexImageBlock } from './codex-media'

@@ -8,8 +8,8 @@
 //
 import { closeSync, openSync, readSync } from "node:fs"
 import { open } from "node:fs/promises"
-import { READ_NOFOLLOW } from "../../../extensions/claude-bridge/server/src/shared/bounded-file.js"
-import { LocalMetadata } from "../../../extensions/claude-bridge/server/src/shared/local-metadata.js"
+import { READ_NOFOLLOW } from "../../../extensions/claude-bridge/packages/host/bounded-file.js"
+import { LocalMetadata } from "../../../extensions/claude-bridge/packages/host/local-metadata.js"
 import { getIndex, getIndexGeneration, type IndexedFile } from "./file-index.js"
 
 const FIND_FILE_MAX = 50

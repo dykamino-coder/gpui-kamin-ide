@@ -3,6 +3,7 @@
 // committed reply once it is in the transcript (`jsonl:entries`), and the turn
 // starting and ending (`session:activity`). Every engine the server runs
 // speaks these frames. Subagent (sidechain) messages are not the chat's reply.
+import { mergeAssistantEntry } from './assistant-parts.js'
 import type { ContentBlock, TranscriptRecord } from './history.js'
 import { SessionActivity } from './session-activity.js'
 import { appendStreamingText, type StreamingTextDelta } from './streaming-delta.js'
@@ -44,6 +45,7 @@ export function recordText(record: Pick<TranscriptRecord, 'message'>): { text: s
 }
 
 const STREAMING_LIMIT = 64
+const MESSAGE_LIMIT = 64
 const SEEN_LIMIT = 1024
 
 export class SessionReplies {
@@ -51,7 +53,10 @@ export class SessionReplies {
   private readonly turns: Channel<TurnChange>
   private readonly activity = new SessionActivity()
   private readonly streaming = new Map<string, { __streaming: true; message: { id: string; content: ContentBlock[] } }>()
+  /** Committed records seen (by uuid): a repeat is not a new block. */
   private readonly committed = new Set<string>()
+  /** The latest messages joined so far from their records. */
+  private readonly messages = new Map<string, TranscriptRecord>()
   /** Messages seen streaming in this session (their commit is live). */
   private readonly streamed = new Set<string>()
   private busy = false
@@ -87,6 +92,7 @@ export class SessionReplies {
   /** The conversation changed: nothing streaming belongs to the new one. */
   reset(): void {
     this.streaming.clear()
+    this.messages.clear()
   }
 
   private snapshot(entry: TranscriptRecord | undefined): void {
@@ -105,13 +111,22 @@ export class SessionReplies {
     if (entry && appendStreamingText(entry, delta)) this.emit(delta.msgId, entry, false, false)
   }
 
+  /** One committed record. A message the engine writes as several records
+   *  (one per block, the same message id) is joined as each record comes and
+   *  reported whole so far; a record seen before (a repeat, a replay) is not new. */
   private commit(record: TranscriptRecord): void {
     if (record?.type !== 'assistant' || record.isSidechain) return
     const id = record.message?.id ?? record.uuid
-    if (!id || this.committed.has(id)) return
-    remember(this.committed, id)
+    const key = record.uuid ?? id
+    if (!id || !key || this.committed.has(key)) return
+    remember(this.committed, key)
+    const prior = this.messages.get(id)
+    const message = prior ? mergeAssistantEntry(prior, record) : record
+    this.messages.delete(id)
+    this.messages.set(id, message)
+    if (this.messages.size > MESSAGE_LIMIT) this.messages.delete(this.messages.keys().next().value!)
     this.streaming.delete(id)
-    this.emit(id, record, true, !this.context.replayComplete() && !this.streamed.has(id))
+    this.emit(id, message, true, !this.context.replayComplete() && !this.streamed.has(id))
   }
 
   private turn(frame: { type: string; [field: string]: unknown }): void {

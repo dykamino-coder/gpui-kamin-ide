@@ -3,9 +3,10 @@
 // Usage: node scripts/ci/bridge-app-imports.mjs [--base <rev>] [--update] [--report] [--root <dir>]
 //
 // The applications are the packages under extensions/claude-bridge (server,
-// extension, webview, workspace, browser-client). Shared modules live in
+// extension, webview, workspace). Shared modules live in
 // extensions/claude-bridge/packages: any application may import them, and they
-// import no application file (a FORBIDDEN line, never a baseline entry). A
+// import no application file (a FORBIDDEN line, never a baseline entry). The
+// workspace imports no file of the extension, tests included (FORBIDDEN too). A
 // shared package is imported only by an entry its package.json `exports` lists
 // (an UNLISTED line otherwise; a wildcard entry is refused). The
 // existing cross-package
@@ -75,7 +76,7 @@ function main(argv) {
   if (args.has("--update")) {
     if (shared.length > 0) {
       for (const line of shared) console.log(line);
-      console.log("ERROR a shared module may not import an application, nor an application an unlisted entry of a shared package; the list cannot record it");
+      console.log("ERROR a shared module may not import an application, the workspace may not import the extension, nor an application an unlisted entry of a shared package; the list cannot record it");
       return 1;
     }
     const grown = existsSync(file) ? growth(pairs, baseline) : [];

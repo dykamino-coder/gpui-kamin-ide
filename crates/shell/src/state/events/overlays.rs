@@ -9,6 +9,7 @@ use crate::host_link::{self, ShellEvent};
 use crate::state::fs_ops::respond_quick_pick;
 use gpui::Context;
 
+use super::toast_stack::{pending_shell_reply, respond_to_host};
 use crate::root::RootView;
 
 impl RootView {
@@ -157,10 +158,9 @@ impl RootView {
                 let _ = self.tx.try_send(ShellEvent::DismissToast(id));
             }
             ShellEvent::DismissToast(id) => self.dismiss_toast(id),
-            ShellEvent::ToastGone(id) => {
-                self.toast_timers.remove(&id);
-                self.finish_toast(&id);
-            }
+            ShellEvent::ExpireToast(id, timer) => self.expire_toast(id, timer),
+            ShellEvent::ToastGone(id, timer) => self.remove_toast(id, timer),
+            ShellEvent::ShowToastDetails(id) => self.show_toast_details(id),
             ShellEvent::WebMenu(menu) => {
                 crate::web::set_menu_open(menu.is_some());
                 self.web_menu = menu;
@@ -195,6 +195,7 @@ impl RootView {
                 self.probe_query = Some((which, text));
             }
             ShellEvent::ExternalToast(t) => {
+                self.record_toast(&t);
                 let opts = crate::toast::ToastOpts {
                     kind: crate::toast::ToastKind::parse(&t.severity),
                     title: t.title.unwrap_or_default(),
@@ -219,51 +220,4 @@ impl RootView {
             _ => {}
         }
     }
-
-    /// Снять тосты `shell.showMessage`, ждущие выбора: их соединение оборвалось,
-    /// и ответить на них уже нельзя. Ответ `null` при снятии не нужен.
-    pub(crate) fn drop_host_waits(&mut self) {
-        let waiting: Vec<String> = self
-            .toasts
-            .iter()
-            .filter(|t| pending_shell_reply(&t.id, false).is_some())
-            .map(|t| t.id.clone())
-            .collect();
-        for id in waiting {
-            self.answered_toasts.insert(id.clone());
-            let _ = self.tx.try_send(ShellEvent::DismissToast(id));
-        }
-    }
-
-    /// Окончательно снять тост: убрать карточку и — если это `shell.showMessage`
-    /// с кнопками, чей ответ ещё не ушёл, — завершить ожидающий запрос хоста.
-    pub(crate) fn finish_toast(&mut self, id: &str) {
-        self.toast_owners.forget(id);
-        let answered = self.answered_toasts.remove(id);
-        if let Some(req_id) = pending_shell_reply(id, answered) {
-            respond_to_host(req_id, serde_json::Value::Null);
-        }
-        self.toasts.retain(|x| x.id != id);
-    }
 }
-
-/// Какой запрос хоста остался без ответа к моменту ОКОНЧАТЕЛЬНОГО снятия тоста.
-///
-/// `shell.showMessage` с кнопками откладывает ответ и ждёт выбора. Отвечала
-/// раньше только сама карточка — клик по кнопке и по крестику. Тост, снятый
-/// любым другим путём, оставлял запрос висеть навсегда: у расширения обещание
-/// `showInformationMessage` не завершалось никогда.
-pub(crate) fn pending_shell_reply(id: &str, answered: bool) -> Option<u64> {
-    if answered {
-        return None;
-    }
-    id.strip_prefix("shellreq-")?.parse::<u64>().ok()
-}
-
-fn respond_to_host(ticket: u64, value: serde_json::Value) {
-    crate::host::deferred::reply(ticket, value);
-}
-
-#[cfg(test)]
-#[path = "overlays_toast_reply_tests.rs"]
-mod toast_reply_tests;

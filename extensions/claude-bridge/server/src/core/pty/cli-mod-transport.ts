@@ -1,3 +1,4 @@
+import { cleanupModPaths } from './cli-mod-cleanup'
 // Per-process private UDS transport. A claimed prompt is never silently replayed.
 import http from 'node:http'
 import fs from 'node:fs'
@@ -11,7 +12,7 @@ import { CLI_MOD_VERSION } from '../../cli-mod/hooks/version.js'
 import { registeredTimers } from '../utils/registered-timers'
 
 const { clearTimeout, setTimeout } = registeredTimers('core.pty.cli-mod-transport')
-import type { Command, Pending } from './cli-mod-command'
+import { promptCommand, type Command, type Pending } from './cli-mod-command'
 export const CLI_MOD_PLUGIN = fileURLToPath(new URL('../../cli-mod', import.meta.url))
 /** The module files of the entry with hook handler conditions (hooks/bridge-conditions.js and what it imports). */
 const CONDITION_MODULES = ['bridge-conditions.js', 'conditions.js', 'transport.js', 'input-delivery.js', 'version.js']
@@ -28,6 +29,7 @@ export class CliModTransport {
     send(text: string, done: (sent: boolean | 'waiting') => void): void
   }
   promptWait?: (since: number) => string | undefined
+  steerWait?: () => string | undefined
   onInputState: (state: 'turn' | 'dialog' | 'ready') => void = () => {}
   readonly directory = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-mod-'))
   readonly socketPath = path.join(this.directory, 'cli.sock')
@@ -144,12 +146,12 @@ export class CliModTransport {
               } else pending.accepted?.()
             }
           }
-          const commands = this.takeCommands()
-          if (!commands.length && data.wait === true && !this.held) {
+          const commands = req.url === '/poll' ? this.takeCommands() : undefined // the module reads only /poll answers
+          if (commands && !commands.length && data.wait === true && !this.held) {
             this.hold(res)
             return
           }
-          res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ commands }))
+          res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ commands: commands ?? [] }))
         } catch {
           res.writeHead(400).end()
         } finally {
@@ -335,8 +337,23 @@ export class CliModTransport {
         fallback,
       )
     }
-    const command: Command = { id: ++this.sequence, kind: 'submit', text, ...(submissionId ? { submissionId } : {}) }
-    this.pending.set(command.id, { command, claimed: false, fallback, accepted })
+    return this.enqueuePrompt('submit', text, fallback, accepted, submissionId)
+  }
+
+  steer(text: string, accepted: () => void, dropped: () => void, submissionId?: string): boolean {
+    return this.enqueuePrompt('steer', text, dropped, accepted, submissionId)
+  }
+
+  private enqueuePrompt(
+    kind: 'submit' | 'steer',
+    text: string,
+    fallback: () => void,
+    accepted?: () => void,
+    submissionId?: string,
+  ): boolean {
+    if (!this.healthy() || this.pending.size >= 64 || Buffer.byteLength(text) > 131_072) return false
+    const pending = promptCommand(++this.sequence, kind, text, fallback, accepted, submissionId)
+    this.pending.set(pending.command.id, pending)
     this.answerHeld()
     return true
   }
@@ -383,32 +400,7 @@ export class CliModTransport {
     }
     this.server.close()
     this.server.closeAllConnections()
-    // Only paths created by this instance; never recursively remove a session directory.
-    try {
-      fs.unlinkSync(this.socketPath)
-    } catch {
-      /* already closed */
-    }
-    for (const file of this.created.splice(0)) {
-      try {
-        fs.unlinkSync(file)
-      } catch {
-        /* already removed */
-      }
-    }
-    const root = path.join(this.directory, 'plugin')
-    for (const dir of [path.join(root, 'hooks'), path.join(root, '.claude-plugin'), root]) {
-      try {
-        fs.rmdirSync(dir)
-      } catch {
-        /* not created */
-      }
-    }
-    try {
-      fs.rmdirSync(this.directory)
-    } catch {
-      /* listen failed or still closing */
-    }
+    cleanupModPaths(this.directory, this.socketPath, this.created)
   }
 }
 

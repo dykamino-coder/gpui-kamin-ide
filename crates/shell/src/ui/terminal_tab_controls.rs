@@ -103,9 +103,3 @@ pub(crate) fn scroll_btn(
     )
     .into_any_element()
 }
-#[allow(clippy::too_many_arguments)]
-/// До первого замера якоря держим прежнее поведение: правый край меню на
-/// правом крае кнопки (кнопка 28 шириной).
-pub(crate) fn aw_fallback(menu_w: f32) -> f32 {
-    28.0 - menu_w
-}

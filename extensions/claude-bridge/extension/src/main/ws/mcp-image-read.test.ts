@@ -4,10 +4,10 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterAll, expect, it, vi } from 'vitest'
 import { handleMcpCall, type McpCallCtx } from './mcp-call-ctx.test-support'
-import type { McpResult } from '../mcp/tool-result'
-import { PermissionManager } from '../mcp/permission-manager'
-import { readImage } from '../mcp/tools/read-image'
-import { readFile } from '../mcp/tools/file-system'
+import type { McpResult } from '@kamin/bridge-host/main/mcp/tool-result'
+import { PermissionManager } from '@kamin/bridge-host/main/mcp/permission-manager'
+import { readImage } from '@kamin/bridge-host/main/mcp/tools/read-image'
+import { readFile } from '@kamin/bridge-host/main/mcp/tools/file-system'
 
 vi.mock('vscode', () => ({}))
 

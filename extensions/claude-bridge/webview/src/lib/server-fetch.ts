@@ -3,7 +3,7 @@ import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
 // The sandboxed webview can't hit http://localhost:3456 directly (CSP
 // `connect-src 'self' https:`). All Bridge-server dashboard calls (token list,
 // token create, streaming-settings) route through the ext-host (Node, no CSP)
-// via the `bridge:server-fetch` invoke channel — see extension/src/core-ipc.ts.
+// via the `bridge:server-fetch` invoke channel — see packages/host/core-ipc.ts.
 
 export interface ServerFetchInit {
   method?: string

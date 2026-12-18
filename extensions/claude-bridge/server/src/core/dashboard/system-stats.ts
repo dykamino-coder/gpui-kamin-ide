@@ -1,7 +1,7 @@
 // Live system + per-process resource sampling for the dashboard.
 //
 // - System CPU% is an aggregate over `os.cpus()` idle/total deltas between two
-//   background samples (a single-shot read has no delta → 0). RAM% is host
+//   requested samples (a single-shot read has no delta → 0). RAM% is host
 //   free/total (in a container this reflects the host, which is what "server
 //   load" means for this dashboard).
 // - Per-session CPU%/RSS walks the PROCESS TREE rooted at the session's PTY pid
@@ -9,14 +9,15 @@
 //   undercounts). Linux-only via `/proc`; returns null elsewhere (dev on
 //   Win/macOS) so the UI shows "—".
 //
-// Both samplers run on a shared 2s interval started lazily on first import.
+// Dashboard requests sample at most once per 2s; idle snapshots expire after 10s.
 import * as os from 'os'
 import { readdir, readFile } from 'fs/promises'
 import { registeredTimers } from '../utils/registered-timers'
 
-const { setInterval } = registeredTimers('core.dashboard.system-stats')
+const { setTimeout, clearTimeout } = registeredTimers('core.dashboard.system-stats')
 
 const SAMPLE_INTERVAL_MS = 2000
+const IDLE_EXPIRY_MS = 10_000
 // Linux clock ticks/sec (getconf CLK_TCK) — 100 on effectively every modern
 // kernel; the container is Linux, so hardcoding avoids a getconf spawn.
 const CLK_TCK = 100
@@ -32,13 +33,13 @@ function cpuTotals(): { idle: number; total: number } {
   }
   return { idle, total }
 }
-let lastCpu = cpuTotals()
+let lastCpu: ReturnType<typeof cpuTotals> | undefined
 let systemCpuPercent = 0
 
 function sampleSystemCpu(): void {
   const now = cpuTotals()
-  const dIdle = now.idle - lastCpu.idle
-  const dTotal = now.total - lastCpu.total
+  const dIdle = lastCpu ? now.idle - lastCpu.idle : 0
+  const dTotal = lastCpu ? now.total - lastCpu.total : 0
   lastCpu = now
   systemCpuPercent = dTotal > 0 ? Math.max(0, Math.min(100, 100 * (1 - dIdle / dTotal))) : 0
 }
@@ -113,8 +114,9 @@ async function sampleProc(): Promise<Map<number, { ticks: number; ppid: number; 
   return out
 }
 
-async function sampleProcTree(): Promise<void> {
+async function sampleProcTree(generation: number): Promise<void> {
   const sample = await sampleProc()
+  if (generation !== sampleGeneration) return
   const now = Date.now()
   const dt = latestAt ? (now - latestAt) / 1000 : 0
   const byPid = new Map<number, PidInfo>()
@@ -171,33 +173,34 @@ export function getProcessTreeStats(rootPid: number | undefined): ProcTreeStats 
 }
 
 // ─── Lifecycle ──────────────────────────────────────────────────────
-let started = false
-/** Idempotent: start the background samplers once (first dashboard hit). */
+let sampling = false
+let sampledAt = Number.NEGATIVE_INFINITY
+let sampleGeneration = 0
+let expiry: ReturnType<typeof setTimeout> | undefined
+/** Request a sample without polling after dashboard clients leave. */
 export function startSystemStatsSampler(): void {
-  if (started) return
-  started = true
-  let sampling = false
-  const refresh = async () => {
-    if (sampling) return
-    sampling = true
-    try {
-      await sampleProcTree()
-    } finally {
-      sampling = false
-    }
+  if (expiry) clearTimeout(expiry)
+  expiry = setTimeout(() => {
+    expiry = undefined
+    sampleGeneration++ // an outstanding /proc read must not repopulate idle caches
+    latestByPid.clear()
+    prevTicks.clear()
+    childrenByPid = undefined
+    latestAt = 0
+    sampledAt = Number.NEGATIVE_INFINITY
+    lastCpu = undefined
+    systemCpuPercent = 0
+  }, IDLE_EXPIRY_MS)
+  expiry.unref?.()
+  if (sampling || Date.now() - sampledAt < SAMPLE_INTERVAL_MS) return
+  sampledAt = Date.now()
+  try {
+    sampleSystemCpu()
+  } catch {
+    /* sampling is best-effort; do not fail the dashboard request */
   }
-  sampleSystemCpu()
-  void refresh()
-  const timer = setInterval(() => {
-    // Guard the sampler: a synchronous throw in sampleSystemCpu (os/proc read)
-    // on a bare setInterval would surface as an uncaughtException. Sampling is
-    // best-effort; skip this tick on error rather than take the process down.
-    try {
-      sampleSystemCpu()
-    } catch {
-      /* skip this CPU sample */
-    }
-    void refresh()
-  }, SAMPLE_INTERVAL_MS)
-  timer.unref?.() // never keep the process alive for sampling
+  sampling = true
+  void sampleProcTree(sampleGeneration).finally(() => {
+    sampling = false
+  })
 }

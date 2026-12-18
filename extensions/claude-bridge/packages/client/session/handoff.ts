@@ -33,9 +33,13 @@ export class SubmissionHandoff {
     }
     this.confirmed.add(update.id)
     const previous = this.pending.get(update.id)
-    if (previous || update.text) this.pending.set(update.id, {
-      ...previous, ...update, text: previous?.text ?? update.text!, retryable: false,
-    })
+    if (previous || update.text)
+      this.pending.set(update.id, {
+        ...previous,
+        ...update,
+        text: previous?.text ?? update.text!,
+        retryable: false,
+      })
   }
 
   end(transferable: readonly string[], confirmed: boolean): void {
@@ -46,12 +50,14 @@ export class SubmissionHandoff {
       if (safe.has(item.id)) {
         item.state = 'queued'
         item.cancelable = true
+        item.actions = ['cancel']
         item.warning = 'Waiting to reconnect before delivering this message.'
         this.ready.add(item.id)
       } else {
         item.state = 'uncertain'
         item.retryable = true
         item.cancelable = true
+        item.actions = ['push', 'cancel']
         item.warning = confirmed
           ? 'The previous CLI session ended before delivery was confirmed. Check the transcript, then retry or cancel.'
           : 'The previous server did not confirm the handoff. Check the transcript, then retry or cancel.'
@@ -61,7 +67,9 @@ export class SubmissionHandoff {
   }
 
   /** A snapshot may race the new session's first receipts. */
-  tracked(): string[] { return [...this.ready, ...this.inFlight] }
+  tracked(): string[] {
+    return [...this.ready, ...this.inFlight]
+  }
 
   replay(): void {
     for (const item of this.pending.values()) this.emit({ ...item })
@@ -92,7 +100,9 @@ export class SubmissionHandoff {
       item.state = 'uncertain'
       item.retryable = true
       item.cancelable = true
-      item.warning = 'The connection dropped before Bridge confirmed this message. Check the transcript, then retry or cancel.'
+      item.actions = ['push', 'cancel']
+      item.warning =
+        'The connection dropped before Bridge confirmed this message. Check the transcript, then retry or cancel.'
       this.emit({ ...item })
     }
   }
@@ -104,12 +114,18 @@ export class SubmissionHandoff {
       if (!item) continue
       this.inFlight.add(id)
       item.warning = undefined
+      item.actions = []
       this.emit({ ...item })
       send(item.text, id, item.original)
     }
   }
 
-  action(id: string, action: string, connected: boolean, send: (text: string, id: string, original?: unknown) => void): boolean {
+  action(
+    id: string,
+    action: string,
+    connected: boolean,
+    send: (text: string, id: string, original?: unknown) => void,
+  ): boolean {
     const item = this.pending.get(id)
     if (!item || (!this.ready.has(id) && !item.retryable)) return false
     if (action === 'cancel') {
@@ -117,11 +133,19 @@ export class SubmissionHandoff {
       this.pending.delete(id)
       this.confirmed.delete(id)
       this.inFlight.delete(id)
-      this.emit({ ...item, state: 'cancelled', retryable: false, cancelable: false, warning: undefined })
+      this.emit({
+        ...item,
+        state: 'cancelled',
+        retryable: false,
+        cancelable: false,
+        actions: [],
+        warning: undefined,
+      })
     } else if (action === 'push' && connected) {
       this.confirmed.delete(id)
       item.state = 'queued'
       item.retryable = false
+      item.actions = []
       item.warning = undefined
       this.ready.delete(id)
       this.inFlight.add(id)

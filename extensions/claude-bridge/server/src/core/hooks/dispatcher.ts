@@ -7,7 +7,7 @@
 //   http   → forward as-is to user's URL (rare; usually pre-resolved)
 
 import { spawn } from 'node:child_process'
-import { collectHookResult } from '../../shared/hook-process'
+import { collectHookResult } from '@kamin/bridge-host/hook-process'
 import { randomUUID } from 'node:crypto'
 import type { WebSocket as WS } from 'ws'
 import { getHook } from './registry'
@@ -18,12 +18,22 @@ import { payloadForHook } from './tool-names'
 import { conditionHolds } from './hook-condition'
 import type { PathRuleContext } from './path-rule'
 import { registeredTimers } from '../utils/registered-timers'
+import { runtimeCounter } from '../utils/runtime-counters'
+import {
+  absentClientReported,
+  reattachGivenUp,
+  openClientWs,
+  waitForReattach,
+  cancelReattachWaits,
+  type ClientWsSource,
+} from './reattach-wait'
+export { LOCAL_HOOK_CLIENT_WAIT_MS, type ClientWsSource } from './reattach-wait'
 
 const { clearTimeout, setTimeout } = registeredTimers('core.hooks.dispatcher')
 // Match Claude Code's DEFAULT_HTTP_HOOK_TIMEOUT_MS = 10 * 60 * 1000.
 // Long-running hooks (formatters, test runners) need this room.
 const DEFAULT_TIMEOUT_MS = 10 * 60 * 1000
-export { HOOK_OUTPUT_DRAIN_MS } from '../../shared/hook-process'
+export { HOOK_OUTPUT_DRAIN_MS } from '@kamin/bridge-host/hook-process'
 interface PendingHookExec {
   ws: WS
   sessionId: string
@@ -31,43 +41,7 @@ interface PendingHookExec {
   startedAt: number
 }
 const pendingLocalExecs: Map<string, PendingHookExec> = new Map()
-/** How long a local hook waits for a dropped client to reattach before it is
- * given up. The client retries after 1 s and then 2 s, so this covers its
- * first two attempts without holding a turn for long. */
-export const LOCAL_HOOK_REATTACH_WAIT_MS = 5000
-const REATTACH_POLL_MS = 100
-
-/** The client socket of a session: a fixed socket, or a reader of the current
- * one. Only a reader can observe a reattach, so only a reader waits. */
-export type ClientWsSource = WS | null | (() => WS | null)
-
-/** Sessions whose absent client was already reported. Further local hooks of
- * the same disconnect are skipped without a console line. */
-const absentClientReported: Set<string> = new Set()
-
-/** Sessions whose reattach wait already ran out. Reporting and waiting are
- * tracked apart: a hook lost in flight reports the disconnect, and the next
- * hook still gets its one bounded wait for the client to come back. */
-const reattachGivenUp: Set<string> = new Set()
-
-function openClientWs(source: ClientWsSource): WS | null {
-  const ws = typeof source === 'function' ? source() : source
-  return ws?.readyState === 1 ? ws : null
-}
-
-async function waitForReattach(sessionId: string, source: ClientWsSource): Promise<WS | null> {
-  if (typeof source !== 'function' || reattachGivenUp.has(sessionId)) return null
-  // The wait ends before the hook is sent, never after: a command that was
-  // sent may already have had its side effect and is not sent again.
-  const deadline = Date.now() + LOCAL_HOOK_REATTACH_WAIT_MS
-  while (Date.now() < deadline) {
-    await new Promise((resolve) => setTimeout(resolve, REATTACH_POLL_MS))
-    const ws = openClientWs(source)
-    if (ws) return ws
-  }
-  reattachGivenUp.add(sessionId)
-  return null
-}
+runtimeCounter('hookPendingLocalExecs', () => pendingLocalExecs.size)
 
 /** Dispatch a webhook payload to its handler's runtime location. */
 export async function dispatchHook(
@@ -99,8 +73,10 @@ export async function dispatchHook(
       result = { stdout: '', stderr: reg.blockedReason, exitCode: 2, outcome: 'error', durationMs: 0 }
     } else if (reg.effectiveHost === 'local') {
       // An open socket is used at once, in the same tick as before.
-      const ws = openClientWs(wsSource) ?? (await waitForReattach(sessionId, wsSource))
-      if (ws) {
+      const ws = openClientWs(wsSource) ?? (await waitForReattach(sessionId, wsSource, timeoutMs))
+      if (ws === undefined || getHook(sessionId, hookId) !== reg) {
+        result = { stdout: '', stderr: '', exitCode: 130, outcome: 'cancelled', durationMs: Date.now() - start }
+      } else if (ws) {
         absentClientReported.delete(sessionId)
         reattachGivenUp.delete(sessionId)
         result = await dispatchLocal(reg, payload, ws, timeoutMs)
@@ -140,7 +116,6 @@ export async function dispatchHook(
     totalMs: Date.now() - start,
     hostMs: result.durationMs,
   })
-
   // Audit-log every dispatched hook (success/error/timeout/cancel) so the
   // UI Log tab and downstream compliance tooling can see what happened.
   appendExecution({
@@ -189,6 +164,7 @@ async function dispatchLocal(
       resolve(result)
     }
     const disconnected = () => {
+      if (!pendingLocalExecs.has(requestId)) return
       // This line is the report of the disconnect; later hooks stay quiet.
       absentClientReported.add(reg.sessionId)
       finish({ ...errorResult('Client-host WS disconnected during local hook', start, reg), receipt: 'unacknowledged' })
@@ -275,8 +251,7 @@ export function handleLocalHookResponse(
 
 /** Cancel any pending local execs for a session (called on PTY teardown). */
 export function cancelSessionLocalExecs(sessionId: string): void {
-  absentClientReported.delete(sessionId)
-  reattachGivenUp.delete(sessionId)
+  cancelReattachWaits(sessionId)
   for (const p of pendingLocalExecs.values()) {
     if (p.sessionId !== sessionId) continue
     p.resolve({

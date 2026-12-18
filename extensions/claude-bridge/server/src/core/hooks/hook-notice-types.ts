@@ -1,4 +1,4 @@
-import type { AgentEngineId } from '../../shared/agent-events'
+import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 
 export interface HookSummaryItem {

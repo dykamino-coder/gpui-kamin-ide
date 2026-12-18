@@ -1,3 +1,4 @@
+import { interruptCodexInput, showCodexStatus } from './codex-local-status'
 import { sessionPolicyChanged } from './session-policy'
 import { CodexUploads } from '../codex/prompt-input'
 import { workspaceAttachments } from './conversation-media'
@@ -15,7 +16,7 @@ import { sessionUsagePublisher } from './usage-publisher'
 import fs from 'fs'
 import path from 'path'
 import type { WebSocket as WS } from 'ws'
-import type { AgentEvent } from '../../shared/agent-events'
+import type { AgentEvent } from '@kamin/bridge-contracts/agent-events'
 import type { ChatPermissionPolicy } from '@kamin/bridge-contracts/permission-policy'
 import { config as bridgeConfig } from '../config'
 import { CodexAgentSession, type TurnContext } from '../codex/codex-session'
@@ -47,7 +48,7 @@ import { VirtualPty } from '../codex/virtual-pty'
 import { eventBus } from '../events/bus'
 import { providerErrorType, recordApiError } from '../stats/api-errors'
 import { lastUuidIn, offChain, visitLinesBackwards } from '../conversation/unified-log'
-import { isEngineUsageLine, type EngineContextFact } from '../../shared/engine-accounting'
+import { isEngineUsageLine, type EngineContextFact } from '@kamin/bridge-contracts/engine-accounting'
 import { debugLog, warnLog } from '../logging'
 import { noteAppended } from '../engine/transcript-digest'
 import { lifecycleLog } from '../logging/lifecycle'
@@ -939,6 +940,7 @@ export class CodexSessionBinding {
 
   dispose(): void {
     this.disposed = true
+    this.heldSubmissions?.close()
     this.withdrawPlan()
     clearTimeout(this.stream?.timer)
     this.disarmStall()
@@ -1204,6 +1206,10 @@ export class CodexSessionBinding {
       this.session,
       () => this.turnOpen || this.agent.running || this.delivering > 0 || !!this.recovering,
       (item) => this.send(item),
+      () => this.agent.running && !this.delivering && !this.recovering && !this.navigation.blocked,
+      () => {
+        void this.agent.interrupt()
+      },
     ))
   }
 
@@ -1215,10 +1221,9 @@ export class CodexSessionBinding {
     })
   }
 
-  /** The chat's actions on a message that still waits: steer, cancel. */
+  /** Server-advertised actions on an addressed waiting message. */
   action(id: string, action: string): void {
-    if (action === 'steer') this.held.steer(id)
-    else if (action === 'cancel') this.held.cancel(id)
+    this.held.action(id, action)
   }
 
   /** Escape: the messages that still wait go back to their senders. */
@@ -1227,13 +1232,10 @@ export class CodexSessionBinding {
   }
 
   showStatus(text: string, submissionId?: string): void {
-    const account = this.runtime.knownAccount()
-    const auth = !account || account.checkFailed ? 'unknown' : account.loggedIn ? 'signed in' : 'signed out'
-    const status = `ChatGPT status · account: ${auth} · model: ${this.agent.model ?? 'default'} · next-turn effort: ${this.agent.reasoningEffort ?? 'engine default'}`
-    // Answered in place, like /cost: a receipt without the answer leaves the
-    // chat waiting for a turn that never starts.
-    this.receipt(text, submissionId, 'read', undefined, status)
-    this.appendSystem(status, 'info')
+    showCodexStatus(this.runtime.knownAccount(), this.agent, (status) => {
+      this.receipt(text, submissionId, 'read', undefined, status)
+      this.appendSystem(status, 'info')
+    })
   }
 
   /** Messages handed to the thread whose delivery has not settled yet. */
@@ -1286,10 +1288,7 @@ export class CodexSessionBinding {
 
   /** Ctrl+C, or Escape typed in the console (as a CLI console stops its turn). */
   input(data: string): boolean {
-    if (!data.includes('\x03') && data !== '\x1b') return false
-    void this.agent.interrupt().catch(() => undefined)
-    this.activity(false)
-    return true
+    return interruptCodexInput(data, this.agent.interrupt.bind(this.agent), () => this.activity(false))
   }
 
   /** Receipts carry `userText`: the client's identity of this submission. */
@@ -1563,6 +1562,7 @@ export class CodexSessionBinding {
     switch (event.kind) {
       case 'turn.started':
         this.activity(true)
+        this.heldSubmissions?.refresh()
         break
       case 'turn.completed':
         this.flushStream()

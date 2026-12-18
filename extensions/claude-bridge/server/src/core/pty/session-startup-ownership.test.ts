@@ -40,6 +40,10 @@ vi.mock('./effort-selection', () => ({
   forgetEffortSelection: vi.fn(),
   rememberEffortSelection: h.rememberEffort,
 }))
+vi.mock('./antigravity-catalog', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./antigravity-catalog')>()),
+  loadAntigravityModels: vi.fn(async () => ['first-pick', 'second-pick', 'last-pick'].map((id) => ({ id, name: id }))),
+}))
 vi.mock('../server/ws', () => ({ registerWsRoute: vi.fn() }))
 vi.mock('../auth/tokens', () => ({ resolveToken: h.resolve }))
 vi.mock('../logging', () => ({ debugLog: vi.fn(), warnLog: vi.fn(), errorLog: vi.fn(), infoLog: vi.fn() }))
@@ -341,7 +345,7 @@ describe('INC-2026-0013 actual WebSocket startup ownership', () => {
           }),
       )
       const request = socket.message({ type, token: 'synthetic', conversationId: 'conversation' })
-      await Promise.resolve()
+      await vi.waitFor(() => expect(h.create).toHaveBeenCalledOnce())
       // Started for a conversation the client holds: a blip keeps it for the
       // grace window although this process has not received input yet.
       const session = {

@@ -15,6 +15,7 @@ import { clearConfiguredInput, holdConfiguredInput } from './session-configured-
 import type { ReloadReason, SkillsReloadContext, SkillsReloadEvent } from '../sync/skills-reload-telemetry'
 import { registeredTimers } from '../utils/registered-timers'
 import { inputActivity } from './input-activity'
+import { observeSubmissionSurface } from './submission-hold-log'
 const { clearTimeout, setTimeout } = registeredTimers('core.pty.session-input-coordinator')
 const INPUT_CLEAR_SETTLE_MS = 50
 const INPUT_POST_ENTER_SETTLE_MS = 80
@@ -103,7 +104,6 @@ export type { Preparation, PreparationControl, PreparationOutcome } from './sess
 
 const sessionInputStates = new WeakMap<PtySession, SessionInputState>()
 const inputSurfaces = new WeakMap<PtySession, InputSurface>()
-
 /** A native panel owns both physical input and semantic/mod submissions. */
 export function sessionInputPanelOpen(session: PtySession): boolean {
   return inputSurfaces.get(session)?.kind === 'panel'
@@ -113,7 +113,7 @@ export function sessionInputPanelOpen(session: PtySession): boolean {
  * empty editor can discard edit bookkeeping left by a native dialog. */
 export function reconcileSessionInputSurface(session: PtySession, surface: InputSurface): void {
   const previous = inputSurfaces.get(session)
-  inputSurfaces.set(session, surface)
+  inputSurfaces.set(session, observeSubmissionSurface(session, surface))
   const state = inputState(session)
   if (surface.returned > (previous?.returned ?? 0) && surface.draft === '' && !state.active) {
     state.rawInputDirty = false
@@ -494,7 +494,7 @@ function startSubmission(session: PtySession, state: SessionInputState, queued: 
 
   // Clear, paste and Enter are coordinator-owned. No raw or programmatic input
   // can interleave while this transaction is active.
-  if (!sessionInputAllowed(session) || active.guard?.() === false) {
+  if (!sessionInputAllowed(session, active) || active.guard?.() === false) {
     finishSubmission(session, state, active, false)
     return
   }

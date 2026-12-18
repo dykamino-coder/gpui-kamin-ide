@@ -293,7 +293,8 @@ jobs:
             --release-sha "$RELEASE_SHA"
 
       # Embedders install these tarballs from the release by their stable names:
-      # kaminide-bridge-{workspace-host,browser-client}-<server version>.tgz.
+      # kaminide-bridge-{workspace-host,browser-client,client}-<server version>.tgz.
+      # The client SDK is distributed only this way, never through a registry.
       # Packed before any publication so a failure cannot leave a partial release.
       - name: Pack the embedding packages from the release commit
         env:
@@ -302,11 +303,11 @@ jobs:
         run: |
           set -euo pipefail
           npm ci --no-audit --no-fund
-          for package in extension workspace browser-client; do
+          for package in extension workspace packages/browser-client; do
             npm --prefix "extensions/claude-bridge/$package" ci --no-audit --no-fund
           done
           node scripts/release/pack-embedding.mjs --out "$RUNNER_TEMP/embedding"
-          for name in workspace-host browser-client; do
+          for name in workspace-host browser-client client; do
             test -s "$RUNNER_TEMP/embedding/kaminide-bridge-${name}-${SERVER_VERSION}.tgz"
           done
 
@@ -455,6 +456,7 @@ jobs:
           packages=(
             "$RUNNER_TEMP/embedding/kaminide-bridge-workspace-host-${SERVER_VERSION}.tgz"
             "$RUNNER_TEMP/embedding/kaminide-bridge-browser-client-${SERVER_VERSION}.tgz"
+            "$RUNNER_TEMP/embedding/kaminide-bridge-client-${SERVER_VERSION}.tgz"
           )
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             tag_sha="$(gh api "/repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)"

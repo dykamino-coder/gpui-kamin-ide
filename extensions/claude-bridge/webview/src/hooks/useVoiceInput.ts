@@ -1,5 +1,5 @@
 import { encodeRecording } from './encode-recording'
-import { VOICE_DURATION_MS } from '../../../extension/src/shared/voice'
+import { VOICE_DURATION_MS } from '@kamin/bridge-contracts/voice'
 import { useState, useCallback, useRef, useEffect } from 'preact/hooks'
 import { useBridge } from './useBridge'
 import { captureDraftOwner, draftOperations, startDraftOperation, type DraftOperation } from '../lib/draft-owner'

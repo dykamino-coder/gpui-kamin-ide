@@ -151,6 +151,7 @@ import { setSessionPromptReady } from './session-input-coordinator'
 import { INPUT_BUDGET } from './session-input-budget'
 
 class Socket extends EventEmitter {
+  readonly OPEN = WebSocket.OPEN
   readyState: number = WebSocket.OPEN
   send = vi.fn()
   ping = vi.fn()
@@ -354,6 +355,27 @@ describe('idle hibernation on the session socket', () => {
     expect(h.handles.at(-1).awakeSessionId()).toBe('s-new')
   })
 
+  // A woken chat used to replay its whole transcript, stamped with the new
+  // session before session:restarted named it: the client dropped part of it
+  // and could keep a 'loading' state with no completion (NOT-LOADED).
+  it.each([
+    [
+      'a paged client continues from what it shows',
+      { head: 'file-head', pos: 4096 },
+      { mode: 'paged', cursor: { head: 'file-head', pos: 4096 }, continued: true },
+    ],
+    ['a client without paged history gets it as before', null, undefined],
+  ] as const)('wakes with the history of the stopped watcher: %s', async (_name, end, history) => {
+    await asleepChat({ jsonlWatcher: { replayAll: vi.fn(), historyEnd: () => end } })
+    const fresh = makeSession('s-new', socket)
+    h.create.mockImplementationOnce(async () => {
+      h.sessions.set(fresh.id, fresh)
+      return fresh
+    })
+    await socket.message({ type: 'session:submitText', data: 'continue', submissionId: 'sub-1' })
+    expect(h.create.mock.calls[1]![3].history).toEqual(history)
+  })
+
   it('wakes once for messages that arrive while the CLI starts, in order', async () => {
     await asleepChat()
     let started!: () => void
@@ -551,13 +573,41 @@ describe('idle hibernation on the session socket', () => {
     expect(h.create).toHaveBeenCalledTimes(2)
   })
 
-  it('does not start a second CLI when the chat already runs on another socket', async () => {
-    await asleepChat()
-    h.find.mockReturnValue({ id: 'elsewhere' })
-    await socket.message({ type: 'session:submitText', data: 'x', submissionId: 'x' })
+  it.each(['claude', 'codex', 'antigravity'])(
+    'wakes onto the existing %s owner with its history cursor',
+    async (engine) => {
+      const cursor = { head: 'head', pos: 4096 }
+      await asleepChat({ engine, jsonlWatcher: { historyEnd: () => cursor } })
+      const live = makeSession('elsewhere', new Socket(), { engine })
+      h.sessions.set(live.id, live)
+      h.find.mockImplementation((_token, id) => (id === 'conv-1' ? live : undefined))
+      await socket.message({ type: 'session:submitText', data: 'x', submissionId: 'x' })
+      expect(h.create).toHaveBeenCalledTimes(1)
+      expect(live.ws).toBe(socket)
+      expect(getSessionWs(live.id)).toBe(socket)
+      expect(live.jsonlWatcher.replayAll).toHaveBeenCalledWith({ mode: 'paged', cursor, continued: true })
+      expect(sent(socket)).toContainEqual(expect.objectContaining({ type: 'session:restarted', sessionId: live.id }))
+      expect(h.submit).toHaveBeenCalledWith(live.id, 'x', 'x', undefined)
+    },
+  )
+
+  it.each(['claude', 'codex', 'antigravity'])('keeps the %s owner when a waiting wake closes', async (engine) => {
+    await asleepChat({ engine })
+    const ownerSocket = new Socket()
+    const live = makeSession('elsewhere', ownerSocket, { engine, state: 'running' })
+    new SessionCliControl(live as any)
+    h.sessions.set(live.id, live)
+    h.find.mockReturnValue(live)
+    await socket.message({ type: 'session:warm' })
+    await vi.advanceTimersByTimeAsync(0)
+    socket.close()
+    setSessionPromptReady(live as any, true)
+    await vi.advanceTimersByTimeAsync(50)
+    expect(h.destroy).not.toHaveBeenCalled()
+    expect(h.sessions.get(live.id)).toBe(live)
+    expect(live.ws).toBe(ownerSocket)
     expect(h.create).toHaveBeenCalledTimes(1)
     expect(h.submit).not.toHaveBeenCalled()
-    expect(sendToClient).toHaveBeenCalledWith(socket, { type: 'session:exit', code: -1, sessionId: 's-old' })
   })
 
   it('reports a failed wake as an exited session so the client resumes it', async () => {

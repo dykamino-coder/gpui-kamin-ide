@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
 import { test } from 'node:test'
-import { PtySessions } from '../../../../src/kamin-host/services/pty-sessions.js'
+import { PtySessions } from '@kamin/bridge-host/pty-sessions'
 import { alive, fixture, nodeCommand, until } from './terminal-fixture.js'
 
 test('concurrent socket frames preserve resize and input order across views', async t => {
@@ -25,6 +27,11 @@ test('shared terminal executes in cwd with TTY size; data, resize and natural ex
   const listed = await a.invoke('shells:list')
   assert.equal(listed.ok, true)
   assert.ok((listed.result as unknown[]).length)
+  // The WSL list comes from the injected probe, never from wsl.exe.
+  if (process.platform === 'win32' && existsSync(join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'wsl.exe'))) {
+    assert.ok(f.wslProbes.length > 0)
+    assert.ok((listed.result as { id: string }[]).some(shell => shell.id === 'wsl-Fixture'))
+  }
   const id = await a.spawn()
   await a.send('pty:resize', { ptyId: id, cols: 93, rows: 31 })
   await a.send('pty:write', { ptyId: id, data: nodeCommand(

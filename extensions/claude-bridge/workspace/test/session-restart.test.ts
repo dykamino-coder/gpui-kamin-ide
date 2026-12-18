@@ -1,4 +1,4 @@
-import { endProcessTreeSync } from '../../server/src/shared/process-tree.js'
+import { endProcessTreeSync } from '@kamin/bridge-host/process-tree'
 import assert from 'node:assert/strict'
 import { once, EventEmitter } from 'node:events'
 import fs from 'node:fs'

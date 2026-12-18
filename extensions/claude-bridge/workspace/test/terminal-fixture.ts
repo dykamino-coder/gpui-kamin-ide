@@ -1,4 +1,5 @@
-import { endProcessTreeSync } from '../../server/src/shared/process-tree.js'
+import { endProcessTreeSync } from '@kamin/bridge-host/process-tree'
+import { discoverShells } from '@kamin/bridge-host/shells'
 import assert from 'node:assert/strict'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -28,7 +29,9 @@ export async function fixture(t: TestContext) {
   const next: WorkspaceBackend = {
     attach: () => ({ receive: async f => { delegated.push(f) }, dispose: () => { disposed++ } }),
   }
-  const backend = new TerminalWorkspaceBackend(next, root)
+  // Shell discovery with a fake WSL list: a test never starts wsl.exe on the developer's machine.
+  const wslProbes: string[] = []
+  const backend = new TerminalWorkspaceBackend(next, root, () => discoverShells({ wsl: async (exe) => { wslProbes.push(exe); return ['Fixture'] } }))
   t.after(async () => {
     backend.dispose()
     // Fallback cleanup is restricted to child PIDs recorded by this fixture.
@@ -65,7 +68,7 @@ export async function fixture(t: TestContext) {
       return value
     } catch { return '' }
   }
-  return { backend, root, attach, read, delegated, disposed: () => disposed }
+  return { backend, root, attach, read, delegated, disposed: () => disposed, wslProbes }
 }
 
 export function nodeCommand(script: string): string {

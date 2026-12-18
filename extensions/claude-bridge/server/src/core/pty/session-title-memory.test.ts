@@ -23,6 +23,18 @@ it('a title shown before the conversation is named still carries over to a new s
 
 const session = (over: Partial<PtySession> = {}) => ({ sessionTitle: null, ...over }) as unknown as PtySession
 
+it('uses the generated saved name instead of the first prompt', () => {
+  const live = session({ tokenId: 'title-owner' })
+  acceptSessionTitle(live, 'C:\\Projects\\cmscompilation please continue', 'prompt')
+  acceptSessionTitle(live, 'CMS compilation', 'ai')
+  expect(live.sessionTitle).toBe('CMS compilation')
+})
+
+it("does not recall another token's conversation title", () => {
+  acceptSessionTitle(session({ tokenId: 'title-owner', cliConversationId: 'private-title' }), 'Matrix', 'custom')
+  expect(recallConversationTitle(session({ tokenId: 'another-owner' }), ['private-title'])).toBeNull()
+})
+
 // A chat whose CLI was killed comes back as a new session of the same
 // conversation. Its title came from the old CLI (terminal title, ai-title) and
 // the new one says nothing until its next turn: the dashboard showed a raw id.

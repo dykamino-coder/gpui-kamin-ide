@@ -8,6 +8,7 @@ import { promisify } from 'node:util'
 import { parse } from 'yaml'
 import Database from 'better-sqlite3'
 import { composerInput } from './composer-input.mjs'
+import { scrollingPromptChunks, splitScrollingPrompt } from './antigravity-scrolling-prompt.mjs'
 
 const home = process.env.HOME
 const isolated = process.env.BRIDGE_FAKE_CLI_HOME
@@ -109,6 +110,10 @@ if (args.some((a) => ['-p', '--output-format', 'acp'].includes(a))) throw new Er
 // Выдуманный каталог в формате `agy models`: вариант усилия — суффикс id.
 const LEVELS = ['low', 'medium', 'high', 'xhigh', 'max']
 const CATALOG = [
+  ['gemini-4-neon-low', 'Gemini 4 Neon (Low)'],
+  ['gemini-4-neon-high', 'Gemini 4 Neon (High)'],
+  ['gemini-4-carbon-low', 'Gemini 4 Carbon (Low)'],
+  ['gemini-4-carbon-high', 'Gemini 4 Carbon (High)'],
   ['fake-pro-low', 'Fake Pro (Low)'],
   ['fake-pro-medium', 'Fake Pro (Medium)'],
   ['fake-pro-high', 'Fake Pro (High)'],
@@ -506,10 +511,21 @@ const openPanelMode = () =>
   process.env.FAKE_AGY_MCP_PANEL === 'silent-once' ? (panelsOpened++ ? '' : 'silent') : panelMode
 // Footer of agy's prompt; Bridge waits for it before typing (AGY_PROMPT_READY).
 // Keep the input row empty. A readiness marker after `>` becomes part of the draft.
+const identicalPrompt = () => fs.existsSync(state('fake-identical-prompt'))
+const scrollingPrompt = () => fs.existsSync(state('fake-scrolling-prompt'))
+splitScrollingPrompt(process.stdout, scrollingPrompt)
+let identicalPainted = false
 const promptFrame = () => {
   const name = CATALOG.find(([id]) => id === model)?.[1] ?? model
   const variant = /^(.*)\s+\(([^()]*)\)$/.exec(name)
   const footer = variant ? `${variant[1]} · ${model.slice(model.lastIndexOf('-') + 1)}` : name
+  if (scrollingPrompt()) return scrollingPromptChunks(footer).join('')
+  // Повторная полная печать редактора без изменения текста, как у дифференциального рендера.
+  if (identicalPrompt()) {
+    const frame = `\x1b[10;1H─────────────────────────\x1b[11;1H> \x1b[12;1H─────────────────────────\x1b[13;1H? for shortcuts ${footer}\x1b[11;3H`
+    fs.writeFileSync(state('fake-prompt-frame'), frame)
+    return frame
+  }
   return `\r\n\x1b[J─────────────────────────\r\n> \r\n─────────────────────────\r\n? for shortcuts ${args.includes('--mode') ? `${value('--mode')} · ` : ''}${footer}\x1b[2A\r\x1b[2C`
 }
 await status('idle')
@@ -530,7 +546,8 @@ function nativeLog(text) {
 async function turn(text) {
   // Commit the current editor before appending output, as the native renderer
   // does. Otherwise an old lower border becomes part of the notification.
-  process.stdout.write('\x1b[J')
+  process.stdout.write(identicalPrompt() ? (identicalPainted ? '\x1b[H' : '\x1b[H\x1b[2J') : '\x1b[J')
+  identicalPainted ||= identicalPrompt()
   if (forkAfterRewind && !text.startsWith('/')) {
     forkAfterRewind = false
     id = randomUUID()

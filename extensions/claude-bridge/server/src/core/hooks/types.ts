@@ -1,5 +1,5 @@
-import type { HookProcessResult } from '../../shared/hook-process'
-import type { HookEvent } from '../../shared/hook-events'
+import type { HookProcessResult } from '@kamin/bridge-host/hook-process'
+import type { HookEvent } from '@kamin/bridge-contracts/hook-events'
 
 export {
   CLI_HOOK_EVENTS,
@@ -7,7 +7,7 @@ export {
   type CliHookEvent,
   type BridgeHookEvent,
   type HookEvent,
-} from '../../shared/hook-events'
+} from '@kamin/bridge-contracts/hook-events'
 
 export type HookHost = 'auto' | 'local' | 'server' | 'http'
 

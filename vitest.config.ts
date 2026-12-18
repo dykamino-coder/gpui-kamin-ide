@@ -1,8 +1,16 @@
 // Vitest config for the TypeScript unit suites. Native UI integration tests
 // live outside this worker-based test contour.
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
+  // Shared Bridge packages by name, from source, as tsconfig.json maps them.
+  resolve: {
+    alias: [
+      { find: /^@kamin\/bridge-(contracts|host)\/(.+)$/, replacement: fileURLToPath(new URL('./extensions/claude-bridge/packages/$1/$2.ts', import.meta.url)) },
+      { find: /^@kamin\/bridge-browser-client\/(.+)$/, replacement: fileURLToPath(new URL('./extensions/claude-bridge/packages/browser-client/src/$1.ts', import.meta.url)) },
+    ],
+  },
   test: {
     // Bound workers when running the complete npm check beside Cargo builds.
     maxWorkers: process.env.KAMIN_TEST_MAX_WORKERS

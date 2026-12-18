@@ -7,7 +7,7 @@
 // files/editor/terminal/themes are all KaminIDE-native.
 // See docs/BRIDGE_VSIX_INTEGRATION.md.
 import * as vscode from "vscode"
-import { disposeShellTools } from "./main/mcp/tools/shell-prewarm"
+import { disposeShellTools } from "@kamin/bridge-host/main/mcp/tools/shell-prewarm"
 import { PermissionConsoleFocus } from "./permission-console-focus"
 import * as kaminide from "kaminide"
 import { loadWebviewHtml, PAGES_DIR } from "./webview-html"
@@ -15,10 +15,11 @@ import { BridgeHost, type WebviewRole } from "./bridge-host"
 import { installEditorContext } from "./editor-context"
 import { installMcpStatusBar } from "./mcp-status-bar"
 import { SessionsBridge } from "./sessions-bridge"
-import type { SESSION_MENU } from '../../webview/shared/session-menu'
+import { installNativeSessionTitles } from "./native-session-titles"
+import type { SESSION_MENU } from '@kamin/bridge-contracts/session-menu'
 import { ipcMain } from "@kaminide/host-compat"
-import { configureOwnedNotices, configureTransientNotice } from "./main/notifications/toast-window"
-import { sweepOutputDirectory } from "./main/mcp/tools/shell-output"
+import { configureOwnedNotices, configureTransientNotice } from "@kamin/bridge-host/main/notifications/toast-window"
+import { sweepOutputDirectory } from "@kamin/bridge-host/main/mcp/tools/shell-output"
 import { ViewLifetimes } from "./view-lifetime"
 
 const CHAT_VIEW_ID = "claudeBridgeChat"
@@ -85,6 +86,7 @@ export function activate(context: vscode.ExtensionContext): void {
   )
   const sessionsBridge = new SessionsBridge(host, openChat, context.globalStorageUri.fsPath)
   sessionsBridge.install()
+  context.subscriptions.push(installNativeSessionTitles(host))
   const menuChannel: typeof SESSION_MENU = 'session:menu'
   ipcMain.handle(menuChannel, (_event, tabId: unknown, action: unknown) => sessionsBridge.runSessionMenu(tabId, action))
   context.subscriptions.push({ dispose: () => { sessionsBridge.dispose(); host.dispose() } })

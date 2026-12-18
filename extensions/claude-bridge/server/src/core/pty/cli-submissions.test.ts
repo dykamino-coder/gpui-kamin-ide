@@ -68,6 +68,26 @@ afterEach(() => {
 })
 
 describe('hybrid message receipts', () => {
+  it('Send now retries a held prompt safely and Stop returns it without a CLI write', () => {
+    const f = fixture(false)
+    let waiting = true
+    Object.assign(f.mod, {
+      holdsWhileBusy: true,
+      promptWait: () => (waiting ? 'CLI prompt has not come back yet.' : undefined),
+    })
+    f.queue.submit('stopped', 'held text')
+    f.queue.action('stopped', 'push')
+    expect(f.mod.submit).not.toHaveBeenCalled()
+    expect(f.queue.returnQueued('Stopped before sending.')).toEqual(['stopped'])
+    expect(f.frames.at(-1)).toMatchObject({ id: 'stopped', state: 'cancelled', rejected: true })
+    f.queue.submit('next', 'send once ready')
+    waiting = false
+    f.queue.action('next', 'push')
+    expect(f.mod.submit).toHaveBeenCalledOnce()
+    f.queue.action('next', 'push')
+    expect(f.mod.submit).toHaveBeenCalledOnce()
+    f.queue.close()
+  })
   it('does no readiness work while waiting for an input event and releases its deadline on cancel', () => {
     const f = fixture(true)
     Object.assign(f.mod, { holdsWhileBusy: true })
@@ -371,7 +391,12 @@ describe('hybrid message receipts', () => {
     expect(steer).not.toHaveBeenCalled()
     f.queue.action('urgent', 'steer')
     f.queue.action('urgent', 'steer')
-    expect(steer).toHaveBeenCalledExactlyOnceWith('skip the next tool', expect.any(Function), expect.any(Function))
+    expect(steer).toHaveBeenCalledExactlyOnceWith(
+      'skip the next tool',
+      expect.any(Function),
+      expect.any(Function),
+      'urgent',
+    )
     expect(f.mod.submit).not.toHaveBeenCalled()
     expect(f.mod.arm).not.toHaveBeenCalled()
     expect(f.frames.filter((frame) => frame.id === 'urgent').at(-1)?.state).toBe('sending')
@@ -773,7 +798,7 @@ describe('hybrid message receipts', () => {
     expect(f.queue.ids()).toEqual(['first', 'second'])
   })
   it('explains an input wait and Send now retries immediately once it clears', () => {
-    const f = fixture()
+    const f = fixture(false)
     input.activeKind = 'maintenance'
     f.queue.submit('waiting', 'send now')
     expect(f.frames.at(-1)).toMatchObject({ state: 'queued', warning: expect.stringContaining('input transaction') })
@@ -782,17 +807,10 @@ describe('hybrid message receipts', () => {
     expect(f.frames).toHaveLength(count) // A waiting item does not flood receipt traffic.
     input.activeKind = null
     f.queue.action('waiting', 'push')
-    expect(f.armed).toHaveLength(1)
-    f.armed[0]!()
+    expect(f.mod.submit).toHaveBeenCalledOnce()
     f.queue.action('waiting', 'push')
     f.queue.submit('waiting', 'send now')
-    expect(deliver).toHaveBeenCalledExactlyOnceWith(
-      expect.anything(),
-      'send now',
-      expect.any(Function),
-      undefined,
-      expect.any(Function),
-    )
+    expect(f.mod.submit).toHaveBeenCalledOnce()
   })
   it('explains a missing confirmation instead of leaving later items silently queued', () => {
     const f = fixture(false)

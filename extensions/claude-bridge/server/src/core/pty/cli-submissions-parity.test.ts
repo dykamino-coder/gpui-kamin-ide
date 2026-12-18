@@ -114,7 +114,7 @@ describe('send, queue, and receipt parity across engines', () => {
     expect(carried.returned.map((item) => item.id)).toEqual(['in-flight'])
   })
 
-  it('Defect 6: push warns while busy, interrupt aborts and prioritizes /compact ahead of earlier queued items', () => {
+  it('Defect 6: slash commands offer interrupt, which prioritizes /compact ahead of earlier queued items', () => {
     let busy = true
     const abort = vi.fn(() => busy)
     const f = createFixture({ busy: () => busy, abort })
@@ -122,13 +122,16 @@ describe('send, queue, and receipt parity across engines', () => {
     f.queue.submit('m1', 'earlier queued message')
     f.queue.submit('c1', '/compact')
 
-    // Send now while busy reports an explicit reason instead of failing silently.
+    // Slash commands cannot steer: the receipt must not offer Send now.
+    expect(f.frames.filter((frame) => frame.id === 'c1').at(-1).actions).toEqual(['cancel', 'interrupt'])
     f.queue.action('c1', 'push')
     expect(f.frames.filter((frame) => frame.id === 'c1').at(-1)).toMatchObject({
       id: 'c1',
       state: 'queued',
-      warning: 'Waiting for the current turn to finish; use Interrupt and send to run now.',
+      actions: ['cancel', 'interrupt'],
     })
+    expect(f.mod.submit).not.toHaveBeenCalled()
+    expect(abort).not.toHaveBeenCalled()
 
     // Interrupt and send aborts the turn, updates status, and promotes /compact ahead of m1.
     f.queue.action('c1', 'interrupt')

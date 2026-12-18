@@ -1,20 +1,20 @@
-import { createWorkspaceRedactor } from './workspace-credentials.js'
+import { createWorkspaceRedactor } from '@kamin/bridge-host/workspace-credentials'
 import fs from 'node:fs'
 import path from 'node:path'
 import type { ExtensionContext, Webview } from 'vscode'
-import { configureOwnedNotices, configureToastGate, configureTransientNotice } from '../../extension/src/main/notifications/toast-window'
-import { disposeShellTools } from '../../extension/src/main/mcp/tools/shell-prewarm'
-import { BridgeHost } from '../../extension/src/bridge-host'
-import { ipcMain } from '../../extension/src/shim/host-compat'
+import { configureOwnedNotices, configureToastGate, configureTransientNotice } from '@kamin/bridge-host/main/notifications/toast-window'
+import { disposeShellTools } from '@kamin/bridge-host/main/mcp/tools/shell-prewarm'
+import { BridgeHost } from '@kamin/bridge-host/bridge-host'
+import { ipcMain } from '@kamin/bridge-host/shim/host-compat'
 import { configureEnvironment, withEnvironment, type WorkspaceEnvironment } from './environment.js'
 import type { ClientFrame, ClientView, HostAttachment, HostFrame, WorkspaceBackend } from './protocol.js'
 import { WORKSPACE_HOST_PLACE, projectDirectory, workspaceSessionInstructions } from './session-context.js'
 import { WorkspaceSessionState } from './session-state.js'
-import { WorkspaceSubmissionState } from './submission-state.js'
-import { isAgentEngine } from '../../extension/src/shared/types.js'
-import { openSessionRecord, sessionChoice } from '../../extension/src/session-record'
-import { catchUp } from '../../extension/src/catch-up'
+import { WorkspaceSubmissionState } from '@kamin/bridge-host/submission-state'
+import { isAgentEngine } from '@kamin/bridge-host/shared/types'
+import { catchUp } from '@kamin/bridge-host/catch-up'
 import type { SessionTabs } from '@kamin/bridge-client/host/session-tabs'
+import { openSessionRecord, sessionRecordOf } from '@kamin/bridge-client/host/session-record'
 import type { TabInfo } from '@kamin/bridge-contracts/types'
 import type { WebSocket } from 'ws'
 
@@ -72,10 +72,9 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
   config.set({ ...config.get(), serverUrl, token, cwd: root })
   let disposed = false
   let restoring = true
-  // The workspace reaches its chats as the library's sessions (SessionTab);
-  // the host's tab manager only creates the restored ones below.
-  const registry = host.getTabManager()
-  const sessions: SessionTabs<TabInfo, WebSocket> = registry
+  // The workspace reaches, switches and creates its chats as the library's
+  // sessions (SessionTabs of SessionTab), restored ones included.
+  const sessions: SessionTabs<TabInfo, WebSocket> = host.getTabManager()
   const sessionState = new WorkspaceSessionState(storage, root, serverUrl, token)
   function persistSessions(tabs?: ReturnType<typeof sessions.listTabs>): void {
     if (disposed || restoring) return
@@ -110,12 +109,9 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
     try {
       const engine = tab.engine
       if (engine !== undefined && !isAgentEngine(engine)) throw new Error('Unavailable session engine')
-      openSessionRecord(registry, config.get(), { cwd: projectDirectory(root, tab.cwd),
-        conversationId: tab.conversationId, title: tab.sessionTitle,
-        ...(engine ? { engine } : {}),
-        ...sessionChoice(tab),
-        workspacePermission: tab.workspacePermission, permissionSelection: tab.permissionSelection },
-      { background: true, restored: tab })
+      openSessionRecord(sessions, config.get(),
+        sessionRecordOf({ ...tab, engine }, 'inherit', cwd => projectDirectory(root, cwd)),
+        { background: true, restored: tab })
     } catch (error) {
       sessionState.recordSkippedSession(tab.id, error instanceof Error ? error.message : String(error))
     }

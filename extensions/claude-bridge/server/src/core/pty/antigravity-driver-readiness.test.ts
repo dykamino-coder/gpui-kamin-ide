@@ -33,10 +33,9 @@ describe('Antigravity engine card', () => {
     fs.writeFileSync(path.join(prepareAntigravityHome().appDir, 'antigravity-oauth-token'), 'fake-token')
     // Before any chat: the model list, agy's `/usage` and its `/model`.
     const first = await antigravityCardDriver.details(true)
-    // The card counts model families, the selector's entries, not agy's
-    // per-level variants (the fake lists 5 ids in 3 families).
+    // Карточка считает семейства моделей: у fake девять вариантов в пяти семействах.
     expect(first).toMatchObject({
-      models: 3,
+      models: 5,
       defaultModel: 'fake-google-model',
       quotas: [
         { label: 'Fake weekly', description: 'Fake models — Fake weekly limit', remaining: 75, limit: 100, unit: '%' },
@@ -96,7 +95,7 @@ describe('Antigravity engine card', () => {
     await expect(catalog.loadAntigravityModels()).rejects.toThrow('unavailable')
     expect(Date.now() - started).toBeLessThan(2000)
     // An explicit refresh asks again and the card shows the list.
-    expect(await antigravityCardDriver.details(true)).toMatchObject({ models: 3 })
+    expect(await antigravityCardDriver.details(true)).toMatchObject({ models: 5 })
   }, 40000)
 })
 

@@ -111,7 +111,7 @@ test('file panel bytes, rename, offline folder loss and watch ownership', { time
     await assert.rejects(readFile(source), { code: 'ENOENT' })
   })
   await evidence.prove('panel', async () => {
-    const entry = fileURLToPath(new URL('../../browser-client/src/socket.ts', import.meta.url))
+    const entry = fileURLToPath(new URL('../../packages/browser-client/src/socket.ts', import.meta.url))
     const sdk = await build({ entryPoints: [entry], bundle: true, write: false, platform: 'browser', format: 'esm' })
     await first.page.route('**/panel-sdk.js', route => route.fulfill({ body: sdk.outputFiles[0].text, contentType: 'text/javascript' }))
     const panel = { version: 1, tabs: { chat: { files: [file], active: file,
@@ -187,7 +187,7 @@ test('file panel bytes, rename, offline folder loss and watch ownership', { time
   await evidence.prove('create', async () => {
     // Directory creation is exposed by the SDK, not the bundled UI.
     const { page } = await open()
-    const entry = fileURLToPath(new URL('../../browser-client/src/index.ts', import.meta.url))
+    const entry = fileURLToPath(new URL('../../packages/browser-client/src/index.ts', import.meta.url))
     const sdk = await build({ entryPoints: [entry], bundle: true, write: false, platform: 'browser', format: 'esm' })
     await page.route('**/file-sdk.js', route => route.fulfill({ body: sdk.outputFiles[0].text, contentType: 'text/javascript' }))
     const folder = join(dir, 'sdk')

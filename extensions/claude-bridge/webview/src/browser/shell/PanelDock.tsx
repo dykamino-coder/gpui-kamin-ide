@@ -1,6 +1,6 @@
 import type { ComponentChildren } from 'preact'
 import { useRef, useState } from 'preact/hooks'
-import type { Panel, Slot } from '../../../shared/workspace-shell'
+import type { Panel, Slot } from '@kamin/bridge-contracts/workspace-shell'
 import { shellState, updateShell } from './state'
 import { escapePriority, useEscapeLayer } from '../../lib/escape-router'
 

@@ -11,10 +11,10 @@
 // date is the driver's. A driver that cannot (or fails) is a fallback with a
 // named reason, logged with the switch.
 
-import type { AgentEngineId } from '../../shared/agent-events'
+import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import type { ContentBlock, JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import type { ConversationManifest, ConversationSegment } from './manifest'
-import { lineEngine } from '../../shared/engine-accounting'
+import { lineEngine } from '@kamin/bridge-contracts/engine-accounting'
 import type { HandoffSource } from '../engine/handoff'
 import { ENGINE_SWITCH_SUBTYPE, readLogOutside, UnifiedLog, type LogItem } from './unified-log'
 import { formatSwitchCompact, isSwitchEntry, updateTrackedAgent, type AgentIdentity } from './switch-record'

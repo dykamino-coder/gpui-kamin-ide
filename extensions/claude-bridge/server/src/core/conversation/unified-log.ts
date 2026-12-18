@@ -1,21 +1,18 @@
-// The single normalized transcript of a conversation that spans engines
-// (manifest.ts). It is an ordinary Bridge transcript file — one JsonlEntry per
-// line — so the client's replay, paging and local mirror work on it unchanged.
-//
-// Entries keep their uuids. Each segment's native transcript starts its own
-// parent chain, so the first entry of a segment (and any entry whose parent the
-// log does not hold) is re-parented onto the log's last entry: the client walks
-// one chain from the newest entry back, and a segment left on its own chain
-// would read as an abandoned branch and vanish from the chat.
+// The single normalized transcript of a conversation that spans engines (manifest.ts):
+// an ordinary Bridge transcript file, so the client's replay, paging and local mirror
+// work on it unchanged. Entries keep their uuids. A segment's first entry (and any entry
+// whose parent the log does not hold) is re-parented onto the log's last entry: the client
+// walks one chain back from the newest entry; a segment on its own chain would vanish.
 
 import fs from 'node:fs'
+import { copyBoundedSync } from '../utils/bounded-copy'
 import path from 'node:path'
 import { SharedWhileHeld } from './shared-while-held'
 import type { ContentBlock, JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { StringDecoder } from 'node:string_decoder'
-import type { AgentEngineId } from '../../shared/agent-events'
+import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import { noteAppended } from '../engine/transcript-digest'
-import { ENGINE_CONTEXT_SUBTYPE, ENGINE_COST_SUBTYPE, ENGINE_USAGE_SUBTYPE } from '../../shared/engine-accounting'
+import * as accounting from '@kamin/bridge-contracts/engine-accounting'
 import {
   buildSwitchEntry,
   ENGINE_SWITCH_SUBTYPE,
@@ -33,9 +30,9 @@ export function offChain(e: { isSidechain?: unknown; type?: unknown; subtype?: u
   return (
     Boolean(e.isSidechain) ||
     (e.type === 'system' &&
-      (e.subtype === ENGINE_USAGE_SUBTYPE ||
-        e.subtype === ENGINE_COST_SUBTYPE ||
-        e.subtype === ENGINE_CONTEXT_SUBTYPE ||
+      (e.subtype === accounting.ENGINE_USAGE_SUBTYPE ||
+        e.subtype === accounting.ENGINE_COST_SUBTYPE ||
+        e.subtype === accounting.ENGINE_CONTEXT_SUBTYPE ||
         e.subtype === 'codex_turn_request'))
   )
 }
@@ -640,14 +637,13 @@ export function seedUnifiedLog(file: string, source: string, switchesSource: str
       return extra
     }
     try {
-      // A file copy, not a read into memory: the chat so far can be hundreds of MB.
-      fs.copyFileSync(source, staged)
+      // A bounded file copy (its CLI may still write it), not a read into memory: hundreds of MB.
+      copyBoundedSync(source, staged)
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT' || fs.existsSync(source)) throw error
       /* an empty chat has no transcript yet */
       fs.writeFileSync(staged, '', { mode: 0o600 })
     }
-    fs.chmodSync(staged, 0o600)
     // A torn last line (process killed mid-write) is dropped, not copied.
     const fd = fs.openSync(staged, 'r+')
     try {

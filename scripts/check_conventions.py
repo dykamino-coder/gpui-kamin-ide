@@ -20,6 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from html_source_inventory import texts, PREFIX
 from html_guard_paths import logical_path, normalize
 from git_blobs import read_blob
+from bridge_wire_gate import wire_debt
 
 
 def git(*args):
@@ -223,6 +224,8 @@ def check(args):
                     dups.append((filename, other, f"{old_count}->{count}"))
 
     bad.extend(bridge_size_debt(base, head))
+    bad.extend(("test-written file committed", name, "") for name in git("diff", "--name-only", "--diff-filter=A", base, head).decode().splitlines() if name.startswith("extensions/claude-bridge/server/.claude/"))
+    bad.extend(wire_debt(base, head, REPO))
     for name, filename, detail in bad:
         print(f"RULE {name}: {filename}: {detail}")
     for filename, other, count in dups[:60]:

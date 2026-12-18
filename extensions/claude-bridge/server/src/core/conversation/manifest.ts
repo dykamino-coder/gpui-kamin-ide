@@ -29,7 +29,7 @@ import type { PumpPosition } from './segment-pump'
 import fs from 'node:fs'
 import path from 'node:path'
 import { SharedWhileHeld } from './shared-while-held'
-import type { AgentEngineId } from '../../shared/agent-events'
+import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import { engineOrLegacy } from '../engine/engines'
 
 export const MANIFEST_FILE = 'conversation.json'

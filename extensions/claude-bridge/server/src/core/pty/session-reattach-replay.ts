@@ -7,7 +7,8 @@ import { engineOrLegacy } from '../engine/engines'
 import { engineDriver } from './engine-drivers'
 import { resendSessionTitle, sendToClient } from './session-io'
 import { resendImageProgress } from './image-progress'
-import { resendUndeliveredMcpCalls } from './session-mcp-call'
+import { pendingMcpCalls, resendUndeliveredMcpCalls } from './session-mcp-call'
+import { resendClientElicitationAnswers } from './client-elicitation'
 
 /** Restore outstanding state after the session has acquired its new socket. */
 export function replayReattachedSession(session: PtySession): void {
@@ -30,5 +31,13 @@ export function replayReattachedSession(session: PtySession): void {
       ...(pe.permission ? { permission: pe.permission } : {}),
     })
   }
+  // What the server still holds: the client closes any other card of this session.
+  const mcpCalls = [...pendingMcpCalls].filter(([, call]) => call.sessionId === session.id).map(([id]) => id)
+  sendToClient(session.ws, {
+    type: 'session:open-requests',
+    elicitations: [...session.pendingElicitations.keys()],
+    mcpCalls,
+  })
   resendUndeliveredMcpCalls(session)
+  resendClientElicitationAnswers(session)
 }

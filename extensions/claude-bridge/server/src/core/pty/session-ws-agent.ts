@@ -7,7 +7,8 @@
 // list request and to every open socket when a sign-in changes.
 import type { WebSocket as WS } from 'ws'
 import { runtimeCounter } from '../utils/runtime-counters'
-import type { AgentEngineId } from '../../shared/agent-events'
+import { BoundedMap } from '../utils/bounded-map'
+import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import type { EngineBrandIcon } from '@kamin/bridge-contracts/engine-icons'
 import { chatMenu } from '@kamin/bridge-contracts/chat-menu'
 import { resolveToken } from '../auth/tokens'
@@ -152,8 +153,8 @@ export async function agentPreferencesPayload(
   }
 }
 
-/** The main agent last read for each token. */
-const confirmedMainAgent = new Map<string, AgentEngineId>()
+/** Recent confirmed preferences; old tokens cannot retain entries forever. */
+const confirmedMainAgent = new BoundedMap<string, AgentEngineId>(256)
 runtimeCounter('confirmedMainAgent', () => confirmedMainAgent.size)
 export const MAIN_AGENT_UNREADABLE = 'The main agent setting could not be read; the last known choice is shown.'
 export const SIGN_IN_STATE_UNREADABLE = 'The sign-in state of the engines could not be read.'
