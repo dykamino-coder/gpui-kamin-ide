@@ -304,13 +304,13 @@ export function moveSessionBefore(id: string, beforeId: string | null): Sessions
   return snapshot()
 }
 
-// The shell already receives the full list through sessions:changed. It only
-// needs the actual selection in the RPC reply, even for a stale click.
+// The shell receives the full list through sessions:changed and needs only the selection in the reply.
+// `again` (Retry of a switch the chat never confirmed) re-announces the active session to its owner.
 export function setActiveSession(id: string | null): SessionsSnapshot
-export function setActiveSession(id: string | null, reply: unknown): Pick<SessionsSnapshot, "activeSessionId">
-export function setActiveSession(id: string | null, reply?: unknown): Pick<SessionsSnapshot, "activeSessionId"> {
+export function setActiveSession(id: string | null, reply: unknown, again?: unknown): Pick<SessionsSnapshot, "activeSessionId">
+export function setActiveSession(id: string | null, reply?: unknown, again?: unknown): Pick<SessionsSnapshot, "activeSessionId"> {
   const session = id === null ? null : state.sessions.find((s) => s.id === id)
-  if (session !== undefined && (state.activeSessionId !== id || (session && !session.open))) {
+  if (session !== undefined && (state.activeSessionId !== id || (session && !session.open) || again === "again")) {
     state.activeSessionId = id
     if (session) patchSession(session.id, { lastOpened: Date.now(), open: true })
     emit(true)
