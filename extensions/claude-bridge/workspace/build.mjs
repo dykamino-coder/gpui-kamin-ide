@@ -37,8 +37,15 @@ const bridgePackages = {
       path: path.resolve('../packages', folders[args.path.split('/')[1].slice('bridge-'.length)],
         args.path.endsWith('/fixtures') ? 'fixtures.ts' : 'index.ts'),
     }))
-    builder.onResolve({ filter: /^@kamin\/bridge-client(?:\/host|\/node|\/http|\/transcript|\/(?:session|host)\/[^/]+)?$/ }, args => ({
+    // Any module of the client package, as tsconfig paths map it ('@kamin/bridge-client/*').
+    builder.onResolve({ filter: /^@kamin\/bridge-client(?:\/.+)?$/ }, args => ({
       path: path.resolve('../packages/client', args.path === '@kamin/bridge-client' ? 'index.ts' : args.path.slice('@kamin/bridge-client/'.length) + '.ts'),
+    }))
+    // No Bridge package is ever a run-time dependency: one this plugin does not
+    // map fails the build instead of leaving a require that only resolves
+    // where some tsconfig or node_modules happens to supply it.
+    builder.onResolve({ filter: /^@kamin\// }, args => ({
+      errors: [{ text: `${args.path} is not a bundled Bridge package entry` }],
     }))
   },
 }

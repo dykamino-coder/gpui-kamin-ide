@@ -1,4 +1,5 @@
 // Service-owned secrets live only in the workspace HOME volume, never config/UI.
+import { BridgeHttp } from '@kamin/bridge-client/http'
 import fs from 'node:fs'
 import path from 'node:path'
 import { randomBytes, randomUUID } from 'node:crypto'
@@ -66,15 +67,12 @@ export async function loadCredentials(storage: string, serverUrl: string, env = 
   if (token === undefined) {
     // Existing first-run registration API. An administrative server may refuse;
     // then import a provided secret once rather than inventing a local token.
-    const response = await fetch(new URL('/api/dashboard/tokens', server), {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: `workspace-${randomUUID()}` }),
-      redirect: 'error', signal: AbortSignal.timeout(10_000),
-    })
-    if (![200, 201].includes(response.status)) throw new Error('Server registration refused; provide a bootstrap secret')
-    const result = await response.json() as { token?: unknown }
-    if (typeof result.token !== 'string') throw new Error('Invalid registration response')
-    token = result.token
+    const http = new BridgeHttp(server, undefined, { pinned: true, timeoutMs: 10_000 })
+    const result = await http.call('tokens.create', { json: { name: `workspace-${randomUUID()}` } })
+    if (![200, 201].includes(result.status)) throw new Error('Server registration refused; provide a bootstrap secret')
+    const answer = result.data as { token?: unknown } | null
+    if (typeof answer?.token !== 'string') throw new Error('Invalid registration response')
+    token = answer.token
   }
   const credentials: Credentials = { version: 1, server, token: bridgeToken(token), browserSecret: randomBytes(32).toString('base64url') }
   privateWrite(file, credentials)

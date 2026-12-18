@@ -2,6 +2,8 @@
 // bridge's `/api/hooks/*` endpoints (read-only views) plus host-side
 // settings.json mutations (install template, toggle, delete).
 
+import { BridgeHttp, bridgeHttpBase, type HttpAnswer, type RouteArgs } from '@kamin/bridge-client/transport/http'
+import type { HttpRouteName } from '@kamin/bridge-contracts/http-routes'
 import { ipcMain, type IpcMainInvokeEvent } from '@kaminide/host-compat'
 import fs from 'fs'
 import { editHook, type HookDraft } from './hook-edit'
@@ -180,16 +182,12 @@ function mergeHooksOnHost(cwd?: string): { hooks: FlatHook[] } {
   return { hooks: flat }
 }
 
-async function bridgeFetch(ctx: HooksIpcContext, suffix: string, init?: RequestInit): Promise<Response> {
+/** A hooks route of the configured Bridge server, with its token, within 15 s by default. */
+function bridgeCall<N extends HttpRouteName>(ctx: HooksIpcContext, name: N, ...args: RouteArgs<N>): Promise<HttpAnswer> {
   const cfg = ctx.configStore.get()
   if (!cfg?.serverUrl || !cfg?.token) throw new Error('Server URL or token not configured')
-  // ws://… → http://… for HTTP API
-  const httpBase = cfg.serverUrl.replace(/^wss?:\/\//, m => m === 'wss://' ? 'https://' : 'http://').replace(/\/ws.*$/, '')
-  return fetch(`${httpBase}${suffix}`, {
-    signal: AbortSignal.timeout(15_000),
-    ...init,
-    headers: { ...(init?.headers ?? {}), Authorization: `Bearer ${cfg.token}` },
-  })
+  const token = cfg.token
+  return new BridgeHttp(bridgeHttpBase(cfg.serverUrl), undefined, { bearer: () => token, timeoutMs: 15_000 }).call(name, ...args)
 }
 
 export function registerHooksIPC(ctx: HooksIpcContext): void {
@@ -220,9 +218,8 @@ export function registerHooksIPC(ctx: HooksIpcContext): void {
   // ── Library templates (static catalog from bridge). ──
   ipcMain.handle('hooks:get-library', async () => {
     try {
-      const r = await bridgeFetch(ctx, '/api/hooks/library')
-      if (!r.ok) return { templates: [] }
-      return await r.json()
+      const r = await bridgeCall(ctx, 'hooks.library')
+      return r.ok ? r.data : { templates: [] }
     } catch {
       return { templates: [] }
     }
@@ -231,9 +228,8 @@ export function registerHooksIPC(ctx: HooksIpcContext): void {
   // ── Audit log — recent executions ──
   ipcMain.handle('hooks:get-log', async (_e: IpcMainInvokeEvent, limit: number = 200) => {
     try {
-      const r = await bridgeFetch(ctx, `/api/hooks/log?limit=${limit}`)
-      if (!r.ok) return { entries: [] }
-      return await r.json()
+      const r = await bridgeCall(ctx, 'hooks.log', { query: { limit } })
+      return r.ok ? r.data : { entries: [] }
     } catch {
       return { entries: [] }
     }
@@ -241,7 +237,7 @@ export function registerHooksIPC(ctx: HooksIpcContext): void {
 
   ipcMain.handle('hooks:clear-log', async () => {
     try {
-      const response = await bridgeFetch(ctx, '/api/hooks/log/clear', { method: 'POST' })
+      const response = await bridgeCall(ctx, 'hooks.log.clear')
       if (!response.ok) throw new Error('Bridge returned ' + response.status)
       return { ok: true }
     } catch (err) {
@@ -252,9 +248,8 @@ export function registerHooksIPC(ctx: HooksIpcContext): void {
   // ── Currently active in a session (registry). ──
   ipcMain.handle('hooks:active', async (_e, sessionId: string) => {
     try {
-      const r = await bridgeFetch(ctx, `/api/hooks/active/${sessionId}`)
-      if (!r.ok) return { hooks: [] }
-      return await r.json()
+      const r = await bridgeCall(ctx, 'hooks.active', { params: { sessionId } })
+      return r.ok ? r.data : { hooks: [] }
     } catch {
       return { hooks: [] }
     }
@@ -265,11 +260,8 @@ export function registerHooksIPC(ctx: HooksIpcContext): void {
     try {
       let templates: Array<{ id: string; event: string; matcher?: string; handler: MinimalHookCmd }> = []
       try {
-        const lib = await bridgeFetch(ctx, '/api/hooks/library')
-        if (lib.ok) {
-          const j = await lib.json() as { templates?: typeof templates }
-          templates = j?.templates ?? []
-        }
+        const lib = await bridgeCall(ctx, 'hooks.library')
+        if (lib.ok) templates = (lib.data as { templates?: typeof templates } | null)?.templates ?? []
       } catch { /* fall through — bridge may be temporarily down */ }
       if (templates.length === 0) {
         return { ok: false, error: 'Library is unreachable. Check bridge connection.' }
@@ -339,16 +331,14 @@ export function registerHooksIPC(ctx: HooksIpcContext): void {
         }
       }
       // Fall through to server for non-local-command types.
-      const r = await bridgeFetch(ctx, '/api/hooks/test', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(draft),
-        signal: AbortSignal.timeout(Math.min(2_147_483_647, Math.ceil((handler.timeout ?? 60) * 1000) + 5000)),
+      const r = await bridgeCall(ctx, 'hooks.test', {
+        json: draft,
+        timeoutMs: Math.min(2_147_483_647, Math.ceil((handler.timeout ?? 60) * 1000) + 5000),
       })
       if (!r.ok) {
         return { ok: false, error: `Bridge returned ${r.status}` }
       }
-      return await r.json()
+      return r.data
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) }
     }

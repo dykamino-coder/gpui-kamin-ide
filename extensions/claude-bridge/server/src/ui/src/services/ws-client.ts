@@ -1,6 +1,7 @@
 import { commandSnapshots, commandOutput } from '../signals/commands'
 import { engineAccountsEventAt } from '../signals/engines'
 import { getSessionToken } from '../signals/auth'
+import * as wire from '@kamin/bridge-contracts/dashboard-wire'
 import {
   serverHealth,
   healthCheckedAt,
@@ -141,8 +142,8 @@ class DashboardWSClient {
     commandOutput.value = null
   }
 
-  send(msg: object) {
-    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(msg))
+  send(msg: wire.DashboardClientFrame) {
+    if (this.ws?.readyState === WebSocket.OPEN) wire.sendDashboardFrame(this.ws, msg)
   }
 
   private doConnect(generation: number) {
@@ -174,9 +175,8 @@ class DashboardWSClient {
       }
       socket.onmessage = (e: MessageEvent) => {
         if (!current()) return
-        try {
-          this.handleMessage(JSON.parse(e.data))
-        } catch {}
+        const frame = wire.readDashboardServerFrame(e.data)
+        if (frame) this.handleMessage(frame)
       }
     } catch {
       this.scheduleReconnect(generation)

@@ -12,6 +12,12 @@ import type { PtySession } from '../types/pty'
 import { persistedContextTokens, ptySessionCounters } from '../dashboard/pty-session-counters'
 import { sendFeed, watchFeedWritable } from './feed-writes'
 import { sessionConversationFields } from '../dashboard/session-conversations'
+import {
+  encodeDashboardFrame,
+  type DashboardCommandReply,
+  type DashboardServerFrame,
+  type EncodedFrame,
+} from '@kamin/bridge-contracts/dashboard-wire'
 
 let revision = 0
 /** The seq of the newest broadcast event. */
@@ -116,7 +122,7 @@ export class DashboardFanout {
 
   constructor(private readonly deps: FanoutDeps) {}
 
-  send(clients: Iterable<FeedSocket>, json: string): void {
+  send(clients: Iterable<FeedSocket>, json: EncodedFrame<DashboardServerFrame>): void {
     for (const ws of clients) {
       if (ws.readyState !== OPEN) {
         this.forget(ws)
@@ -183,9 +189,12 @@ export async function handleCommandMessage(
   if (typeof msg.id !== 'string' || msg.id.length > 100) return
   const sessionId = typeof msg.sessionId === 'string' ? msg.sessionId : ''
   const id = msg.id
-  const reply = (type: string, data: object) => {
+  const reply = (
+    type: 'commands:stop-result' | 'commands:output',
+    data: Omit<DashboardCommandReply, 'sessionId' | 'id'>,
+  ) => {
     if (ws.readyState === OPEN)
-      ws.send(JSON.stringify({ type, data: { sessionId, id, ...data }, timestamp: Date.now() }))
+      sendFeed(ws, encodeDashboardFrame({ type, data: { sessionId, id, ...data }, timestamp: Date.now() }))
   }
   const fail = (error: string) =>
     msg.type === 'commands:stop'

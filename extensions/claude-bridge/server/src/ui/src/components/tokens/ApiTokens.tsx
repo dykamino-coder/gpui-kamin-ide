@@ -2,6 +2,7 @@ import { signal } from '@preact/signals'
 import { useEffect } from 'preact/hooks'
 import { Modal } from '../shared'
 import styles from './ApiTokens.module.css'
+import { callRoute } from '../../services/http'
 
 // ---------------------------------------------------------------------------
 // Types
@@ -29,16 +30,11 @@ const copiedId = signal<string | null>(null)
 // API helpers
 // ---------------------------------------------------------------------------
 
-function authHeaders(): Record<string, string> {
-  const token = localStorage.getItem('dashboard_session_token')
-  return token ? { Authorization: `Bearer ${token}` } : {}
-}
-
 async function fetchTokens() {
   loading.value = true
   try {
-    const res = await fetch('/api/dashboard/tokens', { headers: authHeaders() })
-    if (res.ok) tokens.value = await res.json()
+    const answer = await callRoute('tokens.list')
+    if (answer.ok) tokens.value = answer.data as typeof tokens.value
   } finally {
     loading.value = false
   }
@@ -48,12 +44,8 @@ async function handleCreate() {
   if (!newName.value.trim()) return
   creating.value = true
   try {
-    const res = await fetch('/api/dashboard/tokens', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...authHeaders() },
-      body: JSON.stringify({ name: newName.value.trim() }),
-    })
-    if (res.ok) {
+    const answer = await callRoute('tokens.create', { json: { name: newName.value.trim() } })
+    if (answer.ok) {
       await fetchTokens()
       showModal.value = false
       newName.value = ''
@@ -64,7 +56,7 @@ async function handleCreate() {
 }
 
 async function handleDelete(id: string) {
-  await fetch(`/api/dashboard/tokens/${id}`, { method: 'DELETE', headers: authHeaders() })
+  await callRoute('token.delete', { params: { id } })
   await fetchTokens()
 }
 
