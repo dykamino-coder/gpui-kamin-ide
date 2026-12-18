@@ -125,8 +125,7 @@ const { clearTimeout, setTimeout } = registeredTimers('core.pty.session-core')
 // Re-export the per-session MCP-call helpers so callers that historically
 // imported them from session-core/session-manager keep working.
 export { handleMcpResponse, handleMcpDenied } from './session-mcp-call'
-// Re-export `sendToClient` for other modules in this package that pulled it
-// from session-manager historically.
+// Re-export `sendToClient` for other modules in this package that pulled it from session-manager historically.
 export { sendToClient }
 // ---------------------------------------------------------------------------
 // State (shared across this package)
@@ -915,8 +914,7 @@ async function restartResumed(
   const modelChanged = !!model && model !== session.model
 
   debugLog('Restarting session with new settings', { sessionId, model, effort, conversationId })
-  // Later respawns would otherwise fall back to the older transcript level or
-  // model (a wake, a server restart).
+  // Later respawns would otherwise fall back to the older transcript level or model (a wake, a server restart).
   if (effort && effort !== session.effort) rememberEffortSelection(conversationId, effort)
   if (modelChanged && model) rememberModelSelection(conversationId, model)
 
@@ -1409,9 +1407,11 @@ async function switchEngineHeld(step: EngineSwitchStep): Promise<EngineSwitchRes
     await step.settle(true)
     old.segmentPump?.flush()
     old.isRestarting = true
-    // The leaving CLI exits and its pump flushes BEFORE deliverSwitchTail / attachTranscript: late native writes
-    // never land in the new engine's segment. With no turn in flight (`!wasWorking`) it ends at once after the
-    // flush instead of waiting KILL_ESCALATE_MS (3 s) for a polite exit.
+    // Always wait for the leaving CLI to exit and complete its final segment
+    // pump flush BEFORE deliverSwitchTail / attachTranscript so late native
+    // writes can never land in the new engine's segment. When no turn is in
+    // flight (`!wasWorking`), terminate immediately with SIGKILL after flush
+    // instead of waiting KILL_ESCALATE_MS (3 s) for a polite exit.
     settleMs = lap()
     await retireSwitchedSession(old, { immediate: !wasWorking })
     retireMs = lap()
