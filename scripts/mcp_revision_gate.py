@@ -25,7 +25,9 @@ COMMENT = re.compile(r"^\s*(?://|\*|/\*)")
 
 def declared(revision, repo=REPO):
     path = f"{revision}:extensions/claude-bridge/{DECLARATION}"
-    text = subprocess.run(["git", "-C", str(repo), "show", path], check=True, capture_output=True).stdout.decode()
+    shown = subprocess.run(["git", "-C", str(repo), "show", path], capture_output=True)
+    # A tree without the declaration (a fixture repository) declares nothing.
+    text = shown.stdout.decode() if shown.returncode == 0 else ""
     return {match.group(2) for match in DATE.finditer(text)}
 
 
