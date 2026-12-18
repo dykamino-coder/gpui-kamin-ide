@@ -3,11 +3,15 @@ import { eventBus, type BridgeEvent } from '../events/bus'
 import { warnLog } from '../logging'
 import type { PtySession } from '../types/pty'
 import { registeredTimers } from '../utils/registered-timers'
+import { runtimeCounter } from '../utils/runtime-counters'
 import { onCommandsChanged } from './commands-change'
 import { sessions } from './session-core'
 
 const listeners = new Map<string, Set<() => void>>()
 let unsubscribe: (() => void)[] = []
+runtimeCounter('sessionPolicySessions', () => listeners.size)
+runtimeCounter('sessionPolicyObservers', () => [...listeners.values()].reduce((sum, members) => sum + members.size, 0))
+runtimeCounter('sessionPolicySharedListeners', () => unsubscribe.length)
 
 export function sessionPolicyChanged(sessionId: string): void {
   const members = listeners.get(sessionId)

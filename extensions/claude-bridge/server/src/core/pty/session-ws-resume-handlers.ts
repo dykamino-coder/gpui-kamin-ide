@@ -1,3 +1,4 @@
+import { acquireResumeLock } from './session-resume-lock'
 import { sendFrameNow } from './session-wire'
 import { workspacePermission } from '@kamin/bridge-contracts/permission-policy'
 import { loadCompactLinks } from './compact-links'
@@ -23,9 +24,7 @@ import type { SocketContext, SocketMessage } from './session-ws-context'
 import { reuseResumedSession } from './session-ws-resume-reuse'
 import { SESSION_PROTOCOLS } from './session-ws-policy'
 import { createOpeningSession } from './session-ws-resume-opening'
-import { registeredTimers } from '../utils/registered-timers'
-
-const { clearTimeout, setTimeout } = registeredTimers('core.pty.session-ws-resume-handlers')
+import { startupStep } from './session-startup'
 export async function handleSessionResume(ctx: SocketContext, msg: SocketMessage<'session:resume'>): Promise<void> {
   lifecycleLog('session_request', {
     requestKind: 'resume',
@@ -36,8 +35,9 @@ export async function handleSessionResume(ctx: SocketContext, msg: SocketMessage
   let releaseResumeLock: () => void = () => {}
   let resumeEnd: ResumeEnd = 'superseded'
   try {
-    const resolved = await resolveToken(msg.token)
-    if (resolved && msg.conversationId) await loadCompactLinks()
+    const resolved = await startupStep(operation.signal, 'Authenticating session', () => resolveToken(msg.token))
+    if (resolved && msg.conversationId)
+      await startupStep(operation.signal, 'Loading conversation links', () => loadCompactLinks())
     if (!ctx.ownsStartup(operation)) return
     if (!resolved) {
       resumeEnd = 'invalid_token'
@@ -61,23 +61,7 @@ export async function handleSessionResume(ctx: SocketContext, msg: SocketMessage
     const resumeLockKey = msg.conversationId ? `${resolved.tokenId}:${msg.conversationId}` : null
     if (resumeLockKey) {
       if (ctx.resumeLocks.has(resumeLockKey)) lifecycleLog('resume_wait')
-      while (ctx.resumeLocks.has(resumeLockKey)) {
-        await ctx.resumeLocks.get(resumeLockKey)!.catch(() => {
-          /* wait for either outcome */
-        })
-      }
-      if (!ctx.ownsStartup(operation)) return
-      let resolveLock!: () => void
-      const lock = new Promise<void>((resolve) => {
-        resolveLock = resolve
-      })
-      ctx.resumeLocks.set(resumeLockKey, lock)
-      const safety = setTimeout(() => releaseResumeLock(), ctx.RESUME_LOCK_SAFETY_MS)
-      releaseResumeLock = () => {
-        clearTimeout(safety)
-        if (ctx.resumeLocks.get(resumeLockKey) === lock) ctx.resumeLocks.delete(resumeLockKey)
-        resolveLock()
-      }
+      releaseResumeLock = await acquireResumeLock(ctx.resumeLocks, resumeLockKey, operation.signal)
     }
 
     // Reattach path: the conversation's CLI is still alive (client WS
@@ -162,7 +146,18 @@ export async function handleSessionResume(ctx: SocketContext, msg: SocketMessage
         engine: session.engine ?? 'claude',
       })
       // Messages that waited for the start go once the CLI takes input.
-      if (openGate) void ctx.untilInputReady(session, ctx.WAKE_INPUT_READY_MS).finally(openGate)
+      if (openGate) {
+        try {
+          await ctx.untilInputReady(session, ctx.WAKE_INPUT_READY_MS, operation.signal)
+        } catch (error) {
+          ctx.startLost = `The chat could not start: ${error instanceof Error ? error.message : String(error)}. Retry opening the chat.`
+          ctx.returnHeldForStart(ctx.startLost)
+          ctx.retireBinding('startup_unclaimed')
+          throw error
+        } finally {
+          openGate()
+        }
+      }
 
       ctx.publishAttachedState(session, true)
       void sendAgentPreferences(ctx.ws, resolved.tokenId)
@@ -182,16 +177,14 @@ export async function handleSessionResume(ctx: SocketContext, msg: SocketMessage
 
       // Fire BridgeReconnect bridge-emit event — the client just
       // re-attached to (or first-attached to) this resumed session.
-      try {
-        const { emitBridgeEvent } = await import('../hooks/bridge-emitter')
-        if (!ctx.ownsStartup(operation)) return
-        await emitBridgeEvent('BridgeReconnect', {
-          sessionId: session.id,
-          conversationId: msg.conversationId,
-        })
-      } catch {
-        /* ignore */
-      }
+      void import('../hooks/bridge-emitter')
+        .then(({ emitBridgeEvent }) =>
+          emitBridgeEvent('BridgeReconnect', {
+            sessionId: session.id,
+            conversationId: msg.conversationId,
+          }),
+        )
+        .catch((error) => debugLog('Reconnect hook failed', { error: String(error) }))
 
       debugLog('Session resumed via WS', {
         sessionId: session.id,
@@ -235,10 +228,14 @@ export async function handleSessionResume(ctx: SocketContext, msg: SocketMessage
   } catch (error) {
     if (ctx.ownsStartup(operation)) {
       resumeEnd = 'auth_failed'
-      ctx.sendError(ctx.ws, 'Session authentication failed')
+      ctx.sendError(
+        ctx.ws,
+        `Session startup failed: ${error instanceof Error ? error.message : String(error)}. Retry opening the chat.`,
+      )
     }
   } finally {
     releaseResumeLock()
+    operation.dispose()
     if (ctx.startup === operation) ctx.startup = undefined
     lifecycleLog('session_request_end', { requestKind: 'resume', requestEnd: resumeEnd })
   }
