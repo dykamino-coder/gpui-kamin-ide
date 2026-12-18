@@ -20,7 +20,7 @@ export function CompactSummaryEntry({ entry }: { entry: JsonlEntryData }): JSX.E
         {' '}
         <span style="color:var(--text-secondary);font-weight:600">Pre-compact summary</span>
         {' '}
-        <span style="color:var(--text-disabled);font-size:var(--fs-xs);margin-left:6px">{wordCount.toLocaleString()} words</span>
+        <span style="color:var(--text-disabled);font-size:var(--fs-xs);margin-left:6px">{wordCount.toLocaleString('en-US')} words</span>
         {' '}
         {entry.timestamp && <JsonlTimestamp timestamp={entry.timestamp} />}
       </div>
