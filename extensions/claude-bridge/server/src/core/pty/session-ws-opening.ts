@@ -4,6 +4,7 @@
 // once the upload result came (`session:config-ready`): a Codex/Antigravity
 // CLI reads its hooks at start. Messages sent meanwhile wait in session-ws as
 // they do during a wake, as Queued, and go to the CLI once it takes input.
+import { sendFrameNow } from './session-wire'
 import { randomUUID } from 'node:crypto'
 import type WS from 'ws'
 import { sendToClient } from './session-io'
@@ -62,7 +63,8 @@ export class ConfigMailbox {
       }
       this.attach = { id, finish }
       try {
-        ws.send(JSON.stringify({ type: 'session:config-request', attachId: id }))
+        // A closed socket cannot answer: release the opening at once.
+        if (!sendFrameNow(ws, { type: 'session:config-request', attachId: id })) finish()
       } catch {
         finish()
       }

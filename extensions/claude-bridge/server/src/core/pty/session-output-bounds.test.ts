@@ -113,7 +113,7 @@ it('cancels output timers and callbacks on teardown', () => {
 })
 it('includes the UTF-8 serialized new frame in the outbound budget', () => {
   ws.bufferedAmount = 16 * 1024 * 1024 - 100
-  expect(sendToClient(ws as never, { data: 'я'.repeat(100) })).toBe(false)
+  expect(sendToClient(ws as never, { type: 'session:output', data: 'я'.repeat(100) })).toBe(false)
   expect(ws.send).not.toHaveBeenCalled()
 })
 

@@ -1,3 +1,4 @@
+import { sendFrameNow } from './session-wire'
 import { workspacePermission } from '@kamin/bridge-contracts/permission-policy'
 import { tokenHash } from '@kamin/bridge-host/sync-namespace'
 import { resolveToken } from '../auth/tokens'
@@ -114,21 +115,19 @@ export async function handleSessionCreate(ctx: SocketContext, msg: SocketMessage
       if (!ctx.tokenWsMap.has(resolved.tokenId)) ctx.tokenWsMap.set(resolved.tokenId, new Set())
       ctx.tokenWsMap.get(resolved.tokenId)!.add(ctx.ws)
 
-      ctx.ws.send(
-        JSON.stringify({
-          type: 'session:created',
-          ...SESSION_PROTOCOLS,
-          inputBytes: INPUT_BUDGET.bytes,
-          sessionId: session.id,
-          mcpTaskOwner: session.mcpEndpoint?.id,
-          codexCollaboration: codexBinding(session)?.agent.collaboration,
-          effort: session.effort,
-          model: session.model,
-          settingsDir: session.settingsDir,
-          engine: session.engine ?? 'claude',
-          ...(engineChoice?.notice ? { engineNotice: engineChoice.notice } : {}),
-        }),
-      )
+      sendFrameNow(ctx.ws, {
+        type: 'session:created',
+        ...SESSION_PROTOCOLS,
+        inputBytes: INPUT_BUDGET.bytes,
+        sessionId: session.id,
+        mcpTaskOwner: session.mcpEndpoint?.id,
+        codexCollaboration: codexBinding(session)?.agent.collaboration,
+        effort: session.effort,
+        model: session.model,
+        settingsDir: session.settingsDir,
+        engine: session.engine ?? 'claude',
+        ...(engineChoice?.notice ? { engineNotice: engineChoice.notice } : {}),
+      })
       ctx.publishAttachedState(session, true)
       void sendAgentPreferences(ctx.ws, resolved.tokenId)
       // Send initial tree to this client

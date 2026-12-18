@@ -1,4 +1,5 @@
 import { acquireResumeLock } from './session-resume-lock'
+import { sendFrameNow } from './session-wire'
 import { workspacePermission } from '@kamin/bridge-contracts/permission-policy'
 import { loadCompactLinks } from './compact-links'
 import { tokenHash } from '@kamin/bridge-host/sync-namespace'
@@ -130,22 +131,20 @@ export async function handleSessionResume(ctx: SocketContext, msg: SocketMessage
       if (!ctx.tokenWsMap.has(resolved.tokenId)) ctx.tokenWsMap.set(resolved.tokenId, new Set())
       ctx.tokenWsMap.get(resolved.tokenId)!.add(ctx.ws)
 
-      ctx.ws.send(
-        JSON.stringify({
-          // The opening already said session:created: now its CLI runs.
-          type: opening ? 'session:started' : 'session:created',
-          ...SESSION_PROTOCOLS,
-          inputBytes: INPUT_BUDGET.bytes,
-          sessionId: session.id,
-          mcpTaskOwner: session.mcpEndpoint?.id,
-          codexCollaboration: codexBinding(session)?.agent.collaboration,
-          effort: session.effort,
-          model: session.model,
-          settingsDir: session.settingsDir,
-          resumeNotFound: session.resumeNotFound || undefined,
-          engine: session.engine ?? 'claude',
-        }),
-      )
+      sendFrameNow(ctx.ws, {
+        // The opening already said session:created: now its CLI runs.
+        type: opening ? 'session:started' : 'session:created',
+        ...SESSION_PROTOCOLS,
+        inputBytes: INPUT_BUDGET.bytes,
+        sessionId: session.id,
+        mcpTaskOwner: session.mcpEndpoint?.id,
+        codexCollaboration: codexBinding(session)?.agent.collaboration,
+        effort: session.effort,
+        model: session.model,
+        settingsDir: session.settingsDir,
+        resumeNotFound: session.resumeNotFound || undefined,
+        engine: session.engine ?? 'claude',
+      })
       // Messages that waited for the start go once the CLI takes input.
       if (openGate) {
         try {
@@ -165,14 +164,12 @@ export async function handleSessionResume(ctx: SocketContext, msg: SocketMessage
       // Fresh sessions have no JSONL until the first message. Complete
       // the empty replay now so the client can accept that message.
       if (session.resumeNotFound || session.resumedOnFreshThread) {
-        ctx.ws.send(
-          JSON.stringify({
-            type: 'jsonl:status',
-            ...conversationIdentityStamp(session),
-            status: 'watching',
-            replayComplete: true,
-          }),
-        )
+        sendFrameNow(ctx.ws, {
+          type: 'jsonl:status',
+          ...conversationIdentityStamp(session),
+          status: 'watching',
+          replayComplete: true,
+        })
       }
 
       // Send initial tree to this client
@@ -208,7 +205,7 @@ export async function handleSessionResume(ctx: SocketContext, msg: SocketMessage
       const errMsg = err instanceof Error ? err.message : String(err)
       if (err instanceof ResumeNotFoundError) {
         resumeEnd = 'not_found'
-        ctx.ws.send(JSON.stringify({ type: 'session:resume-not-found' }))
+        sendFrameNow(ctx.ws, { type: 'session:resume-not-found' })
         return
       }
       if (err instanceof EngineDisabledError) {

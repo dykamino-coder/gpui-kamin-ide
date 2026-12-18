@@ -1,3 +1,4 @@
+import type { ClientMessage } from '../session/client-frames.js'
 // Liveness of one session socket (HEARTBEAT_* in policy.ts). Any readable
 // frame proves it alive. A quiet socket is probed with an application ping,
 // which every transport carries, browsers included. Only against a server that
@@ -14,7 +15,7 @@ export interface LinkLiveness {
 export interface LivenessWatch {
   socket(): SessionSocket | null
   /** Best-effort frame on the socket. */
-  send(frame: object): boolean
+  send(frame: ClientMessage): boolean
   /** Every period while the socket is open (the owner's periodic work). */
   tick?(): void
   /** The socket is dead: drop it. */

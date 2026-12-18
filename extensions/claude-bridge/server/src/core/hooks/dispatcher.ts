@@ -6,6 +6,7 @@
 //   server → spawn child_process inside the bridge container
 //   http   → forward as-is to user's URL (rare; usually pre-resolved)
 
+import { sendFrameNow } from '../pty/session-wire'
 import { spawn } from 'node:child_process'
 import { collectHookResult } from '@kamin/bridge-host/hook-process'
 import { randomUUID } from 'node:crypto'
@@ -181,35 +182,32 @@ async function dispatchLocal(
     pendingLocalExecs.set(requestId, { ws, sessionId: reg.sessionId, resolve: finish, startedAt: start })
     ws.once('close', disconnected)
     ws.once('error', disconnected)
-    try {
-      ws.send(
-        JSON.stringify({
-          type: 'hook:execute',
-          ...(reg.codexToolHook
-            ? { codexToolHook: { source: reg.source.kind, matcher: reg.matcher, handler: reg.handler } }
-            : {}),
-          requestId,
-          sessionId: reg.sessionId,
-          hookId: reg.id,
-          event: reg.event,
-          command: (reg.handler as { command: string }).command,
-          args: (reg.handler as { args?: string[] }).args,
-          pluginId: reg.source.kind === 'plugin' ? reg.source.pluginId : undefined,
-          // Preserve "unspecified": the Windows client may fall back from Git
-          // Bash to PowerShell. An explicit shell remains strict.
-          shell: (reg.handler as { shell?: string }).shell,
-          cwd: payload.cwd,
-          env: { CLAUDE_BRIDGE_HOOK: '1' },
-          payload,
-          timeoutMs,
-        }),
-        (err) => {
-          if (err) disconnected()
-        },
-      )
-    } catch {
-      disconnected()
-    }
+    sendFrameNow(
+      ws,
+      {
+        type: 'hook:execute',
+        ...(reg.codexToolHook
+          ? { codexToolHook: { source: reg.source.kind, matcher: reg.matcher, handler: reg.handler } }
+          : {}),
+        requestId,
+        sessionId: reg.sessionId,
+        hookId: reg.id,
+        event: reg.event,
+        command: (reg.handler as { command: string }).command,
+        args: (reg.handler as { args?: string[] }).args,
+        pluginId: reg.source.kind === 'plugin' ? reg.source.pluginId : undefined,
+        // Preserve "unspecified": the Windows client may fall back from Git
+        // Bash to PowerShell. An explicit shell remains strict.
+        shell: (reg.handler as { shell?: string }).shell,
+        cwd: payload.cwd,
+        env: { CLAUDE_BRIDGE_HOOK: '1' },
+        payload,
+        timeoutMs,
+      },
+      (err) => {
+        if (err) disconnected()
+      },
+    )
   })
 }
 

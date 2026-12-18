@@ -2,8 +2,8 @@
 // and establish watchdogs, the stability-gated backoff and the reconnect timer.
 // What a state means for the user (refusals, identity, views) stays with the
 // owner, which the link calls through LinkHost.
-import { serializeSubmissionFrame, type SubmissionWireVersion } from '@kamin/bridge-submissions'
-import { DegradedFrames, describeLostFrame, LostFrames, readFrame, statedSubmissionWire, type ServerFrame } from './frames.js'
+import type { SubmissionWireVersion } from '@kamin/bridge-submissions'
+import { DegradedFrames, describeLostFrame, LostFrames, readFrame, statedSubmissionWire, writeFrame, type OutgoingFrame, type ServerFrame } from './frames.js'
 import type { LinkHost } from './link-host.js'
 import { Liveness, type LinkLiveness } from './liveness.js'
 import { SESSION_ESTABLISH_TIMEOUT_MS } from './policy.js'
@@ -161,15 +161,15 @@ export class SessionLink<S extends SessionSocket = SessionSocket, M extends { ty
   }
 
   /** Hand one frame to the open socket; throws when it is not open or refuses it. */
-  transmit(frame: object): void {
+  transmit(frame: OutgoingFrame): void {
     const socket = this.socket
     if (socket?.readyState !== SOCKET_OPEN) throw new Error('The session socket is not open')
     // Submission frames are validated, stripped of client-only fields and written in the server's format.
-    socket.send(serializeSubmissionFrame(frame, this.peerWire))
+    writeFrame(socket, frame, this.peerWire)
   }
 
   /** Best effort: false when the frame did not reach an open socket. */
-  send(frame: object): boolean {
+  send(frame: OutgoingFrame): boolean {
     try {
       this.transmit(frame)
       return true

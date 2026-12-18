@@ -1,5 +1,5 @@
 import { PendingDelivery } from './session-pending-delivery'
-import { readClientFrame } from './session-wire'
+import { readClientFrame, sendFrameNow } from './session-wire'
 import { changePermissionMode } from './permission-mode-change'
 import type { SocketContext, SocketStartup } from './session-ws-context'
 import { startupScope, startupStep, withSessionStartup } from './session-startup'
@@ -470,7 +470,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
         )
         return
       }
-      if (msg.type === 'session:ping') return void ws.send('{"type":"session:pong"}') // liveness: at once, wakes nothing
+      if (msg.type === 'session:ping') return void sendFrameNow(ws, { type: 'session:pong' }) // liveness: at once, wakes nothing
       // In arrival order: an answer for an earlier resume is void; one while this resume awaits its token is kept.
       if (msg.type === 'session:resume' || msg.type === 'session:create') configMailbox.reset()
       const waited = holdWhileWaiting(msg)
@@ -810,13 +810,7 @@ function broadcastTree(tokenId: string): void {
   if (!clients || clients.size === 0) return
 
   const tree = getSessionTree(tokenId)
-  const msg = JSON.stringify({ type: 'session:tree-update', tree })
-
-  for (const ws of clients) {
-    if (ws.readyState === WS.OPEN) {
-      ws.send(msg)
-    }
-  }
+  for (const ws of clients) sendFrameNow(ws, { type: 'session:tree-update', tree })
 }
 
 // Listen for tree changes and broadcast to affected clients.

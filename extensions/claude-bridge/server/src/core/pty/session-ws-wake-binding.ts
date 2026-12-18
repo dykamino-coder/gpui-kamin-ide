@@ -2,6 +2,7 @@ import type { PtySession } from '../types/pty'
 import type { SleepingChat } from './session-wake'
 import { attachLiveSession, type LiveAttach } from './session-ws-live'
 import { codexBinding } from './session-codex'
+import { sendFrameNow } from './session-wire'
 
 export function bindWokenSession(
   binding: Omit<LiveAttach, 'live' | 'tokenId' | 'msg'>,
@@ -34,15 +35,13 @@ export function bindWokenSession(
     binding.sockets.set(fresh.id, binding.ws)
     if (!binding.tokenSockets.has(old.tokenId)) binding.tokenSockets.set(old.tokenId, new Set())
     binding.tokenSockets.get(old.tokenId)!.add(binding.ws)
-    binding.ws.send(
-      JSON.stringify({
-        type: 'session:restarted',
-        sessionId: fresh.id,
-        mcpTaskOwner: fresh.mcpEndpoint?.id,
-        codexCollaboration: codexBinding(fresh)?.agent.collaboration,
-        effort: fresh.effort,
-        model: fresh.model,
-      }),
-    )
+    sendFrameNow(binding.ws, {
+      type: 'session:restarted',
+      sessionId: fresh.id,
+      mcpTaskOwner: fresh.mcpEndpoint?.id,
+      codexCollaboration: codexBinding(fresh)?.agent.collaboration,
+      effort: fresh.effort,
+      model: fresh.model,
+    })
   }
 }
