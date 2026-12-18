@@ -7,39 +7,15 @@ import { serverStatus } from '../../signals/server'
 import type { ServerConfig } from '../../types'
 import styles from './CompactConfig.module.css'
 import { CaCertificateField } from './CaCertificateField'
+import { copiedUrl, copyUrl } from './copy-url'
 
 const config = signal<ServerConfig | null>(null)
-const copiedUrl = signal<string | null>(null)
 
 // Editable settings form state
 const settingsForm = signal<ProxySettings | null>(null)
 const savedSettings = signal<ProxySettings | null>(null) // snapshot from server
 const saving = signal(false)
 const saved = signal(false)
-
-function copyUrl(url: string) {
-  const fallback = () => {
-    const ta = document.createElement('textarea')
-    ta.value = url
-    ta.style.cssText = 'position:fixed;opacity:0;left:-9999px'
-    document.body.appendChild(ta)
-    ta.focus()
-    ta.select()
-    try {
-      document.execCommand('copy')
-    } catch {}
-    document.body.removeChild(ta)
-  }
-  if (navigator.clipboard?.writeText) {
-    navigator.clipboard.writeText(url).catch(fallback)
-  } else {
-    fallback()
-  }
-  copiedUrl.value = url
-  setTimeout(() => {
-    if (copiedUrl.value === url) copiedUrl.value = null
-  }, 1500)
-}
 
 export function CompactConfig() {
   useEffect(() => {
