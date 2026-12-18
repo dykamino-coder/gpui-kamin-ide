@@ -96,7 +96,7 @@ async function poll($, state, wait) {
     else if (!wait) state.emptyPolls++
     for (const command of commands) {
       if (command.kind === 'submit' || command.kind === 'steer' || command.kind === 'arm') {
-        enqueueInput(state.inputDelivery, command)
+        enqueueInput(state.inputDelivery, command, state)
       } else if (command.kind === 'abort' && typeof command.turnId === 'string') {
         void $.turn.abort({ turnId: command.turnId }).then(
           () => state.acks.push({ id: command.id }),

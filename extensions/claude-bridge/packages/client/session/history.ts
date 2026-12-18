@@ -69,7 +69,7 @@ export interface InvalidPage {
 }
 
 export type PageReading<F> =
-  | { kind: 'older'; page: F & HistoryPage }
+  | { kind: 'older'; page: F & HistoryPage & { beforePos: number } }
   | { kind: 'segment'; page: HistoryPage }
   | { kind: 'invalid'; older: boolean; page: InvalidPage }
 
@@ -100,7 +100,7 @@ export function historyPage<F extends { fromTs?: unknown; toTs?: unknown; record
             : null
   if (reason) return { kind: 'invalid', older, page: { fromTs, toTs, ...(older ? { beforePos } : {}), reason: `Invalid history page: ${reason}` } }
   // An older page goes on whole: the window it extends reads its other fields.
-  if (older) return { kind: 'older', page: frame as F & HistoryPage }
+  if (older) return { kind: 'older', page: frame as F & HistoryPage & { beforePos: number } }
   return {
     kind: 'segment',
     page: { fromTs, toTs, records: frame.records as TranscriptRecord[], nextPos: frame.nextPos as number | undefined },

@@ -1,11 +1,22 @@
 /** Hook notifications patch a turn. Keep only its flags for replay, never the
  * last assistant message or terminal title. One instance per connection. */
+/** One activity update as the host hands it to the page (session:activity). */
+export interface SessionActivityUpdate {
+  hookDriven: boolean
+  rawTitle: string | undefined
+  isWorking?: boolean
+  promptReady?: boolean
+  waiting?: boolean
+  lastMessage?: string
+  hibernation?: 'asleep' | 'waking' | 'awake'
+}
+
 export class SessionActivity {
   private sessionId?: string
   private working?: boolean | undefined
   private ready?: boolean | undefined
 
-  read(frame: import('./session-activity-frame.js').SessionActivityFrame) {
+  read(frame: import('./session-activity-frame.js').SessionActivityFrame): SessionActivityUpdate {
     const hookDriven = frame.hookDriven === true
     const hibernation = typeof frame.hibernation === 'string' ? frame.hibernation : undefined
     const working = typeof frame.isWorking === 'boolean' ? frame.isWorking : undefined

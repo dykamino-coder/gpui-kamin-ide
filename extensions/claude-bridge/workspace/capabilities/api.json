@@ -206,7 +206,7 @@
       "invoke:bridge:create-token"
     ],
     "sources": {
-      "webview/src/lib/bridge-channels.ts": 1
+      "packages/contracts/api-app.ts": 1
     }
   },
   {
@@ -232,6 +232,17 @@
     }
   },
   {
+    "id": "api:denyMcp",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "send:mcp-deny"
+    ],
+    "sources": {
+      "packages/contracts/api-prompts.ts": 1
+    }
+  },
+  {
     "id": "api:disconnect",
     "status": "supported-in-browser-host",
     "provider": "routes",
@@ -251,6 +262,17 @@
     ],
     "sources": {
       "packages/contracts/api-tabs.ts": 1
+    }
+  },
+  {
+    "id": "api:dismissQueued",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "invoke:workspace:queue-dismiss"
+    ],
+    "sources": {
+      "packages/contracts/api-chat.ts": 1
     }
   },
   {
@@ -394,6 +416,17 @@
     ],
     "sources": {
       "packages/contracts/api-tabs.ts": 1
+    }
+  },
+  {
+    "id": "api:getHomeSync",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "invoke:home-sync:get"
+    ],
+    "sources": {
+      "packages/contracts/api-app.ts": 1
     }
   },
   {
@@ -663,6 +696,17 @@
     }
   },
   {
+    "id": "api:getWorkspaceDraft",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "invoke:workspace:draft:get"
+    ],
+    "sources": {
+      "packages/contracts/api-chat.ts": 1
+    }
+  },
+  {
     "id": "api:hooksActive",
     "status": "supported-in-browser-host",
     "provider": "routes",
@@ -850,6 +894,29 @@
     }
   },
   {
+    "id": "api:openWorkspaceLocation",
+    "status": "explicitly-not-applicable-with-reason",
+    "reason": "Only a desktop chat can open a file in the native project editor.",
+    "evidence": "packages/host/workspace-location.ts",
+    "routes": [
+      "invoke:open-workspace-location"
+    ],
+    "sources": {
+      "packages/contracts/api-app.ts": 1
+    }
+  },
+  {
+    "id": "api:reportRendererSample",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "send:diag:renderer-sample"
+    ],
+    "sources": {
+      "packages/contracts/api-app.ts": 1
+    }
+  },
+  {
     "id": "api:resolveKeptRefusal",
     "status": "supported-in-browser-host",
     "provider": "routes",
@@ -858,6 +925,28 @@
     ],
     "sources": {
       "packages/contracts/api-chat.ts": 1
+    }
+  },
+  {
+    "id": "api:respondMcp",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "send:mcp-respond"
+    ],
+    "sources": {
+      "packages/contracts/api-prompts.ts": 1
+    }
+  },
+  {
+    "id": "api:setHomeSync",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "invoke:home-sync:set"
+    ],
+    "sources": {
+      "packages/contracts/api-app.ts": 1
     }
   },
   {
@@ -891,6 +980,17 @@
     ],
     "sources": {
       "packages/contracts/api-session.ts": 1
+    }
+  },
+  {
+    "id": "api:updateWorkspaceDraft",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "invoke:workspace:draft:update"
+    ],
+    "sources": {
+      "packages/contracts/api-chat.ts": 1
     }
   },
   {
@@ -1732,7 +1832,7 @@
       "event:saved-sessions:changed"
     ],
     "sources": {
-      "webview/src/lib/bridge-channels.ts": 1
+      "packages/contracts/api-session.ts": 1
     }
   },
   {
@@ -1920,7 +2020,7 @@
       "send:bridge:open-chat"
     ],
     "sources": {
-      "webview/src/lib/bridge-channels.ts": 1
+      "packages/contracts/api-app.ts": 1
     }
   },
   {
@@ -1973,7 +2073,9 @@
     "status": "explicitly-not-applicable-with-reason",
     "reason": "KaminIDE host feature, not Bridge",
     "evidence": "packages/host/core-ipc.ts",
-    "routes": [],
+    "routes": [
+      "send:vscode:open"
+    ],
     "sources": {
       "packages/contracts/api-app.ts": 1
     }
@@ -2532,7 +2634,7 @@
       "invoke:bridge:server-fetch"
     ],
     "sources": {
-      "webview/src/lib/bridge-channels.ts": 1
+      "packages/contracts/api-app.ts": 1
     }
   },
   {
@@ -2543,7 +2645,7 @@
       "invoke:bridge:server-version"
     ],
     "sources": {
-      "webview/src/lib/bridge-channels.ts": 1
+      "packages/contracts/api-app.ts": 1
     }
   },
   {
@@ -2679,7 +2781,7 @@
       "send:show-notification"
     ],
     "sources": {
-      "webview/src/lib/bridge-channels.ts": 1
+      "packages/contracts/api-app.ts": 1
     }
   },
   {
