@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CodexHeldSubmissions } from './codex-held-submissions'
+import { INTERRUPTING } from './submission-cut-in'
 import type { PtySession } from '../types/pty'
 
 vi.mock('./session-io', () => ({ sendToClient: (ws: any, frame: any) => ws.send(frame) }))
@@ -77,6 +78,31 @@ it('Interrupt and send waits for the interrupted turn to end and prioritizes the
   f.idle()
   f.queue.next()
   expect(f.deliver.mock.calls[0]![0].id).toBe('second')
+})
+
+it('says at once that it is interrupting, and keeps saying so until the turn ends', () => {
+  const f = fixture()
+  f.queue.hold(f.item('held'))
+  f.queue.interrupt('held')
+  expect(f.frames.at(-1)).toMatchObject({ id: 'held', state: 'queued', warning: INTERRUPTING })
+  f.queue.refresh()
+  expect(f.frames.at(-1)).toMatchObject({ id: 'held', state: 'queued', warning: INTERRUPTING })
+})
+
+it.each([
+  ['no turn to end yet', 'ChatGPT has not started the turn yet'],
+  ['codex refused', 'turn/interrupt failed'],
+])('answers an interrupt that could not end the turn (%s) and keeps the message waiting', async (_case, why) => {
+  const f = fixture()
+  f.abort.mockResolvedValue(why)
+  f.queue.hold(f.item('held'))
+  f.queue.interrupt('held')
+  await vi.waitFor(() => expect(f.frames.at(-1).warning).toContain(why))
+  expect(f.frames.at(-1)).toMatchObject({ id: 'held', state: 'queued', actions: ['cancel', 'push', 'interrupt'] })
+  expect(f.frames.at(-1).warning).toMatch(/^Interrupt and send cannot run right now: /)
+  f.idle()
+  f.queue.next()
+  expect(f.deliver.mock.calls[0]![0].id).toBe('held')
 })
 
 describe('Send now by default', () => {
