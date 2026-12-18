@@ -15,7 +15,7 @@ exit-listener defect described below.
 | Server Codex recovery and fake CLI | A fixed startup delay could expire before the test queued its prompt. Timer tests also depended on host scheduling. | Give the fake CLI its own loopback port (`0`), hold startup until the test releases it, and close gate sockets/server. Drive the specific recovery timer and injected clock deterministically. |
 | Server conversation sync | A 20 ms sleep and event-loop tick did not prove serialization or driver selection; weak references could disappear during GC. | Await entered/queued/driver-selected signals and the serialization queue; hold live test manifests strongly. |
 | Server engine registry / MCP tasks | Heavy dynamic imports consumed timed setup hooks. A zero-delay timer did not prove session destruction. | Import the graph before timed hooks, isolate the engine fixture root and await `session:destroyed`. |
-| Server navigation | One large timed test repeatedly persisted the same fixture state across the entire case matrix. | Initialize once, parameterize independent navigation cases, and keep persistence coverage separate. |
+| Server navigation | Splitting the case matrix and seeding once still left real synchronous journal writes, renames and directory cleanup in every permutation. The lead's loaded check passed only 16/28 runs. | Use a scoped in-memory filesystem for navigation permutations while retaining the real journal serialization, atomic publication and reopen logic. Keep a separate real-disk persistence test and injected record/pointer publication failures. |
 | Server download stream | A real 1 ms deadline tested scheduler latency rather than stream behavior. | Inject the clock and sleep; keep deadline behavior covered separately. |
 | Server resume slug | A long isolated Windows HOME changed a reversible slug fixture into a hashed slug. | Use a short logical root with real isolated disk storage. Existing long-path tests retain hashed-slug coverage. |
 | Server missing SessionStart script | Reproduced in the first full loaded run: Antigravity did not deliver the hook inside 3 seconds while its CLI and native relay were still booting. Additional elapsed-time assertions measured machine speed. | Await entry into the real hook dispatcher before the unchanged transport deadline. Require chat B's actual reply before releasing chat A's hook, then require A's reply, readiness, one warning and correct routing. |
@@ -103,3 +103,21 @@ Focused checks after the fixes passed: all three missing-SessionStart engines;
 all 14 tests across direct-node, mcp-image-read and mcp-skills; all five workspace
 lifecycle/restart scenarios. Full loaded acceptance is recorded with the PR's
 exact validation evidence; an isolated pass does not count as a loaded round.
+
+## Navigation follow-up (2026-12-18)
+
+On a 20-logical-CPU Windows host, four concurrent Vitest processes ran alongside
+12 continuously busy, normal-priority CPU worker threads (Node 26.15.0).
+All 20 navigation runs passed: 109 tests per run, including real-disk persistence;
+wall time was 1,486–2,901 ms and the longest individual test took 129 ms.
+No test or hook timeout was increased. The server TypeScript check also passed.
+
+The local unchanged baseline on `480bffbd9` failed all four runs before collecting
+tests (`Timeout starting forks runner`, 668–718 seconds). This startup failure
+does not establish a before/after navigation-body comparison; the separate lead
+measurement above is the evidence for the remaining disk-dependent test bodies.
+
+The unchanged direct-node suite was measured separately under the same load:
+17/20 runs passed. Three runs reached the existing 60-second deadline in
+`node.exe and a quoted word with a space` (62.6–62.8 seconds). These results do
+not establish direct-node stability or complete-suite loaded acceptance.

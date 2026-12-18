@@ -1,87 +1,10 @@
-import { testDirectorySync } from '../../../test-support/test-directory.mts'
-import fs from 'node:fs'
-import os from 'node:os'
-import path from 'node:path'
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { CodexNavigation } from './navigation'
-import { NavigationStore } from './navigation-store'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { fixture } from './navigation.fixture'
+import { installNavigationFiles } from './navigation-files.fixture'
 import { JsonRpcError } from './jsonrpc'
-import type { HistoryPage, HistoryTurn } from './codex-session'
 
-const homes: string[] = []
-afterEach(() => {
-  vi.restoreAllMocks()
-  for (const home of homes.splice(0)) fs.rmSync(home, { recursive: true, force: true })
-})
-function fixture(count = 4, steers = 2) {
-  const home = testDirectorySync(path.join(os.tmpdir(), 'codex-navigation-'))
-  homes.push(home)
-  const store = new NavigationStore(path.join(home, 'navigation.json'))
-  let turns: HistoryTurn[] = []
-  // Начальная история публикуется одной транзакцией. Инкрементальная запись
-  // remember/accepted проверяется отдельным тестом с повторным открытием.
-  if (count)
-    store.update((state) => {
-      for (let i = 0; i < count; i++)
-        for (let j = 0; j <= steers; j++)
-          state.sources[`s${i}-${j}`] = {
-            draft: { text: `original ${i}-${j}\n────\n(current)`, attachments: [] },
-            turnId: `t${i}`,
-            boundary: j === 0,
-          }
-    })
-  for (let i = 0; i < count; i++) {
-    turns.unshift({
-      id: `t${i}`,
-      status: 'completed',
-      items: [{ type: 'userMessage', id: `i${i}`, clientId: `s${i}-0` }],
-    })
-  }
-  const api = {
-    history: vi.fn(async (_cursor?: string): Promise<HistoryPage> => ({
-      data: turns.map(({ items: _, ...turn }) => turn),
-      nextCursor: null,
-    })),
-    // thread/items/list has no turn status; status belongs to turns/list.
-    historyTurn: vi.fn(async (id: string): Promise<HistoryTurn> => ({
-      id,
-      items: turns.find((turn) => turn.id === id)?.items,
-    })),
-    revert: vi.fn(async (id: string) => {
-      turns = turns.slice(turns.findIndex((turn) => turn.id === id) + 1)
-    }),
-  }
-  const release = vi.fn()
-  const hooks = {
-    busy: vi.fn(() => false),
-    hold: vi.fn(async () => release),
-    prepare: vi.fn((id: string) =>
-      turns.slice(0, turns.findIndex((turn) => turn.id === id) + 1).map((turn) => turn.id),
-    ),
-    apply: vi.fn(),
-  }
-  const open = () => new CodexNavigation(new NavigationStore(store.file), () => api, hooks)
-  const navigation = new CodexNavigation(store, () => api, hooks)
-  const choose = async (index: number) => {
-    const listed = await navigation.run('', 'list')
-    const picked = await navigation.run(listed.choices![index]!.command.replace('/rewind ', ''), 'pick')
-    return picked.choices![0]!.command.replace('/rewind ', '')
-  }
-  return {
-    home,
-    store,
-    api,
-    hooks,
-    release,
-    navigation,
-    open,
-    choose,
-    setTurns: (value: HistoryTurn[]) => {
-      turns = value
-    },
-  }
-}
-
+beforeEach(installNavigationFiles)
+afterEach(() => vi.restoreAllMocks())
 describe('native turn navigation', () => {
   it('says a chat with no turns has nothing to return to', async () => {
     const { navigation } = fixture(0)
@@ -178,32 +101,6 @@ describe('native turn navigation', () => {
     expect(f.open().blocked).toBe(false)
     expect(f.api.revert).toHaveBeenCalledTimes(1)
     expect(f.hooks.apply).not.toHaveBeenCalled()
-  })
-
-  it('writes originals incrementally instead of rewriting all earlier prompt bodies', () => {
-    const f = fixture(0)
-    // Count serialized bytes, independently of antivirus/disk scheduling. Other
-    // cases exercise persistence against real files, including reopening.
-    const files = new Map<string, string>()
-    vi.spyOn(fs, 'existsSync').mockImplementation((file) => files.has(String(file)))
-    vi.spyOn(fs, 'mkdirSync').mockImplementation(() => undefined)
-    const write = vi.spyOn(fs, 'writeFileSync').mockImplementation((file, data) => {
-      files.set(String(file), String(data))
-    })
-    vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
-      files.set(String(to), files.get(String(from))!)
-      files.delete(String(from))
-    })
-    vi.spyOn(fs, 'readFileSync').mockImplementation(((file: fs.PathOrFileDescriptor) =>
-      files.get(String(file))!) as typeof fs.readFileSync)
-    for (let index = 0; index < 40; index++) {
-      f.store.remember(`source-${index}`, { text: 'x'.repeat(10000), attachments: [] })
-      f.store.accepted(`source-${index}`, `turn-${index}`)
-    }
-    const bytes = write.mock.calls.reduce((sum, [, data]) => sum + Buffer.byteLength(String(data)), 0)
-    expect(bytes).toBeLessThan(1000000)
-    expect(Object.keys(f.open().store.state.sources)).toHaveLength(40)
-    expect(f.open().store.source('turn-0')?.[1].draft.text).toHaveLength(10000)
   })
 
   it('does not infer an editable original from native text or a steered message', async () => {
@@ -330,20 +227,5 @@ describe('native turn navigation', () => {
     expect(f.open().offer()).toEqual(result)
     await restored.run('acknowledge operation', 'ack2')
     expect(f.open().offer()).toBeUndefined()
-  })
-
-  it('keeps its in-memory operation when an atomic outcome write fails', () => {
-    const f = fixture(1)
-    const before = structuredClone(f.store.state)
-    vi.spyOn(fs, 'renameSync').mockImplementationOnce(() => {
-      throw new Error('disk full')
-    })
-    expect(() =>
-      f.store.update((state) => {
-        state.sources = {}
-      }),
-    ).toThrow('disk full')
-    expect(f.store.state).toEqual(before)
-    expect(f.open().store.state).toEqual(before)
   })
 })
