@@ -1,6 +1,5 @@
 {
  "packages/browser-client/src/preview/hot.ts\tframe-parse": 1,
  "packages/browser-client/src/preview/renderer.ts\tfetch": 1,
- "server/src/core/test-api/routes.ts\tsocket-send": 2,
  "server/src/ui/src/api-docs.ts\tfetch": 1
 }

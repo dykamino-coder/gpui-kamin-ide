@@ -118,6 +118,15 @@ export function emitPageEvent<C extends PageEventChannel>(target: PageEventTarge
   target.send(channel, ...args)
 }
 
+/** One host -> page event as a frame: what the workspace socket carries and a
+ *  view's queue holds. A declared channel with the arguments its listener takes. */
+export type PageEventFrame<C extends PageEventChannel = PageEventChannel> = { kind: 'event'; channel: C; args: PageEventArgs<C> }
+
+/** The one builder of an event frame. */
+export function pageEventFrame<C extends PageEventChannel>(channel: C, ...args: PageEventArgs<C>): PageEventFrame<C> {
+  return { kind: 'event', channel, args }
+}
+
 /** emitPageEvent to `target`, as a sender. */
 export function pageEventSender(target: PageEventTarget): PageEventSender {
   return (channel, ...args) => target.send(channel, ...args)
