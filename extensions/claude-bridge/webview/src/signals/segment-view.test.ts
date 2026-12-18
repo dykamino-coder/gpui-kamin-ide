@@ -6,6 +6,7 @@ import { describe, it, expect, beforeEach } from 'vitest'
 import {
   jsonlEntriesByTab, jsonlSeenUuidsByTab, appendJsonlEntries,
   replaceWindowWithSegment, setArchivedView, archivedViewTs, prependJsonlEntries,
+  setHistoryDetached, getJsonlGeneration,
 } from './jsonl'
 import type { JsonlEntryData } from '../types/jsonl'
 
@@ -99,6 +100,20 @@ it('updates live indicators immediately when entering and leaving the first arch
     setArchivedView(TAB, null)
     expect(seen).toEqual([undefined, '', undefined])
   } finally { stop() }
+})
+
+it('invalidates detached page cursors when returning to the same live segment', () => {
+  appendJsonlEntries(TAB, [rec('latest', 9000)])
+  const generation = getJsonlGeneration(TAB)
+  setHistoryDetached(TAB, true)
+  replaceWindowWithSegment(TAB, [rec('older', 10)])
+  appendJsonlEntries(TAB, [rec('pending', 9100)])
+
+  setArchivedView(TAB, null)
+  expect(store().map(e => e.uuid)).toEqual(['latest', 'pending'])
+  expect(getJsonlGeneration(TAB)).toBe(generation + 1)
+  setArchivedView(TAB, null)
+  expect(getJsonlGeneration(TAB)).toBe(generation + 1)
 })
 
 it('releases large tool output while still reading the archive', () => {

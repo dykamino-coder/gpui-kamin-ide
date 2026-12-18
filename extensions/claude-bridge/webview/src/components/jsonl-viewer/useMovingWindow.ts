@@ -9,7 +9,8 @@ export function useMovingWindow(tab: string | null, view: string, generation: nu
   const [revision, update] = useState(0)
   const container = useRef<HTMLDivElement | null>(null)
   const endKey = useRef<string | null>(null)
-  const anchor = useRef<ScrollAnchor | null>(null)
+  const remembered = tab ? tabScrollMemory.get(tab) : undefined
+  const anchor = useRef<ScrollAnchor | null>(remembered && !remembered.atBottom ? remembered.anchor ?? null : null)
   const state = useRef<{ rows: readonly unknown[]; win: DrawableWindow<unknown>; end: number } | undefined>(undefined)
   const shifting = useRef(false)
   const previous = useRef({ tab, view, generation })
@@ -17,7 +18,8 @@ export function useMovingWindow(tab: string | null, view: string, generation: nu
     const switchedTab = previous.current.tab !== tab
     previous.current = { tab, view, generation }
     endKey.current = null
-    anchor.current = switchedTab && tab ? tabScrollMemory.get(tab)?.anchor ?? null : null
+    const saved = switchedTab && tab ? tabScrollMemory.get(tab) : undefined
+    anchor.current = saved && !saved.atBottom ? saved.anchor ?? null : null
   }
   const host = () => container.current?.closest('.chat-panel') as HTMLElement | null
   function preserve(): void {
@@ -25,7 +27,7 @@ export function useMovingWindow(tab: string | null, view: string, generation: nu
     if (h && container.current) anchor.current = captureAnchor(h, container.current)
     const s = state.current
     const last = s?.win.drawn.at(-1)
-    if (s && last) endKey.current = anchor.current ? null : rowKey(s.rows[last.index])
+    if (s && last) endKey.current = rowKey(s.rows[last.index])
   }
   function shift(direction: 'older' | 'newer'): boolean {
     if (shifting.current) return true
@@ -61,7 +63,12 @@ export function useMovingWindow(tab: string | null, view: string, generation: nu
   })
   return {
     container, preserve, shift, reset, end, revision,
-    record: (rows: readonly unknown[], win: DrawableWindow<unknown>, end: number) => { state.current = { rows, win, end } },
+    record: (rows: readonly unknown[], win: DrawableWindow<unknown>, end: number) => {
+      state.current = { rows, win, end }
+      // Persist a fallback chosen from the anchor before layout consumes it.
+      // At the live tail the boundary stays open so new rows can follow.
+      if (anchor.current && end < rows.length) endKey.current = rowKey(rows[end - 1])
+    },
     get hasNewer() { const s = state.current; return !!s && s.end < s.rows.length },
   }
 }

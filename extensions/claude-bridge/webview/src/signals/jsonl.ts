@@ -114,7 +114,12 @@ export function setArchivedView(tabId: string, ts: string | null, toTs = ''): vo
     const pending = archivedLiveEntries.get(tabId)
     liveWindows.delete(tabId)
     archivedLiveEntries.delete(tabId)
-    if (live) replaceWindowWithSegment(tabId, live)
+    if (live) {
+      // The live segment key is unchanged on return from its older pages.
+      // Invalidate their cursors and in-flight replies before publishing it.
+      generationByTab.set(tabId, getJsonlGeneration(tabId) + 1)
+      replaceWindowWithSegment(tabId, live)
+    }
     if (pending) appendJsonlEntries(tabId, pending.ordered())
     const streams = archivedStreams.get(tabId)
     archivedStreams.delete(tabId)
