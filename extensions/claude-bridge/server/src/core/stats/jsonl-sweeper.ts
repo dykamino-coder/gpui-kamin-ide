@@ -60,6 +60,7 @@ import { rescanCodexTranscriptsOnce } from './codex-rescan'
 import { sweepCache, type JsonlFileInfo } from './sweep-cache'
 import { projectsDir } from '../conversation/native-paths'
 import { registeredTimers } from '../utils/registered-timers'
+import { isIdeCachedTitle } from '../pty/session-title'
 
 const { clearInterval, setInterval, setTimeout } = registeredTimers('core.stats.jsonl-sweeper')
 const PROJECTS_DIR = projectsDir()
@@ -659,11 +660,10 @@ async function processOneFileUnguarded(info: JsonlFileInfo, maxBytes: number): P
       metaPeakInSegment = legacy.contextBefore ?? 0
     }
     if (isEngineUsageLine(e)) legacy.contextBefore = metaPeakInSegment
-    // Capture per-session metadata from auxiliary entry types — they
-    // don't go into jsonl_events but drive the sessions list UI.
-    // Precedence: custom-title > ai-title > first user message fallback.
+    // Session-list metadata (not jsonl_events). Precedence: custom-title > ai-title
+    // (never an IDE-cached nativeSaved name) > first user message fallback.
     if (e?.type === 'ai-title' && typeof e.aiTitle === 'string' && e.aiTitle) {
-      if (projection.state.titleSource !== 'custom') {
+      if (projection.state.titleSource !== 'custom' && !isIdeCachedTitle(e)) {
         if (e.aiTitle !== metaTitle) {
           metaTitle = e.aiTitle
           metaTitleChanged = true

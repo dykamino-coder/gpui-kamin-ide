@@ -49446,16 +49446,23 @@ var TabElicitations = class {
   }
   port;
   pending = /* @__PURE__ */ new Set();
+  // Keep answers until the server acknowledges them or lists the question as
+  // closed. A successful socket send alone cannot prove server receipt.
+  answers = /* @__PURE__ */ new Map();
   has(requestId) {
     return this.pending.has(requestId);
   }
   asked(question) {
+    if (this.answers.has(question.requestId)) return false;
     this.pending.add(question.requestId);
     this.port.asked(question);
+    return true;
   }
   /** The question ended without an answer from this chat: its card goes. */
   settle(requestId) {
-    if (this.pending.delete(requestId)) this.port.resolved(requestId);
+    const answer = this.answers.get(requestId);
+    this.answers.delete(requestId);
+    if (this.pending.delete(requestId) && !answer?.sent) this.port.resolved(requestId);
   }
   /** A new server session: the old session's questions can no longer be answered. */
   withdrawAll() {
@@ -49465,22 +49472,35 @@ var TabElicitations = class {
    *  other was ended while the socket was away and can no longer be answered. */
   reconcile(open) {
     const asked = new Set(open);
-    for (const requestId of [...this.pending]) if (!asked.has(requestId)) this.close(requestId);
+    for (const requestId of [...this.pending]) {
+      if (!asked.has(requestId)) this.close(requestId);
+      else this.deliver(requestId);
+    }
   }
   /** Ended by the connection, not answered: the card says so. */
   close(requestId) {
-    if (this.pending.delete(requestId)) this.port.resolved(requestId, CONNECTION_LOST);
+    const answer = this.answers.get(requestId);
+    this.answers.delete(requestId);
+    if (this.pending.delete(requestId) && !answer?.sent) this.port.resolved(requestId, CONNECTION_LOST);
   }
-  /** Answer a question this session asked ('unknown' otherwise). An answer the
-   *  socket cannot carry now keeps the request open and offers its card again. */
+  /** Accept one answer locally, including while offline. Reattach retries only
+   *  questions still open in the SAME server session, for every engine. */
   respond(requestId, action, content) {
-    if (!this.pending.has(requestId)) return "unknown";
-    if (!this.port.send({ type: "elicitation:response", requestId, action, content })) {
-      this.port.undelivered(requestId);
-      return "undelivered";
-    }
-    this.settle(requestId);
+    if (!this.pending.has(requestId) || this.answers.has(requestId)) return "unknown";
+    this.answers.set(requestId, { frame: { type: "elicitation:response", requestId, action, content }, sent: false });
+    this.deliver(requestId);
     return "answered";
+  }
+  deliver(requestId) {
+    const answer = this.answers.get(requestId);
+    if (!answer) return;
+    try {
+      if (!this.port.send(answer.frame)) return;
+    } catch {
+      return;
+    }
+    if (!answer.sent) this.port.resolved(requestId);
+    answer.sent = true;
   }
 };
 
@@ -54968,6 +54988,7 @@ function infoFrame(msg, ctx) {
       const requestId = msg.requestId;
       const toolName = msg.toolName;
       const message = msg.message;
+      if (ctx.notifyElicitationRequest({ requestId, toolName, message }) === false) break;
       ctx.window.webContents.send("elicitation-request", ctx.tabId, {
         requestId,
         toolName,
@@ -54975,7 +54996,6 @@ function infoFrame(msg, ctx) {
         requestedSchema: msg.requestedSchema,
         ...msg.permission ? { permission: msg.permission } : {}
       });
-      ctx.notifyElicitationRequest({ requestId, toolName, message });
       break;
     }
     case "elicitation:resolved": {
@@ -55500,15 +55520,6 @@ function hostStartFields(basePrompt, externalTools, host) {
   };
 }
 
-// ../packages/client/host/question-undelivered.ts
-var ANSWER_NOT_DELIVERED = "Your answer did not reach the chat (it is not connected). Answer again once it is back.";
-function publishQuestionUndelivered(window8, tabId, requestId, kind, reason = ANSWER_NOT_DELIVERED) {
-  try {
-    if (window8 && !window8.isDestroyed?.()) window8.webContents.send("question-undelivered", tabId, { requestId, kind, reason });
-  } catch {
-  }
-}
-
 // ../packages/client/host/tab-hooks.ts
 var TabHooks = class {
   /** The registered engines as the server last described them (agent:preferences). */
@@ -55837,8 +55848,7 @@ var SessionTab = class {
         this.window.webContents.send("elicitation-resolved", this.tabId, { requestId, ...closed ? { closed } : {} });
       } catch {
       }
-    },
-    undelivered: (requestId) => publishQuestionUndelivered(this.window, this.tabId, requestId, "elicitation")
+    }
   });
   deletion = new ConversationDeletion({
     ready: () => this.ws?.readyState === OPEN2 && this.state.status === "authenticated",
@@ -71888,8 +71898,8 @@ function installNativeSessionTitles(host) {
   const update = () => {
     const names = kaminide6.sessions.all.flatMap((session) => {
       const id = readBridgeMeta(session.metadata)?.conversationId;
-      const source = session.metadata?.nameSetByUser === true ? "custom" : "saved";
-      return id && session.name.trim() ? [{ id, title: session.name.slice(0, 256), source }] : [];
+      if (!id || session.metadata?.nameSetByUser !== true || !session.name.trim()) return [];
+      return [{ id, title: session.name.slice(0, 256), source: "custom" }];
     });
     sync.update(host.getConfigStore().get(), names);
   };
