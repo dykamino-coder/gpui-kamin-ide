@@ -48,10 +48,13 @@ const STREAMING_LIMIT = 64
 const MESSAGE_LIMIT = 64
 const SEEN_LIMIT = 1024
 
+// Everything below the channels belongs to the bound conversation: reset() on
+// a conversation change drops all of it, a reconnect to the same conversation
+// keeps it (so a repeated record is still not a new reply).
 export class SessionReplies {
   private readonly replies: Channel<AssistantReply>
   private readonly turns: Channel<TurnChange>
-  private readonly activity = new SessionActivity()
+  private activity = new SessionActivity()
   private readonly streaming = new Map<string, { __streaming: true; message: { id: string; content: ContentBlock[] } }>()
   /** Committed records seen (by uuid): a repeat is not a new block. */
   private readonly committed = new Set<string>()
@@ -89,10 +92,17 @@ export class SessionReplies {
     else if (frame.type === 'session:activity') this.turn(frame)
   }
 
-  /** The conversation changed: nothing streaming belongs to the new one. */
+  /** The conversation changed: nothing of the old one (its streams, the
+   *  records seen, its turn) belongs to the new one. A running turn ends. */
   reset(): void {
     this.streaming.clear()
     this.messages.clear()
+    this.committed.clear()
+    this.streamed.clear()
+    this.activity = new SessionActivity()
+    if (!this.busy) return
+    this.busy = false
+    this.turns.emit({ working: false })
   }
 
   private snapshot(entry: TranscriptRecord | undefined): void {
