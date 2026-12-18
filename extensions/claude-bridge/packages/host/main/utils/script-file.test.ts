@@ -4,6 +4,7 @@ import os from 'node:os'
 import { shellStorage } from './shell-storage'
 import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
+import { powerShellStatusTrailer } from './powershell-status'
 import {
   assertCmdLineFits,
   CMD_LINE_LIMIT,
@@ -102,7 +103,8 @@ describe('script files', () => {
       expect(posix.loader).toMatch(/^\. '[^\\]+\.sh'$/)
       expect(ps.args).toEqual(['-NoProfile', '-Command', ps.loader])
       expect(ps.loader.length).toBeLessThan(500)
-      expect(fs.readFileSync(ps.file.path, 'utf8')).toBe(`${script}\nif (-not $?) { exit 1 }\n`)
+      // The trailer reports the last statement's status (powershell-status.ts).
+      expect(fs.readFileSync(ps.file.path, 'utf8')).toBe(script + powerShellStatusTrailer(ps.file.path, script.length))
     } finally {
       posix.file.dispose()
       ps.file.dispose()

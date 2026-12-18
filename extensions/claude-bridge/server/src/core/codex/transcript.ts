@@ -162,7 +162,7 @@ export class CodexTranscriptProjector {
               {
                 type: 'tool_result',
                 tool_use_id: event.id,
-                content: resultContent(event.output, failed ? (event.error ?? event.status) : undefined),
+                content: resultContent(event.output, failed ? event.error : undefined),
                 ...(failed ? { is_error: true } : spawnedAgent(event)),
               },
             ],
