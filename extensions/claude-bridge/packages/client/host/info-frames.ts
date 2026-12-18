@@ -51,12 +51,12 @@ export function infoFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean {
       const requestId = (msg as any).requestId as string
       const toolName = (msg as any).toolName as string
       const message = (msg as any).message as string
+      if (ctx.notifyElicitationRequest({ requestId, toolName, message }) === false) break
       ctx.window.webContents.send('elicitation-request', ctx.tabId, {
         requestId, toolName, message,
         requestedSchema: (msg as any).requestedSchema,
         ...((msg as any).permission ? { permission: (msg as any).permission } : {}),
       })
-      ctx.notifyElicitationRequest({ requestId, toolName, message })
       break
     }
 
