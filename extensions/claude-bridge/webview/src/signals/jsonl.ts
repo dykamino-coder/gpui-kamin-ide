@@ -860,26 +860,3 @@ export function prependJsonlEntries(tabId: string, older: JsonlEntryData[]): boo
   // page boundary can cut through a split assistant message already in-store.
   return ingestEntries(tabId, fresh, true)
 }
-
-// ── Last thinking preview for ActivityIndicator ─────────────────────────
-// Returns the most recent `thinking` text from the active assistant stream.
-export const activeThinkingPreview = computed<string>(() => {
-  const id = activeTabId.value
-  if (!id) return ''
-  const entries = jsonlEntriesByTab.value.get(id) ?? []
-  for (let i = entries.length - 1; i >= 0; i--) {
-    const e = entries[i]
-    if (!e || e.type !== 'assistant') continue
-    const content = e.message?.content
-    if (!Array.isArray(content)) continue
-    for (let j = content.length - 1; j >= 0; j--) {
-      const b: any = content[j]
-      if (b && b.type === 'thinking' && typeof b.thinking === 'string' && b.thinking.trim()) {
-        return b.thinking.trim()
-      }
-    }
-    // Stop at first non-thinking assistant — older thoughts aren't current
-    return ''
-  }
-  return ''
-})

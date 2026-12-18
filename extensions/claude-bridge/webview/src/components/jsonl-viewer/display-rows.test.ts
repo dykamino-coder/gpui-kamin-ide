@@ -3,9 +3,8 @@ import type { JsonlEntryData } from '../../types/jsonl'
 import type { Submission } from '../../signals/submissions'
 import { getRenderModel, type RenderModel } from './derived-cache'
 import { displayRows } from './display-rows'
-import { foldTurnSteps } from './turn-steps'
+import { isLiveTurn } from './live-turn'
 import { isHideableSystemLine } from './system-line-filter'
-import { mergeSubmissionRows, pendingSubmissionRows } from '../../signals/submission-rows'
 
 const stream = (id: string, text: string): JsonlEntryData => ({
   type: 'assistant', uuid: id, __streaming: true,
@@ -26,17 +25,16 @@ describe('display rows during streaming', () => {
     const source = [prompt, status, tool, stream('a', 'start'), stream('b', 'start')]
     const model = modelFor(source)
     const view = displayRows(model, source, queued, hide, true, boundary)
-    expect(view.folds.size).toBe(1)
+    expect(view.rows.filter(isLiveTurn)).toHaveLength(1)
     expect(view.hiddenSystemCount).toBe(hide ? 1 : 0)
     for (let i = 0; i < 10; i++) {
       const id = i % 2 ? 'a' : 'b'
       source[i % 2 ? 3 : 4] = stream(id, String(i))
       const next = displayRows(model, source, queued, hide, true, boundary, view)
-      const all = mergeSubmissionRows(source, pendingSubmissionRows(source, queued))
-      const fresh = foldTurnSteps(hide ? all.filter(row => !isHideableSystemLine(row)) : all, { working: true })
+      const fresh = displayRows(model, source, queued, hide, true, boundary)
       expect(next).toBe(view)
       expect(next.rows).toEqual(fresh.rows)
-      expect(next.rows.at(-1)?.submissionId).toBe('next')
+      expect(next.rows.some(row => row.submissionId === 'next')).toBe(true)
     }
   })
 
@@ -44,11 +42,11 @@ describe('display rows during streaming', () => {
     const entries = [prompt, stream('a', 'one')]
     const model = getRenderModel('display-test', entries, [], 0, 1)
     const view = displayRows(model, entries, undefined, true, true, boundary)
-    expect(view.rows).toBe(model.visibleMerged)
+    expect(view.rows.find(isLiveTurn)?.live.entries).toEqual([entries[1]])
     const grown = [prompt, stream('a', 'two')]
     const delta = getRenderModel('display-test', grown, [], 0, 1)
     expect(displayRows(delta, grown, undefined, true, true, boundary, view)).toBe(view)
-    expect(view.rows.at(-1)).toBe(grown[1])
+    expect(view.rows.find(isLiveTurn)?.live.entries.at(-1)).toBe(grown[1])
     const final = [prompt, { ...stream('a', 'done'), parentUuid: 'p', __streaming: undefined }]
     const saved = getRenderModel('display-test', final, [], 0, 2)
     const done = displayRows(saved, final, undefined, true, false, boundary, view)
@@ -64,7 +62,7 @@ describe('display rows during streaming', () => {
     const grown = [prompt, stream('buried', 'after'), ...tail]
     const delta = getRenderModel('behind-bookkeeping', grown, [], 0, 1)
     const updated = displayRows(delta, grown, queued, true, true, boundary, view)
-    expect(updated.rows.find(row => row.uuid === 'buried')).toBe(grown[1])
+    expect(updated.rows.find(isLiveTurn)?.live.entries.find(row => row.uuid === 'buried')).toBe(grown[1])
     expect(delta.merged.find(row => row.uuid === 'buried')).toBe(grown[1])
     expect(updated).toBe(view)
   })
@@ -92,7 +90,7 @@ describe('display rows during streaming', () => {
     reads = 0
     source[3] = stream('a', 'updated')
     const next = displayRows(model, source, queued, true, true, boundary, view)
-    expect(next.rows.at(-2)).toBe(source[3])
+    expect(next.rows.find(isLiveTurn)?.live.entries.at(-1)).toBe(source[3])
     expect(reads).toBe(0)
   })
 })
