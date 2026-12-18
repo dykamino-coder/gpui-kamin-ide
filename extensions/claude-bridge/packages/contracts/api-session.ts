@@ -54,6 +54,10 @@ export interface SessionApi {
       },
     ) => void,
   ): () => void
+  /** A running engine switch reached a step (session:engine-switch-progress). */
+  onEngineSwitchProgress?(
+    callback: (tabId: string, data: { step: import('./engine-switch-timing.js').EngineSwitchStep }) => void,
+  ): () => void
   // Fired when the user manually Reconnects a tab: the server ended the old
   // session and `--resume`s a BRAND-NEW PTY, so the console must wipe the dead
   // session's screen (broadcast → every iframe clears its own terminal).

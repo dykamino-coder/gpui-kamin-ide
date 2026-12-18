@@ -28,6 +28,7 @@ vi.mock('preact/hooks', () => ({
 vi.mock('../../hooks/useBridge', () => ({ useBridge: () => f.bridge }))
 
 import { ModelDropdown } from './ModelDropdown'
+import { engineSwitchByTab } from '../../signals/engine-switch'
 import { EngineIcon } from '../common/EngineIcon'
 import { DropdownOption } from './DropdownOption'
 import { activeTabId, tabs } from '../../signals/tabs'
@@ -105,6 +106,7 @@ function tab(engine: AgentEngine, model: string, extra: Record<string, unknown> 
 }
 
 function reset(): void {
+  engineSwitchByTab.value = new Map() // a switch a test started is not the next test's
   f.state = []
   for (const fn of Object.values(f.bridge)) fn.mockReset()
   engines.value = KNOWN_ENGINES

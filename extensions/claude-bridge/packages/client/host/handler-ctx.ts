@@ -82,6 +82,7 @@ export function createHandlerCtx(host: HandlerCtxHost): HandlerCtx {
       core.notifyAuthenticated(() => history.onSessionStarted(frame))
     },
     noteUsage: (usage) => { history.lastUsage = usage },
+    noteCost: (cost) => { history.lastCost = cost },
     noteClaudePermissions: (value, id) => permissions.noteClaudePermissions(value, id),
     noteCollaboration: (value) => permissions.noteCollaboration(value),
     noteSessionEngine: (value, model) => {

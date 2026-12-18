@@ -56,11 +56,11 @@ export const dashboardContracts: Contract[] = [
       actions: z.array(
         z.object({ engine: z.enum(['claude', 'codex']), action: s.str, method: z.enum(['GET', 'POST']), url: s.str }),
       ),
-      interactive: z.object({ url: s.str, claude: z.array(s.str), codex: z.array(s.str) }),
+      interactive: z.object({ url: s.str, claude: z.array(s.str), codex: z.array(s.str), shell: s.str }),
     }),
     {
       description:
-        'Status, usage and Codex account actions use these HTTP endpoints. CLI TUI launch/resume and Claude /login,/logout use the documented /ws/terminal transport.',
+        'Status, usage and Codex account actions use these HTTP endpoints. CLI TUI launch/resume, Claude /login,/logout and the plain server shell (`interactive.shell`, no engine command) use the documented /ws/terminal transport.',
     },
   ),
   d(

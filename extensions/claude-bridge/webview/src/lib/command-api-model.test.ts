@@ -1,3 +1,4 @@
+import { endEngineSwitch } from '../signals/engine-switch'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
 import { sendMessageToTab } from './send-message'
@@ -115,7 +116,11 @@ it('routes direct model picks through the current idle chat and excludes archive
   expect(changeModel.mock.calls[0]?.[3].entries[0].message.content).toBe('visible')
   win.bridgeCmd.changeModel('a', 'gpt', 'codex')
   expect(changeModel).toHaveBeenLastCalledWith('a', 'gpt', 'codex')
+  // One switch of a chat at a time: the next one waits for the outcome.
+  expect(pick).toThrow(/switch of this chat is running/)
+  endEngineSwitch('a')
   setArchivedView('a', '2026-01-01')
   pick()
   expect(changeModel).toHaveBeenLastCalledWith('a', 'opus', 'claude')
+  endEngineSwitch('a')
 })

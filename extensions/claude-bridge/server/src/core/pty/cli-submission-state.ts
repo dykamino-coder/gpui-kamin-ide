@@ -12,6 +12,10 @@ export interface Submission {
   dialogEpoch?: string
   interrupt?: boolean
   steer?: boolean
+  /** Delivered into the running turn (Send now, by default or on request). */
+  cutIn?: boolean
+  /** The engine turned its steer away: it goes as the next turn. */
+  steerRefused?: string
   /** Promoted by explicit Send now / Interrupt and send action. */
   prioritized?: boolean
   /** Not sent: the client puts the text back into its input. */

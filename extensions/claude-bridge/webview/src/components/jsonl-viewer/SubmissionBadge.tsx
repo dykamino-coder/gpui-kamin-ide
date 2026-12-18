@@ -28,7 +28,9 @@ export function SubmissionBadge({ entry }: { entry: JsonlEntryData }): JSX.Eleme
       : item.warning
   // A delivered message needs no caption: the bubble is dimmed until the CLI has it (module CSS).
   // A wait reason left on the receipt from before delivery no longer applies.
-  const hidden = (read && item.localResponse === undefined) || item.state === 'cancelled'
+  // A message sent into the running turn says so: it did not wait for the turn's end.
+  const cutIn = !!item.cutIn && (read || item.state === 'sending')
+  const hidden = (read && item.localResponse === undefined && !cutIn) || item.state === 'cancelled'
   if (hidden) return null
   const words = queueLabels()
   const queue = submissions.value.get(tabId)?.filter(i => !i.committed && (i.state === 'queued' || i.state === 'native')) ?? []
@@ -36,6 +38,8 @@ export function SubmissionBadge({ entry }: { entry: JsonlEntryData }): JSX.Eleme
   const label =
     item.localResponse !== undefined
       ? 'Local'
+      : cutIn
+        ? words.cutIn
       : read
         ? 'Read'
         : uncertain
@@ -49,6 +53,8 @@ export function SubmissionBadge({ entry }: { entry: JsonlEntryData }): JSX.Eleme
     warning ||
     (item.localResponse !== undefined
       ? 'Local CLI information; no model turn was started.'
+      : cutIn
+        ? words.cutInHint
       : read
         ? 'CLI has received this message in its conversation.'
         : item.state === 'native'

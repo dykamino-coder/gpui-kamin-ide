@@ -166,6 +166,20 @@ describe("sessions service", () => {
     expect(sessions.setActiveSession(null, "active-only")).toEqual({ activeSessionId: null })
   })
 
+  // Retry of a switch the chat never confirmed: selecting the active session
+  // again was a no-op, so nothing told the chat's owner to report again.
+  it("announces the active session again only when asked to", () => {
+    const a = sessions.newSession()
+    sessions.setActiveSession(a.id)
+    const onActive = vi.fn()
+    const off = sessions.onActiveSessionChange(onActive)
+    expect(sessions.setActiveSession(a.id, "active-only")).toEqual({ activeSessionId: a.id })
+    expect(onActive).not.toHaveBeenCalled()
+    expect(sessions.setActiveSession(a.id, "active-only", "again")).toEqual({ activeSessionId: a.id })
+    expect(onActive).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: a.id }))
+    off.dispose()
+  })
+
   it("setActiveSession reactivates an inactive session", () => {
     const s = sessions.newSession()
     sessions.deactivateSession(s.id)
