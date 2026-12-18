@@ -50073,6 +50073,10 @@ var McpResultOutbox = class {
     this.trySend(outcome.requestId, slot);
     return promise;
   }
+  /** An outcome for `requestId` waits here for its acknowledgement. */
+  holds(requestId) {
+    return this.slots.has(requestId);
+  }
   attach(sessionId, taskOwner) {
     this.taskOwner = taskOwner;
     this.sessionId = sessionId;
@@ -55117,6 +55121,18 @@ function infoFrame(msg, ctx) {
 
 // ../packages/client/host/session-frames.ts
 init_page_events();
+
+// ../packages/client/session/session-error-frame.ts
+var SESSION_ERROR_FALLBACK = "Session error";
+function classifySessionError(received) {
+  const frame = received;
+  const error = typeof frame.error === "string" ? frame.error : SESSION_ERROR_FALLBACK;
+  if (frame.configurationRejected === true) return { kind: "configuration", error };
+  if (frame.fatal === false) return { kind: "action", error };
+  return { kind: "terminal", error, retry: frame.retry !== false, awaitClosed: frame.awaitClosed === true };
+}
+
+// ../packages/client/host/session-frames.ts
 function sessionFrame(msg, ctx) {
   const rules = ctx.rules;
   switch (msg.type) {
@@ -55182,18 +55198,17 @@ function sessionFrame(msg, ctx) {
       ctx.noteSessionExit();
       if (!ctx.isIntentionallyDisconnected()) ctx.scheduleReconnect();
       break;
-    case "session:error":
-      if (msg.configurationRejected) {
-        ctx.rejectConfiguration(msg.error);
-        break;
-      }
-      if (msg.fatal === false)
-        emitPageEvent(ctx.window.webContents, "session-restarted", ctx.tabId, { inPlace: true, engineNotice: msg.error });
+    case "session:error": {
+      const refused = classifySessionError(msg);
+      if (refused.kind === "configuration") ctx.rejectConfiguration(refused.error);
+      else if (refused.kind === "action")
+        emitPageEvent(ctx.window.webContents, "session-restarted", ctx.tabId, { inPlace: true, engineNotice: refused.error });
       else {
-        if (msg.retry === false) ctx.holdRefusal(msg.error);
-        ctx.terminateSessionWithError(msg.error, msg.awaitClosed === true);
+        if (!refused.retry) ctx.holdRefusal(refused.error);
+        ctx.terminateSessionWithError(refused.error, refused.awaitClosed);
       }
       break;
+    }
     case "session:model-changed":
       emitPageEvent(ctx.window.webContents, "session-restarted", ctx.tabId, {
         sessionId: msg.sessionId,
