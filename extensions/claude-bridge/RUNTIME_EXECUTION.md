@@ -57,7 +57,7 @@ Live acceptance by lead acceptor opsdk:
 
 | Card | In kaminide-v1.0.184 | Status | Remaining gate | Owner | Next artifact |
 | --- | --- | --- | --- | --- | --- |
-| 0181 | [#1851](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1851) | verify | no false card in 29 switches on the release build; the visible card and Retry cannot be forced from outside | lead | gate decision or test hook |
+| 0181 | [#1851](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1851) | verify | no false card in 29 switches on the release build; the visible card and Retry cannot be forced from outside | opsdk | test hook in the shell (test builds only), then the live check |
 | 0182 | [#1855](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1855) | verify | short chat: figure stable through a switch; a long chat with many history pages is not checked | lead | live check on 6.3.261 |
 | 0183 (new) | diagnostic [#1872](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1872) only | confirmed | fix [#1875](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1875) merged after the tag; ships in 1.0.185 | opsdk | live check on the 1.0.185 image |
 

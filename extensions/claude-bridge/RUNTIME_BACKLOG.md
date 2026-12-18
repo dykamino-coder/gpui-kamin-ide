@@ -9,7 +9,7 @@ table, gates and owners are in
 [RUNTIME_EXECUTION.md](RUNTIME_EXECUTION.md#пачка-10184--сверка-после-релиза-2026-12-19).
 
 - Delivered, `verify`: [INC-0181](runtime-issues/INC-2026-0181.md) (visible
-  card and Retry gate) and [INC-0182](runtime-issues/INC-2026-0182.md) (long
+  card and Retry, through a shell test hook) and [INC-0182](runtime-issues/INC-2026-0182.md) (long
   chat gate).
 - New, `confirmed`, fix merged after the tag:
   [INC-0183](runtime-issues/INC-2026-0183.md) (a CLI panel holds the chat;
