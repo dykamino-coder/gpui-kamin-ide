@@ -26,6 +26,13 @@ export async function browserMcp(resourcesToClose, root, label, intercept) {
       requests.push(message)
       if (intercept?.(message, res)) return
       if (message.id === undefined) { res.writeHead(202); res.end(); return }
+      // A 2024-11-05 server: the host's stateless probe gets the standard
+      // "method not found", and the host falls back to initialize.
+      if (message.method === 'server/discover') {
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ jsonrpc: '2.0', id: message.id, error: { code: -32601, message: 'Method not found' } }))
+        return
+      }
       let result
       if (message.method === 'initialize') result = { protocolVersion: '2024-11-05',
         capabilities: { tools: {}, resources: {}, prompts: {} }, serverInfo: { name: `fixture-${label}`, version: '1' } }
