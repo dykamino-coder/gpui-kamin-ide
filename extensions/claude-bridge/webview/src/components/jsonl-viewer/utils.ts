@@ -3,6 +3,7 @@ import { stripMcpPrefix } from '../../lib/mcp-tool-name'
 import { taskNotificationText } from './task-notification'
 import { assistantBlockDraws, systemEntryDraws } from './entry-draws'
 import { contentWithThinkingDuration } from './thinking-duration'
+import { committedCopy, committedPair } from './committed-render-copy'
 
 /** JsonlEntry's rendering branches; unknown CLI telemetry draws no row. */
 export const RENDERABLE_ENTRY_TYPES: ReadonlySet<string> = new Set([
@@ -159,6 +160,16 @@ export function isNarrationThinkingEntry(entry: JsonlEntryData): boolean {
   return entry.type === 'assistant' && entry.thinkingDisplay === 'updates'
 }
 
+const narrationCopy = committedCopy((e: JsonlEntryData): JsonlEntryData => ({
+  ...e,
+  message: {
+    ...e.message!,
+    content: (e.message!.content as ContentBlock[]).map(b =>
+      b?.type === 'thinking' && b.thinking && b.thinking.trim()
+        ? ({ type: 'text', text: b.thinking } as ContentBlock) : b),
+  },
+}))
+
 /** Render-copy pass: in narration entries, non-empty thinking blocks become
  *  prose `text` blocks so they render like the console (plain speech, no
  *  lightbulb marker), and prose/tool splitting puts them in their own bubble.
@@ -179,16 +190,7 @@ export function surfaceNarrationThinking(entries: JsonlEntryData[]): JsonlEntryD
     const blocks = content as ContentBlock[]
     if (!blocks.some((b) => b?.type === 'thinking' && b.thinking && b.thinking.trim())) continue
     out ??= entries.slice()
-    out[i] = {
-      ...e,
-      message: {
-        ...e.message!,
-        content: blocks.map((b) =>
-          b?.type === 'thinking' && b.thinking && b.thinking.trim()
-            ? ({ type: 'text', text: b.thinking } as ContentBlock)
-            : b),
-      },
-    }
+    out[i] = narrationCopy(e)
   }
   return out ?? entries
 }
@@ -279,7 +281,7 @@ export function toolNamesInEntry(entry: JsonlEntryData): string[] {
  * Keep the original uuid for chain membership. The group has its own render key.
  * Safe to share `message.id` too: this runs on the render copy, never the store.
  */
-function splitProseFromTools(
+const splitProseFromTools = committedCopy(function splitProseFromTools(
   e: JsonlEntryData,
 ): { prose: JsonlEntryData; tools: JsonlEntryData } | null {
   if (e.type !== 'assistant') return null
@@ -298,7 +300,7 @@ function splitProseFromTools(
     prose: clone((b) => b.type !== 'tool_use'),
     tools: clone((b) => b.type === 'tool_use'),
   }
-}
+})
 
 export function groupConsecutiveToolCalls(entries: JsonlEntryData[]): JsonlEntryData[] {
   // Wrap a tool burst around even a single tool call so the user always
@@ -395,6 +397,17 @@ export function groupConsecutiveToolCalls(entries: JsonlEntryData[]): JsonlEntry
  *  user sees nothing, even though the model emitted real text. Mirrors
  *  the same step in `packages/jsonl-viewer-core/src/utils.ts` so the
  *  pure pipeline (offline tests, `processJsonl`) stays in sync. */
+const mergeAssistantPair = committedPair((target, e) => ({
+  ...target,
+  ...e,
+  message: {
+    ...target.message,
+    ...e.message,
+    content: contentWithThinkingDuration(target).concat(contentWithThinkingDuration(e)),
+  },
+  // Adopt the latest uuid so parentUuid chain walks resolve the merged row.
+} as JsonlEntryData))
+
 export function mergeAssistantEntriesByMessageId(entries: JsonlEntryData[]): JsonlEntryData[] {
   if (entries.length === 0) return entries
   const out: JsonlEntryData[] = []
@@ -415,21 +428,7 @@ export function mergeAssistantEntriesByMessageId(entries: JsonlEntryData[]): Jso
       idxByMsgId.set(msgId, out.length - 1)
       continue
     }
-    const target = out[targetIdx]!
-    // Only the thinking row knows its duration; keep it on its blocks.
-    const targetContent = contentWithThinkingDuration(target)
-    const incomingContent = contentWithThinkingDuration(e)
-    out[targetIdx] = {
-      ...target,
-      ...e,
-      message: {
-        ...target.message,
-        ...e.message,
-        content: targetContent.concat(incomingContent),
-      },
-      // ...e spread adopts the latest uuid so chain walks via `parentUuid`
-      // continue to resolve to the merged bubble.
-    } as JsonlEntryData
+    out[targetIdx] = mergeAssistantPair(out[targetIdx]!, e)
   }
   return out
 }
