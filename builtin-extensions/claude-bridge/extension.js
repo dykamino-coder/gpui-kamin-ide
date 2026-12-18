@@ -10009,9 +10009,9 @@ function check(schema2, value2, path93, root, depth) {
   if (!object2(schema2) || depth > MAX_DEPTH) return void 0;
   const at2 = path93 || "/";
   const s = schema2;
-  const sub = (next, item, where = path93) => check(next, item, where, root, depth + 1);
+  const nested = (next, item, where = path93) => check(next, item, where, root, depth + 1);
   if (typeof s.$ref === "string") {
-    const failed = sub(pointer(root, s.$ref), value2);
+    const failed = nested(pointer(root, s.$ref), value2);
     if (failed) return failed;
   }
   if (s.type !== void 0) {
@@ -10040,11 +10040,11 @@ function check(schema2, value2, path93, root, depth) {
     const prefix = Array.isArray(s.prefixItems) ? s.prefixItems : Array.isArray(s.items) ? s.items : [];
     const rest = Array.isArray(s.items) ? s.additionalItems : s.items;
     for (let i = 0; i < value2.length; i++) {
-      const failed = sub(i < prefix.length ? prefix[i] : rest, value2[i], `${path93}/${i}`);
+      const failed = nested(i < prefix.length ? prefix[i] : rest, value2[i], `${path93}/${i}`);
       if (failed) return failed;
     }
     if (s.contains !== void 0) {
-      const count = value2.filter((item) => !sub(s.contains, item)).length;
+      const count = value2.filter((item) => !nested(s.contains, item)).length;
       const least = typeof s.minContains === "number" ? s.minContains : 1;
       if (count < least) return `${at2}: fewer than ${least} matching items`;
       if (typeof s.maxContains === "number" && count > s.maxContains) return `${at2}: more than ${s.maxContains} matching items`;
@@ -10062,23 +10062,23 @@ function check(schema2, value2, path93, root, depth) {
     for (const key2 of keys) {
       const where = `${path93}/${key2.replace(/~/g, "~0").replace(/\//g, "~1")}`;
       if (s.propertyNames !== void 0) {
-        const failed = sub(s.propertyNames, key2, where);
+        const failed = nested(s.propertyNames, key2, where);
         if (failed) return failed;
       }
       let known = key2 in properties;
       if (known) {
-        const failed = sub(properties[key2], value2[key2], where);
+        const failed = nested(properties[key2], value2[key2], where);
         if (failed) return failed;
       }
       for (const [pattern, next] of Object.entries(patterns)) {
         if (!matches(pattern, key2)) continue;
         known = true;
-        const failed = sub(next, value2[key2], where);
+        const failed = nested(next, value2[key2], where);
         if (failed) return failed;
       }
       if (!known && s.additionalProperties !== void 0) {
         if (s.additionalProperties === false) return `${at2}: property "${key2}" is not allowed`;
-        const failed = sub(s.additionalProperties, value2[key2], where);
+        const failed = nested(s.additionalProperties, value2[key2], where);
         if (failed) return failed;
       }
     }
@@ -10088,15 +10088,15 @@ function check(schema2, value2, path93, root, depth) {
     }
   }
   for (const part of Array.isArray(s.allOf) ? s.allOf : []) {
-    const failed = sub(part, value2);
+    const failed = nested(part, value2);
     if (failed) return failed;
   }
-  if (Array.isArray(s.anyOf) && !s.anyOf.some((part) => !sub(part, value2))) return `${at2}: matches none of anyOf`;
-  if (Array.isArray(s.oneOf) && s.oneOf.filter((part) => !sub(part, value2)).length !== 1) return `${at2}: does not match exactly one of oneOf`;
-  if (s.not !== void 0 && !sub(s.not, value2)) return `${at2}: matches a schema it must not`;
+  if (Array.isArray(s.anyOf) && !s.anyOf.some((part) => !nested(part, value2))) return `${at2}: matches none of anyOf`;
+  if (Array.isArray(s.oneOf) && s.oneOf.filter((part) => !nested(part, value2)).length !== 1) return `${at2}: does not match exactly one of oneOf`;
+  if (s.not !== void 0 && !nested(s.not, value2)) return `${at2}: matches a schema it must not`;
   if (s.if !== void 0) {
-    const branch = sub(s.if, value2) ? s.else : s.then;
-    const failed = branch === void 0 ? void 0 : sub(branch, value2);
+    const branch = nested(s.if, value2) ? s.else : s.then;
+    const failed = branch === void 0 ? void 0 : nested(branch, value2);
     if (failed) return failed;
   }
   return void 0;
