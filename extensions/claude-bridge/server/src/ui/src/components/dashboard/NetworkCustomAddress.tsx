@@ -112,7 +112,11 @@ export function NetworkCustomAddress() {
         </p>
       </form>
       {custom.snapshot?.groups.map((group) => (
-        <section key={group.id} class={`${styles.supplement} ${styles.customGroup}`} aria-labelledby="network-custom-group">
+        <section
+          key={group.id}
+          class={`${styles.supplement} ${styles.customGroup}`}
+          aria-labelledby="network-custom-group"
+        >
           <h3 id="network-custom-group">
             <i class="fa-solid fa-location-crosshairs" aria-hidden="true" /> {group.name}
           </h3>
