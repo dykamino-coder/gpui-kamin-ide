@@ -56,6 +56,7 @@ const MITM_GLOBAL_BUFFER_LIMIT_BYTES = 256 * 1024 * 1024
 // Includes our queues AND writes accepted by res until their callbacks finish.
 let totalResponseQueuedBytes = 0
 import { describeFetchError } from './fetch-error'
+import { bridgeUpgradePolicy, forwardUpgrade } from './upgrade-forward'
 
 export interface NativeMitmHandle {
   port: number
@@ -184,9 +185,7 @@ export async function startNativeMitm(opts: NativeMitmOptions): Promise<NativeMi
   // its controller and removes it when its `res` closes.
   const active = new Set<AbortController>()
 
-  // Inner HTTPS server — terminates CLI's TLS and parses HTTP/1.1 for us.
-  // ALPN advertised as h1.1 only; CLI's undici falls back gracefully on the
-  // inner hop. The outer hop (us → anthropic via undici) negotiates h2 itself.
+  // Inner HTTPS server: terminates the CLI's TLS as HTTP/1.1; upstream negotiates h2 itself.
   const httpsServer = https.createServer({
     SNICallback: (sni, cb) => {
       const targetHost = sni || ANTHROPIC_HOST
@@ -250,6 +249,11 @@ export async function startNativeMitm(opts: NativeMitmOptions): Promise<NativeMi
     })
   })
 
+  // WebSocket upgrades (Codex Responses) are spliced upstream under the same policy.
+  httpsServer.on(
+    'upgrade',
+    (req, socket, head) => void forwardUpgrade(req, socket, head, bridgeUpgradePolicy(opts.upstreamProxyUrl)),
+  )
   httpsServer.on('tlsClientError', (err: Error) => {
     // Common when CLI snaps a tab; not interesting unless a real handshake fails.
     const code = (err as { code?: string }).code
@@ -342,13 +346,8 @@ export async function startNativeMitm(opts: NativeMitmOptions): Promise<NativeMi
     stop: async () => {
       await new Promise<void>((r) => server.close(() => r()))
       await new Promise<void>((r) => httpsServer.close(() => r()))
-      // NB: do NOT close the module-shared `cachedDispatcher` here. It's a
-      // process-wide undici connection pool used by EVERY live session's proxy;
-      // closing it when one tab stops drained every other session's in-flight
-      // pool and forced a TLS/H2 re-handshake on their next request. It already
-      // self-recycles on ECONNRESET (recycleDispatcherOnReset) and on CA change
-      // (resetExtraTrustRoots), and idle keep-alive sockets time out on their
-      // own — so leaving it open is correct, not a leak.
+      // NB: never close the process-wide `cachedDispatcher` here: every live proxy uses it.
+      // It recycles on ECONNRESET and CA change; idle sockets time out. Not a leak.
     },
   }
 }

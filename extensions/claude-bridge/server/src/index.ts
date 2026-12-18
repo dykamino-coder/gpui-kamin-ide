@@ -25,6 +25,7 @@ import type { HealthCheck } from './core'
 import { errorLog } from './core/logging'
 import { getSetting, injectProxyEnv } from './core/config/settings'
 import { initializeOutboundTls } from './core/proxy/outbound-tls'
+import { startEngineProxy } from './core/network/shared-proxy'
 import { registeredTimers } from './core/utils/registered-timers'
 
 const { setTimeout } = registeredTimers('index')
@@ -123,6 +124,7 @@ async function startup(): Promise<void> {
   }
 
   initializeOutboundTls(getSetting('caCert'))
+  await startEngineProxy()
 
   // Create HTTP server
   const app = createApp()
@@ -134,9 +136,8 @@ async function startup(): Promise<void> {
     hostname: config.host,
   })
 
-  // MCP elicitation/tool calls can legitimately hang for hours while a user
-  // decides. Node's default requestTimeout (300s in 18+) kills the connection
-  // mid-wait. We're a local bridge — not exposed — so disabling is safe.
+  // MCP calls can hang for hours while a user decides; Node's default requestTimeout
+  // (300s) would cut them. A local bridge, not exposed: disabling is safe.
   try {
     const raw = nodeServer as unknown as {
       requestTimeout?: number
@@ -283,9 +284,8 @@ async function startup(): Promise<void> {
 const SHUTDOWN_WATCHDOG_MS = 8_000
 let shuttingDown = false
 async function shutdown(): Promise<void> {
-  // Bound to SIGINT + SIGTERM AND called from the fatal-exception path — a second
-  // trigger (double signal, or a signal during an exception shutdown) must not
-  // re-run the teardown (double closeDb pool drain, etc.).
+  // Bound to SIGINT/SIGTERM and the fatal-exception path: a second trigger must
+  // not re-run the teardown (double closeDb pool drain, etc.).
   if (shuttingDown) return
   shuttingDown = true
   console.log('\n[bridge] Shutting down...')
