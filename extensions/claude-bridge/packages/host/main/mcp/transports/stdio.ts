@@ -12,6 +12,7 @@ import type { McpServerState, TransportContext } from './context'
 import { awaitMcpReply, rejectPendingMcpRequests, withProgressToken } from './request-deadline'
 import { stdioLaunch } from './stdio-launch'
 import { stdioWorkingDirectory } from './stdio-cwd'
+import { acceptInitialize, initializeRequest } from './handshake'
 export { stdioWorkingDirectory } from './stdio-cwd'
 
 /** MCP peers use stderr for ordinary logging as well as transport failures. */
@@ -233,16 +234,7 @@ export async function connectStdio(ctx: TransportContext, id: string): Promise<v
     })
 
     ctx.appendLog(id, 'info', '[stdio] → initialize')
-    stdioSend(state, {
-      jsonrpc: '2.0',
-      id: initId,
-      method: 'initialize',
-      params: {
-        protocolVersion: '2024-11-05',
-        capabilities: {},
-        clientInfo: { name: 'open-claude-bridge', version: '4.0.0' },
-      },
-    })
+    stdioSend(state, initializeRequest(initId))
 
     initPromise.then(async (initResult) => {
       if (initResult.error) {
@@ -251,14 +243,8 @@ export async function connectStdio(ctx: TransportContext, id: string): Promise<v
         return
       }
 
-      // Store server-declared capabilities for later capability-gated calls.
-      state.capabilities = initResult.result?.capabilities ?? {}
-      const serverInfo = initResult.result?.serverInfo
-      if (serverInfo?.name) {
-        ctx.appendLog(id, 'info', `[stdio] ← initialize ok: server "${serverInfo.name}" v${serverInfo.version ?? '?'}`)
-      } else {
-        ctx.appendLog(id, 'info', '[stdio] ← initialize ok')
-      }
+      // The agreed revision and the server's capabilities, or a shown refusal.
+      acceptInitialize(ctx, id, 'stdio', initResult.result)
 
       // Send initialized notification
       stdioSend(state, { jsonrpc: '2.0', method: 'notifications/initialized' })
