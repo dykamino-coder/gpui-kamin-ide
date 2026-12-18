@@ -32,6 +32,9 @@ export function actionNotTaken(action: string, busy: boolean, why?: string): str
   return `${name} cannot run right now${reason}. The message stays queued and goes as soon as it can.`
 }
 
+/** "Interrupt and send" was asked of the engine: the row says so until the turn ends. */
+export const INTERRUPTING = 'Interrupting the current turn before delivering this message.'
+
 /** An action on a message that no longer waits (or that this session never held). */
 export function notWaiting(state?: string): string {
   if (state === 'sending' || state === 'native' || state === 'fallback')

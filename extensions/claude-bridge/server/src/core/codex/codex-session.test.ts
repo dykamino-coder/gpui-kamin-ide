@@ -442,12 +442,12 @@ describe('CodexAgentSession', () => {
     await expect(ctx.session.waitForIdle(10)).resolves.toBeUndefined()
   })
 
-  it('interrupts only a running turn', async () => {
+  it('interrupts only a running turn, and says so when there is none to end', async () => {
     const { proc, session } = await started()
-    await session.interrupt()
+    expect(await session.interrupt()).toBe('ChatGPT has not started the turn yet')
     expect(proc.requests('turn/interrupt')).toEqual([])
     await session.send('go')
-    await session.interrupt()
+    expect(await session.interrupt()).toBeUndefined()
     expect(proc.requests('turn/interrupt')).toEqual([{ threadId: 't1', turnId: 'u1' }])
   })
 
