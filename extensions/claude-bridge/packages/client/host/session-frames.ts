@@ -1,12 +1,23 @@
 // Session lifecycle frames of a tab: created, started, restarted, exited, failed.
 import type { ReadyHandlerCtx, ServerFrame } from './server-frame-types.js'
 import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
+import { ENGINE_SWITCH_STEPS } from '@kamin/bridge-contracts/engine-switch-timing'
+import { readWireAnswer } from '../transport/wire-versions.js'
+import { classifySessionError } from '../session/session-error-frame.js'
 
 /** Handles a session lifecycle frame; false when the frame is not one. */
 export function sessionFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean {
   const rules = ctx.rules
   switch (msg.type) {
     case 'session:created': {
+      // A server answering with a session wire this client does not speak:
+      // refused and shown, never read as a session.
+      const wire = readWireAnswer('session', msg.wire)
+      if (!wire.ok) {
+        ctx.holdRefusal(wire.refusal.message)
+        ctx.terminateSessionWithError(wire.refusal.message, false)
+        break
+      }
       ctx.resetReconnectAttempt()
       ctx.noteSessionCreated()
       // NOTE: do NOT send `{compacted:true}` here. session:created fires on
@@ -86,20 +97,19 @@ export function sessionFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean {
       if (!ctx.isIntentionallyDisconnected()) ctx.scheduleReconnect()
       break
 
-    case 'session:error':
-      if (msg.configurationRejected) {
-        ctx.rejectConfiguration(msg.error)
-        break
-      }
-      if (msg.fatal === false)
-        emitPageEvent(ctx.window.webContents, 'session-restarted', ctx.tabId, { inPlace: true, engineNotice: msg.error })
+    case 'session:error': {
+      const refused = classifySessionError(msg)
+      if (refused.kind === 'configuration') ctx.rejectConfiguration(refused.error)
+      else if (refused.kind === 'action')
+        emitPageEvent(ctx.window.webContents, 'session-restarted', ctx.tabId, { inPlace: true, engineNotice: refused.error })
       else {
         // The server says the same start would be refused again: keep the
         // reason on the tab instead of starting a session per retry.
-        if (msg.retry === false) ctx.holdRefusal(msg.error)
-        ctx.terminateSessionWithError(msg.error, msg.awaitClosed === true)
+        if (!refused.retry) ctx.holdRefusal(refused.error)
+        ctx.terminateSessionWithError(refused.error, refused.awaitClosed)
       }
       break
+    }
 
     case 'session:model-changed':
       // Горячая смена модели (/model в живой PTY): sessionId прежний, реплей
@@ -118,7 +128,8 @@ export function sessionFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean {
 
     case 'session:restarted': {
       ctx.resetReconnectAttempt()
-      ctx.clearJsonlCache()
+      // An engine switch that goes on from the chat shown keeps its records.
+      if (msg.historyKept !== true) ctx.clearJsonlCache()
       ctx.setState({ status: 'authenticated', sessionId: msg.sessionId })
       // An engine switch keeps the chat: the tab now runs the other engine.
       const engine = rules.isAgentEngine(msg.engine) ? msg.engine : undefined
@@ -133,10 +144,17 @@ export function sessionFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean {
       if (engine) ctx.noteSessionEngine?.(engine, msg.model)
       ctx.noteClaudePermissions?.(undefined)
       ctx.noteCollaboration?.(rules.isCollaborationState(msg.codexCollaboration) ? msg.codexCollaboration : undefined)
-      if (msg.engineSwitch) ctx.settleEngineSwitch?.(true)
+      // The chat runs the engine it names: a switch (with or without its timing) is over.
+      if (msg.engineSwitch || engine) ctx.settleEngineSwitch?.(true)
       ctx.notifySessionInfo(msg.effort, msg.model)
       break
     }
+
+    case 'session:engine-switch-progress':
+      // A step the page shows beside its pick; one this client does not know is left out.
+      if (ENGINE_SWITCH_STEPS.includes(msg.step))
+        emitPageEvent(ctx.window.webContents, 'engine-switch-progress', ctx.tabId, { step: msg.step })
+      break
 
     case 'session:engine-switch-failed':
       // Nothing restarted: the tab stays on its engine and model, and the

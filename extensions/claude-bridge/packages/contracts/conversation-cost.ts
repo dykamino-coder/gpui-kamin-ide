@@ -1,0 +1,173 @@
+// What a conversation cost so far, per engine, folded one journal record at a
+// time in file order. The server folds every record of the conversation once
+// (pty/session-jsonl-stats.ts) and publishes the totals (`session:cost`); the
+// chat page only displays them. The page holds only the pages of history it has
+// loaded, so a sum over those changed with every replay, page and engine switch.
+//
+// Claude lines (no engine field) are priced by Anthropic's base rates, one
+// model turn once (several lines share a message.id). Every other engine's
+// usage line is priced by the table the engine registry names for it, until
+// that engine reports its own cost for the requests: the report replaces the
+// table's estimate for exactly the requests it covers.
+
+import { anthropicRate, costForUsage, type UsageBlock } from './anthropic-pricing.js'
+import { isEngineUsageLine, lineEngine } from './engine-accounting.js'
+import { EngineCostProjection, type CostLine } from './engine-cost-projection.js'
+import { apiEquivalentCost, type PricingTable } from './engine-pricing.js'
+import { isLongOpenAiRequest } from './openai-pricing.js'
+
+/** One engine's share of the conversation's cost. */
+export interface EngineCost {
+  engine: string
+  /** The cost the engine reported itself when it did, else the API-equivalent
+   *  USD of its priced models. */
+  usd: number
+  /** Tokens of models its table has no price for (0 when the engine reported
+   *  its cost: it priced them itself). */
+  unpricedTokens: number
+  /** Whether `usd` is the engine's own figure, and whether it called it an estimate. */
+  reported?: boolean
+  estimated?: boolean
+  /** Uncovered requests priced by the registry, alongside an engine report. */
+  tablePriced?: boolean
+}
+
+/** A conversation's cost: Claude's API cost and the other engines' shares. */
+export interface ConversationCostTotals {
+  cost: number
+  engineCosts: EngineCost[]
+}
+
+/** A journal record as the cost reads it. */
+export interface CostEntry extends CostLine {
+  model?: unknown
+  message?: { id?: string; model?: unknown; usage?: UsageBlock }
+}
+
+interface TableShare {
+  usd: number
+  unpricedTokens: number
+  /** Lines priced by the table, still uncovered by a report. */
+  priced: number
+}
+
+export class ConversationCost {
+  private readonly projection = new EngineCostProjection()
+  private claude = 0
+  private readonly messageCosts = new Map<string, number>()
+  /** Uncovered table-priced usage per engine, in order of first use. */
+  private readonly table = new Map<string, TableShare>()
+  /** Each still uncovered request group's table share, to withdraw on its report. */
+  private readonly groups = new Map<string, TableShare & { engine: string }>()
+  private readonly covered = new Set<string>()
+  private readonly reported = new Map<string, { usd: number; estimated: boolean }>()
+
+  constructor(private readonly pricingOf: (engine: string) => PricingTable) {}
+
+  accept(entry: CostEntry): void {
+    const observation = this.projection.accept(entry)
+    if (observation) {
+      this.cover(observation.group)
+      const previous = this.reported.get(observation.engine)
+      this.reported.set(observation.engine, {
+        usd: (previous?.usd ?? 0) + observation.usd,
+        estimated: Boolean(previous?.estimated || observation.estimated),
+      })
+      return
+    }
+    const engineLine = isEngineUsageLine(entry)
+    if (!engineLine && entry.type !== 'assistant') return
+    // The same request read twice (a rescan, a duplicated line) costs once.
+    if (engineLine && entry.uuid && !this.projection.usage) return
+    const model = entry.model ?? entry.message?.model
+    if (model === '<synthetic>') return
+    const usage = entry.usage ?? entry.message?.usage
+    if (!usage) return
+    const modelId = typeof model === 'string' ? model : null
+    if (!engineLine) {
+      const cost = costForUsage(usage, anthropicRate(modelId))
+      const messageId = entry.message?.id
+      if (!messageId) {
+        this.claude += cost
+        return
+      }
+      const previous = this.messageCosts.get(messageId) ?? 0
+      this.claude += Math.max(previous, cost) - previous
+      this.messageCosts.set(messageId, Math.max(previous, cost))
+      return
+    }
+    const engine = lineEngine(entry)
+    const tokens = {
+      input: usage.input_tokens ?? 0,
+      cacheRead: usage.cache_read_input_tokens ?? 0,
+      cacheWrite: usage.cache_creation_input_tokens ?? 0,
+      output: usage.output_tokens ?? 0,
+    }
+    const usd = modelId ? apiEquivalentCost(this.pricingOf(engine), modelId, tokens, isLongOpenAiRequest(tokens), anthropicRate) : null
+    const share: TableShare = {
+      usd: usd ?? 0,
+      unpricedTokens: usd === null ? tokens.input + tokens.cacheRead + tokens.cacheWrite + tokens.output : 0,
+      priced: usd === null ? 0 : 1,
+    }
+    const total = this.share(this.table, engine)
+    if (!this.table.has(engine)) this.table.set(engine, total)
+    const group = this.projection.usage?.group ?? ''
+    if (group && this.covered.has(group)) return
+    add(total, share)
+    if (!group) return
+    const pending = this.groups.get(group) ?? { engine, usd: 0, unpricedTokens: 0, priced: 0 }
+    add(pending, share)
+    this.groups.set(group, pending)
+  }
+
+  totals(): ConversationCostTotals {
+    const engineCosts: EngineCost[] = []
+    const of = (engine: string): EngineCost => {
+      let acc = engineCosts.find((c) => c.engine === engine)
+      if (!acc) engineCosts.push((acc = { engine, usd: 0, unpricedTokens: 0 }))
+      return acc
+    }
+    for (const [engine, share] of this.table) {
+      const acc = of(engine)
+      acc.usd += Math.max(0, share.usd)
+      acc.unpricedTokens += Math.max(0, share.unpricedTokens)
+      if (share.priced > 0) acc.tablePriced = true
+    }
+    for (const [engine, own] of this.reported) {
+      const acc = of(engine)
+      acc.usd += own.usd
+      acc.reported = true
+      acc.estimated = own.estimated
+    }
+    return { cost: this.claude, engineCosts }
+  }
+
+  /** A report covers its requests: their table estimate leaves the total. */
+  private cover(group: string): void {
+    if (!group) return
+    this.covered.add(group)
+    const pending = this.groups.get(group)
+    if (!pending) return
+    this.groups.delete(group)
+    const total = this.table.get(pending.engine)
+    if (!total) return
+    total.usd -= pending.usd
+    total.unpricedTokens -= pending.unpricedTokens
+    total.priced -= pending.priced
+  }
+
+  private share(map: Map<string, TableShare>, engine: string): TableShare {
+    return map.get(engine) ?? { usd: 0, unpricedTokens: 0, priced: 0 }
+  }
+}
+
+function add(into: TableShare, share: TableShare): void {
+  into.usd += share.usd
+  into.unpricedTokens += share.unpricedTokens
+  into.priced += share.priced
+}
+
+/** Whether two totals show the same amounts (no republish for the same figure). */
+export function sameCostTotals(a: ConversationCostTotals | null | undefined, b: ConversationCostTotals): boolean {
+  return !!a && JSON.stringify(a) === JSON.stringify(b)
+}

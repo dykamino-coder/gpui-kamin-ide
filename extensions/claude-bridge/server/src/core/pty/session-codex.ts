@@ -15,6 +15,7 @@ import { CodexNavigationProjection } from './codex-navigation-projection'
 // while Codex resumes from its own rollout.
 import { createHash, randomUUID } from 'crypto'
 import { sessionUsagePublisher } from './usage-publisher'
+import { codexPlanUsage } from './session-codex-usage'
 import fs from 'fs'
 import path from 'path'
 import type { WebSocket as WS } from 'ws'
@@ -33,7 +34,6 @@ import {
   loginRequired,
 } from '../codex/codex-errors'
 import { codexUnavailableReason, type CodexRuntime } from '../codex/codex-runtime'
-import { codexLimitView, type EngineRateLimits } from '../../shared/engine-rate-limits'
 import { bridgeMcpThreadConfig, mergeTables } from '../codex/config-toml'
 import { codexAgentRoles } from '../codex/agent-roles'
 import { continueHookNotices, queueConfigurationNotice } from '../hooks/hook-notices'
@@ -64,13 +64,12 @@ import { declareConversationIdentity } from './session-conversation-identity'
 import { askPlanApproval } from './plan-approval'
 import { elicitInChat } from './mcp-elicitation'
 import { CodexHeldSubmissions, type HeldSubmission } from './codex-held-submissions'
+import { SteerRefused } from '../codex/steer-refusal'
 import { CODEX_CHAT_COMMANDS } from '@kamin/bridge-contracts/codex-chat-commands'
 import { costCommand, mcpCommand, reviewCommand, skillsCommand, type CommandTarget } from '../codex/app-server-commands'
 import { codexModelCommand } from './codex-model-command'
 import { copyChoiceRecord, copyThreadTranscript } from './codex-thread-branch'
 import { describeSessionHooks } from '../hooks/session-hooks-list'
-import type { SessionUsage, SessionUsageWindow } from './session-statusline'
-import { engineContextUsage } from './session-statusline-snapshot'
 import { developerInstructions } from './codex-instructions'
 import { codexEffort } from './codex-effort'
 export { codexEffort } from './codex-effort'
@@ -304,47 +303,6 @@ export function transcriptHasTurns(file: string): boolean {
 /** Claude model ids from the shared selector never reach codex. */
 export function codexModel(model: string | null | undefined): string | undefined {
   return model && !/^claude/i.test(model) ? model : undefined
-}
-
-/** ChatGPT plan windows (`account/rateLimits/read`, account-wide bucket) as a
- *  `session:usage` snapshot tagged `engine: 'codex'`. 5-hour and weekly
- *  windows take the ids the Claude status line uses, so the row labels them
- *  alike. The context fields are codex's own count from its last token report
- *  (codexContextFact), as every engine's snapshot carries it; none yet: unknown. */
-export function codexPlanUsage(
-  limits: EngineRateLimits | null,
-  model: string | null,
-  effort: string | null,
-  context: { fact: EngineContextFact; at: string } | null = null,
-): SessionUsage {
-  const account = limits
-    ? (limits.buckets.find((b) => b.id === 'codex') ??
-      (limits.buckets.length === 1 && limits.buckets[0]?.id === null ? limits.buckets[0] : undefined))
-    : undefined
-  const view = limits ? codexLimitView({ ...limits, buckets: account ? [account] : [] }) : null
-  const windows: SessionUsageWindow[] = view
-    ? view.windows.map((window) => ({
-        id: window.chatId,
-        label: window.label,
-        scope: window.scope,
-        percent: window.usedPercent,
-        resetsAt: window.resetsAt,
-      }))
-    : []
-  const limitsAt = limits ? new Date(limits.readAt).toISOString() : null
-  const observed = [limitsAt, context?.at].filter((at): at is string => !!at).sort()
-  return {
-    windows,
-    ...engineContextUsage(context?.fact ?? null),
-    autoCompactAt: null,
-    model,
-    effort,
-    // The newest of what it reports: a context count after the limits read.
-    observedAt: observed.at(-1) ?? new Date().toISOString(),
-    limitsObservedAt: limitsAt,
-    ...(view ? { plan: view.plan } : {}),
-    engine: 'codex',
-  }
 }
 
 /** What codex's own TUI sends in Default mode when its plan is approved
@@ -619,12 +577,9 @@ export async function createCodexSession(
     const transcript = codexTranscriptPath(settingsDir, threadId, projectsDir(deps))
     const resumed = Boolean(placement.resumeThreadId) && !resumeNotFound && !freshThread
     session.model = agent.model
-    // A chat that chose no effort runs on ONE level that the selector shows, the
-    // model line names and every turn/start sends: the one the engine reports
-    // for the thread, else the model's default from the catalog (a real
-    // app-server can answer thread/start with `reasoningEffort: null`, and a
-    // turn without effort ran on a level nobody showed, REAL-121). With neither,
-    // no level is sent and the chat shows none.
+    // A chat that chose no effort runs on ONE level that the selector shows, the model line names and every
+    // turn/start sends: the engine's for the thread, else the model's catalog default (a real app-server can
+    // answer `reasoningEffort: null`, REAL-121). With neither, no level is sent and the chat shows none.
     const resolved = effectiveEffort(agent.model ?? lineModel, agent.reasoningEffort, deps.runtime)
     agent.setEffort(resolved)
     session.effort = resolved ?? null
@@ -1190,23 +1145,24 @@ export class CodexSessionBinding {
       () => this.turnOpen || this.agent.running || this.delivering > 0 || !!this.recovering,
       (item) => this.send(item),
       () => this.agent.running && !this.delivering && !this.recovering && !this.navigation.blocked,
-      () => {
-        void this.agent.interrupt()
-      },
+      // A reason when the turn could not be asked to end: codex's refusal, or none to end yet.
+      () => this.agent.interrupt().catch((refused: Error) => refused.message || 'ChatGPT refused to end the turn'),
     ))
   }
 
   private send(item: HeldSubmission): void {
     this.delivering++
-    void this.deliver(item.text, item.id || undefined, item.userText, item.accepted).finally(() => {
-      this.delivering--
-      this.held.next()
-    })
+    void this.deliver(item.text, item.id || undefined, item.userText, item.accepted)
+      .catch((refused: SteerRefused) => this.held.requeue(item, refused.message))
+      .finally(() => {
+        this.delivering--
+        this.held.next()
+      })
   }
 
   /** Server-advertised actions on an addressed waiting message. */
-  action(id: string, action: string): void {
-    this.held.action(id, action)
+  action(id: string, action: string): string | undefined {
+    return this.held.action(id, action)
   }
 
   /** Escape: the messages that still wait go back to their senders. */
@@ -1264,7 +1220,9 @@ export class CodexSessionBinding {
       .then((limits) => {
         // Without plan data a known context count still goes to the row.
         if (this.disposed || (!limits && !this.context)) return
-        const usage = codexPlanUsage(limits, this.session.model ?? null, this.session.effort ?? null, this.context)
+        const model = this.session.model ?? null
+        const compactAt = this.runtime.knownModel(model)?.autoCompactAt
+        const usage = codexPlanUsage(limits, model, this.session.effort ?? null, this.context, compactAt)
         sessionUsagePublisher(this.session).publish(usage, { deduplicate: false })
       })
   }
@@ -1327,9 +1285,10 @@ export class CodexSessionBinding {
       accepted?.()
       this.receipt(userText, submissionId, 'read', undefined, typeof answer === 'string' ? answer : undefined)
     } catch (error) {
+      // codex said no to the steer: not delivered, it waits for the next turn (send).
+      if (error instanceof SteerRefused && submissionId) throw error
       const info = classifyCodexError((error as Error).message)
-      // A chat command that failed started no turn: its failure is the answer,
-      // and the chat is free. A message's fate stays unconfirmed.
+      // A failed chat command started no turn: its failure is the answer. A message's fate stays unconfirmed.
       if (command) this.receipt(userText, submissionId, 'read', undefined, describeCodexError(info))
       else this.receipt(userText, submissionId, 'uncertain', describeCodexError(info))
     }
@@ -1337,8 +1296,7 @@ export class CodexSessionBinding {
 
   /** The session context the thread has not seen yet, recorded once codex took it. */
   private turnContext(): TurnContext | null {
-    // Recompute live from launchConfig + synced files so mid-conversation Base
-    // Prompt or CLAUDE.md/AGENTS.md edits reach the model on the very next turn.
+    // Recomputed live, so Base Prompt or CLAUDE.md/AGENTS.md edits reach the very next turn.
     const instructions = this.session.launchConfig
       ? developerInstructions(this.session.launchConfig)
       : this.hooks?.instructions

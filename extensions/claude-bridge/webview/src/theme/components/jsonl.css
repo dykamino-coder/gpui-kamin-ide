@@ -96,7 +96,7 @@
   border-radius: var(--radius-md);
   overflow: clip;
   background: transparent;
-  padding: 0 var(--chat-pad-x) var(--chat-pad-y);
+  padding: 0 var(--chat-pad-x) var(--chat-pad-y) var(--chat-gutter);
 }
 .asst-merge-container .jsonl-entry-assistant {
   background: transparent;
@@ -307,7 +307,7 @@
 .turn-steps-summary {
   display: flex; align-items: center; gap: 8px;
   min-height: calc(var(--fs-md) * var(--lh-relaxed));
-  max-width: calc(100% - var(--chat-pad-x)); margin-left: var(--chat-pad-x);
+  max-width: calc(100% - var(--chat-gutter)); margin-left: var(--chat-gutter);
   padding: 2px 8px 2px 0; border: 0; border-radius: var(--radius-sm);
   background: transparent; color: inherit; font: inherit; text-align: left;
 }

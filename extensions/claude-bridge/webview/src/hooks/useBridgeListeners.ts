@@ -3,12 +3,13 @@ import { receiveSubmission, noteSubmissionRows, forgetSubmissions, forgetModCapa
 import { dropQueueOnEngineSwitch } from '../signals/queue'
 import { setGeneratingImage } from '../signals/image-generation'
 import { forgetCompaction, noteCompactionRows } from '../signals/compaction'
-import { forgetOtherEngineUsage, setTabUsage } from '../signals/session-usage'
+import { forgetOtherEngineUsage, setTabCost, setTabUsage } from '../signals/session-usage'
 import { receiveAgentPreferences, receiveEngineAccount, receiveEngineModels, receiveLegacyModels } from '../signals/agent'
 import { useEffect } from 'preact/hooks'
 
 import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
 import { installWorkspaceFilePanel } from '../signals/workspace-file-panel'
+import { endEngineSwitch, engineSwitchSettledBy, installEngineSwitch } from '../signals/engine-switch'
 import { sessionSettings } from '@kamin/bridge-contracts/session-settings'
 import { LEGACY_ENGINE, type TabInfo } from '@kamin/bridge-contracts/types'
 import type { ElicitationRequest, PermissionRequest } from '@kamin/bridge-contracts/types'
@@ -22,7 +23,6 @@ import { mcpServers } from '../signals/customize'
 import { pickedEffortByTab, tabActivity, tabWaiting, sidebarMode, activeCustomizePanel, setTabHibernation } from '../signals/ui'
 import { applyEditorSelection, seedEditorSelection } from '../signals/file-viewer'
 import { showToast } from '../signals/toasts'
-import { failedToolNotice } from '@kamin/bridge-submissions'
 import { beginQuestionSnapshot, endQuestionSnapshot, forgetTabQuestions, reopenQuestion, settleQuestion, showQuestion, type WidgetType } from '../signals/widgets'
 
 const QUESTION_KINDS: Record<string, WidgetType> = {
@@ -350,6 +350,8 @@ export function useBridgeListeners(
     // the tab so dropdowns show the session's actual settings.
     const unsubSessionRestarted = bridge.onSessionRestarted((tabId: string, data) => {
       if (isClosedTab(tabId)) return
+      if (engineSwitchSettledBy(data)) endEngineSwitch(tabId)
+      if (engineSwitchSettledBy(data)) endEngineSwitch(tabId)
       const entry = terminalRegistry.get(tabId)
       // Горячая смена модели PTY не перезапускает: чистка выбрасывала живую
       // прокрутку консоли ни за что (INC-2026-0053). Отсутствие признака —
@@ -520,8 +522,7 @@ export function useBridgeListeners(
         // "Landed" means the conversation came back, not that the store is
         // non-empty: the live tail writes bookkeeping rows within seconds of the
         // switch, and those used to cancel the re-request (see tabOwesHistory).
-        // A few spaced attempts, because the re-requested replay can be
-        // superseded too.
+        // A few spaced attempts, because the re-requested replay can be superseded too.
         if (tabId === activeTabId.value) {
           const check = (attempt: number): void => {
             setTimeout(() => {
@@ -599,8 +600,7 @@ export function useBridgeListeners(
     }) ?? (() => {})
 
     const unsubSessionTitle = bridge.onSessionTitle((tabId: string, title: string) => {
-      // Только при фактической смене (см. D3 выше): title ретранслируется
-      // и без изменений.
+      // Только при фактической смене (см. D3 выше): title ретранслируется и без изменений.
       const cur = tabs.value.find(t => t.id === tabId)
       if (!cur || cur.sessionTitle === title) return
       tabs.value = tabs.value.map(t =>
@@ -608,11 +608,9 @@ export function useBridgeListeners(
       )
     })
 
-    // Live 5h / 7d limits + context fill from the CLI status line.
-    const unsubSessionUsage = bridge.onSessionUsage((tabId: string, usage) => {
-      if (isClosedTab(tabId)) return
-      setTabUsage(tabId, usage)
-    })
+    // Live 5h / 7d limits + context fill from the CLI status line; the conversation's cost (server).
+    const unsubSessionUsage = bridge.onSessionUsage((tabId: string, usage) => { if (!isClosedTab(tabId)) setTabUsage(tabId, usage) })
+    const unsubSessionCost = bridge.onSessionCost?.((tabId: string, cost) => { if (!isClosedTab(tabId)) setTabCost(tabId, cost) }) ?? (() => {})
 
     // The chat's composer takes back refused drafts, also those refused while
     // this view was reloading (claimed once the tabs are known).
@@ -718,11 +716,6 @@ export function useBridgeListeners(
       }
     })
 
-    const unsubMcpActivity = bridge.onMcpActivity((_tabId: string, call) => {
-      if (call.status !== 'failed' && call.status !== 'denied') return
-      showToast({ type: 'error', ...failedToolNotice(call), duration: 0 })
-    })
-
     // MCP servers
     const unsubMcpServersChanged = bridge.onMcpServersChanged((servers) => {
       mcpServers.value = servers
@@ -820,6 +813,7 @@ export function useBridgeListeners(
         typeof channel === 'string' ? QUESTION_KINDS[channel] : undefined)
     }) ?? (() => {})
     const unsubWorkspaceFiles = browserWorkspace ? installWorkspaceFilePanel() : () => {}
+    const unsubEngineSwitch = installEngineSwitch(bridge)
     if (browserWorkspace) sendToWorkspaceHost(vscodeApi, 'workspace:sync')
 
     if (!browserWorkspace && reconnectNonce.peek() > 0 && history) {
@@ -837,10 +831,8 @@ export function useBridgeListeners(
       }
     }
 
-    // Subscribing closes the event gap but cannot replay a list change already
-    // missed (before this page listened, while it reloaded or was hidden, or
-    // across a reconnect). Pull the host's numbered list now, every time; the
-    // revision keeps this reply from rolling newer events back.
+    // Subscribing cannot replay a list change already missed (before this page listened, while it reloaded or was
+    // hidden, or across a reconnect). Pull the host's numbered list now, every time; its revision keeps it in order.
     tabList.pull()
 
     return () => {
@@ -853,6 +845,7 @@ export function useBridgeListeners(
       unsubWorkspaceSnapshot()
       unsubWorkspaceQuestion()
       unsubWorkspaceFiles()
+      unsubEngineSwitch()
       unsubTabCreated()
       unsubTabClosed()
       unsubTabSwitched()
@@ -887,9 +880,9 @@ export function useBridgeListeners(
       unsubAskUser()
       unsubSessionTitle()
       unsubSessionUsage()
+      unsubSessionCost()
       unsubSessionActivity()
       unsubSubmission()
-      unsubMcpActivity()
       unsubMcpServersChanged()
       unsubMcpLoading()
       unsubMcpReady()
@@ -900,7 +893,6 @@ export function useBridgeListeners(
       stuckIdleTimers.forEach(clearTimeout)
       stuckIdleTimers.clear()
     }
-    // Re-run (tear down + re-subscribe) on a mid-session reconnect so stale subs
-    // can't wedge the chat — replaces the old full-iframe location.reload().
+    // Re-run (tear down + re-subscribe) on a mid-session reconnect so stale subs can't wedge the chat.
   }, [reconnectNonce.value])
 }

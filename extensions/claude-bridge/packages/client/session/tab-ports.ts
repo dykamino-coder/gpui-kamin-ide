@@ -13,7 +13,15 @@ export type PolicyMessage =
   | { type: 'session:workspace-permission'; sessionId: string; mode: ChatPermissionPolicy }
   | { type: 'session:change-effort'; effort: string }
   | { type: 'session:change-model'; model: string; basePrompt?: string }
-  | { type: 'session:switch-engine'; engine: AgentEngine; model: string; basePrompt?: string; shownTurn?: unknown }
+  | {
+      type: 'session:switch-engine'
+      engine: AgentEngine
+      model: string
+      basePrompt?: string
+      shownTurn?: unknown
+      /** This client keeps the chat it shows across the switch (session:restarted.historyKept). */
+      keepHistory?: true
+    }
   | { type: 'session:update-base-prompt'; basePrompt: string }
   | { type: 'codex:models' }
   | { type: 'engine:models'; engine: AgentEngine; preferences?: true }

@@ -35,6 +35,7 @@ import { handleJsonlDownloadRequest } from './session-ws-download-handlers'
 import { handleJsonlSegmentRequest } from './session-ws-segment-handlers'
 import { handleClientWsMessage } from './session-ws-policy'
 import { getSession } from './session-manager'
+import { refuseWire } from './session-wire-version'
 import type { ClientToServerMsg } from '../types/ws'
 import type { SocketContext, SocketMessage } from './session-ws-context'
 type Handlers = { [K in ClientToServerMsg['type']]?: (ctx: SocketContext, msg: SocketMessage<K>) => Promise<void> }
@@ -86,6 +87,7 @@ export async function dispatchSocketMessage(ctx: SocketContext, msg: ClientToSer
   const handler = Object.hasOwn(handlers, msg.type)
     ? (handlers[msg.type] as ((ctx: SocketContext, msg: ClientToServerMsg) => Promise<void>) | undefined)
     : undefined
+  if ((msg.type === 'session:create' || msg.type === 'session:resume') && refuseWire(ctx.ws, msg.wire)) return
   if (handler) return handler(ctx, msg)
   handleClientWsMessage(ctx.ws, msg, ctx.authenticatedSessionId ? getSession(ctx.authenticatedSessionId) : undefined)
 }

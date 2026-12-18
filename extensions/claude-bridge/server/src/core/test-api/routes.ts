@@ -12,6 +12,8 @@
 import { Hono } from 'hono'
 import { getAllSessions, getSession, getSessionTree, sendMcpCall } from '../pty/session-manager'
 import { getSessionWs } from '../pty/session-ws'
+import { sendFrameNow } from '../pty/session-wire'
+import type { ServerMessage } from '@kamin/bridge-contracts/mcp-protocol'
 import { createToken, listTokens } from '../auth/tokens'
 import { registeredTimers } from '../utils/registered-timers'
 
@@ -161,15 +163,13 @@ export function createTestRoutes(): Hono {
           jsonRpcId: undefined,
         })
 
-        ws.send(
-          JSON.stringify({
-            type: 'elicitation:request',
-            requestId,
-            toolName: 'test-elicitation',
-            message: body.message,
-            requestedSchema: body.requestedSchema,
-          }),
-        )
+        sendFrameNow(ws, {
+          type: 'elicitation:request',
+          requestId,
+          toolName: 'test-elicitation',
+          message: body.message,
+          requestedSchema: body.requestedSchema,
+        })
       })
 
       return c.json({ requestId, result })
@@ -187,8 +187,9 @@ export function createTestRoutes(): Hono {
       return c.json({ error: 'No WebSocket connection for session' }, 400)
     }
 
-    const body = await c.req.json()
-    ws.send(JSON.stringify(body))
+    // Any frame a test names, written as the session socket writes its own.
+    const body = (await c.req.json()) as ServerMessage
+    sendFrameNow(ws, body)
     return c.json({ sent: true })
   })
 

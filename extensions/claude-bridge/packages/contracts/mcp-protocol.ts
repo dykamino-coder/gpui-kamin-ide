@@ -1,4 +1,6 @@
 import type { CommandSnapshot } from './commands'
+import type { ConversationCostTotals } from './conversation-cost'
+import type { WireRefusal } from './wire-versions'
 import type {
   AgentEngine,
   AgentPreferencesPayload,
@@ -70,6 +72,8 @@ export type ServerMessage =
     }
   | {
       type: 'session:created'
+      /** The session wire both sides speak (the client's WIRE.session or lower); absent: 1. */
+      wire?: number
       sessionEndProtocol?: 1
       /** Newest submission format the server reads. */
       submissionWire?: number
@@ -94,6 +98,7 @@ export type ServerMessage =
   /** The CLI of a `cliPending` session runs (same session, same transcript). */
   | {
       type: 'session:started'
+      wire?: number
       sessionEndProtocol?: 1
       submissionWire?: number
       clientElicitation?: number
@@ -124,11 +129,11 @@ export type ServerMessage =
       error: string
       fatal?: boolean
       configurationRejected?: boolean
-      /** The server stops the session and relays its SessionEnd on this
-       *  socket first; session:closed ends it (sessionEndProtocol 1). */
+      /** The client's session wire is one this server cannot read (with retry: false). */
+      wireRefused?: WireRefusal
+      /** The server relays SessionEnd here first; session:closed ends it (sessionEndProtocol 1). */
       awaitClosed?: boolean
-      /** `false`: the same start would be refused again (signed-out or
-       *  disabled engine); no automatic retry until the user retries. */
+      /** `false`: the same start would be refused again (signed-out or disabled engine): no auto retry. */
       retry?: false
     }
   | {
@@ -194,8 +199,7 @@ export type ServerMessage =
       requestId: string
     }
   | {
-      /** After a reattach replay: the questions and tool calls the server still
-       *  holds for this session. The client closes any other open card of it. */
+      /** After a reattach replay: the questions and tool calls still held; the client closes any other card. */
       type: 'session:open-requests'
       elicitations: string[]
       mcpCalls: string[]
@@ -219,17 +223,20 @@ export type ServerMessage =
       /** Set when the chat moved to another engine (session:switch-engine). */
       engine?: AgentEngine
       engineSwitch?: import('./engine-switch-timing').EngineSwitchTiming
+      /** The joining engine goes on from the records the client shows: keep them (no reload). */
+      historyKept?: true
     }
   /** The engine switch was refused; the chat keeps running as it was. */
   | { type: 'session:engine-switch-failed'; error: string }
+  /** Where a running switch is: the client shows it beside the pick (engine-switch-timing). */
+  | { type: 'session:engine-switch-progress'; step: import('./engine-switch-timing').EngineSwitchStep }
   // Горячая смена модели (/model в живой PTY) — sessionId прежний, без реплея.
   | {
       type: 'session:model-changed'
       sessionId: string
       effort?: string | null
       model?: string | null
-      /** Горячая смена: PTY не перезапускался, консоль чистить нечего.
-       *  Сервер старого образца поля не шлёт — это настоящий перезапуск. */
+      /** Горячая смена: PTY не перезапускался; без поля (старый сервер) — настоящий перезапуск. */
       inPlace?: boolean
     }
   | {
@@ -245,10 +252,10 @@ export type ServerMessage =
   | { type: 'jsonl:sync-reset'; reason?: 'no-transcript'; head?: string; size?: number }
   | { type: 'jsonl:sync-begin'; from?: number; head?: string; size?: number }
   | { type: 'jsonl:sync-end'; head?: string; size?: number }
-  /** The answer to session:ping, at once. */
-  | { type: 'session:pong' }
+  | { type: 'session:pong' } // the answer to session:ping, at once
   | { type: 'session:title'; sessionId?: string; title: string }
   | { type: 'session:usage'; sessionId: string; usage: SessionUsage }
+  | { type: 'session:cost'; sessionId: string; cost: ConversationCostTotals }
   | {
       type: 'session:conversation-id'
       sessionId: string

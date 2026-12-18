@@ -131,6 +131,10 @@ export interface ExternalMcpServerInfo extends ExternalMcpServerConfig {
   resourceTemplates?: McpResourceTemplateInfo[]
   prompts?: McpPromptInfo[]
   error?: string
+  /** The MCP revision this server answered in initialize. */
+  protocolVersion?: string
+  /** The server answered a revision this client does not speak (mcp-revisions.ts). */
+  revisionRefusal?: import('./mcp-revisions.js').McpRevisionRefusal
 }
 
 export interface McpResourceInfo {

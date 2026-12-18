@@ -8,6 +8,7 @@ import { sendToClient } from './session-io'
 import { getSession, resizeTerminal, submitText, writeInput } from './session-manager'
 import type { SocketContext, SocketMessage } from './session-ws-context'
 import { dismissSubmissionReceipt } from './submission-receipts'
+import { noSubmissionQueue } from './submission-cut-in'
 export async function handleSessionEnd(ctx: SocketContext, msg: SocketMessage<'session:end'>): Promise<void> {
   ctx.cancelStartup('ended')
   const ending =
@@ -85,23 +86,25 @@ export async function handleSessionSubmissionAction(
   ctx: SocketContext,
   msg: SocketMessage<'session:submission-action'>,
 ): Promise<void> {
-  if (!ctx.authenticatedSessionId) return
-  const session = getSession(ctx.authenticatedSessionId)
-  if (session && typeof msg.id === 'string') {
-    const control = sessionCliControl(session)
-    if (control) control.action(msg.id, msg.action, msg.dialogEpoch, ctx.ws)
-    else if (session.agentInput?.action) session.agentInput.action(msg.id, msg.action)
-    else if (msg.action === 'interrupt')
-      sendToClient(ctx.ws, {
-        type: 'session:submission',
-        sessionId: session.id,
-        id: msg.id,
-        actionRejected: true,
-        warning: 'Interrupt and send is unavailable for this engine; use Stop to interrupt the current turn.',
-      })
-    if (msg.action === 'dismiss') dismissSubmissionReceipt(session, msg.id)
-  }
-  return
+  if (typeof msg.id !== 'string') return
+  const session = ctx.authenticatedSessionId ? getSession(ctx.authenticatedSessionId) : undefined
+  // Every action is answered: it runs (the queue publishes the outcome) or it is refused with the reason.
+  const control = session && sessionCliControl(session)
+  const refused = control
+    ? control.action(msg.id, msg.action, msg.dialogEpoch, ctx.ws)
+    : session?.agentInput?.action
+      ? session.agentInput.action(msg.id, msg.action)
+      : noSubmissionQueue(session?.state ?? 'exited')
+  if (msg.action === 'dismiss') {
+    if (session) dismissSubmissionReceipt(session, msg.id)
+  } else if (refused)
+    sendToClient(ctx.ws, {
+      type: 'session:submission',
+      sessionId: session?.id ?? ctx.authenticatedSessionId ?? '',
+      id: msg.id,
+      actionRejected: true,
+      warning: refused,
+    })
 }
 export async function handleSessionResize(ctx: SocketContext, msg: SocketMessage<'session:resize'>): Promise<void> {
   if (!ctx.authenticatedSessionId) return
