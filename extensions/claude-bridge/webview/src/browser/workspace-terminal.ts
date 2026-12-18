@@ -1,5 +1,5 @@
 import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
-import type { WebviewApi } from '../lib/webview-api'
+import { sendToWorkspaceHost, type WebviewApi } from '../lib/webview-api'
 
 interface Screen {
   ptyId: string; profile: { id: string }; cols: number; rows: number
@@ -93,7 +93,7 @@ export function attachWorkspaceTerminal(options: Options): { selectShell(shellId
     drain()
   }
   function sync(): void {
-    try { api.postMessage({ kind: 'send', channel: 'workspace:terminal-sync', args: [tabId] }) }
+    try { sendToWorkspaceHost(api, 'workspace:terminal-sync', tabId) }
     catch (error) { report(String(error)) }
   }
   function spawn(shellId?: string): void {

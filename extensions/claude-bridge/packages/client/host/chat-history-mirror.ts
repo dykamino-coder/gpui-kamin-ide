@@ -7,6 +7,7 @@ import { SOCKET_OPEN } from '../transport/socket.js'
 import { isChatStoredEntry } from '../session/chat-stored-entries.js'
 import type { ChatHistoryStore, HistoryRange } from './chat-history-store.js'
 import { TranscriptMirror } from './transcript-mirror.js'
+import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
 export const MIRROR_PAINT_RECORDS = 200
 
 export async function replayFromMirror(this: ChatHistoryStore, maxRecords = MIRROR_PAINT_RECORDS, to?: (channel: string, ...args: unknown[]) => void): Promise<number> {
@@ -20,7 +21,7 @@ export async function replayFromMirror(this: ChatHistoryStore, maxRecords = MIRR
   if (!records.length || stale() || this.memoryReaches(cursor.pos)) return 0
   this.todos.restoreMirror(records)
   if (to) to('jsonl-entries', this.tabId, records)
-  else this.window.webContents.send('jsonl-entries', this.tabId, records)
+  else emitPageEvent(this.window.webContents, 'jsonl-entries', this.tabId, records)
   return records.length
 }
 
@@ -75,7 +76,7 @@ export async function loadOlderPage(this: ChatHistoryStore, beforePos: number, c
     console.warn(`[transcript-mirror] older page unreadable: ${error instanceof Error ? error.message : String(error)}`)
   }
   if (this.disposed || this.mirror !== mirror || this.conversationId !== conversation) return
-  this.window.webContents.send('jsonl:older-page', this.tabId, {
+  emitPageEvent(this.window.webContents, 'jsonl:older-page', this.tabId, {
     beforePos,
     records,
     ...(records.length === 0 && beforePos > 0 ? { unavailable: true } : {}),
