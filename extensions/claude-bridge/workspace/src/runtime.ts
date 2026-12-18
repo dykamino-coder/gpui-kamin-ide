@@ -17,6 +17,7 @@ import type { SessionTabs } from '@kamin/bridge-client/host/session-tabs'
 import { openSessionRecord, sessionRecordOf } from '@kamin/bridge-client/host/session-record'
 import type { TabInfo } from '@kamin/bridge-contracts/types'
 import type { WebSocket } from 'ws'
+import { invokeFailure } from '@kamin/bridge-contracts/workspace-protocol'
 
 export interface SharedBackendOptions {
   root: string
@@ -186,9 +187,8 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
           await withEnvironment(options.environment, () => listener?.({ ...frame, args }))
         } catch (error) {
           if (frame.kind !== 'invoke') throw error
-          await host.sendTo(webview, { kind: 'invoke-reply', id: frame.id, generation: frame.generation,
-            ok: false, error: error instanceof Error ? error.message : 'Workspace dispatch failed',
-            errorCode: (error as { code?: string } | null)?.code }).catch(() => false)
+          await host.sendTo(webview, invokeFailure(frame, error, 'Workspace dispatch failed',
+            (error as { code?: string } | null)?.code)).catch(() => false)
         }
       },
       dispose() {
