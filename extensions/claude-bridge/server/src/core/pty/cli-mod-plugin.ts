@@ -3,7 +3,14 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 export const CLI_MOD_PLUGIN = fileURLToPath(new URL('../../cli-mod', import.meta.url))
-const CONDITION_MODULES = ['bridge-conditions.js', 'conditions.js', 'transport.js', 'input-delivery.js', 'version.js']
+const CONDITION_MODULES = [
+  'bridge-conditions.js',
+  'conditions.js',
+  'transport.js',
+  'input-delivery.js',
+  'protocol.js',
+  'version.js',
+]
 
 /** Materialize the condition-enabled entry in the session's private directory. */
 export function createConditionsPlugin(directory: string, created: string[]): string {
