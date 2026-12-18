@@ -1240,7 +1240,6 @@ async function switchEngineHeld(step: EngineSwitchStep): Promise<EngineSwitchRes
     return elapsed - previous
   }
   const prepareMs = lap()
-
   // An engine that ran in this chat before starts on its own last level (an
   // Antigravity model id names a level, which must not become Claude's); an
   // engine new to the chat takes the level the chat shows.
@@ -1322,6 +1321,7 @@ async function switchEngineHeld(step: EngineSwitchStep): Promise<EngineSwitchRes
     session = await createSession(ws, userName, tokenId, {
       ...prepared.launchConfig,
       carryRegistrations: prepared,
+      replaces: old, // Владелец нужен только на время открытия, а не в сохранённой конфигурации.
       segmentStart: { settingsDir: prepared.settingsDir, resume: nativeId },
       resumeConversationId: nativeId,
       reuseSettingsDir: prepared.settingsDir,
