@@ -272,7 +272,7 @@
   },
   "src/core/pty/claude-turn.test.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 4
+      "count": 5
     }
   },
   "src/core/pty/claude-turn.ts": {
@@ -320,6 +320,11 @@
       "count": 8
     }
   },
+  "src/core/pty/cli-submissions-send-now.test.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 5
+    }
+  },
   "src/core/pty/cli-submissions-unmatched.test.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 5
@@ -338,6 +343,11 @@
   "src/core/pty/codex-continuation.test.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 3
+    }
+  },
+  "src/core/pty/codex-held-submissions.test.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 5
     }
   },
   "src/core/pty/commands.test.ts": {
@@ -543,6 +553,11 @@
       "count": 1
     }
   },
+  "src/core/pty/session-conversation-owner.test.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 1
+    }
+  },
   "src/core/pty/session-core.ts": {
     "no-empty": {
       "count": 1
@@ -565,7 +580,7 @@
   },
   "src/core/pty/session-history-preview.test.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 5
+      "count": 7
     }
   },
   "src/core/pty/session-hook-identity.test.ts": {
@@ -611,9 +626,24 @@
       "count": 2
     }
   },
+  "src/core/pty/session-title-source-order.test.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 1
+    }
+  },
+  "src/core/pty/session-title-unified.test.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 3
+    }
+  },
   "src/core/pty/session-title.test.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 3
+    }
+  },
+  "src/core/pty/session-wake-title.test.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 1
     }
   },
   "src/core/pty/session-ws-configuration-handlers.ts": {
@@ -633,7 +663,7 @@
   },
   "src/core/pty/session-ws-hibernation.test.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 20
+      "count": 22
     },
     "@typescript-eslint/no-unused-vars": {
       "count": 1
