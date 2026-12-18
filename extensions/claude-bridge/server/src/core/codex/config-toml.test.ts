@@ -17,6 +17,7 @@ describe('codex lockdown', () => {
         'cli_auth_credentials_store = "file"',
         'web_search = "live"',
         'model_catalog_json = "C:\\\\data\\\\codex\\\\catalog.json"',
+        'suppress_unstable_features_warning = true',
         '',
         '[features]',
         'shell_tool = false',
@@ -48,6 +49,7 @@ describe('codex lockdown', () => {
     expect(args.filter((_, i) => i % 2 === 1)).toEqual([
       'web_search="disabled"',
       'model_catalog_json="/data/catalog.json"',
+      'suppress_unstable_features_warning=true',
       'features.shell_tool=false',
       'features.unified_exec=false',
       'features.view_image=false',

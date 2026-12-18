@@ -86,6 +86,8 @@ export function codexLockdownConfig(options: CodexLockdownOptions): TomlTable {
   return {
     web_search: options.webSearch ?? 'live',
     model_catalog_json: options.catalogPath,
+    // The under-development features below are Bridge's choice: Codex's warning about them is not the person's.
+    suppress_unstable_features_warning: true,
     features: {
       ...Object.fromEntries(CODEX_DISABLED_FEATURES.map((name) => [name, false])),
       ...Object.fromEntries(CODEX_ENABLED_FEATURES.map((name) => [name, true])),
