@@ -5,6 +5,7 @@ import type { JsonlBatcher } from './jsonl-batcher.js'
 import type { LiveStreamCache } from './live-stream-cache.js'
 import type { SessionActivity } from '../session/session-activity.js'
 import type { SessionUsage } from '@kamin/bridge-contracts/types'
+import type { ConversationCostTotals } from '@kamin/bridge-contracts/conversation-cost'
 
 /** A frame from the Bridge server, as it comes off the wire: the dispatch reads
  *  and checks each field it uses. */
@@ -80,6 +81,8 @@ export interface HandlerCtx {
   reconcileOpenRequests: (open: { elicitations: string[]; mcpCalls: string[] }) => void
   /** The last usage snapshot (limits, context), given back to a reloaded page. */
   noteUsage: (usage: SessionUsage) => void
+  /** The conversation's cost (session:cost), given back to a reloaded page. */
+  noteCost: (cost: ConversationCostTotals) => void
   notifySessionTitle: (title: string) => void
   notifyConversationId: (id: string, continues?: string) => void // continues: the chat's identity it takes over
   notifySessionInfo: (effort?: string, model?: string) => void
