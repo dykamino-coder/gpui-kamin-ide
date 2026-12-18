@@ -10978,6 +10978,30 @@ var init_owned_notices = __esm({
   }
 });
 
+// ../packages/contracts/attention.ts
+function attentionFor(occurrence) {
+  switch (occurrence.kind) {
+    case "question":
+    case "approval":
+      return "decision";
+    // The person stopped it: nothing to tell them.
+    case "turn-end":
+      return occurrence.status === "interrupted" ? null : "turn-ended";
+    case "session-lost":
+    case "connection-lost":
+      return "connection-lost";
+    case "background-task":
+      return occurrence.startedByPerson && occurrence.finished ? "task-finished" : null;
+    case "tool-call":
+      return null;
+  }
+}
+var init_attention = __esm({
+  "../packages/contracts/attention.ts"() {
+    "use strict";
+  }
+});
+
 // ../packages/host/main/notifications/toast-window.ts
 function setToastRouteHandler(handler2) {
   routeHandler = handler2;
@@ -11011,6 +11035,7 @@ function toastOwner(opts) {
 }
 function spawnToast(opts, forceOpts) {
   if (!forceOpts?.bypassEnabledGate && !notificationsEnabled()) return false;
+  if (!attentionFor(opts.kind === "question" ? { kind: "question" } : { kind: "turn-end", status: "completed" })) return false;
   const text4 = opts.title ? `${opts.title} \u2014 ${opts.message}` : opts.message;
   const owner2 = toastOwner(opts);
   let shown;
@@ -11046,6 +11071,7 @@ var init_toast_window = __esm({
     init_human_window();
     init_session_activation();
     init_owned_notices();
+    init_attention();
     init_owned_notices();
     routeHandler = null;
     notificationsEnabled = () => true;
@@ -71516,6 +71542,29 @@ var SessionIndicators = class {
   }
 };
 
+// src/display-gap.ts
+var DisplayGap = class {
+  constructor(report) {
+    this.report = report;
+  }
+  report;
+  last = "";
+  /** The session was made active (again): the switch is taken, not shown yet. */
+  activated(sessionId) {
+    this.emit(sessionId, false, true);
+  }
+  /** What the chat shows now, for the active session. */
+  changed(sessionId, showing) {
+    this.emit(sessionId, showing, false);
+  }
+  emit(sessionId, showing, always) {
+    const key2 = `${sessionId}:${String(showing)}`;
+    if (!always && key2 === this.last) return;
+    this.last = key2;
+    this.report(sessionId, showing);
+  }
+};
+
 // src/session-menu.ts
 var kaminide2 = __toESM(require("kaminide"), 1);
 var import_node_child_process13 = require("node:child_process");
@@ -71881,6 +71930,7 @@ var SessionsBridge = class {
     this.subs.push(
       kaminide5.sessions.onDidChangeActiveSession((s) => {
         this.onActive(s, true);
+        if (s) this.displayGap.activated(s.id);
         this.publishDisplayGap();
       })
     );
@@ -72097,21 +72147,19 @@ var SessionsBridge = class {
       permissionSelection: s.metadata?.bridgePermissionSelection
     };
   }
-  /** Mark the ACTIVE session as showing-or-not. Only the active one can be in
-   *  the gap: every other session's chat is not on screen at all, so a stale
-   *  flag left on it would render as a permanent spinner nothing would clear. */
+  /** Mark the ACTIVE session as showing-or-not (display-gap.ts). Only it can be in the gap:
+   *  a stale flag left on an off-screen session would be a spinner nothing clears. */
   publishDisplayGap() {
     const tm = this.host.getTabManager();
     const activeTab2 = tm.getActiveTabId();
     if (!activeTab2) return;
     const kid = this.tabToKamin.get(activeTab2);
     if (!kid) return;
-    const showing = getDisplayedTab() === activeTab2;
-    if (this.lastPublishedGap === `${kid}:${String(showing)}`) return;
-    this.lastPublishedGap = `${kid}:${String(showing)}`;
-    void kaminide5.sessions.updateSession(kid, { metadata: { bridgeShowing: showing } });
+    this.displayGap.changed(kid, getDisplayedTab() === activeTab2);
   }
-  lastPublishedGap = "";
+  displayGap = new DisplayGap((kid, showing) => {
+    void kaminide5.sessions.updateSession(kid, { metadata: { bridgeShowing: showing } });
+  });
   /** Native sessions whose chat tab was closed. Only the user opening the
    *  session again brings the tab back; the warm pool and a config change do not. */
   closedSessions = /* @__PURE__ */ new Set();

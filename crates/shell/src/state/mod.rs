@@ -5,6 +5,7 @@
 //! `tools` — тело активного тула слота.
 
 pub mod canvas_layers;
+pub(crate) mod chat_switch_retry;
 pub mod chrome;
 pub mod columns;
 pub mod consts;
