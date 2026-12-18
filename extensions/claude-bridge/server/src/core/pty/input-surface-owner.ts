@@ -125,10 +125,26 @@ export class InputSurfaceOwner {
       this.painted.clear()
       return
     }
-    const complete = Array.from(
-      { length: Math.max(regions.bottom, ...regions.footerRows) - regions.top + 1 },
-      (_, i) => regions.top + i,
-    ).every((row) => this.painted.has(row))
+    // Native CLIs replace only the status below an unchanged editor when a
+    // turn starts. That proves a busy input target, never an idle return. An
+    // incomplete editor/panel invalidates this proof until a full frame.
+    const busyFooter =
+      confirmed &&
+      this.facts.complete === true &&
+      !this.synchronizing &&
+      (this.owner === 'composer' || this.owner === 'busy') &&
+      regions.kind === 'busy' &&
+      regions.top === confirmed.top &&
+      regions.bottom === confirmed.bottom &&
+      regions.footerRows.join() === confirmed.footerRows.join() &&
+      regions.footerRows.every((row) => this.painted.has(row)) &&
+      [...this.painted].every((row) => row < regions.top || row > regions.bottom)
+    const complete =
+      busyFooter ||
+      Array.from(
+        { length: Math.max(regions.bottom, ...regions.footerRows) - regions.top + 1 },
+        (_, i) => regions.top + i,
+      ).every((row) => this.painted.has(row))
     if (!complete) {
       this.publish({ ...this.facts, kind: this.owner === 'panel' ? 'panel' : 'unknown', complete: false })
       return
