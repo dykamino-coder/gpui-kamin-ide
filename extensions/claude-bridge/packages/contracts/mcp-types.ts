@@ -1,4 +1,5 @@
 import type { AgentEngine } from './engine-types.js'
+import type { ToolCategory } from './client-tools.js'
 
 // MCP tool call from server
 export interface McpToolCall {
@@ -25,7 +26,7 @@ export interface PermissionRequest {
   requestId: string
   toolName: string
   input: Record<string, unknown>
-  category: 'read-only' | 'write' | 'shell' | 'git' | 'network' | 'agent' | 'task' | 'team' | 'ui'
+  category: ToolCategory
 }
 
 // Elicitation (interactive prompt from Claude)
