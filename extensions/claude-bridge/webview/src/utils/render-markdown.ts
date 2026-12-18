@@ -8,8 +8,7 @@ import { MarkdownCache } from './markdown-cache'
 // Bounded LRU cache so repeatedly re-rendering the same message text
 // (Preact re-renders the JSONL viewer on every scroll/reflow) doesn't keep
 // re-running highlight.js + all the regex passes. Keyed by the raw input;
-// eviction is simple FIFO once we hit the limit — sufficient because the
-// ordering we care about is "recently-rendered messages stay warm".
+// both keys and rendered output count toward the retained-byte limit.
 const renderCache = new MarkdownCache()
 
 function cacheGet(key: string): string | undefined {
