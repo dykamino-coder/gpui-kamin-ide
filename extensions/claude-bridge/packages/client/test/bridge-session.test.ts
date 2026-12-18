@@ -168,24 +168,24 @@ it('a refusal that would repeat is held instead of retried', async () => {
 })
 
 it('answers a client tool call, or denies it without a handler', async () => {
-  const answered = session({ toolCall: async (call) => ({ echoed: call.name }) })
+  const answered = session({ toolCall: async (call) => ({ echoed: call.toolName, input: call.input }) })
   answered.chat.connect()
   answered.net.latest().open()
   answered.net.latest().frame({ type: 'session:created', sessionId: 's', mcpTaskOwner: 'o' })
-  answered.net.latest().frame({ type: 'mcp:call', requestId: 'r1', name: 'read', taskOwner: 'o', sessionId: 's' })
+  answered.net.latest().frame({ type: 'mcp:call', requestId: 'r1', toolName: 'read', taskOwner: 'o', sessionId: 's' })
   await vi.advanceTimersByTimeAsync(0)
   expect(answered.net.latest().last('mcp:response')).toEqual({
     type: 'mcp:response',
     requestId: 'r1',
     taskOwner: 'o',
     sessionId: 's',
-    result: { echoed: 'read' },
+    result: { echoed: 'read', input: {} }, // the server sent no arguments: an empty input
   })
   const denied = session()
   denied.chat.connect()
   denied.net.latest().open()
   denied.net.latest().frame({ type: 'session:created', sessionId: 's2' })
-  denied.net.latest().frame({ type: 'mcp:call', requestId: 'r2', name: 'read' })
+  denied.net.latest().frame({ type: 'mcp:call', requestId: 'r2', toolName: 'read' })
   await vi.advanceTimersByTimeAsync(0)
   expect(denied.net.latest().last('mcp:denied')).toMatchObject({ requestId: 'r2', reason: 'This client executes no tools' })
   answered.chat.close()

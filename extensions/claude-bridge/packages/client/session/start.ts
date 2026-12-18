@@ -34,6 +34,10 @@ const PROTOCOL_FIELDS = ['type', 'token', 'cwd', 'cols', 'rows', 'protocolVersio
 /** A host's own fields of the start frame, as the server declares them. */
 export type StartFrameFields = Omit<Partial<SessionCreateMessage>, (typeof PROTOCOL_FIELDS)[number] | 'submissionWire'>
 
+/** What BridgeSessionOptions.start returns: the declared start fields, checked
+ *  by their types, and any further field a newer server reads. */
+export type SessionStartFields = StartFrameFields & { readonly [field: string]: unknown }
+
 export type SessionStartFrame = SessionCreateMessage | SessionResumeFrame
 
 /** `session:resume` asks the server not to start a new CLI when the stored
