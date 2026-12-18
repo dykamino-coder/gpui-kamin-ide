@@ -3,7 +3,7 @@ import path from 'node:path'
 
 // Rootless image layers contain subordinate-UID files. The test-home exit
 // handler runs outside Podman's user namespace and cannot remove those files.
-// Restore ownership only in this run's private graph root, after container rm.
+// Remove only this run's private graph root, after removing its container.
 export async function releaseBrowserStorage(run, home) {
   const info = run(['info', '--format', '{{.Store.GraphRoot}}'], { encoding: 'utf8', stdio: 'pipe' })
   if (info.error || info.status !== 0) throw new Error('Could not locate private browser image storage')
@@ -19,4 +19,12 @@ export async function releaseBrowserStorage(run, home) {
   console.log(`Browser private storage mapped owner: ${mapped.stdout.trim() || 'none'}`)
   const restored = run(['unshare', 'chown', '-R', '0:0', '--', root])
   if (restored.error || restored.status !== 0) throw new Error('Could not restore private browser image ownership')
+  const modes = run(['unshare', 'find', root, '-xdev', '-type', 'd', '!', '-perm', '-u=rwx', '-printf', '%m %p\n', '-quit'], { encoding: 'utf8', stdio: 'pipe' })
+  if (modes.error || modes.status !== 0) throw new Error('Could not inspect private image permissions')
+  console.log(`Browser private storage restricted directory: ${modes.stdout.trim() || 'none'}`)
+  const writable = run(['unshare', 'chmod', '-R', 'u+rwX', '--', root])
+  if (writable.error || writable.status !== 0) throw new Error('Could not restore private browser image permissions')
+  // Do this before the exit listener, so a cleanup failure fails the CI step.
+  await fs.rm(root, { recursive: true, force: true })
+  console.log('Browser private image storage removed')
 }
