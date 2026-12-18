@@ -1,3 +1,4 @@
+import type { ServerMessage } from '@kamin/bridge-contracts/mcp-protocol'
 import fs from 'node:fs'
 import { createHash } from 'node:crypto'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
@@ -15,9 +16,10 @@ runtimeCounter('switchTurns', () => turns.size)
 const observed = new WeakSet<object>()
 
 /** Capture semantic text actually sent to a client, never terminal escape sequences. */
-export function observeSwitchTurn(frame: Record<string, unknown>): void {
-  if (observed.has(frame)) return
-  observed.add(frame)
+export function observeSwitchTurn(message: ServerMessage): void {
+  if (observed.has(message)) return
+  observed.add(message)
+  const frame = message as Readonly<Record<string, unknown>>
   const id = frame.sessionId
   if (typeof id !== 'string') return
   if (frame.type === 'jsonl:entries') {

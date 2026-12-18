@@ -1,3 +1,4 @@
+import type { ClientMessage } from './client-frames.js'
 // The hook-configuration handshake of a session start. A reopened chat does
 // not wait for the client's hook upload: the server shows its history at once
 // and holds the CLI until `session:config-ready`. A cold start holds the CLI;
@@ -18,7 +19,7 @@ export interface ConfigHost<S extends SessionSocket> {
   socket(): S | null
   /** Whether `socket` is the current, open socket. */
   current(socket: S): boolean
-  send(frame: { type: string; [field: string]: unknown }): void
+  send(frame: ClientMessage): void
 }
 
 export class ConfigHandshake<S extends SessionSocket> {
@@ -75,6 +76,6 @@ export class ConfigHandshake<S extends SessionSocket> {
     if (!wait?.held || !wait.result) return
     this.wait = null
     if (!this.host.current(wait.sock)) return
-    this.host.send({ type: 'session:config-ready', attachId: wait.attachId, ...wait.result })
+    this.host.send({ type: 'session:config-ready', ...(wait.attachId ? { attachId: wait.attachId } : {}), ...wait.result })
   }
 }
