@@ -110,10 +110,8 @@ export function JsonlViewer(): JSX.Element {
   // Infinite scroll-up: `hiddenCountRef` (set during render) = how many older
   // entries are windowed off; `loadingMoreRef` is a one-shot lock so a burst of
   // scroll events can't double-grow the window before the render commits.
-  // Viewport stability on prepend is left to the browser's native CSS scroll
-  // anchoring (overflow-anchor:auto, on by default) — a manual scrollHeight-delta
-  // fights it AND mis-measures, because newly-mounted off-screen rows report
-  // content-visibility's 80px placeholder height until they scroll into view.
+  // Якорь нижней видимой строки восстанавливает общий useChatScrollPin:
+  // он учитывает поздние размеры content-visibility до отрисовки кадра.
   const hiddenCountRef = useRef(0)
   const loadingMoreRef = useRef(false)
   // Scroll-up beyond the held window: a fetch of the preceding disk page is in
@@ -438,7 +436,7 @@ export function JsonlViewer(): JSX.Element {
   const { toolResults } = model
   const receipts = currentTabId && segIdx >= segs.length - 1 ? submissions.value.get(currentTabId) : undefined
   const hideSys = hideSystemLines.value
-  const working = currentTabId ? (tabWorking.value.get(currentTabId) ?? false) : false
+  const working = currentTabId && segIdx >= segs.length - 1 ? (tabWorking.value.get(currentTabId) ?? false) : false
   const display = displayRows(
     model, currentEntries, receipts, hideSys, working, turnBoundaryContext(currentTabId), displayRef.current,
   )
@@ -560,12 +558,9 @@ export function JsonlViewer(): JSX.Element {
             // output changes when its immutable entry changes (including older-page
             // fusion under the same UUID), or when tool results/flags change.
             const cache = rowCacheRef.current
-            // The in-flight turn — last assistant + any trailing attachment/system
-            // rows the CLI appends after it — churns through the stub→canonical
-            // hand-off and must never be cached. Keep a generous uncached tail that
-            // comfortably exceeds the trailing-metadata a single turn appends.
-            const LIVE_TAIL_UNCACHED = 12
-            const liveCutoff = total - LIVE_TAIL_UNCACHED
+            // Неизменённые записи хвоста сохраняют draw: передача stub → canonical
+            // меняет entry, а новые результаты инструментов меняют ver. Только
+            // потоковый объект может менять содержимое без новой ссылки.
             const usedCacheKeys = new Set<string>()
 
             const renderRow = (e: JsonlEntryData, i: number): JSX.Element | null => {
@@ -574,7 +569,7 @@ export function JsonlViewer(): JSX.Element {
               // ones are pure noise during rate-limit back-off storms.
               if (isApiErrorEntry(e) && i + 1 < total && isApiErrorEntry(displayedEntries[i + 1]!)) return null
               const cacheKey = e.uuid ?? e.message?.id
-              const cacheable = cacheKey != null && i < liveCutoff && !e.__streaming
+              const cacheable = cacheKey != null && !e.__streaming
               let draw: ReturnType<typeof prepareJsonlRow>
               if (cacheable && cacheKey != null) {
                 usedCacheKeys.add(cacheKey)
@@ -733,7 +728,7 @@ export function JsonlViewer(): JSX.Element {
           })()
         )}
         <ImageProgress tabId={currentTabId} />
-        {currentTabId && compactingTabs.value.has(currentTabId) && (
+        {!working && currentTabId && compactingTabs.value.has(currentTabId) && (
           <div
             role="status"
             style="display:flex;align-items:center;gap:8px;padding:10px 4px 2px;color:var(--text-muted);font-size:var(--fs-xs)"

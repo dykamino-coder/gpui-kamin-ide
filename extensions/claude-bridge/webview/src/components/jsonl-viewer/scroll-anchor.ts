@@ -1,11 +1,4 @@
-// Where the reader is in a chat, as a row and an offset inside it.
-//
-// A pixel scrollTop names a place only in the window it was taken in. On
-// return to a tab the drawn window is rebuilt (its cap, the rows let go at the
-// top, a prepended page), so the same pixel lands on another row or at the end.
-// The top visible row and how far it sits above or below the viewport top
-// survive that: restore draws a window that contains the row, then puts the row
-// back at the same offset.
+// Нижняя видимая строка и её смещение сохраняют позицию при расширении окна истории.
 
 export interface ScrollAnchor {
   key: string
@@ -29,27 +22,26 @@ type RowEl = { getAttribute(name: string): string | null; getBoundingClientRect(
 type Host = { getBoundingClientRect(): Box }
 type Rows = { querySelectorAll(selector: string): ArrayLike<RowEl> }
 
-/** The first drawn row that reaches below the viewport top. Rows are in
- *  document order, so their positions are monotonic: a binary search reads
- *  O(log n) boxes per scroll event, not every row. */
+/** Нижняя видимая строка: двоичный поиск читает O(log n) прямоугольников. */
 export function captureAnchor(host: Host, container: Rows): ScrollAnchor | null {
   const rows = container.querySelectorAll(`[${ROW_KEY_ATTR}]`)
   if (rows.length === 0) return null
-  const top = host.getBoundingClientRect().top
+  const box = host.getBoundingClientRect()
   let lo = 0
   let hi = rows.length - 1
   let found = -1
   while (lo <= hi) {
     const mid = (lo + hi) >> 1
-    if (rows[mid]!.getBoundingClientRect().bottom > top) {
+    if (rows[mid]!.getBoundingClientRect().top < box.bottom) {
       found = mid
-      hi = mid - 1
-    } else lo = mid + 1
+      lo = mid + 1
+    } else hi = mid - 1
   }
   if (found < 0) return null
   const row = rows[found]!
+  if (row.getBoundingClientRect().bottom <= box.top) return null
   const key = row.getAttribute(ROW_KEY_ATTR)
-  return key == null ? null : { key, offset: row.getBoundingClientRect().top - top }
+  return key == null ? null : { key, offset: row.getBoundingClientRect().top - box.top }
 }
 
 /** Put the anchored row back at its offset. False when the row is not drawn. */

@@ -22,7 +22,6 @@ import { NoSessionEmptyContent, RestoringContent, StartupFailure } from '../comp
 import { JsonlViewer } from '../components/jsonl-viewer/JsonlViewer'
 import { ToolCounterToast } from '../components/chat-header/ToolCounterToast'
 import { LiveLoopWarning } from '../components/chat-header/LoopWarning'
-import { ActivityStrip } from '../components/chat-header/ActivityStrip'
 import { WidgetsPanel } from '../components/widgets/WidgetsPanel'
 import { InputBar } from '../components/input-bar/InputBar'
 import { Tooltip } from '../components/overlays/Tooltip'
@@ -66,9 +65,8 @@ export function ChatRoot({ aboveInput }: { aboveInput?: ComponentChildren } = {}
   // sent every transcript to the chat twice at each start).
   useInit(bridge, 'chat')
 
-  // Корень подписан ТОЛЬКО на activeTabId/initializing: per-frame сигналы
-  // (thinking-превью, OSC-активность, цвета) ушли в <ActivityStrip/> —
-  // раньше корень ререндерил всё дерево каждый кадр стрима (аудит #70 D1).
+  // Корень не подписан на потоковые сигналы: единственное состояние
+  // выполняющегося хода отображается внутри ленты.
   const tabId = activeTabId.value
 
   const overlays = (
@@ -114,7 +112,6 @@ export function ChatRoot({ aboveInput }: { aboveInput?: ComponentChildren } = {}
         <ContentArea>
           <ChatPanelContents />
         </ContentArea>
-        <ActivityStrip />
         <LiveLoopWarning bridge={bridge} tabId={tabId} />
         <WidgetsPanel />
         <InputBar>{aboveInput}</InputBar>
