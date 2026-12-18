@@ -9,6 +9,7 @@ import { notifyTaskChanged } from './mcp-tool-notify'
 import { sendToClient } from './session-io'
 import { traceSent } from './mcp-trace'
 import { McpTaskStore, taskDeadline, taskPending, taskView, type TaskRecord } from './mcp-task-store'
+import type { TaskCancelReason } from './mcp-task-record'
 import { errorLog } from '../logging'
 import { commandsChanged } from './commands-change'
 import { waitForTask } from './mcp-task-wait'
@@ -210,6 +211,7 @@ async function drainOnce(): Promise<void> {
       const legacyUnresolved = task.delivered && !task.delivery && task.status === 'working'
       if (Date.now() >= taskDeadline(task) && (!task.cancelRequested || legacyUnresolved)) {
         task = (await mcpTasks.update(task.owner, task.taskId, (record) => {
+          if (!record.cancelRequested) record.cancelReason = 'deadline'
           record.cancelRequested = true
           if (!record.delivered) {
             record.status = 'cancelled'
@@ -257,10 +259,15 @@ export async function createMcpTask(
 /** Stops a task the user interrupted: an undelivered one never starts, a
  *  delivered one is cancelled on the client host (the drain loop repeats the
  *  cancel until the client settles it). */
-export async function cancelMcpTask(session: PtySession, taskId: string): Promise<TaskRecord | undefined> {
+export async function cancelMcpTask(
+  session: PtySession,
+  taskId: string,
+  reason: TaskCancelReason,
+): Promise<TaskRecord | undefined> {
   const owner = session.mcpEndpoint?.id
   if (!owner) return
   const task = await mcpTasks.update(owner, taskId, (record) => {
+    if (!record.cancelRequested) record.cancelReason = reason
     record.cancelRequested = true
     if (!record.delivered) {
       record.status = 'cancelled'
@@ -280,7 +287,7 @@ export async function cancelEndedSessionTasks(session: PtySession): Promise<void
   for (const task of await mcpTasks.working()) {
     if (task.owner !== owner) continue
     try {
-      const ended = await cancelMcpTask(session, task.taskId)
+      const ended = await cancelMcpTask(session, task.taskId, 'session-ended')
       if (ended) notifyMcpTask(session.id, ended)
     } catch (error) {
       errorLog('Session task cancellation failed; task remains pending', { taskId: task.taskId, error: String(error) })
