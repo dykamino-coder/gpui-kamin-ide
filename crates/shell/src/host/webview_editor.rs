@@ -62,10 +62,10 @@ pub(crate) fn handle(tx: &Sender<ShellEvent>, channel: &str, value: &Value) -> b
 pub(crate) fn close(id: &str) {
     let owner = super::webview_owner::key(id);
     VIEW_STATES.lock().unwrap().remove(&owner);
-    crate::web::dispose(id);
-    crate::host::webview_documents::drop_html(&owner);
-    super::webview_state::forget(&owner);
-    super::webview_page::forget(&owner);
+    crate::web::dispose_then(id, move || {
+        crate::host::webview_documents::drop_html(&owner);
+        super::webview_state::forget(&owner);
+    });
 }
 
 type ViewStates = std::collections::HashMap<String, (bool, bool, i64)>;
