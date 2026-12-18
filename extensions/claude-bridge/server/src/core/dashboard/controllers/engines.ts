@@ -9,7 +9,7 @@ import { getDb } from '../../stats/database/lifecycle'
 import { derivedSource } from '../../stats/database/rollup'
 import { emptyAccountSnapshot } from '../../engine/account-snapshot'
 import { accountRequestError } from '../../engine/account-error'
-import { projectAccountSnapshot } from '../../../shared/engine-observations'
+import { projectAccountSnapshot } from '@kamin/bridge-contracts/engine-observations'
 import { observationTime } from '../../engine/observation'
 import type { EngineAuthObservation } from '../../engine/admin-driver'
 

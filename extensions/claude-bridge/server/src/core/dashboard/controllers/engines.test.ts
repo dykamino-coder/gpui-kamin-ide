@@ -76,7 +76,7 @@ describe('registry-driven administrative inventory', () => {
   it.each(ADMIN_ENGINES.map(({ id }) => id))(
     '%s: an open card shows the models again once its CLI recovers within the catalog cache',
     async (id) => {
-      const { mergeEngineObservation } = await import('../../../shared/engine-observations')
+      const { mergeEngineObservation } = await import('@kamin/bridge-contracts/engine-observations')
       const { app, deps } = fixture()
       const source = '2026-12-03T00:00:00.000Z'
       vi.mocked(deps.details).mockResolvedValue({

@@ -14,6 +14,15 @@
 .user-message-meta > span:first-child { font-size: inherit !important; }
 .user-message-meta .msg-actions { margin-left: auto; }
 .user-message-meta .msg-action-btn { min-height: 28px; min-width: 28px; }
+.user-attachment-chip {
+  display: inline-block;
+  max-width: 100%;
+  padding: 4px 8px;
+  border: 1px solid var(--vscode-panel-border, var(--border-color));
+  border-radius: var(--radius-sm, 6px);
+  background: var(--vscode-input-background, var(--bg-base));
+  overflow-wrap: anywhere;
+}
 .user-bubble {
   box-sizing: border-box;
   width: fit-content;

@@ -27,13 +27,13 @@ describe('display rows during streaming', () => {
     const model = modelFor(source)
     const view = displayRows(model, source, queued, hide, true, boundary)
     expect(view.folds.size).toBe(1)
-    expect(view.hiddenSystemCount).toBe(hide ? 1 : 0)
+    expect(view.hiddenSystemCount).toBe(0)
     for (let i = 0; i < 10; i++) {
       const id = i % 2 ? 'a' : 'b'
       source[i % 2 ? 3 : 4] = stream(id, String(i))
       const next = displayRows(model, source, queued, hide, true, boundary, view)
       const all = mergeSubmissionRows(source, pendingSubmissionRows(source, queued))
-      const fresh = foldTurnSteps(hide ? all.filter(row => !isHideableSystemLine(row)) : all, { working: true })
+      const fresh = foldTurnSteps(all, { working: true })
       expect(next).toBe(view)
       expect(next.rows).toEqual(fresh.rows)
       expect(next.rows.at(-1)?.submissionId).toBe('next')

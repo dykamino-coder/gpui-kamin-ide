@@ -241,7 +241,7 @@ function AgentReader({ info, onBack }: { info: AgentInfo; onBack: () => void }):
                 <i class="fas fa-rotate-right" aria-hidden="true" /> Retry
               </button>}
             </div>
-          : entries.map((entry, i) => <JsonlEntry key={i} entry={entry} />)}
+          : entries.map((entry, i) => <JsonlEntry key={i} entry={entry} transcriptScope="agent" />)}
       </div>
     </div>
   )

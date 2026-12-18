@@ -1,9 +1,9 @@
 import type { RequestLogEntry, ServerConfig, ExtendedStats, UserTimeSeriesEntry } from '../types'
 import { getSessionToken, isAuthenticated } from '../signals/auth'
 import type { PlanUsageData as UsageData } from '../../../shared/plan-usage'
-import type { McpUsageReport } from '../../../shared/mcp-report'
+import type { McpUsageReport } from '@kamin/bridge-contracts/mcp-report'
 import type { DashboardEngine, DashboardEngineId } from '@kamin/bridge-contracts/dashboard-engines'
-import type { EngineAccountError, EngineAccountStatus, EngineDeviceLogin } from '../../../shared/engine-account'
+import type { EngineAccountError, EngineAccountStatus, EngineDeviceLogin } from '@kamin/bridge-contracts/engine-account'
 import type { NetworkSnapshot } from '../../../shared/network-check'
 import type { SessionRow } from './ws-client'
 import {
@@ -243,9 +243,9 @@ export interface UserEngineSummary {
 }
 
 import type { EngineRateLimits } from '../../../shared/engine-rate-limits'
-import type { CostSeries, EngineSpend } from '../../../shared/engine-spend'
+import type { CostSeries, EngineSpend } from '@kamin/bridge-contracts/engine-spend'
 export type { EngineRateLimits, EngineLimitBucket, EngineLimitWindow } from '../../../shared/engine-rate-limits'
-export type { CostSeries, EngineSpend } from '../../../shared/engine-spend'
+export type { CostSeries, EngineSpend } from '@kamin/bridge-contracts/engine-spend'
 
 export interface EngineCostSummary {
   apiEquivalentUsd: number

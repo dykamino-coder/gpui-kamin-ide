@@ -87,3 +87,32 @@ it('the workspace host settles only the named tab and kind', () => {
   for (const receiver of state.receivers) receiver({ kind: 'event', channel: 'workspace:question-resolved', args: ['q', 'b', 'ask-user-question'] })
   expect(cards()).toEqual([['a', 'askUser', 'q', false]])
 })
+
+it.each(['claude', 'codex', 'antigravity'])('%s retains closed cards without reopening them on late delivery errors or replay', (tabId) => {
+  const on = listen()
+  on.onElicitationRequest(tabId, { requestId: 'q', message: 'Question' })
+  on.onPermissionRequest(tabId, { requestId: 'p', toolName: 'Bash', input: {}, category: 'shell' })
+  markAnswered(tabId, 'elicitation', 'q')
+  on.onElicitationResolved(tabId, { requestId: 'q', closed: 'connection-lost' })
+  on.onPermissionResolved(tabId, { requestId: 'p', closed: 'connection-lost' })
+  expect(activeWidgets.value.map(w => [w.type, w.resolved, w.closed, w.receiptDue])).toEqual([
+    ['elicitation', true, 'connection-lost', undefined], ['permission', true, 'connection-lost', undefined],
+  ])
+  on.onQuestionUndelivered(tabId, { requestId: 'q', kind: 'elicitation', reason: 'late failure' })
+  on.onElicitationRequest(tabId, { requestId: 'q', message: 'Question' })
+  for (const receiver of state.receivers) {
+    receiver({ kind: 'event', channel: 'workspace:snapshot-start', args: [] })
+    receiver({ kind: 'event', channel: 'workspace:snapshot-end', args: [] })
+  }
+  expect(cards()).toEqual([[tabId, 'elicitation', 'q', true], [tabId, 'permission', 'p', true]])
+})
+
+it('a reconnect and re-offer without a resolution keeps the question live', () => {
+  const on = listen()
+  const request = { requestId: 'q', message: 'Question' }
+  on.onElicitationRequest('a', request)
+  on.onElicitationRequest('a', request)
+  expect(cards()).toEqual([['a', 'elicitation', 'q', false]])
+  on.onElicitationResolved('a', { requestId: 'q' })
+  expect(cards()).toEqual([])
+})

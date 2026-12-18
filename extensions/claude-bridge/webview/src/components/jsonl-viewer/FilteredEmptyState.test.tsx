@@ -66,7 +66,7 @@ describe('FilteredEmptyState', () => {
 })
 
 describe('JsonlViewer filtered-empty state', () => {
-  it('shows hidden notice when all entries are hidden and reveals them on Show click', () => {
+  it('keeps service-only history in one expandable step block', () => {
     const hookRow = (uuid: string, ord: number): JsonlEntryData =>
       ({
         type: 'system',
@@ -85,16 +85,15 @@ describe('JsonlViewer filtered-empty state', () => {
     act(() => render(<JsonlViewer />, root))
 
     expect(hideSystemLines.value).toBe(true)
-    expect(root.textContent).toContain('2 system lines hidden')
+    expect(root.textContent).toContain('2 system events')
     expect(root.textContent).not.toContain('No messages yet.')
 
-    const showBtn = root.querySelector('button')!
-    expect(showBtn.textContent).toBe('Show')
+    const showBtn = root.querySelector<HTMLButtonElement>('.turn-steps-summary')!
     act(() => showBtn.click())
 
-    expect(hideSystemLines.value).toBe(false)
-    expect(bridgeMock.setLayout).toHaveBeenCalledWith({ hideSystemLines: false })
-    expect(root.querySelectorAll('details.hook-summary')).toHaveLength(2)
+    expect(root.querySelectorAll('.service-entry')).toHaveLength(2)
+    expect(root.querySelector('details.service-entry')).toBeNull()
+    expect(root.textContent).toContain('SessionEnd hook did not finish')
   })
 
   it('keeps the empty status when a segment has only non-rendering rows', () => {
