@@ -558,7 +558,7 @@ export class TabManager {
   ): void {
     if (typeof tabId === 'string') {
       const connection = this.tabs.get(tabId)?.connection
-      // An undelivered answer keeps the question; its connection says so to the card.
+      // The owning connection retains offline answers until the same session reconnects.
       if ((connection?.respondElicitation(requestId, action, content) ?? 'unknown') === 'unknown')
         this.settleQuestion('elicitation', tabId, requestId)
       return
