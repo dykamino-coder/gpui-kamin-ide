@@ -8,6 +8,7 @@ export { type InputSurface } from './input-surface-owner'
 import { InputSurfaceOwner } from './input-surface-owner'
 import { TerminalScreenRows } from './terminal-screen-rows'
 import { TerminalRowDamage } from './terminal-row-damage'
+import { moveRowProof } from './terminal-row-move'
 import type { TerminalCursor } from './terminal-frame'
 import { runtimeCounter } from '../utils/runtime-counters'
 
@@ -17,16 +18,24 @@ runtimeCounter('terminalModels', () => models)
 export class TerminalInputScreen extends InputSurfaceOwner {
   private disposed = false
   private terminal = new headless.Terminal({ cols: 120, rows: 80, scrollback: 0, allowProposedApi: true })
-  private rows = new TerminalScreenRows(this.terminal, () => {
-    // Retained rows keep their print/erase provenance when the viewport scrolls.
-    // A returning editor can span PTY packets on either side of that scroll.
-    for (const proof of [this.painted, this.erased]) {
-      const retained = [...proof]
-      proof.clear()
-      for (const row of retained) if (row > 0) proof.add(row - 1)
-    }
-    this.confirmed = undefined
-  })
+  private rows = new TerminalScreenRows(
+    this.terminal,
+    () => {
+      // Retained rows keep their print/erase provenance when the viewport scrolls.
+      // A returning editor can span PTY packets on either side of that scroll.
+      for (const proof of [this.painted, this.erased]) {
+        const retained = [...proof]
+        proof.clear()
+        for (const row of retained) if (row > 0) proof.add(row - 1)
+      }
+      this.confirmed = undefined
+    },
+    () => this.observe(),
+    (start, end, delta) => {
+      moveRowProof(this.changedRows, start, end, delta)
+      this.moveRows(start, end, delta)
+    },
+  )
   readonly changedRows = new TerminalRowDamage(
     () => this.rows.origin,
     () => this.terminal.rows,

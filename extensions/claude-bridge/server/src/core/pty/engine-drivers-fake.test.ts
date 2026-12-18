@@ -60,10 +60,10 @@ vi.mock('./engine-drivers', async (original) => {
         childSessions: [],
         pendingElicitations: new Map(),
         mcpLog: [],
-        registeredTools: [],
-        registeredResources: [],
-        registeredResourceTemplates: [],
-        registeredPrompts: [],
+        registeredTools: launch.config.carryRegistrations?.registeredTools ?? [],
+        registeredResources: launch.config.carryRegistrations?.registeredResources ?? [],
+        registeredResourceTemplates: launch.config.carryRegistrations?.registeredResourceTemplates ?? [],
+        registeredPrompts: launch.config.carryRegistrations?.registeredPrompts ?? [],
         cliConversationId: null,
         bearerHash: launch.config.bearerHash,
         launchConfig: { ...launch.config, carryRegistrations: undefined },
@@ -190,6 +190,7 @@ describe('a third engine through the driver registry', () => {
     expect(h.launches[1]!.config).toMatchObject({ engine: 'fake', model: 'another-model', effort: 'low', cwd: '/work' })
     expect(h.launches[1]!.config.resumeConversationId).toBeUndefined()
     expect(h.launches[1]!.config).toMatchObject({ basePrompt: 'Standing rules', bearerHash: 'bearer-hash' })
-    expect(h.launches[1]!.config.carryRegistrations?.registeredTools).toEqual([tool])
+    expect(next.registeredTools).toEqual([tool])
+    expect(h.launches[1]!.config.carryRegistrations).toBeUndefined()
   })
 })

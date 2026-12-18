@@ -1,5 +1,6 @@
 // Session lifecycle frames of a tab: created, started, restarted, exited, failed.
 import type { ReadyHandlerCtx, ServerFrame } from './server-frame-types.js'
+import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
 
 /** Handles a session lifecycle frame; false when the frame is not one. */
 export function sessionFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean {
@@ -14,7 +15,7 @@ export function sessionFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean {
       // tab already has them. Sending compacted=true wiped the chat and
       // caused a visible flash before replay re-populated. Real CLI
       // compaction is handled server-side via jsonl:status compacted:true.
-      ctx.window.webContents.send('jsonl-status', ctx.tabId, { status: 'searching' })
+      emitPageEvent(ctx.window.webContents, 'jsonl-status', ctx.tabId, { status: 'searching' })
       // ConnectionManager intercepts both no-session and legacy not-found
       // replies before this successful-session path.
       ctx.noteIdentityConfirmed()
@@ -29,7 +30,7 @@ export function sessionFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean {
       const engine = rules.isAgentEngine(msg.engine) ? msg.engine : undefined
       const engineNotice = typeof msg.engineNotice === 'string' && msg.engineNotice ? msg.engineNotice : undefined
       if (msg.effort || msg.model || engine || engineNotice) {
-        ctx.window.webContents.send('session-restarted', ctx.tabId, {
+        emitPageEvent(ctx.window.webContents, 'session-restarted', ctx.tabId, {
           sessionId: msg.sessionId,
           effort: msg.effort,
           model: msg.model,
@@ -54,7 +55,7 @@ export function sessionFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean {
       ctx.setState({ status: 'authenticated', sessionId: msg.sessionId })
       if (msg.settingsDir) ctx.setSettingsDir(msg.settingsDir)
       const engine = rules.isAgentEngine(msg.engine) ? msg.engine : undefined
-      ctx.window.webContents.send('session-restarted', ctx.tabId, {
+      emitPageEvent(ctx.window.webContents, 'session-restarted', ctx.tabId, {
         sessionId: msg.sessionId,
         effort: msg.effort,
         model: msg.model,
@@ -69,13 +70,13 @@ export function sessionFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean {
 
     case 'session:output': {
       const mark = ctx.markConsoleFrame?.(msg.total)
-      if (mark === undefined) ctx.window.webContents.send('pty-output', ctx.tabId, msg.data)
-      else ctx.window.webContents.send('pty-output', ctx.tabId, msg.data, mark)
+      if (mark === undefined) emitPageEvent(ctx.window.webContents, 'pty-output', ctx.tabId, msg.data)
+      else emitPageEvent(ctx.window.webContents, 'pty-output', ctx.tabId, msg.data, mark)
       break
     }
 
     case 'session:exit':
-      ctx.window.webContents.send('pty-exit', ctx.tabId, msg.code)
+      emitPageEvent(ctx.window.webContents, 'pty-exit', ctx.tabId, msg.code)
       ctx.setState({ status: 'disconnected' })
       // Break the ghost-resume blink BEFORE the reconnect: if this was a resume
       // that authenticated then died fast, drop the dead conversationId so the
@@ -91,7 +92,7 @@ export function sessionFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean {
         break
       }
       if (msg.fatal === false)
-        ctx.window.webContents.send('session-restarted', ctx.tabId, { inPlace: true, engineNotice: msg.error })
+        emitPageEvent(ctx.window.webContents, 'session-restarted', ctx.tabId, { inPlace: true, engineNotice: msg.error })
       else {
         // The server says the same start would be refused again: keep the
         // reason on the tab instead of starting a session per retry.
@@ -103,7 +104,7 @@ export function sessionFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean {
     case 'session:model-changed':
       // Горячая смена модели (/model в живой PTY): sessionId прежний, реплей
       // и JSONL-кэш НЕ трогаем — обновляем только UI-плашки.
-      ctx.window.webContents.send('session-restarted', ctx.tabId, {
+      emitPageEvent(ctx.window.webContents, 'session-restarted', ctx.tabId, {
         sessionId: msg.sessionId,
         effort: msg.effort,
         model: msg.model,
@@ -121,7 +122,7 @@ export function sessionFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean {
       ctx.setState({ status: 'authenticated', sessionId: msg.sessionId })
       // An engine switch keeps the chat: the tab now runs the other engine.
       const engine = rules.isAgentEngine(msg.engine) ? msg.engine : undefined
-      ctx.window.webContents.send('session-restarted', ctx.tabId, {
+      emitPageEvent(ctx.window.webContents, 'session-restarted', ctx.tabId, {
         sessionId: msg.sessionId,
         effort: msg.effort,
         model: msg.model,
@@ -141,7 +142,7 @@ export function sessionFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean {
       // Nothing restarted: the tab stays on its engine and model, and the
       // reason reaches the user (the chat panel shows engineNotice as a toast).
       ctx.settleEngineSwitch?.(false)
-      ctx.window.webContents.send('session-restarted', ctx.tabId, {
+      emitPageEvent(ctx.window.webContents, 'session-restarted', ctx.tabId, {
         inPlace: true,
         engineNotice: `Could not switch the agent: ${msg.error}`,
       })

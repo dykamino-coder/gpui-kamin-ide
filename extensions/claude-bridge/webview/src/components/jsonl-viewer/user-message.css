@@ -2,11 +2,18 @@
   padding: 0;
   background: transparent;
 }
-.user-message .entry-role {
-  justify-content: flex-end;
-  margin-bottom: 8px;
+.user-message-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  margin-bottom: 4px;
+  color: var(--text-muted);
+  font-size: max(10px, var(--fs-xs));
 }
-.user-message .msg-actions { order: -1; margin: 0; }
+.user-message-meta > span:first-child { font-size: inherit !important; }
+.user-message-meta .msg-actions { margin-left: auto; }
+.user-message-meta .msg-action-btn { min-height: 28px; min-width: 28px; }
 .user-attachment-chip {
   display: inline-block;
   max-width: 100%;
@@ -27,3 +34,24 @@
   text-align: left;
   overflow-wrap: anywhere;
 }
+.user-bubble:has([data-state='queued'], [data-state='native'], [data-state='sending']) {
+  outline: 1px dashed var(--text-muted);
+  outline-offset: -1px;
+}
+.user-text-clip { overflow: hidden; }
+.user-text[data-folded='true'] > .user-text-clip {
+  mask-image: linear-gradient(to bottom, black calc(100% - 1.5em), transparent);
+}
+.user-text-toggle {
+  display: block;
+  margin: 4px 0 0 auto;
+  min-height: 28px;
+  padding: 4px 8px;
+  background: transparent;
+  border: 1px solid var(--bg-overlay);
+  border-radius: var(--radius-xs);
+  color: var(--text-secondary);
+  font-size: max(10px, var(--fs-xs));
+  cursor: pointer;
+}
+.user-bubble button:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 2px; }

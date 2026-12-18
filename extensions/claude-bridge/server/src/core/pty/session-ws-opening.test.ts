@@ -1,9 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { EventEmitter } from 'node:events'
-
-// A `configPending` resume shows the chat before its CLI starts: history at
-// once, the engine only after the client's hook upload, and a message sent
-// meanwhile held as Queued and delivered after the start.
+// History precedes config-ready; queued messages wait for the engine start.
 const h = vi.hoisted(() => ({
   wss: null as any,
   create: vi.fn(),
@@ -71,7 +68,6 @@ import { WebSocket } from 'ws'
 import { attachSessionWebSocket } from './session-ws'
 import { sendToClient } from './session-io'
 import { INPUT_BUDGET } from './session-input-budget'
-
 class Socket extends EventEmitter {
   readyState: number = WebSocket.OPEN
   send = vi.fn()
@@ -85,7 +81,6 @@ class Socket extends EventEmitter {
     return this.listeners('message')[0]!(JSON.stringify(message))
   }
 }
-
 const flush = () => new Promise((resolve) => setImmediate(resolve))
 const toClient = () => vi.mocked(sendToClient).mock.calls.map(([, m]) => m as any)
 const frames = (socket: Socket) => socket.send.mock.calls.map(([f]) => JSON.parse(f))
@@ -99,7 +94,6 @@ const resume = (extra: Record<string, unknown> = {}) => ({
   history: { mode: 'paged' },
   ...extra,
 })
-
 let socket: Socket
 let started: { launched: boolean; config?: any; finish: (ok: boolean) => void }
 beforeEach(() => {
@@ -110,9 +104,15 @@ beforeEach(() => {
   h.sessions.clear()
   vi.mocked(sendToClient).mockClear()
   started = { launched: false, finish: () => {} }
-  const session = { id: 's-new', ws: null as unknown, engine: 'antigravity', effort: 'high', model: 'm' }
+  const session = {
+    id: 's-new',
+    state: 'running',
+    ws: null as unknown,
+    engine: 'antigravity',
+    effort: 'high',
+    model: 'm',
+  }
   h.sessions.set(session.id, session)
-  // Placement, then the engine start, which ends only when the test says so.
   h.create.mockImplementation(async (ws: unknown, _u: unknown, _t: unknown, config: any, _s: unknown, opening: any) => {
     session.ws = ws
     opening?.placed({
@@ -208,7 +208,7 @@ it('sends history before the CLI starts, starts it after config-ready, delivers 
 it.each([true, false])('waits for a switch queued during startup (success=%s)', async (success) => {
   void socket.message(resume({ configPending: true }))
   await flush()
-  const next = { id: 's-next', engine: 'codex', ws: socket }
+  const next = { id: 's-next', state: 'running', engine: 'codex', ws: socket }
   h.sessions.set(next.id, next)
   const switching = Promise.withResolvers<unknown>()
   h.switchEngine.mockReturnValueOnce(switching.promise)

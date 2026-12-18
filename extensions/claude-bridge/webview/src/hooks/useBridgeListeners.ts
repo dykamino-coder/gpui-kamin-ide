@@ -57,7 +57,7 @@ import { tabScrollMemory } from '../signals/scroll-memory'
 import { settleSegmentNav } from '../signals/segment-nav'
 import { projectTabTasks } from '../signals/jsonl-project'
 import { recordToolUsage, resetToolUsage } from '../signals/tool-usage'
-import { vscodeApi } from '../lib/webview-api'
+import { sendToWorkspaceHost, vscodeApi } from '../lib/webview-api'
 import { timed } from '../lib/chat-perf'
 import {
   applyConnectionEvent,
@@ -820,7 +820,7 @@ export function useBridgeListeners(
         typeof channel === 'string' ? QUESTION_KINDS[channel] : undefined)
     }) ?? (() => {})
     const unsubWorkspaceFiles = browserWorkspace ? installWorkspaceFilePanel() : () => {}
-    if (browserWorkspace) vscodeApi.postMessage({ kind: 'send', channel: 'workspace:sync', args: [] })
+    if (browserWorkspace) sendToWorkspaceHost(vscodeApi, 'workspace:sync')
 
     if (!browserWorkspace && reconnectNonce.peek() > 0 && history) {
       const now = Date.now()
