@@ -8,6 +8,7 @@ import { ReconnectSchedule } from '@kamin/bridge-client/transport/schedule'
 import { SOCKET_OPEN_TIMEOUT_MS } from '@kamin/bridge-client/transport/policy'
 import { joinParts } from '@kamin/bridge-contracts/message-parts'
 import { MAX_BUFFER, MAX_FRAME } from '@kamin/bridge-contracts/socket-limits'
+import { WIRE, readWireAnswer, readWireRefusal, type WireRefusal } from '@kamin/bridge-client/transport/wire-versions'
 import { readWorkspaceSync, withFileView } from '@kamin/bridge-contracts/workspace-protocol'
 import type { HostPort } from './host-port'
 export type { HostPort } from './host-port'
@@ -27,6 +28,9 @@ export interface BridgeSocketOptions {
   onState?: (state: ConnectionState) => void
   /** Keeps the host's logical file view across reloads of this document. */
   fileViewIdentity?: { get(): string | undefined; set(id: string): void }
+  /** The host and this page do not speak one workspace wire: the socket is
+   *  closed for good (state `closed`) and this says which side to update. */
+  onWireRefused?: (refusal: WireRefusal) => void
 }
 
 // One UTF-16 code unit costs 1..3 UTF-8 bytes (a surrogate pair costs 4).
@@ -74,6 +78,8 @@ export function createBrowserSocket(options: BridgeSocketOptions): BridgeSocket 
   let stopped = false
   let suspended = false
   let connectedBefore = false
+  // Whether this connection's first frame carried the page's workspace wire.
+  let announced = false
   let state: unknown
 
   function clearDeadline(): void { clearTimeout(deadline); deadline = undefined }
@@ -123,9 +129,28 @@ export function createBrowserSocket(options: BridgeSocketOptions): BridgeSocket 
       // before another frame or a synthetic close can reach the client.
       try { end(4002) } finally { current.close(4002, 'Invalid host frame') }
     }
+    // The host answers the page's wire (workspace:wire) or refuses it: either
+    // way a wire neither side reads ends the connection for good.
+    const refuse = (refusal: WireRefusal) => {
+      if (!active()) return
+      release()
+      clearDeadline()
+      stopped = true
+      lost()
+      current.close(4002, 'Workspace wire refused')
+      options.onState?.('closed')
+      options.onWireRefused?.(refusal)
+    }
     const accept = joinParts(frame => {
       if (!hostFrame(frame)) return invalid()
       const f = frame as { kind: string; channel?: string; args?: { id?: unknown }[] }
+      if (f.kind === 'event' && f.channel === 'workspace:wire') {
+        const wire = readWireAnswer('workspace', f.args?.[0])
+        if (!wire.ok) return refuse(wire.refusal)
+      } else if (f.kind === 'event' && f.channel === 'workspace:wire-refused') {
+        const refusal = readWireRefusal(f.args?.[0])
+        if (refusal) return refuse(refusal)
+      }
       if (f.kind === 'event' && f.channel === 'workspace:files-state' && typeof f.args?.[0]?.id === 'string') {
         options.fileViewIdentity?.set(f.args[0].id)
       }
@@ -134,6 +159,7 @@ export function createBrowserSocket(options: BridgeSocketOptions): BridgeSocket 
     const listener: SocketListener = {
       open() {
         if (!active()) return
+        announced = false
         clearDeadline()
         retry.armStability()
         options.onState?.('connected')
@@ -186,10 +212,14 @@ export function createBrowserSocket(options: BridgeSocketOptions): BridgeSocket 
           if (fileViewId) outgoing = sync ? { ...f, args: withFileView(readWorkspaceSync(f.args ?? []), fileViewId) } : { ...f, fileViewId }
         }
       }
+      // The first command of a connection names the page's workspace wire.
+      const opening = !announced && (f?.kind === 'invoke' || f?.kind === 'send')
+      if (opening) outgoing = { ...(outgoing as object), wire: WIRE.workspace }
       const text = JSON.stringify(outgoing)
       if (typeof text !== 'string') throw new Error('Invalid workspace frame')
       if (!fits(text, Math.min(MAX_FRAME, MAX_BUFFER - (socket.bufferedAmount ?? 0)))) throw new Error('Workspace output limit')
       socket.send(text)
+      if (opening) announced = true
     },
     // UI state lives only in this document; credentials never enter this API.
     getState: () => state,
