@@ -69,6 +69,24 @@ it('ready() fails with `refused` and names the refusal when a retry would repeat
   chat.close()
 })
 
+it('ready() fails with `refused`/`configuration` when the server rejects the configuration, and retry() starts again', async () => {
+  const { chat, net, server } = session(false)
+  const ready = chat.ready().catch((caught: unknown) => caught)
+  // The server keeps the socket for a repaired start (session-error.ts sendConfigurationError).
+  server({ type: 'session:error', error: 'Invalid hooks configuration', fatal: false, configurationRejected: true })
+  await vi.advanceTimersByTimeAsync(0)
+  expect(await ready).toMatchObject({ code: 'refused', refusal: 'configuration', message: 'Invalid hooks configuration' })
+  expect(chat.state).toMatchObject({ status: 'error', refusal: 'configuration' })
+  // Nothing retries by itself: the same configuration would be refused again.
+  await vi.advanceTimersByTimeAsync(120_000)
+  expect(net.sockets).toHaveLength(1)
+  chat.conversation.retry()
+  await vi.advanceTimersByTimeAsync(0)
+  net.latest().open()
+  net.latest().frame({ type: 'session:created', sessionId: 's2' })
+  expect(await chat.ready()).toEqual({ sessionId: 's2' })
+  chat.close()
+})
 it('a history page request resolves with its own answer, and an identical one shares it', async () => {
   const { chat, net, server } = session()
   const first = chat.history.olderPage(500)

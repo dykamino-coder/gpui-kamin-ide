@@ -8,6 +8,7 @@ import { ReconnectSchedule } from '@kamin/bridge-client/transport/schedule'
 import { SOCKET_OPEN_TIMEOUT_MS } from '@kamin/bridge-client/transport/policy'
 import { joinParts } from '@kamin/bridge-contracts/message-parts'
 import { MAX_BUFFER, MAX_FRAME } from '@kamin/bridge-contracts/socket-limits'
+import { readWorkspaceSync, withFileView } from '@kamin/bridge-contracts/workspace-protocol'
 import type { HostPort } from './host-port'
 export type { HostPort } from './host-port'
 
@@ -176,13 +177,13 @@ export function createBrowserSocket(options: BridgeSocketOptions): BridgeSocket 
           && typeof diagnostic.channel === 'string' && diagnostic.channel.startsWith('diag:'))) return
         throw new Error('Workspace disconnected; command was not sent')
       }
-      const f = frame as { kind?: string; channel?: string; args?: { syncId?: unknown }[] } | null
+      const f = frame as { kind?: string; channel?: string; args?: unknown[] } | null
       let outgoing = frame
       if (f?.kind === 'send' && options.fileViewIdentity) {
         const sync = f.channel === 'workspace:sync'
         if (sync || f.channel === 'workspace:file-panel' || /^(file-viewer|file-tree):(watch|unwatch)$/.test(f.channel ?? '')) {
           const fileViewId = options.fileViewIdentity.get()
-          if (fileViewId) outgoing = sync ? { ...f, args: [{ syncId: f.args?.[0]?.syncId, fileViewId }] } : { ...f, fileViewId }
+          if (fileViewId) outgoing = sync ? { ...f, args: withFileView(readWorkspaceSync(f.args ?? []), fileViewId) } : { ...f, fileViewId }
         }
       }
       const text = JSON.stringify(outgoing)

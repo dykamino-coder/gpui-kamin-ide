@@ -1,6 +1,7 @@
 // Session lifecycle frames of a tab: created, started, restarted, exited, failed.
 import type { ReadyHandlerCtx, ServerFrame } from './server-frame-types.js'
 import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
+import { classifySessionError } from '../session/session-error-frame.js'
 
 /** Handles a session lifecycle frame; false when the frame is not one. */
 export function sessionFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean {
@@ -86,20 +87,19 @@ export function sessionFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean {
       if (!ctx.isIntentionallyDisconnected()) ctx.scheduleReconnect()
       break
 
-    case 'session:error':
-      if (msg.configurationRejected) {
-        ctx.rejectConfiguration(msg.error)
-        break
-      }
-      if (msg.fatal === false)
-        emitPageEvent(ctx.window.webContents, 'session-restarted', ctx.tabId, { inPlace: true, engineNotice: msg.error })
+    case 'session:error': {
+      const refused = classifySessionError(msg)
+      if (refused.kind === 'configuration') ctx.rejectConfiguration(refused.error)
+      else if (refused.kind === 'action')
+        emitPageEvent(ctx.window.webContents, 'session-restarted', ctx.tabId, { inPlace: true, engineNotice: refused.error })
       else {
         // The server says the same start would be refused again: keep the
         // reason on the tab instead of starting a session per retry.
-        if (msg.retry === false) ctx.holdRefusal(msg.error)
-        ctx.terminateSessionWithError(msg.error, msg.awaitClosed === true)
+        if (!refused.retry) ctx.holdRefusal(refused.error)
+        ctx.terminateSessionWithError(refused.error, refused.awaitClosed)
       }
       break
+    }
 
     case 'session:model-changed':
       // Горячая смена модели (/model в живой PTY): sessionId прежний, реплей
