@@ -1,3 +1,4 @@
+import type { ClientMessage } from '../session/client-frames.js'
 import {
   segmentRequest,
   type HistoryCursor
@@ -31,7 +32,7 @@ export interface HistoryHost {
   rendererMuted(): boolean
   socket(): HistorySocket | null
   todos(): HistoryTodos
-  sendRaw(msg: Record<string, unknown>): void
+  sendRaw(msg: ClientMessage): void
   currentTree(): unknown[] | null
   replayHandoff(): void
 }

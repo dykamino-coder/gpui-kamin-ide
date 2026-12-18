@@ -1,3 +1,4 @@
+import type { ClientMessage } from './client-frames.js'
 // BridgeSession: one chat on a Bridge server for any shell (script, service, page).
 // It runs the same SessionCore as a KaminIDE tab, with the simplest policy:
 // resume the known conversation after every reconnect, deny unanswered tool
@@ -157,7 +158,7 @@ export class BridgeSession extends SessionEvents {
   }
 
   /** One raw protocol frame; false when no open session socket took it. */
-  send(frame: { type: string; [field: string]: unknown }): boolean {
+  send(frame: ClientMessage): boolean {
     return this.core.send(frame)
   }
 
