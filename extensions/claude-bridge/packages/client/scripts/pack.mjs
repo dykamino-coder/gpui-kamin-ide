@@ -1,6 +1,7 @@
 // Packs @kamin/bridge-client as a program outside this repository gets it: the
 // GitHub Release asset kaminide-bridge-client-<version>.tgz, one tarball with
-// its only dependency @kamin/bridge-submissions bundled inside (both names are
+// its dependencies @kamin/bridge-submissions and @kamin/bridge-elicitation (the
+// session socket's question relay contract) bundled inside (all names are
 // private and never published to a registry). Then proves that tarball on its
 // own: a clean project in a temporary folder installs only that file
 // (offline), type-checks the headless example against the public entry,
@@ -24,6 +25,7 @@ import { fileURLToPath } from 'node:url'
 const client = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const packages = path.dirname(client)
 const submissions = path.join(packages, 'submission-contract')
+const elicitation = path.join(packages, 'elicitation-contract')
 const bridge = path.dirname(packages)
 
 const option = (name) => {
@@ -61,14 +63,14 @@ const run = (args, cwd) => execFileSync(process.execPath, args, { cwd, env, enco
 const npm = (args, cwd) => run([npmCli, ...args], cwd)
 
 // 1. Declarations and ESM in dist/, the dependency first.
-for (const dir of [submissions, client]) {
+for (const dir of [submissions, elicitation, client]) {
   rmSync(path.join(dir, 'dist'), { recursive: true, force: true })
   run([tsc, '-p', 'tsconfig.build.json'], dir)
 }
 
 // 2. The release tarball, staged: the client's dist/ and README with
-//    @kamin/bridge-submissions (its dist/ and manifest) bundled under
-//    node_modules, so `npm install <file>` needs no registry. Both manifests
+//    @kamin/bridge-submissions and @kamin/bridge-elicitation (their dist/ and
+//    manifests) bundled under node_modules, so `npm install <file>` needs no registry. Both manifests
 //    keep `private: true`, which blocks an accidental registry publish.
 const stage = path.join(out, 'stage')
 rmSync(stage, { recursive: true, force: true })
@@ -78,11 +80,20 @@ cpSync(path.join(client, 'README.md'), path.join(stage, 'README.md'))
 cpSync(path.join(submissions, 'dist'), path.join(bundled, 'dist'), { recursive: true })
 const submissionsManifest = readJson(path.join(submissions, 'package.json'))
 writeFileSync(path.join(bundled, 'package.json'), JSON.stringify(submissionsManifest, null, 2) + '\n')
+// The repository resolves the relay contract from its source; the bundled copy names its dist/.
+const relayBundled = path.join(stage, 'node_modules', '@kamin', 'bridge-elicitation')
+cpSync(path.join(elicitation, 'dist'), path.join(relayBundled, 'dist'), { recursive: true })
+const { exports: _sourceExports, ...relayManifest } = readJson(path.join(elicitation, 'package.json'))
+writeFileSync(path.join(relayBundled, 'package.json'), JSON.stringify({
+  ...relayManifest,
+  exports: { '.': { types: './dist/index.d.ts', default: './dist/index.js' } },
+  files: ['dist'],
+}, null, 2) + '\n')
 writeFileSync(path.join(stage, 'package.json'), JSON.stringify({
   ...readJson(path.join(client, 'package.json')),
   version,
-  dependencies: { '@kamin/bridge-submissions': submissionsManifest.version },
-  bundleDependencies: ['@kamin/bridge-submissions'],
+  dependencies: { '@kamin/bridge-submissions': submissionsManifest.version, '@kamin/bridge-elicitation': relayManifest.version },
+  bundleDependencies: ['@kamin/bridge-submissions', '@kamin/bridge-elicitation'],
   bridge: { server: serverVersion },
 }, null, 2) + '\n')
 const tarballs = path.join(out, 'tarballs')
@@ -90,10 +101,11 @@ rmSync(tarballs, { recursive: true, force: true })
 mkdirSync(tarballs, { recursive: true })
 const [packed] = JSON.parse(npm(['pack', '--json', '--pack-destination', tarballs], stage))
 const leaked = packed.files.map((f) => f.path).filter((f) =>
-  !/^(dist\/.*\.(js|d\.ts)|package\.json|README\.md|node_modules\/@kamin\/bridge-submissions\/(dist\/.*\.(js|d\.ts)|package\.json))$/.test(f) ||
+  !/^(dist\/.*\.(js|d\.ts)|package\.json|README\.md|node_modules\/@kamin\/bridge-(submissions|elicitation)\/(dist\/.*\.(js|d\.ts)|package\.json))$/.test(f) ||
   /^dist\/(host|node)\b/.test(f))
 if (leaked.length) throw new Error(`The client tarball packs files outside its public dist: ${leaked.join(', ')}`)
-if (!packed.bundled?.includes('@kamin/bridge-submissions')) throw new Error('@kamin/bridge-submissions is not bundled in the client tarball')
+for (const name of ['@kamin/bridge-submissions', '@kamin/bridge-elicitation'])
+  if (!packed.bundled?.includes(name)) throw new Error(`${name} is not bundled in the client tarball`)
 const tarball = path.join(tarballs, asset)
 renameSync(path.join(tarballs, packed.filename), tarball)
 

@@ -1,3 +1,4 @@
+import type { ServerMessage } from '@kamin/bridge-contracts/mcp-protocol'
 import { expect, it, vi } from 'vitest'
 import {
   wireCases,
@@ -60,7 +61,7 @@ it('sends a receipt that fails its own contract without the failing field, and l
   const { sent, ws } = socket()
   const restore = { text: 'secret draft', attachments: [{ path: '', name: 'a.txt', ext: '.txt' }] }
   const receipt = { type: 'session:submission', sessionId: 's1', id: 'q1', state: 'cancelled', rejected: true, restore }
-  expect(trySendToClient(ws, receipt)).toBe('sent')
+  expect(trySendToClient(ws, receipt as ServerMessage)).toBe('sent') // a receipt that breaks its contract
   expect(JSON.parse(sent[0]!)).toEqual({
     type: 'session:submission',
     sessionId: 's1',
@@ -75,7 +76,7 @@ it('sends a receipt that fails its own contract without the failing field, and l
   })
   expect(JSON.stringify(warn.mock.calls)).not.toContain('secret')
   // A receipt without an id names no row: not sent, logged with the field.
-  expect(trySendToClient(ws, { type: 'session:submission', state: 'read' })).toBe('oversized')
+  expect(trySendToClient(ws, { type: 'session:submission', state: 'read' } as ServerMessage)).toBe('oversized')
   expect(warn).toHaveBeenLastCalledWith(expect.stringContaining('could not be sent'), {
     type: 'session:submission',
     id: undefined,

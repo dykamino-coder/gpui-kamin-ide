@@ -1,3 +1,4 @@
+import type { ClientMessage } from '../session/client-frames.js'
 // The tab's Commands view: the server's tasks merged with the tab's own local
 // shells (authoritative for what runs on this machine). Every change is
 // published, so the view never polls.
@@ -65,7 +66,7 @@ export class TabCommands<R extends CommandRow, S extends { id: string; hiddenFro
   }
 
   /** The view's action: list (`id` 'refresh' after mount), clear, or stop/output of a row. */
-  action(action: 'list' | 'stop' | 'output' | 'clear', id: string, sessionId: string, send: (frame: { type: string; id?: string }) => void): void {
+  action(action: 'list' | 'stop' | 'output' | 'clear', id: string, sessionId: string, send: (frame: ClientMessage) => void): void {
     if (action === 'list') {
       // A view that just mounted needs the snapshot even when nothing changed.
       this.list(sessionId, id === 'refresh')
