@@ -15,6 +15,7 @@ import { registeredTimers } from '../utils/registered-timers'
 import { onSocketWritable, socketWriteCompleted } from '../utils/socket-writes'
 import { readTerminalClientFrame, sendTerminalFrame } from '@kamin/bridge-contracts/dashboard-wire'
 import { consoleWire } from './terminal-wire'
+import { terminalTrustNotice } from './terminal-trust-notice'
 
 const { clearTimeout, setTimeout } = registeredTimers('core.server.terminal')
 export { TERMINAL_STOP_GRACE_MS } from './terminal-stop'
@@ -54,8 +55,8 @@ export function attachTerminalWebSocket(_server: HttpServer): void {
       return released
     }
     try {
-      // Every terminal is a registered engine's declared command: a connection
-      // without one is refused like an unknown pair, never a bare server shell.
+      // Every terminal is a registered engine's declared command, or the
+      // console's declared shell (CONSOLE_SHELL); anything else is refused.
       const params = new URL(request.url ?? '/', 'http://localhost').searchParams
       const launch = await launchEngineCommand(params.get('engine') ?? '', params.get('command') ?? '')
       release = launch.release
@@ -79,9 +80,7 @@ export function attachTerminalWebSocket(_server: HttpServer): void {
 
     const stop = terminalStop(pty)
 
-    // PTY → Browser (trailing-edge debounce + max wait)
-    // Waits for a gap in output before sending, so full TUI redraws arrive as one chunk.
-    // Max wait prevents starvation on continuous output.
+    // PTY → Browser: trailing-edge debounce (a TUI redraw arrives as one chunk) with a max wait.
     let outputBuffer = ''
     let trailTimer: ReturnType<typeof setTimeout> | null = null
     let maxTimer: ReturnType<typeof setTimeout> | null = null
@@ -124,9 +123,11 @@ export function attachTerminalWebSocket(_server: HttpServer): void {
             sendTerminalFrame(ws, { type: 'notice', data: message })
         },
       })
+    const trustNotice = terminalTrustNotice(request.url, ws)
     pty.onData((data: string) => {
       if (exited || disconnected) return
       autoType?.output(data)
+      trustNotice(data)
       outputBuffer += data
       // Reuse both handles throughout a burst, keeping the 32 ms cap fixed.
       if (trailTimer) trailTimer.refresh()

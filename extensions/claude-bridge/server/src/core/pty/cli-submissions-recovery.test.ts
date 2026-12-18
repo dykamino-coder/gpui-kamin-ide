@@ -14,8 +14,13 @@ import {
 import type { PtySession } from '../types/pty'
 
 const cleanup: Array<() => void> = []
-beforeEach(() => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] }))
+// Send now on request (cut-in off): recovery across replay and an explicit action.
+beforeEach(() => {
+  vi.stubEnv('CLAUDE_PROXY_DISABLE_SEND_CUT_IN', '1')
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+})
 afterEach(() => {
+  vi.unstubAllEnvs()
   cleanup.splice(0).forEach((dispose) => dispose())
   vi.clearAllTimers()
   vi.useRealTimers()
@@ -85,8 +90,16 @@ async function fixture(sessionId = 'recovery', busy = true) {
   register((event: string, hook: (...args: any[]) => any) => hooks.set(event, hook))
   let tick: () => Promise<void> = async () => {}
   let loss: 'request' | 'response' | undefined
+  const steered: string[] = []
   const engine = {
-    prompt: { fill: async () => ({ isFilled: true }) },
+    prompt: {
+      fill: async () => ({ isFilled: true }),
+      // A steer goes in through the CLI's own prompt submit (cli-mod input-delivery.js).
+      submit: async ({ text }: { text: string }) => {
+        steered.push(text)
+        return {}
+      },
+    },
     env: { get: async () => sessionId },
     session: { version: async () => ({ version: CLI_MOD_VERSION }) },
     clock: {
@@ -112,6 +125,7 @@ async function fixture(sessionId = 'recovery', busy = true) {
     transport,
     poll,
     writes,
+    steered,
     frames,
     session,
     tick: () => tick(),
@@ -319,6 +333,37 @@ describe('submission delivery recovery through the real PTY coordinator', () => 
       expect(reconnected.at(-1)).toMatchObject({ id: 'message', state: 'native' })
       vi.advanceTimersByTime(1000)
       expect(f.writes).toEqual(['\x15', '\x1b[200~once\x1b[201~', '\r'])
+      expect((await f.poll()).commands).toEqual([])
+    },
+  )
+})
+
+describe('Send now by default through the real mod transport', () => {
+  it.each(['ack-request', 'ack-response'] as const)(
+    'a message sent during a turn goes into it without a click, once, across a lost %s and a reconnect',
+    async (where) => {
+      vi.unstubAllEnvs()
+      const f = await fixture()
+      f.queue.submit('message', 'once')
+      expect(f.frames.filter((r) => r.id === 'message').at(-1)).toMatchObject({ state: 'sending', cutIn: true })
+      await f.tick()
+      f.lose(where === 'ack-request' ? 'request' : 'response')
+      await f.tick()
+      const reconnected: any[] = []
+      f.session.ws = {
+        readyState: 1,
+        bufferedAmount: 0,
+        send: (frame: string) => reconnected.push(JSON.parse(frame)),
+      } as unknown as PtySession['ws']
+      f.queue.replay() // A newly attached view sees the same delivery.
+      expect(reconnected.at(-1)).toMatchObject({ id: 'message', state: 'sending', cutIn: true })
+      await f.tick() // Restored acknowledgements must not deliver twice.
+      f.queue.submit('message', 'once') // The page resends it after the reconnect.
+      expect(f.queue.action('message', 'push')).toMatch(/already on its way/)
+      for (let i = 0; i < 4; i++) await f.tick()
+      vi.advanceTimersByTime(1000)
+      expect(f.steered).toEqual(['once'])
+      expect(f.writes).toEqual([])
       expect((await f.poll()).commands).toEqual([])
     },
   )

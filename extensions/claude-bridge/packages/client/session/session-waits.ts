@@ -41,7 +41,10 @@ export interface AnswerEvents {
 /** The answer to the message `id`: the last committed assistant reply of the
  *  turn that took it: replies after the engine read the message, until no turn
  *  runs. A reply with text wins over a later one of thinking only; a turn that
- *  committed only thinking answers with it (`text` empty). A message returned before that fails with `returned`; leaving the
+ *  committed only thinking answers with it (`text` empty). The engine may
+ *  answer before its "read" receipt arrives (a fast turn ends while the server
+ *  still confirms delivery): replies of a turn that started after the send
+ *  count once the receipt comes. A message returned before that fails with `returned`; leaving the
  *  conversation fails it with `changed` (the next conversation's reply is not
  *  its answer). The first naming of a new conversation and a reconnect to the
  *  same one are not a change. `send` is called once the wait listens, never for
@@ -50,6 +53,9 @@ export function untilAnswer(id: string, events: AnswerEvents, life: Lifetime, op
   return wait('answer', life, options, ASK_WAIT_MS, (resolve, fail) => {
     let taken = false
     let answer: AssistantReply | null = null
+    // Replies of a turn that started after the send, held until the receipt.
+    let started = false
+    let early: AssistantReply | null = null
     // Ended: a reply came after the engine took the message, and no turn runs.
     const finish = (): void => {
       if (taken && !events.replies.working && answer) resolve(answer)
@@ -63,14 +69,27 @@ export function untilAnswer(id: string, events: AnswerEvents, life: Lifetime, op
         resolve({ messageId: id, text: update.localResponse, thinking: '', final: true, replayed: false, conversationId: events.conversationId() })
       } else {
         taken = true
+        answer ??= early
+        finish()
       }
     })
     const offReply = events.replies.onReply((reply) => {
-      if (!taken || !reply.final || reply.replayed) return
+      if (!reply.final || reply.replayed) return
+      if (!taken) {
+        if (started && (reply.text || !early?.text)) early = reply
+        return
+      }
       if (reply.text || !answer?.text) answer = reply
       finish()
     })
-    const offTurn = events.replies.onTurn(finish)
+    const offTurn = events.replies.onTurn((turn) => {
+      // A turn starting before the receipt is the one that takes this message.
+      if (!taken && turn.working) {
+        started = true
+        early = null
+      }
+      finish()
+    })
     const offLeave = events.onLeave(() => fail(new SessionError('changed', 'The session left the conversation before the answer came')))
     events.send()
     return () => {

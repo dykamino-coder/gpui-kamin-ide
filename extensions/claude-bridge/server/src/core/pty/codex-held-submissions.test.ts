@@ -1,4 +1,4 @@
-import { expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CodexHeldSubmissions } from './codex-held-submissions'
 import type { PtySession } from '../types/pty'
 
@@ -36,8 +36,15 @@ function fixture() {
     block: () => {
       available = false
     },
+    unblock: () => {
+      available = true
+    },
   }
 }
+
+// Send now on request (cut-in off); the default is in the describe below.
+beforeEach(() => vi.stubEnv('CLAUDE_PROXY_DISABLE_SEND_CUT_IN', '1'))
+afterEach(() => vi.unstubAllEnvs())
 
 it('advertises Send now and pushes once into the running turn without interrupting', () => {
   const f = fixture()
@@ -70,4 +77,63 @@ it('Interrupt and send waits for the interrupted turn to end and prioritizes the
   f.idle()
   f.queue.next()
   expect(f.deliver.mock.calls[0]![0].id).toBe('second')
+})
+
+describe('Send now by default', () => {
+  beforeEach(() => vi.unstubAllEnvs())
+
+  it('goes into the running turn without a click, exactly once', () => {
+    const f = fixture()
+    f.queue.hold(f.item('clarification'))
+    expect(f.deliver).toHaveBeenCalledOnce()
+    expect(f.frames.at(-1)).toMatchObject({ id: 'clarification', state: 'sending', cutIn: true, actions: [] })
+    f.queue.refresh()
+    f.queue.next()
+    f.queue.push('clarification')
+    expect(f.deliver).toHaveBeenCalledOnce()
+  })
+
+  it('waits while codex cannot take it, and goes in the moment it can', () => {
+    const f = fixture()
+    f.block()
+    f.queue.hold(f.item('held'))
+    expect(f.deliver).not.toHaveBeenCalled()
+    expect(f.frames.at(-1)).toMatchObject({ state: 'queued', actions: ['cancel', 'interrupt'] })
+    f.unblock()
+    f.queue.refresh()
+    expect(f.deliver).toHaveBeenCalledOnce()
+  })
+
+  it('a refused steer is queued with the reason; then Send now and Interrupt and send both still act', () => {
+    const f = fixture()
+    f.queue.hold(f.item('c1'))
+    f.queue.requeue(f.deliver.mock.calls[0]![0], 'cannot steer a review turn')
+    expect(f.frames.at(-1)).toMatchObject({ id: 'c1', state: 'queued' })
+    expect(f.frames.at(-1).warning).toContain('cannot steer a review turn')
+    expect(f.frames.at(-1).cutIn).toBeUndefined()
+    // Not cut in again by itself: it waits for the next turn unless asked.
+    f.queue.refresh()
+    expect(f.deliver).toHaveBeenCalledOnce()
+    expect(f.queue.action('c1', 'push')).toBeUndefined()
+    expect(f.deliver).toHaveBeenCalledTimes(2)
+    f.queue.requeue(f.deliver.mock.calls[1]![0], 'cannot steer a compact turn')
+    expect(f.queue.action('c1', 'interrupt')).toBeUndefined()
+    expect(f.abort).toHaveBeenCalledOnce()
+    f.idle()
+    f.queue.next()
+    expect(f.deliver).toHaveBeenCalledTimes(3)
+  })
+
+  it('answers every action it cannot take, with the reason and the actions that work now', () => {
+    const f = fixture()
+    f.block()
+    f.queue.hold(f.item('held'))
+    const before = f.frames.length
+    expect(f.queue.action('held', 'push')).toBeUndefined()
+    expect(f.frames.length).toBe(before + 1)
+    expect(f.frames.at(-1).warning).toMatch(/Send now cannot run right now/)
+    expect(f.frames.at(-1).actions).toEqual(['cancel', 'interrupt'])
+    expect(f.queue.action('gone', 'push')).toMatch(/no longer waiting/)
+    expect(f.queue.action('gone', 'dismiss')).toBeUndefined()
+  })
 })
