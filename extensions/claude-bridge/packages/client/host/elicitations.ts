@@ -10,7 +10,7 @@ export const CONNECTION_LOST = 'connection-lost'
 
 export interface ElicitationPort {
   /** Sends `elicitation:response`; false when no open socket took it. */
-  send(frame: { type: 'elicitation:response'; requestId: string; action: ElicitationAction; content?: Record<string, unknown> | undefined }): boolean
+  send(frame: import('../session/client-frames.js').ElicitationResponseFrame): boolean
   /** A question arrived (the host shows its card and may notify). */
   asked(question: { requestId: string; toolName: string; message: string }): void
   /** The question's card goes (answered here, or ended without an answer);
@@ -70,7 +70,7 @@ export class TabElicitations {
    *  questions still open in the SAME server session, for every engine. */
   respond(requestId: string, action: ElicitationAction, content?: Record<string, unknown>): 'answered' | 'unknown' {
     if (!this.pending.has(requestId) || this.answers.has(requestId)) return 'unknown'
-    this.answers.set(requestId, { frame: { type: 'elicitation:response', requestId, action, content }, sent: false })
+    this.answers.set(requestId, { frame: { type: 'elicitation:response', requestId, action, ...(content ? { content } : {}) }, sent: false })
     this.deliver(requestId)
     return 'answered'
   }

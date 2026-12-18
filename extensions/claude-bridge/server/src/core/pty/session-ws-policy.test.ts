@@ -28,6 +28,8 @@ const expected = {
   'session:change-claude-permission-mode': 'wake',
   'session:change-effort': 'wake',
   'session:change-model': 'wake',
+  'client-elicitation:cancel': 'pass',
+  'client-elicitation:request': 'pass',
   'session:codex-collaboration': 'wake',
   'session:config-ready': 'wake',
   'session:conversation-id-ack': 'ignore',
