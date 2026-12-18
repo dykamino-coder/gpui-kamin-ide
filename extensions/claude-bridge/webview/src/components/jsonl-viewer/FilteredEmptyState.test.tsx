@@ -91,7 +91,8 @@ describe('JsonlViewer filtered-empty state', () => {
     const showBtn = root.querySelector<HTMLButtonElement>('.turn-steps-summary')!
     act(() => showBtn.click())
 
-    expect(root.querySelectorAll('details.service-entry')).toHaveLength(2)
+    expect(root.querySelectorAll('.service-entry')).toHaveLength(2)
+    expect(root.querySelector('details.service-entry')).toBeNull()
     expect(root.textContent).toContain('SessionEnd hook did not finish')
   })
 

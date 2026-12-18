@@ -12,5 +12,7 @@ it.each([
   [{ type: 'user', isCompactSummary: true, message: { content: 'Earlier context' } }, CompactSummaryEntry],
 ] as const)('retains the specialised service renderer without a duplicate caption: %j', (row, renderer) => {
   const node = ServiceEntry({ entry: { uuid: 'service', ...row } as JsonlEntryData })
-  expect(node.type).toBe(renderer)
+  expect(node.props.class).toBe('service-entry')
+  expect(node.type).toBe('div')
+  expect(node.props.children.type).toBe(renderer)
 })

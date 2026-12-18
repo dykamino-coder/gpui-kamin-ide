@@ -11,9 +11,9 @@ export function ServiceEntry({ entry }: { entry: JsonlEntryData }) {
   const kind = conversationRecordKind(entry)
   // These renderers already describe their content. The enclosing steps fold
   // supplies disclosure; another summary repeats the status and leaks subtypes.
-  if (entry.isCompactSummary) return <CompactSummaryEntry entry={entry} />
-  if (entry.type === 'system') return <SystemEntry entry={entry} />
-  if (kind === 'teammate') return <TeammateEntry entry={entry} />
+  if (entry.isCompactSummary) return <div class="service-entry"><CompactSummaryEntry entry={entry} /></div>
+  if (entry.type === 'system') return <div class="service-entry"><SystemEntry entry={entry} /></div>
+  if (kind === 'teammate') return <div class="service-entry"><TeammateEntry entry={entry} /></div>
   const content = conversationContent(entry)
   const text = userText(content).trim() || JSON.stringify(entry.attachment ?? content ?? entry, null, 2)
   return <div class="service-entry"><pre>{text}</pre></div>
