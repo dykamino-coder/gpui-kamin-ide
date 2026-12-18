@@ -34,6 +34,7 @@ import { shouldShrinkWindow } from './shrink-window'
 import { INITIAL_RENDER_CAP, selectDrawableWindow } from './render-window'
 import { noteChatWindow } from './chat-window-diag'
 import { DeliveryAnnouncer } from './DeliveryAnnouncer'
+import { cachedRow, type PreparedRow } from './prepared-row-cache'
 import { chatAtBottom, tabWorking } from '../../signals/ui'
 import { foldHolding } from './turn-steps'
 import { turnBoundaryContext } from './turn-boundary-context'
@@ -100,7 +101,7 @@ export function JsonlViewer(): JSX.Element {
   const [renderCap, setRenderCap] = useState(INITIAL_RENDER_CAP)
   // A mounted vnode links back to its siblings and their DOM. Cache the row's
   // render function instead; a stable draw prop lets Preact skip unchanged rows.
-  const rowCacheRef = useRef(new Map<string, { entry: JsonlEntryData; draw: ReturnType<typeof prepareJsonlRow>; ver: string }>())
+  const rowCacheRef = useRef(new Map<string, PreparedRow<ReturnType<typeof prepareJsonlRow>>>())
   const displayRef = useRef<DisplayRows | undefined>(undefined)
   // Tab whose JSONL is still replaying (no entries yet). Lets us show a
   // "Loading conversation…" cue instead of the "empty session" placeholder —
@@ -574,11 +575,9 @@ export function JsonlViewer(): JSX.Element {
               let draw: ReturnType<typeof prepareJsonlRow>
               if (cacheable && cacheKey != null) {
                 usedCacheKeys.add(cacheKey)
-                let row = cache.get(cacheKey)
-                if (!row || row.entry !== e || row.ver !== ver) {
-                  row = { entry: e, draw: prepareJsonlRow({ entry: e, toolResults }), ver }
-                  cache.set(cacheKey, row)
-                }
+                const row = cachedRow(cache.get(cacheKey), e, toolResults, ver,
+                  () => prepareJsonlRow({ entry: e, toolResults }))
+                cache.set(cacheKey, row)
                 draw = row.draw
               } else {
                 draw = prepareJsonlRow({ entry: e, toolResults })
