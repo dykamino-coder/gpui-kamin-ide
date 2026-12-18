@@ -208,4 +208,3 @@ export class TurnAnalyzer {
 export function analyzeTurns(entries: readonly JsonlEntryData[]): TurnAnalysis {
   return new TurnAnalyzer().update(entries)
 }
-
