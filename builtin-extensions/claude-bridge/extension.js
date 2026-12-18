@@ -10941,6 +10941,30 @@ var init_owned_notices = __esm({
   }
 });
 
+// ../packages/contracts/attention.ts
+function attentionFor(occurrence) {
+  switch (occurrence.kind) {
+    case "question":
+    case "approval":
+      return "decision";
+    // The person stopped it: nothing to tell them.
+    case "turn-end":
+      return occurrence.status === "interrupted" ? null : "turn-ended";
+    case "session-lost":
+    case "connection-lost":
+      return "connection-lost";
+    case "background-task":
+      return occurrence.startedByPerson && occurrence.finished ? "task-finished" : null;
+    case "tool-call":
+      return null;
+  }
+}
+var init_attention = __esm({
+  "../packages/contracts/attention.ts"() {
+    "use strict";
+  }
+});
+
 // ../packages/host/main/notifications/toast-window.ts
 function setToastRouteHandler(handler2) {
   routeHandler = handler2;
@@ -10974,6 +10998,7 @@ function toastOwner(opts) {
 }
 function spawnToast(opts, forceOpts) {
   if (!forceOpts?.bypassEnabledGate && !notificationsEnabled()) return false;
+  if (!attentionFor(opts.kind === "question" ? { kind: "question" } : { kind: "turn-end", status: "completed" })) return false;
   const text4 = opts.title ? `${opts.title} \u2014 ${opts.message}` : opts.message;
   const owner2 = toastOwner(opts);
   let shown;
@@ -11009,6 +11034,7 @@ var init_toast_window = __esm({
     init_human_window();
     init_session_activation();
     init_owned_notices();
+    init_attention();
     init_owned_notices();
     routeHandler = null;
     notificationsEnabled = () => true;
