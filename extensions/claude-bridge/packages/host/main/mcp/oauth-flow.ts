@@ -6,6 +6,7 @@
 
 import { createServer, type Server } from 'http'
 import { randomBytes, createHash } from 'crypto'
+import { metadataCandidates } from './oauth-resource'
 
 export interface OAuthServerMetadata {
   authorization_endpoint: string
@@ -42,6 +43,8 @@ export interface OAuthAuthorizeParams {
   /** Optional server identifier — mixed into the state so two concurrent
    *  OAuth flows can't have their codes swapped. */
   serverId?: string
+  /** RFC 8707: the MCP server the token is for (oauth-resource.ts). */
+  resource?: string
 }
 
 export interface PkceChallenge {
@@ -62,27 +65,20 @@ function base64UrlEncode(buf: Buffer): string {
   return buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 }
 
-/**
- * Fetch the authorization server metadata.
- * Accepts either a full metadata URL or an issuer URL — falls back to
- * `<issuer>/.well-known/oauth-authorization-server`.
- */
+/** The authorization server metadata, from a metadata URL or an issuer (RFC 8414, then OpenID Connect Discovery). */
 export async function discoverAuthorizationServerMetadata(
   metadataOrIssuerUrl: string,
   fetchImpl: typeof fetch = fetch,
 ): Promise<OAuthServerMetadata> {
-  // Normalize: if the URL doesn't end with a metadata path, append it.
-  const url = /\.well-known\/(oauth-authorization-server|openid-configuration)/.test(metadataOrIssuerUrl)
-    ? metadataOrIssuerUrl
-    : metadataOrIssuerUrl.replace(/\/$/, '') + '/.well-known/oauth-authorization-server'
-
-  const res = await fetchImpl(url)
-  if (!res.ok) throw new Error(`OAuth metadata fetch failed: HTTP ${res.status} for ${url}`)
-  const data = await res.json() as Partial<OAuthServerMetadata>
-  if (!data.authorization_endpoint || !data.token_endpoint) {
-    throw new Error(`OAuth metadata missing required fields from ${url}`)
+  let failure = ''
+  for (const url of metadataCandidates(metadataOrIssuerUrl)) {
+    const res = await fetchImpl(url)
+    if (!res.ok) { failure = `OAuth metadata fetch failed: HTTP ${res.status} for ${url}`; continue }
+    const data = await res.json() as Partial<OAuthServerMetadata>
+    if (!data.authorization_endpoint || !data.token_endpoint) throw new Error(`OAuth metadata missing required fields from ${url}`)
+    return data as OAuthServerMetadata
   }
-  return data as OAuthServerMetadata
+  throw new Error(failure)
 }
 
 /**
@@ -113,6 +109,7 @@ export async function authorize(params: OAuthAuthorizeParams, fetchImpl: typeof 
       code_challenge_method: pkce.method,
       state,
       ...(scope ? { scope } : {}),
+      ...(params.resource ? { resource: params.resource } : {}),
     })
 
     await openAuthorizationUrl(authUrl)
@@ -127,6 +124,7 @@ export async function authorize(params: OAuthAuthorizeParams, fetchImpl: typeof 
       client_id: clientId,
       code_verifier: pkce.codeVerifier,
       ...(clientSecret ? { client_secret: clientSecret } : {}),
+      ...(params.resource ? { resource: params.resource } : {}),
     }, fetchImpl)
 
     return tokens
@@ -292,12 +290,14 @@ export async function refreshAccessToken(
   refreshToken: string,
   clientSecret?: string,
   fetchImpl: typeof fetch = fetch,
+  resource?: string,
 ): Promise<OAuthTokens> {
   const tokens = await exchangeCodeForTokens(tokenEndpoint, {
     grant_type: 'refresh_token',
     refresh_token: refreshToken,
     client_id: clientId,
     ...(clientSecret ? { client_secret: clientSecret } : {}),
+    ...(resource ? { resource } : {}),
   }, fetchImpl)
   // Some providers omit refresh_token on refresh response — keep the old one.
   if (!tokens.refresh_token) tokens.refresh_token = refreshToken

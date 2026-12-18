@@ -2,6 +2,7 @@ import { ipcMain, type IpcMainInvokeEvent } from '@kaminide/host-compat'
 import type { McpServerManager } from '../mcp/manager'
 import type { ExternalMcpServerConfig } from '../../shared/types'
 import { listMcpRegistry } from '../mcp/registry'
+import { canonicalResource } from '../mcp/oauth-resource'
 
 export interface McpIpcContext {
   getMcpServerManager: () => McpServerManager | null
@@ -125,6 +126,7 @@ export function registerMcpIPC(ctx: McpIpcContext): void {
         scope: server.oauth.scope,
         callbackPort,
         serverId: id,
+        resource: canonicalResource(server.url),
         openAuthorizationUrl: async (url) => { await ctx.openUrlInBrowser(url) },
       })
       mcpServerManager.saveOAuthTokens(id, {
