@@ -88,7 +88,10 @@ export async function previewFixture(t, { sampleMemory = false, persistentAuth =
         TEST_FILE_PANEL: filePanel ? '1' : '', KAMIN_CACHE_DIR: path.join(root, 'cache'), KAMIN_DISABLE_EXTERNAL_MCP: '1' },
     })
     // Output is deliberately consumed without printing shared runtime payloads.
-    child.stdout.resume(); child.stderr.resume()
+    // Only a child that dies before it is ready reports the tail of its stderr: its own startup error.
+    let startupError = '', started = false
+    child.stdout.resume()
+    child.stderr.on('data', chunk => { if (!started) startupError = (startupError + chunk).slice(-2000) })
     const exited = once(child, 'exit')
     const stop = async (crash = false) => {
       if (child.exitCode !== null || child.signalCode !== null) return
@@ -102,11 +105,10 @@ export async function previewFixture(t, { sampleMemory = false, persistentAuth =
     }
     cleanup.push(stop)
     // A child that fails or exits says so at once instead of leaving a bare 15 s abort.
-    let started = false
     const [ready] = await Promise.race([
       once(child, 'message', { signal: AbortSignal.timeout(15000) }).finally(() => { started = true })
         .catch(error => { throw error?.name === 'AbortError' ? new Error('Preview child was not ready within 15 s') : error }),
-      exited.then(([code, signal]) => started ? new Promise(() => {}) : Promise.reject(new Error(`Preview child exited before it was ready (${code ?? signal})`))),
+      exited.then(([code, signal]) => started ? new Promise(() => {}) : Promise.reject(new Error(`Preview child exited before it was ready (${code ?? signal}): ${startupError.trim()}`))),
     ])
     if (ready.failed) throw new Error(`Preview child failed to start: ${ready.failed}`)
     async function memory() {
