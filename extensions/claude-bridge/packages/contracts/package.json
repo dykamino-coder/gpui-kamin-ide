@@ -76,6 +76,7 @@
     "./openai-pricing": "./openai-pricing.ts",
     "./http-routes": "./http-routes.ts",
     "./page-channels": "./page-channels.ts",
+    "./mcp-revisions": "./mcp-revisions.ts",
     "./page-events": "./page-events.ts",
     "./renderer-sample": "./renderer-sample.ts",
     "./permission-policy": "./permission-policy.ts",

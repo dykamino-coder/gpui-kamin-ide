@@ -16,6 +16,7 @@ import { catchUp } from '@kamin/bridge-host/catch-up'
 import type { SessionTabs } from '@kamin/bridge-client/host/session-tabs'
 import { openSessionRecord, sessionRecordOf } from '@kamin/bridge-client/host/session-record'
 import type { TabInfo } from '@kamin/bridge-contracts/types'
+import { readWorkspaceSync } from '@kamin/bridge-contracts/workspace-protocol'
 import type { WebSocket } from 'ws'
 import { invokeFailure } from '@kamin/bridge-contracts/workspace-protocol'
 
@@ -170,8 +171,7 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
         if (frame.kind === 'invoke-diagnostic' || frame.kind === 'invoke-release' || frame.kind === 'invoke-human-wait') { await listener?.(frame); return }
         try {
           if (frame.kind === 'send' && frame.channel === 'workspace:sync') {
-            const id = (frame.args[0] as { syncId?: unknown } | null)?.syncId
-            snapshot(undefined, true, typeof id === 'number' && Number.isSafeInteger(id) && id > 0 ? id : undefined)
+            snapshot(undefined, true, readWorkspaceSync(frame.args).syncId)
             return
           }
           // A network client names only drafts of the tabs this workspace has.

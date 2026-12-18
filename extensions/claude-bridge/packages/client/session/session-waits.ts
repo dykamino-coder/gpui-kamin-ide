@@ -40,7 +40,8 @@ export interface AnswerEvents {
 
 /** The answer to the message `id`: the last committed assistant reply of the
  *  turn that took it: replies after the engine read the message, until no turn
- *  runs. A message returned before that fails with `returned`; leaving the
+ *  runs. A reply with text wins over a later one of thinking only; a turn that
+ *  committed only thinking answers with it (`text` empty). A message returned before that fails with `returned`; leaving the
  *  conversation fails it with `changed` (the next conversation's reply is not
  *  its answer). The first naming of a new conversation and a reconnect to the
  *  same one are not a change. `send` is called once the wait listens, never for
@@ -65,8 +66,8 @@ export function untilAnswer(id: string, events: AnswerEvents, life: Lifetime, op
       }
     })
     const offReply = events.replies.onReply((reply) => {
-      if (!taken || !reply.final || reply.replayed || !reply.text) return
-      answer = reply
+      if (!taken || !reply.final || reply.replayed) return
+      if (reply.text || !answer?.text) answer = reply
       finish()
     })
     const offTurn = events.replies.onTurn(finish)
