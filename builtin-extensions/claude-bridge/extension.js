@@ -71894,8 +71894,8 @@ function installNativeSessionTitles(host) {
   const update = () => {
     const names = kaminide6.sessions.all.flatMap((session) => {
       const id = readBridgeMeta(session.metadata)?.conversationId;
-      const source = session.metadata?.nameSetByUser === true ? "custom" : "saved";
-      return id && session.name.trim() ? [{ id, title: session.name.slice(0, 256), source }] : [];
+      if (!id || session.metadata?.nameSetByUser !== true || !session.name.trim()) return [];
+      return [{ id, title: session.name.slice(0, 256), source: "custom" }];
     });
     sync.update(host.getConfigStore().get(), names);
   };
