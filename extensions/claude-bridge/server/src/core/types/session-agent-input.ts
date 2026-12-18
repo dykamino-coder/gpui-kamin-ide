@@ -17,8 +17,8 @@ export interface SessionAgentInput {
   replay?(): void
   /** Work in progress that keeps the chat awake (idle hibernation); null = idle. */
   liveWork?(): 'turn' | 'submission' | null
-  /** The chat's action on a message that waits for the turn's end (steer, cancel). */
-  action?(id: string, action: string): void
+  /** The chat's action on a message that waits for the turn's end (steer, cancel); a reason when it cannot. */
+  action?(id: string, action: string): string | undefined
   /** Escape: the messages that still wait go back to their senders (their ids). */
   returnQueue?(): string[]
 }

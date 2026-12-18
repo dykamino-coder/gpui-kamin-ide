@@ -11,6 +11,7 @@ import { invokeHumanWait } from '../../human-interaction'
 import { humanWindow } from '../../human-window'
 import { activateSessionForTab } from "../../session-activation"
 import { closeOwnedNotices, getOwnedNoticeHost, tabConditionOwner } from "./owned-notices"
+import { attentionFor } from "@kamin/bridge-contracts/attention"
 
 export type ToastKind = "question" | "finished"
 
@@ -116,6 +117,8 @@ export function spawnToast(
   forceOpts?: { bypassFocusGate?: boolean; bypassEnabledGate?: boolean },
 ): boolean {
   if (!forceOpts?.bypassEnabledGate && !notificationsEnabled()) return false
+  // Only what the person must know notifies them (contracts attention.ts).
+  if (!attentionFor(opts.kind === "question" ? { kind: "question" } : { kind: "turn-end", status: "completed" })) return false
   const text = opts.title ? `${opts.title} — ${opts.message}` : opts.message
   const owner = toastOwner(opts)
   let shown: Thenable<string | undefined>

@@ -7,6 +7,7 @@ import { render } from 'preact'
 import { act } from 'preact/test-utils'
 import type { JsonlEntryData } from '../../types/jsonl'
 import { JsonlEntry } from './JsonlEntry'
+import { modelMenuRequest } from '../../signals/ui'
 
 const root = document.createElement('div')
 afterEach(() => act(() => render(null, root)))
@@ -48,5 +49,26 @@ describe('the notice of a turn that ended on an error', () => {
       expect(notice).not.toBeNull()
       expect(notice!.querySelector('.turn-error-title')).toBeNull()
     }
+  })
+
+  it.each([
+    ['claude', claude("You've hit your weekly limit · resets 7am (UTC)", 'rate_limit'), 'Resets 7am (UTC)'],
+    ['codex', system('codex', 'You’ve hit your usage limit. Try again at 3:04 PM.', 'rate_limit'), 'Resets 3:04 PM'],
+    ['antigravity', system('antigravity', 'Quota exhausted. Your quota will reset after 4h12m.', 'rate_limit'), 'Resets 4h12m'],
+  ] as const)('%s: a spent quota says when it resets and opens the model menu in one click', (_engine, entry, reset) => {
+    modelMenuRequest.value = null
+    const notice = shown(entry).querySelector<HTMLElement>('.turn-error')!
+    expect(notice.querySelector('.turn-error-reset')?.textContent).toBe(reset)
+    const button = notice.querySelector<HTMLButtonElement>('.turn-error-action')!
+    expect(button.textContent).toBe('Switch model')
+    act(() => button.click())
+    expect(modelMenuRequest.value).not.toBeNull()
+  })
+
+  it('an expired sign-in offers to sign in; another error says how to retry', () => {
+    expect(shown(system('codex', 'token expired', 'authentication_failed')).querySelector('.turn-error-action')?.textContent).toBe('Sign in')
+    const other = shown(system('antigravity', 'stream disconnected', 'unknown'))
+    expect(other.querySelector('.turn-error-action')).toBeNull()
+    expect(other.querySelector('.turn-error-next')?.textContent).toBe('Send a message to try again.')
   })
 })

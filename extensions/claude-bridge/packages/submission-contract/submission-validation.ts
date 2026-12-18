@@ -113,6 +113,7 @@ const receiptSchema = {
   restore: optional(draft),
   snapshot: optional(boolean),
   committed: optional(boolean),
+  cutIn: optional(boolean),
 } satisfies Schema<SubmissionReceipt>
 
 export function parseSubmissionRequest(value: unknown): SubmissionRequest {
