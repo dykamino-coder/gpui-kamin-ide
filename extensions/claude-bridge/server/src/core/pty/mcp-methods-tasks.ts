@@ -15,7 +15,8 @@ export async function handleTasksGet(context: McpRequestContext): Promise<Respon
     return jsonResponse(jsonRpcError(body.id, -32602, 'Invalid taskId'), 400)
   const owner = session.mcpEndpoint.id
   try {
-    const task = body.method === 'tasks/cancel' ? await cancelMcpTask(session, id) : await mcpTasks.get(owner, id)
+    const task =
+      body.method === 'tasks/cancel' ? await cancelMcpTask(session, id, 'cli') : await mcpTasks.get(owner, id)
     if (task && body.method === 'tasks/cancel') notifyMcpTask(session.id, task)
     if (!task) return jsonResponse(jsonRpcError(body.id, -32602, 'Unknown task'), 400)
     if (body.method === 'tasks/update' && !record(params?.inputResponses))

@@ -210,6 +210,7 @@ async function drainOnce(): Promise<void> {
       const legacyUnresolved = task.delivered && !task.delivery && task.status === 'working'
       if (Date.now() >= taskDeadline(task) && (!task.cancelRequested || legacyUnresolved)) {
         task = (await mcpTasks.update(task.owner, task.taskId, (record) => {
+          if (!record.cancelRequested) record.cancelReason = 'deadline'
           record.cancelRequested = true
           if (!record.delivered) {
             record.status = 'cancelled'
@@ -254,39 +255,7 @@ export async function createMcpTask(
   void drainTasks()
   return { ...taskView(task), resultType: 'task' }
 }
-/** Stops a task the user interrupted: an undelivered one never starts, a
- *  delivered one is cancelled on the client host (the drain loop repeats the
- *  cancel until the client settles it). */
-export async function cancelMcpTask(session: PtySession, taskId: string): Promise<TaskRecord | undefined> {
-  const owner = session.mcpEndpoint?.id
-  if (!owner) return
-  const task = await mcpTasks.update(owner, taskId, (record) => {
-    record.cancelRequested = true
-    if (!record.delivered) {
-      record.status = 'cancelled'
-      record.input = {}
-    }
-  })
-  if (task && taskPending(task)) sendToClient(session.ws, { type: 'mcp:cancel', requestId: taskId, taskOwner: owner })
-  if (task) commandsChanged(session.id)
-  void drainTasks()
-  return task
-}
-
-/** Ending a session requests cancellation; it is not an executor receipt. */
-export async function cancelEndedSessionTasks(session: PtySession): Promise<void> {
-  const owner = session.mcpEndpoint?.id
-  if (!owner) return
-  for (const task of await mcpTasks.working()) {
-    if (task.owner !== owner) continue
-    try {
-      const ended = await cancelMcpTask(session, task.taskId)
-      if (ended) notifyMcpTask(session.id, ended)
-    } catch (error) {
-      errorLog('Session task cancellation failed; task remains pending', { taskId: task.taskId, error: String(error) })
-    }
-  }
-}
+export { cancelEndedSessionTasks, cancelMcpTask } from './mcp-task-cancel'
 
 /** Waits up to `graceMs` for a task to leave `working`; returns the latest record.
  *  Woken by the store the moment the settled record is saved — a 200 ms poll

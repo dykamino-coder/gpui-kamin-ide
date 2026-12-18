@@ -294,6 +294,8 @@ it('returns the confirmed cancellation if the executor settles before the final 
     const result = rpcResult(await run.pending)
     expect(result).toMatchObject({ resultType: 'complete', cancelled: true, isError: true })
     expect(result.content[0].text).toContain('[Command cancelled; termination requested]')
+    expect((await read(session.mcpEndpoint!.id, run.requestId))?.cancelReason).toBe('interrupt')
+    expect((await tasks.mcpTasks.get(session.mcpEndpoint!.id, run.requestId))?.cancelReason).toBe('interrupt')
     expect(await deadWithin(run.pids, KILL_LIMIT_MS)).toBeLessThan(KILL_LIMIT_MS)
   } finally {
     get.mockRestore()
@@ -313,7 +315,7 @@ it('answers a Stop with the cancellation outcome when the task store refuses eve
   } finally {
     update.mockRestore()
     get.mockRestore()
-    await tasks.cancelMcpTask(session, run.requestId)
+    await tasks.cancelMcpTask(session, run.requestId, 'interrupt')
     await deadWithin(run.pids, KILL_LIMIT_MS)
   }
 }, 30_000)
@@ -333,7 +335,7 @@ it('reports a rejected durable cancellation without claiming the task stopped', 
     expect((await tasks.mcpTasks.get(session.mcpEndpoint!.id, run.requestId))?.cancelRequested).toBeFalsy()
   } finally {
     update.mockRestore()
-    await tasks.cancelMcpTask(session, run.requestId)
+    await tasks.cancelMcpTask(session, run.requestId, 'interrupt')
     await deadWithin(run.pids, KILL_LIMIT_MS)
   }
 }, 30_000)
