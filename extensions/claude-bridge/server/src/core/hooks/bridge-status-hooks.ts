@@ -82,7 +82,7 @@ export function applyDeterministicStatus(session: PtySession, event: string, pay
 
   const ws = session.ws
   if (!ws) return
-  const base = { type: 'session:activity', sessionId: session.id, hookDriven: true as const }
+  const base = { type: 'session:activity' as const, sessionId: session.id, hookDriven: true as const }
   switch (event) {
     case 'UserPromptSubmit':
       sendToClient(ws, { ...base, isWorking: true, promptReady: false, waiting: false })

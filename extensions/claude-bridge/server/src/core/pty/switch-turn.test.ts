@@ -1,3 +1,4 @@
+import type { ServerMessage } from '@kamin/bridge-contracts/mcp-protocol'
 import { testDirectorySync } from '../../../test-support/test-directory.mts'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -221,7 +222,7 @@ describe('switching an active turn', () => {
       blockIdx: 0,
       kind: 'text',
       appendText: ' suffix',
-    }
+    } satisfies ServerMessage
     observeSwitchTurn(delta)
     observeSwitchTurn(delta)
     expect((await settleSwitchTurn(session, driver, file)).entries[0]?.message?.content).toEqual([
