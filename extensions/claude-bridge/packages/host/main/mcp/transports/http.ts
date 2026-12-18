@@ -18,6 +18,7 @@ import { acceptInitialize, initializeRequest } from './handshake'
 import { HttpStatusError, MAX_STREAM_RESUMES, httpFailure, httpSessionExpired, httpSessionHeaders, noteHttpSession, resumeHttpStream } from './http-session'
 import type { SseCursor } from './sse-events'
 import { mcpFrames } from '../server-frames'
+import { reachStage } from '../start-stages'
 import { McpStreamLostError, discoverStateless, statelessBody, statelessRounds, statelessTools, type McpBody, type McpReply } from './stateless'
 
 /** A bad URL, policy/auth refusal or JSON-RPC schema error needs attention.
@@ -43,6 +44,7 @@ export async function connectHttp(ctx: TransportContext, id: string): Promise<vo
   if (!await discoverStateless(ctx, id, 'http', body => httpJsonRpcAuth(ctx, id, body), legacyAnswer)) {
     ctx.appendLog(id, 'info', `[http] POST ${url} → initialize`)
     const initResult = await httpJsonRpcAuth(ctx, id, initializeRequest(state.nextRequestId++))
+    reachStage(state, 'revision')
     if (initResult.error) {
       ctx.appendLog(id, 'error', `[http] initialize error: ${initResult.error.message}`)
       throw new Error(initResult.error.message)

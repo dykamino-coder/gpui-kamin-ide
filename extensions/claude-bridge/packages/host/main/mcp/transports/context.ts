@@ -16,6 +16,7 @@ import type {
 } from '../../../shared/types'
 import type { McpTestLogEntry } from '../test-log'
 import type { McpRevision, McpRevisionRefusal } from '@kamin/bridge-contracts/mcp-revisions'
+import type { McpStartStage } from '@kamin/bridge-contracts/types'
 
 /** One of our JSON-RPC requests awaiting the server's reply. */
 export interface McpPendingRequest {
@@ -54,6 +55,10 @@ export interface McpServerState {
    *  headers (auth included) that end it with DELETE on disconnect. */
   httpSessionId?: string
   httpSessionHeaders?: Record<string, string>
+  /** The stages of the last start (start-stages.ts). */
+  startStages?: McpStartStage[]
+  /** The last stderr lines of the current process: the cause a failed start names. */
+  stderrTail?: string[]
   error?: string
   // stdio
   process?: ChildProcess

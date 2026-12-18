@@ -13,6 +13,7 @@ import {
 } from '@kamin/bridge-contracts/mcp-revisions'
 import type { McpServerState, TransportContext } from './context'
 import { MCP_CLIENT_CAPABILITIES, MCP_CLIENT_INFO, McpRevisionError, acceptInitialize, initializeRequest } from './handshake'
+import { reachStage } from '../start-stages'
 
 const META = 'io.modelcontextprotocol/'
 /** Errors only a stateless server sends: header mismatch, missing client
@@ -154,6 +155,8 @@ export async function discoverStateless(
     }
     const error = reply?.error
     if (!reply) return handshake('no answer')
+    // Any answer, even a refusal of the probe, shows the server is up and speaking.
+    reachStage(state, 'revision')
     if (error && !STATELESS_ERRORS.has(error.code)) return handshake(`error ${error.code} ${error.message}`)
     if (error && error.code !== -32022) {
       state.protocolVersion = undefined
@@ -177,6 +180,7 @@ export async function discoverStateless(
     }
     state.protocolVersion = picked.revision
     state.revisionRefusal = undefined
+    reachStage(state, 'tools', `${picked.revision} (stateless)`)
     state.capabilities = record(reply.result?.capabilities) ?? {}
     const info = record(record(reply.result?._meta)?.[`${META}serverInfo`]) ?? record(reply.result?.serverInfo)
     const server = info?.name ? `server "${info.name}" v${info.version ?? '?'}, ` : ''
@@ -202,6 +206,7 @@ export async function openStdio(ctx: TransportContext, id: string, send: (messag
   if (await discoverStateless(ctx, id, 'stdio', (body) => request(body, DISCOVER_PROBE_MS), () => false)) return
   ctx.appendLog(id, 'info', '[stdio] → initialize')
   const init = await request(initializeRequest(state.nextRequestId++))
+  if (init) reachStage(state, 'revision')
   if (init?.error) {
     ctx.appendLog(id, 'error', `[stdio] initialize error: ${init.error.message}`)
     throw new Error(init.error.message)

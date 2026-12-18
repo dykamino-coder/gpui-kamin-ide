@@ -47,6 +47,9 @@ export type {
   McpRegistryEntry,
   McpResourceInfo,
   McpResourceTemplateInfo,
+  McpStartFailure,
+  McpStartStage,
+  McpStartStageName,
   McpToolCall,
   McpToolInfo,
   McpToolResult,
@@ -54,6 +57,7 @@ export type {
   SavedSession,
   TreeNode,
 } from './mcp-types.js'
+export { MCP_START_STAGES } from './mcp-types.js'
 export type { PluginContentCounts, PluginContents } from './plugin-contents.js'
 export type { SubmissionUpdate } from '@kamin/bridge-submissions'
 export { isAgentEngine } from './agent-preferences.js'

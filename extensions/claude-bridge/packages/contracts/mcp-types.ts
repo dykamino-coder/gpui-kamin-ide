@@ -135,6 +135,34 @@ export interface ExternalMcpServerInfo extends ExternalMcpServerConfig {
   protocolVersion?: string
   /** The server answered a revision this client does not speak (mcp-revisions.ts). */
   revisionRefusal?: import('./mcp-revisions.js').McpRevisionRefusal
+  /** How the last start went, stage by stage (mcp-start-stages.ts). */
+  startStages?: readonly McpStartStage[]
+}
+
+/** The stages of an MCP server start, in order: the process (stdio only), the
+ *  first protocol answer, the agreed revision, the tool list, the tools taken
+ *  by the Bridge server, and the tools listed by the engine. */
+export const MCP_START_STAGES = ['spawn', 'connect', 'revision', 'tools', 'register', 'publish'] as const
+export type McpStartStageName = (typeof MCP_START_STAGES)[number]
+/** What stopped a stage: the class of the real cause (its text is `detail`). */
+export type McpStartFailure =
+  | 'missing-module'
+  | 'command-not-found'
+  | 'exit'
+  | 'timeout'
+  | 'revision'
+  | 'auth'
+  | 'network'
+  | 'protocol'
+  | 'error'
+export interface McpStartStage {
+  stage: McpStartStageName
+  outcome: 'pending' | 'running' | 'ok' | 'failed' | 'skipped'
+  /** The result (`12 tools`, `2025-11-25`) or the real cause of a failure. */
+  detail?: string
+  failure?: McpStartFailure
+  /** Epoch ms of the last change. */
+  at: number
 }
 
 export interface McpResourceInfo {

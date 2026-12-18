@@ -8,6 +8,7 @@ import { ConnectorStatusDot } from './ConnectorStatusDot'
 import { ConnectorActions } from './ConnectorActions'
 import { ConnectorToolItem } from './ConnectorToolItem'
 import { TestLogPane } from './TestLogPane'
+import { ConnectorStartStages } from './ConnectorStartStages'
 import { BUILTIN_TOOLS } from '../../../../shared/builtin-tools'
 import styles from './ConnectorDetail.module.css'
 
@@ -110,6 +111,7 @@ export function ConnectorDetail({ server, onRemoved, onEdit }: Props): JSX.Eleme
           <ConnectorStatusDot status={currentStatusDot as any} />
           <span>{currentStatusText}</span>
         </div>
+        <ConnectorStartStages stages={server.startStages} />
       </div>
 
       <ConnectorActions

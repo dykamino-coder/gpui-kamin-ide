@@ -387,6 +387,7 @@ export class BridgeHost {
       // Its pending questions have no one left to answer them.
       cancelTabQuestions(tab.id)
       void pluginLspManager.stopTab(tab.id)
+      this.mcpManager.noteBridgeCatalog(tab.id, 'closed')
       // A closed chat's draft goes with it, once the chat has left the list.
       queueMicrotask(() => drafts.prune())
     }
@@ -449,8 +450,10 @@ export class BridgeHost {
     this.tabManager.hooks.onAuthenticated = (connection) => {
       if (this.disposed) return
       prevOnAuth?.(connection)
+      let tabId: string | undefined
       for (const info of this.tabManager.listTabs()) {
         if (this.tabManager.getConnection(info.id) !== connection) continue
+        tabId = info.id
         const tab = this.tabManager.getTab(info.id)
         if (tab) {
           pluginLspManager.activateTab(tab.id)
@@ -461,14 +464,18 @@ export class BridgeHost {
       }
       const schemas = buildPayload()
       if (schemas.length > 0) connection.sendRaw({ type: "mcp:register-external-tools", tools: schemas })
+      if (tabId) this.mcpManager.noteBridgeCatalog(tabId, "sent", schemas.map(tool => tool.name))
       sendMcpCatalog(connection)
     }
+    // The start diagnostics of each plugin MCP server follow its tools into the sessions.
+    this.tabManager.hooks.onExternalTools = (tabId, stage, tools) => this.mcpManager.noteBridgeCatalog(tabId, stage, tools)
     this.mcpManager.onToolsChanged = () => {
       const tools = buildPayload()
       for (const tab of this.tabManager.listTabs()) {
         const conn = this.tabManager.getConnection(tab.id)
         if (conn && conn.getExtendedState().status === "authenticated") {
           conn.sendRaw({ type: "mcp:register-external-tools", tools })
+          this.mcpManager.noteBridgeCatalog(tab.id, "sent", tools.map(tool => tool.name))
           sendMcpCatalog(conn)
         }
       }

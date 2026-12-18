@@ -85,6 +85,8 @@ export interface HandlerCtx {
   notifySessionInfo: (effort?: string, model?: string) => void
   /** The Claude permission modes this session offers (session:claude-permissions). */
   noteClaudePermissions?: (value: any, sessionId?: string) => void
+  /** The external tools the server took for this session, or its engine listed (mcp:external-tools). */
+  noteExternalTools?: (stage: 'registered' | 'published', tools: string[]) => void
   /** The server's outcome of session:delete-data. */
   settleDeletion?: (conversationId: string, ok: boolean, error?: string) => void
   noteCollaboration?: (value: any) => void

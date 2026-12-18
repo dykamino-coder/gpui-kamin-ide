@@ -36,6 +36,12 @@ export type ServerMessage =
     }
   | { type: 'commands:output'; id: string; output: string }
   | { type: 'commands:stop-shell'; id: string; owner: string }
+  | {
+      /** The external tools the session took (registered) or its engine listed (published). */
+      type: 'mcp:external-tools'
+      stage: 'registered' | 'published'
+      tools: readonly string[]
+    }
   | { type: 'mcp:todo-result'; requestId: string; allowed: boolean; reason?: string }
   | { type: 'mcp:permission-result'; requestId: string; ask: boolean; reason?: string }
   | { type: 'mcp:cancel'; requestId: string; taskOwner?: string }

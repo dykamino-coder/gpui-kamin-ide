@@ -50,6 +50,7 @@ import {
 } from './test-log'
 import { connectStdio, callStdioTool, stdioWorkingDirectory } from './transports/stdio'
 import { retryableHttpHandshake, connectHttp, callHttpTool } from './transports/http'
+import { beginStart, connectErrorText, endStart, forgetBridgeTab, noteBridgeCatalog } from './start-stages'
 import { connectSseLegacy, sseJsonRpcRequest } from './transports/sse-legacy'
 import { connectWs, callWsTool } from './transports/ws'
 import type { McpServerState, TransportContext } from './transports/context'
@@ -555,8 +556,15 @@ export class McpServerManager {
       resources: s.resources,
       resourceTemplates: s.resourceTemplates,
       prompts: s.prompts,
-      error: s.error, protocolVersion: s.protocolVersion, revisionRefusal: s.revisionRefusal,
+      error: s.error, protocolVersion: s.protocolVersion, revisionRefusal: s.revisionRefusal, startStages: s.startStages,
     }))
+  }
+
+  /** A tab's catalog was sent to, taken by, or listed from its Bridge session (start-stages.ts). */
+  noteBridgeCatalog(tabId: string, stage: 'sent' | 'registered' | 'published' | 'closed', tools: readonly string[] = []): void {
+    if (stage === 'closed') forgetBridgeTab(this.servers, tabId)
+    else noteBridgeCatalog(this.servers, tabId, stage, tools)
+    this.notifyChanged()
   }
 
   /** Get the resources advertised by a connected server. */
@@ -897,6 +905,7 @@ export class McpServerManager {
     state.error = undefined
     // Явный connect = юзер мог починить путь/конфиг — даём один честный шанс.
     state.permanentFailure = undefined
+    beginStart(state)
     this.notifyChanged()
 
     this.appendLog(id, 'info', `[connect] transport=${state.config.type} name="${state.config.name}"`)
@@ -949,6 +958,7 @@ export class McpServerManager {
       if (signal.aborted || this.disposed) return
       this.appendLog(id, 'info', `[connect] done — ${state.tools.length} tools, ${state.resources.length} resources, ${state.resourceTemplates.length} resource templates, ${state.prompts.length} prompts`)
       console.log(`[MCP] Connected to "${state.config.name}" — ${state.tools.length} tools, ${state.resources.length} resources, ${state.resourceTemplates.length} resource templates, ${state.prompts.length} prompts`)
+      endStart(this.ctx(), id)
     } catch (err) {
       if (signal.aborted || this.disposed) { teardownServer(state); return }
       if (state.process || state.config.type === 'ws' || state.config.type === 'sse') teardownServer(state)
@@ -961,23 +971,11 @@ export class McpServerManager {
       const baseMsg = err instanceof Error ? err.message : String(err)
       const cause: any = (err as any)?.cause
       const hint: string | null = (err as any)?.hint ?? null
-      // Collect all diagnostic fields transports attach (hostname, syscall,
-      // TLS code, etc.) so the Test log shows actionable detail instead of
-      // Node's bare "fetch failed".
-      const extras: string[] = []
-      if (cause?.code) extras.push(`code=${cause.code}`)
-      if (cause?.errno && cause.errno !== cause?.code) extras.push(`errno=${cause.errno}`)
-      if (cause?.hostname) extras.push(`host=${cause.hostname}`)
-      if (cause?.syscall) extras.push(`syscall=${cause.syscall}`)
-      if (cause?.address) extras.push(`addr=${cause.address}`)
-      if (cause?.port) extras.push(`port=${cause.port}`)
-      if (cause instanceof Error && cause.message && !baseMsg.includes(cause.message)) {
-        extras.push(`cause="${cause.message}"`)
-      }
       // An exit callback may already have diagnosed the current attempt or
-      // recorded that its reconnect budget was exhausted.
-      const fullMsg = state.error ?? state.permanentFailure ?? (extras.length ? `${baseMsg} [${extras.join(' · ')}]` : baseMsg)
-      state.error = fullMsg
+      // recorded that its reconnect budget was exhausted. The stage it stopped
+      // at, with its real cause, is what the server list shows.
+      const prior = state.error ?? state.permanentFailure, stage = endStart(this.ctx(), id, err)
+      const fullMsg = state.error = prior && stage ? `${prior} (${stage})` : prior ?? stage ?? connectErrorText(err)
       // A failed HTTP handshake has no child exit or socket close callback.
       // Reuse the same capped backoff only for an explicitly transient failure.
       if (state.config.type === 'http' && !state.reconnectTimer && retryableHttpHandshake(err)) {

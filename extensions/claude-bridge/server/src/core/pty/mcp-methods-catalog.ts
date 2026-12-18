@@ -10,6 +10,8 @@ import type { McpRequestContext } from './mcp-request-context'
 import { withResultSize } from './mcp-result-size'
 import { advertisedTool, sessionToolCatalog } from './mcp-session-catalog'
 import { noteMcpToolsListed } from './mcp-tools-listed'
+import { sendToClient } from './session-io'
+import { getSessionWs } from './session-ws'
 export async function handleServerDiscover(context: McpRequestContext): Promise<Response> {
   const { body, session, reqStart, jsonResponse, jsonRpcResponse } = context
 
@@ -107,6 +109,10 @@ export async function handleToolsList(context: McpRequestContext): Promise<Respo
 
   logMcpRequest(session, 'tools/list', 'ok', undefined, Date.now() - reqStart)
   noteMcpToolsListed(session)
+  // The host's start diagnostics: its external tools reached the engine.
+  const ws = getSessionWs(session.id)
+  if (ws)
+    sendToClient(ws, { type: 'mcp:external-tools', stage: 'published', tools: externalTools.map((tool) => tool.name) })
   debugLog('tools/list response', {
     builtinCount: builtinTools.length,
     externalCount: externalTools.length,

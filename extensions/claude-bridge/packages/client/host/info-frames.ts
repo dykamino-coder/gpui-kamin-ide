@@ -152,6 +152,12 @@ export function infoFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean {
       break
     }
 
+    case 'mcp:external-tools': {
+      if ((msg.stage !== 'registered' && msg.stage !== 'published') || !Array.isArray(msg.tools)) break
+      ctx.noteExternalTools?.(msg.stage, msg.tools.filter((name): name is string => typeof name === 'string'))
+      break
+    }
+
     case 'session:codex-collaboration':
       if (typeof msg.sessionId !== 'string' || !msg.sessionId || !rules.isCollaborationState(msg.codexCollaboration)) break
       ctx.noteCollaboration?.(msg.codexCollaboration)

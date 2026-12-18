@@ -98,6 +98,12 @@ export async function handleMcpRegisterExternalTools(
   // array removes tools from disabled/uninstalled/disconnected servers;
   // the previous name-based merge kept every disappeared old tool.
   const catalogChanged = replaceRegisteredTools(session, externalTools, 'register-external-tools')
+  // The host's start diagnostics: what this session took.
+  sendToClient(ctx.ws, {
+    type: 'mcp:external-tools',
+    stage: 'registered',
+    tools: session.registeredTools.map((t) => t.name),
+  })
 
   debugLog('External MCP tools registered', {
     catalogChanged,

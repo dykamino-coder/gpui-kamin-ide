@@ -981,6 +981,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
         notifySessionTitle: (t) => this.tabHooks.onSessionTitle?.(this.tabId, t),
         notifyConversationId: (id, continues) => this.tabHooks.onConversationId?.(this.tabId, id, continues),
         settleDeletion: (id, ok, error) => this.deletion.settle(id, ok, error),
+        noteExternalTools: (stage, tools) => this.tabHooks.onExternalTools?.(this.tabId, stage, tools),
         notifyAgentPreferences: (engine) => this.tabHooks.onAgentPreferences?.(this.tabId, engine),
         noteEngines: (engines) => {
           if (engines.length) this.tabHooks.engines = engines

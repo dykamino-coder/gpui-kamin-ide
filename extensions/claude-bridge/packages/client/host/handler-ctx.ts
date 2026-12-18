@@ -25,7 +25,7 @@ export interface CoreCtx {
 export type HandlerEvents = Pick<HandlerCtx,
   | 'activity' | 'markConsoleFrame' | 'setSettingsDir' | 'isRendererMuted'
   | 'notifyElicitationRequest' | 'settleElicitation' | 'reconcileOpenRequests' | 'notifySessionTitle'
-  | 'notifyConversationId' | 'settleDeletion' | 'notifyAgentPreferences'
+  | 'notifyConversationId' | 'settleDeletion' | 'noteExternalTools' | 'notifyAgentPreferences'
   | 'noteEngines' | 'notifyTreeUpdate' | 'trackActivityForIdle'
   | 'noteReplayCompleteForIdle' | 'notifyActivity' | 'handleMcpCall' | 'handleHookExecute'
 >

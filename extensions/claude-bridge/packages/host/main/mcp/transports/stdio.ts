@@ -13,6 +13,7 @@ import { awaitMcpReply, rejectPendingMcpRequests, withProgressToken } from './re
 import { stdioLaunch } from './stdio-launch'
 import { stdioWorkingDirectory } from './stdio-cwd'
 import { openStdio, statelessBody, statelessRounds } from './stateless'
+import { reachStage } from '../start-stages'
 export { stdioWorkingDirectory } from './stdio-cwd'
 
 /** MCP peers use stderr for ordinary logging as well as transport failures. */
@@ -74,6 +75,7 @@ export async function connectStdio(ctx: TransportContext, id: string): Promise<v
 
     state.process = proc
     state.inputBuffer = ''
+    state.stderrTail = []
     // ChildProcess 'error' covers spawn/kill; stdin emits its own error when
     // the peer closes its read end between the writable check and the write.
     proc.stdin.on('error', err => {
@@ -90,6 +92,7 @@ export async function connectStdio(ctx: TransportContext, id: string): Promise<v
     proc.stdout?.setEncoding('utf8')
     proc.stderr?.setEncoding('utf8')
     ctx.appendLog(id, 'info', `[stdio] spawned pid=${proc.pid ?? 'n/a'}`)
+    if (proc.pid !== undefined) reachStage(state, 'connect', `pid ${proc.pid}`)
 
     let stderrBuf = ''
     // Circuit breaker: some MCP servers (e.g. unity-mcp) hammer their own
@@ -166,6 +169,7 @@ export async function connectStdio(ctx: TransportContext, id: string): Promise<v
           console.info(`[MCP ${state.config.name}] stderr: …дальше только в панель логов`)
         }
         ctx.appendLog(id, 'stderr', line)
+        state.stderrTail = [...(state.stderrTail ?? []), line].slice(-5)
       }
     })
 
