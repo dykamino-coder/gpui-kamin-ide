@@ -147,7 +147,7 @@ it('exports exactly the public contract, version 4', { timeout: 60_000 }, () => 
   const { names, errors } = entry()
   expect(errors).toEqual([])
   expect([...names].sort()).toEqual([...PUBLIC].sort())
-  expect(CLIENT_API_VERSION).toBe(9)
+  expect(CLIENT_API_VERSION).toBe(10)
 })
 
 it('exports exactly the HTTP API from ./http', { timeout: 60_000 }, () => {

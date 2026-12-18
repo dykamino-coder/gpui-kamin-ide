@@ -148,7 +148,7 @@ compose `SessionLink` and `SubmissionDesk` from `/host` as the KaminIDE connecti
 
 ## Versioning
 
-`CLIENT_API_VERSION` is `9` (9: see below). Adding an export, an optional option or a new
+`CLIENT_API_VERSION` is `10` (10: see below). Adding an export, an optional option or a new
 frame field keeps it. Removing or renaming an export, changing a documented
 result, state or error, or making an option required raises it, in the same
 change as every consumer in this repository. The source manifest stays `0.0.0`;
@@ -175,7 +175,7 @@ the release tarball carries the Bridge server version of its release.
   above it throw `HttpError` with a `reason`; `fetchResponse` keeps the request's signal and
   redirect; an export counts a transcript only when its sink read it whole. Added:
   `conversation.identified()`.
-- 9: every channel names its wire (`WIRE`): a session the server or this client cannot
+- 10: every channel names its wire (`WIRE`): a session the server or this client cannot
   speak ends with refusal `wire` and a `WireRefusal`, and `request` and the methods above
   it throw `HttpError` with reason `wire` when the server's HTTP wire is not ours. A peer
   that names no wire (1.0.182) reads as wire 1. Added: `resolveToken`, `TokenOwner`.
