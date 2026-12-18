@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { ADMIN_ENGINES } from '../engine/engines'
 import type { DashboardEngine } from '@kamin/bridge-contracts/dashboard-engines'
-import type { NetworkSnapshot } from '../../shared/network-check'
+import type { NetworkCustomSnapshot, NetworkSnapshot } from '../../shared/network-check'
 
 export const str = z.string()
 export const num = z.number()
@@ -42,6 +42,7 @@ export const networkSnapshot = z.object({
           headers: z.record(str, str).optional(),
           body: str.optional(),
           notice: str.optional(),
+          anyResponse: bool.optional(),
           route: networkRoute,
           state: z.enum(['idle', 'queued', 'running', 'done']),
           result: z
@@ -84,6 +85,9 @@ export const networkSnapshot = z.object({
     }),
   ),
 }) satisfies z.ZodType<NetworkSnapshot>
+export const networkCustomSnapshot = networkSnapshot.extend({
+  address: nullableString,
+}) satisfies z.ZodType<NetworkCustomSnapshot>
 export const dashboardEngineId = z.enum(ADMIN_ENGINES.map((engine) => engine.id))
 const engineTimes = z.object({
   auth: str,

@@ -16,6 +16,14 @@ export const dashboardContracts: Contract[] = [
     description:
       'Checks only registered addresses. Poll GET for per-address progress; concurrent starts reuse the active run. Credentials are never returned.',
   }),
+  d('GET', '/network-check/custom', 'Read the last check of an admin-typed address', s.networkCustomSnapshot, admin),
+  d('POST', '/network-check/custom', 'Check an admin-typed address once per route', s.networkCustomSnapshot, {
+    ...admin,
+    statuses: [202, 400],
+    body: z.object({ address: s.str }),
+    description:
+      'Host, host:port or an http/https URL (a bare host means https://host/). Probed with GET, no credentials and no body, through each engine route and the server route; any HTTP response means reachable. One custom run at a time; it does not replace the full check. Poll GET for progress.',
+  }),
   op('GET', '/api/engines/:id/account/status', 'Read the registered engine account', s.codexAccount, {
     ...admin,
     query: s.forceQuery,
