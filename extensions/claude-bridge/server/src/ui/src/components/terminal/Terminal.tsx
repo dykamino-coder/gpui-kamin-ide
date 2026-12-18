@@ -7,6 +7,8 @@ import { api } from '../../services/api-client'
 import { readTerminalServerFrame, sendTerminalFrame, terminalResize } from '@kamin/bridge-contracts/dashboard-wire'
 import { codexAccountEventAt } from '../../signals/server'
 import { EngineCard, EngineIcon } from '../dashboard/EngineCards'
+import { CONSOLE_SHELL } from '@kamin/bridge-contracts/dashboard-engines'
+import { ShellGroup } from './ShellGroup'
 import {
   dashboardEngines,
   refreshEngineSnapshots,
@@ -18,6 +20,7 @@ import {
   terminalEngines,
   terminalTitleBanner,
   engineAccountAction,
+  STATUS_LABEL,
   type TerminalEngine,
   type QuickCommand,
 } from './quick-commands'
@@ -39,7 +42,8 @@ export function Terminal() {
   const [terminalReady, setTerminalReady] = useState(false)
   const launchRef = useRef<{
     command: string
-    engine: TerminalEngine
+    /** Empty for the console's plain shell. */
+    engine: TerminalEngine | ''
     notice: string | null
     executed: boolean
     active?: boolean
@@ -197,6 +201,7 @@ export function Terminal() {
           flushWrites()
           term.write(`\r\n\x1b[33m[Process exited with code ${msg.code}]\x1b[0m\r\n`)
           retireConnection()
+          setErrorMsg(`Exited with code ${msg.code}`)
           setStatus('disconnected')
         } else if (msg.type === 'notice') {
           // Shown above the terminal like the console's other notices, never in the TUI's screen.
@@ -436,9 +441,12 @@ export function Terminal() {
     sendCommand(command.launch, command.notice ?? null)
   }
 
+  const openShell = () => requestLaunch({ command: CONSOLE_SHELL.launch, engine: '', notice: null, executed: false })
+
   function sendExit() {
     // Kill terminal session — close WS which kills PTY on server
     launchRef.current = null
+    setErrorMsg('')
     resetConsole()
     setHasOutput(false)
     setStatus('idle')
@@ -460,23 +468,9 @@ export function Terminal() {
         <div class={styles.toolbarLeft}>
           <span
             class={styles.statusDot}
-            data-status={
-              status === 'connected'
-                ? 'connected'
-                : status === 'idle'
-                  ? 'idle'
-                  : status === 'connecting'
-                    ? undefined
-                    : 'disconnected'
-            }
+            data-status={status === 'connecting' ? undefined : status === 'error' ? 'disconnected' : status}
           />
-          <span>
-            {status === 'idle' && 'Terminal'}
-            {status === 'connecting' && 'Connecting...'}
-            {status === 'connected' && 'Terminal'}
-            {status === 'disconnected' && 'Disconnected'}
-            {status === 'error' && (errorMsg || 'Error')}
-          </span>
+          <span>{errorMsg || (status === 'error' ? 'Error' : STATUS_LABEL[status])}</span>
         </div>
         <div class={styles.toolbarRight}>
           {status === 'connected' && (
@@ -496,6 +490,7 @@ export function Terminal() {
 
       {
         <div class={styles.quickActions} role="group" aria-label="Terminal actions">
+          <ShellGroup disabled={status === 'connecting'} onOpen={openShell} />
           {engines.length > 0 && (
             <div role="group" aria-label="Terminal engine" class={styles.engineSwitch}>
               {engines.map((entry) => (
