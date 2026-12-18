@@ -526,7 +526,7 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
               const interrupted = new AbortController()
               let stopping: ReturnType<typeof requestTaskCancellation> | undefined
               const release = trackForegroundCall(session.id, body.id, () => {
-                stopping = requestTaskCancellation(session, taskId)
+                stopping = requestTaskCancellation(session, taskId, cancelMcpTask, undefined, 'interrupt')
                 interrupted.abort(new McpCallInterrupted())
               })
               try {
