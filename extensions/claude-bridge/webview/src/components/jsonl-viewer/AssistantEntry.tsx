@@ -18,7 +18,6 @@ import { streamingView } from '../../utils/bridge-context'
 import { EngineIcon } from '../common/EngineIcon'
 import { NavigationPanel } from './NavigationPanel'
 import { TurnErrorNotice } from './TurnErrorNotice'
-import { assistantContinued } from './assistant-identity'
 
 const errorBadges = {
   anthropic: { title: 'Anthropic API', icon: 'fas fa-cloud-bolt', color: 'red' },
@@ -141,11 +140,15 @@ export function AssistantEntry({ entry: row, toolResults }: AssistantEntryProps)
       <div class="entry-header assistant-caption">
         <span class="entry-role" style={`color:${roleColor}`}>
           <span class="entry-role-label" data-tooltip={modelName}>
-            {!assistantContinued(row).value && <span class="assistant-author-icon"><EngineIcon engine={engine} size={14} /></span>}
+            <span class="assistant-author-icon"><EngineIcon engine={engine} size={14} /></span>
             {entry.localCommand && (entry.localResponseTitle ?? 'CLI · Local command')}
           </span>
           {entry.timestamp && <JsonlTimestamp timestamp={entry.timestamp} />}
         </span>
+        <MessageActions
+          text={() => (text ?? assistantText(content)).trim() || (typeof content === 'string' ? content : JSON.stringify(content, null, 2))}
+          defaultName={`assistant-${entry.timestamp ?? Date.now()}.md`}
+        />
         {entry.isSidechain && (
           <span class="entry-sidechain">Subagent</span>
         )}
@@ -173,10 +176,6 @@ export function AssistantEntry({ entry: row, toolResults }: AssistantEntryProps)
             {badge.title}
           </span>
         )}
-        <MessageActions
-          text={() => (text ?? assistantText(content)).trim() || (typeof content === 'string' ? content : JSON.stringify(content, null, 2))}
-          defaultName={`assistant-${entry.timestamp ?? Date.now()}.md`}
-        />
       </div>
       {entry.localCommand && entry.navigation
         ? <NavigationPanel panel={entry.navigation} />
