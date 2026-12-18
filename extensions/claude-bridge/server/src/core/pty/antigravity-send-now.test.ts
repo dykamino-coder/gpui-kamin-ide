@@ -87,6 +87,23 @@ it('updates advertised actions when only the complete busy footer is repainted',
   expect(f.footer.ready(0)).toBe(false)
 })
 
+it('keeps Send now on the first tool turn when output moves the confirmed editor down', async () => {
+  const f = fixture()
+  f.footer.screen.resize(120, 24)
+  await f.paint(frame('esc to cancel Gemini 4 Neon · low'))
+  f.queue.submit('queued', 'Include the checksum')
+  expect(f.frames.at(-1).actions).toContain('push')
+  // A fresh chat has spare viewport rows. Insert tool output above the editor;
+  // its upper rule now occupies the old lower rule's row (identical text).
+  await f.paint('\x1b[2;1H\x1b[2Ltool started\r\nwaiting for tool')
+  await f.paint('\x1b[7;1H\x1b[2Kesc to cancel Gemini 4 Neon · low')
+  expect(f.footer.screen.current).toMatchObject({ kind: 'busy', complete: true })
+  expect(f.frames.at(-1).actions).toContain('push')
+  f.queue.action('queued', 'push')
+  expect(f.steer).toHaveBeenCalledOnce()
+  expect(f.footer.ready(0)).toBe(false)
+})
+
 it('requires a full frame again after a partial editor or busy footer', async () => {
   const f = fixture()
   await f.paint(frame('esc to cancel Gemini 4 Neon · low'))
