@@ -13,6 +13,7 @@ import {
   refreshAccessToken,
   type OAuthServerMetadata,
 } from './oauth-flow'
+import { canonicalResource } from './oauth-resource'
 import { loadTokens, saveTokens, deleteTokens, type StoredTokens } from './oauth-store'
 import type { McpServerState } from './transports/context'
 
@@ -150,6 +151,8 @@ async function doRefreshTokens(state: McpServerState | undefined): Promise<boole
       state.config.oauth.clientId,
       current.refresh_token,
       state.config.oauth.clientSecret,
+      fetch,
+      canonicalResource(state.config.url),
     )
     const next: StoredTokens = {
       ...current,
