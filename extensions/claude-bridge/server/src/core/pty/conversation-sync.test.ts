@@ -44,7 +44,13 @@ import {
   slugDirOf,
   unifiedLogPath,
 } from '../conversation/conversation'
-import { activeSegment, loadManifest, resetManifestCacheForTests, saveManifest } from '../conversation/manifest'
+import {
+  activeSegment,
+  loadManifest,
+  resetManifestCacheForTests,
+  saveManifest,
+  type ConversationManifest,
+} from '../conversation/manifest'
 import { UnifiedLog } from '../conversation/unified-log'
 import { MediaUnavailable } from '../conversation/media'
 import { prepareMessageFile } from './message-file'
@@ -58,6 +64,11 @@ import {
 
 const NATIVE = '11111111-2222-4333-8444-555555555555'
 let home = ''
+// The conversation the test runs, held the way its live session's pump holds
+// it. The shared manifest lives only while something holds it: a sync reads an
+// unheld one from disk again, and the fixture's unsaved edits and the segment
+// objects the test checks would then belong to a copy a GC already dropped.
+const running = new Set<ConversationManifest>()
 let envBefore: { HOME?: string; USERPROFILE?: string } = {}
 
 beforeEach(() => {
@@ -72,6 +83,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  running.clear()
   resetConversationSyncForTests()
   vi.useRealTimers()
   resetManifestCacheForTests()
@@ -104,6 +116,7 @@ async function codexRunning() {
     target: { engine: 'codex', model: null },
   }))!
   const manifest = commitSwitch(plan)
+  running.add(manifest)
   activeSegment(manifest).nativeId = 'thread-1'
   return { ref: plan.ref, settingsDir, manifest, log: UnifiedLog.of(unifiedLogPath(plan.ref)) }
 }

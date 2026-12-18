@@ -67,6 +67,30 @@ export type ContentBlock = ThinkingBlock | RedactedThinkingBlock | TextBlock | T
 // JSONL entry (one line in the .jsonl file)
 // ---------------------------------------------------------------------------
 
+/** A compact_boundary's payload. Field names are the CLI's (verified on real
+ *  2.1.x transcripts), not the `*TokenCount` guesses that never resolved. */
+export interface CompactMetadata {
+  /** The native API exposes only an opaque provider payload, not a summary. */
+  contextExport?: 'unavailable'
+  trigger?: string
+  preTokens?: number
+  postTokens?: number
+  durationMs?: number
+  preCompactDiscoveredTools?: string[]
+  preservedSegment?: { headUuid?: string; anchorUuid?: string; tailUuid?: string }
+  preservedMessages?: number
+  cumulativeDroppedTokens?: number
+}
+
+/** An `attachment` row's payload; the chat draws a queued prompt and an edited file. */
+export interface EntryAttachment {
+  type?: string
+  prompt?: string
+  filename?: string
+  snippet?: string
+  [k: string]: unknown
+}
+
 export interface JsonlEntry {
   sentAsFile?: boolean
   // Core message types render in the viewer.
@@ -167,20 +191,7 @@ export interface JsonlEntry {
   // entries don't need to carry them.
   isCompactSummary?: boolean
   isMeta?: boolean
-  // Field names match the CLI's actual compact_boundary payload (verified on
-  // real 2.1.x transcripts) — NOT the `*TokenCount` guesses that never resolved.
-  compactMetadata?: {
-    /** The native API exposes only an opaque provider payload, not a summary. */
-    contextExport?: 'unavailable'
-    trigger?: string
-    preTokens?: number
-    postTokens?: number
-    durationMs?: number
-    preCompactDiscoveredTools?: string[]
-    preservedSegment?: { headUuid?: string; anchorUuid?: string; tailUuid?: string }
-    preservedMessages?: number
-    cumulativeDroppedTokens?: number
-  }
+  compactMetadata?: CompactMetadata
   interruptedByUser?: boolean
   /** Native producer of a Bridge-retained entry, independent of its public
    * conversation/session ID. Never send it back to that native session. */
@@ -192,13 +203,7 @@ export interface JsonlEntry {
   }
   bridgeRecoveryMatched?: number
   skippedByUser?: boolean
-  attachment?: {
-    type?: string
-    prompt?: string
-    filename?: string
-    snippet?: string
-    [k: string]: unknown
-  }
+  attachment?: EntryAttachment
   /** Tool-burst pseudo-entry: collapses N consecutive tool_use turns into
    *  one card. Renderer fills this when grouping. */
   _groupEntries?: JsonlEntry[]
