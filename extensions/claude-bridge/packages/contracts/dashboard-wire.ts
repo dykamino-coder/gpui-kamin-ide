@@ -2,6 +2,7 @@
 // (/terminal). Both ends write a frame only through these encoders and read
 // one only through these readers, so a frame either side does not declare
 // neither compiles nor reaches a handler.
+import type { WireRefusal } from './wire-versions.js'
 
 /** Events of the server's bus the feed forwards, numbered (`seq`). */
 export type DashboardEventType =
@@ -35,7 +36,10 @@ export interface DashboardCommandReply {
 
 /** What the server sends on the feed. */
 export type DashboardServerFrame =
-  | { type: 'init'; seq: number; data: Record<string, unknown>; timestamp: number }
+  /** `wire`: the server's dashboard wire (absent from a 1.0.182 server: 1). */
+  | { type: 'init'; seq: number; data: Record<string, unknown>; timestamp: number; wire?: number }
+  /** The server cannot read this dashboard's wire; it closes the feed next. */
+  | { type: 'wire-refused'; refusal: WireRefusal; timestamp: number }
   | { type: DashboardEventType; seq: number; data: unknown; timestamp: number }
   | { type: 'commands:snapshots'; data: unknown[]; timestamp: number }
   | { type: 'commands:stop-result' | 'commands:output'; data: DashboardCommandReply; timestamp: number }
@@ -44,13 +48,14 @@ export type DashboardServerFrame =
 export type DashboardClientFrame =
   | { type: 'dashboard:resync' }
   /** `null`: a dashboard without a session token (sign-in off). */
-  | { type: 'commands:subscribe'; token?: string | null }
+  | { type: 'commands:subscribe'; token?: string | null; wire?: number }
   | { type: 'commands:stop' | 'commands:output'; sessionId?: string; id: string; token?: string }
 
 /** What a dashboard console sends: keys (`user`: typed or pasted, not xterm's own replies), its size, a repaint request, how much it drew. */
 export type TerminalClientFrame =
   | { type: 'input'; data: string; user?: true }
-  | { type: 'resize'; cols: number; rows: number }
+  /** The first one names the console's wire (absent: 1). */
+  | { type: 'resize'; cols: number; rows: number; wire?: number }
   | { type: 'refresh' }
   | { type: 'drawn'; total: number }
 
@@ -58,8 +63,11 @@ export type TerminalClientFrame =
 export type TerminalServerFrame =
   | { type: 'output'; data: string }
   | { type: 'notice'; data: string }
-  | { type: 'error'; data: string }
+  /** `refusal`: the server cannot read the console's wire (every console shows `data`). */
+  | { type: 'error'; data: string; refusal?: WireRefusal }
   | { type: 'exit'; code: number }
+  /** The console wire both speak, answering a console that named its own. */
+  | { type: 'wire'; wire: number }
 
 declare const encoded: unique symbol
 /** A declared frame, serialized once (the feed fans one text out to every tab). */
@@ -154,6 +162,8 @@ export function readTerminalServerFrame(raw: unknown): TerminalServerFrame | nul
       return typeof f.data === 'string' ? (f as TerminalServerFrame) : null
     case 'exit':
       return count(f.code) ? (f as TerminalServerFrame) : null
+    case 'wire':
+      return count(f.wire) ? (f as TerminalServerFrame) : null
     default:
       return null
   }

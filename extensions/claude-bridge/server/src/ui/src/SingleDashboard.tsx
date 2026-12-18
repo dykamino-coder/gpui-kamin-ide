@@ -6,7 +6,7 @@ import { ErrorLog } from './components/errors/ErrorLog'
 import { TokenSessionsList, TokensStatsGrid } from './components/dashboard/StatsCard'
 import { selectedTokenId, selectTokenId } from './signals/ui'
 import { Modal } from './components/shared'
-import { serverHealth, serverStats, serverStatus, isConnected, ptySessions } from './signals/server'
+import { serverHealth, serverStats, serverStatus, isConnected, ptySessions, feedWireRefusal } from './signals/server'
 import { errorLog, clearErrors, capturedLog } from './signals/requests'
 import { api } from './services/api-client'
 import { wsClient } from './services/ws-client'
@@ -75,6 +75,7 @@ export function SingleDashboard() {
   const health = serverHealth.value
   const stats = serverStats.value
   const connected = isConnected.value
+  const wireRefusal = feedWireRefusal.value
   const sessions = ptySessions.value
 
   const [_tick, setTick] = useState(0)
@@ -225,7 +226,7 @@ export function SingleDashboard() {
               { label: 'Version', value: status?.version || '—', color: 'var(--accent-purple)' },
               {
                 label: 'WebSocket',
-                value: connected ? 'Connected' : 'Disconnected',
+                value: wireRefusal ? wireRefusal.message : connected ? 'Connected' : 'Disconnected',
                 color: connected ? 'var(--accent-green)' : 'var(--accent-red)',
               },
               { label: 'Started / Uptime', value: `${startedStr} / ${liveUptime}` },

@@ -19,7 +19,7 @@ describe('session wire of an opening frame', () => {
   it('refuses a wire it cannot read with a typed session error that stops retries', () => {
     const ws = socket()
     expect(refuseWire(ws, 0)).toBe(true)
-    const [frame] = ws.sent
+    const frame = ws.sent[0]!
     expect(frame).toMatchObject({ type: 'session:error', fatal: true, retry: false })
     expect(readWireRefusal(frame.wireRefused)).toMatchObject({ channel: 'session', theirs: 0 })
     expect(frame.error).toMatch(/^Bridge session wire/)

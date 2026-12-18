@@ -5,6 +5,7 @@ import '@kamin/bridge-ui/terminal-console/console.css'
 import styles from './Terminal.module.css'
 import { api } from '../../services/api-client'
 import { readTerminalServerFrame, sendTerminalFrame } from '@kamin/bridge-contracts/dashboard-wire'
+import { WIRE, readWireAnswer } from '@kamin/bridge-contracts/wire-versions'
 import { codexAccountEventAt } from '../../signals/server'
 import { EngineCard, EngineIcon } from '../dashboard/EngineCards'
 import {
@@ -132,7 +133,13 @@ export function Terminal() {
       setStatus('connected')
       if (termRef.current && fitRef.current) {
         fitRef.current.fit()
-        sendTerminalFrame(ws, { type: 'resize', cols: termRef.current.cols, rows: termRef.current.rows })
+        // The first frame names the console's wire; the server answers with the agreed one.
+        sendTerminalFrame(ws, {
+          type: 'resize',
+          cols: termRef.current.cols,
+          rows: termRef.current.rows,
+          wire: WIRE.console,
+        })
       }
     }
 
@@ -202,6 +209,13 @@ export function Terminal() {
           // Shown above the terminal like the console's other notices, never in the TUI's screen.
           launch.notice = msg.data
           setUsageHint(launch.notice)
+        } else if (msg.type === 'wire') {
+          const agreed = readWireAnswer('console', msg.wire)
+          if (!agreed.ok) {
+            setErrorMsg(agreed.refusal.message)
+            setStatus('error')
+            retireConnection()
+          }
         } else if (msg.type === 'error') {
           setErrorMsg(msg.data)
           setStatus('error')

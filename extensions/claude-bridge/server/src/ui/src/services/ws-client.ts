@@ -2,11 +2,13 @@ import { commandSnapshots, commandOutput } from '../signals/commands'
 import { engineAccountsEventAt } from '../signals/engines'
 import { getSessionToken } from '../signals/auth'
 import * as wire from '@kamin/bridge-contracts/dashboard-wire'
+import { WIRE, readWireAnswer, type WireRefusal } from '@kamin/bridge-contracts/wire-versions'
 import {
   serverHealth,
   healthCheckedAt,
   serverStats,
   isConnected,
+  feedWireRefusal,
   terminalSessions,
   ptySessions,
   cachedAccount,
@@ -159,7 +161,7 @@ class DashboardWSClient {
       socket.onopen = () => {
         if (current()) {
           isConnected.value = true
-          this.send({ type: 'commands:subscribe', token: getSessionToken() })
+          this.send({ type: 'commands:subscribe', token: getSessionToken(), wire: WIRE.dashboard })
         }
       }
       socket.onclose = () => {
@@ -176,11 +178,30 @@ class DashboardWSClient {
       socket.onmessage = (e: MessageEvent) => {
         if (!current()) return
         const frame = wire.readDashboardServerFrame(e.data)
-        if (frame) this.handleMessage(frame)
+        if (!frame) return
+        // The feed's wire: the server's own in its snapshot, or its refusal of ours.
+        if (frame.type === 'wire-refused') return this.refuseWire(frame.refusal)
+        if (frame.type === 'init') {
+          const agreed = readWireAnswer('dashboard', frame.wire)
+          if (!agreed.ok) return this.refuseWire(agreed.refusal)
+        }
+        this.handleMessage(frame)
       }
     } catch {
       this.scheduleReconnect(generation)
     }
+  }
+
+  /** No wire both sides speak: stop for good and say which side to update. */
+  private refuseWire(refusal: WireRefusal) {
+    feedWireRefusal.value = refusal
+    this.stopped = true
+    if (this.reconnectTimer) clearTimeout(this.reconnectTimer)
+    this.reconnectTimer = null
+    const socket = this.ws
+    this.ws = null
+    isConnected.value = false
+    socket?.close(4002, 'Dashboard wire refused')
   }
 
   private scheduleReconnect(generation: number) {
