@@ -3,6 +3,7 @@ import { operation as op, type Contract } from './contract'
 import { dashboardStatus } from './dashboard-status'
 import * as s from './schemas'
 import { networkContracts } from './network-contracts'
+import { caContracts } from './ca-contracts'
 
 const p = '/api/dashboard'
 const d = (method: string, path: string, summary: string, response?: z.ZodType, extra: Partial<Contract> = {}) =>
@@ -91,11 +92,7 @@ export const dashboardContracts: Contract[] = [
       'Partial update. null or an empty string clears a proxy/logging override. maxRequests is a positive integer. Other configuration fields are read-only legacy projections.',
   }),
   d('DELETE', '/proxy-settings', 'Reset configuration overrides', s.settings, admin),
-  d('POST', '/proxy-settings/cert', 'Upload a corporate CA certificate', s.proxy.extend({ path: s.str }), {
-    ...admin,
-    media: 'multipart/form-data',
-    body: z.object({ cert: z.file() }),
-  }),
+  ...caContracts,
   d(
     'GET',
     '/db/diag',
