@@ -40,39 +40,21 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
-it('shows the employee the failed tool and its actual reason', () => {
-  let activity!: (tab: string, call: any) => void
+// contracts attention.ts: a failed or denied tool call is a step of its turn,
+// shown in the turn's fold; it notifies no one, on any engine.
+it.each(['claude', 'codex', 'antigravity'])('%s: a failed or denied tool call raises no toast', engine => {
+  let activity: ((tab: string, call: any) => void) | undefined
   const bridge = new Proxy({}, { get: (_, name: string) => {
-    if (name === 'onMcpActivity') return (callback: typeof activity) => { activity = callback; return () => {} }
+    if (name === 'onMcpActivity') return (callback: NonNullable<typeof activity>) => { activity = callback; return () => {} }
     if (name.startsWith('on')) return () => () => {}
     return () => Promise.resolve(name === 'listTabs' ? [] : null)
   } }) as KaminBridgeApi
   useBridgeListeners(bridge, { current: new Map() }, { value: false })
-  activity('tab', { status: 'started', toolName: 'Write' })
-  activity('tab', { status: 'completed', toolName: 'Write', result: { content: [] } })
+  tabs.value = [{ id: 'tab', label: '#1', engine }] as any
+  activeTabId.value = 'tab'
+  activity?.('tab', { status: 'failed', toolName: 'PowerShell', input: { command: 'Get-Item x' }, result: { isError: true, content: [{ type: 'text', text: 'Exit code 1' }] } })
+  activity?.('tab', { status: 'denied', toolName: 'Write', result: 'Not approved' })
   expect(showToast).not.toHaveBeenCalled()
-  activity('tab', { status: 'failed', toolName: 'Write', result: { isError: true, content: [{ type: 'text', text: 'Disk is read-only' }] } })
-  expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', title: expect.stringContaining('Write'), message: 'Disk is read-only' }))
-})
-
-it('shows readable tool commands for foreground, background and closed-tab failures', () => {
-  let activity!: (tab: string, call: any) => void
-  const bridge = new Proxy({}, { get: (_, name: string) => {
-    if (name === 'onMcpActivity') return (callback: typeof activity) => { activity = callback; return () => {} }
-    if (name.startsWith('on')) return () => () => {}
-    return () => Promise.resolve(name === 'listTabs' ? [] : null)
-  } }) as KaminBridgeApi
-  useBridgeListeners(bridge, { current: new Map() }, { value: false })
-  tabs.value = [{ id: 'source', label: '#4', sessionTitle: 'Review source' }, { id: 'other', label: '#5' }] as any
-  for (const active of ['source', 'other']) {
-    activeTabId.value = active
-    activity('source', { status: 'failed', toolName: 'Read', input: { file_path: 'README.md' }, result: 'Permission denied' })
-    expect(showToast).toHaveBeenLastCalledWith(expect.objectContaining({ title: 'Read — README.md', message: expect.stringContaining('Permission denied') }))
-    expect(vi.mocked(showToast).mock.calls.at(-1)?.[0].title).not.toContain('source')
-  }
-  tabs.value = []
-  activity('source', { status: 'denied', toolName: 'Write', result: 'Not approved' })
-  expect(showToast).toHaveBeenLastCalledWith(expect.objectContaining({ title: 'Write', message: 'Not approved' }))
 })
 
 it('shows the employee the skipped-tab count and reasons from every recovery stage', () => {
