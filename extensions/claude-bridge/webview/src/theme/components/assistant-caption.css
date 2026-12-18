@@ -11,12 +11,13 @@ div:has(> .jsonl-entry.assistant-message),
   display: flex;
   flex-direction: column;
 }
+/* The meta line on top, as on a user bubble: icon (in the gutter), time, then
+   copy/save fading in on hover or focus in their kept place. */
 .jsonl-entry.assistant-message > .assistant-caption {
-  order: 2;
   padding: 0;
-  margin-top: 4px;
-  min-height: 14px;
-  line-height: 14px;
+  margin-bottom: 4px;
+  min-height: 22px;
+  line-height: 22px;
   gap: 4px;
   overflow: visible;
 }
@@ -32,9 +33,9 @@ div:has(> .jsonl-entry.assistant-message),
   color: var(--text-muted) !important;
 }
 .assistant-message .assistant-caption .msg-actions {
-  position: absolute;
-  right: 0;
-  bottom: 0;
+  margin-left: 4px;
+  padding-left: 0;
+  gap: 2px;
 }
 .assistant-message .entry-role-label:empty {
   display: none;
@@ -42,10 +43,10 @@ div:has(> .jsonl-entry.assistant-message),
 .assistant-message > .block-text {
   padding: 0;
 }
-/* Centred on the first text line, whatever the panel width. */
+/* Centred on the meta line, whatever the panel width. */
 .assistant-message .assistant-author-icon {
   position: absolute;
-  top: calc((var(--fs-md) * var(--lh-base) - 14px) / 2);
+  top: 4px;
   left: 0;
   display: inline-flex;
   justify-content: center;

@@ -14,16 +14,16 @@ const entry = (text: string, id = 'bubble'): JsonlEntryData => ({ type: 'user', 
   timestamp: '2026-12-17T10:00:00Z', message: { role: 'user', content: text } })
 afterEach(() => { act(() => render(null, root)); submissions.value = new Map(); action.mockClear() })
 
-it('ends the bubble with one meta line of copy/save then time, and puts the queue controls under it', () => {
+it('opens the bubble with one meta line of time then copy/save, and puts the queue controls under it', () => {
   activeTabId.value = 'bubble-tab'
   receiveSubmission('bubble-tab', { id: 'bubble', state: 'queued', actions: ['interrupt', 'cancel', 'push'] } as never)
   act(() => render(<UserEntry entry={entry('Question')} />, root))
   const bubble = root.querySelector('.user-bubble')!
   expect(root.querySelector('[aria-label="User"]')).toBeNull()
   const meta = bubble.querySelector('.user-message-meta')!
-  expect(bubble.lastElementChild).toBe(meta)
-  expect(meta.firstElementChild!.classList.contains('msg-actions')).toBe(true)
-  expect(meta.lastElementChild!.getAttribute('title')).toContain('2026')
+  expect(bubble.firstElementChild).toBe(meta)
+  expect(meta.firstElementChild!.getAttribute('title')).toContain('2026')
+  expect(meta.children[1]!.classList.contains('msg-actions')).toBe(true)
   expect(meta.textContent).not.toContain('Queued')
   expect(bubble.querySelector('.submission-status')).toBeNull()
   const status = root.querySelector('.user-message > .submission-status')!

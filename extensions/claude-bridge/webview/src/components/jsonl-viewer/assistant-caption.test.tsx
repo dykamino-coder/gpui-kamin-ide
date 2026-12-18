@@ -26,6 +26,10 @@ it('marks the assistant caption for compact placement beside and below prose', (
   expect(root.querySelector('.assistant-message .assistant-caption')).not.toBeNull()
   expect(root.querySelector('.assistant-author-icon')).not.toBeNull()
   expect(root.querySelector('.assistant-caption [title]')?.getAttribute('title')).toBeTruthy()
+  // The meta line opens the message: time, then copy/save.
+  const message = root.querySelector('.assistant-message')!
+  expect(message.firstElementChild!.classList.contains('assistant-caption')).toBe(true)
+  expect(message.querySelector('.assistant-caption .entry-role + .msg-actions')).not.toBeNull()
 })
 
 it('gives every assistant message the icon of the engine that wrote it, across a switch and streaming', () => {

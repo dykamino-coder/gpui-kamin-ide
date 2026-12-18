@@ -145,6 +145,10 @@ export function AssistantEntry({ entry: row, toolResults }: AssistantEntryProps)
           </span>
           {entry.timestamp && <JsonlTimestamp timestamp={entry.timestamp} />}
         </span>
+        <MessageActions
+          text={() => (text ?? assistantText(content)).trim() || (typeof content === 'string' ? content : JSON.stringify(content, null, 2))}
+          defaultName={`assistant-${entry.timestamp ?? Date.now()}.md`}
+        />
         {entry.isSidechain && (
           <span class="entry-sidechain">Subagent</span>
         )}
@@ -172,10 +176,6 @@ export function AssistantEntry({ entry: row, toolResults }: AssistantEntryProps)
             {badge.title}
           </span>
         )}
-        <MessageActions
-          text={() => (text ?? assistantText(content)).trim() || (typeof content === 'string' ? content : JSON.stringify(content, null, 2))}
-          defaultName={`assistant-${entry.timestamp ?? Date.now()}.md`}
-        />
       </div>
       {entry.localCommand && entry.navigation
         ? <NavigationPanel panel={entry.navigation} />

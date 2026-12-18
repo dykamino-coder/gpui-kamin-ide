@@ -19,7 +19,7 @@ test('user bubble keeps its metadata, its queue controls sit under it, and deliv
   const status = page.locator('.user-message > .submission-status')
   assert.match(await status.innerText(), /Queued/)
   assert.equal(await bubble.locator('.submission-status').count(), 0)
-  const date = bubble.locator('.user-message-meta > span').last()
+  const date = bubble.locator('.user-message-meta > span').first()
   assert.ok((await date.getAttribute('title')).includes('2026'))
   assert.ok(await date.evaluate(el => parseFloat(getComputedStyle(el).fontSize) >= 10))
   const buttons = status.locator('.submission-actions button')

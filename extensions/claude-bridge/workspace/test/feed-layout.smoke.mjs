@@ -29,7 +29,7 @@ const rows = [
   bubblePrompt('failed', 'This one did not reach the CLI.', ++ord),
 ]
 
-test('assistant icons sit in a fixed gutter and user bubbles end with one meta line', { timeout: 90000 }, async t => {
+test('every message opens with one meta line, assistant icons sit in a fixed gutter on it, nothing under the text', { timeout: 90000 }, async t => {
   const { page, emit } = await userBubbleFixture(t, rows)
   await emit('session:submission', { id: 'sending', state: 'sending', actions: [] })
   await emit('session:submission', { id: 'queued', state: 'queued', actions: ['push', 'interrupt', 'cancel'] })
@@ -60,7 +60,8 @@ test('assistant icons sit in a fixed gutter and user bubbles end with one meta l
     for (const m of feed.messages) {
       assert.ok(m.painted, `${width}: the icon is painted, not clipped`)
       assert.ok(m.icon.right <= m.text.left - 4, `${width}: the icon stays left of the text`)
-      assert.ok(m.icon.top >= m.text.top - 1 && m.icon.bottom <= m.text.top + 24, `${width}: the icon sits on the first line`)
+      assert.ok(m.icon.top >= m.time.top - 1 && m.icon.bottom <= m.time.bottom + 1, `${width}: the icon sits on the meta line`)
+      assert.ok(m.text.top >= m.time.bottom, `${width}: the text starts under the meta line`)
       assert.equal(m.text.left, column, `${width}: one text column`)
       assert.equal(m.time.left, column, `${width}: the time line on the text column`)
     }
@@ -68,18 +69,16 @@ test('assistant icons sit in a fixed gutter and user bubbles end with one meta l
 
     const bubbles = await page.evaluate(() => [...document.querySelectorAll('.user-message')].map(row => {
       const bubble = row.querySelector('.user-bubble'), meta = bubble.querySelector('.user-message-meta')
-      const css = getComputedStyle(bubble), time = meta.lastElementChild
-      return { last: bubble.lastElementChild === meta,
-        band: bubble.getBoundingClientRect().bottom - parseFloat(css.paddingBottom) - meta.getBoundingClientRect().bottom,
-        metaRight: meta.getBoundingClientRect().right, contentRight: bubble.getBoundingClientRect().right - parseFloat(css.paddingRight),
+      const css = getComputedStyle(bubble), time = meta.firstElementChild
+      return { first: bubble.firstElementChild === meta,
+        band: bubble.getBoundingClientRect().bottom - parseFloat(css.paddingBottom) - bubble.lastElementChild.getBoundingClientRect().bottom,
         title: time.getAttribute('title'), status: row.querySelector(':scope > .submission-status')?.getAttribute('data-state') ?? null,
         statusInside: !!bubble.querySelector('.submission-status') }
     }))
     assert.equal(bubbles.length, 6)
     for (const b of bubbles) {
-      assert.ok(b.last, `${width}: the meta line is the bubble's last row`)
-      assert.ok(Math.abs(b.band) < 1, `${width}: no empty band under the meta line (${b.band})`)
-      assert.ok(Math.abs(b.metaRight - b.contentRight) < 1, `${width}: the meta line ends at the right edge`)
+      assert.ok(b.first, `${width}: the meta line opens the bubble`)
+      assert.ok(Math.abs(b.band) < 1, `${width}: no empty band under the text (${b.band})`)
       assert.match(b.title ?? '', /2026/, `${width}: the full date stays in the time's tooltip`)
       assert.equal(b.statusInside, false, `${width}: queue state and controls stay outside the bubble`)
     }
@@ -87,16 +86,24 @@ test('assistant icons sit in a fixed gutter and user bubbles end with one meta l
 
     for (const bubble of await page.locator('.user-bubble').all()) {
       const before = await bubble.evaluate(el => {
-        const meta = el.querySelector('.user-message-meta'), time = meta.lastElementChild
+        const meta = el.querySelector('.user-message-meta'), time = meta.firstElementChild
         return [el.getBoundingClientRect().height, meta.getBoundingClientRect().top, time.getBoundingClientRect().left]
       })
       await bubble.hover()
       await page.waitForFunction(el => getComputedStyle(el.querySelector('.msg-actions')).opacity === '1', await bubble.elementHandle())
       const after = await bubble.evaluate(el => {
-        const meta = el.querySelector('.user-message-meta'), time = meta.lastElementChild
+        const meta = el.querySelector('.user-message-meta'), time = meta.firstElementChild
         return [el.getBoundingClientRect().height, meta.getBoundingClientRect().top, time.getBoundingClientRect().left]
       })
       assert.deepEqual(after, before, `${width}: hover shows copy/save without moving anything`)
+    }
+    for (const message of await page.locator('.assistant-message').all()) {
+      const box = el => [el.getBoundingClientRect().height, el.querySelector('.block-text').getBoundingClientRect().top,
+        el.querySelector('.assistant-caption [title]').getBoundingClientRect().left]
+      const before = await message.evaluate(box)
+      await message.hover()
+      await page.waitForFunction(el => getComputedStyle(el.querySelector('.msg-actions')).opacity === '1', await message.elementHandle())
+      assert.deepEqual(await message.evaluate(box), before, `${width}: hover shows the assistant's copy/save without moving anything`)
     }
     await page.mouse.move(0, 0)
   }

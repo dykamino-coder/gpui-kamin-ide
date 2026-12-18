@@ -89,26 +89,15 @@ export function UserEntry({ entry }: { entry: JsonlEntryData }): JSX.Element | n
     )
   }
 
-  // Text first, then one bottom-right line: badges, copy/save (shown on hover or
-  // focus, their place always kept) and the time. Delivery state and queue
+  // One meta line on top (time, copy/save shown on hover or focus in their kept
+  // place, badges), then the text; nothing under it. Delivery state and queue
   // controls sit under the bubble only while the message waits.
   return (
     <div class="jsonl-entry jsonl-entry-user user-message">
       <div class="user-bubble">
-      {(mediaBlocks.length > 0 || uploads.files.length > 0) && (
-        <div class="user-media-blocks">
-          {mediaBlocks.length > 0 && <ToolResultBlock block={{ type: 'tool_result', content: mediaBlocks }} />}
-          {uploads.files.map((file, i) => <UploadImage key={file + i} file={file} />)}
-        </div>
-      )}
-      {displayText && (
-        <div class="user-message-body">
-          {displayText.length <= USER_TEXT_PREVIEW_CHARS && hasCliXmlTags(displayText)
-            ? <CliXmlContent text={displayText} />
-            : <BoundedUserText text={displayText} stateKey={`${activeTabId.value}:${entry.submissionId ?? entry.uuid ?? entry.timestamp ?? displayText.slice(0, 100)}`} />}
-        </div>
-      )}
       <div class="user-message-meta">
+        {entry.timestamp && <JsonlTimestamp timestamp={entry.timestamp} />}
+        <MessageActions text={displayText || rawText} defaultName={`user-${entry.timestamp ?? Date.now()}.md`} />
         {ctxFile && (
           <span
             class="user-editor-context-badge"
@@ -140,9 +129,20 @@ export function UserEntry({ entry }: { entry: JsonlEntryData }): JSX.Element | n
             skipped
           </span>
         )}
-        <MessageActions text={displayText || rawText} defaultName={`user-${entry.timestamp ?? Date.now()}.md`} />
-        {entry.timestamp && <JsonlTimestamp timestamp={entry.timestamp} />}
       </div>
+      {(mediaBlocks.length > 0 || uploads.files.length > 0) && (
+        <div class="user-media-blocks">
+          {mediaBlocks.length > 0 && <ToolResultBlock block={{ type: 'tool_result', content: mediaBlocks }} />}
+          {uploads.files.map((file, i) => <UploadImage key={file + i} file={file} />)}
+        </div>
+      )}
+      {displayText && (
+        <div class="user-message-body">
+          {displayText.length <= USER_TEXT_PREVIEW_CHARS && hasCliXmlTags(displayText)
+            ? <CliXmlContent text={displayText} />
+            : <BoundedUserText text={displayText} stateKey={`${activeTabId.value}:${entry.submissionId ?? entry.uuid ?? entry.timestamp ?? displayText.slice(0, 100)}`} />}
+        </div>
+      )}
       </div>
       <SubmissionBadge entry={entry} />
     </div>
