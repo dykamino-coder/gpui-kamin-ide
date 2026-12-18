@@ -45,16 +45,17 @@ gh release download kaminide-v<app version> --repo dykamino-coder/gpui-kamin-ide
 npm install ./kaminide-bridge-client-<version>.tgz
 ```
 
-The tarball carries its only dependency, `@kamin/bridge-submissions`, inside
-(`bundleDependencies`), so the install needs no registry access to either name.
+The tarball carries its two dependencies inside (`bundleDependencies`):
+`@kamin/bridge-submissions` (the submission format) and `@kamin/bridge-elicitation`
+(the question relay contract), so the install needs no registry access to any name.
 
 ## Packing
 
 `node scripts/pack.mjs [--version <semver>] [--out <dir>]` builds `dist/` (ESM
 and declarations of the public entry only, `tsconfig.build.json`) for this
-package and `@kamin/bridge-submissions`, stages the release tarball
+package, `@kamin/bridge-submissions` and `@kamin/bridge-elicitation`, stages the release tarball
 `kaminide-bridge-client-<version>.tgz` (version: the Bridge server version by
-default) with the dependency bundled, installs that one file offline into a
+default) with both dependencies bundled, installs that one file offline into a
 clean project, type-checks and compiles `examples/headless.ts` there against the
 public entry, runs the `./http` and `./transcript` probes, bundles
 `examples/browser.ts` for the browser from the installed package, and checks
@@ -146,6 +147,16 @@ compose `SessionLink` and `SubmissionDesk` from `/host` as the KaminIDE connecti
 
 ## Versioning
 
+Four numbers, each for its own thing:
+
+- the package version (the tarball name): the Bridge server release it was built with;
+- `CLIENT_API_VERSION`: this package's API, below;
+- `SUBMISSION_WIRE` (from `@kamin/bridge-submissions`): the newest submission format
+  this client reads; it goes in every session start and the server answers with the
+  format it speaks, so an older server is still understood;
+- `CLIENT_STREAM_PROTOCOL` (`/host`): the session stream protocol the start asks for
+  (`protocolVersion`); a server that does not know it sends whole snapshots.
+
 `CLIENT_API_VERSION` is `9` (9: see below). Adding an export, an optional option or a new
 frame field keeps it. Removing or renaming an export, changing a documented
 result, state or error, or making an option required raises it, in the same
@@ -188,6 +199,6 @@ the release tarball carries the Bridge server version of its release.
 - The root API and `session/` use no runtime global beyond `runtime.d.ts`,
   Node built-in or DOM. The portable type check and browser bundle test
   (`test/portability.test.ts`) enforce this; `host/` is checked by the Node hosts.
-- No dependency besides `@kamin/bridge-submissions`.
+- No dependency besides `@kamin/bridge-submissions` and `@kamin/bridge-elicitation`.
 
 Tests: `test/*.test.ts`, run by the extension suite (`npm test` in `extension/`).
