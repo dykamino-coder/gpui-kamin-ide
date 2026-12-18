@@ -52,7 +52,9 @@ it('limits a layout batch and retains the overlapping DOM when paging', () => {
   expect(original.length).toBeLessThanOrEqual(16)
   act(() => { window.shift('older') })
   const retained = original.filter(node => node.isConnected)
-  expect(retained.length).toBeGreaterThanOrEqual(MAX_DRAWN_ROWS / 2)
+  // Rich messages can each mount hundreds of nodes. Replace at most two per
+  // shift, even though the window retains enough rows to cover the viewport.
+  expect(retained.length).toBeGreaterThanOrEqual(MAX_DRAWN_ROWS - 2)
   expect(host.querySelectorAll('[data-row-key]').length).toBeLessThanOrEqual(16)
   act(() => { window.shift('newer') })
   expect(retained.every(node => node.isConnected)).toBe(true)

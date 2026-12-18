@@ -6,7 +6,8 @@ import { tabScrollMemory } from '../../signals/scroll-memory'
 // Rich Markdown rows can each contain hundreds of layout objects. Bound the
 // batch independently of the page payload so one shift does less layout work.
 export const MAX_DRAWN_ROWS = 16
-// Half-window overlap keeps the visible rows mounted during a boundary shift.
+const SHIFT_ROWS = 2
+// Retain most of the window: rich rows can cost much more than plain text.
 export function useMovingWindow(tab: string | null, view: string, generation: number) {
   const [revision, update] = useState(0)
   const container = useRef<HTMLDivElement | null>(null)
@@ -36,8 +37,8 @@ export function useMovingWindow(tab: string | null, view: string, generation: nu
     const s = state.current
     if (!s || (direction === 'older' ? s.win.start <= 0 : s.end >= s.rows.length)) return false
     preserve()
-    const middle = s.win.drawn[Math.floor(s.win.drawn.length / 2)]
-    const end = direction === 'older' ? (middle?.index ?? s.win.start) + 1 : Math.min(s.rows.length, s.end + MAX_DRAWN_ROWS / 2)
+    const boundary = s.win.drawn.at(-1 - SHIFT_ROWS)
+    const end = direction === 'older' ? (boundary?.index ?? s.win.start) + 1 : Math.min(s.rows.length, s.end + SHIFT_ROWS)
     // Keep the explicit boundary until render consumes the preserved anchor.
     // A null key here would mistake a shift to the tail for a missing row and
     // restore the older anchor window instead.
