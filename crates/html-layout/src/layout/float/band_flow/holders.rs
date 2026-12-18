@@ -1,5 +1,5 @@
-//! Держатели потомков хоста на их запланированных местах в порядке CSS 2.1
-//! Appendix E. Группа paint держит свой бокс и потомков.
+//! Holders at their planned places in CSS 2.1 Appendix E paint order.
+//! A paint group holds its box together with its descendants.
 
 use super::kid::{Kid, Kind};
 use super::{Layer, Slot, flatten, frame};
@@ -40,7 +40,7 @@ pub(crate) fn holders(kids: &[Kid], slots: &[Slot], at: &Placing, origin: (f32, 
 }
 
 fn holder(kid: &Kid, s: &Slot, at: &Placing, origin: (f32, f32)) -> Option<AnyElement> {
-    // Логическое место → физическое (Blink
+    // Logical to physical placement (Blink
     // `writing_mode_converter.cc:80-110`): line-left is the bottom
     // edge in sideways-lr, so subtract the measured inline extent.
     let (left, top) = match at.vert {
@@ -51,7 +51,7 @@ fn holder(kid: &Kid, s: &Slot, at: &Placing, origin: (f32, f32)) -> Option<AnyEl
     if kid.cull
         && at
             .cull
-            .is_some_and(|c| c.skip(reach(s, left, top, at.vert)))
+            .is_some_and(|c| c.skip(reach(s, left, top, at.vert), kid.node_id))
     {
         // The probe's element of this frame goes with the frame.
         drop(s.prepared.take(None));

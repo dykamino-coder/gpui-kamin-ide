@@ -11,13 +11,15 @@
 //! beyond the layout boxes. Its holder is neither built nor laid out,
 //! prepainted or painted; its rect is offered to the open ink sinks at paint
 //! (`Window::offer_ink`), so a record of the host measures it as painted ink.
+//! The same paint registers its source subtree as unseen: a paint-only edit
+//! needs no missing painter, and a frame that reveals it uses its new style.
 //! A kid with a box whose containing block lies outside it (`Kid::cull`) and
 //! a host painted outside the window's root environment are built whole.
 //! Under a scroll node the mask is its interest rect: a scroll that would
 //! show a skipped kid leaves that rect and builds the host again.
 
 use gpui::{Bounds, Pixels, Point, Window, point, px, size};
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 /// The part of a host's plane its kids must be built in, host-local.
@@ -27,6 +29,8 @@ pub(super) struct Cull {
     origin: Point<Pixels>,
     /// Union of the skipped kids' rects, window coordinates.
     skipped: Cell<Option<Bounds<Pixels>>>,
+    /// Source subtrees absent from the frame; published only at paint.
+    sources: RefCell<Vec<u64>>,
     #[cfg(any(test, feature = "engine-test-support"))]
     work: Option<Rc<BandWork>>,
 }
@@ -60,6 +64,7 @@ impl Cull {
             keep,
             origin,
             skipped: Cell::new(None),
+            sources: RefCell::new(Vec::new()),
             #[cfg(any(test, feature = "engine-test-support"))]
             work: work.cloned(),
         })
@@ -67,7 +72,7 @@ impl Cull {
 
     /// Whether the kid with host-local rect `rect` is skipped; a skipped
     /// rect joins the ink offered at paint.
-    pub(super) fn skip(&self, rect: Bounds<Pixels>) -> bool {
+    pub(super) fn skip(&self, rect: Bounds<Pixels>, source: u64) -> bool {
         if rect.intersects(&self.keep) {
             return false;
         }
@@ -77,6 +82,9 @@ impl Cull {
         };
         let all = self.skipped.get().map_or(rect, |s| s.union(&rect));
         self.skipped.set(Some(all));
+        if source != 0 {
+            self.sources.borrow_mut().push(source);
+        }
         crate::work::add!(FloatChildrenCulled, 1);
         #[cfg(any(test, feature = "engine-test-support"))]
         if let Some(work) = &self.work {
@@ -85,8 +93,12 @@ impl Cull {
         true
     }
 
-    pub(super) fn skipped(&self) -> Option<Bounds<Pixels>> {
-        self.skipped.get()
+    /// A probe's cull must not mark subtrees unseen in the painted frame.
+    pub(super) fn paint(&self, window: &mut Window) {
+        if let Some(ink) = self.skipped.get() {
+            window.offer_ink(ink);
+        }
+        crate::layout::reuse::FarSkipped::mark(window, self.sources.borrow().iter().copied());
     }
 }
 

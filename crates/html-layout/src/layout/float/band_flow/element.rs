@@ -1,4 +1,4 @@
-//! Элемент BandFlow: раскладка детей по полосам при request_layout/prepaint.
+//! BandFlow lays out children in float bands during layout and prepaint.
 
 use super::{Probe, flow_kid::intrinsic_sizes, kid::Kid, plan};
 use crate::hooks::Hooks;
@@ -18,15 +18,15 @@ pub(crate) struct BandFlow {
     intrinsic: Rc<std::cell::Cell<Option<(f32, f32)>>>,
     pub(super) fill_inline: bool,
     pub(super) built: Vec<AnyElement>,
-    /// Письмо хоста: `Some(true)` — `vertical-rl`, `Some(false)` — `vertical-lr`.
+    /// Host writing mode: `Some(true)` is vertical-rl, `Some(false)` vertical-lr.
     pub(super) vert: Option<bool>,
     pub(super) inline_up: bool,
     pub(super) contain_floats: bool,
     pub(super) clamp: Option<(u64, crate::text::clamp::ClampMeasure)>,
     pub(super) fragment: Option<super::fragment::FragmentFlow>,
     pub(super) positioning: Option<Rc<crate::layout::positioned::containing_block::Positioning>>,
-    /// The rects of the kids this frame skipped (`cull`), offered as ink.
-    pub(super) culled: Option<Bounds<Pixels>>,
+    /// Skipped ink and source subtrees, offered only by this frame's paint.
+    pub(super) culled: Option<super::cull::Cull>,
 }
 
 impl BandFlow {
@@ -88,9 +88,9 @@ impl Hooks for BandFlow {
             flex_shrink: 0.0,
             ..Default::default()
         };
-        // BoxConstraints даёт definite stretch-fit только блочному потоку
-        // (§10.3.3). Float/inline-block/abspos и flex/grid/table оставляют
-        // размер неизвестным до своего алгоритма; их fit-content сохраняется.
+        // BoxConstraints gives definite stretch-fit only to block flow
+        // (section 10.3.3). Other formatting contexts keep fit-content
+        // until their own sizing algorithm supplies a definite size.
         let (vert, contain_floats) = (self.vert, self.contain_floats);
         let measure = move |known: gpui::Size<Option<Pixels>>,
                             available: gpui::Size<AvailableSpace>,
@@ -104,8 +104,8 @@ impl Hooks for BandFlow {
             window.with_element_layout_context(&context, |window| {
                 let v = vert.is_some();
                 let fixed_inline = if v { fixed.height } else { fixed.width };
-                // Строчная ось — ширина в горизонтальном письме, высота в
-                // вертикальном; блочный размер плана уходит в другую ось.
+                // Inline is width in horizontal writing, height in vertical
+                // writing; the plan's block size goes into the other axis.
                 let (known_inline, avail_inline) = if vert.is_some() {
                     (known.height, available.height)
                 } else {
@@ -238,8 +238,8 @@ impl Hooks for BandFlow {
             for el in self.built.iter_mut() {
                 el.paint(window, cx);
             }
-            if let Some(ink) = self.culled {
-                window.offer_ink(ink);
+            if let Some(culled) = &self.culled {
+                culled.paint(window);
             }
         });
     }
