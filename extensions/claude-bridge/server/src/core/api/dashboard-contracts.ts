@@ -9,6 +9,8 @@ const d = (method: string, path: string, summary: string, response?: z.ZodType, 
   op(method, p + path, summary, response, extra)
 const admin = { security: ['basicAuth', 'adminBearer'] }
 const building = z.looseObject({ ready: s.bool, pct: s.num })
+const caInfo = z.object({ subject: s.str, issuer: s.str, validFrom: s.str, validTo: s.str, fingerprint: s.str })
+
 export const dashboardContracts: Contract[] = [
   ...networkContracts,
   op('GET', '/api/engines/:id/account/status', 'Read the registered engine account', s.codexAccount, {
@@ -91,11 +93,26 @@ export const dashboardContracts: Contract[] = [
       'Partial update. null or an empty string clears a proxy/logging override. maxRequests is a positive integer. Other configuration fields are read-only legacy projections.',
   }),
   d('DELETE', '/proxy-settings', 'Reset configuration overrides', s.settings, admin),
-  d('POST', '/proxy-settings/cert', 'Upload a corporate CA certificate', s.proxy.extend({ path: s.str }), {
-    ...admin,
-    media: 'multipart/form-data',
-    body: z.object({ cert: z.file() }),
-  }),
+  d(
+    'POST',
+    '/proxy-settings/cert',
+    'Store a corporate CA certificate, uploaded or pasted',
+    s.proxy.extend({ path: s.str, certificates: z.array(caInfo) }),
+    {
+      ...admin,
+      media: 'multipart/form-data',
+      body: z.object({ cert: z.file().optional(), pem: z.string().optional() }),
+      description:
+        'Refuses a file without a certificate, a site (non-CA) certificate and an expired or not-yet-valid one.',
+    },
+  ),
+  d(
+    'GET',
+    '/proxy-settings/cert',
+    'Read the stored CA certificate',
+    z.object({ path: s.str.nullable(), certificates: z.array(caInfo), error: s.str.optional() }),
+    admin,
+  ),
   d(
     'GET',
     '/db/diag',

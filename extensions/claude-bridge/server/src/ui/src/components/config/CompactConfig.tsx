@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'preact/hooks'
+import { useEffect } from 'preact/hooks'
 import { signal } from '@preact/signals'
 import { api } from '../../services/api-client'
 import type { ProxySettings } from '../../services/api-client'
@@ -6,13 +6,14 @@ import { Card } from '../shared'
 import { serverStatus } from '../../signals/server'
 import type { ServerConfig } from '../../types'
 import styles from './CompactConfig.module.css'
+import { CaCertificateField } from './CaCertificateField'
 
 const config = signal<ServerConfig | null>(null)
 const copiedUrl = signal<string | null>(null)
 
 // Editable settings form state
 const settingsForm = signal<ProxySettings | null>(null)
-const savedSettings = signal<ProxySettings | null>(null)  // snapshot from server
+const savedSettings = signal<ProxySettings | null>(null) // snapshot from server
 const saving = signal(false)
 const saved = signal(false)
 
@@ -24,7 +25,9 @@ function copyUrl(url: string) {
     document.body.appendChild(ta)
     ta.focus()
     ta.select()
-    try { document.execCommand('copy') } catch {}
+    try {
+      document.execCommand('copy')
+    } catch {}
     document.body.removeChild(ta)
   }
   if (navigator.clipboard?.writeText) {
@@ -33,15 +36,26 @@ function copyUrl(url: string) {
     fallback()
   }
   copiedUrl.value = url
-  setTimeout(() => { if (copiedUrl.value === url) copiedUrl.value = null }, 1500)
+  setTimeout(() => {
+    if (copiedUrl.value === url) copiedUrl.value = null
+  }, 1500)
 }
 
 export function CompactConfig() {
-  const certInputRef = useRef<HTMLInputElement>(null)
-
   useEffect(() => {
-    api.getConfig().then((c) => { config.value = c }).catch(() => {})
-    api.getProxySettings().then((ps) => { settingsForm.value = ps; savedSettings.value = { ...ps } }).catch(() => {})
+    api
+      .getConfig()
+      .then((c) => {
+        config.value = c
+      })
+      .catch(() => {})
+    api
+      .getProxySettings()
+      .then((ps) => {
+        settingsForm.value = ps
+        savedSettings.value = { ...ps }
+      })
+      .catch(() => {})
   }, [])
 
   const c = config.value
@@ -71,10 +85,22 @@ export function CompactConfig() {
       const result = await api.resetProxySettings()
       settingsForm.value = result
       savedSettings.value = { ...result }
-      api.getConfig().then((c) => { config.value = c }).catch(() => {})
-      api.getStatus().then((s) => { serverStatus.value = s as any }).catch(() => {})
+      api
+        .getConfig()
+        .then((c) => {
+          config.value = c
+        })
+        .catch(() => {})
+      api
+        .getStatus()
+        .then((s) => {
+          serverStatus.value = s as any
+        })
+        .catch(() => {})
       saved.value = true
-      setTimeout(() => { saved.value = false }, 2000)
+      setTimeout(() => {
+        saved.value = false
+      }, 2000)
     } catch {}
     saving.value = false
   }
@@ -87,10 +113,22 @@ export function CompactConfig() {
       settingsForm.value = result
       savedSettings.value = { ...result }
       // Refresh config & status displays
-      api.getConfig().then((c) => { config.value = c }).catch(() => {})
-      api.getStatus().then((s) => { serverStatus.value = s as any }).catch(() => {})
+      api
+        .getConfig()
+        .then((c) => {
+          config.value = c
+        })
+        .catch(() => {})
+      api
+        .getStatus()
+        .then((s) => {
+          serverStatus.value = s as any
+        })
+        .catch(() => {})
       saved.value = true
-      setTimeout(() => { saved.value = false }, 2000)
+      setTimeout(() => {
+        saved.value = false
+      }, 2000)
     } catch {}
     saving.value = false
   }
@@ -101,7 +139,9 @@ export function CompactConfig() {
       <div class={styles.leftCol}>
         {/* Server Info — read-only */}
         <Card className={styles.section}>
-          <h4 class={styles.sectionTitle}><i class="fa-solid fa-gear" /> Server</h4>
+          <h4 class={styles.sectionTitle}>
+            <i class="fa-solid fa-gear" /> Server
+          </h4>
           <div class={styles.configGrid}>
             <div class={styles.configItem}>
               <span class={styles.configLabel}>Host</span>
@@ -113,13 +153,14 @@ export function CompactConfig() {
             </div>
           </div>
         </Card>
-
       </div>
 
       {/* Right column — Editable Settings */}
       {form && (
         <Card className={styles.section}>
-          <h4 class={styles.sectionTitle}><i class="fa-solid fa-sliders" /> Settings</h4>
+          <h4 class={styles.sectionTitle}>
+            <i class="fa-solid fa-sliders" /> Settings
+          </h4>
           <div class={styles.settingsGrid}>
             <div class={styles.settingsField}>
               <label class={styles.settingsLabel}>Log Level</label>
@@ -137,7 +178,11 @@ export function CompactConfig() {
             </div>
             <div class={styles.settingsField}>
               <label class={styles.settingsLabel}>DB Max Requests</label>
-              <input class={fieldClass(styles.settingsInput, 'maxRequests')} type="number" min="100" step="100"
+              <input
+                class={fieldClass(styles.settingsInput, 'maxRequests')}
+                type="number"
+                min="100"
+                step="100"
                 value={form.maxRequests}
                 onInput={(e) => updateForm({ maxRequests: parseInt((e.target as HTMLInputElement).value) || 1000 })}
               />
@@ -145,67 +190,70 @@ export function CompactConfig() {
           </div>
 
           {/* Network / Proxy */}
-          <h4 class={`${styles.sectionTitle} ${styles.subTitle}`}><i class="fa-solid fa-shield-halved" /> Network / Proxy</h4>
+          <h4 class={`${styles.sectionTitle} ${styles.subTitle}`}>
+            <i class="fa-solid fa-shield-halved" /> Network / Proxy
+          </h4>
           <div class={styles.proxyForm}>
             <div class={styles.proxyField}>
               <label class={styles.proxyLabel}>HTTP Proxy</label>
-              <input class={fieldClass(styles.proxyInput, 'httpProxy')} type="text" placeholder="http://proxy:8080"
+              <input
+                class={fieldClass(styles.proxyInput, 'httpProxy')}
+                type="text"
+                placeholder="http://proxy:8080"
                 value={form.httpProxy || ''}
                 onInput={(e) => updateForm({ httpProxy: (e.target as HTMLInputElement).value || null })}
               />
             </div>
             <div class={styles.proxyField}>
               <label class={styles.proxyLabel}>HTTPS Proxy</label>
-              <input class={fieldClass(styles.proxyInput, 'httpsProxy')} type="text" placeholder="http://proxy:8080"
+              <input
+                class={fieldClass(styles.proxyInput, 'httpsProxy')}
+                type="text"
+                placeholder="http://proxy:8080"
                 value={form.httpsProxy || ''}
                 onInput={(e) => updateForm({ httpsProxy: (e.target as HTMLInputElement).value || null })}
               />
             </div>
             <div class={styles.proxyField}>
               <label class={styles.proxyLabel}>NO_PROXY</label>
-              <input class={fieldClass(styles.proxyInput, 'noProxy')} type="text" placeholder="127.0.0.1,localhost,::1"
+              <input
+                class={fieldClass(styles.proxyInput, 'noProxy')}
+                type="text"
+                placeholder="127.0.0.1,localhost,::1"
                 value={form.noProxy || ''}
                 onInput={(e) => updateForm({ noProxy: (e.target as HTMLInputElement).value || null })}
               />
             </div>
-            <div class={styles.proxyField}>
-              <label class={styles.proxyLabel}>CA Certificate</label>
-              <div class={styles.certRow}>
-                <code class={styles.certPath} title={form.caCert || ''}>{form.caCert || 'Not set'}</code>
-                <button class={styles.certUploadBtn} onClick={() => certInputRef.current?.click()}>
-                  <i class="fa-solid fa-upload" /> Upload
-                </button>
-                {form.caCert && (
-                  <button class={styles.certClearBtn} onClick={() => updateForm({ caCert: null })}>
-                    <i class="fa-solid fa-xmark" />
-                  </button>
-                )}
-                <input ref={certInputRef} type="file" accept=".crt,.pem,.cer,.cert" style={{ display: 'none' }}
-                  onChange={async (e) => {
-                    const file = (e.target as HTMLInputElement).files?.[0]
-                    if (!file) return
-                    try {
-                      const result = await api.uploadCaCert(file)
-                      settingsForm.value = { ...settingsForm.value!, ...result }
-                      savedSettings.value = { ...settingsForm.value! }
-                      saved.value = true
-                      setTimeout(() => { saved.value = false }, 2000)
-                    } catch {}
-                    (e.target as HTMLInputElement).value = ''
-                  }}
-                />
-              </div>
-            </div>
+            <CaCertificateField
+              caCert={form.caCert}
+              onStored={(result) => {
+                settingsForm.value = { ...settingsForm.value!, ...result }
+                savedSettings.value = { ...settingsForm.value! }
+                saved.value = true
+                setTimeout(() => {
+                  saved.value = false
+                }, 2000)
+              }}
+              onClear={() => updateForm({ caCert: null })}
+            />
           </div>
 
           {/* Save button */}
           <div class={styles.proxyActions}>
             <button class={styles.proxySaveBtn} disabled={saving.value} onClick={handleSave}>
-              {saving.value
-                ? <><i class="fa-solid fa-spinner fa-spin" /> Saving...</>
-                : saved.value
-                  ? <><i class="fa-solid fa-check" /> Saved</>
-                  : <><i class="fa-solid fa-floppy-disk" /> Save</>}
+              {saving.value ? (
+                <>
+                  <i class="fa-solid fa-spinner fa-spin" /> Saving...
+                </>
+              ) : saved.value ? (
+                <>
+                  <i class="fa-solid fa-check" /> Saved
+                </>
+              ) : (
+                <>
+                  <i class="fa-solid fa-floppy-disk" /> Save
+                </>
+              )}
             </button>
             <span class={styles.proxyHint}>Changes apply to new requests immediately</span>
             <button class={styles.resetBtn} disabled={saving.value} onClick={handleReset}>
