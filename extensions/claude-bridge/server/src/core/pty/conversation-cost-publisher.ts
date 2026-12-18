@@ -10,6 +10,7 @@
 // figure covers ever more of it.
 
 import fs from 'node:fs'
+import { registeredTimers } from '../utils/registered-timers'
 import {
   ConversationCost,
   sameCostTotals,
@@ -20,6 +21,7 @@ import type { PricingTable } from '@kamin/bridge-contracts/engine-pricing'
 import type { PtySession } from '../types/pty'
 import { pricingOf } from '../dashboard/controllers/engine-spend'
 import { sendToClient } from './session-io'
+const { clearTimeout, setTimeout } = registeredTimers('core.pty.conversation-cost-publisher')
 
 /** How often a held fold is checked again. */
 export const COST_CHECK_MS = 250
