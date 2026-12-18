@@ -8,6 +8,9 @@
 // - codex: commentary messages before and between tool runs (Codex marks them
 //   phase "commentary"; Bridge's projection carries no phase), usage rows;
 // - codexLimit: a turn the engine ended with its usage-limit error;
+// - claudeLimit, antigravityError: the first records of those chats, the turn
+//   then ended by the engine's error as each engine writes it (Claude its
+//   API-error message, Bridge an error-level row for Antigravity);
 // - antigravity: thoughts riding with calls and prose, a generated image, a
 //   meta row, a task notification and an engine switch.
 import { describe, expect, it } from 'vitest'
@@ -17,9 +20,27 @@ import { getRenderModel } from './derived-cache'
 import { displayRows } from './display-rows'
 import { isTurnSteps, type TurnStepsEntry } from './turn-steps'
 import { members } from './turn-step-rows'
+import { turnEndNotice } from '@kamin/bridge-contracts/turn-end-notice'
 import fixtures from './__fixtures__/engine-chat-records.json'
 
-const engines = fixtures as unknown as Record<'claude' | 'codex' | 'codexLimit' | 'antigravity', JsonlEntryData[]>
+const recorded = fixtures as unknown as Record<'claude' | 'codex' | 'codexLimit' | 'antigravity', JsonlEntryData[]>
+/** The first `count` records of a chat, its turn ended by `error`. */
+function endedBy(rows: JsonlEntryData[], count: number, error: Partial<JsonlEntryData>): JsonlEntryData[] {
+  const head = rows.slice(0, count)
+  const last = head[head.length - 1]!
+  return [...head, { uuid: 'turn-end-error', parentUuid: last.uuid, timestamp: last.timestamp, ...error } as JsonlEntryData]
+}
+const engines = {
+  ...recorded,
+  claudeLimit: endedBy(recorded.claude, 9, {
+    type: 'assistant', isApiErrorMessage: true, error: 'rate_limit',
+    message: { role: 'assistant', model: '<synthetic>', content: [{ type: 'text', text: "NOTICE-90 · resets 7am (UTC)" }] },
+  } as Partial<JsonlEntryData>),
+  antigravityError: endedBy(recorded.antigravity, 6, {
+    type: 'system', engine: 'antigravity', level: 'error', error: 'rate_limit',
+    content: 'NOTICE-91. Your quota will reset after 4h12m.',
+  } as Partial<JsonlEntryData>),
+}
 
 const blocks = (row: JsonlEntryData): ContentBlock[] => (Array.isArray(row.message?.content) ? (row.message!.content as ContentBlock[]) : [])
 /** What the agent wrote to the reader, in record order. */
@@ -59,7 +80,7 @@ describe.each(Object.keys(engines) as (keyof typeof engines)[])('%s transcript i
     expect(prose(folded(out))).toEqual([])
     for (const row of folded(out)) expect(['tool', 'thought', 'system']).toContain(conversationRecordKind(row as never))
     // Generated media stays in view as well.
-    for (const row of shown(out)) if (!blocks(row).some((b) => b.type === 'image')) expect(['human', 'assistant']).toContain(conversationRecordKind(row as never))
+    for (const row of shown(out)) if (!blocks(row).some((b) => b.type === 'image') && !turnEndNotice(row as never)) expect(['human', 'assistant']).toContain(conversationRecordKind(row as never))
   })
 
   it('while rows arrive one by one, no message to the reader is ever folded', () => {
@@ -71,11 +92,26 @@ describe.each(Object.keys(engines) as (keyof typeof engines)[])('%s transcript i
   })
 })
 
-describe('service notices of the engines', () => {
-  it('a turn the engine ended with an error folds it as a failed service record', () => {
-    const out = view('codex-limit-notice', engines.codexLimit, false)
-    const fold = out.find(isTurnSteps) as TurnStepsEntry
-    expect(fold._stepEntries.some((row) => row.type === 'system' && row.level === 'error')).toBe(true)
-    expect(fold._turnSteps.serviceFailed).toBe(1)
+describe('a turn an engine ended on an error', () => {
+  it.each([
+    ['codexLimit', 'switch-model', undefined],
+    ['claudeLimit', 'switch-model', '7am (UTC)'],
+    ['antigravityError', 'switch-model', '4h12m'],
+  ] as const)('%s: the error is the last row in view, with its reset and next action, never folded', (name, action, resets) => {
+    for (const working of [false, true]) {
+      const out = view(`${name}-notice-${working}`, engines[name], working)
+      const error = engines[name].find((row) => turnEndNotice(row as never))!
+      expect(folded(out)).not.toContain(error)
+      expect(shown(out)).toContain(error)
+      // Nothing of the turn after it but bookkeeping (Codex's chat continues on Claude).
+      const notice = turnEndNotice(error as never)!
+      expect(notice.action).toBe(action)
+      expect(notice.resets).toBe(resets)
+    }
+  })
+
+  it('a failed tool call inside a turn stays folded and counted', () => {
+    const out = view('claude-failed-step', engines.claude, false)
+    for (const row of folded(out)) expect(turnEndNotice(row as never)).toBeNull()
   })
 })
