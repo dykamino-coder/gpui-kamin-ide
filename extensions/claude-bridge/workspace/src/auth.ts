@@ -44,15 +44,8 @@ export function serverTokenResolver(serverUrl: string): ResolveToken {
   }
   base.protocol = base.protocol === 'wss:' || base.protocol === 'https:' ? 'https:' : 'http:'
   const http = new BridgeHttp(base.origin, undefined, { timeoutMs: 5000 })
-  return async token => {
-    // Network errors and the timeout throw: the server could not answer.
-    const response = await http.call('tokens.resolve', { json: { token }, redirect: 'manual' })
-    // A redirect or a refusal is the server's answer about this token.
-    if (response.status >= 300 && response.status < 500) return null
-    if (!response.ok) throw new Error(`Bridge server answered ${response.status}`)
-    const result = response.data as { id?: unknown } | null
-    return typeof result?.id === 'string' && result.id ? { id: result.id } : null
-  }
+  // A refusal is null; no answer or a server failure throws (not a revocation).
+  return token => http.resolveToken(token)
 }
 
 /** Built-in policy: possession of the workspace's own Bridge token. */

@@ -29,7 +29,7 @@ import { registerDraftsIPC, type NativeDrafts } from "./main/ipc/drafts"
 import { acceptSent, bindSentDrafts } from "./main/sent-draft"
 import { NativeSubmissions } from "./main/native-submissions"
 import type { SubmissionStorage } from "./submission-state"
-import type { DeliveryScope, HostFrame } from "@kamin/bridge-contracts/workspace-protocol"
+import { invokeReply, type DeliveryScope, type HostFrame, type InvokeOutcome } from "@kamin/bridge-contracts/workspace-protocol"
 import { ViewOutbox } from "./view-outbox"
 import { CONSOLE_OUTPUT, ViewFrames } from "./view-frames"
 import { catchUp } from "./catch-up"
@@ -1033,13 +1033,13 @@ export class BridgeHost {
       const trace = this.invokeDiagnostics.begin(source, msg.id, msg.channel, msg.generation)
       const ticket = this.deferredReplies.reserve(source, msg.generation, msg.id)
       if (!ticket) {
-        await trace.reply(() => this.sendTo(source, { kind: 'invoke-reply', id: msg.id, generation: msg.generation,
-          ok: false, errorCode: 'INVOKE_CAPACITY', error: 'Invoke rejected before execution: document, request ID or capacity unavailable' }))
+        await trace.reply(() => this.sendTo(source, invokeReply(msg, {
+          ok: false, errorCode: 'INVOKE_CAPACITY', error: 'Invoke rejected before execution: document, request ID or capacity unavailable' })))
         return
       }
-      const reply = async (frame: Record<string, unknown>): Promise<void> => {
+      const reply = async (frame: InvokeOutcome): Promise<void> => {
         if (!this.deferredReplies.isCurrent(source, ticket)) return
-        const full = { kind: "invoke-reply", id: msg.id, generation: msg.generation, ...frame }
+        const full = invokeReply(msg, frame)
         const outcome = await trace.reply(() => this.sendTo(source, full))
         // Refused by a hidden view: the requesting page is alive and waits for
         // this answer, so hold it until the view is shown (see DeferredReplies).
