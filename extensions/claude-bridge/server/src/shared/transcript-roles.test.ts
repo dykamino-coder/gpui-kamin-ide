@@ -83,6 +83,17 @@ describe('transcript roles', () => {
     }
   })
 
+  it("treats a prompt the Bridge delivered through Claude's plugin channel as the user's", () => {
+    // Claude CLI 2.1.336 writes every Bridge-delivered prompt with this origin
+    // (live 1.0.183 candidate): the chat hid these rows and lost their title.
+    const delivered = user('Name three primary colors', {
+      origin: { kind: 'plugin', name: 'kamin-bridge', asUser: true },
+    })
+    expect(isMainChatUserEntry(delivered)).toBe(true)
+    expect(extractTranscriptTitle(delivered)).toEqual({ title: 'Name three primary colors', source: 'prompt' })
+    expect(isMainChatUserEntry(user('plugin text', { origin: { kind: 'plugin', name: 'other' } }))).toBe(false)
+  })
+
   it('decides by the structural fields first', () => {
     expect(isMainChatUserEntry(user('queued', { isMeta: true, origin: { kind: 'peer', from: 'x' } }))).toBe(false)
     expect(isMainChatUserEntry(user('done', { origin: { kind: 'task-notification' } }))).toBe(false)
