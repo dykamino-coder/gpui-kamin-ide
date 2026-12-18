@@ -3,7 +3,9 @@ import { captureAnchor, restoreAnchor, rowKey, type ScrollAnchor } from './scrol
 import type { DrawableWindow } from './render-window'
 import { tabScrollMemory } from '../../signals/scroll-memory'
 
-export const MAX_DRAWN_ROWS = 32
+// Rich Markdown rows can each contain hundreds of layout objects. Bound the
+// batch independently of the page payload so one shift does less layout work.
+export const MAX_DRAWN_ROWS = 16
 // Half-window overlap keeps the visible rows mounted during a boundary shift.
 export function useMovingWindow(tab: string | null, view: string, generation: number) {
   const [revision, update] = useState(0)
@@ -36,7 +38,10 @@ export function useMovingWindow(tab: string | null, view: string, generation: nu
     preserve()
     const middle = s.win.drawn[Math.floor(s.win.drawn.length / 2)]
     const end = direction === 'older' ? (middle?.index ?? s.win.start) + 1 : Math.min(s.rows.length, s.end + MAX_DRAWN_ROWS / 2)
-    endKey.current = end >= s.rows.length ? null : rowKey(s.rows[end - 1])
+    // Keep the explicit boundary until render consumes the preserved anchor.
+    // A null key here would mistake a shift to the tail for a missing row and
+    // restore the older anchor window instead.
+    endKey.current = rowKey(s.rows[end - 1])
     shifting.current = true
     update(n => n + 1)
     return true
@@ -67,7 +72,7 @@ export function useMovingWindow(tab: string | null, view: string, generation: nu
       state.current = { rows, win, end }
       // Persist a fallback chosen from the anchor before layout consumes it.
       // At the live tail the boundary stays open so new rows can follow.
-      if (anchor.current && end < rows.length) endKey.current = rowKey(rows[end - 1])
+      if (anchor.current) endKey.current = end < rows.length ? rowKey(rows[end - 1]) : null
     },
     get hasNewer() { const s = state.current; return !!s && s.end < s.rows.length },
   }
