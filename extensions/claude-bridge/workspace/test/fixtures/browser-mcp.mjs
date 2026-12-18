@@ -26,11 +26,13 @@ export async function browserMcp(resourcesToClose, root, label, intercept) {
       requests.push(message)
       if (intercept?.(message, res)) return
       if (message.id === undefined) { res.writeHead(202); res.end(); return }
-      // A 2024-11-05 server: the host's stateless probe gets the standard
-      // "method not found", and the host falls back to initialize.
+      // A 2024-11-05 server knows no server/discover: it answers the host's
+      // stateless probe as it answers any unknown method, HTTP 500 with a text
+      // body, and the host falls back to initialize. The probe is expected, so
+      // it is not one of the fixture's assertion failures.
       if (message.method === 'server/discover') {
-        res.writeHead(200, { 'Content-Type': 'application/json' })
-        res.end(JSON.stringify({ jsonrpc: '2.0', id: message.id, error: { code: -32601, message: 'Method not found' } }))
+        res.writeHead(500)
+        res.end('Synthetic MCP fixture assertion failed')
         return
       }
       let result

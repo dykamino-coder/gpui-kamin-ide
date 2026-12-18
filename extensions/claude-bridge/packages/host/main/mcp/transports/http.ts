@@ -31,6 +31,19 @@ export function retryableHttpHandshake(error: unknown): boolean {
   return false
 }
 
+/** A handshake-era server answers the unknown server/discover any way at all:
+ *  any status, any body, a closed stream. All of it means "use initialize";
+ *  only a server that cannot be reached fails the connect (stateless.ts). */
+export function httpProbeFailure(error: unknown): 'answer' | 'unsure' | false {
+  if (error instanceof HttpStatusError)
+    return retryableHttpHandshake(error) || error.status === 401 || error.status === 403 ? 'unsure' : 'answer'
+  const unreachable = ['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'ENETUNREACH', 'UND_ERR_CONNECT_TIMEOUT']
+  for (const candidate of [error, error instanceof Error ? error.cause : null]) {
+    if (candidate instanceof Error && unreachable.includes((candidate as NodeJS.ErrnoException).code ?? '')) return false
+  }
+  return 'unsure'
+}
+
 export async function connectHttp(ctx: TransportContext, id: string): Promise<void> {
   const state = ctx.servers.get(id)!
   const url = state.config.url
@@ -39,8 +52,7 @@ export async function connectHttp(ctx: TransportContext, id: string): Promise<vo
   // A new connection has no session and no revision agreed yet.
   state.httpSessionId = undefined
   state.protocolVersion = undefined
-  const legacyAnswer = (error: unknown) => error instanceof HttpStatusError && !retryableHttpHandshake(error)
-  if (!await discoverStateless(ctx, id, 'http', body => httpJsonRpcAuth(ctx, id, body), legacyAnswer)) {
+  if (!await discoverStateless(ctx, id, 'http', body => httpJsonRpcAuth(ctx, id, body), httpProbeFailure)) {
     ctx.appendLog(id, 'info', `[http] POST ${url} → initialize`)
     const initResult = await httpJsonRpcAuth(ctx, id, initializeRequest(state.nextRequestId++))
     if (initResult.error) {

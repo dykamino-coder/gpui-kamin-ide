@@ -120,21 +120,25 @@ export function statelessTools<T extends { name: string; inputSchema?: unknown }
 /** Probes `server/discover` under the newest stateless revision. True: the
  *  server is stateless and the revision is agreed. False: use `initialize`
  *  (a handshake-era server; remembered for this connection). A stateless
- *  server with no revision in common is a shown McpRevisionError. */
+ *  server with no revision in common is a shown McpRevisionError.
+ *  `probeFailure` reads a request that failed: 'answer' is a server's own
+ *  non-stateless answer (remembered), 'unsure' one that may be passing (a closed
+ *  stream, an unreadable body; initialize this time only), false a failure
+ *  initialize would meet too (thrown). */
 export async function discoverStateless(
   ctx: TransportContext,
   id: string,
   transport: 'http' | 'stdio',
   send: (body: McpBody) => Promise<McpReply | undefined>,
-  handshakeEra: (error: unknown) => boolean,
+  probeFailure: (error: unknown) => 'answer' | 'unsure' | false,
 ): Promise<boolean> {
   const state = ctx.servers.get(id)!
   const c = state.config
   const connection = JSON.stringify([c.type, c.url, c.command, c.args])
   if (state.mcpHandshakeOnly === connection) return false
-  const handshake = (why: string) => {
+  const handshake = (why: string, remember = true) => {
     state.protocolVersion = undefined
-    state.mcpHandshakeOnly = connection
+    if (remember) state.mcpHandshakeOnly = connection
     ctx.appendLog(id, 'info', `[${transport}] server/discover: ${why}; using initialize`)
     return false
   }
@@ -147,7 +151,8 @@ export async function discoverStateless(
     } catch (error) {
       state.protocolVersion = undefined
       const why = error instanceof Error ? error.message : String(error)
-      if (handshakeEra(error)) return handshake(why)
+      const failure = probeFailure(error)
+      if (failure) return handshake(why, failure === 'answer')
       // A stdio server that dies on the probe is handshake-only: the next connect skips it.
       if (transport === 'stdio') state.mcpHandshakeOnly = connection
       throw error

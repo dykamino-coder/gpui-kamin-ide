@@ -198,6 +198,54 @@ describe('stateless MCP over Streamable HTTP', () => {
   })
 })
 
+// A handshake-era (2024-11-05) HTTP server answers the unknown server/discover
+// any way at all. Every such answer is "not stateless": the client falls back
+// to initialize and the server works as before.
+const LEGACY_ANSWERS = {
+  'HTTP 500, text': (res: any) => { res.writeHead(500); res.end('Synthetic MCP fixture assertion failed') },
+  'HTTP 400, text': (res: any) => { res.writeHead(400); res.end('Bad Request') },
+  'HTTP 404, html': (res: any) => { res.writeHead(404, { 'content-type': 'text/html' }); res.end('<h1>Not Found</h1>') },
+  'HTTP 405, empty': (res: any) => { res.writeHead(405); res.end() },
+  'HTTP 200, not JSON': (res: any) => { res.writeHead(200, { 'content-type': 'text/plain' }); res.end('ok') },
+  'HTTP 200, empty event stream': (res: any) => { res.writeHead(200, { 'content-type': 'text/event-stream' }); res.end() },
+  'JSON-RPC invalid request': (res: any, id: unknown) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ jsonrpc: '2.0', id, error: { code: -32600, message: 'Invalid Request' } })) },
+  'JSON-RPC not initialized': (res: any, id: unknown) => { res.writeHead(400, { 'content-type': 'application/json' }); res.end(JSON.stringify({ jsonrpc: '2.0', id, error: { code: -32000, message: 'Bad Request: Server not initialized' } })) },
+  'stream closed': (res: any) => { res.socket.destroy() },
+} as const
+
+describe('a handshake-era HTTP server answering the probe its own way', () => {
+  it.each(Object.keys(LEGACY_ANSWERS) as (keyof typeof LEGACY_ANSWERS)[])('%s: the client falls back to initialize', async (shape) => {
+    const seen: string[] = []
+    server = createServer((req, res) => {
+      let raw = ''
+      req.on('data', (chunk) => { raw += chunk })
+      req.on('end', () => {
+        if (!raw) { seen.push(req.method!); res.writeHead(405); return res.end() }
+        const body = JSON.parse(raw)
+        seen.push(body.method)
+        if (body.method === 'server/discover') return LEGACY_ANSWERS[shape](res, body.id)
+        if (body.id === undefined) { res.writeHead(202); return res.end() }
+        const result = body.method === 'initialize'
+          ? { protocolVersion: '2024-11-05', capabilities: { tools: {} }, serverInfo: { name: 'legacy', version: '1' } }
+          : body.method === 'tools/list' ? { tools: [{ name: 'echo', inputSchema: { type: 'object' } }] } : {}
+        res.writeHead(200, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ jsonrpc: '2.0', id: body.id, result }))
+      })
+    })
+    await new Promise<void>((resolve) => server!.listen(0, '127.0.0.1', resolve))
+    const target = state({ type: 'http', url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp` })
+    const { ctx, logs } = context(target)
+    await connectHttp(ctx, 's')
+    expect(target.protocolVersion).toBe('2024-11-05')
+    expect(target.tools).toEqual(['echo'])
+    // A lost event stream is sent once more before the client reads it as no answer.
+    const probes = seen.indexOf('initialize')
+    expect(seen.slice(0, probes)).toEqual(Array(probes).fill('server/discover'))
+    expect(probes).toBeLessThanOrEqual(shape === 'HTTP 200, empty event stream' ? 2 : 1)
+    expect(logs.join('\n')).toContain('using initialize')
+  })
+})
+
 // stdio fixtures: MODE=stateless answers server/discover and tools; MODE=silent
 // ignores requests before initialize; MODE=dies exits on one, as some
 // handshake-era servers do.
