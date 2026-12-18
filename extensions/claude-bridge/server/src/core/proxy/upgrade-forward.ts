@@ -13,6 +13,9 @@ import { getSetting } from '../config/settings'
 import { bypassProxy } from '../network/transport'
 import { outboundTlsOptions } from './outbound-tls'
 import { warnLog } from '../logging'
+import { registeredTimers } from '../utils/registered-timers'
+
+const { clearTimeout, setTimeout } = registeredTimers('core.proxy.upgrade-forward')
 
 const HOP = new Set(['proxy-authorization', 'proxy-connection', 'keep-alive', 'transfer-encoding'])
 const CONNECT_TIMEOUT_MS = 15_000
