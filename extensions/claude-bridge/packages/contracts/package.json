@@ -97,6 +97,7 @@
     "./todo-view": "./todo-view.ts",
     "./todos": "./todos.ts",
     "./transcript-roles": "./transcript-roles.ts",
+    "./tls-trust": "./tls-trust.ts",
     "./turn-end-notice": "./turn-end-notice.ts",
     "./transport-failure": "./transport-failure.ts",
     "./types": "./types.ts",

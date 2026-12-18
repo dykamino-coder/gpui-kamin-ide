@@ -149,3 +149,18 @@ it('an ask() whose turn ends with a reply of thinking only resolves with it', as
   await expect(answer).resolves.toMatchObject({ messageId: 't1', text: '', thinking: 'only this', final: true })
   chat.close()
 })
+it('an ask() whose fast turn ends before the "read" receipt still gets its answer', async () => {
+  const { chat, server } = session()
+  server(conversationId('s1', 'c1'))
+  server({ type: 'jsonl:status', status: 'watching', replayComplete: true })
+  // A reply of an earlier turn, finishing as the message goes: never this answer.
+  const answer = chat.ask('quick', { id: 'q1' })
+  server({ type: 'jsonl:entries', entries: [assistant('old', 'an earlier reply')] })
+  server(activity('s1', true))
+  server({ type: 'jsonl:entries', entries: [assistant('a1', 'the quick answer')] })
+  server(activity('s1', false))
+  // The engine took the message; the server confirms it only now.
+  server({ type: 'session:submission', id: 'q1', state: 'read', text: 'quick' })
+  await expect(answer).resolves.toMatchObject({ messageId: 'a1', text: 'the quick answer' })
+  chat.close()
+})
