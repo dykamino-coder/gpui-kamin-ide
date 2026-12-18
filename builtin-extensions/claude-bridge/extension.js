@@ -50184,7 +50184,8 @@ var receiptSchema = {
   rejected: optional(boolean),
   restore: optional(draft),
   snapshot: optional(boolean),
-  committed: optional(boolean)
+  committed: optional(boolean),
+  cutIn: optional(boolean)
 };
 function parseSubmissionRequest(value2) {
   return shape(value2, requestSchema);

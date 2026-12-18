@@ -3,6 +3,8 @@
 // its own turn, in order. Send now (the push action) hands one into the running
 // turn at once instead: codex's turn/steer, which CodexAgentSession.send uses
 // for a message that arrives during a turn. Escape returns what still waits.
+// By default (submission-cut-in.ts) a waiting message goes in without a click
+// the moment the running turn can take it.
 import { publishSubmission } from './submission-receipts'
 import { TERMINAL_COMMAND } from '../../shared/terminal-command'
 import { RETURNED_BY_ESCAPE } from './cli-submissions'
@@ -10,6 +12,7 @@ import type { PtySession } from '../types/pty'
 import { deferUntilConfigured } from './session-configuration-gate'
 import type { SubmissionAction } from '@kamin/bridge-submissions'
 import { onInputActivity } from './input-activity'
+import { actionNotTaken, cutInByDefault, mayCutIn, notWaiting, steerRefusedWarning } from './submission-cut-in'
 
 export interface HeldSubmission {
   id: string
@@ -17,6 +20,10 @@ export interface HeldSubmission {
   userText: string
   accepted?: () => void
   createdAt: number
+  /** Delivered into the running turn. */
+  cutIn?: boolean
+  /** codex turned its steer away: it goes as the next turn. */
+  steerRefused?: string
 }
 
 export class CodexHeldSubmissions {
@@ -41,7 +48,32 @@ export class CodexHeldSubmissions {
   }
 
   refresh(): void {
-    for (const item of this.held.values()) this.publish(item, 'queued')
+    for (const item of [...this.held.values()]) if (!this.cutIn(item)) this.publish(item, 'queued', item.steerRefused)
+  }
+
+  /** Send now by default: into the running turn as soon as codex can take it there. */
+  private cutIn(item: HeldSubmission): boolean {
+    if (!cutInByDefault() || !mayCutIn(item) || !this.actions(item).includes('push')) return false
+    this.held.delete(item.id)
+    this.steerInto(item)
+    return true
+  }
+
+  private steerInto(item: HeldSubmission): void {
+    item.cutIn = true
+    item.steerRefused = undefined
+    this.publish(item, 'sending')
+    this.deliver(item)
+  }
+
+  /** codex did not take the steer: it waits, first, for the next turn. */
+  requeue(item: HeldSubmission, reason: string): void {
+    item.cutIn = undefined
+    item.steerRefused = steerRefusedWarning(reason)
+    this.held.set(item.id, item)
+    this.prioritized ??= item.id
+    this.publish(item, 'queued', item.steerRefused)
+    this.next()
   }
 
   private actions(item: HeldSubmission): SubmissionAction[] {
@@ -57,16 +89,17 @@ export class CodexHeldSubmissions {
   hold(item: HeldSubmission): boolean {
     if (!this.configurationPending() && !this.busy() && !this.held.size) return false
     this.held.set(item.id, item)
-    this.publish(item, 'queued')
+    if (!this.cutIn(item)) this.publish(item, 'queued')
     return true
   }
 
   /** Steer: the waiting message goes into the running turn now. */
   push(id: string): void {
     const item = this.held.get(id)
-    if (!item || !this.actions(item).includes('push')) return
+    if (!item) return
+    if (!this.actions(item).includes('push')) return this.publish(item, 'queued', actionNotTaken('push', this.busy()))
     this.held.delete(id)
-    this.deliver(item)
+    this.steerInto(item)
   }
 
   /** Legacy wire action delegates to the same delivery path. */
@@ -74,15 +107,20 @@ export class CodexHeldSubmissions {
     this.push(id)
   }
 
-  action(id: string, action: string): void {
+  /** Runs a client's action; a reason when it cannot (the socket answers it). */
+  action(id: string, action: string): string | undefined {
+    if (!this.held.has(id)) return action === 'dismiss' ? undefined : notWaiting()
     if (action === 'push' || action === 'steer') this.push(id)
     else if (action === 'cancel') this.cancel(id)
     else if (action === 'interrupt') this.interrupt(id)
+    else return actionNotTaken(action, this.busy())
   }
 
   interrupt(id: string): void {
     const item = this.held.get(id)
-    if (!item || !this.actions(item).includes('interrupt')) return
+    if (!item) return
+    if (!this.actions(item).includes('interrupt'))
+      return this.publish(item, 'queued', actionNotTaken('interrupt', this.busy()))
     this.prioritized = id
     this.abort?.()
   }
@@ -121,7 +159,12 @@ export class CodexHeldSubmissions {
     return deferUntilConfigured(this.session, this, () => this.next())
   }
 
-  private publish(item: HeldSubmission, state: 'queued' | 'cancelled', warning?: string, rejected = false): void {
+  private publish(
+    item: HeldSubmission,
+    state: 'queued' | 'sending' | 'cancelled',
+    warning?: string,
+    rejected = false,
+  ): void {
     publishSubmission(this.session, {
       type: 'session:submission',
       sessionId: this.session.id,
@@ -132,6 +175,7 @@ export class CodexHeldSubmissions {
       actions: state === 'queued' ? this.actions(item) : [],
       ...(warning ? { warning } : {}),
       ...(rejected ? { rejected: true } : {}),
+      ...(item.cutIn ? { cutIn: true } : {}),
       createdAt: item.createdAt,
     })
   }

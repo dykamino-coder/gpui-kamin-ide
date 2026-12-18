@@ -29,6 +29,7 @@ import { inputActivity } from './input-activity'
 import { sessionPolicyChanged } from './session-policy'
 const { setTimeout, clearTimeout } = registeredTimers('core.pty.session-cli-control')
 import { controls } from './cli-control-registry'
+import { notWaiting } from './submission-cut-in'
 export { sessionCliControl, returnSessionQueue } from './cli-control-registry'
 export { needsTerminalDelivery } from './terminal-delivery-policy'
 export class SessionCliControl {
@@ -74,8 +75,7 @@ export class SessionCliControl {
       session.arrowsNavigate = () => this.inputScreen!.current.kind === 'panel'
       this.disposeScreen = this.inputScreen.subscribe((facts) => {
         reconcileSessionInputSurface(session, facts)
-        // Screen repaint is not another lifecycle event. Publish only an
-        // ownership transition; first paint is not a native turn boundary.
+        // A repaint is no lifecycle event: publish only an ownership transition (first paint is no turn boundary).
         const changed = previous !== facts.kind
         const owned = previous === 'panel' || previous === 'busy' || facts.kind === 'panel' || facts.kind === 'busy'
         const panel = previous === 'panel' || facts.kind === 'panel'
@@ -443,7 +443,7 @@ export class SessionCliControl {
     return true
   }
 
-  action(id: string, action: string, epoch?: string, origin = this.session.ws): void {
+  action(id: string, action: string, epoch?: string, origin = this.session.ws): string | undefined {
     if (action === 'close-dialog') {
       const input = getSessionInputSnapshot(this.session)
       // No await between compare and write. The first click consumes the epoch,
@@ -469,7 +469,7 @@ export class SessionCliControl {
         })
       return
     }
-    this.submissions?.action(id, action)
+    return this.submissions ? this.submissions.action(id, action) : notWaiting()
   }
 
   /** Newly appended transcript records of this session's CLI. */
