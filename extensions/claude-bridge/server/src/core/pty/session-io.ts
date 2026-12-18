@@ -14,7 +14,6 @@ import type { WebSocket as WS } from 'ws'
 import type { PtySession } from '../types/pty'
 import { OutputFlow } from '../server/terminal-output-flow'
 import { eventBus } from '../events/bus'
-import { debugLog } from '../logging'
 import {
   getSessionInputSnapshot,
   setSessionPromptReady,
@@ -44,7 +43,9 @@ import { applyTypedEffort, applyTypedModel } from './typed-effort'
 import { deferSessionPublication } from './session-publication'
 import { localCommandResponse } from './local-command-responses'
 import { deliveredInvocation } from './user-components'
-import { acceptSessionTitle, parseOscSessionTitle, titleSnippet, type TitleSource } from './session-title'
+import { parseOscSessionTitle, titleSnippet } from './session-title'
+import { publishSessionTitle } from './session-title-publication'
+export { publishSessionTitle } from './session-title-publication'
 import { deriveSessionTitle, parseRenameCommand } from './session-rename'
 import { registeredTimers } from '../utils/registered-timers'
 import { onInputActivity } from './input-activity'
@@ -55,41 +56,6 @@ const { clearTimeout, setTimeout } = registeredTimers('core.pty.session-io')
 export function resendSessionTitle(session: PtySession): void {
   if (!session.sessionTitle) return
   sendToClient(session.ws, { type: 'session:title', sessionId: session.id, title: session.sessionTitle })
-}
-/** Publish a title supplied by an engine or transcript to every session view. */
-export function publishSessionTitle(session: PtySession, rawTitle: string, source: TitleSource = 'osc'): void {
-  const title = acceptSessionTitle(session, rawTitle, source)
-  if (!title) return
-  debugLog('Session title detected', { sessionId: session.id, title, source })
-  // Persist to session_tokens so the dashboard's Active PTY
-  // Sessions table can show a human-readable label even before
-  // CLI writes ai-title/custom-title to the JSONL. DuckDB is async —
-  // fire-and-forget IIFE so the OSC parse path stays sync.
-  if (session.cliConversationId) {
-    const convId = session.cliConversationId
-    const titleSnapshot = title
-    void (async () => {
-      try {
-        const { getDb } = await import('../stats/database/lifecycle')
-        const { withStatsWrite } = await import('../stats/database/write-lock')
-        const db = await getDb()
-        // Same row the sweeper rewrites — one writer at a time (write-lock.ts).
-        await withStatsWrite(() =>
-          db.run(`UPDATE session_tokens SET title = ? WHERE session_id = ?`, [titleSnapshot, convId]),
-        )
-      } catch {
-        /* best-effort */
-      }
-    })()
-  }
-  // Notify the client of the title change.
-  sendToClient(session.ws, { type: 'session:title', sessionId: session.id, title })
-  // Emit event for dashboard / tree update
-  eventBus.emit('session:updated', {
-    sessionId: session.id,
-    sessionTitle: title,
-    lastActivityAt: session.lastActivityAt.toISOString(),
-  })
 }
 // ---------------------------------------------------------------------------
 // Constants

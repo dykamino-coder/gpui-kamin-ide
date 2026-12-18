@@ -101,3 +101,29 @@ export function anthropicCost(
     1_000_000
   )
 }
+
+/** Compatibility name used by raw session usage estimates. */
+export type CostTier = AnthropicRate
+
+export interface UsageBlock {
+  input_tokens?: number
+  output_tokens?: number
+  cache_read_input_tokens?: number
+  cache_creation_input_tokens?: number
+  cache_creation?: { ephemeral_5m_input_tokens?: number; ephemeral_1h_input_tokens?: number }
+  /** `'fast'` on fast-mode turns; absent or `null` at standard speed. */
+  speed?: string | null
+}
+
+export function costForUsage(usage: UsageBlock, base: CostTier): number {
+  const tokens = {
+    input: usage.input_tokens ?? 0,
+    output: usage.output_tokens ?? 0,
+    cacheRead: usage.cache_read_input_tokens ?? 0,
+    cacheWrite: usage.cache_creation_input_tokens ?? 0,
+    cacheWrite1h: usage.cache_creation?.ephemeral_1h_input_tokens ?? 0,
+  }
+  // A raw usage block knows its own prompt size and speed.
+  const longPrompt = !!base.above && tokens.input + tokens.cacheRead + tokens.cacheWrite > base.above.tokens
+  return anthropicCost(base, tokens, { longPrompt, fast: usage.speed === 'fast' })
+}

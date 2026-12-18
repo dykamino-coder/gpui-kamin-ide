@@ -4,8 +4,8 @@
 // the same projected shape.
 
 import type { ContentBlock, JsonlEntryData } from '../../types/jsonl'
-import { isCaveatOnlyEntry, isToolResultEntry, isVisibleAttachment, prettyToolName } from './utils'
-import { taskNotificationText } from './task-notification'
+import { isToolResultEntry, prettyToolName } from './utils'
+import { conversationRecordKind } from '@kamin/bridge-contracts/conversation-records'
 
 /** Tools whose rows hold something the reader answers or must see. */
 const READER_TOOLS = new Set(['AskUserQuestion', 'ExitPlanMode', 'ShowWidget'])
@@ -20,42 +20,34 @@ export function members(entry: JsonlEntryData): JsonlEntryData[] {
   return entry.type === 'tool_group' && Array.isArray(entry._groupEntries) ? entry._groupEntries : [entry]
 }
 
+/** Original stamps survive assembly of several records of one API message. */
+export function timedMembers(entry: JsonlEntryData): JsonlEntryData[] {
+  return members(entry).flatMap(row => row.__assistantParts ?? [row])
+}
+
 export function toolUses(entry: JsonlEntryData): ContentBlock[] {
   return members(entry).flatMap((row) => (row.type === 'assistant' ? blocks(row).filter((b) => b.type === 'tool_use') : []))
 }
 
 /** A message the person typed, which starts a turn. */
 export function isPromptRow(entry: JsonlEntryData): boolean {
-  if (entry.type !== 'user' || entry.isMeta || entry.isCompactSummary) return false
-  if (isToolResultEntry(entry) || isCaveatOnlyEntry(entry)) return false
-  return taskNotificationText(entry) === null
+  return conversationRecordKind(entry) === 'human'
 }
 
 /** A row that stays in view: it is not a step even inside a turn. */
 export function staysOut(entry: JsonlEntryData): boolean {
   if (entry.__streaming !== undefined) return true
-  if (entry.type === 'attachment') return isVisibleAttachment(entry)
-  if (entry.type === 'assistant') {
-    const content = entry.message?.content
-    if (typeof content === 'string' ? content.trim() : blocks(entry).some(b => b.type === 'text' && b.text?.trim())) return true
-  }
+  const kind = conversationRecordKind(entry)
+  if (kind === 'human' || kind === 'assistant' || kind === 'action') return true
   // A model may verify the generated picture with another tool before answering.
   if (entry.type === 'assistant' && blocks(entry).some(b => b.type === 'image' || b.type === 'attachment')) return true
-  if (entry.type === 'system') {
-    const sub = (entry as { subtype?: string }).subtype
-    return sub === 'api_error' || sub === 'compact_boundary' || sub === 'away_summary'
-  }
-  if (taskNotificationText(entry) !== null) return true
   return toolUses(entry).some((b) => READER_TOOLS.has(prettyToolName(b.name ?? '')))
 }
 
 /** A row that is one of the turn's steps (work between prompt and answer). */
 export function isStep(entry: JsonlEntryData): boolean {
   if (staysOut(entry)) return false
-  if (entry.type === 'tool_group') return true
-  if (entry.type === 'user') return isToolResultEntry(entry)
-  if (entry.type === 'assistant') return true
-  return entry.type === 'system'
+  return true
 }
 
 /** A row of the model's thinking only: no text for the reader, no tool call. */
@@ -72,7 +64,7 @@ export function timeOf(entry: JsonlEntryData): number | undefined {
 
 /** The agent's own work: its messages, tool results and an error that ended
  *  the turn. A typed command or bookkeeping after the answer is not work. */
-function agentRow(row: JsonlEntryData): boolean {
+export function agentRow(row: JsonlEntryData): boolean {
   if (row.type === 'assistant') return true
   if (row.type === 'user') return isToolResultEntry(row)
   return row.type === 'system' && (row as { subtype?: string }).subtype === 'api_error'
@@ -81,7 +73,7 @@ function agentRow(row: JsonlEntryData): boolean {
 export function latestTime(rows: readonly JsonlEntryData[]): number | undefined {
   let latest: number | undefined
   for (const row of rows) {
-    for (const member of members(row)) {
+    for (const member of timedMembers(row)) {
       if (!agentRow(member)) continue
       const at = timeOf(member)
       if (at !== undefined && (latest === undefined || at > latest)) latest = at
@@ -119,11 +111,11 @@ function covered(spans: Array<[number, number]>): number {
 /** The turn's waits on the person: closed ones summed (a question or a plan
  *  open until answered, a permission a tool waited for; overlaps once), and
  *  the start of one still open. */
-export function userWait(rows: readonly JsonlEntryData[]): { waitMs?: number; waitingSince?: number } {
+export function userWait(rows: readonly JsonlEntryData[], pauses: ReadonlyArray<readonly [number, number]> = []): (from?: number, to?: number) => { waitMs?: number; waitingSince?: number } {
   const calls = new Map<string, { at?: number; waiting: boolean }>()
   const results = new Map<string, { at?: number; permission?: number }>()
   for (const row of rows) {
-    for (const member of members(row)) {
+    for (const member of timedMembers(row)) {
       for (const block of blocks(member)) {
         if (block.type === 'tool_use' && block.id)
           calls.set(block.id, { at: timeOf(member), waiting: WAITING_TOOLS.has(prettyToolName(block.name ?? '')) })
@@ -132,7 +124,7 @@ export function userWait(rows: readonly JsonlEntryData[]): { waitMs?: number; wa
       }
     }
   }
-  const spans: Array<[number, number]> = []
+  const spans: Array<[number, number]> = pauses.map(([from, to]) => [from, to])
   let waitingSince: number | undefined
   for (const [id, call] of calls) {
     if (call.at === undefined) continue
@@ -146,14 +138,18 @@ export function userWait(rows: readonly JsonlEntryData[]): { waitMs?: number; wa
     if (call.waiting) spans.push([call.at, result.at])
     else if (result.permission) spans.push([call.at, Math.min(result.at, call.at + result.permission)])
   }
-  const waitMs = covered(spans)
-  return { ...(waitMs ? { waitMs } : {}), ...(waitingSince !== undefined ? { waitingSince } : {}) }
+  return (from = -Infinity, to = Infinity) => {
+    const waitMs = covered(spans.map(([a, b]): [number, number] => [Math.max(a, from), Math.min(b, to)]).filter(([a, b]) => b > a))
+    const open = waitingSince !== undefined && waitingSince <= to ? Math.max(from, waitingSince) : undefined
+    return { ...(waitMs ? { waitMs } : {}), ...(open !== undefined ? { waitingSince: open } : {}) }
+  }
 }
 
 export function earliestTime(rows: readonly JsonlEntryData[]): number | undefined {
   let earliest: number | undefined
   for (const row of rows) {
-    for (const member of members(row)) {
+    for (const member of timedMembers(row)) {
+      if (!agentRow(member)) continue
       const at = timeOf(member)
       if (at !== undefined && (earliest === undefined || at < earliest)) earliest = at
     }

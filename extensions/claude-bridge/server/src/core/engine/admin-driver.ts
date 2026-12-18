@@ -1,4 +1,4 @@
-import type { EngineAccountError, EngineAccountStatus, EngineDeviceLogin } from '../../shared/engine-account'
+import type { EngineAccountError, EngineAccountStatus, EngineDeviceLogin } from '@kamin/bridge-contracts/engine-account'
 import type { EngineRateLimits } from '../../shared/engine-rate-limits'
 import type { DashboardEngine, EngineCardDetails } from '@kamin/bridge-contracts/dashboard-engines'
 import type { EngineAccountSnapshot } from '@kamin/bridge-contracts/engine-account-snapshot'

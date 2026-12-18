@@ -48,6 +48,7 @@ export function inventoryFiles(base: string, source: (file: string) => ts.Source
     const stem = specifier === '@kaminide/host-compat' ? path.join(base, 'packages/host/shim/host-compat')
       : specifier.startsWith('@kamin/bridge-client/') ? path.join(base, 'packages/client', specifier.slice('@kamin/bridge-client/'.length))
       : specifier.startsWith('@kamin/bridge-host/') ? path.join(base, 'packages/host', specifier.slice('@kamin/bridge-host/'.length))
+      : specifier.startsWith('@kamin/bridge-contracts/') ? path.join(base, 'packages/contracts', specifier.slice('@kamin/bridge-contracts/'.length))
       : specifier.startsWith('.') ? path.resolve(path.dirname(from), specifier).replace(/\.(js|mjs)$/, '') : undefined
     return stem && [stem, `${stem}.ts`, `${stem}.tsx`, path.join(stem, 'index.ts')].find(file => fs.statSync(file, { throwIfNoEntry: false })?.isFile())
   }

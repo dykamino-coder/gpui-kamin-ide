@@ -1,7 +1,6 @@
 import type { JsonlEntryData, ContentBlock } from '../../types/jsonl'
 import { stripMcpPrefix } from '../../lib/mcp-tool-name'
-import { taskNotificationText } from './task-notification'
-import { assistantBlockDraws, systemEntryDraws } from './entry-draws'
+import { assistantBlockDraws } from './entry-draws'
 import { contentWithThinkingDuration } from './thinking-duration'
 
 /** JsonlEntry's rendering branches; unknown CLI telemetry draws no row. */
@@ -272,38 +271,21 @@ export function groupConsecutiveToolCalls(entries: JsonlEntryData[]): JsonlEntry
     if (isToolOnlyAssistantEntry(head) && !hasWidgetTool(head)) {
       if (split) out.push(split.prose)
       const groupEntries: JsonlEntryData[] = [head]
-      const notices: JsonlEntryData[] = []
       let j = i + 1
       while (j < entries.length) {
         const n = entries[j]
         if (n.__streaming === true) break
-        // Служебные события сохраняют собственный рендер, но не делят пакет.
-        // message.id относится к API-ответу, а не ко всему ходу с инструментами.
-        if (taskNotificationText(n) !== null) { notices.push(n); j++; continue }
-        if (n.type === 'user' && n.isMeta) { groupEntries.push(n); j++; continue }
-        if (n.type === 'system' && !['compact_boundary', 'away_summary', 'model_fallback', 'engine_switch', 'hook_summary'].includes(n.subtype || '')) {
-          if (systemEntryDraws(n)) notices.push(n)
-          else groupEntries.push(n)
-          j++; continue
-        }
         // Continuers — strictly part of the tool-call protocol or UI-invisible.
         // Anything that would render a visible bubble (real user message,
         // visible assistant text) ends the burst so it renders standalone.
         if (n.type === 'user' && isToolResultEntry(n)) { groupEntries.push(n); j++; continue }
         if (isToolOnlyAssistantEntry(n) && !hasWidgetTool(n)) { groupEntries.push(n); j++; continue }
-        if (isInvisibleAssistantEntry(n)) { groupEntries.push(n); j++; continue }
-        // User entries that only contain noise wrappers (system-reminder,
-        // local-command-caveat, environment_details, etc.) are invisible
-        // in the viewer and must not break the burst.
-        if (n.type === 'user' && isCaveatOnlyEntry(n)) { groupEntries.push(n); j++; continue }
         // Bookkeeping rows render nothing, so they must not split a tool burst.
         // Match visibility's fallback for new CLI telemetry (api-request*,
         // tools-used, etc.). Invisible rows cannot form a visual burst boundary.
         if (!RENDERABLE_ENTRY_TYPES.has(n.type)) { groupEntries.push(n); j++; continue }
-        // Attachment entries — invisible except for `queued_command` and
-        // `edited_text_file` (those render their own bubble). Everything
-        // else (task_reminder, raw image metadata, …) must not split a burst.
-        if (n.type === 'attachment' && !isVisibleAttachment(n)) { groupEntries.push(n); j++; continue }
+        // Service deliveries remain at their original position. The outer
+        // steps fold owns them; absorbing or moving them here loses ordering.
         break
       }
       const toolCount = groupEntries.filter(x => x.type === 'assistant' && isToolOnlyAssistantEntry(x)).length
@@ -315,7 +297,6 @@ export function groupConsecutiveToolCalls(entries: JsonlEntryData[]): JsonlEntry
           _groupEntries: groupEntries,
         }
         out.push(synthetic)
-        out.push(...notices)
         i = j
         continue
       }
@@ -370,8 +351,7 @@ export function mergeAssistantEntriesByMessageId(entries: JsonlEntryData[]): Jso
         ...e.message,
         content: targetContent.concat(incomingContent),
       },
-      // ...e spread adopts the latest uuid so chain walks via `parentUuid`
-      // continue to resolve to the merged bubble.
+      __assistantParts: [...(target.__assistantParts ?? [target]), ...(e.__assistantParts ?? [e])],
     } as JsonlEntryData
   }
   return out
