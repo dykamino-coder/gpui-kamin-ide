@@ -2,7 +2,7 @@ import { submitTextToSession } from './session-submit'
 export { submitTextToSession } from './session-submit'
 import { startupAutoResponse } from './startup-auto-response'
 import { disposePtyWork } from './pty-work'
-import { encodeClientFrame } from './session-wire'
+import { encodeClientFrame, type ServerMessage } from './session-wire'
 import { beginSubmissionDelivery, publishSubmission } from './submission-receipts'
 import { acceptsInput, closePrompt } from './prompt-wait'
 import { measuredOutput } from './chunk-stats'
@@ -118,7 +118,7 @@ export function clearInputThrottle(sessionId: string): void {
 // dropping one connection's frames is far better than crashing the process.
 export const WS_SEND_MAX_BUFFER = 16 * 1024 * 1024 // 16 MB
 
-export function sendToClient(ws: WS, msg: Record<string, unknown>): boolean {
+export function sendToClient(ws: WS, msg: ServerMessage): boolean {
   return trySendToClient(ws, msg) === 'sent'
 }
 
@@ -135,7 +135,7 @@ const UNCOMPRESSED_TYPES: ReadonlySet<string> = new Set([
   'session:submission',
 ])
 
-export function trySendToClient(ws: WS | null, msg: Record<string, unknown>): SendOutcome {
+export function trySendToClient(ws: WS | null, msg: ServerMessage): SendOutcome {
   if (ws?.readyState !== 1 /* WS.OPEN */) return 'closed'
   // Checked BEFORE serialising: a congested socket costs no JSON.stringify.
   if ((ws.bufferedAmount ?? 0) > WS_SEND_MAX_BUFFER) return 'backpressured'

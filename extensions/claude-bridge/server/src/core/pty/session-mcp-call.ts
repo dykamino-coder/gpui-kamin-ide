@@ -4,7 +4,7 @@ import { settledResults, rememberResult } from './mcp-settled-results'
 // response (or denial). Pending calls + their timers live in this module.
 
 import { randomUUID } from 'crypto'
-import type { WsMsgMcpResponse, WsMsgMcpDenied } from '../types/ws'
+import type { ServerMessage, WsMsgMcpResponse, WsMsgMcpDenied } from '../types/ws'
 import type { PtySession } from '../types/pty'
 import type { PendingMcpCall } from '../types/mcp'
 import { eventBus } from '../events/bus'
@@ -227,12 +227,7 @@ export function redeliverCallsMissingFromReport(session: PtySession, reportedIds
   }
 }
 
-function trySendMcpCall(
-  session: PtySession,
-  requestId: string,
-  pending: PendingMcpCall,
-  frame?: Record<string, unknown>,
-): void {
+function trySendMcpCall(session: PtySession, requestId: string, pending: PendingMcpCall, frame?: ServerMessage): void {
   if (pending.delivered || pendingMcpCalls.get(requestId) !== pending) return
   pending.retryWait?.()
   pending.retryWait = undefined
