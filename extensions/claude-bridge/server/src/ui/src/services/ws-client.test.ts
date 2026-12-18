@@ -1,6 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { wsClient } from './ws-client'
-import { cachedAccount, codexAccountEventAt, isConnected, terminalSessions, ptySessions } from '../signals/server'
+import {
+  cachedAccount,
+  codexAccountEventAt,
+  feedWireRefusal,
+  isConnected,
+  terminalSessions,
+  ptySessions,
+} from '../signals/server'
+import { WIRE, agreeWire } from '@kamin/bridge-contracts/wire-versions'
 
 // Server CI installs only server dependencies, not the dashboard.
 // This transport fixture needs mutable values, not Preact rendering.
@@ -9,6 +17,7 @@ vi.mock('../signals/server', () => ({
   healthCheckedAt: { value: null },
   serverStats: { value: null },
   isConnected: { value: false },
+  feedWireRefusal: { value: null },
   terminalSessions: { value: 0 },
   ptySessions: { value: [] },
   cachedAccount: { value: null },
@@ -134,7 +143,9 @@ describe('dashboard socket lifecycle (INC-2026-0014)', () => {
     vi.advanceTimersByTime(9000)
     wsClient.send({ type: 'synthetic' })
     expect(Socket.instances).toHaveLength(2)
-    expect(latest().send).toHaveBeenCalledWith(JSON.stringify({ type: 'commands:subscribe', token: 'synthetic-token' }))
+    expect(latest().send).toHaveBeenCalledWith(
+      JSON.stringify({ type: 'commands:subscribe', token: 'synthetic-token', wire: WIRE.dashboard }),
+    )
     expect(latest().send).toHaveBeenCalledWith(JSON.stringify({ type: 'synthetic' }))
     expect(old.send).not.toHaveBeenCalled()
   })
@@ -246,5 +257,54 @@ describe('dashboard socket lifecycle (INC-2026-0014)', () => {
     })
     expect(codexAccountEventAt.value).toBeGreaterThan(0)
     expect(cachedAccount.value).toBe(claude)
+  })
+})
+
+describe('dashboard feed wire', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.stubGlobal('WebSocket', Socket)
+    Socket.instances = []
+    feedWireRefusal.value = null
+  })
+  afterEach(() => {
+    wsClient.disconnect()
+    vi.clearAllTimers()
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+  const latest = () => Socket.instances[Socket.instances.length - 1]!
+  const push = (frame: unknown) => latest().onmessage?.({ data: JSON.stringify(frame) })
+
+  it('names its wire when it subscribes and reads a 1.0.182 snapshot without one as wire 1', () => {
+    wsClient.connect('ws://synthetic/feed')
+    latest().onopen?.()
+    expect(JSON.parse(latest().send.mock.calls[0]![0])).toMatchObject({
+      type: 'commands:subscribe',
+      wire: WIRE.dashboard,
+    })
+    push({ type: 'init', seq: 1, data: { stats: {} }, timestamp: 1 })
+    expect(feedWireRefusal.value).toBeNull()
+    expect(isConnected.value).toBe(true)
+  })
+
+  it.each([
+    [
+      'a snapshot of a wire it does not speak',
+      { type: 'init', seq: 1, data: {}, timestamp: 1, wire: WIRE.dashboard + 1 },
+    ],
+    [
+      'the server refusing its wire',
+      { type: 'wire-refused', refusal: (agreeWire('dashboard', 0) as { refusal: unknown }).refusal, timestamp: 1 },
+    ],
+  ])('stops for good and shows why on %s', (_case, frame) => {
+    wsClient.connect('ws://synthetic/feed')
+    latest().onopen?.()
+    push(frame)
+    expect(feedWireRefusal.value).toMatchObject({ kind: 'wire-refused', channel: 'dashboard' })
+    expect(feedWireRefusal.value!.message).toMatch(/dashboard wire .* Update the older side/)
+    expect(isConnected.value).toBe(false)
+    vi.advanceTimersByTime(60_000)
+    expect(Socket.instances).toHaveLength(1)
   })
 })

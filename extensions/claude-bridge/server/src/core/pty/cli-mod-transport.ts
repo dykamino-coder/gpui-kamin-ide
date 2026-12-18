@@ -9,6 +9,7 @@ import { probeCliVersion } from './cli-version-probe'
 export { probeCliVersion, resetCliVersionProbes, CLI_VERSION_PROBE_TTL_MS } from './cli-version-probe'
 import type { CliHandlerConditions } from '../hooks/cli-handler-conditions'
 import { CLI_MOD_VERSION } from '../../cli-mod/hooks/version.js'
+import { CLI_MOD_ROUTES, readModuleRequest } from '../../cli-mod/hooks/protocol.js'
 import { registeredTimers } from '../utils/registered-timers'
 
 const { clearTimeout, setTimeout } = registeredTimers('core.pty.cli-mod-transport')
@@ -57,16 +58,8 @@ export class CliModTransport {
       req.on('error', () => {})
       req.on('end', async () => {
         try {
-          const data = JSON.parse(body)
-          if (
-            req.method !== 'POST' ||
-            data.protocol !== 1 ||
-            data.session !== this.sessionId ||
-            data.version !== CLI_MOD_VERSION ||
-            typeof data.instance !== 'string' ||
-            !data.instance ||
-            data.instance.length > 128
-          ) {
+          const data = readModuleRequest(body, this.sessionId)
+          if (req.method !== 'POST' || !data) {
             res.writeHead(409).end()
             return
           }
@@ -82,7 +75,7 @@ export class CliModTransport {
             if (this.instance !== data.instance) this.observationSequence = 0
             this.instance = data.instance
           } else if (
-            !['/poll', '/hooks/prepare', '/hooks/restore', '/hooks/release', '/hooks/wait'].includes(req.url ?? '') ||
+            !CLI_MOD_ROUTES.includes(req.url ?? '') ||
             !this.instance ||
             !this.heartbeat ||
             this.instance !== data.instance
