@@ -65,8 +65,7 @@ fn renders(host: &Entity<Host>, cx: &mut VisualTestContext) -> usize {
 
 #[gpui::test]
 fn cached_rows_live_through_replay_but_not_a_hidden_retained_panel(cx: &mut TestAppContext) {
-    let _guard = TEST_SERIAL.lock().unwrap_or_else(|err| err.into_inner());
-    reset_for_tests();
+    let _scope = crate::ui::focus_ring::test_scope::isolate(cx);
     let (host, cx) = cx.add_window_view(|_, cx| {
         let panel = cx.new(|_| Panel { renders: 0 });
         Host {
