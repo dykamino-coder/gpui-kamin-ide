@@ -68,8 +68,11 @@ export function isPeerMessage(entry: TranscriptUserRow): boolean {
 export function isMainChatUserEntry(entry: TranscriptUserRow): boolean {
   if (entry.type !== 'user' || entry.isMeta || entry.isCompactSummary || entry.isVisibleInTranscriptOnly) return false
   if (entry.isSidechain || entry.agentId) return false
-  const kind = (entry.origin as { kind?: unknown } | null | undefined)?.kind
-  if (kind !== undefined && kind !== 'human' && kind !== 'user') return false
+  const origin = entry.origin as { kind?: unknown; asUser?: unknown } | null | undefined
+  // A prompt a channel submits on the user's behalf (the Bridge's own, written
+  // as { kind: 'plugin', asUser: true }) is the user's prompt.
+  if (origin?.kind !== undefined && origin.kind !== 'human' && origin.kind !== 'user' && origin.asUser !== true)
+    return false
   const content = entry.message?.content
   if (taskNotificationContent(content) !== null) return false
   if (Array.isArray(content) && content.length > 0 && content.every((b: Block) => b?.type === 'tool_result'))
