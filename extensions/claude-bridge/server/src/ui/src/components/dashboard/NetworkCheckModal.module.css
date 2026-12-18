@@ -279,3 +279,10 @@
   outline: 2px solid var(--accent-primary);
   outline-offset: 1px;
 }
+/* The typed-address result sits above the engine columns: separate it below. */
+.supplement.customGroup {
+  border-top: 0;
+  border-bottom: 1px solid var(--border-primary);
+  margin: 0 0 18px;
+  padding: 0 0 14px;
+}
