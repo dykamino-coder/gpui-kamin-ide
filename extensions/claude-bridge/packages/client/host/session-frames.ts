@@ -1,6 +1,7 @@
 // Session lifecycle frames of a tab: created, started, restarted, exited, failed.
 import type { ReadyHandlerCtx, ServerFrame } from './server-frame-types.js'
 import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
+import { ENGINE_SWITCH_STEPS } from '@kamin/bridge-contracts/engine-switch-timing'
 import { readWireAnswer } from '../transport/wire-versions.js'
 import { classifySessionError } from '../session/session-error-frame.js'
 
@@ -127,7 +128,8 @@ export function sessionFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean {
 
     case 'session:restarted': {
       ctx.resetReconnectAttempt()
-      ctx.clearJsonlCache()
+      // An engine switch that goes on from the chat shown keeps its records.
+      if (msg.historyKept !== true) ctx.clearJsonlCache()
       ctx.setState({ status: 'authenticated', sessionId: msg.sessionId })
       // An engine switch keeps the chat: the tab now runs the other engine.
       const engine = rules.isAgentEngine(msg.engine) ? msg.engine : undefined
@@ -142,10 +144,17 @@ export function sessionFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean {
       if (engine) ctx.noteSessionEngine?.(engine, msg.model)
       ctx.noteClaudePermissions?.(undefined)
       ctx.noteCollaboration?.(rules.isCollaborationState(msg.codexCollaboration) ? msg.codexCollaboration : undefined)
-      if (msg.engineSwitch) ctx.settleEngineSwitch?.(true)
+      // The chat runs the engine it names: a switch (with or without its timing) is over.
+      if (msg.engineSwitch || engine) ctx.settleEngineSwitch?.(true)
       ctx.notifySessionInfo(msg.effort, msg.model)
       break
     }
+
+    case 'session:engine-switch-progress':
+      // A step the page shows beside its pick; one this client does not know is left out.
+      if (ENGINE_SWITCH_STEPS.includes(msg.step))
+        emitPageEvent(ctx.window.webContents, 'engine-switch-progress', ctx.tabId, { step: msg.step })
+      break
 
     case 'session:engine-switch-failed':
       // Nothing restarted: the tab stays on its engine and model, and the

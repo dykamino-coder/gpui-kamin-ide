@@ -25,6 +25,7 @@ describe('codex chat over the Bridge session WebSocket', () => {
   }, 30_000)
 
   it('a message sent during a turn waits for its end; the clarification steers it in; Escape returns the rest', async () => {
+    vi.stubEnv('CLAUDE_PROXY_DISABLE_SEND_CUT_IN', '1') // Send now on request (the old way)
     const client = await Client.open(port)
     await createChat(client, { engine: 'codex' })
     const rpc = path.join(state.home, 'codex-home', 'fake-state', 'rpc.jsonl')
@@ -73,6 +74,7 @@ describe('codex chat over the Bridge session WebSocket', () => {
     expect(client.entries().some((e) => text(e).includes('take it back'))).toBe(false)
     client.send({ type: 'session:end' })
     client.close()
+    vi.unstubAllEnvs()
   }, 30_000)
 
   it('publishes the account window on admission before any model turn', async () => {

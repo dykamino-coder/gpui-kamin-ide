@@ -305,10 +305,18 @@ it('renders every registry engine with the same rows, icon button and accessible
         .filter((node) => node.type === 'dt')
         .map(text),
     ).toEqual(['Email', 'Plan', 'Models', 'Default model', 'Usage', 'Network'])
-    const button = nodes(card).find((node) => node.props['data-engine-sign-in'])!
-    expect(text(button)).toBe(`Sign in with ${engines[index].displayName}`)
-    expect(button.props['data-primary']).toBe(true)
-    expect(nodes(button).some((node) => node.type === 'i')).toBe(true)
+    const button = nodes(card).find((node) => node.props['data-engine-sign-in'])
+    const note = nodes(card).find((node) => node.props['data-engine-sign-in-note'])
+    if (engines[index].enabled) {
+      expect(text(button!)).toBe(`Sign in with ${engines[index].displayName}`)
+      expect(button!.props['data-primary']).toBe(true)
+      expect(nodes(button!).some((node) => node.type === 'i')).toBe(true)
+      expect(note).toBeUndefined()
+    } else {
+      // Switched off: the slot says why instead of a disabled button.
+      expect(button).toBeUndefined()
+      expect(text(note!)).toBe(`Enable ${engines[index].displayName} to sign in`)
+    }
     expect(nodes(card).find((node) => node.type === 'svg')?.props.children).toHaveLength(
       engines[index].icon.paths.length,
     )
@@ -319,8 +327,8 @@ it('renders every registry engine with the same rows, icon button and accessible
   }
   const pendingInputs = nodes(tree).filter((n) => n.type === 'input' && n.props.type !== 'checkbox')
   expect(pendingInputs).toHaveLength(0)
-  const login = nodes(tree).find((n) => n.type === 'button' && text(n).includes('Sign in with Antigravity'))!
-  expect(login.props.disabled).toBe(true)
+  expect(nodes(tree).some((n) => n.type === 'button' && text(n).includes('Sign in with Antigravity'))).toBe(false)
+  expect(text(tree)).toContain('Enable Antigravity to sign in')
   expect(engineInventoryItems(engines[2])[0]).toMatchObject({ label: 'Status', value: 'Unknown' })
   expect(text(tree)).toContain('Sign in with Claude')
   // The driver is connected: no "not connected" hint; the engine stays off until enabled.
@@ -453,11 +461,16 @@ it('shows loading, missing CLI, signed-out, signed-in and check errors without h
   expect(engineCardState(engines[1])).toBe('warning')
   engines[1].account.loggedIn = true
   expect(engineCardState(engines[1])).toBe('ok')
-  // Every card keeps one account button in the same place: a signed-in engine
-  // offers a secondary Sign out instead of Sign in.
+  // Every card keeps one account slot in the same place: a signed-in engine offers a
+  // secondary Sign out instead of Sign in, a switched-off one says how to sign in.
   const cardsOf = () => nodes(view()).filter((node) => node.props['data-engine-card'])
   const slot = (card: Node) =>
-    nodes(card).filter((node) => node.props['data-engine-sign-in'] || node.props['data-engine-sign-out'])
+    nodes(card).filter(
+      (node) =>
+        node.props['data-engine-sign-in'] ||
+        node.props['data-engine-sign-out'] ||
+        node.props['data-engine-sign-in-note'],
+    )
   for (const card of cardsOf()) expect(slot(card)).toHaveLength(1)
   const chatgpt = slot(cardsOf()[1])[0]
   expect(chatgpt.props['data-engine-sign-out']).toBe(true)
@@ -497,4 +510,15 @@ it('derives filters and token labels from the server registry and keeps foreign 
   expect(tooltip).toContain('Antigravity: 105 tokens')
   expect(tooltip).toContain('future-engine: 105 tokens')
   expect(tooltip).not.toContain('Claude:')
+})
+
+it.each(ADMIN_ENGINES.map(({ id }) => id))('%s, switched off, explains sign-in instead of a dead button', (id) => {
+  const engine = engines.find((entry) => entry.id === id)!
+  engine.enabled = false
+  engine.account = { loggedIn: false }
+  const card = EngineCard({ engine, refresh })
+  expect(nodes(card).find((node) => node.props['data-engine-sign-in'])).toBeUndefined()
+  expect(text(nodes(card).find((node) => node.props['data-engine-sign-in-note'])!)).toBe(
+    `Enable ${engine.displayName} to sign in`,
+  )
 })

@@ -1869,6 +1869,17 @@
     }
   },
   {
+    "id": "api:onEngineSwitchProgress",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "event:engine-switch-progress"
+    ],
+    "sources": {
+      "packages/contracts/api-session.ts": 1
+    }
+  },
+  {
     "id": "api:onSessionTitle",
     "status": "supported-in-browser-host",
     "provider": "routes",
