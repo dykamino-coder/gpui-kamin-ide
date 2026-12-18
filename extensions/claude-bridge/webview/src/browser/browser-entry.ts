@@ -5,7 +5,9 @@ import { hostAddresses } from '@kamin/bridge-browser-client/address'
 import './browser.css'
 import { installBrowserEffects } from './browser-effects'
 import { installPreviewPanel } from './preview-panel'
-import { workspaceHttp } from './workspace-http'
+import { workspaceHttp } from '@kamin/bridge-browser-client/workspace-http'
+
+const workspace = workspaceHttp()
 
 // Authentication precedes importing the shared renderer: module initialization
 // reads the API and starts version requests. No token enters renderer state.
@@ -39,10 +41,8 @@ function locked(text: string, login = false): void {
   form.hidden = !login
 }
 
-async function session(): Promise<boolean> {
-  const answer = await workspaceHttp.call('workspace.session')
-  if (!answer.ok) throw new Error('Session unavailable')
-  return (answer.data as { authenticated?: unknown } | null)?.authenticated === true
+function session(): Promise<boolean> {
+  return workspace.signedIn()
 }
 
 function connection(state: ConnectionState): void {
@@ -103,12 +103,12 @@ function start(): void {
 form.addEventListener('submit', event => {
   event.preventDefault()
   submit.disabled = true
-  // Clear the field immediately. Keep the value only in this request body.
-  const body = JSON.stringify({ token: token.value })
+  // Clear the field immediately. Keep the value only in this request.
+  const value = token.value
   token.value = ''
-  void workspaceHttp.call('workspace.login', { body }).then(response => {
-    if (!response.ok) {
-      locked(response.status === 429 ? 'Too many attempts. Try again later.' : 'Sign-in failed.', true)
+  void workspace.login(value).then(outcome => {
+    if (outcome !== 'signed-in') {
+      locked(outcome === 'throttled' ? 'Too many attempts. Try again later.' : 'Sign-in failed.', true)
       return
     }
     // Fresh module state and document generation after reauthentication.
@@ -119,8 +119,7 @@ form.addEventListener('submit', event => {
 
 logout.addEventListener('click', () => {
   logout.disabled = true
-  void workspaceHttp.call('workspace.logout').then(response => {
-    if (!response.ok) throw new Error('Sign-out failed')
+  void workspace.logout().then(() => {
     transport?.dispose()
     location.reload()
   }).catch(() => {
