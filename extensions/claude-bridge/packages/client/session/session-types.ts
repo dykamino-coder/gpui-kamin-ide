@@ -7,8 +7,10 @@ export type SessionStatus = 'disconnected' | 'connecting' | 'connected' | 'authe
 /** Why the session waits for the shell instead of reconnecting:
  *  `invalid-token` → reauthenticate(); `session-taken` → connect() to take the
  *  chat back; `not-found`/`parked` → conversation.startNew() or retry();
- *  `rejected` → the server refused the start for good (its reason in `error`). */
-export type SessionRefusal = 'invalid-token' | 'session-taken' | 'not-found' | 'parked' | 'rejected'
+ *  `rejected` → the server refused the start for good (its reason in `error`);
+ *  `configuration` → the server refused this configuration and keeps the
+ *  socket: fix it, then conversation.retry(). */
+export type SessionRefusal = 'invalid-token' | 'session-taken' | 'not-found' | 'parked' | 'rejected' | 'configuration'
 
 interface StateDetails {
   /** Human-readable reason of `error`, or of the last disconnect. */
