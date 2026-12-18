@@ -59,15 +59,15 @@ impl RootView {
                         // расширение публикует bridgeShowing на активной сессии.
                         // false = свитч принят (гейт открыт); true ПОСЛЕ false =
                         // чат реально показывает новую сессию → шторка гаснет.
-                        // Свежий true отличаем от залежавшегося (сессия могла
-                        // остаться с true с прошлого показа) флагом expect_fresh.
+                        // Свежий true отличаем от залежавшегося флагом expect_fresh.
                         let showing = snap
                             .active_session_id
                             .as_deref()
                             .and_then(|id| snap.sessions.iter().find(|s| s.id == id))
                             .and_then(|s| s.metadata.as_ref())
                             .and_then(|m| m.get("bridgeShowing"))
-                            .and_then(serde_json::Value::as_bool);
+                            .and_then(serde_json::Value::as_bool)
+                            .and_then(crate::state::chat_switch_retry::switch_signal);
                         match showing.filter(|_| snap.active_session_id == self.cover_target) {
                             Some(false) => self.cover_expect_fresh = false,
                             Some(true) if !self.cover_expect_fresh => {
