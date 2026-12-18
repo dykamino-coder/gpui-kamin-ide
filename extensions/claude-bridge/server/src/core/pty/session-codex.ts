@@ -15,6 +15,7 @@ import { CodexNavigationProjection } from './codex-navigation-projection'
 // while Codex resumes from its own rollout.
 import { createHash, randomUUID } from 'crypto'
 import { sessionUsagePublisher } from './usage-publisher'
+import { codexPlanUsage } from './session-codex-usage'
 import fs from 'fs'
 import path from 'path'
 import type { WebSocket as WS } from 'ws'
@@ -33,7 +34,6 @@ import {
   loginRequired,
 } from '../codex/codex-errors'
 import { codexUnavailableReason, type CodexRuntime } from '../codex/codex-runtime'
-import { codexLimitView, type EngineRateLimits } from '../../shared/engine-rate-limits'
 import { bridgeMcpThreadConfig, mergeTables } from '../codex/config-toml'
 import { codexAgentRoles } from '../codex/agent-roles'
 import { continueHookNotices, queueConfigurationNotice } from '../hooks/hook-notices'
@@ -70,8 +70,6 @@ import { costCommand, mcpCommand, reviewCommand, skillsCommand, type CommandTarg
 import { codexModelCommand } from './codex-model-command'
 import { copyChoiceRecord, copyThreadTranscript } from './codex-thread-branch'
 import { describeSessionHooks } from '../hooks/session-hooks-list'
-import type { SessionUsage, SessionUsageWindow } from './session-statusline'
-import { engineContextUsage } from './session-statusline-snapshot'
 import { developerInstructions } from './codex-instructions'
 import { codexEffort } from './codex-effort'
 export { codexEffort } from './codex-effort'
@@ -305,47 +303,6 @@ export function transcriptHasTurns(file: string): boolean {
 /** Claude model ids from the shared selector never reach codex. */
 export function codexModel(model: string | null | undefined): string | undefined {
   return model && !/^claude/i.test(model) ? model : undefined
-}
-
-/** ChatGPT plan windows (`account/rateLimits/read`, account-wide bucket) as a
- *  `session:usage` snapshot tagged `engine: 'codex'`. 5-hour and weekly
- *  windows take the ids the Claude status line uses, so the row labels them
- *  alike. The context fields are codex's own count from its last token report
- *  (codexContextFact), as every engine's snapshot carries it; none yet: unknown. */
-export function codexPlanUsage(
-  limits: EngineRateLimits | null,
-  model: string | null,
-  effort: string | null,
-  context: { fact: EngineContextFact; at: string } | null = null,
-): SessionUsage {
-  const account = limits
-    ? (limits.buckets.find((b) => b.id === 'codex') ??
-      (limits.buckets.length === 1 && limits.buckets[0]?.id === null ? limits.buckets[0] : undefined))
-    : undefined
-  const view = limits ? codexLimitView({ ...limits, buckets: account ? [account] : [] }) : null
-  const windows: SessionUsageWindow[] = view
-    ? view.windows.map((window) => ({
-        id: window.chatId,
-        label: window.label,
-        scope: window.scope,
-        percent: window.usedPercent,
-        resetsAt: window.resetsAt,
-      }))
-    : []
-  const limitsAt = limits ? new Date(limits.readAt).toISOString() : null
-  const observed = [limitsAt, context?.at].filter((at): at is string => !!at).sort()
-  return {
-    windows,
-    ...engineContextUsage(context?.fact ?? null),
-    autoCompactAt: null,
-    model,
-    effort,
-    // The newest of what it reports: a context count after the limits read.
-    observedAt: observed.at(-1) ?? new Date().toISOString(),
-    limitsObservedAt: limitsAt,
-    ...(view ? { plan: view.plan } : {}),
-    engine: 'codex',
-  }
 }
 
 /** What codex's own TUI sends in Default mode when its plan is approved
@@ -1264,7 +1221,9 @@ export class CodexSessionBinding {
       .then((limits) => {
         // Without plan data a known context count still goes to the row.
         if (this.disposed || (!limits && !this.context)) return
-        const usage = codexPlanUsage(limits, this.session.model ?? null, this.session.effort ?? null, this.context)
+        const model = this.session.model ?? null
+        const compactAt = this.runtime.knownModel(model)?.autoCompactAt
+        const usage = codexPlanUsage(limits, model, this.session.effort ?? null, this.context, compactAt)
         sessionUsagePublisher(this.session).publish(usage, { deduplicate: false })
       })
   }

@@ -1,6 +1,7 @@
 import type { SubmissionUpdate } from '@kamin/bridge-submissions'
 import type { McpActivity } from './mcp-types.js'
 import type { SessionUsage } from './engine-types.js'
+import type { ConversationCostTotals } from './conversation-cost.js'
 import type { SessionActivityUpdate } from '@kamin/bridge-client/session/session-activity'
 
 /** One chat: console input and output, messages and their receipts, the editor selection, title, usage and activity. */
@@ -80,6 +81,8 @@ export interface ChatApi {
   onSessionTitle(callback: (tabId: string, title: string) => void): () => void
   // ─── Session usage (limits / context) ─────────────
   onSessionUsage(callback: (tabId: string, usage: SessionUsage) => void): () => void
+  // ─── Conversation cost over the whole journal (server) ───
+  onSessionCost(callback: (tabId: string, cost: ConversationCostTotals) => void): () => void
   // ─── Session activity (OSC spinner) ──────────────────────
   onSessionActivity(callback: (tabId: string, data: SessionActivityUpdate) => void): () => void
 }

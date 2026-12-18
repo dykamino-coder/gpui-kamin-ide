@@ -138,7 +138,7 @@ export class JsonlWatcher {
   // Live dashboard-stat hooks: onReplayReset fires once at the start of every
   // full replay; onStatsEntry fires for every parsed entry (replay + tail).
   private onReplayReset?: () => void
-  private onStatsEntry?: (entry: JsonlEntry) => void
+  private onStatsEntry?: (entry: JsonlEntry, end: number, file: string | null) => void
 
   /** The slug directory where this session's JSONL files live */
   private slugDir: string | null
@@ -224,7 +224,7 @@ export class JsonlWatcher {
     onConversationId?: (conversationId: string, reason?: TranscriptSwitchReason) => void,
     sendSubagentEntries?: SubagentSender,
     onReplayReset?: () => void,
-    onStatsEntry?: (entry: JsonlEntry) => void,
+    onStatsEntry?: (entry: JsonlEntry, end: number, file: string | null) => void,
     writable?: () => boolean,
     private history?: HistoryRequest & { continued?: true },
     private captureSubagentSender?: () => SubagentSender,
@@ -868,7 +868,7 @@ export class JsonlWatcher {
   private foldStats(entry: JsonlEntry, start: number, end: number): void {
     if (start < this.statsOffset) return
     this.statsOffset = end
-    this.onStatsEntry?.(entry)
+    this.onStatsEntry?.(entry, end, this.filePath)
   }
 
   /** Counters restart from zero; the next pass folds the file from byte 0. */

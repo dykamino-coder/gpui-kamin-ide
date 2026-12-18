@@ -51159,6 +51159,7 @@ function capabilitiesOf(engine) {
 }
 
 // ../packages/contracts/engine-switch-timing.ts
+var ENGINE_SWITCH_STEPS = ["handover", "stopping", "finishing"];
 function switchTimingFields(value2) {
   const valid = (n) => typeof n === "number" && Number.isFinite(n) && n >= 0;
   if (!value2 || !valid(value2.prepareMs) || !valid(value2.startMs)) return {};
@@ -52930,9 +52931,10 @@ var TabEngine = class {
   changeModel(model, picked, shownTurn) {
     const engine = picked ?? this.getEngine();
     const switching = engine !== this.getEngine();
+    if (switching && this.switchUndo) return;
     const basePrompt = this.host.basePrompt();
     const common = { model, ...basePrompt !== void 0 ? { basePrompt } : {} };
-    const sent = this.host.authenticated() && this.host.port.send(switching ? { type: "session:switch-engine", ...common, engine, ...shownTurn === void 0 ? {} : { shownTurn } } : { type: "session:change-model", ...common });
+    const sent = this.host.authenticated() && this.host.port.send(switching ? { type: "session:switch-engine", ...common, engine, keepHistory: true, ...shownTurn === void 0 ? {} : { shownTurn } } : { type: "session:change-model", ...common });
     if (!sent) {
       this.unsentPick = { model, picked, shownTurn };
       return;
@@ -54802,6 +54804,7 @@ var ChatHistoryStore = class {
     return this.host.permissions.permissionNotice();
   }
   lastUsage;
+  lastCost;
   cachedJsonlEntries = [];
   cachedSubagentEntries = new SubagentCache();
   jsonlKeys = new EntryKeyIndex();
@@ -54872,10 +54875,14 @@ var ChatHistoryStore = class {
     return recentToolUsage(this.cachedJsonlEntries, toolName, max, this.toolOrder);
   }
   resendUsage(to) {
-    if (!this.lastUsage) return;
     try {
-      if (to) to("session:usage", this.tabId, this.lastUsage);
-      else emitPageEvent(this.window.webContents, "session:usage", this.tabId, this.lastUsage);
+      if (to) {
+        if (this.lastUsage) to("session:usage", this.tabId, this.lastUsage);
+        if (this.lastCost) to("session:cost", this.tabId, this.lastCost);
+        return;
+      }
+      if (this.lastUsage) emitPageEvent(this.window.webContents, "session:usage", this.tabId, this.lastUsage);
+      if (this.lastCost) emitPageEvent(this.window.webContents, "session:cost", this.tabId, this.lastCost);
     } catch {
     }
   }
@@ -55088,6 +55095,9 @@ function createHandlerCtx(host) {
     },
     noteUsage: (usage) => {
       history.lastUsage = usage;
+    },
+    noteCost: (cost) => {
+      history.lastCost = cost;
     },
     noteClaudePermissions: (value2, id) => permissions.noteClaudePermissions(value2, id),
     noteCollaboration: (value2) => permissions.noteCollaboration(value2),
@@ -55622,6 +55632,14 @@ function infoFrame(msg, ctx) {
       }
       break;
     }
+    case "session:cost": {
+      const cost = msg.cost;
+      if (cost && typeof cost === "object") {
+        ctx.noteCost(cost);
+        emitPageEvent(ctx.window.webContents, "session:cost", ctx.tabId, cost);
+      }
+      break;
+    }
     case "session:title": {
       const title = msg.title;
       if (title) {
@@ -55790,7 +55808,7 @@ function sessionFrame(msg, ctx) {
       break;
     case "session:restarted": {
       ctx.resetReconnectAttempt();
-      ctx.clearJsonlCache();
+      if (msg.historyKept !== true) ctx.clearJsonlCache();
       ctx.setState({ status: "authenticated", sessionId: msg.sessionId });
       const engine = rules.isAgentEngine(msg.engine) ? msg.engine : void 0;
       emitPageEvent(ctx.window.webContents, "session-restarted", ctx.tabId, {
@@ -55804,10 +55822,14 @@ function sessionFrame(msg, ctx) {
       if (engine) ctx.noteSessionEngine?.(engine, msg.model);
       ctx.noteClaudePermissions?.(void 0);
       ctx.noteCollaboration?.(rules.isCollaborationState(msg.codexCollaboration) ? msg.codexCollaboration : void 0);
-      if (msg.engineSwitch) ctx.settleEngineSwitch?.(true);
+      if (msg.engineSwitch || engine) ctx.settleEngineSwitch?.(true);
       ctx.notifySessionInfo(msg.effort, msg.model);
       break;
     }
+    case "session:engine-switch-progress":
+      if (ENGINE_SWITCH_STEPS.includes(msg.step))
+        emitPageEvent(ctx.window.webContents, "engine-switch-progress", ctx.tabId, { step: msg.step });
+      break;
     case "session:engine-switch-failed":
       ctx.settleEngineSwitch?.(false);
       emitPageEvent(ctx.window.webContents, "session-restarted", ctx.tabId, {
@@ -61837,7 +61859,7 @@ function trackPending(tabs, tabId, id) {
   if (ids) ids.add(id);
   else tabs.set(tabId, /* @__PURE__ */ new Set([id]));
 }
-var TAB_EVENTS = /* @__PURE__ */ new Set(["session:activity", "session:usage", "session:title", "connection-state-changed"]);
+var TAB_EVENTS = /* @__PURE__ */ new Set(["session:activity", "session:usage", "session:cost", "session:title", "connection-state-changed"]);
 var GLOBAL_EVENTS = /* @__PURE__ */ new Set(["tree-update", "mcp-servers-changed", "mcp-loading", "mcp-ready", "config-ready"]);
 var PERSIST_DELAY_MS = 200;
 var STORAGE_REFUSED_WARNING = "Not sent: the workspace could not save this message first (check its disk space and permissions). Your text is back in the input; send it again once storage works.";
@@ -62675,7 +62697,8 @@ var NEUTRAL = /* @__PURE__ */ new Set([
   "jsonl-status",
   "jsonl:boundaries-result",
   "jsonl:older-page",
-  "session:usage"
+  "session:usage",
+  "session:cost"
 ]);
 var CAPABILITY_FIELDS = /* @__PURE__ */ new Set(["type", "sessionId", "id", "capable", "retryable"]);
 function record2(value2) {

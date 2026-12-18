@@ -101,6 +101,7 @@ responses rather than buffered JSON arrays.
   enabled; output/stop also carry `sessionId` and command `id`. Every stop gets
   `commands:stop-result` `{sessionId,id,ok,outcome?,error?}`; an output that could
   not be read comes back with `error`.
+- `/ws/terminal?engine=&command=shell` opens a plain shell in the server's console environment (proxy, CA, engine homes) with no engine command.
 - `/ws/terminal?engine=claude|codex`: client messages are `{type:"input",data}`,
   `{type:"resize",cols,rows}` and `{type:"refresh"}`; server messages are
   `{type:"output",data}`, `{type:"exit",code}` and `{type:"error",data}`. Codex

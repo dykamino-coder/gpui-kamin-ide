@@ -54,8 +54,8 @@ export function attachTerminalWebSocket(_server: HttpServer): void {
       return released
     }
     try {
-      // Every terminal is a registered engine's declared command: a connection
-      // without one is refused like an unknown pair, never a bare server shell.
+      // Every terminal is a registered engine's declared command, or the
+      // console's declared shell (CONSOLE_SHELL); anything else is refused.
       const params = new URL(request.url ?? '/', 'http://localhost').searchParams
       const launch = await launchEngineCommand(params.get('engine') ?? '', params.get('command') ?? '')
       release = launch.release
