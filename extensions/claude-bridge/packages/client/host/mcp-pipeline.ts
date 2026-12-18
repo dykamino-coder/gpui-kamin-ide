@@ -4,6 +4,7 @@ import { MCP_RESULT_LIMITS } from '../session/mcp-results.js'
 import { checkTaskChanges, checkToolPermission, progressReporter, withUserWait, type PermissionOutcome } from './mcp-permission.js'
 import type { McpActivityValue, McpCallCtx, PendingMcpExecution } from './mcp-pipeline-types.js'
 import type { McpOutcome } from './mcp-types.js'
+import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
 
 /** Bounds of the durable task executor; a stored result leaves room for its frame. */
 export const EXECUTOR_LIMITS = { bytes: 64 * 1024 * 1024, resultBytes: 512 * 1024 }
@@ -92,7 +93,7 @@ export async function handleMcpCall<D extends string>(
   // A detached renderer must not prevent a durably admitted execution from
   // reaching its outcome. Its snapshot is reconciled when the view reattaches.
   const activity = (value: McpActivityValue): void => {
-    try { ctx.window.webContents.send('mcp-activity', ctx.tabId, value) }
+    try { emitPageEvent(ctx.window.webContents, 'mcp-activity', ctx.tabId, value) }
     catch (error) { console.warn('[Bridge] MCP activity view unavailable', error) }
   }
   activity({ ...correlation, input: msg.input, timestamp: Date.now(), status: 'pending' })

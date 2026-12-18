@@ -1,17 +1,24 @@
 // A transport lease is not evidence that the CLI composer accepts input.
 // Every dialog remains user-owned. Informational chat commands never reach here.
 export function createInputDelivery() {
-  return { jobs: new Map(), completed: new Set(), running: false }
+  return { jobs: new Map(), completed: new Map(), inFlight: new Set(), running: false }
 }
 
-export function enqueueInput(delivery, command) {
-  if (!delivery.jobs.has(command.id) && !delivery.completed.has(command.id))
+export function enqueueInput(delivery, command, state) {
+  if (delivery.completed.has(command.id)) {
+    // The server may have lost the poll response or this receipt. Repeat the
+    // receipt, never prompt.submit, when the same process recovers its lease.
+    if (state) state.acks.push(delivery.completed.get(command.id))
+  } else if (!delivery.jobs.has(command.id) && !delivery.inFlight.has(command.id))
     delivery.jobs.set(command.id, { command, phase: 'ready', since: undefined })
 }
 
-function remember(delivery, id) {
-  delivery.completed.add(id)
-  if (delivery.completed.size > 512) delivery.completed.delete(delivery.completed.values().next().value)
+function finish(delivery, state, id, rejected = false) {
+  const ack = { id, ...(rejected ? { rejected: true } : {}) }
+  delivery.inFlight.delete(id)
+  delivery.completed.set(id, ack)
+  if (delivery.completed.size > 512) delivery.completed.delete(delivery.completed.keys().next().value)
+  state.acks.push(ack)
 }
 
 export async function advanceInput($, delivery, state) {
@@ -31,10 +38,9 @@ export async function advanceInput($, delivery, state) {
     }
     if (!delivery.jobs.size) return
     const [id, job] = delivery.jobs.entries().next().value
-    const finish = (rejected = false) => {
+    const complete = (rejected = false) => {
       delivery.jobs.delete(id)
-      remember(delivery, id)
-      state.acks.push({ id, ...(rejected ? { rejected: true } : {}) })
+      finish(delivery, state, id, rejected)
     }
     const now = await $.clock.now()
     // Unlike OSC negotiation, fill consults the CLI's actual dialog store.
@@ -44,7 +50,7 @@ export async function advanceInput($, delivery, state) {
       if (!ready && !canSteer) {
         if (input.refusal !== 'dialog' && state.turnId === null) {
           job.since ??= now
-          if (now - job.since >= 30_000) finish(true)
+          if (now - job.since >= 30_000) complete(true)
           return // A missing composer is not a confirmed request for user action.
         }
         job.since = undefined
@@ -61,16 +67,16 @@ export async function advanceInput($, delivery, state) {
       }
       job.since = undefined
       if (job.command.kind !== 'steer') state.inputEvents.push({ id, state: 'ready', sequence: delivery.sequence })
-      if (job.command.kind === 'arm') finish()
+      if (job.command.kind === 'arm') complete()
       else {
         // Turn-start may take time; heartbeat/abort must keep working meanwhile.
         delivery.jobs.delete(id)
-        remember(delivery, id)
+        delivery.inFlight.add(id)
         void $.prompt
           .submit({ text: job.command.text, asUser: true, ...(job.command.kind === 'steer' ? { wait: false } : {}) })
           .then(
-            (result) => state.acks.push({ id, ...(result.drop !== undefined ? { rejected: true } : {}) }),
-            () => state.acks.push({ id, rejected: true }),
+            (result) => finish(delivery, state, id, result.drop !== undefined),
+            () => finish(delivery, state, id, true),
           )
       }
     }

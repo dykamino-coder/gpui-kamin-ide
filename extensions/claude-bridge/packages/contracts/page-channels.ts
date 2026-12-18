@@ -1,5 +1,8 @@
-// Static host channels. bridge-shim handles calls with custom arguments or return values.
-export const INVOKE: Record<string, string> = {
+// KaminIDE host <-> page IPC: the host channel behind each KaminBridgeApi method (page-events.ts holds the events).
+// bridge-shim handles calls with custom arguments or return values.
+import type { KaminBridgeApi } from './types.js'
+export type ChannelMap = { readonly [M in keyof KaminBridgeApi]?: string }
+export const INVOKE = {
   getToolUsageEntries: 'toolusage:entries',
   createTab: 'tab:create',
   listTabs: 'tab:list',
@@ -118,22 +121,30 @@ export const INVOKE: Record<string, string> = {
   fileViewerWrite: 'file-viewer:write',
   fileTreeListDir: 'file-tree:list-dir',
   fileTreeRename: 'file-tree:rename',
-  // VSIX-only: HTTP to the Bridge server runs in the ext-host (webview CSP
-  // blocks direct fetch). createToken(httpBase, name) / serverVersion(httpBase).
+  // HTTP to the Bridge server runs in the host: the page's CSP blocks direct fetch.
   createToken: 'bridge:create-token',
   serverVersion: 'bridge:server-version',
   serverFetch: 'bridge:server-fetch',
   // Clipboard via host (sandboxed webview can't use navigator.clipboard).
   writeClipboard: 'write-clipboard',
   readClipboard: 'read-clipboard',
-  // Pull the current host-editor file+selection on mount (the live updates come
-  // via the `editor-selection` EVENT; this seeds before the first change fires).
+  // The host editor's file+selection on mount; `editor-selection` events follow.
   getEditorSelection: 'get-editor-selection',
-}
+  getHomeSync: 'home-sync:get',
+  setHomeSync: 'home-sync:set',
+  openWorkspaceLocation: 'open-workspace-location',
+  dismissQueued: 'workspace:queue-dismiss',
+  getWorkspaceDraft: 'workspace:draft:get',
+  updateWorkspaceDraft: 'workspace:draft:update',
+} as const satisfies ChannelMap
 
 /** ipcRenderer.send → snd(channel, ...args) (fire-and-forget). */
-export const SEND: Record<string, string> = {
+export const SEND = {
   commandAction: 'commands:action',
+  reportRendererSample: 'diag:renderer-sample',
+  respondMcp: 'mcp-respond',
+  denyMcp: 'mcp-deny',
+  openInVscode: 'vscode:open',
   // Route notifications to KaminIDE's SHARED notification UI (host-side).
   showNotification: 'show-notification',
   // Панель Tools → чат: раскрыть применения тула фуллскрином.
@@ -162,10 +173,8 @@ export const SEND: Record<string, string> = {
   requestBoundaries: "jsonl:boundaries",
   loadSegment: "jsonl:load-segment",
   selectSubagent: "jsonl:subagent-select",
-  // What the chat is ACTUALLY showing. The host repaints its session list and
-  // titlebar the instant a session is clicked, while the iframe still holds the
-  // previous transcript until its replay lands — and nothing told the host that,
-  // so the split was invisible to every host surface and unrepairable.
+  // What the chat is ACTUALLY showing: the host repaints its session list at once,
+  // while the page holds the previous transcript until its replay lands.
   reportBoundTab: 'chat:bound',
   setConfig: 'set-config',
   setLayout: 'layout:set',
@@ -195,79 +204,4 @@ export const SEND: Record<string, string> = {
   openChat: 'bridge:open-chat',
   // VSIX-only: chat header asks the CLI to regenerate this session's AI title.
   regenerateTitle: 'bridge:regenerate-title',
-}
-
-export const EVENT: Record<string, string> = {
-  onCommandsSnapshot: 'commands:snapshot',
-  onCommandOutput: 'commands:output',
-  onTabCreated: 'tab:created',
-  onTabClosed: 'tab:closed',
-  onTabSwitched: 'tab:switched',
-  onTabListChanged: 'tab:list-changed',
-  onLogEntry: 'logs:entry',
-  onLogsCleared: 'logs:cleared',
-  onConnectionStateChange: 'connection-state-changed',
-  onOutput: 'pty-output',
-  onExit: 'pty-exit',
-  onPermissionRequest: 'permission-request',
-  onPermissionResolved: 'permission-resolved',
-  onMcpActivity: 'mcp-activity',
-  onJsonlEntries: 'jsonl-entries',
-  onOlderPage: 'jsonl:older-page',
-  onBoundaries: 'jsonl:boundaries-result',
-  onSegmentPage: 'jsonl:segment-page',
-  onJsonlStatus: 'jsonl-status',
-  onJsonlDownloadProgress: 'jsonl:download-progress',
-  onJsonlDownloadAllProgress: 'jsonl:download-all-progress',
-  onJsonlSubagentEntries: 'jsonl-subagent-entries',
-  onStreamingEntry: 'streaming-entry',
-  onStreamingDelta: 'streaming-delta',
-  onStreamingStatus: 'streaming-status',
-  onToastRoute: 'toast:route',
-  onToolUsageOpen: 'toolusage-open',
-  onCwdChanged: 'cwd-changed',
-  onConfigReady: 'config-ready',
-  onElicitationRequest: 'elicitation-request',
-  onAskUserQuestion: 'ask-user-question',
-  onAskUserResolved: 'ask-user-resolved',
-  onElicitationResolved: 'elicitation-resolved',
-  onQuestionUndelivered: 'question-undelivered',
-  // The open folder changed under a window-scoped page (it was kept, not reloaded).
-  onWorkspaceFolderChanged: 'workspace:folder-changed',
-  onTreeUpdate: 'tree-update',
-  onAgentSpawned: 'agent-spawned',
-  onMcpLoading: 'mcp:loading',
-  onMcpReady: 'mcp:ready',
-  onSessionTitle: 'session:title',
-  onSessionUsage: 'session:usage',
-  onSessionRestarted: 'session-restarted',
-  onAgentPreferences: 'agent-preferences',
-  onCodexModels: 'codex-models',
-  onEngineModels: 'engine-models',
-  onCodexAuth: 'codex-auth',
-  onConsoleReset: 'bridge:console-reset',
-  onMcpTestLog: 'mcp:test-log',
-  onMcpTestLogCleared: 'mcp:test-log-cleared',
-  onMcpElicitationResolved: 'mcp-elicitation-resolved',
-  onMcpElicitation: 'mcp-elicitation-request',
-  onMcpProgress: 'mcp-progress',
-  onMcpServersChanged: 'mcp-servers-changed',
-  onSavedSessionsChanged: 'saved-sessions:changed',
-  onPluginHooksAwaitingApproval: 'plugin-hooks:awaiting-approval',
-  onPluginsBrowseProgress: 'plugins:browse-progress',
-  onMarketplaceUpdated: 'marketplaces:updated',
-  onMonitorError: 'monitor:error',
-  onMonitorOutput: 'monitor:output',
-  onMonitorStarted: 'monitor:started',
-  onMonitorStopped: 'monitor:stopped',
-  onMonitorStatus: 'monitor:status',
-  onSessionActivity: 'session:activity',
-  onPtyData: 'pty:data',
-  onPtyExit: 'pty:exit',
-  onFileViewerExternalChange: 'file-viewer:external-change',
-  onFileTreeChange: 'file-tree:change',
-  onSubmission: 'session:submission',
-  // KaminIDE host Monaco editor's active file + selection (for the composer's
-  // "attach file" toggle). Pushed by the extension's editor-context observer.
-  onEditorSelection: 'editor-selection',
-}
+} as const satisfies ChannelMap
