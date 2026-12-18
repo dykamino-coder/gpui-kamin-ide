@@ -19,6 +19,7 @@
 // ============================================================================
 
 import { INTERACTIVE_TOOLS } from '../pty/interactive-tools'
+import { AUTO_COMPACT_TARGET_TOKENS } from '../pty/auto-compact'
 
 export type TomlScalar = string | number | boolean
 export type TomlValue = TomlScalar | TomlValue[] | TomlTable
@@ -86,6 +87,8 @@ export function codexLockdownConfig(options: CodexLockdownOptions): TomlTable {
   return {
     web_search: options.webSearch ?? 'live',
     model_catalog_json: options.catalogPath,
+    // Bridge's compaction policy (auto-compact.ts); codex caps it at 90 % of a smaller window.
+    model_auto_compact_token_limit: AUTO_COMPACT_TARGET_TOKENS,
     features: {
       ...Object.fromEntries(CODEX_DISABLED_FEATURES.map((name) => [name, false])),
       ...Object.fromEntries(CODEX_ENABLED_FEATURES.map((name) => [name, true])),

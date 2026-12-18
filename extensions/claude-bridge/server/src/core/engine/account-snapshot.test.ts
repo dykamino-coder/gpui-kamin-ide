@@ -5,7 +5,7 @@ import { agyResetTime } from '../pty/antigravity-usage'
 import { parseControlUsage } from '../server/utils/usage-control'
 import { normalizeAccountSnapshot } from '@kamin/bridge-contracts/engine-account-snapshot'
 import { parseCodexRateLimits } from '../codex/codex-rate-limits'
-import { codexPlanUsage } from '../pty/session-codex'
+import { codexPlanUsage } from '../pty/session-codex-usage'
 
 const at = '2026-12-02T21:11:34.000Z'
 
