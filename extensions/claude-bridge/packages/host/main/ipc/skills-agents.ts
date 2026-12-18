@@ -1,4 +1,5 @@
 import type { SkillItem } from '@kamin/bridge-contracts/skill-item'
+import type { AgentInfo } from '@kamin/bridge-contracts/agent-info'
 import { ipcMain, shell, type IpcMainInvokeEvent } from '@kaminide/host-compat'
 import path from 'path'
 import { readCatalogText } from './catalog-read'
@@ -335,23 +336,6 @@ export function registerSkillsAgentsIPC(ctx: SkillsAgentsContext): void {
 
   // List subagents available to the CLI.
   ipcMain.handle('agents:list', async () => {
-    interface AgentInfo {
-      name: string
-      fileName: string
-      description: string
-      model: string | null
-      tools: string[]
-      path: string
-      source: string
-      color?: string
-      effort?: string | number
-      maxTurns?: number
-      disallowedTools?: string[]
-      memory?: string
-      isolation?: string
-      background?: boolean
-      skills?: string[]
-    }
 
     async function parseAgent(
       filePath: string,
