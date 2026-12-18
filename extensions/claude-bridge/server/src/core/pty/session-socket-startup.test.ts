@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { asleepChat, h, makeSession, sent, socket } from './session-ws-hibernation-fixture'
+import { asleepChat, h, makeSession, sent, socket } from './session-ws-hibernation.test-support'
 import { sendToClient } from './session-io'
 
 const replies = () => vi.mocked(sendToClient).mock.calls.map(([, frame]) => frame)
