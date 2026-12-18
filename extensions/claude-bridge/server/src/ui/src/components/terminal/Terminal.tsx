@@ -4,7 +4,7 @@ import * as tc from '@kamin/bridge-ui/terminal-console/index'
 import '@kamin/bridge-ui/terminal-console/console.css'
 import styles from './Terminal.module.css'
 import { api } from '../../services/api-client'
-import { readTerminalServerFrame, sendTerminalFrame } from '@kamin/bridge-contracts/dashboard-wire'
+import { readTerminalServerFrame, sendTerminalFrame, terminalResize } from '@kamin/bridge-contracts/dashboard-wire'
 import { codexAccountEventAt } from '../../signals/server'
 import { EngineCard, EngineIcon } from '../dashboard/EngineCards'
 import {
@@ -132,7 +132,7 @@ export function Terminal() {
       setStatus('connected')
       if (termRef.current && fitRef.current) {
         fitRef.current.fit()
-        sendTerminalFrame(ws, { type: 'resize', cols: termRef.current.cols, rows: termRef.current.rows })
+        sendTerminalFrame(ws, terminalResize(termRef.current.cols, termRef.current.rows))
       }
     }
 
