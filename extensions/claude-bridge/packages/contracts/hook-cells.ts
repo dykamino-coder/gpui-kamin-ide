@@ -26,8 +26,8 @@ export interface HookCell {
 export const UNIT = 'unit; live not recorded in this table'
 /** Unit suites only; the live pass on the stand is still to run. */
 export const UNIT_PENDING = 'unit; pending live'
-/** A real MCP server process and a real hook process; the live pass is still to run. */
-export const REAL_PENDING = 'unit and a real MCP server process; pending live'
+/** The live pass of the 1.0.182 candidate on the stand: a stdio MCP server the Bridge client runs asked the chat. */
+export const LIVE_1_0_182 = 'unit, a real MCP server process and live on the stand (1.0.182 candidate)'
 
 export function bridge(source: string, fields: string, decides: string, verified: string, limit?: string): HookCell {
   return { mode: 'bridge', source, fields, decides, verified, ...(limit ? { limit } : {}) }
