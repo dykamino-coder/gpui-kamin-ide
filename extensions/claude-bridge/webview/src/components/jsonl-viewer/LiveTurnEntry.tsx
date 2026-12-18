@@ -3,9 +3,11 @@ import { useState } from 'preact/hooks'
 import type { LiveTurn } from './live-turn'
 import type { ToolResultMap } from '../../lib/tool-result-cache'
 import { JsonlEntry } from './JsonlEntry'
+import { componentRendered } from '../../lib/chat-perf'
 
 /** Обе строки зарезервированы с первого кадра; меняется текст, а не геометрия. */
 export function LiveTurnEntry({ entry, toolResults }: { entry: LiveTurn; toolResults?: ToolResultMap }): JSX.Element {
+  componentRendered('live-turn')
   const { completed, count, label } = entry.live
   const [open, setOpen] = useState(false)
   return <div data-live-turn={entry.uuid}>

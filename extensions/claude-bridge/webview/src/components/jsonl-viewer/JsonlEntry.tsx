@@ -1,4 +1,5 @@
 import type { ToolResultMap } from '../../lib/tool-result-cache'
+import { componentRendered } from '../../lib/chat-perf'
 import { PureComponent } from 'preact/compat'
 import type { JSX } from 'preact'
 import type { JsonlEntryData } from '../../types/jsonl'
@@ -146,6 +147,7 @@ export function JsonlEntry(props: JsonlEntryProps): JSX.Element | null {
 /** Preact owns the mounted tree; the cache holds only the inputs needed to draw it. */
 export class PreparedJsonlRow extends PureComponent<{ draw: () => JSX.Element }> {
   render(): JSX.Element {
+    componentRendered('row')
     return this.props.draw()
   }
 }

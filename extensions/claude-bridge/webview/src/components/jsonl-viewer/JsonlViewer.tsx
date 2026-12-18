@@ -3,7 +3,7 @@ import { segmentNavByTab } from '../../signals/segment-nav'
 import { submissions } from '../../signals/submissions'
 import type { JSX } from 'preact'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
-import { chatOpened, renderCommitted } from '../../lib/chat-perf'
+import { chatOpened, componentRendered, renderCommitted } from '../../lib/chat-perf'
 import { firstScreenShown } from '../../lib/first-screen'
 import { compactSegments, activeSegmentIdx, activeSegmentTsByTab } from '../../signals/compact-segments'
 import { activeResumeMissing, activeTabId, tabs } from '../../signals/tabs'
@@ -90,6 +90,7 @@ const REPLAY_WATCHDOG_MS = 20_000
 const OLDER_PAGE_TIMEOUT_MS = 15_000
 
 export function JsonlViewer(): JSX.Element {
+  componentRendered('viewer')
   const renderStart = performance.now()
   const drawnRowsRef = useRef(0)
   const bridge = useBridge()

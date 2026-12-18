@@ -10,6 +10,11 @@
 
 type Span = { name: string; start: number; duration: number }
 
+/** Optional local performance probe. Counts commits without collecting content. */
+export function componentRendered(name: 'viewer' | 'row' | 'live-turn'): void {
+  if (typeof window !== 'undefined') window.chatRenderProbe?.(name)
+}
+
 const LIMIT = 2000
 const spans: Span[] = []
 const longTasks: Span[] = []
@@ -133,6 +138,7 @@ export function chatPerfSummary(from = 0): ChatPerfSummary {
 declare global {
   interface Window {
     chatPerfSummary?: typeof chatPerfSummary
+    chatRenderProbe?: (name: 'viewer' | 'row' | 'live-turn') => void
   }
 }
 if (typeof window !== 'undefined') window.chatPerfSummary = chatPerfSummary
