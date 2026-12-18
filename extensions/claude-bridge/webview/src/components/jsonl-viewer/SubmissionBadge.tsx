@@ -7,6 +7,7 @@ import { useBridge } from '../../hooks/useBridge'
 import { resendUndelivered } from '../../lib/undelivered'
 import { Button } from '../ui/Button'
 import styles from './SubmissionBadge.module.css'
+import { queueLabels, reserveQueueSlot } from './queue-labels'
 
 export function SubmissionBadge({ entry }: { entry: JsonlEntryData }): JSX.Element | null {
   const bridge = useBridge()
@@ -19,14 +20,19 @@ export function SubmissionBadge({ entry }: { entry: JsonlEntryData }): JSX.Eleme
   if (!item || !tabId) return null
   const read = item.state === 'read'
   const uncertain = item.state === 'uncertain'
+  const queued = item.state === 'queued' || item.state === 'native'
+  const reserved = reserveQueueSlot(tabId, item.id, queued || item.state === 'sending')
+  if ((read && item.localResponse === undefined) || item.state === 'cancelled') {
+    return reserved ? <span class={`submission-status ${styles.status}`} data-state={item.state} aria-hidden="true" /> : null
+  }
+  const words = queueLabels()
+  const queue = submissions.value.get(tabId)?.filter(i => !i.committed && (i.state === 'queued' || i.state === 'native')) ?? []
+  const position = queue.findIndex(i => i.id === item.id) + 1
   const allows = (name: NonNullable<typeof item.actions>[number]) => item.actions?.includes(name)
   const warning =
     allows('push') && item.warning === 'Waiting for the CLI to finish its current turn.'
       ? 'Queued for the next turn. Send now adds it to the current turn.'
       : item.warning
-  // A delivered message needs no caption: the bubble is dimmed until the CLI has it (module CSS).
-  // A wait reason left on the receipt from before delivery no longer applies.
-  if (read && item.localResponse === undefined) return null
   const label =
     item.localResponse !== undefined
       ? 'Local'
@@ -35,10 +41,10 @@ export function SubmissionBadge({ entry }: { entry: JsonlEntryData }): JSX.Eleme
         : uncertain
           ? 'Unconfirmed'
           : item.state === 'sending'
-            ? 'Sending'
+            ? words.sending
             : item.state === 'fallback'
               ? 'Sent'
-              : 'Queued'
+              : words.queued
   const explanation =
     warning ||
     (item.localResponse !== undefined
@@ -53,14 +59,22 @@ export function SubmissionBadge({ entry }: { entry: JsonlEntryData }): JSX.Eleme
   const action = (name: 'cancel' | 'push' | 'interrupt' | 'dismiss') => bridge.submissionAction(tabId, item.id, name)
   return (
     <span class={`submission-status ${styles.status}`} data-submission-id={item.id} data-state={item.state}>
-      <span role="status" title={explanation}>
-        {label}
-      </span>
+      <span class={styles.caption}>
+        <span role="status" title={explanation}>
+          {queued && <i class="far fa-clock" aria-hidden="true" />} {label}
+          {queued && queue.length > 1 && ` · ${words.position(position, queue.length)}`}
+        </span>
       {(item.state === 'queued' || item.state === 'sending' || uncertain) && warning && (
-        <span class={styles.warning} role="status">
+        <span class={styles.warning} role="status" title={warning}>
           {warning}
         </span>
       )}
+      </span>
+      <span class={styles.actions}>
+      {!item.dialogEpoch && queued && (['push', 'interrupt', 'cancel'] as const).filter(allows).map(name => (
+        <Button key={name} variant={name === 'push' ? 'primary' : 'ghost'} class={styles.action}
+          title={words[`${name}Hint`]} onClick={() => action(name)}>{words[name]}</Button>
+      ))}
       {item.dialogEpoch && (item.state === 'queued' || item.state === 'sending') && (
         <OpenTerminalButton primary class={styles.action} />
       )}
@@ -87,7 +101,7 @@ export function SubmissionBadge({ entry }: { entry: JsonlEntryData }): JSX.Eleme
           Retry
         </Button>
       )}
-      {allows('cancel') && (
+      {(!queued || item.dialogEpoch) && allows('cancel') && (
         <Button
           variant="ghost"
           class={styles.action}
@@ -107,7 +121,7 @@ export function SubmissionBadge({ entry }: { entry: JsonlEntryData }): JSX.Eleme
           Close panel in terminal (Esc)
         </Button>
       )}
-      {allows('push') && !uncertain && (
+      {(!queued || item.dialogEpoch) && allows('push') && !uncertain && (
         <Button
           variant="ghost"
           class={styles.action}
@@ -117,7 +131,7 @@ export function SubmissionBadge({ entry }: { entry: JsonlEntryData }): JSX.Eleme
           Send now
         </Button>
       )}
-      {allows('interrupt') && (
+      {(!queued || item.dialogEpoch) && allows('interrupt') && (
         <Button
           variant="ghost"
           class={styles.action}
@@ -127,6 +141,7 @@ export function SubmissionBadge({ entry }: { entry: JsonlEntryData }): JSX.Eleme
           Interrupt and send
         </Button>
       )}
+      </span>
     </span>
   )
 }

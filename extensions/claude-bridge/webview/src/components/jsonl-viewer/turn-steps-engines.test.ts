@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest'
 import type { JsonlEntryData } from '../../types/jsonl'
 import { getRenderModel } from './derived-cache'
 import { displayRows } from './display-rows'
+import { isLiveTurn } from './live-turn'
 import { isPromptRow, isTurnSteps, workedMs, type TurnStepsEntry } from './turn-steps'
 import shapes from './__fixtures__/engine-turns.json'
 
@@ -54,6 +55,7 @@ describe('a turn of every engine folds the same way', () => {
   it.each(engines)('%s: a running turn keeps its latest step inside the live row', (engine, rows) => {
     const { rows: out } = view(engine, rows.slice(0, -1), true)
     expect(out).toHaveLength(2)
-    expect((out[1] as TurnStepsEntry)._turnSteps).toMatchObject({ running: true, steps: STEPS[engine] })
+    expect(isLiveTurn(out[1]!)).toBe(true)
+    if (isLiveTurn(out[1]!)) expect(out[1]!.live.count).toBe(STEPS[engine])
   })
 })

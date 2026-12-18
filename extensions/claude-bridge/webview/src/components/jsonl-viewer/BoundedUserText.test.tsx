@@ -14,7 +14,7 @@ vi.mock('../../hooks/useBridge', () => ({ useBridge: () => ({}) }))
 
 it('a long user message row draws a bounded preview until Show all', () => {
   const root = document.createElement('div')
-  const text = 'PARITY row line\n'.repeat(300_000)
+  const text = 'PARITY row line\n'.repeat(300_000).trimEnd()
   act(() => render(<UserEntry entry={{ message: { role: 'user', content: text } } as JsonlEntryData} />, root))
   const shown = root.querySelector('.entry-text')!.textContent!
   expect(shown.length).toBeLessThanOrEqual(USER_TEXT_PREVIEW_CHARS + 1)

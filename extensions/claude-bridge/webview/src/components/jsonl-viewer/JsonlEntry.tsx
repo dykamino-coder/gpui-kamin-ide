@@ -1,4 +1,5 @@
 import type { ToolResultMap } from '../../lib/tool-result-cache'
+import { componentRendered } from '../../lib/chat-perf'
 import { PureComponent } from 'preact/compat'
 import type { JSX } from 'preact'
 import type { JsonlEntryData } from '../../types/jsonl'
@@ -12,6 +13,8 @@ import { CompactSummaryEntry } from './CompactSummaryEntry'
 import { ToolGroupEntry } from './ToolGroupEntry'
 import { TurnStepsEntry } from './TurnStepsEntry'
 import { isTurnSteps } from './turn-steps'
+import { isLiveTurn } from './live-turn'
+import { LiveTurnEntry } from './LiveTurnEntry'
 import { taskNotificationText } from './task-notification'
 import { TaskNotificationEntry } from './TaskNotificationEntry'
 import { assistantHasVisibleContent, compactSummaryText, systemEntryDraws, toolGroupDraws } from './entry-draws'
@@ -25,6 +28,7 @@ interface JsonlEntryProps {
  *  where the entry component itself bails out after mounting (entry-draws.ts).
  *  The viewer's render window counts only non-null rows (INC-2026-0071). */
 export function prepareJsonlRow({ entry, toolResults }: JsonlEntryProps): (() => JSX.Element) | null {
+  if (isLiveTurn(entry)) return () => <LiveTurnEntry entry={entry} toolResults={toolResults} />
   // Session-level bookkeeping the CLI writes but which isn't a message
   // (last-prompt, permission-mode, queue-operation, file-history-snapshot,
   // ai-title, custom-title, agent-name, summary). Same list `entryIsVisible`
@@ -143,6 +147,7 @@ export function JsonlEntry(props: JsonlEntryProps): JSX.Element | null {
 /** Preact owns the mounted tree; the cache holds only the inputs needed to draw it. */
 export class PreparedJsonlRow extends PureComponent<{ draw: () => JSX.Element }> {
   render(): JSX.Element {
+    componentRendered('row')
     return this.props.draw()
   }
 }

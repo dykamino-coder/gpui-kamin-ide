@@ -27,7 +27,7 @@ it('renders only server-advertised actions, including an empty or absent list', 
     actions: ['cancel', 'push'],
   })
   act(() => render(<SubmissionBadge entry={{ submissionId: 'capabilities' } as JsonlEntryData} />, root))
-  expect([...root.querySelectorAll('button')].map((button) => button.textContent)).toEqual(['Cancel', 'Send now'])
+  expect([...root.querySelectorAll('button')].map((button) => button.textContent)).toEqual(['Send now', 'Cancel'])
   expect(root.querySelector('button[title*="without interrupting"]')).not.toBeNull()
   act(() =>
     receiveSubmission('tab', {

@@ -1,6 +1,7 @@
 import type { JSX } from 'preact'
 import type { JsonlEntryData } from '../../types/jsonl'
 import { JsonlTimestamp } from './JsonlTimestamp'
+import { Button } from '../ui/Button'
 import './turn-error.css'
 
 /** The error kind of a row, in Claude's vocabulary (`rate_limit`, …): Claude
@@ -15,6 +16,8 @@ function errorKind(entry: JsonlEntryData): string | undefined {
 export function TurnErrorNotice({ entry, text }: { entry: JsonlEntryData; text: string }): JSX.Element {
   const kind = errorKind(entry)
   const limit = kind === 'rate_limit'
+  const restarted = entry.subtype === 'turn_interrupted' &&
+    (entry as JsonlEntryData & { reason?: string }).reason === 'server_restart'
   return (
     <div class={`jsonl-entry turn-error${limit ? ' turn-error-limit' : ''}`} data-error-kind={kind} role="status">
       <i class={`fas ${limit ? 'fa-clock' : 'fa-triangle-exclamation'} turn-error-mark`} aria-hidden="true" />
@@ -22,6 +25,7 @@ export function TurnErrorNotice({ entry, text }: { entry: JsonlEntryData; text: 
         {limit && <span class="turn-error-title">Usage limit</span>}
         <span class="turn-error-text">{text}</span>
       </span>
+      {restarted && <Button variant="ghost" onClick={() => document.getElementById('prompt-input')?.focus()}>Continue conversation</Button>}
       {entry.timestamp && <JsonlTimestamp timestamp={entry.timestamp} />}
     </div>
   )

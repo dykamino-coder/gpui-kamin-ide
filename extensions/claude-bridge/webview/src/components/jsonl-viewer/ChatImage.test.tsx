@@ -16,6 +16,18 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+it.each(['claude', 'codex', 'antigravity'])('%s: folders do not stop the attachment list or leak paths and paste wrappers', (engine) => {
+  const folder = 'C:\\Client\\chat-folders\\aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee\\project'
+  const document = file.replace('my image.png', 'notes.txt')
+  const prompt = '<pasted_content id="test">\nInspect these\n</pasted_content id="test">'
+  const content = `${prompt}\n${document}\n${folder}`
+  expect(splitUploads(content)).toEqual({ text: 'Inspect these', files: [document, folder] })
+  act(() => render(<UserEntry entry={{ type: 'user', uuid: engine, engine, message: { role: 'user', content } }} />, root))
+  expect(root.querySelector('.entry-text')?.textContent).toBe('Inspect these')
+  expect(root.querySelector('.user-media-blocks')?.textContent).toBe('notes.txtproject')
+  expect(root.innerHTML).not.toMatch(/bridge-upload-|chat-folders|pasted_content/)
+})
+
 it('restores a thumbnail from a sent upload when reopening history, never an arbitrary path', async () => {
   const readUploadImage = vi.fn().mockResolvedValue(src)
   vi.stubGlobal('kaminBridge', { readUploadImage })

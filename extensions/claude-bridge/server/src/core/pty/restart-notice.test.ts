@@ -29,11 +29,11 @@ beforeEach(() => {
 })
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }))
 
-function session(work: 'turn' | 'submission' | null) {
+function session(work: 'turn' | 'submission' | null, engine: PtySession['engine'] = 'claude') {
   const frames: Record<string, unknown>[] = []
   const live = {
     id: 's1',
-    engine: 'claude',
+    engine,
     ws: { readyState: 1, bufferedAmount: 0, send: (text: string) => frames.push(JSON.parse(text)) },
     agentInput: { liveWork: () => work },
     jsonlWatcher: { getFilePath: () => file },
@@ -41,24 +41,33 @@ function session(work: 'turn' | 'submission' | null) {
   return { live, frames }
 }
 
-const replayed = (entries: JsonlEntry[]) =>
-  transcriptFrames('claude', false, 's1').entries(entries, true, file).entries as JsonlEntry[]
+const replayed = (entries: JsonlEntry[], engine: PtySession['engine'] = 'claude') =>
+  transcriptFrames(engine, false, 's1').entries(entries, true, file).entries as JsonlEntry[]
 
-it('records a turn the restart cut, sends it to the client and shows it on every replay after the last row', () => {
-  const { live, frames } = session('turn')
-  const record = interruptedTurn(live)
-  expect(record).toBeTypeOf('function')
-  record?.()
-  const sent = frames.find((frame) => frame.type === 'jsonl:entries') as { entries: JsonlEntry[] } | undefined
-  expect(sent?.entries).toEqual([
-    expect.objectContaining({ type: 'system', subtype: TURN_INTERRUPTED, level: 'error', parentUuid: 'a1' }),
-  ])
-  const rows = readLogEntriesWithSwitches(file).map((item) => item.entry)
-  expect(rows.map((row) => row.uuid)).toEqual(['u1', 'a1'])
-  const shown = replayed(rows)
-  expect(shown.map((row) => (row as { subtype?: string }).subtype ?? row.uuid)).toEqual(['u1', 'a1', TURN_INTERRUPTED])
-  expect(replayed(rows).filter((row) => (row as { subtype?: string }).subtype === TURN_INTERRUPTED)).toHaveLength(1)
-})
+it.each(['claude', 'codex', 'antigravity'] as const)(
+  '%s: records a turn the restart cut, sends it and replays it once after the last row',
+  (engine) => {
+    const { live, frames } = session('turn', engine)
+    const record = interruptedTurn(live)
+    expect(record).toBeTypeOf('function')
+    record?.()
+    const sent = frames.find((frame) => frame.type === 'jsonl:entries') as { entries: JsonlEntry[] } | undefined
+    expect(sent?.entries).toEqual([
+      expect.objectContaining({ type: 'system', subtype: TURN_INTERRUPTED, level: 'error', parentUuid: 'a1' }),
+    ])
+    const rows = readLogEntriesWithSwitches(file).map((item) => item.entry)
+    expect(rows.map((row) => row.uuid)).toEqual(['u1', 'a1'])
+    const shown = replayed(rows, engine)
+    expect(shown.map((row) => (row as { subtype?: string }).subtype ?? row.uuid)).toEqual([
+      'u1',
+      'a1',
+      TURN_INTERRUPTED,
+    ])
+    expect(
+      replayed(rows, engine).filter((row) => (row as { subtype?: string }).subtype === TURN_INTERRUPTED),
+    ).toHaveLength(1)
+  },
+)
 
 it('records nothing for an idle chat or one only sending a message', () => {
   for (const work of [null, 'submission'] as const) {

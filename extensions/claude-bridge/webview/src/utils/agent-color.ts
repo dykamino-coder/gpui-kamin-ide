@@ -27,17 +27,6 @@ export const PALETTE_TOKENS = [
   '--text-muted-2',        // gray-blue
 ] as const
 
-/** Resolve a stored pin colour. New entries are stored as CSS variable
- *  names (`--accent-pink`) so they re-resolve on theme change. Old
- *  entries are concrete hex values from the previous storage scheme —
- *  return them as-is so previously-pinned tabs keep working until the
- *  user re-picks. */
-export function resolvePinnedColor(stored: string | null | undefined): string | null {
-  if (!stored) return null
-  if (stored.startsWith('--')) return `var(${stored})`
-  return stored
-}
-
 const FALLBACKS = [
   '#a6e3a1', '#f9e2af', '#cba6f7', '#94e2d5', '#f5c2e7',
   '#fab387', '#f38ba8', '#74c7ec', '#b4befe', '#eba0ac', '#a6adc8',

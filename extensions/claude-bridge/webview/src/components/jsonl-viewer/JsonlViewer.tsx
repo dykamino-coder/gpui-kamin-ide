@@ -3,7 +3,7 @@ import { segmentNavByTab } from '../../signals/segment-nav'
 import { submissions } from '../../signals/submissions'
 import type { JSX } from 'preact'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
-import { chatOpened, renderCommitted } from '../../lib/chat-perf'
+import { chatOpened, componentRendered, renderCommitted } from '../../lib/chat-perf'
 import { firstScreenShown } from '../../lib/first-screen'
 import { compactSegments, activeSegmentIdx, activeSegmentTsByTab } from '../../signals/compact-segments'
 import { activeResumeMissing, activeTabId, tabs } from '../../signals/tabs'
@@ -31,9 +31,10 @@ import { viewportUnfilled, olderPageIsStale, olderPageOutcome } from './fill-vie
 import { getRenderModel } from './derived-cache'
 import { isApiErrorEntry } from './prepare-jsonl-entries'
 import { shouldShrinkWindow } from './shrink-window'
-import { INITIAL_RENDER_CAP, selectDrawableWindow } from './render-window'
+import { INITIAL_RENDER_CAP, selectReadingWindow, type ReadingWindow } from './render-window'
 import { noteChatWindow } from './chat-window-diag'
 import { DeliveryAnnouncer } from './DeliveryAnnouncer'
+import { cachedRow, type PreparedRow } from './prepared-row-cache'
 import { chatAtBottom, tabWorking } from '../../signals/ui'
 import { foldHolding } from './turn-steps'
 import { turnBoundaryContext } from './turn-boundary-context'
@@ -90,6 +91,7 @@ const REPLAY_WATCHDOG_MS = 20_000
 const OLDER_PAGE_TIMEOUT_MS = 15_000
 
 export function JsonlViewer(): JSX.Element {
+  componentRendered('viewer')
   const renderStart = performance.now()
   const drawnRowsRef = useRef(0)
   const bridge = useBridge()
@@ -99,8 +101,9 @@ export function JsonlViewer(): JSX.Element {
   const [renderCap, setRenderCap] = useState(INITIAL_RENDER_CAP)
   // A mounted vnode links back to its siblings and their DOM. Cache the row's
   // render function instead; a stable draw prop lets Preact skip unchanged rows.
-  const rowCacheRef = useRef(new Map<string, { entry: JsonlEntryData; draw: ReturnType<typeof prepareJsonlRow>; ver: string }>())
+  const rowCacheRef = useRef(new Map<string, PreparedRow<ReturnType<typeof prepareJsonlRow>>>())
   const displayRef = useRef<DisplayRows | undefined>(undefined)
+  const readingWindowRef = useRef<ReadingWindow | undefined>(undefined)
   // Tab whose JSONL is still replaying (no entries yet). Lets us show a
   // "Loading conversation…" cue instead of the "empty session" placeholder —
   // a large session's replay otherwise looks identical to a brand-new session.
@@ -110,10 +113,8 @@ export function JsonlViewer(): JSX.Element {
   // Infinite scroll-up: `hiddenCountRef` (set during render) = how many older
   // entries are windowed off; `loadingMoreRef` is a one-shot lock so a burst of
   // scroll events can't double-grow the window before the render commits.
-  // Viewport stability on prepend is left to the browser's native CSS scroll
-  // anchoring (overflow-anchor:auto, on by default) — a manual scrollHeight-delta
-  // fights it AND mis-measures, because newly-mounted off-screen rows report
-  // content-visibility's 80px placeholder height until they scroll into view.
+  // Якорь нижней видимой строки восстанавливает общий useChatScrollPin:
+  // он учитывает поздние размеры content-visibility до отрисовки кадра.
   const hiddenCountRef = useRef(0)
   const loadingMoreRef = useRef(false)
   // Scroll-up beyond the held window: a fetch of the preceding disk page is in
@@ -438,7 +439,7 @@ export function JsonlViewer(): JSX.Element {
   const { toolResults } = model
   const receipts = currentTabId && segIdx >= segs.length - 1 ? submissions.value.get(currentTabId) : undefined
   const hideSys = hideSystemLines.value
-  const working = currentTabId ? (tabWorking.value.get(currentTabId) ?? false) : false
+  const working = currentTabId && segIdx >= segs.length - 1 ? (tabWorking.value.get(currentTabId) ?? false) : false
   const display = displayRows(
     model, currentEntries, receipts, hideSys, working, turnBoundaryContext(currentTabId), displayRef.current,
   )
@@ -560,12 +561,9 @@ export function JsonlViewer(): JSX.Element {
             // output changes when its immutable entry changes (including older-page
             // fusion under the same UUID), or when tool results/flags change.
             const cache = rowCacheRef.current
-            // The in-flight turn — last assistant + any trailing attachment/system
-            // rows the CLI appends after it — churns through the stub→canonical
-            // hand-off and must never be cached. Keep a generous uncached tail that
-            // comfortably exceeds the trailing-metadata a single turn appends.
-            const LIVE_TAIL_UNCACHED = 12
-            const liveCutoff = total - LIVE_TAIL_UNCACHED
+            // Неизменённые записи хвоста сохраняют draw: передача stub → canonical
+            // меняет entry, а новые результаты инструментов меняют ver. Только
+            // потоковый объект может менять содержимое без новой ссылки.
             const usedCacheKeys = new Set<string>()
 
             const renderRow = (e: JsonlEntryData, i: number): JSX.Element | null => {
@@ -574,22 +572,23 @@ export function JsonlViewer(): JSX.Element {
               // ones are pure noise during rate-limit back-off storms.
               if (isApiErrorEntry(e) && i + 1 < total && isApiErrorEntry(displayedEntries[i + 1]!)) return null
               const cacheKey = e.uuid ?? e.message?.id
-              const cacheable = cacheKey != null && i < liveCutoff && !e.__streaming
+              const cacheable = cacheKey != null && !e.__streaming
               let draw: ReturnType<typeof prepareJsonlRow>
               if (cacheable && cacheKey != null) {
                 usedCacheKeys.add(cacheKey)
-                let row = cache.get(cacheKey)
-                if (!row || row.entry !== e || row.ver !== ver) {
-                  row = { entry: e, draw: prepareJsonlRow({ entry: e, toolResults }), ver }
-                  cache.set(cacheKey, row)
-                }
+                const row = cachedRow(cache.get(cacheKey), e, toolResults, ver,
+                  () => prepareJsonlRow({ entry: e, toolResults }))
+                cache.set(cacheKey, row)
                 draw = row.draw
               } else {
                 draw = prepareJsonlRow({ entry: e, toolResults })
               }
               return draw ? <PreparedJsonlRow draw={draw} /> : null
             }
-            const win = selectDrawableWindow(displayedEntries, renderCap, renderRow)
+            const scope = `${currentTabId}|${shownSegment}|${generation}`
+            const win = selectReadingWindow(displayedEntries, renderCap, renderRow,
+              rowKey, scope, !atBottom, readingWindowRef.current)
+            readingWindowRef.current = win.retained
             const hiddenCount = win.start
             hiddenCountRef.current = hiddenCount // for the scroll-up auto-loader
             drawnRowsRef.current = win.drawn.length
@@ -733,7 +732,7 @@ export function JsonlViewer(): JSX.Element {
           })()
         )}
         <ImageProgress tabId={currentTabId} />
-        {currentTabId && compactingTabs.value.has(currentTabId) && (
+        {!working && currentTabId && compactingTabs.value.has(currentTabId) && (
           <div
             role="status"
             style="display:flex;align-items:center;gap:8px;padding:10px 4px 2px;color:var(--text-muted);font-size:var(--fs-xs)"

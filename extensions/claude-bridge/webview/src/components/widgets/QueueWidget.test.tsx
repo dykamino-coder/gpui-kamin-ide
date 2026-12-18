@@ -31,6 +31,14 @@ afterEach(() => {
 const receipt = (extra: Partial<Submission>) =>
   ({ id: 'rw', text: '/rewind', state: 'fallback', ...extra }) as Submission
 
+it('shows the common prompt projection for folders and paste wrappers', () => {
+  const content = '<pasted_content id="q">\nInspect these\n</pasted_content id="q">\nC:\\Client\\chat-folders\\aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee\\project'
+  localQueue.value = new Map([['tab', [{ id: 'q', content, enqueuedAt: 0, afterOrd: 0 }]]])
+  act(() => render(<QueueWidget />, root))
+  expect(root.textContent).toContain('Inspect these\nproject')
+  expect(root.innerHTML).not.toMatch(/chat-folders|pasted_content/)
+})
+
 it('a held command shows what the host says and reaches the panel the CLI opened', () => {
   submissions.value = new Map([['tab', [receipt({ warning: 'Rewind: choose a point', dialogEpoch: 'd:1' })]]])
   act(() => render(<QueueWidget />, root))

@@ -43,7 +43,7 @@ export function staysOut(entry: JsonlEntryData): boolean {
   if (entry.type === 'assistant' && blocks(entry).some(b => b.type === 'image' || b.type === 'attachment')) return true
   if (entry.type === 'system') {
     const sub = (entry as { subtype?: string }).subtype
-    return sub === 'api_error' || sub === 'compact_boundary' || sub === 'away_summary'
+    return sub === 'api_error' || sub === 'turn_interrupted' || sub === 'compact_boundary' || sub === 'away_summary'
   }
   if (taskNotificationText(entry) !== null) return true
   return toolUses(entry).some((b) => READER_TOOLS.has(prettyToolName(b.name ?? '')))

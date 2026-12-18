@@ -15,6 +15,12 @@
   flex-shrink: 0;
 }
 
+/* Короткая история прижата к низу уже в первом кадре. */
+.container::before {
+  content: '';
+  margin-top: auto;
+}
+
 /* History-still-loading bar: sticks to the top of the chat while older turns
    stream in behind the already-painted tail. Unobtrusive by design — the chat
    is usable, this is a background cue, not a blocker. */
@@ -48,33 +54,17 @@
   .replayBarFill { transition: none; }
 }
 
-/* Virtual-scroll via browser content-visibility:
-   off-screen entries skip layout+paint but remain in DOM for Ctrl+F/a11y.
-   contain-intrinsic-size reserves an estimated height so scrollbar stays stable. */
-.entryWrapper {
-  content-visibility: auto;
-  contain-intrinsic-size: auto 80px;
+/* Окно уже ограничивает число DOM-строк. Реальная высота каждой строки
+   нужна якорю: заглушка 80px при remount меняла геометрию отправленного
+   сообщения и выключала IntersectionObserver миниатюр при доводке скролла. */
+.entryWrapper,
+.entryWrapper :global(.jsonl-entry) {
+  content-visibility: visible;
+  contain-intrinsic-size: auto;
 }
 
-/* The actively-streaming assistant entry MUST keep painting as its text grows.
-   With content-visibility:auto the browser skips paint for an entry it deems
-   off-screen, so a live turn's word-by-word deltas update the DOM but never
-   repaint — the whole answer then appears at once only when a structural change
-   (the canonical JSONL entry) forces layout. Opting the live entry out of
-   content-visibility makes streaming actually animate. Negligible cost: it's a
-   single entry, and the flag is dropped the moment the turn finalizes. */
 .liveEntry {
   content-visibility: visible;
-  contain-intrinsic-size: auto;
-}
-
-/* The inner card (.jsonl-entry, legacy-global.css) has its OWN
-   content-visibility:auto — the wrapper exemption above isn't enough, so the
-   live turn's growing card could still clamp to its 80px placeholder and skip
-   painting mid-stream. Lift both layers for the in-flight turn. */
-.liveEntry :global(.jsonl-entry) {
-  content-visibility: visible;
-  contain-intrinsic-size: auto;
 }
 
 .empty {

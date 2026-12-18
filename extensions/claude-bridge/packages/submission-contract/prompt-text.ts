@@ -21,6 +21,11 @@ const ATTACHMENT =
   /^(?:[a-z]:[\\/]|\/).*[/\\](?:bridge-upload-[a-z0-9]+[/\\]payload|chat-folders[/\\][0-9a-f-]{36})[/\\]([^/\\\r\n]+?)[/\\]?$/i
 const PASTE_TAG = /<\/?pasted_content\b[^>]*>/gi
 
+/** A client-created attachment reference's display name, never file access authority. */
+export function promptAttachmentName(text: string): string | undefined {
+  return ATTACHMENT.exec(text.trim())?.[1]
+}
+
 /** A user prompt as a person reads it outside the chat (a title, a
  *  notification): without the context Bridge adds and the CLI's paste
  *  wrapper, also a tag left unpaired, and with each attachment path shown as
@@ -30,7 +35,7 @@ export function promptDisplayText(text: string): string {
   if (!/bridge-upload-|chat-folders/.test(visible)) return visible.trim()
   return visible
     .split(/\r?\n/)
-    .map((line) => ATTACHMENT.exec(line.trim())?.[1] ?? line)
+    .map((line) => promptAttachmentName(line) ?? line)
     .join('\n')
     .trim()
 }
