@@ -277,60 +277,12 @@ export function makeRoomForOneMore(now = Date.now(), config = hibernationConfig(
 // burst of them cannot hold up a waiting message. A queued warm-up whose
 // message arrives is promoted in place (`ticket.urgent = true`).
 
-export interface WakeTicket {
-  urgent: boolean
-}
-
-interface Waiter {
-  ticket: WakeTicket
-  limit: number
-  grant: () => void
-}
-
-let wakeActive = 0
-const wakeQueue: Waiter[] = []
-
-function mayStart(ticket: WakeTicket, limit: number): boolean {
-  return wakeActive < (ticket.urgent || limit < 2 ? limit : limit - 1)
-}
-
-function grantNext(): void {
-  for (;;) {
-    let index = wakeQueue.findIndex((w) => w.ticket.urgent && mayStart(w.ticket, w.limit))
-    if (index < 0) index = wakeQueue.findIndex((w) => mayStart(w.ticket, w.limit))
-    if (index < 0) return
-    wakeQueue.splice(index, 1)[0]!.grant()
-  }
-}
-
+export { promoteWake, wakePoolState, type WakeTicket } from './session-wake-pool'
+import { acquireWakeSlot as acquireSlot, type WakeTicket } from './session-wake-pool'
 export function acquireWakeSlot(
   limit = hibernationConfig().wakeConcurrency,
   ticket: WakeTicket = { urgent: true },
+  signal?: AbortSignal,
 ): Promise<() => void> {
-  return new Promise((resolve) => {
-    const grant = () => {
-      wakeActive++
-      let released = false
-      resolve(() => {
-        if (released) return
-        released = true
-        wakeActive--
-        grantNext()
-      })
-    }
-    wakeQueue.push({ ticket, limit, grant })
-    grantNext()
-  })
-}
-
-/** A queued warm-up became urgent: let it through if a slot is free. */
-export function promoteWake(ticket: WakeTicket): void {
-  if (ticket.urgent) return
-  ticket.urgent = true
-  grantNext()
-}
-
-/** Test hook: the pool's current occupancy. */
-export function wakePoolState(): { active: number; queued: number } {
-  return { active: wakeActive, queued: wakeQueue.length }
+  return acquireSlot(limit, ticket, signal)
 }
