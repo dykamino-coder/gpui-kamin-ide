@@ -78,44 +78,19 @@ impl RootView {
                         }
                     })
                     .collect::<String>();
-                let rx = cx.prompt_for_new_path(
-                    std::path::Path::new(&std::env::var("USERPROFILE").unwrap_or_default()),
-                    Some(&format!("{file}.layout.json")),
+                self.export_layout_file(
+                    &format!("{file}.layout.json"),
+                    serde_json::json!({
+                        "kaminLayout": 1,
+                        "name": pr.name,
+                        "snapshot": pr.snapshot,
+                    }),
+                    "preset-export-one",
+                    "Layout exported",
+                    cx,
                 );
-                let tx = self.tx.clone();
-                cx.spawn(async move |_, _| {
-                    if let Ok(Ok(Some(path))) = rx.await {
-                        let body = serde_json::json!({
-                            "kaminLayout": 1,
-                            "name": pr.name,
-                            "snapshot": pr.snapshot,
-                        });
-                        let ok = serde_json::to_string_pretty(&body)
-                            .ok()
-                            .and_then(|b| std::fs::write(&path, b).ok())
-                            .is_some();
-                        let _ = tx.try_send(ShellEvent::Toast(crate::ui::toasts::Toast {
-                            id: "preset-export-one".into(),
-                            severity: if ok { "success" } else { "error" }.into(),
-                            title: None,
-                            message: if ok {
-                                "Layout exported".into()
-                            } else {
-                                "Export failed".into()
-                            },
-                            actions: Vec::new(),
-                            duration_ms: None,
-                            sticky: false,
-                        }));
-                    }
-                })
-                .detach();
             }
             ShellEvent::ExportPresets => {
-                let rx = cx.prompt_for_new_path(
-                    std::path::Path::new(&std::env::var("USERPROFILE").unwrap_or_default()),
-                    Some("kamin-layout.json"),
-                );
                 // Оригинал: «Export current layout…» пишет ТЕКУЩИЙ layout
                 // одним файлом {kaminLayout, name, snapshot}
                 let body = serde_json::json!({
@@ -123,29 +98,13 @@ impl RootView {
                     "name": "Layout",
                     "snapshot": serde_json::to_value(&self.layout).unwrap_or_default(),
                 });
-                let tx = self.tx.clone();
-                cx.spawn(async move |_, _| {
-                    if let Ok(Ok(Some(path))) = rx.await {
-                        let ok = serde_json::to_string_pretty(&body)
-                            .ok()
-                            .and_then(|body| std::fs::write(&path, body).ok())
-                            .is_some();
-                        let _ = tx.try_send(ShellEvent::Toast(crate::ui::toasts::Toast {
-                            id: "preset-export".into(),
-                            severity: if ok { "success" } else { "error" }.into(),
-                            title: None,
-                            message: if ok {
-                                "Layouts exported".into()
-                            } else {
-                                "Export failed".into()
-                            },
-                            actions: Vec::new(),
-                            duration_ms: None,
-                            sticky: false,
-                        }));
-                    }
-                })
-                .detach();
+                self.export_layout_file(
+                    "kamin-layout.json",
+                    body,
+                    "preset-export",
+                    "Layouts exported",
+                    cx,
+                );
             }
             ShellEvent::ImportPresets => {
                 let rx = cx.prompt_for_paths(gpui::PathPromptOptions {
@@ -220,5 +179,38 @@ impl RootView {
             // Сюда диспетчер чужого не пришлёт
             _ => {}
         }
+    }
+
+    fn export_layout_file(
+        &self,
+        filename: &str,
+        body: serde_json::Value,
+        toast_id: &'static str,
+        success: &'static str,
+        cx: &mut Context<Self>,
+    ) {
+        let rx = cx.prompt_for_new_path(
+            std::path::Path::new(&std::env::var("USERPROFILE").unwrap_or_default()),
+            Some(filename),
+        );
+        let tx = self.tx.clone();
+        cx.spawn(async move |_, _| {
+            if let Ok(Ok(Some(path))) = rx.await {
+                let ok = serde_json::to_string_pretty(&body)
+                    .ok()
+                    .and_then(|body| std::fs::write(&path, body).ok())
+                    .is_some();
+                let _ = tx.try_send(ShellEvent::Toast(crate::ui::toasts::Toast {
+                    id: toast_id.into(),
+                    severity: if ok { "success" } else { "error" }.into(),
+                    title: None,
+                    message: if ok { success } else { "Export failed" }.into(),
+                    actions: Vec::new(),
+                    duration_ms: None,
+                    sticky: false,
+                }));
+            }
+        })
+        .detach();
     }
 }
