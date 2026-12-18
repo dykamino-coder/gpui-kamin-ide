@@ -3,7 +3,7 @@ import { receiveSubmission, noteSubmissionRows, forgetSubmissions, forgetModCapa
 import { dropQueueOnEngineSwitch } from '../signals/queue'
 import { setGeneratingImage } from '../signals/image-generation'
 import { forgetCompaction, noteCompactionRows } from '../signals/compaction'
-import { forgetOtherEngineUsage, setTabUsage } from '../signals/session-usage'
+import { forgetOtherEngineUsage, setTabCost, setTabUsage } from '../signals/session-usage'
 import { receiveAgentPreferences, receiveEngineAccount, receiveEngineModels, receiveLegacyModels } from '../signals/agent'
 import { useEffect } from 'preact/hooks'
 
@@ -608,11 +608,9 @@ export function useBridgeListeners(
       )
     })
 
-    // Live 5h / 7d limits + context fill from the CLI status line.
-    const unsubSessionUsage = bridge.onSessionUsage((tabId: string, usage) => {
-      if (isClosedTab(tabId)) return
-      setTabUsage(tabId, usage)
-    })
+    // Live 5h / 7d limits + context fill from the CLI status line; the conversation's cost (server).
+    const unsubSessionUsage = bridge.onSessionUsage((tabId: string, usage) => { if (!isClosedTab(tabId)) setTabUsage(tabId, usage) })
+    const unsubSessionCost = bridge.onSessionCost?.((tabId: string, cost) => { if (!isClosedTab(tabId)) setTabCost(tabId, cost) }) ?? (() => {})
 
     // The chat's composer takes back refused drafts, also those refused while
     // this view was reloading (claimed once the tabs are known).
@@ -887,6 +885,7 @@ export function useBridgeListeners(
       unsubAskUser()
       unsubSessionTitle()
       unsubSessionUsage()
+      unsubSessionCost()
       unsubSessionActivity()
       unsubSubmission()
       unsubMcpActivity()

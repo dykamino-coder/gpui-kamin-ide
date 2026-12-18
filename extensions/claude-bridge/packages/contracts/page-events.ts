@@ -49,6 +49,7 @@ export const EVENT = {
   onMcpReady: 'mcp:ready',
   onSessionTitle: 'session:title',
   onSessionUsage: 'session:usage',
+  onSessionCost: 'session:cost',
   onSessionRestarted: 'session-restarted',
   onAgentPreferences: 'agent-preferences',
   onCodexModels: 'codex-models',

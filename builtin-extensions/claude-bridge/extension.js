@@ -54612,6 +54612,7 @@ var ChatHistoryStore = class {
     return this.host.permissions.permissionNotice();
   }
   lastUsage;
+  lastCost;
   cachedJsonlEntries = [];
   cachedSubagentEntries = new SubagentCache();
   jsonlKeys = new EntryKeyIndex();
@@ -54682,10 +54683,14 @@ var ChatHistoryStore = class {
     return recentToolUsage(this.cachedJsonlEntries, toolName, max, this.toolOrder);
   }
   resendUsage(to) {
-    if (!this.lastUsage) return;
     try {
-      if (to) to("session:usage", this.tabId, this.lastUsage);
-      else emitPageEvent(this.window.webContents, "session:usage", this.tabId, this.lastUsage);
+      if (to) {
+        if (this.lastUsage) to("session:usage", this.tabId, this.lastUsage);
+        if (this.lastCost) to("session:cost", this.tabId, this.lastCost);
+        return;
+      }
+      if (this.lastUsage) emitPageEvent(this.window.webContents, "session:usage", this.tabId, this.lastUsage);
+      if (this.lastCost) emitPageEvent(this.window.webContents, "session:cost", this.tabId, this.lastCost);
     } catch {
     }
   }
@@ -54898,6 +54903,9 @@ function createHandlerCtx(host) {
     },
     noteUsage: (usage) => {
       history.lastUsage = usage;
+    },
+    noteCost: (cost) => {
+      history.lastCost = cost;
     },
     noteClaudePermissions: (value2, id) => permissions.noteClaudePermissions(value2, id),
     noteCollaboration: (value2) => permissions.noteCollaboration(value2),
@@ -55429,6 +55437,14 @@ function infoFrame(msg, ctx) {
       if (usage && typeof usage === "object") {
         ctx.noteUsage(usage);
         emitPageEvent(ctx.window.webContents, "session:usage", ctx.tabId, usage);
+      }
+      break;
+    }
+    case "session:cost": {
+      const cost = msg.cost;
+      if (cost && typeof cost === "object") {
+        ctx.noteCost(cost);
+        emitPageEvent(ctx.window.webContents, "session:cost", ctx.tabId, cost);
       }
       break;
     }
@@ -61631,7 +61647,7 @@ function trackPending(tabs, tabId, id) {
   if (ids) ids.add(id);
   else tabs.set(tabId, /* @__PURE__ */ new Set([id]));
 }
-var TAB_EVENTS = /* @__PURE__ */ new Set(["session:activity", "session:usage", "session:title", "connection-state-changed"]);
+var TAB_EVENTS = /* @__PURE__ */ new Set(["session:activity", "session:usage", "session:cost", "session:title", "connection-state-changed"]);
 var GLOBAL_EVENTS = /* @__PURE__ */ new Set(["tree-update", "mcp-servers-changed", "mcp-loading", "mcp-ready", "config-ready"]);
 var PERSIST_DELAY_MS = 200;
 var STORAGE_REFUSED_WARNING = "Not sent: the workspace could not save this message first (check its disk space and permissions). Your text is back in the input; send it again once storage works.";
@@ -62464,7 +62480,8 @@ var NEUTRAL = /* @__PURE__ */ new Set([
   "jsonl-status",
   "jsonl:boundaries-result",
   "jsonl:older-page",
-  "session:usage"
+  "session:usage",
+  "session:cost"
 ]);
 var CAPABILITY_FIELDS = /* @__PURE__ */ new Set(["type", "sessionId", "id", "capable", "retryable"]);
 function record2(value2) {
