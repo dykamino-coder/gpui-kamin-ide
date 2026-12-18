@@ -68025,14 +68025,14 @@ function statelessTools(ctx, id, tools) {
     return false;
   });
 }
-async function discoverStateless(ctx, id, transport, send, handshakeEra) {
+async function discoverStateless(ctx, id, transport, send, probeFailure) {
   const state = ctx.servers.get(id);
   const c = state.config;
   const connection = JSON.stringify([c.type, c.url, c.command, c.args]);
   if (state.mcpHandshakeOnly === connection) return false;
-  const handshake = (why) => {
+  const handshake = (why, remember2 = true) => {
     state.protocolVersion = void 0;
-    state.mcpHandshakeOnly = connection;
+    if (remember2) state.mcpHandshakeOnly = connection;
     ctx.appendLog(id, "info", `[${transport}] server/discover: ${why}; using initialize`);
     return false;
   };
@@ -68045,7 +68045,8 @@ async function discoverStateless(ctx, id, transport, send, handshakeEra) {
     } catch (error2) {
       state.protocolVersion = void 0;
       const why = error2 instanceof Error ? error2.message : String(error2);
-      if (handshakeEra(error2)) return handshake(why);
+      const failure3 = probeFailure(error2);
+      if (failure3) return handshake(why, failure3 === "answer");
       if (transport === "stdio") state.mcpHandshakeOnly = connection;
       throw error2;
     }
@@ -68246,14 +68247,22 @@ function retryableHttpHandshake(error) {
   }
   return false;
 }
+function httpProbeFailure(error) {
+  if (error instanceof HttpStatusError)
+    return retryableHttpHandshake(error) || error.status === 401 || error.status === 403 ? "unsure" : "answer";
+  const unreachable = ["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "ENETUNREACH", "UND_ERR_CONNECT_TIMEOUT"];
+  for (const candidate of [error, error instanceof Error ? error.cause : null]) {
+    if (candidate instanceof Error && unreachable.includes(candidate.code ?? "")) return false;
+  }
+  return "unsure";
+}
 async function connectHttp(ctx, id) {
   const state = ctx.servers.get(id);
   const url = state.config.url;
   if (!url) throw new Error("HTTP server URL is required");
   state.httpSessionId = void 0;
   state.protocolVersion = void 0;
-  const legacyAnswer = (error) => error instanceof HttpStatusError && !retryableHttpHandshake(error);
-  if (!await discoverStateless(ctx, id, "http", (body) => httpJsonRpcAuth(ctx, id, body), legacyAnswer)) {
+  if (!await discoverStateless(ctx, id, "http", (body) => httpJsonRpcAuth(ctx, id, body), httpProbeFailure)) {
     ctx.appendLog(id, "info", `[http] POST ${url} \u2192 initialize`);
     const initResult = await httpJsonRpcAuth(ctx, id, initializeRequest(state.nextRequestId++));
     if (initResult.error) {
