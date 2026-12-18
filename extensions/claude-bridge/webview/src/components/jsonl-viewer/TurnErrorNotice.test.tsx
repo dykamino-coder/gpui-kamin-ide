@@ -7,6 +7,8 @@ import { render } from 'preact'
 import { act } from 'preact/test-utils'
 import type { JsonlEntryData } from '../../types/jsonl'
 import { JsonlEntry } from './JsonlEntry'
+import { foldTurnSteps } from './turn-steps'
+import { projectLiveTurn } from './live-turn'
 
 const root = document.createElement('div')
 afterEach(() => act(() => render(null, root)))
@@ -31,6 +33,30 @@ function shown(entry: JsonlEntryData): HTMLElement {
 }
 
 describe('the notice of a turn that ended on an error', () => {
+  it.each(['claude', 'codex', 'antigravity'])('%s: a restart stays visible during and after work, with a continuation action', (engine) => {
+    const notice = { ...system(engine, 'The server restarted, so this turn was interrupted.'), subtype: 'turn_interrupted', reason: 'server_restart' }
+    const rows: JsonlEntryData[] = [
+      { type: 'user', uuid: 'prompt', message: { role: 'user', content: 'Run the build' } },
+      { type: 'assistant', uuid: 'thought', message: { role: 'assistant', content: [{ type: 'thinking', thinking: 'Checking' }] } },
+      notice,
+    ]
+    expect(foldTurnSteps(rows, { working: false }).rows).toContain(notice)
+    expect(projectLiveTurn(rows, true)).toContain(notice)
+    const input = document.createElement('textarea')
+    input.id = 'prompt-input'
+    document.body.append(root, input)
+    try {
+      const button = shown(notice).querySelector<HTMLButtonElement>('.turn-error button')
+      expect(button?.textContent).toBe('Continue conversation')
+      act(() => button!.click())
+      expect(document.activeElement).toBe(input)
+      expect(input.value).toBe('')
+    } finally {
+      input.remove()
+      root.remove()
+    }
+  })
+
   it.each(QUOTA)('%s: a spent quota is one "Usage limit" notice with the engine text', (_engine, entry, text) => {
     const notice = shown(entry).querySelector<HTMLElement>('.turn-error')
     expect(notice).not.toBeNull()
