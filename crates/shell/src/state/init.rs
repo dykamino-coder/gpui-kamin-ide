@@ -174,6 +174,7 @@ impl RootView {
             pending_view_resolve: false,
             cover_expect_fresh: false,
             cover_skip_grace: false,
+            cover_retries: 0,
             cover_target: None,
             session_select: Default::default(),
             output: crate::output_log::OutputChannels::default(),

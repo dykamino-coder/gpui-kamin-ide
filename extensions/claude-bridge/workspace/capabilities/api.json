@@ -1891,6 +1891,17 @@
     }
   },
   {
+    "id": "api:onSessionCost",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "event:session:cost"
+    ],
+    "sources": {
+      "packages/contracts/api-chat.ts": 1
+    }
+  },
+  {
     "id": "api:onSessionUsage",
     "status": "supported-in-browser-host",
     "provider": "routes",

@@ -50,6 +50,7 @@ export const EVENT = {
   onMcpReady: 'mcp:ready',
   onSessionTitle: 'session:title',
   onSessionUsage: 'session:usage',
+  onSessionCost: 'session:cost',
   onSessionRestarted: 'session-restarted',
   onEngineSwitchProgress: 'engine-switch-progress',
   onAgentPreferences: 'agent-preferences',

@@ -10978,6 +10978,30 @@ var init_owned_notices = __esm({
   }
 });
 
+// ../packages/contracts/attention.ts
+function attentionFor(occurrence) {
+  switch (occurrence.kind) {
+    case "question":
+    case "approval":
+      return "decision";
+    // The person stopped it: nothing to tell them.
+    case "turn-end":
+      return occurrence.status === "interrupted" ? null : "turn-ended";
+    case "session-lost":
+    case "connection-lost":
+      return "connection-lost";
+    case "background-task":
+      return occurrence.startedByPerson && occurrence.finished ? "task-finished" : null;
+    case "tool-call":
+      return null;
+  }
+}
+var init_attention = __esm({
+  "../packages/contracts/attention.ts"() {
+    "use strict";
+  }
+});
+
 // ../packages/host/main/notifications/toast-window.ts
 function setToastRouteHandler(handler2) {
   routeHandler = handler2;
@@ -11011,6 +11035,7 @@ function toastOwner(opts) {
 }
 function spawnToast(opts, forceOpts) {
   if (!forceOpts?.bypassEnabledGate && !notificationsEnabled()) return false;
+  if (!attentionFor(opts.kind === "question" ? { kind: "question" } : { kind: "turn-end", status: "completed" })) return false;
   const text4 = opts.title ? `${opts.title} \u2014 ${opts.message}` : opts.message;
   const owner2 = toastOwner(opts);
   let shown;
@@ -11046,6 +11071,7 @@ var init_toast_window = __esm({
     init_human_window();
     init_session_activation();
     init_owned_notices();
+    init_attention();
     init_owned_notices();
     routeHandler = null;
     notificationsEnabled = () => true;
@@ -52907,7 +52933,7 @@ var TabEngine = class {
     if (switching && this.switchUndo) return;
     const basePrompt = this.host.basePrompt();
     const common = { model, ...basePrompt !== void 0 ? { basePrompt } : {} };
-    const sent = this.host.authenticated() && this.host.port.send(switching ? { type: "session:switch-engine", ...common, engine, ...shownTurn === void 0 ? {} : { shownTurn } } : { type: "session:change-model", ...common });
+    const sent = this.host.authenticated() && this.host.port.send(switching ? { type: "session:switch-engine", ...common, engine, keepHistory: true, ...shownTurn === void 0 ? {} : { shownTurn } } : { type: "session:change-model", ...common });
     if (!sent) {
       this.unsentPick = { model, picked, shownTurn };
       return;
@@ -54777,6 +54803,7 @@ var ChatHistoryStore = class {
     return this.host.permissions.permissionNotice();
   }
   lastUsage;
+  lastCost;
   cachedJsonlEntries = [];
   cachedSubagentEntries = new SubagentCache();
   jsonlKeys = new EntryKeyIndex();
@@ -54847,10 +54874,14 @@ var ChatHistoryStore = class {
     return recentToolUsage(this.cachedJsonlEntries, toolName, max, this.toolOrder);
   }
   resendUsage(to) {
-    if (!this.lastUsage) return;
     try {
-      if (to) to("session:usage", this.tabId, this.lastUsage);
-      else emitPageEvent(this.window.webContents, "session:usage", this.tabId, this.lastUsage);
+      if (to) {
+        if (this.lastUsage) to("session:usage", this.tabId, this.lastUsage);
+        if (this.lastCost) to("session:cost", this.tabId, this.lastCost);
+        return;
+      }
+      if (this.lastUsage) emitPageEvent(this.window.webContents, "session:usage", this.tabId, this.lastUsage);
+      if (this.lastCost) emitPageEvent(this.window.webContents, "session:cost", this.tabId, this.lastCost);
     } catch {
     }
   }
@@ -55063,6 +55094,9 @@ function createHandlerCtx(host) {
     },
     noteUsage: (usage) => {
       history.lastUsage = usage;
+    },
+    noteCost: (cost) => {
+      history.lastCost = cost;
     },
     noteClaudePermissions: (value2, id) => permissions.noteClaudePermissions(value2, id),
     noteCollaboration: (value2) => permissions.noteCollaboration(value2),
@@ -55597,6 +55631,14 @@ function infoFrame(msg, ctx) {
       }
       break;
     }
+    case "session:cost": {
+      const cost = msg.cost;
+      if (cost && typeof cost === "object") {
+        ctx.noteCost(cost);
+        emitPageEvent(ctx.window.webContents, "session:cost", ctx.tabId, cost);
+      }
+      break;
+    }
     case "session:title": {
       const title = msg.title;
       if (title) {
@@ -55765,7 +55807,7 @@ function sessionFrame(msg, ctx) {
       break;
     case "session:restarted": {
       ctx.resetReconnectAttempt();
-      ctx.clearJsonlCache();
+      if (msg.historyKept !== true) ctx.clearJsonlCache();
       ctx.setState({ status: "authenticated", sessionId: msg.sessionId });
       const engine = rules.isAgentEngine(msg.engine) ? msg.engine : void 0;
       emitPageEvent(ctx.window.webContents, "session-restarted", ctx.tabId, {
@@ -61816,7 +61858,7 @@ function trackPending(tabs, tabId, id) {
   if (ids) ids.add(id);
   else tabs.set(tabId, /* @__PURE__ */ new Set([id]));
 }
-var TAB_EVENTS = /* @__PURE__ */ new Set(["session:activity", "session:usage", "session:title", "connection-state-changed"]);
+var TAB_EVENTS = /* @__PURE__ */ new Set(["session:activity", "session:usage", "session:cost", "session:title", "connection-state-changed"]);
 var GLOBAL_EVENTS = /* @__PURE__ */ new Set(["tree-update", "mcp-servers-changed", "mcp-loading", "mcp-ready", "config-ready"]);
 var PERSIST_DELAY_MS = 200;
 var STORAGE_REFUSED_WARNING = "Not sent: the workspace could not save this message first (check its disk space and permissions). Your text is back in the input; send it again once storage works.";
@@ -62654,7 +62696,8 @@ var NEUTRAL = /* @__PURE__ */ new Set([
   "jsonl-status",
   "jsonl:boundaries-result",
   "jsonl:older-page",
-  "session:usage"
+  "session:usage",
+  "session:cost"
 ]);
 var CAPABILITY_FIELDS = /* @__PURE__ */ new Set(["type", "sessionId", "id", "capable", "retryable"]);
 function record2(value2) {
@@ -71521,6 +71564,29 @@ var SessionIndicators = class {
   }
 };
 
+// src/display-gap.ts
+var DisplayGap = class {
+  constructor(report) {
+    this.report = report;
+  }
+  report;
+  last = "";
+  /** The session was made active (again): the switch is taken, not shown yet. */
+  activated(sessionId) {
+    this.emit(sessionId, false, true);
+  }
+  /** What the chat shows now, for the active session. */
+  changed(sessionId, showing) {
+    this.emit(sessionId, showing, false);
+  }
+  emit(sessionId, showing, always) {
+    const key2 = `${sessionId}:${String(showing)}`;
+    if (!always && key2 === this.last) return;
+    this.last = key2;
+    this.report(sessionId, showing);
+  }
+};
+
 // src/session-menu.ts
 var kaminide2 = __toESM(require("kaminide"), 1);
 var import_node_child_process13 = require("node:child_process");
@@ -71886,6 +71952,7 @@ var SessionsBridge = class {
     this.subs.push(
       kaminide5.sessions.onDidChangeActiveSession((s) => {
         this.onActive(s, true);
+        if (s) this.displayGap.activated(s.id);
         this.publishDisplayGap();
       })
     );
@@ -72102,21 +72169,19 @@ var SessionsBridge = class {
       permissionSelection: s.metadata?.bridgePermissionSelection
     };
   }
-  /** Mark the ACTIVE session as showing-or-not. Only the active one can be in
-   *  the gap: every other session's chat is not on screen at all, so a stale
-   *  flag left on it would render as a permanent spinner nothing would clear. */
+  /** Mark the ACTIVE session as showing-or-not (display-gap.ts). Only it can be in the gap:
+   *  a stale flag left on an off-screen session would be a spinner nothing clears. */
   publishDisplayGap() {
     const tm = this.host.getTabManager();
     const activeTab2 = tm.getActiveTabId();
     if (!activeTab2) return;
     const kid = this.tabToKamin.get(activeTab2);
     if (!kid) return;
-    const showing = getDisplayedTab() === activeTab2;
-    if (this.lastPublishedGap === `${kid}:${String(showing)}`) return;
-    this.lastPublishedGap = `${kid}:${String(showing)}`;
-    void kaminide5.sessions.updateSession(kid, { metadata: { bridgeShowing: showing } });
+    this.displayGap.changed(kid, getDisplayedTab() === activeTab2);
   }
-  lastPublishedGap = "";
+  displayGap = new DisplayGap((kid, showing) => {
+    void kaminide5.sessions.updateSession(kid, { metadata: { bridgeShowing: showing } });
+  });
   /** Native sessions whose chat tab was closed. Only the user opening the
    *  session again brings the tab back; the warm pool and a config change do not. */
   closedSessions = /* @__PURE__ */ new Set();

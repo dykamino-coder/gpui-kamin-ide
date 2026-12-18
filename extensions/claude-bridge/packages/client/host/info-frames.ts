@@ -99,6 +99,16 @@ export function infoFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean {
       break
     }
 
+    case 'session:cost': {
+      // The conversation's cost over its whole journal (server conversation-cost-publisher.ts).
+      const cost = (msg as Extract<ServerMessage, { type: 'session:cost' }>).cost
+      if (cost && typeof cost === 'object') {
+        ctx.noteCost(cost)
+        emitPageEvent(ctx.window.webContents, 'session:cost', ctx.tabId, cost)
+      }
+      break
+    }
+
     case 'session:title': {
       const title = (msg as any).title as string
       if (title) {

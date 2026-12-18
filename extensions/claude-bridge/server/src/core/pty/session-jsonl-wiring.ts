@@ -20,6 +20,7 @@ import { publishSessionTitle, sendToClient, socketWritable, trySendToClient } fr
 import { extractTranscriptTitle } from './session-title'
 import { handleJsonlUserEntry } from './session-stats-recorder'
 import { accumulateJsonlStats, resetJsonlStats } from './session-jsonl-stats'
+import { conversationCostPublisher } from './conversation-cost-publisher'
 import type { PtySession, SessionConfig } from '../types/pty'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
@@ -110,6 +111,9 @@ function startJsonlWatcher(
     session.segmentPump = startSegmentPump(conversation, () => scheduleConversationSync(conversation)) ?? undefined
   }
   const frames = transcriptFrames(hooks.engine, !!conversation, sessionId)
+  // An engine switch hands over the leaving watcher's place in the same file (session-core).
+  const history = session.continuedHistory ?? config.history
+  session.continuedHistory = undefined
   // All watcher callbacks send via session.ws (not the captured ws) so a
   // reattached client keeps receiving entries.
   const jsonlWatcher: JsonlWatcher = new JsonlWatcher(
@@ -199,16 +203,18 @@ function startJsonlWatcher(
     () => {
       frames.reset()
       resetJsonlStats(session)
+      conversationCostPublisher(session).reset()
     },
-    (entry) => {
+    (entry, end, file) => {
       accumulateJsonlStats(session, entry)
+      conversationCostPublisher(session).accept(entry, end, file)
       const detected = extractTranscriptTitle(entry)
       if (detected) publishSessionTitle(session, detected.title, detected.source)
     },
     // Bulk replay only goes out while the CURRENT socket (reattach swaps it)
     // is open and under the replay high-water mark.
     () => socketWritable(session.ws),
-    config.history,
+    history,
     captureSubagentSender,
   )
   // Sub-agents live under each engine's native session: the reader follows the running one, the index all.

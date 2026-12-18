@@ -116,6 +116,8 @@ export interface SessionSwitchEngineFrame {
   model?: string
   basePrompt?: string
   shownTurn?: unknown
+  /** The client keeps the chat it shows (session:restarted.historyKept). */
+  keepHistory?: true
 }
 
 export interface McpResponseFrame {

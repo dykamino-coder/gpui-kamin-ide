@@ -56,7 +56,7 @@ export class TabEngine implements StartFields {
     const basePrompt = this.host.basePrompt()
     const common = { model, ...(basePrompt !== undefined ? { basePrompt } : {}) }
     const sent = this.host.authenticated() && this.host.port.send(switching
-      ? { type: 'session:switch-engine', ...common, engine, ...(shownTurn === undefined ? {} : { shownTurn }) }
+      ? { type: 'session:switch-engine', ...common, engine, keepHistory: true, ...(shownTurn === undefined ? {} : { shownTurn }) }
       : { type: 'session:change-model', ...common })
     if (!sent) {
       this.unsentPick = { model, picked, shownTurn }

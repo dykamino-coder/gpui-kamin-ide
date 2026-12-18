@@ -128,7 +128,8 @@ export function sessionFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean {
 
     case 'session:restarted': {
       ctx.resetReconnectAttempt()
-      ctx.clearJsonlCache()
+      // An engine switch that goes on from the chat shown keeps its records.
+      if (msg.historyKept !== true) ctx.clearJsonlCache()
       ctx.setState({ status: 'authenticated', sessionId: msg.sessionId })
       // An engine switch keeps the chat: the tab now runs the other engine.
       const engine = rules.isAgentEngine(msg.engine) ? msg.engine : undefined
