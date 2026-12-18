@@ -133,8 +133,7 @@ export type ServerMessage =
       wireRefused?: WireRefusal
       /** The server relays SessionEnd here first; session:closed ends it (sessionEndProtocol 1). */
       awaitClosed?: boolean
-      /** `false`: the same start would be refused again (signed-out or
-       *  disabled engine); no automatic retry until the user retries. */
+      /** `false`: the same start would be refused again (signed-out or disabled engine): no auto retry. */
       retry?: false
     }
   | {
@@ -225,6 +224,8 @@ export type ServerMessage =
       /** Set when the chat moved to another engine (session:switch-engine). */
       engine?: AgentEngine
       engineSwitch?: import('./engine-switch-timing').EngineSwitchTiming
+      /** The joining engine goes on from the records the client shows: keep them (no reload). */
+      historyKept?: true
     }
   /** The engine switch was refused; the chat keeps running as it was. */
   | { type: 'session:engine-switch-failed'; error: string }
