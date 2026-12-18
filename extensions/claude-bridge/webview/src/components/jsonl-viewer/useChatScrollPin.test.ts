@@ -13,9 +13,34 @@ vi.mock('../../signals/scroll-memory', () => {
 })
 import { useChatScrollPin } from './useChatScrollPin'
 import { chatAtBottom } from '../../signals/ui'
+import { tabScrollMemory } from '../../signals/scroll-memory'
 
-afterEach(() => { harness.effects = []; harness.on = {}; vi.unstubAllGlobals() })
+afterEach(() => { harness.effects = []; harness.on = {}; tabScrollMemory.clear(); vi.unstubAllGlobals() })
 const WINDOW = { addEventListener() {}, removeEventListener() {} }
+it('does not page backwards when a newer-page anchor restoration moves scrollTop up', () => {
+  const frames: Array<() => void> = []
+  vi.stubGlobal('requestAnimationFrame', (cb: () => void) => frames.push(cb))
+  vi.stubGlobal('window', WINDOW)
+  const host = { scrollTop: 600, scrollHeight: 1400, clientHeight: 800,
+    addEventListener: listen, removeEventListener() {} }
+  const older = vi.fn(), newer = vi.fn()
+  const hook = useChatScrollPin('tab', [1], older, '', {
+    onNearBottom: newer, onJumpEnd() {}, hasNewer: () => true,
+  })
+  hook.containerRef.current = { closest: () => host, querySelectorAll: () => [] } as unknown as HTMLDivElement
+  for (const effect of harness.effects) effect()
+  while (frames.length) frames.shift()!()
+  host.scrollTop = 600; harness.scroll()
+  older.mockClear(); newer.mockClear()
+  harness.on.wheel!({ deltaY: 800 })
+  expect(newer).toHaveBeenCalledOnce()
+  // Restoring a row in the replacement page moves the viewport upward. It is
+  // layout compensation, not a second reader request in the opposite direction.
+  host.scrollTop = 100; harness.scroll()
+  expect(older).not.toHaveBeenCalled()
+  harness.on.wheel!({ deltaY: -800 })
+  expect(older).toHaveBeenCalledOnce()
+})
 function listen(name: string, callback: (e?: any) => void): void {
   harness.on[name] = callback
   if (name === 'scroll') harness.scroll = callback

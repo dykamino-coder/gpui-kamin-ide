@@ -114,19 +114,27 @@ export function useChatScrollPin(
     const h = host()
     if (!h) return
     let upIntentAt = -Infinity
+    let directionAt = -Infinity
+    let direction = 0
     let dragging = false
     const intendsUp = (): boolean => dragging || performance.now() - upIntentAt < USER_INTENT_MS
     const markUp = (): void => { upIntentAt = performance.now() }
+    const markDirection = (value: number): void => { direction = value; directionAt = performance.now() }
     function onWheel(e: WheelEvent): void {
+      markDirection(Math.sign(e.deltaY))
       if (e.deltaY < 0) {
         markUp()
         if (h && h.scrollTop < NEAR_TOP_PX) onNearTopRef.current?.()
       } else if (h && distFromBottom(h) < NEAR_TOP_PX) navigationRef.current?.onNearBottom()
     }
-    function onKey(e: KeyboardEvent): void { if (UP_KEYS.has(e.key) || (e.key === ' ' && e.shiftKey)) markUp() }
-    function onPointerDown(e: PointerEvent): void { if (e.target === h) dragging = true }
+    function onKey(e: KeyboardEvent): void {
+      const up = UP_KEYS.has(e.key) || (e.key === ' ' && e.shiftKey)
+      markDirection(up ? -1 : 0)
+      if (up) markUp()
+    }
+    function onPointerDown(e: PointerEvent): void { if (e.target === h) { dragging = true; markDirection(0) } }
     function onPointerUp(): void { dragging = false }
-    function onTouchMove(): void { markUp() }
+    function onTouchMove(): void { markDirection(0); markUp() }
     function onScroll(): void {
       if (!h) return
       const top = h.scrollTop
@@ -138,10 +146,13 @@ export function useChatScrollPin(
       chatAtBottom.value = stickRef.current
       prevTopRef.current = top
       if (restoringRef.current) return
-      if (movedUp && top < NEAR_TOP_PX) {
+      // Restoring a page's anchor can move scrollTop against the reader's
+      // wheel. That compensation must not request the page just evicted.
+      const intent = performance.now() - directionAt < USER_INTENT_MS ? direction : 0
+      if (movedUp && intent <= 0 && top < NEAR_TOP_PX) {
         onNearTopRef.current?.()
       }
-      if (movedDown && distFromBottom(h) < NEAR_TOP_PX) navigationRef.current?.onNearBottom()
+      if (movedDown && intent >= 0 && distFromBottom(h) < NEAR_TOP_PX) navigationRef.current?.onNearBottom()
       const id = tabRef.current
       if (id) {
         const rows = containerRef.current
