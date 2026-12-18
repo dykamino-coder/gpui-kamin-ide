@@ -18,8 +18,6 @@ mod reveal;
 pub use reveal::reveal_in;
 
 #[cfg(test)]
-pub(crate) static TEST_SERIAL: Mutex<()> = Mutex::new(());
-#[cfg(test)]
 mod leak_tests;
 #[cfg(test)]
 mod paint_tests;
@@ -27,6 +25,8 @@ mod paint_tests;
 mod reveal_tests;
 #[cfg(test)]
 mod scope_tests;
+#[cfg(test)]
+pub(crate) mod test_scope;
 
 /// Толщина кольца (`outline: 2px`).
 const RING: f32 = 2.0;
@@ -40,6 +40,8 @@ static FRAME: LazyLock<Mutex<Frame>> = LazyLock::new(|| Mutex::new((false, None,
 /// Начать рендер корня и снять состояние фокуса на кадр. Вызывать в начале
 /// `RootView::render`.
 pub fn begin_frame(window: &Window, cx: &App) {
+    #[cfg(test)]
+    test_scope::assert_isolated();
     #[cfg(feature = "probe")]
     let started = std::time::Instant::now();
     let visible = window.focus_visible();
@@ -139,6 +141,7 @@ pub(crate) fn begin_frame_ns() -> Option<u64> {
 pub(crate) fn reset_for_tests() {
     registry::reset();
     *FRAME.lock().unwrap() = (false, None, None);
+    reveal::focus_changed(false, None);
 }
 
 /// Тот же `focusable`, но методом — чтобы вешать кольцо ВНУТРИ цепочки
