@@ -5,7 +5,6 @@ use crate::toast::open_window;
 use crate::toast::win32::work_area;
 use crate::toast::win32::{place_window, raw_hwnd};
 use crate::toast::{HARD_MAX_VISIBLE, HEIGHT, MARGIN, STEP, WIDTH};
-use gpui::prelude::*;
 use gpui::{AnyWindowHandle, App};
 
 /// Зазор между карточками стопки: прежний шаг минус прежняя высота.
