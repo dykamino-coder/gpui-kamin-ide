@@ -64,6 +64,9 @@ impl ToastTimer {
 
     fn update(&self, now: u32, interaction: Option<(bool, bool)>) -> (u32, bool) {
         let mut state = self.state.lock().unwrap();
+        // UI and deadline calls read the clock before taking this lock.
+        // A delayed call must not rewind it and charge elapsed time twice.
+        let now = now.max(state.last_ms);
         let paused = state.hovered || state.focused;
         let mut changed = false;
         if !paused && !self.persistent {

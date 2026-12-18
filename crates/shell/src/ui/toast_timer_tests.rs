@@ -2,6 +2,16 @@
 use super::*;
 
 #[test]
+fn delayed_timestamp_does_not_charge_elapsed_time_twice() {
+    let timer = ToastTimer::default();
+    assert_eq!(timer.update(2000, None), (6000, false));
+    assert_eq!(timer.update(1000, None), (6000, false));
+    assert_eq!(timer.update(3000, None), (5000, false));
+    assert_eq!(timer.update(7999, None), (1, false));
+    assert_eq!(timer.update(8000, None), (0, false));
+}
+
+#[test]
 fn hover_pauses_and_leave_restores_two_seconds() {
     let timer = ToastTimer::default();
     assert_eq!(timer.update(7900, Some((false, true))), (100, true));
