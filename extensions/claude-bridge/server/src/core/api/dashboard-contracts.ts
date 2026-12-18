@@ -211,6 +211,8 @@ export const dashboardContracts: Contract[] = [
     z.object({
       sessionId: s.str,
       mcpInitialized: s.bool,
+      mcpProtocolVersion: s.nullableString,
+      mcpRequestedVersion: s.nullableString,
       mcpLastError: s.nullableString,
       mcpCallCount: s.num,
       log: z.array(s.object),

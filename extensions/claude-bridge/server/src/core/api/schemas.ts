@@ -327,6 +327,7 @@ export const session = z.object({
   inputCount: num,
   ...counts,
   mcpInitialized: bool,
+  mcpProtocolVersion: nullableString,
   mcpLastError: nullableString,
   mcpLog: z.array(object),
   cpuPercent: num.nullable(),
