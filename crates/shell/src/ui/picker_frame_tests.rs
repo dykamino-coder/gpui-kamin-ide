@@ -122,27 +122,33 @@ fn assert_escape(picker: Picker, cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn palette_escape_from_focused_input(cx: &mut TestAppContext) {
+    let _scope = crate::ui::focus_ring::test_scope::isolate(cx);
     assert_escape(Picker::Palette, cx);
 }
 #[gpui::test]
 fn files_escape_from_focused_input(cx: &mut TestAppContext) {
+    let _scope = crate::ui::focus_ring::test_scope::isolate(cx);
     assert_escape(Picker::Files, cx);
 }
 #[gpui::test]
 fn symbols_escape_from_focused_input(cx: &mut TestAppContext) {
+    let _scope = crate::ui::focus_ring::test_scope::isolate(cx);
     assert_escape(Picker::Symbols, cx);
 }
 #[gpui::test]
 fn pick_escape_from_focused_input(cx: &mut TestAppContext) {
+    let _scope = crate::ui::focus_ring::test_scope::isolate(cx);
     assert_escape(Picker::Pick, cx);
 }
 #[gpui::test]
 fn find_escape_from_focused_input(cx: &mut TestAppContext) {
+    let _scope = crate::ui::focus_ring::test_scope::isolate(cx);
     assert_escape(Picker::Find, cx);
 }
 
 #[gpui::test]
 fn every_picker_fits_short_and_narrow_windows(cx: &mut TestAppContext) {
+    let _scope = crate::ui::focus_ring::test_scope::isolate(cx);
     cx.update(crate::startup::configure);
     for picker in [
         Picker::Palette,
