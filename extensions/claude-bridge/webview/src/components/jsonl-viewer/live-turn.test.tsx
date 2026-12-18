@@ -6,13 +6,14 @@ import { displayRows } from './display-rows'
 import { JsonlEntry } from './JsonlEntry'
 import { buildToolResultMap } from '../../lib/tool-result-cache'
 import type { JsonlEntryData } from '../../types/jsonl'
+import { resetTurnStepsState, setTurnStepsMode } from '../../signals/turn-steps'
 
 const prompt: JsonlEntryData = { type: 'user', uuid: 'prompt', message: { role: 'user', content: 'work' } }
 const assistant = (uuid: string, content: any[], streaming?: boolean): JsonlEntryData => ({
   type: 'assistant', uuid, __streaming: streaming, message: { role: 'assistant', content },
 })
 const box = document.createElement('div')
-afterEach(() => { act(() => render(null, box)); box.remove() })
+afterEach(() => { act(() => render(null, box)); box.remove(); resetTurnStepsState() })
 
 it.each(['claude', 'codex', 'antigravity'])('keeps one keyed activity through the live %s turn', engine => {
   document.body.append(box)
@@ -46,4 +47,44 @@ it.each(['claude', 'codex', 'antigravity'])('keeps one keyed activity through th
   expect(box.querySelectorAll('[role="status"]')).toHaveLength(1)
   expect(box.querySelectorAll('.fa-spin')).toHaveLength(1)
   expect(box.querySelector('[role="status"]')).toBe(status)
+})
+
+it.each(['claude', 'codex', 'antigravity'])('expands live %s thoughts once and preserves reader choices through remount', engine => {
+  document.body.append(box)
+  setTurnStepsMode('folded')
+  const rows = [prompt,
+    assistant('mixed', [{ type: 'text', text: 'Progress report' }, { type: 'thinking', thinking: 'Completed reasoning' }]),
+    assistant('stream', [{ type: 'thinking', thinking: 'In progress' }], true),
+  ].map(row => ({ ...row, engine } as JsonlEntryData))
+  const draw = () => {
+    const toolResults = buildToolResultMap(rows)
+    const view = displayRows({ visibleMerged: rows, merged: rows, ver: 'expanded', toolResults, systemLineCount: 0 }, rows, undefined, true, true, { turnStartAt: () => undefined })
+    act(() => render(<>{view.rows.map(entry => <JsonlEntry key={entry.uuid} entry={entry} toolResults={toolResults} />)}</>, box))
+  }
+  draw()
+  expect(box.querySelectorAll('.block-text')).toHaveLength(1)
+  expect(box.querySelector('.thinking-fold')).toBeNull()
+  act(() => setTurnStepsMode('expanded'))
+  expect(box.querySelector<HTMLDetailsElement>('.thinking-fold')?.open).toBe(true)
+  expect([...box.querySelectorAll('.block-text')].filter(row => row.textContent === 'Progress report')).toHaveLength(1)
+  const thought = box.querySelector<HTMLDetailsElement>('.thinking-fold')!
+  act(() => {
+    thought.open = false
+    thought.dispatchEvent(new Event('toggle'))
+  })
+  rows.push({ ...assistant('next', [{ type: 'thinking', thinking: 'Another completed step' }]), engine } as JsonlEntryData)
+  draw()
+  expect(box.querySelector<HTMLDetailsElement>('.thinking-fold')?.open).toBe(false)
+  expect(box.querySelectorAll('.thinking-fold')).toHaveLength(2)
+  act(() => render(null, box))
+  draw()
+  expect(box.querySelector<HTMLDetailsElement>('.thinking-fold')?.open).toBe(false)
+  act(() => setTurnStepsMode('folded'))
+  const button = box.querySelector<HTMLButtonElement>('[data-live-turn] button')!
+  act(() => button.click())
+  expect(box.querySelector<HTMLDetailsElement>('.thinking-fold')?.open).toBe(true)
+  act(() => render(null, box))
+  draw()
+  expect(box.querySelector<HTMLButtonElement>('[data-live-turn] button')?.getAttribute('aria-expanded')).toBe('true')
+  expect(box.querySelector<HTMLDetailsElement>('.thinking-fold')?.open).toBe(true)
 })
