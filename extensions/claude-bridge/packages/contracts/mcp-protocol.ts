@@ -1,4 +1,5 @@
 import type { CommandSnapshot } from './commands'
+import type { ConversationCostTotals } from './conversation-cost'
 import type { WireRefusal } from './wire-versions'
 import type {
   AgentEngine,
@@ -130,8 +131,7 @@ export type ServerMessage =
       configurationRejected?: boolean
       /** The client's session wire is one this server cannot read (with retry: false). */
       wireRefused?: WireRefusal
-      /** The server stops the session and relays its SessionEnd on this
-       *  socket first; session:closed ends it (sessionEndProtocol 1). */
+      /** The server relays SessionEnd here first; session:closed ends it (sessionEndProtocol 1). */
       awaitClosed?: boolean
       /** `false`: the same start would be refused again (signed-out or
        *  disabled engine); no automatic retry until the user retries. */
@@ -251,10 +251,10 @@ export type ServerMessage =
   | { type: 'jsonl:sync-reset'; reason?: 'no-transcript'; head?: string; size?: number }
   | { type: 'jsonl:sync-begin'; from?: number; head?: string; size?: number }
   | { type: 'jsonl:sync-end'; head?: string; size?: number }
-  /** The answer to session:ping, at once. */
-  | { type: 'session:pong' }
+  | { type: 'session:pong' } // the answer to session:ping, at once
   | { type: 'session:title'; sessionId?: string; title: string }
   | { type: 'session:usage'; sessionId: string; usage: SessionUsage }
+  | { type: 'session:cost'; sessionId: string; cost: ConversationCostTotals }
   | {
       type: 'session:conversation-id'
       sessionId: string
