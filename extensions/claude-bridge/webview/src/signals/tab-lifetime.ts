@@ -6,7 +6,7 @@ import { removeTabValue } from './tab-value'
 import { clearTabLoad } from './tab-load'
 import { resetOpenTimeline } from './open-timeline'
 import { clearLocalQueue } from './queue'
-import { setTabUsage } from './session-usage'
+import { setTabCost, setTabUsage } from './session-usage'
 import { pickedEffortByTab, tabActivity, tabHibernation, tabWaiting } from './ui'
 
 /** Only a closed tab loses this state. Reconnects and history eviction keep it. */
@@ -19,6 +19,7 @@ export function forgetTabSignals(id: string): void {
     dropSegmentIndex(id)
     forgetCompactSegments(id)
     setTabUsage(id, null)
+    setTabCost(id, null)
     removeTabValue(lastSendAt, id)
     removeTabValue(tabPromptReady, id)
     removeTabValue(tabPromptVisible, id)

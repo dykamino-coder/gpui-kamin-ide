@@ -24,6 +24,7 @@ export const CONSOLE_OUTPUT = 'pty-output'
 const NEUTRAL = new Set([
   'pty-output', 'streaming-entry', 'streaming-delta', 'streaming-status', 'jsonl-entries',
   'jsonl-subagent-entries', 'jsonl-status', 'jsonl:boundaries-result', 'jsonl:older-page', 'session:usage',
+  'session:cost',
 ])
 
 /** The fields of a capability statement; one with any other field (`known`,
