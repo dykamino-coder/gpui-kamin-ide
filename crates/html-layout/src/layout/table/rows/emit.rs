@@ -101,8 +101,14 @@ fn push_cell_wrapped(
     opts: &RenderOpts,
 ) {
     let CellContent { cell, inside, d } = content;
+    let (_identity, owner, number) = crate::layout::retained::capture::element_identity(opts, cell);
     let frame = opts.cx.frame();
-    let mut built = d.children(inside).into_any_element();
+    let mut built = crate::layout::retained::capture::wrap(
+        d.children(inside).into_any_element(),
+        owner,
+        number,
+        opts.frag.layout_capture.clone(),
+    );
     // Also without own transform: a `preserve-3d` cell or one under a
     // 3D row needs its wrapper for the context chain.
     let build = &opts.cx.contracts.build;

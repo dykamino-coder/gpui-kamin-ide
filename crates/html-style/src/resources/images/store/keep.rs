@@ -40,7 +40,7 @@ impl ImageStore {
         }
         // SVG rasters stay: their keys hold every input by content and resource
         // revision, and their cache has its own budget.
-        self.revision += 1;
+        self.changed();
     }
 
     /// The request `id` is used in this revision.

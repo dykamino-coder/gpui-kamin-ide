@@ -224,6 +224,7 @@ mod vertical_inline;
 mod element;
 pub(crate) mod probes;
 pub use crate::text::paragraph::probes::*;
+pub(crate) use model::layout_output::row::RowOutput;
 pub(super) mod measure;
 pub(crate) use crate::text::paragraph::measure::*;
 pub(super) mod breaking;

@@ -28,6 +28,8 @@ mod diagnostics_tests;
 mod early_tests;
 #[cfg(feature = "heap-report")]
 mod heap;
+#[cfg(feature = "engine-bench")]
+mod layout_pass_bench;
 #[cfg(test)]
 mod resource_diagnostics_tests;
 #[cfg(feature = "engine-bench")]

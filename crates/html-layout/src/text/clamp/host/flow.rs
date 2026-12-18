@@ -15,7 +15,7 @@ use std::rc::Rc;
 
 #[derive(Clone)]
 pub struct ClampFlow {
-    node: FlowNode,
+    pub(super) node: FlowNode,
     content: Rc<FlowMeasure>,
 }
 

@@ -108,7 +108,10 @@ fn nested_and_reversed_smooth_frames_only_translate(cx: &mut TestAppContext) {
             }
         }
         let journal = crate::why::take().journal;
-        assert!(journal.scroll_animation_frames > 1);
+        assert!(
+            journal.scroll_animation_frames > 1,
+            "reversed={reversed}, classic={classic}, perspective={perspective}: {journal:?}"
+        );
         assert_eq!(journal.scroll_animation_builds, 0);
     }
 }

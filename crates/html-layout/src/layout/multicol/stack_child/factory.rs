@@ -40,6 +40,7 @@ pub(super) fn new(
     let copy = copy.clone();
     std::rc::Rc::new(move |first: bool, part: usize, band: bool| {
         let mut opts = opts.in_stack_copy();
+        super::fragment_address(&mut opts, copy.node_id, part, band);
         // The column box is the containing block of the copy (css-multicol-1
         // §2): its widths are the column's own, not reads of the widths
         // outside the multicol container (`BoxConstraints::track_widths`).
@@ -69,26 +70,29 @@ pub(super) fn new(
             Some((dec, geom, end)) => (Some(*dec), geom.clone(), *end),
             None => (None, Vec::new(), over),
         };
-        escaped.wrap(build::build_copy(
-            &opts,
-            col_vert,
-            col_rl,
-            kid_w,
-            &frag_geom,
-            dec,
-            &merged,
-            &copy,
-            h,
-            over,
-            nest_row,
-            nest_phase_k,
-            &inner,
-            whole,
-            first,
-            part,
-            band,
-            &report,
-        ))
+        let el = crate::layout::retained::capture::build(&opts, copy.node_id, || {
+            build::build_copy(
+                &opts,
+                col_vert,
+                col_rl,
+                kid_w,
+                &frag_geom,
+                dec,
+                &merged,
+                &copy,
+                h,
+                over,
+                nest_row,
+                nest_phase_k,
+                &inner,
+                whole,
+                first,
+                part,
+                band,
+                &report,
+            )
+        });
+        escaped.wrap(el)
     })
 }
 

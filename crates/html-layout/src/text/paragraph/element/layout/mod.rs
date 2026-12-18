@@ -38,7 +38,7 @@ impl Paragraph {
                 .as_ref()
                 .is_some_and(|info| !info.names.is_empty())
         });
-        if (!self.emph_spans.is_empty() || inline_anchor)
+        if (!self.emph_spans.is_empty() || inline_anchor || self.layout_flow.is_some())
             && self.run_metrics.len() != self.runs.len()
         {
             self.refresh_run_metrics(window);
@@ -132,16 +132,7 @@ impl Paragraph {
         } else {
             probe_measure::Probe::Built(make_probe(settings.into_probe()))
         };
-        // A solved-layout mode keeps the lines the measure publishes to the
-        // fragmentation flow with the geometry (`fragment::LineFlowOutputs`).
-        if let Some(flow) = self
-            .fragment
-            .as_ref()
-            .filter(|_| window.wants_leaf_outputs())
-        {
-            let outputs = crate::text::paragraph::fragment::LineFlowOutputs(flow.node.clone());
-            window.set_next_leaf_outputs(std::rc::Rc::new(outputs));
-        }
+        self.offer_layout_output(window);
         // A far block's kept measure shrinks to its plain form
         // (`probe_measure::ProbeMeasure::compact`).
         let id = window.request_measured_layout_with_measure(

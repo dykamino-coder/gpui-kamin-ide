@@ -638,20 +638,8 @@ struct TextLayoutInner {
     bounds: Option<Bounds<Pixels>>,
 }
 
-/// KaminIDE patch: the lines a text leaf measured travel with its solved
-/// geometry: a served frame paints them without measuring.
-impl crate::LeafOutputs for TextLayout {
-    fn outputs(&self) -> Option<Rc<dyn std::any::Any>> {
-        let inner = self.0.borrow().clone()?;
-        Some(Rc::new(inner))
-    }
-
-    fn inherit(&self, outputs: &Rc<dyn std::any::Any>) {
-        if let Some(inner) = outputs.downcast_ref::<TextLayoutInner>() {
-            *self.0.borrow_mut() = Some(inner.clone());
-        }
-    }
-}
+#[path = "text/solved.rs"]
+mod solved;
 
 impl TextLayout {
     fn layout(

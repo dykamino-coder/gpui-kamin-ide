@@ -54,7 +54,7 @@ fn solve(window: &mut Window, cx: &mut gpui::App, root: LayoutId, w: f32, h: f32
 }
 
 #[gpui::test]
-fn relative_percentages_and_paint_placement_do_not_move_fragmentation(
+fn relative_percentages_and_explicit_placement_have_separate_coordinates(
     cx: &mut gpui::TestAppContext,
 ) {
     let cx = cx.add_empty_window();
@@ -97,9 +97,21 @@ fn relative_percentages_and_paint_placement_do_not_move_fragmentation(
                     );
                     assert_ne!(geometry.relative_offset, point(px(0.), px(0.)));
                     window.set_layout_root_origin(root, point(px(100.), px(200.)));
+                    let translated = shifted.read(window).unwrap();
+                    assert_eq!(
+                        translated.normal.origin,
+                        geometry.normal.origin + point(px(100.), px(200.))
+                    );
+                    assert_eq!(translated.relative_offset, geometry.relative_offset);
+                    assert_eq!(translated.space, geometry.space);
                     window.set_layout_placed_origin(shifted.id, point(px(40.), px(60.)));
                     window.with_element_offset(point(px(50.), px(70.)), |window| {
-                        assert_eq!(shifted.read(window), Some(geometry));
+                        let placed = shifted.read(window).unwrap();
+                        assert_eq!(placed.normal.origin, point(px(40.), px(60.)));
+                        assert_eq!(placed.normal.size, geometry.normal.size);
+                        assert_eq!(placed.relative_offset, point(px(0.), px(0.)));
+                        assert_eq!(placed.content_size, geometry.content_size);
+                        assert_eq!(placed.space, geometry.space);
                     });
                     gpui::div()
                 },

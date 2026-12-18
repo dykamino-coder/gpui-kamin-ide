@@ -100,6 +100,9 @@ impl ColumnStack {
                 cx,
             );
             el.prepaint_at(point(px(0.0), px(0.0)), window, cx);
+            let physical = axis_box(axis, bounds.origin, block_avail, c as f32 * step,
+                col_w, ry + f.y, f.h);
+            self.publish_slice(f, Bounds::new(physical.origin + point(px(rel.0), px(rel.1)), physical.size));
         }
         // Спаннер — во всю СТРОЧНУЮ сторону коробки.
         for &(kid, sy) in &spans {

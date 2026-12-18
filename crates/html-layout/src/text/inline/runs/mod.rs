@@ -122,9 +122,16 @@ pub fn text_and_runs(
             Piece::Overlay(..) | Piece::Atom(_) => {}
         }
     }
-    // OOF-only paragraphs retain a static point without creating a line.
-    (!text.is_empty() || pieces.iter().any(|p| matches!(p, Piece::Overlay(..))))
-        .then_some((text, runs))
+    // Empty inline boxes and OOF anchors retain geometry without creating a line.
+    let retains_geometry = text.is_empty()
+        && pieces.iter().any(|piece| match piece {
+            Piece::Overlay(..) => true,
+            Piece::Text { style, .. } => {
+                gpui::document_layout_naming() && style.reset_context.spacer_edge.is_some()
+            }
+            Piece::Atom(_) => false,
+        });
+    (!text.is_empty() || retains_geometry).then_some((text, runs))
 }
 
 /// Шрифт струта абзаца — тот же, каким набирался бы текст самого блока.

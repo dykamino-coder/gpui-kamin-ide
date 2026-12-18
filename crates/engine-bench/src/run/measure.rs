@@ -26,6 +26,21 @@ pub(crate) async fn measure(
     // Work samples of each mode stay numbers until the report is printed.
     let mut work_samples = Vec::with_capacity(3);
     let mut frames = Frames::new(args)?;
+    if matches!(
+        args.mode,
+        Mode::LayoutPass | Mode::LayoutRecord | Mode::DocumentLayout
+    ) {
+        let name = match args.mode {
+            Mode::LayoutRecord => "layout-record",
+            Mode::DocumentLayout => "document-layout",
+            _ => "layout-pass",
+        };
+        modes.insert(
+            name.into(),
+            super::layout_pass::run(cx, window, fonts, args, luid)?,
+        );
+        return Ok((modes, frames));
+    }
     let mut snapshot_pending = args.snapshot.as_deref();
     if matches!(
         args.mode,

@@ -1,8 +1,8 @@
 //! Текст колонок: сбор, нормализация пробелов и построение колонок по разрезам.
 
+use super::text_row::build_row;
 use crate::dom::Node;
 use crate::dom::text_content::split_nodes;
-use crate::dom::whitespace::is_blank;
 use crate::layout::options::RenderOpts;
 use crate::style::computed::BoxStyle;
 use gpui::{AnyElement, IntoElement, ParentElement, Styled, div, px};
@@ -65,6 +65,7 @@ pub(super) fn normalized_text(raw_plain: &str) -> (String, Vec<(usize, usize)>) 
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn build_text_columns(
+    source_node: u64,
     stretch: Option<f32>,
     norm_to_raw: &[(usize, usize)],
     lead: usize,
@@ -112,11 +113,15 @@ pub(super) fn build_text_columns(
     // Разрез по жёсткому разрыву оставляет сам <br> в начале хвоста
     // (нулевая длина ставит его после разреза) — новая колонка
     // начиналась бы с пустой строки.
-    for part in parts.iter_mut().skip(1) {
+    for index in 1..parts.len() {
+        let (before, after) = parts.split_at_mut(index);
+        let part = &mut after[0];
         while let Some(first) = part.first() {
             match first {
                 Node::Element(e) if e.tag == "br" => {
-                    part.remove(0);
+                    // The consumed break belongs to the preceding column's
+                    // last line; moving it preserves its own zero-width box.
+                    before[index - 1].push(part.remove(0));
                 }
                 Node::Text(t) if t.trim_matches(css_ws).is_empty() => {
                     part.remove(0);
@@ -127,6 +132,8 @@ pub(super) fn build_text_columns(
     }
     if rows.is_empty() {
         return build_row(
+            source_node,
+            0,
             stretch,
             gap,
             rule_owned,
@@ -144,6 +151,8 @@ pub(super) fn build_text_columns(
         let columns = parts.by_ref().take(row.end - row.start).collect();
         container = container.child(div().absolute().left_0().top(px(row.y)).w(width).child(
             build_row(
+                source_node,
+                row.start,
                 Some(row.block),
                 gap,
                 rule_owned,
@@ -156,79 +165,4 @@ pub(super) fn build_text_columns(
         ));
     }
     container.into_any_element()
-}
-
-#[allow(clippy::too_many_arguments)]
-fn build_row(
-    stretch: Option<f32>,
-    gap: f32,
-    rule_owned: Option<(f32, crate::style::values::value::Color)>,
-    parts: Vec<Vec<Node>>,
-    inherited_owned: &BoxStyle,
-    opts_owned: &RenderOpts,
-    used: usize,
-    width: gpui::Pixels,
-) -> AnyElement {
-    // Ширина колонки и линейки — от used count: контента может быть
-    // меньше, чем колонок (rule-001: две колонки, две строки).
-    let n_cols = used.max(parts.len());
-    // §3.4 (11): `max(0, …)` — при промежутках шире коробки колонка нулевой
-    // ширины, а не отрицательной (`multicol-gap-large-001`: 4 × 80 в 220).
-    // Переполняющие колонки (`column-fill: auto`, разрезов больше, чем
-    // колонок) ширину не делят: они той же ширины за краем коробки
-    // (css-multicol-1 §8.2).
-    let w_cols = if used > 0 { used } else { n_cols };
-    let inner = ((f32::from(width) - gap * (w_cols - 1) as f32) / w_cols as f32).max(0.0);
-    // Линейка между колонками (`column-rule`, css-multicol §4):
-    // абсолютный держатель по центру промежутка на всю высоту ряда —
-    // линейка шире промежутка накрывает соседние колонки (rule-001),
-    // а при недозаполненных колонках всё равно тянется на всю их
-    // высоту (rule-004). Рисуется ДО колонок: под контентом.
-    let rule = rule_owned.filter(|(w, _)| *w > 0.0);
-    let mut row = div().flex().flex_row().w(width).gap_x(px(gap)).relative();
-    if let Some((rw, color)) = rule {
-        if let Some(h) = stretch {
-            row = row.min_h(px(h));
-        }
-        // css-multicol-1 §column-gaps-and-rules: «Column rules are only
-        // drawn between two columns that both have content» (Blink
-        // `PaintColumnRules` рисует между соседними column box, а их заводит
-        // только под содержимое). Прежде линейка стояла у каждой колонки
-        // used count: `multicol-count-computed-003/005` (4 слова в 3
-        // колонках, вторая линейка лишняя), `columnfill-auto-max-height-
-        // 001/002` (всё в первой колонке, красная линейка у пустых).
-        let filled = parts
-            .iter()
-            .filter(|p| p.iter().any(|n| !is_blank(n)))
-            .count()
-            .min(n_cols);
-        for i in 0..filled.saturating_sub(1) {
-            let center = inner * (i as f32 + 1.0) + gap * i as f32 + gap / 2.0;
-            row = row.child(
-                div()
-                    .absolute()
-                    .left(px(center - rw / 2.0))
-                    .top_0()
-                    .bottom_0()
-                    .w(px(rw))
-                    .bg(color.to_hsla()),
-            );
-        }
-    }
-    for part in parts.into_iter() {
-        row =
-            row.child(
-                div()
-                    .w(px(inner))
-                    .flex_shrink_0()
-                    .flex()
-                    .flex_col()
-                    .children(opts_owned.cx.contracts.build.blocks(
-                        &part,
-                        inherited_owned,
-                        opts_owned,
-                    )),
-            );
-    }
-    row.into_any_element()
 }

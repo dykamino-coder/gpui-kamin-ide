@@ -16,7 +16,10 @@
 //! soon as a frame requested a tree the recording had not, and a frame that
 //! skips far boxes requests fewer trees by design.
 
-mod identity;
+pub(crate) mod identity;
+mod accepted;
+pub use accepted::{AcceptedLayout, SolvedFragment};
+mod heap;
 mod record;
 mod session;
 mod work;
@@ -24,10 +27,10 @@ mod work;
 #[cfg(test)]
 mod tests;
 
-pub use identity::{LayoutIdentity, enter_layout_identity, solved_layout_measure, with_layout_identity};
+pub use identity::{document_layout_naming, LayoutFragmentIdentity, enter_layout_fragment_path, enter_layout_fragment, LayoutIdentity, enter_layout_identity, solved_layout_measure, with_layout_identity};
 pub(crate) use identity::{Phase, enter_measure, enter_phase};
 pub(crate) use record::{Read, SolvedNode};
-pub use record::{LeafOutputs, SolvedLayout, SolvedMode};
+pub use record::{LeafOutputs, OutputHeapReporter, SolvedLayout, SolvedMode};
 pub(crate) use session::Session;
 pub(crate) use work::{count, miss};
 pub use work::{LayoutWork, layout_work, take_solved_misses};

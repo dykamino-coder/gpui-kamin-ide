@@ -14,7 +14,8 @@ mod atom_cx;
 use crate::animation::frames::bake_frozen;
 use crate::dom::Element;
 use crate::hooks::IntoHooked;
-use crate::layout::atom::atom_element;
+use crate::layout::atom::atom_element_contents;
+mod publication;
 use crate::layout::positioned::static_position::at_static_position;
 use crate::layout::replaced::replaced_content;
 use crate::layout::writing_mode::rotated_atom;
@@ -50,14 +51,16 @@ pub(crate) fn atom_piece(
                 cx.clamp.atom_depth + 1
             };
     });
-    atom_piece_in(
-        e,
-        inherited,
-        &child_opts,
-        flow_text,
-        atom_cx.in_inline_cb,
-        ruby,
-    )
+    publication::build(e, &child_opts, || {
+        atom_piece_in(
+            e,
+            inherited,
+            &child_opts,
+            flow_text,
+            atom_cx.in_inline_cb,
+            ruby,
+        )
+    })
 }
 
 fn atom_piece_in(
@@ -236,7 +239,7 @@ fn atom_piece_in(
         .then(crate::layout::positioned::containing_block::LineBoxSlot::default);
     let offer = in_inline_cb.then(crate::text::inline::InlineCbOffer::offered);
     let opts = &*atom_cx::atom_opts(opts, ruby, &line_box, &offer);
-    let built = atom_element(e, inherited, opts);
+    let built = atom_element_contents(e, inherited, opts);
     let abs_cb = offer.as_ref().is_some_and(|o| o.taken());
     built.map(|el| decorate_atom(el, e, inherited, original_margin, abs_cb, line_box, frame))
 }

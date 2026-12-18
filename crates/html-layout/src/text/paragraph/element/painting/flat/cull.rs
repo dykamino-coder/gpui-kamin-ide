@@ -202,3 +202,14 @@ fn bleed(p: &Paragraph, segs: &[Seg], pads: &[(f32, f32)], window: &mut Window) 
         .fold(0., f32::max);
     glyph + offset + boxes + shift + px(rel + pads) + p.line_height + px(2.)
 }
+
+impl Paragraph {
+    pub(crate) fn layout_ink_bleed(
+        &self,
+        segs: &[Seg],
+        pads: &[(f32, f32)],
+        window: &mut Window,
+    ) -> Pixels {
+        bleed(self, segs, pads, window) + px(DECORATION_REACH)
+    }
+}

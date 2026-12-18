@@ -47,8 +47,10 @@ pub fn as_wrapped_row(
     turned: Option<bool>,
     // Слои содержащих блоков сборки (`PositioningContext::state`): куда уходят
     // внепоточные куски строки.
-    cx: &crate::layout::cx::LayoutCx,
+    opts: &crate::layout::options::RenderOpts,
 ) -> AnyElement {
+    let cx = &opts.cx;
+    let mut output = crate::text::paragraph::RowOutput::new(&pieces, opts);
     use crate::style::computed::{Align, TextAlign};
     // `vertical-align` в строке: умолчание — базовая линия, но `middle`,
     // `top` и `bottom` встречаются и раньше не доезжали никуда, кроме
@@ -176,25 +178,33 @@ pub fn as_wrapped_row(
                 glued.style().percent_basis_from_parent = Some(true);
             }
             for p in group {
+                if output.boundary(&p, opts) {
+                    continue;
+                }
                 glued = match p {
-                    Piece::Atom(el) => glued.child(el),
+                    Piece::Atom(el) => glued.child(output.piece(el)),
                     Piece::Overlay(_, how)
                         if how.cb_marker.is_some() || how.box_marker.is_some() =>
                     {
                         glued
                     }
                     Piece::Overlay(el, how) => glued.child(overlay_in_row(el, how, turned, cx)),
-                    Piece::Text { text, style } => glued.child(render_text(text, &style)),
+                    Piece::Text { text, style } => {
+                        glued.child(output.piece(render_text(text, &style)))
+                    }
                 };
             }
             row = row.child(glued);
             continue;
         }
         for p in group {
+            if output.boundary(&p, opts) {
+                continue;
+            }
             row = match p {
                 Piece::Atom(el) => {
                     line_empty = false;
-                    row.child(el)
+                    row.child(output.piece(el))
                 }
                 Piece::Overlay(_, how) if how.cb_marker.is_some() || how.box_marker.is_some() => {
                     row
@@ -219,7 +229,7 @@ pub fn as_wrapped_row(
                             if w.chars().any(|c| !matches!(c, ' ' | '\u{200b}')) {
                                 line_empty = false;
                             }
-                            row = row.child(render_text(w.to_string(), &style));
+                            row = row.child(output.piece(render_text(w.to_string(), &style)));
                         }
                     }
                     row
@@ -227,5 +237,5 @@ pub fn as_wrapped_row(
             };
         }
     }
-    row.into_any_element()
+    output.row(row.into_any_element())
 }

@@ -16,13 +16,11 @@ pub struct IntrinsicInput {
     pub em: f32,
     pub fonts: u64,
     pub images: u64,
+    pub resources: u64,
     pub vertical: bool,
 }
 
-/// То же поэлементное равенство, что у derive, в порядке цены: скаляры
-/// первыми, стиль — сначала по адресу опубликованного снимка. Смена
-/// viewport или ширины блока (relayout) отвергается без глубокого
-/// сравнения `Computed`, равный по значению новый снимок по-прежнему совпадает.
+/// Compare geometry dependencies first; paint-only style changes reuse sizes.
 impl PartialEq for IntrinsicInput {
     fn eq(&self, other: &Self) -> bool {
         self.viewport == other.viewport
@@ -30,21 +28,26 @@ impl PartialEq for IntrinsicInput {
             && self.em == other.em
             && self.fonts == other.fonts
             && self.images == other.images
+            && self.resources == other.resources
             && self.vertical == other.vertical
             && self.styles.len() == other.styles.len()
             && self
                 .styles
                 .iter()
                 .zip(&other.styles)
-                .all(|(a, b)| Rc::ptr_eq(a, b) || a == b)
+                .all(|(a, b)| Rc::ptr_eq(a, b) || a.same_layout(b))
     }
 }
 
 #[derive(Default)]
-pub(super) struct IntrinsicCache(Cell<Option<Rc<Entry>>>);
+pub(super) struct IntrinsicCache {
+    epoch: Cell<u64>,
+    entry: Cell<Option<Rc<Entry>>>,
+}
 
 #[derive(Debug)]
 struct Entry {
+    epoch: u64,
     input: IntrinsicInput,
     sizes: IntrinsicSizes,
 }
@@ -59,27 +62,30 @@ impl std::fmt::Debug for IntrinsicCache {
 
 impl IntrinsicCache {
     fn entry(&self) -> Option<Rc<Entry>> {
-        // Запись неизменяема: Cell передаёт владение указателем, а не выдаёт
-        // изменяемый доступ к данным узла. До возврата слот восстановлен.
-        let entry = self.0.take();
-        self.0.set(entry.clone());
+        // The immutable entry is restored before returning its shared handle.
+        let entry = self.entry.take();
+        self.entry.set(entry.clone());
         entry
     }
 
     pub(super) fn dirty(&self) {
-        if let Some(entry) = self.0.take() {
+        self.epoch.set(self.epoch.get().wrapping_add(1));
+        if let Some(entry) = self.entry.take() {
             entry.sizes.set(None);
         }
     }
 
-    pub(super) fn sizes(&self, input: IntrinsicInput) -> IntrinsicSizes {
+    pub(super) fn sizes(&self, mut input: IntrinsicInput) -> IntrinsicSizes {
         if let Some(entry) = self.entry()
+            && entry.epoch == self.epoch.get()
             && entry.input == input
         {
             return entry.sizes.clone();
         }
         let sizes = IntrinsicSizes::default();
-        self.0.set(Some(Rc::new(Entry {
+        input.styles.shrink_to_fit();
+        self.entry.set(Some(Rc::new(Entry {
+            epoch: self.epoch.get(),
             input,
             sizes: sizes.clone(),
         })));
@@ -93,11 +99,11 @@ mod tests;
 #[cfg(feature = "heap-report")]
 impl kamin_heap::HeapSize for IntrinsicCache {
     fn heap_size(&self, ops: &mut kamin_heap::Ops) -> usize {
-        let entry = self.0.take();
-        let bytes = entry
-            .as_ref()
-            .map_or(0, |entry| ops.shallow(Rc::as_ptr(entry)));
-        self.0.set(entry);
-        bytes
+        let Some(entry) = self.entry() else { return 0 };
+        let bytes = ops.shallow(Rc::as_ptr(&entry));
+        if bytes == 0 {
+            return 0;
+        }
+        bytes + entry.input.styles.heap_size(ops) + ops.shallow(Rc::as_ptr(&entry.sizes))
     }
 }

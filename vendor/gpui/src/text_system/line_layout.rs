@@ -557,52 +557,10 @@ impl FrameCache {
     }
 }
 
-thread_local! {
-    /// KaminIDE patch: see [`with_layouts_released`].
-    static LAYOUTS_RELEASED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
-pub(crate) fn layouts_released() -> bool {
-    LAYOUTS_RELEASED.with(|released| released.get())
-}
-
-thread_local! {
-    /// KaminIDE patch: see [`with_layouts_sealed`].
-    static LAYOUTS_SEALED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
-fn layouts_sealed() -> bool {
-    LAYOUTS_SEALED.with(|sealed| sealed.get())
-}
-
-/// KaminIDE patch: run `f` with the frame caches sealed: a hit is handed out
-/// where it is (a hit of the previous frame stays there), a miss is not
-/// cached. For a layout pass between frames (`Window::with_layout_read`):
-/// the caches neither grow nor lose the lines the next frame looks up.
-pub(crate) fn with_layouts_sealed<R>(f: impl FnOnce() -> R) -> R {
-    let outer = LAYOUTS_SEALED.with(|sealed| sealed.replace(true));
-    let result = f();
-    LAYOUTS_SEALED.with(|sealed| sealed.set(outer));
-    result
-}
-
-/// KaminIDE patch: exchange the release scope with `released` (deferred
-/// paint runs in the scope it was captured in, `PaintCtx`).
-pub(crate) fn swap_layouts_released(released: &mut bool) {
-    *released = LAYOUTS_RELEASED.with(|scope| scope.replace(*released));
-}
-
-/// KaminIDE patch: run `f` with the line layouts it looks up released from
-/// the frame caches: a hit is handed out and dropped from the cache, a miss
-/// is not cached. For paint that the next frames will not repeat (a host
-/// that keeps a block's layout and stops painting it), so its shaped lines
-/// do not outlive the paint by a frame.
-pub(crate) fn with_layouts_released<R>(f: impl FnOnce() -> R) -> R {
-    let outer = LAYOUTS_RELEASED.with(|released| released.replace(true));
-    let result = f();
-    LAYOUTS_RELEASED.with(|released| released.set(outer));
-    result
-}
+#[path = "line_layout/scopes.rs"]
+mod scopes;
+use scopes::layouts_sealed;
+pub(crate) use scopes::{layouts_released, swap_layouts_released, with_layouts_released, with_layouts_sealed};
 
 #[derive(Clone, Default, PartialEq)]
 pub(crate) struct LineLayoutIndex {

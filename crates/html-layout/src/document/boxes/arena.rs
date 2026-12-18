@@ -76,6 +76,15 @@ impl Arena {
             .flatten()
     }
 
+    pub(super) fn id_at(&self, slot: u32) -> Option<BoxId> {
+        let entry = self.slots.get(slot as usize)?;
+        entry.value.as_ref()?;
+        Some(BoxId {
+            slot,
+            generation: entry.generation,
+        })
+    }
+
     pub(super) fn prepared(&mut self, id: BoxId, prepared: Option<super::finish::Prepared>) {
         let Some(slot) = self.slots.get_mut(id.slot as usize) else {
             return;

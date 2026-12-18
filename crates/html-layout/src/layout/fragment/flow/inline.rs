@@ -7,7 +7,7 @@ use crate::layout::fragment::token::space::BreakAppeal;
 use crate::layout::fragment::token::{Error, Space, Token, TokenId, TokenStore};
 use crate::tolerance::COORD_EPS;
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 #[test_pub(item, fields(lines))]
 pub(crate) struct Inline {
     pub(crate) scope: Vec<usize>,

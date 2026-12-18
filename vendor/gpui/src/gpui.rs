@@ -318,7 +318,7 @@ pub use text_system::FontStretch;
 pub(crate) use tab_stop::*;
 use taffy::TaffyLayoutEngine;
 pub use solved::{
-    LayoutIdentity, LayoutWork, LeafOutputs, SolvedLayout, SolvedMode, enter_layout_identity, layout_work,
+    AcceptedLayout, SolvedFragment, LayoutFragmentIdentity, document_layout_naming, enter_layout_fragment_path, enter_layout_fragment, LayoutIdentity, LayoutWork, LeafOutputs, OutputHeapReporter, SolvedLayout, SolvedMode, enter_layout_identity, layout_work,
     solved_layout_measure, take_solved_misses, with_layout_identity,
 };
 pub use taffy::{AvailableSpace, FinalLayout, FlexItemLayout, FlexLayout, FlexLineLayout, LayoutEpoch, LayoutId, LayoutMeasurement, LayoutSpace, LayoutTreeId, CompactMeasure, Measure, MeasuredBox, MeasuredContent, MeasuredStaticPosition, RowItemBaseline, LineFit};

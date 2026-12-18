@@ -49,7 +49,7 @@ fn frame_storage_of_paragraph_and_prepared_indexes_stays_bounded() {
     // Абзацы и их индексы живут до конца кадра в каждой сборке ячейки и
     // щупа: рост этих размеров умножается на число абзацев страницы.
     assert!(size_of::<Prepared>() <= 512);
-    assert!(size_of::<Paragraph>() <= 1600);
+    assert!(size_of::<Paragraph>() <= 1600, "{}", size_of::<Paragraph>());
 }
 
 #[test]

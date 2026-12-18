@@ -6,6 +6,7 @@
 mod adapter;
 mod arena;
 mod by_node;
+mod by_synthetic;
 test_pub_mod! { mod epochs; }
 pub(crate) use epochs::Epochs;
 mod finish;
@@ -16,7 +17,10 @@ mod heap;
 pub mod inline;
 #[cfg(test)]
 mod key_tests;
+mod layout_key;
+mod layout_pass;
 mod level;
+pub use layout_key::LayoutOwnerKey;
 mod links;
 mod publish;
 mod reuse;
@@ -58,10 +62,13 @@ pub struct BoxTree {
     /// The first box of each keyed source element (`Element::node_id`):
     /// layout finds its box in O(1); fragment copies share it.
     by_node: by_node::ByNode,
+    by_synthetic: by_synthetic::BySynthetic,
     first: BoxId,
     epoch: u64,
     /// Publication number for the layout epochs (`Epochs`).
     clock: u32,
+    /// Advances at geometry-affecting writes; clean reads never walk root owners.
+    geometry_revision: u64,
     finished: Option<(u64, crate::text::inline::normalization::Inputs)>,
     /// The flows the last publication walked, until a frame prepares them.
     visited: finish::Visited,
@@ -72,6 +79,11 @@ pub struct BoxTree {
 impl BoxTree {
     pub fn is_empty(&self) -> bool {
         !self.first.is_some()
+    }
+
+    /// Number of live boxes; vacant arena slots do not own layout results.
+    pub fn live_count(&self) -> usize {
+        self.arena.iter().count()
     }
 
     /// The one mutable entry to a document's box tree. Used styles in it are
@@ -140,6 +152,7 @@ impl BoxTree {
         }
         self.first = BoxId::NONE;
         self.by_node.clear();
+        self.by_synthetic = Default::default();
         self.flows.clear();
         self.publish_document(nodes, None, values);
     }

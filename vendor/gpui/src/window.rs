@@ -136,6 +136,7 @@ mod retained_layout_inputs;
 pub use retained_layout_inputs::RetainedLayoutInputs;
 mod retained_layout;
 mod solved_layout;
+mod layout_prepaint;
 mod update_rendering;
 pub use update_rendering::ElementPlace;
 pub use retained_layout::{ElementIdContext, ElementLayoutContext, RetainedLayout};
@@ -1552,6 +1553,10 @@ pub struct Window {
     pub(crate) scroll_interest_margin: Pixels,
     /// KaminIDE patch: the solved-layout mode and its frame state (`set_solved_layout`).
     pub(crate) solved: std::cell::RefCell<Option<crate::solved::Session>>,
+    // KaminIDE patch: uncropped document prepaint between frames.
+    pub(crate) layout_prepaint_active: bool,
+    // KaminIDE patch: final layout publication is independent of element visitation.
+    pub(crate) final_layout_observer: Option<Rc<dyn Fn(&Window)>>,
     /// KaminIDE patch: the key space and clip chain of hit entries painted now (`hit_entries`).
     pub(crate) hit_space: u64,
     /// KaminIDE patch: the effect of the live group paint_group opens now
@@ -2538,6 +2543,8 @@ impl Window {
             content_mask_stack: Vec::new(),
             scroll_interest_margin: Pixels::ZERO,
             solved: Default::default(),
+            layout_prepaint_active: false,
+            final_layout_observer: None,
             hit_space: 0,
             live_reach: None,
             hit_clip: None,
@@ -5460,21 +5467,6 @@ impl Window {
         self.element_opacity
     }
 
-    /// Obtain the current content mask. This method should only be called during element drawing.
-    pub fn content_mask(&self) -> ContentMask<Pixels> {
-        self.invalidator.debug_assert_paint_or_prepaint();
-        if let Some(mask) = self.segment_capture_mask() { return mask; }
-        self.content_mask_stack
-            .last()
-            .cloned()
-            .unwrap_or_else(|| ContentMask {
-                bounds: Bounds {
-                    origin: Point::default(),
-                    size: self.viewport_size,
-                },
-            })
-    }
-
     /// Provide elements in the called function with a new namespace in which their identifiers must be unique.
     /// This can be used within a custom element to distinguish multiple sets of child elements.
     pub fn with_element_namespace<R>(
@@ -7392,6 +7384,7 @@ impl Window {
         layout_engine.compute_layout(layout_id, available_space, self, cx);
         self.layout_engine = Some(layout_engine);
         self.solved_computed(layout_id);
+        self.notify_final_layout();
     }
 
     /// KaminIDE patch: дробное абсолютное место корня отдельного дерева
@@ -7406,6 +7399,7 @@ impl Window {
             .as_mut()
             .unwrap()
             .set_root_origin(layout_id, origin, scale_factor);
+        self.notify_final_layout();
     }
 
     /// Place a laid out subtree at its final absolute origin before rounding.
@@ -7420,6 +7414,7 @@ impl Window {
             .as_mut()
             .unwrap()
             .set_placed_origin(layout_id, origin, scale_factor);
+        self.notify_final_layout();
     }
 
     /// KaminIDE patch: cap the margin-box inline size of a child of a layout

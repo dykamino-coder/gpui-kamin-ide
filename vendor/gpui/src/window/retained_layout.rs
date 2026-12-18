@@ -48,7 +48,27 @@ impl Default for RetainedLayout {
 /// them for the life of the process. Dropping the engines at the frame
 /// boundary ends every such cycle, as an arena reset does.
 pub(super) fn release_frame_layouts() {
-    let layouts = FRAME_LAYOUTS.with(|layouts| std::mem::take(&mut *layouts.borrow_mut()));
+    release_layouts_since(0);
+}
+
+/// An isolated read owns only the engines registered after it entered.
+/// Releasing those engines breaks callback cycles without touching a prepared frame.
+pub(super) struct ReadLayouts(usize);
+
+impl ReadLayouts {
+    pub(super) fn enter() -> Self {
+        Self(FRAME_LAYOUTS.with(|layouts| layouts.borrow().len()))
+    }
+}
+
+impl Drop for ReadLayouts {
+    fn drop(&mut self) {
+        release_layouts_since(self.0);
+    }
+}
+
+fn release_layouts_since(start: usize) {
+    let layouts = FRAME_LAYOUTS.with(|layouts| layouts.borrow_mut().split_off(start));
     for layout in layouts {
         let Some(engine) = layout.upgrade() else {
             continue;
@@ -99,9 +119,9 @@ impl Window {
         context: &ElementLayoutContext,
         f: impl FnOnce(&mut Window) -> R,
     ) -> R {
-        context
-            .scope
-            .enter(self, |window| window.with_element_id_context(&context.identity, f))
+        context.scope.enter(self, |window| {
+            window.with_element_id_context(&context.identity, f)
+        })
     }
 
     /// Входит в цепочку подготовленного поддерева без повтора paint-состояния.
@@ -110,7 +130,10 @@ impl Window {
         context: &ElementIdContext,
         f: impl FnOnce(&mut Window) -> R,
     ) -> R {
-        let outer = std::mem::replace(&mut self.element_id_stack, context.0.iter().cloned().collect());
+        let outer = std::mem::replace(
+            &mut self.element_id_stack,
+            context.0.iter().cloned().collect(),
+        );
         self.with_restore(
             outer,
             |window, outer| std::mem::swap(&mut window.element_id_stack, outer),
@@ -173,7 +196,10 @@ impl Window {
         let outer = std::mem::replace(&mut self.layout_owner, retained.clone());
         *outer.0.borrow_mut() = self.layout_engine.take();
         self.layout_engine = retained.0.borrow_mut().take();
-        let restore = Restore { window: self, outer };
+        let restore = Restore {
+            window: self,
+            outer,
+        };
         f(restore.window)
     }
 }

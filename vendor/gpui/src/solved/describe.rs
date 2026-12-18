@@ -15,6 +15,7 @@ impl Session {
             .collect();
         passes.sort_unstable();
         let parent = self.parent(index).map(|p| self.identity(p));
-        format!("{identity:#x} pass {pass} (recorded {passes:?}, parent {parent:x?})")
+        let fragment = record.names.as_ref().and_then(|names| names.borrow().identity(identity));
+        format!("{identity:#x} {fragment:?} pass {pass} (recorded {passes:?}, parent {parent:x?})")
     }
 }
