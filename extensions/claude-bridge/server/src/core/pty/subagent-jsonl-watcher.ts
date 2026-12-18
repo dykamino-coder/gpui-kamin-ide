@@ -272,8 +272,6 @@ export class SubagentJsonlWatcher {
   }
 
   private async checkForNew(): Promise<void> {
-    // Registration reconciliation, native events and safety polling must all
-    // respect the retry delay after the receiver refuses a frame.
     if (this.stopped || this.retryTimer) return
     if (this.reading) {
       this.readOwed = true
