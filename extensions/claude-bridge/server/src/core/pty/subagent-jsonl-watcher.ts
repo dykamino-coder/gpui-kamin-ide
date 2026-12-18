@@ -272,7 +272,7 @@ export class SubagentJsonlWatcher {
   }
 
   private async checkForNew(): Promise<void> {
-    if (this.stopped) return
+    if (this.stopped || this.retryTimer) return
     if (this.reading) {
       this.readOwed = true
       return

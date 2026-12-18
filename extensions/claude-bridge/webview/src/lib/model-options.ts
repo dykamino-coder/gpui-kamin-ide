@@ -5,12 +5,14 @@
 //
 // A resumed session can still use a model absent from its engine's list;
 // it is shown as it is and never changed implicitly.
+import { CLAUDE_MODELS as FALLBACK_MODELS } from '@kamin/bridge-contracts/claude-models'
+export { CLAUDE_MODELS as FALLBACK_MODELS } from '@kamin/bridge-contracts/claude-models'
 export { historyModel } from '@kamin/bridge-client/session/model-label'
 import { bundledModelName, entryOf } from '@kamin/bridge-client/session/model-label'
 import { LEGACY_ENGINE, type AgentEngine, type AgentEngineInfo, type CodexModelInfo } from '@kamin/bridge-contracts/types'
 
 /** The model of a chat on the legacy engine that names none. */
-export const DEFAULT_MODEL_ID = 'claude-opus-5-5'
+export { DEFAULT_MODEL_ID } from '@kamin/bridge-contracts/claude-models'
 
 export interface ModelOption {
   value: string
@@ -23,30 +25,6 @@ export type ModelEngine = AgentEngine
 
 /** The legacy engine's list until its server lists it (no chat connected yet:
  *  the pick is remembered for the next chat). */
-export const FALLBACK_MODELS: readonly CodexModelInfo[] = [
-  ['claude-opus-5-5', 'Opus 5.5', 'fa-gem', 'Default for new sessions, 1M-token context'],
-  ['claude-sonnet-5-5', 'Sonnet 5.5', 'fa-feather', 'Latest Sonnet, 1M-token context'],
-  ['claude-haiku-5-5', 'Haiku 5.5', 'fa-bolt', 'Fastest, 1M-token context'],
-  ['claude-fable-5-2', 'Fable 5.2', 'fa-book-open', 'Complex, long-running work, 1M-token context; access depends on account'],
-].map(([id, displayName, icon, description]) => ({
-  id: id!,
-  model: id!,
-  displayName: displayName!,
-  description: description!,
-  icon,
-  isDefault: id === DEFAULT_MODEL_ID,
-  defaultReasoningEffort: 'high',
-  reasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
-  capacity: {
-    windowTokens: 1_000_000,
-    reserveTokens: 20_000,
-    requestInputLimitTokens: null,
-    compact: 'command',
-    automaticCompaction: 'unproven',
-    source: 'catalog',
-  },
-}))
-
 /** The list of `engine`: its server's reply, else the legacy fallback. */
 export function modelsOf(engine: AgentEngine, listed: readonly CodexModelInfo[] | undefined): readonly CodexModelInfo[] {
   return listed ?? (engine === LEGACY_ENGINE ? FALLBACK_MODELS : [])

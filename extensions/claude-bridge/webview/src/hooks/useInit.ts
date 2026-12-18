@@ -25,6 +25,7 @@ import { setFrameRetentionProvider } from '../lib/host-ready'
 import { jsonlEntriesByTab } from '../signals/jsonl'
 import { mergeInitialTabSnapshot } from '../signals/tab-connection-reconcile'
 import { snd } from '../lib/bridge-transport'
+import { SEND } from '@kamin/bridge-contracts/page-channels'
 import { readWithRetry, ReadTimeoutError } from '../lib/read-with-retry'
 import { noteStartReplay, takeStartState } from '../lib/start-state'
 import { firstScreenShown } from '../lib/first-screen'
@@ -56,7 +57,7 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat', sect
   useEffect(() => {
     const report = (): void => {
       snd(
-        'diag:renderer-sample',
+        SEND.reportRendererSample,
         buildRendererIncidentSample(
           role,
           jsonlEntriesByTab.value,

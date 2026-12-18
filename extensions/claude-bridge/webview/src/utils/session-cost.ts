@@ -12,18 +12,12 @@ import { EngineCostProjection } from '@kamin/bridge-contracts/engine-cost-projec
 import { legacyServiceUsage, type LegacyUsageState } from '@kamin/bridge-contracts/legacy-usage'
 import { apiEquivalentCost, pricingNote, type PricingTable } from '@kamin/bridge-contracts/engine-pricing'
 import { isLongOpenAiRequest } from '@kamin/bridge-contracts/openai-pricing'
-import { anthropicCost, anthropicRate, type AnthropicRate } from '@kamin/bridge-contracts/anthropic-pricing'
 import { KNOWN_ENGINES, LEGACY_ENGINE, type AgentEngineInfo } from '@kamin/bridge-contracts/types'
+import { anthropicRate as tierForModel, costForUsage, type UsageBlock } from '@kamin/bridge-contracts/anthropic-pricing'
+export { anthropicRate as tierForModel, costForUsage, type CostTier, type UsageBlock } from '@kamin/bridge-contracts/anthropic-pricing'
 import { engines } from '../signals/agent'
 import { contextOccupancy } from '@kamin/bridge-contracts/context-occupancy'
 
-/** A model's Anthropic rates (shared with the dashboard). */
-export type CostTier = AnthropicRate
-
-/** Infer pricing tier from a model identifier (the shared rate table). */
-export function tierForModel(modelId: string | undefined | null): CostTier {
-  return anthropicRate(modelId)
-}
 /** Fallback context window size in tokens, used only while the CLI has not
  *  reported its own `context_window.context_window_size` (see
  *  computeContextStats). Every model the current CLI offers — Opus/Sonnet/
@@ -43,28 +37,6 @@ export function contextLimitForModel(modelId: string | undefined | null): number
   return 1_000_000
 }
 
-export interface UsageBlock {
-  input_tokens?: number
-  output_tokens?: number
-  cache_read_input_tokens?: number
-  cache_creation_input_tokens?: number
-  cache_creation?: { ephemeral_5m_input_tokens?: number; ephemeral_1h_input_tokens?: number }
-  /** `'fast'` on fast-mode turns; absent or `null` at standard speed. */
-  speed?: string | null
-}
-
-export function costForUsage(usage: UsageBlock, base: CostTier): number {
-  const tokens = {
-    input: usage.input_tokens ?? 0,
-    output: usage.output_tokens ?? 0,
-    cacheRead: usage.cache_read_input_tokens ?? 0,
-    cacheWrite: usage.cache_creation_input_tokens ?? 0,
-    cacheWrite1h: usage.cache_creation?.ephemeral_1h_input_tokens ?? 0,
-  }
-  // A raw usage block knows its own prompt size and speed.
-  const longPrompt = !!base.above && tokens.input + tokens.cacheRead + tokens.cacheWrite > base.above.tokens
-  return anthropicCost(base, tokens, { longPrompt, fast: usage.speed === 'fast' })
-}
 /** Effective input token count for context-usage display: regular input +
  *  cache read + cache creation. Matches how the API counts window pressure
  *  (cached tokens still occupy the context, they're just cheap). */

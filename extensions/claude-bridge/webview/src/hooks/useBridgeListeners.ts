@@ -57,7 +57,7 @@ import { tabScrollMemory } from '../signals/scroll-memory'
 import { settleSegmentNav } from '../signals/segment-nav'
 import { projectTabTasks } from '../signals/jsonl-project'
 import { recordToolUsage, resetToolUsage } from '../signals/tool-usage'
-import { vscodeApi } from '../lib/webview-api'
+import { sendToWorkspaceHost, vscodeApi } from '../lib/webview-api'
 import { timed } from '../lib/chat-perf'
 import {
   applyConnectionEvent,
@@ -582,11 +582,11 @@ export function useBridgeListeners(
     const unsubElicitation = bridge.onElicitationRequest((tabId: string, req: ElicitationRequest) =>
       showQuestion(tabId, 'elicitation', req.requestId, { tabId, request: req }))
     const unsubElicitationResolved = bridge.onElicitationResolved?.((tabId, data) =>
-      settleQuestion(tabId, data.requestId, 'elicitation')) ?? (() => {})
+      settleQuestion(tabId, data.requestId, 'elicitation', data)) ?? (() => {})
     const unsubPermission = bridge.onPermissionRequest((tabId: string, req: PermissionRequest) =>
       showQuestion(tabId, 'permission', req.requestId, { tabId, request: req }))
     const unsubPermissionResolved = bridge.onPermissionResolved((tabId, data) =>
-      settleQuestion(tabId, data.requestId, 'permission'))
+      settleQuestion(tabId, data.requestId, 'permission', data))
     const unsubAskUser = bridge.onAskUserQuestion((tabId: string, data) =>
       showQuestion(tabId, 'askUser', data.requestId, { tabId, data }))
     const unsubAskUserResolved = bridge.onAskUserResolved?.((tabId, data) =>
@@ -820,7 +820,7 @@ export function useBridgeListeners(
         typeof channel === 'string' ? QUESTION_KINDS[channel] : undefined)
     }) ?? (() => {})
     const unsubWorkspaceFiles = browserWorkspace ? installWorkspaceFilePanel() : () => {}
-    if (browserWorkspace) vscodeApi.postMessage({ kind: 'send', channel: 'workspace:sync', args: [] })
+    if (browserWorkspace) sendToWorkspaceHost(vscodeApi, 'workspace:sync')
 
     if (!browserWorkspace && reconnectNonce.peek() > 0 && history) {
       const now = Date.now()

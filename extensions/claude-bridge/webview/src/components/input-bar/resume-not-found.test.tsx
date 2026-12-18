@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { activeTabId, tabs } from '../../signals/tabs'
 import { PromptTextarea } from './PromptTextarea'
 import { ResumeNotFoundNotice } from './ResumeNotFoundNotice'
-import { SEND } from '../../lib/bridge-channels'
+import { SEND } from '@kamin/bridge-contracts/page-channels'
 import { WidgetActions } from '../widgets/WidgetActions'
 import { WidgetButton } from '../widgets/WidgetButton'
 

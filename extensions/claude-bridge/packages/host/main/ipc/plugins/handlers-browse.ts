@@ -7,6 +7,7 @@ import fs from 'fs'
 import os from 'os'
 import { resolvePluginSource } from '../../plugins/source'
 import { countPluginContents } from './content-scan'
+import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
 
 export function registerBrowseHandlers(): void {
   ipcMain.handle('plugins:browse-marketplace', async (event: IpcMainInvokeEvent, marketplaceName: string) => {
@@ -64,7 +65,7 @@ export function registerBrowseHandlers(): void {
             })
             const total = uniquePlugins.length
             const progressChannel = 'plugins:browse-progress'
-            event.sender.send(progressChannel, { marketplace: marketplaceName, done: 0, total, current: null })
+            emitPageEvent(event.sender, progressChannel, { marketplace: marketplaceName, done: 0, total, current: null })
 
             // Resolve one plugin → its result row. Extracted so the driver
             // below can run several concurrently. resolvePluginSource handles
@@ -177,10 +178,10 @@ export function registerBrowseHandlers(): void {
                 if (idx >= total) return
                 const p = uniquePlugins[idx]
                 const pluginName = p.name || 'unknown'
-                event.sender.send(progressChannel, { marketplace: marketplaceName, done, total, current: pluginName })
+                emitPageEvent(event.sender, progressChannel, { marketplace: marketplaceName, done, total, current: pluginName })
                 rows[idx] = await buildPluginRow(p, pluginName)
                 done++
-                event.sender.send(progressChannel, { marketplace: marketplaceName, done, total, current: pluginName })
+                emitPageEvent(event.sender, progressChannel, { marketplace: marketplaceName, done, total, current: pluginName })
               }
             }
             await Promise.all(
@@ -188,7 +189,7 @@ export function registerBrowseHandlers(): void {
             )
             for (const row of rows) if (row) results.push(row)
             // Signal completion so the renderer can clear its progress badge.
-            event.sender.send(progressChannel, { marketplace: marketplaceName, done: total, total, current: null })
+            emitPageEvent(event.sender, progressChannel, { marketplace: marketplaceName, done: total, total, current: null })
             const seen = new Set<string>()
             const deduped = results.filter(p => {
               if (seen.has(p.name)) return false

@@ -6,8 +6,10 @@
 //
 // Source order: the title this server last gave the conversation (in memory,
 // with its rank); otherwise the title the start of its transcript gives, by
-// the same first-prompt rule as the live title, at rank `fallback`, so the
-// engine's title, a human name and the replayed records all replace it.
+// the same first-prompt rule as the live title. A first prompt keeps rank
+// `prompt`, so a later prompt (live, or replayed from the last page) does not
+// rename the chat (live acceptance of the published 1.0.182: it did after a
+// restart); the engine's title and a human name still replace it.
 import type { PtySession } from '../types/pty'
 import { publishSessionTitle } from './session-io'
 import { recallConversationTitle, type TitleSource } from './session-title'
@@ -26,6 +28,6 @@ export async function seedResumedSessionTitle(
   if (recalled) return send(recalled.title, recalled.source)
   const nativeId = conversationIds.find((id): id is string => !!id)
   if (!nativeId && !session.conversation) return
-  const title = await transcriptTitleAsync(session, nativeId)
-  if (title && !session.sessionTitle) send(title, 'fallback')
+  const found = await transcriptTitleAsync(session, nativeId)
+  if (found && !session.sessionTitle) send(found.title, found.source)
 }

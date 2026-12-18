@@ -114,6 +114,9 @@ export function matchSubmissionQueue(
     if (command !== undefined) commands.set(command, [])
     return { item, text, command }
   })
+  // Hashing an unrelated trimmed history string can copy its entire backing text.
+  // Only equal-length normalized keys can match any pending prompt.
+  const textLengths = new Set([...rows.keys()].map((text) => text.length))
   const identities = new Map<string, QueueRow[]>()
   for (const { item } of pending) identities.set(item.uuid ? `uuid:${item.uuid}` : `id:${item.id}`, [])
   const textFallback = items.some((item) => !item.uuid)
@@ -166,9 +169,9 @@ export function matchSubmissionQueue(
         repeated = norm(content[0].text)
       }
     } else continue
-    const exact = rows.get(text)
+    const exact = textLengths.has(text.length) ? rows.get(text) : undefined
     const echo = command && commands.get(command)
-    const duplicate = repeated && rows.get(repeated)
+    const duplicate = repeated && textLengths.has(repeated.length) && rows.get(repeated)
     const image = !command && IMAGE_PLACEHOLDER.test(text)
     if (!exact && !echo && !duplicate && !image) continue
     const row = { entry, position, ord, ts: entry.timestamp ? Date.parse(entry.timestamp) : NaN }

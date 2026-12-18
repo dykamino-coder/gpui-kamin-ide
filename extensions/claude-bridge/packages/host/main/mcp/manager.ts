@@ -55,6 +55,7 @@ import { connectWs, callWsTool } from './transports/ws'
 import type { McpServerState, TransportContext } from './transports/context'
 import { errorResult, externalToolResult } from './tool-result'
 import { collectMcpList } from './pagination'
+import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
 
 export type { McpTestLogEntry } from './test-log'
 
@@ -1259,7 +1260,7 @@ export class McpServerManager {
       // по всем stdio-серверам и синхронную запись файла при изменении.
       this.harvestSchemaCache()
       if (this.window.isDestroyed()) return
-      this.window.webContents.send('mcp-servers-changed', this.getServers())
+      emitPageEvent(this.window.webContents, 'mcp-servers-changed', this.getServers())
       this.publishToolsIfChanged()
     }, wait)
   }

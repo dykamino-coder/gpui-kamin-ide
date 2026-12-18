@@ -14,9 +14,12 @@ export function separateThinkingRows(entries: JsonlEntryData[]): JsonlEntryData[
     changed = true
     let rows = splitRows.get(entry)
     if (!rows) {
+      const sources = entry.__assistantParts?.flatMap(part => contentWithThinkingDuration(part).map(() => part))
       rows = contentWithThinkingDuration(entry).map((block, index) => {
+        const source = sources?.[index] ?? entry
         const part: JsonlEntryData = {
           ...entry, uuid: `${entry.message?.id ?? entry.uuid}:part-${index}`,
+          timestamp: source.timestamp, __assistantParts: undefined,
           message: { ...entry.message!, content: [block] },
         }
         return block.type === 'tool_use'

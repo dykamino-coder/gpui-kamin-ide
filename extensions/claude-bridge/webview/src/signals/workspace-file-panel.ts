@@ -1,6 +1,6 @@
 import { batch, effect } from '@preact/signals'
 import { readFilePanelState, type FilePanelState } from '@kamin/bridge-contracts/file-panel-state'
-import { vscodeApi } from '../lib/webview-api'
+import { sendToWorkspaceHost, vscodeApi } from '../lib/webview-api'
 import { activeTabId } from './tabs'
 import { activeFileByTab, activeSelectionByTab, attachActiveFile, getOpenFiles,
   openFileInTab, openFilesByTab, previewModeByPath } from './file-viewer'
@@ -27,7 +27,7 @@ export function installWorkspaceFilePanel(): () => void {
       const validated = readFilePanelState(state)
       const serialized = JSON.stringify(validated)
       if (serialized === lastSent) return
-      vscodeApi.postMessage({ kind: 'send', channel: 'workspace:file-panel', args: [validated] })
+      sendToWorkspaceHost(vscodeApi, 'workspace:file-panel', validated)
       lastSent = serialized
     } catch { console.warn('FilePanel state could not reach the workspace host; reconnect before closing this page.') }
   })

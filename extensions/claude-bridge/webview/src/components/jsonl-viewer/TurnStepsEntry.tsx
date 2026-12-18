@@ -53,6 +53,13 @@ export function TurnStepsEntry({
           {info.running ? <span class="turn-steps-current">{info.current}</span> : count}
           {time && <span class="turn-steps-time"> · {time}</span>}
           {info.failed > 0 && <span class="turn-steps-failed"> · {info.failed} failed</span>}
+          {!!info.taskFailed && <span class="turn-steps-failed"> · {info.taskFailed} task failed</span>}
+          {!!info.taskCompleted && <span> · {info.taskCompleted} task completed</span>}
+          {!!info.taskStopped && <span> · {info.taskStopped} task stopped</span>}
+          {!!info.taskRunning && <span> · {info.taskRunning} task running</span>}
+          {!!info.teammateReports && <span> · {info.teammateReports} teammate report{info.teammateReports === 1 ? '' : 's'}</span>}
+          {!!info.serviceEvents && <span> · {info.serviceEvents} system event{info.serviceEvents === 1 ? '' : 's'}</span>}
+          {!!info.serviceFailed && <span class="turn-steps-failed"> · {info.serviceFailed} system error{info.serviceFailed === 1 ? '' : 's'}</span>}
           {info.running && <span class="turn-steps-count"> · {count}</span>}
         </span>
         {expandable && <i class="fas fa-chevron-right turn-steps-chevron" aria-hidden="true" />}

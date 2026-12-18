@@ -36,13 +36,13 @@ describe('task notification payload', () => {
 })
 
 describe('tool bursts across CLI service records', () => {
-  it('groups different API message ids across notifications, metadata and system events', () => {
+  it('retains service records in order between call groups for the enclosing fold', () => {
     const notice = entry(xml(), { isMeta: true })
     const records = [tool('Read'), { type: 'system', subtype: 'turn_duration', message: { content: 'timing' } }, tool('Bash'), notice, { type: 'user', isMeta: true, message: { content: 'service hint' } }, tool('Edit'), { type: 'system', subtype: 'local_command', content: 'Background task completed' }, tool('TaskOutput') ] as JsonlEntryData[]
     const grouped = groupConsecutiveToolCalls(records)
-    expect(grouped.map(e => e.type)).toEqual(['tool_group', 'user', 'system'])
-    expect(grouped[0]._groupEntries?.filter(e => e.type === 'assistant').map(e => e.message?.id)).toEqual(['msg-Read', 'msg-Bash', 'msg-Edit', 'msg-TaskOutput'])
-    expect(grouped[1]).toBe(notice)
+    expect(grouped.map(e => e.type)).toEqual(['tool_group', 'system', 'tool_group', 'user', 'user', 'tool_group', 'system', 'tool_group'])
+    expect(grouped.flatMap(e => e._groupEntries ?? [e])).toEqual(records)
+    expect(grouped[3]).toBe(notice)
     expect(entryIsVisible(notice, { toolResults: undefined, isLatestSegment: true, chainUuids: null })).toBe(true)
   })
   it.each([entry('Human prompt'), { type: 'assistant', message: { content: [{ type: 'text', text: 'Explanation' }] } }, { type: 'system', subtype: 'compact_boundary' }])('preserves conversation boundaries', boundary => {
