@@ -250,6 +250,7 @@ export function EngineCard({
       if (next !== engine.account.loggedIn) void refresh()
     }
   }, [device.status?.loggedIn, engine.id])
+  const busyIcon = (icon: string) => (device.busy ? 'fa-solid fa-spinner fa-spin' : icon)
   const [saving, setSaving] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -356,13 +357,15 @@ export function EngineCard({
               disabled={!canLogout || device.busy}
               onClick={logout}
             >
-              <i
-                class={device.busy ? 'fa-solid fa-spinner fa-spin' : 'fa-solid fa-right-from-bracket'}
-                aria-hidden="true"
-              />
+              <i class={busyIcon('fa-solid fa-right-from-bracket')} aria-hidden="true" />
               Sign out
             </button>
-          ) : account.loggedIn === null && engine.details?.accountSnapshot?.windows.length ? null : (
+          ) : account.loggedIn === null && engine.details?.accountSnapshot?.windows.length ? null : !engine.enabled ? (
+            // A switched-off engine says what sign-in needs instead of showing a dead button.
+            <p class={styles.signInNote} data-engine-sign-in-note>
+              Enable {engine.displayName} to sign in
+            </p>
+          ) : (
             <button
               class={styles.signIn}
               data-engine-sign-in
@@ -371,10 +374,7 @@ export function EngineCard({
               disabled={!canLogin || device.busy || !!device.view.pending}
               onClick={login}
             >
-              <i
-                class={device.busy ? 'fa-solid fa-spinner fa-spin' : 'fa-solid fa-right-to-bracket'}
-                aria-hidden="true"
-              />
+              <i class={busyIcon('fa-solid fa-right-to-bracket')} aria-hidden="true" />
               Sign in with {engine.displayName}
             </button>
           )}

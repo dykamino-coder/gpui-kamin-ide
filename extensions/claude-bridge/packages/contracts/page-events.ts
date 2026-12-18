@@ -52,6 +52,7 @@ export const EVENT = {
   onSessionUsage: 'session:usage',
   onSessionCost: 'session:cost',
   onSessionRestarted: 'session-restarted',
+  onEngineSwitchProgress: 'engine-switch-progress',
   onAgentPreferences: 'agent-preferences',
   onCodexModels: 'codex-models',
   onEngineModels: 'engine-models',
