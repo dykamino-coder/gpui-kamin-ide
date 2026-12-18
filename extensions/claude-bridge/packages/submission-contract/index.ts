@@ -3,6 +3,7 @@ export { failedToolNotice, noticeText } from './notice-text.js'
 export {
   withoutPasteWrapper,
   promptDisplayText,
+  promptAttachmentName,
   normalizePrompt,
   mainPromptText,
   isMainTranscriptRow,

@@ -1,4 +1,5 @@
 import type { JSX } from 'preact'
+import { promptDisplayText } from '@kamin/bridge-submissions'
 import { activeLocalQueue, localQueue, removeLocalQueueItem } from '../../signals/queue'
 import { showToast } from '../../signals/toasts'
 import { activeTabId } from '../../signals/tabs'
@@ -13,7 +14,7 @@ function hasAttachment(msg: string): boolean {
 }
 
 function truncateMsg(msg: string): string {
-  const lines = msg.split('\n').filter(l => !/^\/.+\.(png|jpg|jpeg|gif|webp)$/i.test(l) && !/^[A-Z]:\\.+\.(png|jpg|jpeg|gif|webp)$/i.test(l))
+  const lines = promptDisplayText(msg).split('\n').filter(l => !/^\/.+\.(png|jpg|jpeg|gif|webp)$/i.test(l) && !/^[A-Z]:\\.+\.(png|jpg|jpeg|gif|webp)$/i.test(l))
   const text = lines.join('\n').trim() || '(image attachment)'
   return text.length > 200 ? text.slice(0, 200) + '...' : text
 }
