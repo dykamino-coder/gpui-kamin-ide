@@ -10,6 +10,13 @@ import {
 } from '../conversation/switch-record'
 import { withoutContextBlocks } from '../engine/handoff'
 import { readJsonlLines } from '../pty/jsonl-lines'
+import { KNOWN_ENGINES, LEGACY_ENGINE } from '@kamin/bridge-contracts/types'
+
+/** Claude CLI lines carry no engine field. */
+function engineName(engine: unknown): string {
+  const id = typeof engine === 'string' && engine ? engine : LEGACY_ENGINE
+  return KNOWN_ENGINES.find((info) => info.id === id)?.name ?? id
+}
 
 /** Recent visible messages for a new terminal process. The paged transcript in Chat
  * holds the complete history. Never render raw tool output or opaque thinking blocks.
@@ -53,6 +60,11 @@ export async function recentConsoleMessages(file: string, threadId: string | nul
             : ''
       const text = entry.type === 'user' ? withoutContextBlocks(rawText).trim() : rawText.trim()
       if (!text || !Number.isFinite(at)) continue
+      // A chat moved here from another agent keeps each reply under its author.
+      if (entry.type === 'assistant' && entry.engine !== 'codex') {
+        messages.push(renderer.earlierReply(engineName(entry.engine), text, at))
+        continue
+      }
       messages.push(
         renderer.render({
           kind: entry.type === 'user' ? 'message.user' : 'message.assistant',
