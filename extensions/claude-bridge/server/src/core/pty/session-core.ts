@@ -69,7 +69,8 @@ import {
 } from './session-io'
 import { closeTerminalCommands } from './terminal-command-receipts'
 import { clearSessionInputState, notifySessionAttachmentChanged } from './session-input-coordinator'
-import { carrySessionTitle, recallConversationTitle } from './session-title'
+import { carrySessionTitle } from './session-title'
+import { seedResumedSessionTitle } from './session-title-resume'
 import { deriveSessionTitleAsync } from './session-rename'
 import { clearSession as clearHookSession } from '../hooks/registry'
 import { cancelSessionLocalExecs } from '../hooks/dispatcher'
@@ -481,10 +482,8 @@ async function createAdmittedSession(
             startMcpTaskDelivery(() => [...sessions.values()])
             registered(session)
             flushHookNotices(session)
-            // A new session of a known conversation (its CLI was killed or
-            // restarted) keeps the conversation's title until a newer one comes.
-            const title = recallConversationTitle(session, [requestedResumeId, config.resumeConversationId])
-            if (title) publishSessionTitle(session, title.title, title.source)
+            // A resumed conversation shows its title before any client attaches.
+            void seedResumedSessionTitle(session, [requestedResumeId, config.resumeConversationId])
           },
           finalizeExit: (id, exitCode) => finalizeSessionTeardown(id, 'pty-exit', exitCode),
           recordCompactLink,

@@ -8,7 +8,7 @@ import { prepareMessageFile, restoreMessageFileEntry } from './message-file'
 import { transcriptFrames } from './session-jsonl-wiring'
 import { previewHistory } from './session-history-preview'
 import { extractTranscriptTitle } from './session-title'
-import { deriveSessionTitle, deriveSessionTitleAsync } from './session-rename'
+import { deriveSessionTitle, deriveSessionTitleAsync, transcriptTitleAsync } from './session-rename'
 import { prepareDelivery } from '../conversation/continuation'
 import { computeProjectSlug } from '../conversation/native-paths'
 import type { PtySession } from '../types/pty'
@@ -56,6 +56,9 @@ it('uses the original text for a reopened title and bare rename', async () => {
   const session = { settingsDir: root, cliConversationId: 'message-session' } as PtySession
   expect(deriveSessionTitle(session)).toBe('Review the complete shipping checklist')
   expect(await deriveSessionTitleAsync(session)).toBe('Review the complete shipping checklist')
+  expect(await transcriptTitleAsync({ ...session, cliConversationId: null }, 'message-session')).toBe(
+    'Review the complete shipping checklist',
+  )
 })
 
 it.each(['claude', 'codex', 'antigravity'] as const)(

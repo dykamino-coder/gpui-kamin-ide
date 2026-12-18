@@ -90,15 +90,36 @@ function fallbackTitle(session: PtySession, fallbackHint?: string | null): strin
   return sanitizeSessionTitle(dirName ? `Chat in ${dirName}` : 'Untitled chat')
 }
 
-function transcriptFileFor(session: PtySession): string | null {
+/** A resumed session knows its native id before the watcher declares it. */
+function transcriptFileFor(session: PtySession, nativeId?: string | null): string | null {
   if (session.conversation) return unifiedLogPath(session.conversation)
-  if (!session.cliConversationId || !session.settingsDir) return null
-  return path.join(
-    session.settingsDir,
-    'projects',
-    computeProjectSlug(session.settingsDir),
-    `${session.cliConversationId}.jsonl`,
-  )
+  const id = session.cliConversationId || nativeId
+  if (!id || !session.settingsDir) return null
+  return path.join(session.settingsDir, 'projects', computeProjectSlug(session.settingsDir), `${id}.jsonl`)
+}
+
+/** The title the start of a session's transcript gives (its first 64 KB, where
+ *  the first prompt is), or null when there is no transcript or nothing to name. */
+export async function transcriptTitleAsync(session: PtySession, nativeId?: string | null): Promise<string | null> {
+  const file = transcriptFileFor(session, nativeId)
+  if (!file) return null
+  let fh: fsp.FileHandle | undefined
+  try {
+    fh = await fsp.open(file, 'r')
+    const { size } = await fh.stat()
+    if (size === 0) return null
+    const len = Math.min(size, MAX_TRANSCRIPT_SCAN_BYTES)
+    const buf = Buffer.allocUnsafe(len)
+    await fh.read(buf, 0, len, 0)
+    return deriveTitleFromEntries(
+      parseEntries(buf.toString('utf8'), session.conversation?.dir ?? session.settingsDir),
+      session.sessionTitle,
+    )
+  } catch {
+    return null /* best-effort */
+  } finally {
+    await fh?.close().catch(() => {})
+  }
 }
 
 /** Asynchronously read up to the first 64 KB of a session's transcript (the
@@ -107,27 +128,7 @@ export async function deriveSessionTitleAsync(
   session: PtySession,
   fallbackHint?: string | null,
 ): Promise<string | null> {
-  const file = transcriptFileFor(session)
-  if (file) {
-    let fh: fsp.FileHandle | undefined
-    try {
-      fh = await fsp.open(file, 'r')
-      const { size } = await fh.stat()
-      if (size > 0) {
-        const len = Math.min(size, MAX_TRANSCRIPT_SCAN_BYTES)
-        const buf = Buffer.allocUnsafe(len)
-        await fh.read(buf, 0, len, 0)
-        const entries = parseEntries(buf.toString('utf8'), session.conversation?.dir ?? session.settingsDir)
-        const derived = deriveTitleFromEntries(entries, session.sessionTitle)
-        if (derived) return derived
-      }
-    } catch {
-      /* best-effort */
-    } finally {
-      await fh?.close().catch(() => {})
-    }
-  }
-  return fallbackTitle(session, fallbackHint)
+  return (await transcriptTitleAsync(session)) ?? fallbackTitle(session, fallbackHint)
 }
 
 /** Bounded synchronous variant (reads at most the first 64 KB) for sync submit paths. */
