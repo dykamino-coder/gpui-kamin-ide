@@ -6,7 +6,7 @@ import path from 'node:path'
 import { Hono } from 'hono'
 import type { PtySession } from '../types/pty'
 import { MODERN_MCP, TASK_EXTENSION } from './mcp-modern'
-import { McpTaskStore, TASK_LIMITS } from './mcp-task-store'
+import { McpTaskStore, TASK_LIMITS, taskView } from './mcp-task-store'
 import { mcpInstructions } from './mcp-instructions'
 import * as toolHooks from '../hooks/codex-tool-hooks'
 
@@ -698,6 +698,7 @@ describe('MCP Tasks HTTP / WS lifecycle', () => {
       expect(mock.send).toHaveBeenCalledWith(session.ws, expect.objectContaining({ type: 'mcp:call', requestId: id })),
     )
     expect((await (await request('tasks/cancel', { taskId: id })).json()).result.resultType).toBe('complete')
+    expect((await tasks.mcpTasks.get(session.mcpEndpoint!.id, id))?.cancelReason).toBe('cli')
     await vi.waitFor(() =>
       expect(mock.send).toHaveBeenCalledWith(session.ws, {
         type: 'mcp:cancel',
@@ -734,6 +735,7 @@ describe('MCP Tasks HTTP / WS lifecycle', () => {
     expect(await tasks.mcpTasks.get(session.mcpEndpoint!.id, id)).toMatchObject({
       status: 'working',
       cancelRequested: true,
+      cancelReason: 'agent',
     })
     await vi.waitFor(() =>
       expect(mock.send).toHaveBeenCalledWith(session.ws, {
@@ -771,7 +773,12 @@ describe('MCP Tasks HTTP / WS lifecycle', () => {
     expect(await tasks.mcpTasks.get(session.mcpEndpoint!.id, undelivered)).toMatchObject({
       status: 'cancelled',
       input: {},
+      cancelReason: 'session-ended',
     })
+    // The CLI shows this instead of its default "Task was cancelled by the server" (owner report, 1.0.182).
+    expect(taskView((await tasks.mcpTasks.get(session.mcpEndpoint!.id, undelivered))!).statusMessage).toMatch(
+      /chat session ended/,
+    )
     expect((await tasks.mcpTasks.get(other.id, foreign.taskId))?.status).toBe('working')
     ready()
     await settle({
