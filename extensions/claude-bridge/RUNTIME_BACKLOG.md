@@ -8,9 +8,8 @@ The published image passed a post-release check on the stand. The per-card
 table, gates and owners are in
 [RUNTIME_EXECUTION.md](RUNTIME_EXECUTION.md#пачка-10184--сверка-после-релиза-2026-12-19).
 
-- Delivered, `verify`: [INC-0181](runtime-issues/INC-2026-0181.md) (visible
-  card and Retry, through a shell test hook) and [INC-0182](runtime-issues/INC-2026-0182.md) (long
-  chat gate).
+- Accepted live and `done`: [INC-0181](runtime-issues/INC-2026-0181.md) and
+  [INC-0182](runtime-issues/INC-2026-0182.md).
 - New, `confirmed`, fix merged after the tag:
   [INC-0183](runtime-issues/INC-2026-0183.md) (a CLI panel holds the chat;
   ships in 1.0.185).
