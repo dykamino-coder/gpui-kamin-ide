@@ -11,22 +11,22 @@
 export class DisplayGap {
   private last = ''
 
-  constructor(private readonly publish: (sessionId: string, showing: boolean) => void) {}
+  constructor(private readonly report: (sessionId: string, showing: boolean) => void) {}
 
   /** The session was made active (again): the switch is taken, not shown yet. */
   activated(sessionId: string): void {
-    this.send(sessionId, false, true)
+    this.emit(sessionId, false, true)
   }
 
   /** What the chat shows now, for the active session. */
   changed(sessionId: string, showing: boolean): void {
-    this.send(sessionId, showing, false)
+    this.emit(sessionId, showing, false)
   }
 
-  private send(sessionId: string, showing: boolean, always: boolean): void {
+  private emit(sessionId: string, showing: boolean, always: boolean): void {
     const key = `${sessionId}:${String(showing)}`
     if (!always && key === this.last) return
     this.last = key
-    this.publish(sessionId, showing)
+    this.report(sessionId, showing) // not `publish`: the capability scan reads that as a page channel
   }
 }

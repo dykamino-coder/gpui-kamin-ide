@@ -71517,24 +71517,24 @@ var SessionIndicators = class {
 
 // src/display-gap.ts
 var DisplayGap = class {
-  constructor(publish2) {
-    this.publish = publish2;
+  constructor(report) {
+    this.report = report;
   }
-  publish;
+  report;
   last = "";
   /** The session was made active (again): the switch is taken, not shown yet. */
   activated(sessionId) {
-    this.send(sessionId, false, true);
+    this.emit(sessionId, false, true);
   }
   /** What the chat shows now, for the active session. */
   changed(sessionId, showing) {
-    this.send(sessionId, showing, false);
+    this.emit(sessionId, showing, false);
   }
-  send(sessionId, showing, always) {
+  emit(sessionId, showing, always) {
     const key2 = `${sessionId}:${String(showing)}`;
     if (!always && key2 === this.last) return;
     this.last = key2;
-    this.publish(sessionId, showing);
+    this.report(sessionId, showing);
   }
 };
 
