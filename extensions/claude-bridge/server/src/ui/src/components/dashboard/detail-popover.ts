@@ -13,8 +13,11 @@ export class DetailPopover {
     private readonly show: (open: boolean) => void,
     /** Whether the pointer or focus is still on the address or the details. */
     private readonly within: () => boolean,
-    private readonly schedule: (run: () => void, ms: number) => ReturnType<typeof setTimeout> = setTimeout,
-    private readonly cancel: (timer: ReturnType<typeof setTimeout> | undefined) => void = clearTimeout,
+    // Called through wrappers: a browser refuses its timers invoked with this object as `this`.
+    private readonly schedule: (run: () => void, ms: number) => ReturnType<typeof setTimeout> = (run, ms) =>
+      setTimeout(run, ms),
+    private readonly cancel: (timer: ReturnType<typeof setTimeout> | undefined) => void = (timer) =>
+      clearTimeout(timer),
   ) {}
 
   /** The pointer or focus entered the address or the details. */

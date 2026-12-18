@@ -12,7 +12,7 @@ export function serviceCounts(rows: readonly JsonlEntryData[]) {
         const task = parseTaskNotification(taskNotificationText(row) ?? '')
         if (task?.status === 'failed') taskFailed++
         else if (task?.status === 'completed') taskCompleted++
-        else if (task?.status === 'stopped') taskStopped++
+        else if (task?.status === 'stopped' || task?.status === 'cancelled') taskStopped++
         else if (task?.status === 'running') taskRunning++
         break
       }

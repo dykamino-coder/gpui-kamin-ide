@@ -64,3 +64,29 @@ it('a click pins the details until the next click; focus leaving both closes the
   vi.advanceTimersByTime(DETAIL_GRACE_MS)
   expect(open).toBe(false)
 })
+
+it('calls the browser timers unbound, so closing the dialog does not throw', () => {
+  // A browser throws "Illegal invocation" when setTimeout/clearTimeout run with
+  // another `this`; the dialog's unmount then broke every later Network check.
+  const strict = <T extends (...args: never[]) => unknown>(real: T) =>
+    function (this: unknown, ...args: Parameters<T>) {
+      if (this !== undefined && this !== globalThis) throw new TypeError('Illegal invocation')
+      return real(...args)
+    }
+  vi.stubGlobal('setTimeout', strict(globalThis.setTimeout))
+  vi.stubGlobal('clearTimeout', strict(globalThis.clearTimeout))
+  try {
+    const own = new DetailPopover(
+      () => {},
+      () => false,
+    )
+    expect(() => {
+      own.enter()
+      own.leave()
+      own.escape()
+      own.dispose()
+    }).not.toThrow()
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
