@@ -14,11 +14,43 @@ import { writeSessionToken } from './session-owners'
 import { drainRollup } from './rollup'
 import { statsWriteDepth } from './write-lock'
 import type { PtySession, SessionConfig } from '../../types/pty'
+// Loaded with the file, not inside a test: the session wiring pulls in most of
+// the server, and a cold load of it takes seconds on Windows, which must not
+// count against a test's own time. vi.mock above is hoisted over these imports.
+import { attachSessionJsonlWatcher } from '../../pty/session-jsonl-wiring'
+import { registerStatsRoutes } from '../../dashboard/controllers/stats'
+import { sweepOneByPath } from '../jsonl-sweeper'
 
 const state = vi.hoisted(() => ({
   db: undefined as unknown as DuckDBConnection,
   discovered: undefined as unknown as (id: string) => void,
+  // Settled when a discovery's owner write has finished: the watcher callback
+  // writes in the background, and the rollup mark is its last step.
+  ownerWrites: [] as Array<() => void>,
 }))
+vi.mock('./rollup', async (importOriginal) => {
+  const real = await importOriginal<typeof import('./rollup')>()
+  return {
+    ...real,
+    markRollupSessionsDirty: async (...args: Parameters<typeof real.markRollupSessionsDirty>) => {
+      try {
+        return await real.markRollupSessionsDirty(...args)
+      } finally {
+        state.ownerWrites.shift()?.()
+      }
+    },
+  }
+})
+/** Run a discovery and wait for its owner write and the rollup it triggers,
+ *  however long the machine takes. */
+async function discovered(id: string) {
+  const written = new Promise<void>((resolve) => state.ownerWrites.push(resolve))
+  state.discovered(id)
+  await written
+  // The mark schedules a rollup drain (debounced): run it now, so no writer is
+  // left behind this discovery when the test checks the write queue.
+  await drainRollup()
+}
 vi.mock('./lifecycle', () => ({ getDb: async () => state.db, getDbBackground: async () => state.db }))
 vi.mock('../../pty/session-manager', () => ({ getAllSessions: () => [] }))
 vi.mock('../../logging/lifecycle', () => ({ lifecycleLog: vi.fn() }))
@@ -40,6 +72,7 @@ beforeEach(async () => {
   dir = testDirectorySync(join(tmpdir(), 'session-owner-writers-'))
 })
 afterEach(async () => {
+  state.ownerWrites.length = 0
   await drainRollup()
   state.db.disconnectSync()
   instance.closeSync()
@@ -62,11 +95,9 @@ it('maintains owners through actual transcript discovery, duplicate discovery an
   } as PtySession
   attachSessionJsonlWatcher(session, {} as SessionConfig, 0, { recordCompactLink() {} })
   const discover = async (id: string) => {
-    state.discovered(id)
-    await vi.waitFor(async () => {
-      expect(await owners()).toEqual([{ user_name: 'alice', sessions: 1n }])
-      expect(statsWriteDepth()).toBe(0)
-    })
+    await discovered(id)
+    expect(await owners()).toEqual([{ user_name: 'alice', sessions: 1n }])
+    expect(statsWriteDepth()).toBe(0)
   }
   await discover('conversation')
   await discover('conversation')
@@ -90,11 +121,9 @@ it('heals an unattributed session through the real watcher callback', async () =
     0,
     { recordCompactLink() {} },
   )
-  state.discovered('legacy')
-  await vi.waitFor(async () => {
-    expect(await owners()).toEqual([{ user_name: 'bob', sessions: 1n }])
-    expect(statsWriteDepth()).toBe(0)
-  })
+  await discovered('legacy')
+  expect(await owners()).toEqual([{ user_name: 'bob', sessions: 1n }])
+  expect(statsWriteDepth()).toBe(0)
 })
 
 it('maintains the same roster when the JSONL sweeper discovers the session first', async () => {

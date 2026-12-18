@@ -59,53 +59,9 @@ export function extractTeammateMessages(text: string): Array<{ id: string; color
   return results
 }
 
-/** Entry types the CLI writes as bookkeeping — they have NO rendering path in
- *  JsonlEntry (titles/agent-names are folded into the header chrome; the rest are
- *  internal markers). Every layer must agree on this list, hence one constant.
- *
- *  It emptied a whole chat once: `entryIsVisible` hid only the first four while
- *  this file's burst-grouping already knew about all eight, so hundreds of
- *  consecutive `ai-title` rows (the CLI re-emits one per turn) counted as
- *  VISIBLE, filled the entire 150-entry render window, and each rendered null →
- *  a blank panel with every real message pushed behind "N earlier messages —
- *  scroll up to load". The diagnostic dump named it: storeCount 1059 but only
- *  181 uuids — 878 uuid-less bookkeeping rows. */
-// THE list. `JsonlEntry` renders exactly user / assistant / system / attachment
-// / tool_group — every other type returns null, so every other type MUST be in
-// here. When one isn't, it counts as "visible" while drawing nothing: it eats
-// the render window (blank chat), splits tool bursts in two, and inflates the
-// segment-tab counts.
-//
-// `mode` was the one that got away — 542 of them in a real session, sitting
-// right next to last-prompt/ai-title/permission-mode. It produced exactly those
-// three symptoms, and the user hit all three.
-//
-// The last four came from compact-segments.ts, which had grown its OWN
-// hardcoded copy of this list — one that knew todo-snapshot/compact-summary/
-// tool-call-error but not ai-title/summary. So the segment pill and the viewer
-// disagreed about what counts. One list now, imported by both.
-export const NON_RENDERING_ENTRY_TYPES: ReadonlySet<string> = new Set([
-  'last-prompt',
-  'permission-mode',
-  'queue-operation',
-  'file-history-snapshot',
-  'ai-title',
-  'custom-title',
-  'agent-name',
-  'summary',
-  'mode',
-  'todo-snapshot',
-  'compact-summary',
-  'tool-call-error',
-  // CLI 2.1.313+ ownership/resume/REPL bookkeeping.
-  'session-owner',
-  'resume-head-vouch',
-  'repl-mode',
-  // CLI 2.1.323+ session lineage and data-flow bookkeeping.
-  'derived-from',
-  'data-flow-records',
-  'data-flow-incomplete',
-])
+// What the chat never draws: one list with the server's segment counts.
+import { NON_RENDERING_ENTRY_TYPES, SYNTHETIC_USER_TEXTS } from '@kamin/bridge-client/session/transcript-noise'
+export { NON_RENDERING_ENTRY_TYPES, SYNTHETIC_USER_TEXTS }
 
 /** Does an `attachment` row actually DRAW anything?
  *
@@ -199,19 +155,6 @@ export function surfaceNarrationThinking(entries: JsonlEntryData[]): JsonlEntryD
  * render, but they still sit in the entries array and would otherwise break
  * a tool burst chain (e.g. Claude "thinks" between two tool_use turns).
  */
-/** CLI-synthesised strings that should never render as speech bubbles.
- *  Mirrors `SYNTHETIC_MESSAGES` in utils/messages.ts:302 plus the
- *  NO_CONTENT_MESSAGE placeholder and the missing-tool_result stub —
- *  they all appear in JSONL streams for internal bookkeeping but the CLI
- *  itself hides them from screen. */
-export const SYNTHETIC_USER_TEXTS: Set<string> = new Set([
-  '[Request interrupted by user]',
-  '[Request interrupted by user for tool use]',
-  '[Skipped by user]',
-  'No response requested.',
-  '(no content)',
-  '[Tool result missing due to internal error]',
-])
 // Avoid hashing entire long answers for a handful of short placeholders.
 const maxSyntheticLength = Math.max(...Array.from(SYNTHETIC_USER_TEXTS, s => s.length))
 /** CLI-synthesised prefixes after a rejection or plan change. */

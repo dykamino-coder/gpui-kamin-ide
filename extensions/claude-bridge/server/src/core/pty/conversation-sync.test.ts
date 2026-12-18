@@ -80,10 +80,12 @@ import {
 
 const NATIVE = '11111111-2222-4333-8444-555555555555'
 let home = ''
+// The conversation the test runs, held the way its live session's pump holds
+// it. The shared manifest lives only while something holds it: a sync reads an
+// unheld one from disk again, and the fixture's unsaved edits and the segment
+// objects the test checks would then belong to a copy a GC already dropped.
+const running = new Set<ConversationManifest>()
 let envBefore: { HOME?: string; USERPROFILE?: string } = {}
-// Живая сессия держит манифест целиком; ссылка только на сегмент не удерживает
-// его родителя в слабом кэше и теряет незаписанное состояние после сборки мусора.
-const liveManifests: ConversationManifest[] = []
 
 beforeEach(() => {
   home = testDirectorySync(path.join(os.tmpdir(), 'bridge-sync-'))
@@ -99,10 +101,10 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  running.clear()
   resetConversationSyncForTests()
   vi.useRealTimers()
   resetManifestCacheForTests()
-  liveManifests.length = 0
   UnifiedLog.resetForTests()
   for (const k of ['HOME', 'USERPROFILE'] as const) {
     if (envBefore[k] === undefined) delete process.env[k]
@@ -132,7 +134,7 @@ async function codexRunning() {
     target: { engine: 'codex', model: null },
   }))!
   const manifest = commitSwitch(plan)
-  liveManifests.push(manifest)
+  running.add(manifest)
   activeSegment(manifest).nativeId = 'thread-1'
   return { ref: plan.ref, settingsDir, manifest, log: UnifiedLog.of(unifiedLogPath(plan.ref)) }
 }

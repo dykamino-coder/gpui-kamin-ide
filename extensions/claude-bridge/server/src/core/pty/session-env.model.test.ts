@@ -141,21 +141,18 @@ it('starts a retained native permission mode directly and rejects ambiguous laun
 
 // Live 1.0.170 candidate: a Bypass chat relaunched in Plan (`--permission-mode
 // plan` alone) approved its plan with setMode bypassPermissions and the CLI
-// stayed in Default, its Bridge tools waiting for permission in the Console.
-it('only a chat that ran in Bypass before Plan keeps Bypass available in its Plan launch', () => {
-  const fromBypass = buildClaudeArgs({ ...session(), claudePermissionMode: 'plan', claudeBypassBeforePlan: true })
-  expect(fromBypass).toContain('--allow-dangerously-skip-permissions')
-  expect(fromBypass).not.toContain('--dangerously-skip-permissions')
-  // A Manual/Default/AcceptEdits chat in Plan, or one resumed in Plan without
-  // knowing its earlier mode, can not reach Bypass through its launch.
-  expect(buildClaudeArgs({ ...session(), claudePermissionMode: 'plan' })).not.toContain(
-    '--allow-dangerously-skip-permissions',
-  )
-  for (const mode of ['default', 'acceptEdits', 'dontAsk'] as const)
-    expect(buildClaudeArgs({ ...session(), claudePermissionMode: mode, claudeBypassBeforePlan: true })).not.toContain(
-      '--allow-dangerously-skip-permissions',
-    )
-})
+// stayed in Default. Live 1.0.182: a saved-mode chat without Bypass in its
+// cycle restarted its CLI to enter Bypass. Every saved mode keeps Bypass
+// available; the saved mode stays the one the CLI starts in.
+it.each(['default', 'acceptEdits', 'plan', 'dontAsk', 'bypassPermissions'] as const)(
+  'a saved %s launch keeps Bypass available without starting in it',
+  (mode) => {
+    const args = buildClaudeArgs({ ...session(), claudePermissionMode: mode })
+    expect(args[args.indexOf('--permission-mode') + 1]).toBe(mode)
+    expect(args).toContain('--allow-dangerously-skip-permissions')
+    expect(args).not.toContain('--dangerously-skip-permissions')
+  },
+)
 
 it.each(['default', 'acceptEdits', 'plan', 'dontAsk', 'bypassPermissions'] as const)(
   'launches the explicitly retained %s permission mode after resume',
