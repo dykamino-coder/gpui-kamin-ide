@@ -185,14 +185,14 @@ impl RootView {
                     crate::host_link::t0().elapsed().as_secs_f32()
                 );
                 self.cover_expect_fresh = true;
-                self.cover_skip_grace = false;
+                self.reset_cover_retry();
                 self.cover_target = Some(id.clone());
                 self.pending_view_resolve = true;
                 // Один тик принадлежит окну; видимый лоадер перевзводит его
                 // при отрисовке. Быстрые переключения не создают работников.
                 self.schedule_loader_tick(cx);
                 let generation = self.session_select.begin(&id);
-                crate::host::session_select::select(generation, id);
+                crate::host::session_select::select(generation, id, false);
             }
             // Хост ответил на последний выбор и не стоит на выбранной сессии
             // (отказ, либо её уже нет): вернуть его сессию и снять шторку,
@@ -211,21 +211,9 @@ impl RootView {
                     self.pending_view_resolve = false;
                 }
             }
-            // Повтор из ошибки шторки: тот же выбор новым поколением и новый
-            // срок; подтверждение снимает шторку как обычно (H06).
-            ShellEvent::RetryChatSwitch => {
-                let Some(target) = self.cover_target.clone() else {
-                    return;
-                };
-                self.chat_cover = Some((std::time::Instant::now(), None));
-                self.cover_expect_fresh = true;
-                // Ошибка сменяется шторкой сразу: грейс открыл бы прежний кадр.
-                self.cover_skip_grace = true;
-                self.pending_view_resolve = true;
-                self.schedule_loader_tick(cx);
-                let generation = self.session_select.begin(&target);
-                crate::host::session_select::select(generation, target);
-            }
+            // Повтор из ошибки шторки: заново вызвать подтверждение, а не
+            // ждать тот же ответ (H06, `state/chat_switch_retry.rs`).
+            ShellEvent::RetryChatSwitch => self.retry_chat_switch(cx),
             // Чат нарисовал свой активный таб — шторку можно снимать сразу.
             // IPC может задержаться за следующим выбором: чужой tab не
             // подтверждает текущий переход даже при том же владельце webview.
