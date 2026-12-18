@@ -53,7 +53,12 @@ export default defineConfig({
     // runs and failures that aren't ours.
     // Сьют co-located в src/ (tests/ каталога в этом репо никогда не было —
     // старый include указывал в пустоту, `npm test` падал "No test files").
-    include: ['src/**/*.test.ts', '../packages/host/test/*.test.ts', '../packages/contracts/test/*.test.ts'],
+    include: [
+      'src/**/*.test.ts',
+      '../packages/host/test/*.test.ts',
+      '../packages/contracts/test/*.test.ts',
+      '../packages/elicitation-contract/test/*.test.ts',
+    ],
     exclude: ['**/node_modules/**', 'src/cli-mod/tests/**'],
     // Coverage configuration. CI gate (Sprint 1 D7) enforces:
     //   - ≥40% global lines/branches/functions
