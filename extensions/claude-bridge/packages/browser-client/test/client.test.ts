@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createBridgeClient, type AgentEngine } from '../src/index'
 import { RECONNECT_BASE_MS } from '@kamin/bridge-client/transport/policy'
+import { WIRE } from '@kamin/bridge-client/transport/wire-versions'
 import { event, fakeHost, options } from './fake-host'
 
 // The first retry of the shared reconnect policy, and a little more.
@@ -74,7 +75,8 @@ test('connect, sync snapshot, typed sends and event facade use the existing fram
   const entries: unknown[] = []
   client.onJsonlEntries((tab, list) => entries.push([tab, list.length]))
   const synced = client.sync()
-  assert.deepEqual(host.sockets[0].sent.at(-1), { kind: 'send', channel: 'workspace:sync', args: [{ syncId: 1 }] })
+  // The connection's first command names the page's workspace wire.
+  assert.deepEqual(host.sockets[0].sent.at(-1), { kind: 'send', channel: 'workspace:sync', args: [{ syncId: 1 }], wire: WIRE.workspace })
   host.sockets[0].push(event('workspace:snapshot-start', [{ id: 'tab-1' }], 'tab-1'))
   host.sockets[0].push(event('jsonl-entries', 'tab-1', [{ type: 'user' }, { type: 'assistant' }]))
   host.sockets[0].push(event('workspace:snapshot-end'))
@@ -452,7 +454,7 @@ test('preview state is pushed, replayed to late subscribers and survives reconne
   assert.equal(host.sockets[1].sent.filter((frame) => frame.kind === 'invoke').length, 0)
   assert.deepEqual(
     host.sockets[1].sent.filter((frame) => frame.kind === 'send'),
-    [{ kind: 'send', channel: 'workspace:sync', args: [{ syncId: 1 }] }],
+    [{ kind: 'send', channel: 'workspace:sync', args: [{ syncId: 1 }], wire: WIRE.workspace }],
   )
   host.sockets[1].push(event('workspace:preview-state', { ...state, build: 'b2' }))
   assert.deepEqual(seen, ['b1', 'b2'])

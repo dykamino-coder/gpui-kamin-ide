@@ -5,6 +5,7 @@
 // on, or arguments its listener does not take, do not compile.
 import type { ChannelMap } from './page-channels.js'
 import type { KaminBridgeApi } from './types.js'
+import type { WireRefusal } from './wire-versions.js'
 
 export const EVENT = {
   onCommandsSnapshot: 'commands:snapshot',
@@ -87,6 +88,10 @@ type EventMethod = keyof typeof EVENT
 interface BridgeEvents {
   /** The host's socket to the server is back: re-read what changed meanwhile. */
   'bridge:reconnected': []
+  /** The workspace wire both sides speak, answering the page's first frame. */
+  'workspace:wire': [version: number]
+  /** The host cannot read the page's workspace wire; it closes the socket after this. */
+  'workspace:wire-refused': [refusal: WireRefusal]
 }
 /** A host -> page event channel. */
 export type PageEventChannel = (typeof EVENT)[EventMethod] | keyof BridgeEvents
@@ -117,6 +122,15 @@ export type TabEventPublisher = <C extends PageEventChannel>(channel: C, ...args
 /** The one sender of host -> page events: a declared channel with the arguments its listener takes. */
 export function emitPageEvent<C extends PageEventChannel>(target: PageEventTarget, channel: C, ...args: PageEventArgs<C>): void {
   target.send(channel, ...args)
+}
+
+/** One host -> page event as a frame: what the workspace socket carries and a
+ *  view's queue holds. A declared channel with the arguments its listener takes. */
+export type PageEventFrame<C extends PageEventChannel = PageEventChannel> = { kind: 'event'; channel: C; args: PageEventArgs<C> }
+
+/** The one builder of an event frame. */
+export function pageEventFrame<C extends PageEventChannel>(channel: C, ...args: PageEventArgs<C>): PageEventFrame<C> {
+  return { kind: 'event', channel, args }
 }
 
 /** emitPageEvent to `target`, as a sender. */

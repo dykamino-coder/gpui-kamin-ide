@@ -15,6 +15,7 @@ import type {
   McpPromptInfo,
 } from '../../../shared/types'
 import type { McpTestLogEntry } from '../test-log'
+import type { McpHandshakeRevision, McpRevisionRefusal } from '@kamin/bridge-contracts/mcp-revisions'
 
 /** One of our JSON-RPC requests awaiting the server's reply. */
 export interface McpPendingRequest {
@@ -41,6 +42,12 @@ export interface McpServerState {
   prompts: McpPromptInfo[]
   /** Server-declared capabilities, as returned by `initialize`. */
   capabilities: Record<string, unknown>
+  /** The revision the server answered in `initialize` (handshake.ts). */
+  protocolVersion?: McpHandshakeRevision
+  /** The server answered a revision this client does not speak. */
+  revisionRefusal?: McpRevisionRefusal
+  /** Streamable HTTP: the session the server assigned at initialize. */
+  httpSessionId?: string
   error?: string
   // stdio
   process?: ChildProcess

@@ -1,4 +1,4 @@
-// Streamable HTTP transport for MCP servers (2024-11-05 unified POST).
+// Streamable HTTP transport for MCP servers (initialize, then one POST per message).
 //
 // One-shot JSON-RPC over POST. Responses may be plain application/json or
 // text/event-stream (for servers that stream progress events alongside the
@@ -14,6 +14,10 @@ import { collectMcpList } from '../pagination'
 import type { TransportContext } from './context'
 import { fetchDeadline, fetchDispatcher } from './fetch-deadline'
 import { mcpRequestDeadline, withProgressToken } from './request-deadline'
+import { acceptInitialize, initializeRequest } from './handshake'
+import { MAX_STREAM_RESUMES, httpSessionExpired, httpSessionHeaders, noteHttpSession, resumeHttpStream } from './http-session'
+import type { SseCursor } from './sse-events'
+import { mcpFrames } from '../server-frames'
 
 class HttpStatusError extends Error {
   constructor(readonly status: number, detail: string) { super(`HTTP ${status}: ${detail}`) }
@@ -36,26 +40,16 @@ export async function connectHttp(ctx: TransportContext, id: string): Promise<vo
   if (!url) throw new Error('HTTP server URL is required')
 
   ctx.appendLog(id, 'info', `[http] POST ${url} → initialize`)
-  const initResult = await httpJsonRpcAuth(ctx, id, {
-    jsonrpc: '2.0',
-    id: state.nextRequestId++,
-    method: 'initialize',
-    params: {
-      protocolVersion: '2024-11-05',
-      capabilities: { sampling: {}, elicitation: {} },
-      clientInfo: { name: 'open-claude-bridge', version: '4.0.0' },
-    },
-  })
+  // A new initialize starts a new session with no revision agreed yet.
+  state.httpSessionId = undefined
+  state.protocolVersion = undefined
+  const initResult = await httpJsonRpcAuth(ctx, id, initializeRequest(state.nextRequestId++))
 
   if (initResult.error) {
     ctx.appendLog(id, 'error', `[http] initialize error: ${initResult.error.message}`)
     throw new Error(initResult.error.message)
   }
-  state.capabilities = initResult.result?.capabilities ?? {}
-  const serverInfo = initResult.result?.serverInfo
-  ctx.appendLog(id, 'info', serverInfo?.name
-    ? `[http] ← initialize ok: server "${serverInfo.name}" v${serverInfo.version ?? '?'}`
-    : '[http] ← initialize ok')
+  acceptInitialize(ctx, id, 'http', initResult.result)
 
   await httpJsonRpcAuth(ctx, id, {
     jsonrpc: '2.0',
@@ -106,6 +100,7 @@ export async function httpJsonRpcAuth(
   ctx: TransportContext,
   id: string,
   body: Record<string, unknown>,
+  renewed = false,
 ): Promise<{ result?: any; error?: { code: number; message: string } }> {
   const state = ctx.servers.get(id)!
   const url = state.config.url!
@@ -117,7 +112,7 @@ export async function httpJsonRpcAuth(
   // reply that keeps streaming progress is bounded by the same total here.
   const total = AbortSignal.timeout(mcpRequestDeadline(method).maxMs)
   const signal = ctx.shutdownSignal ? AbortSignal.any([ctx.shutdownSignal, total]) : total
-  let headers = await ctx.buildHttpHeaders(id)
+  let headers = { ...await ctx.buildHttpHeaders(id), ...httpSessionHeaders(state, method) }
   let res = await httpFetch(url, headers, body, signal, dispatcher)
 
   if (res.status === 401) {
@@ -136,12 +131,21 @@ export async function httpJsonRpcAuth(
     if (!refreshed) {
       throw new Error('OAuth authorization required — please reconnect this server')
     }
-    headers = await ctx.buildHttpHeaders(id)
+    headers = { ...await ctx.buildHttpHeaders(id), ...httpSessionHeaders(state, method) }
     res = await httpFetch(url, headers, body, signal, dispatcher)
     if (res.status === 401) {
       throw new Error('OAuth authorization expired — please reconnect this server')
     }
   }
+
+  if (httpSessionExpired(state, method, res.status) && !renewed) {
+    // The server ended the session: initialize again, then send this once more.
+    void res.body?.cancel().catch(() => {})
+    ctx.appendLog(id, 'warn', '[http] session expired (404); initializing a new one')
+    await connectHttp(ctx, id)
+    return httpJsonRpcAuth(ctx, id, body, true)
+  }
+  noteHttpSession(state, method, res)
 
   if (res.status === 202) {
     void res.body?.cancel().catch(() => {})
@@ -155,29 +159,36 @@ export async function httpJsonRpcAuth(
 
   if (contentType.includes('text/event-stream')) {
     let prompts: AbortController | undefined
+    const cursor: SseCursor = {}
     try {
-      for await (const { data } of sseEvents(res)) {
-        let message
-        try { message = JSON.parse(data) } catch { continue }
-        if (!message || typeof message !== 'object') continue
-        if (message.method) {
-          if (method === 'tools/call' && body.id !== undefined && message.method === 'notifications/progress' &&
-              message.params?.progressToken === body.id) ctx.onProgress?.()
-          if (message.method === 'elicitation/create') prompts ??= new AbortController()
-          ctx.handleServerMessage(id, message, reply => {
-            if (signal.aborted || ctx.servers.get(id) !== state || state.config.url !== url) return
-            // A response to a server request is acknowledged with HTTP 202.
-            // Never feed the acknowledgement back into the request dispatcher.
-            void httpFetch(url, headers, reply, signal, dispatcher).then(ack => {
-              void ack.body?.cancel().catch(() => {})
-              if (!ack.ok) ctx.appendLog(id, 'error', '[http] reply rejected: ' + ack.status)
-            }).catch(() => {
-              if (!signal.aborted) ctx.appendLog(id, 'error', '[http] failed to send server response')
-            })
-          }, prompts?.signal)
-        } else if (body.id !== undefined && message.id === body.id && ('result' in message || 'error' in message)) {
-          return message
+      for (let resumed = 0, stream = res; ; resumed++, stream = await resumeHttpStream(url, headers, cursor, signal, dispatcher)) {
+        for await (const { data } of sseEvents(stream, cursor)) {
+          let parsed
+          try { parsed = JSON.parse(data) } catch { continue }
+          // A 2025-03-26 server may send a batch: each member on its own.
+          for (const message of mcpFrames(parsed)) {
+            if (message.method) {
+              if (method === 'tools/call' && body.id !== undefined && message.method === 'notifications/progress' &&
+                  message.params?.progressToken === body.id) ctx.onProgress?.()
+              if (message.method === 'elicitation/create') prompts ??= new AbortController()
+              ctx.handleServerMessage(id, message, reply => {
+                if (signal.aborted || ctx.servers.get(id) !== state || state.config.url !== url) return
+                // A response to a server request is acknowledged with HTTP 202.
+                // Never feed the acknowledgement back into the request dispatcher.
+                void httpFetch(url, headers, reply, signal, dispatcher).then(ack => {
+                  void ack.body?.cancel().catch(() => {})
+                  if (!ack.ok) ctx.appendLog(id, 'error', '[http] reply rejected: ' + ack.status)
+                }).catch(() => {
+                  if (!signal.aborted) ctx.appendLog(id, 'error', '[http] failed to send server response')
+                })
+              }, prompts?.signal)
+            } else if (body.id !== undefined && message.id === body.id && ('result' in message || 'error' in message)) {
+              return message
+            }
+          }
         }
+        // Closed before the reply: resume from the last event id, if the server gave one.
+        if (body.id === undefined || !cursor.id || resumed >= MAX_STREAM_RESUMES) break
       }
     } finally {
       prompts?.abort()

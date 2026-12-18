@@ -495,6 +495,43 @@ var init_command_runtime = __esm({
   }
 });
 
+// ../packages/host/main/utils/powershell-status.ts
+function powerShellStatusTrailer(scriptPath, scriptLength) {
+  return [
+    "",
+    "if (-not $?) {",
+    "$__kaminCode = $LASTEXITCODE",
+    "try {",
+    `$__kaminLast = [${LANGUAGE}.Parser]::ParseFile(${powerShellSingleQuote(scriptPath)}, [ref]$null, [ref]$null).EndBlock.Statements |`,
+    `  Microsoft.PowerShell.Core\\Where-Object { $_.Extent.StartOffset -lt ${scriptLength} } | Microsoft.PowerShell.Utility\\Select-Object -Last 1`,
+    `$__kaminCmd = $__kaminLast.FindAll({ param($n) $n -is [${LANGUAGE}.CommandAst] }, $true) | Microsoft.PowerShell.Utility\\Select-Object -Last 1`,
+    "$__kaminName = if ($__kaminCmd) { $__kaminCmd.GetCommandName() }",
+    "$__kaminText = @($__kaminLast.Extent.Text -split '\\r?\\n')[0]",
+    "if ($__kaminText.Length -gt 160) { $__kaminText = $__kaminText.Substring(0, 157) + '...' }",
+    "$__kaminWhy = $null",
+    "if ($__kaminName -and $__kaminCode -and (Microsoft.PowerShell.Core\\Get-Command -Name $__kaminName -CommandType Application -ErrorAction Ignore)) {",
+    "  $__kaminWhy = 'exited with code ' + $__kaminCode",
+    `} elseif ($__kaminLast.Extent.Text -match '-(ErrorAction|EA)\\s*:?\\s*(Ignore|SilentlyContinue)\\b|2>\\s*\\$null' -or "$ErrorActionPreference" -in 'Ignore', 'SilentlyContinue') {`,
+    "  $__kaminErr = if ($Error.Count -and $__kaminName -and $Error[0].InvocationInfo.MyCommand.Name -eq $__kaminName) { $Error[0] }",
+    "  $__kaminWhy = if ($__kaminErr) { 'failed with ' + $__kaminName + ': ' + $__kaminErr.Exception.Message + ' (its error output was suppressed)' }",
+    "    else { 'failed; its error was suppressed, so PowerShell kept no error record' }",
+    "}",
+    "if ($__kaminWhy) { [Console]::Error.WriteLine('[Exit code 1: the last statement ' + [char]96 + $__kaminText + [char]96 + ' ' + $__kaminWhy + '.]') }",
+    "} catch {}",
+    "exit 1",
+    "}",
+    ""
+  ].join("\n");
+}
+var LANGUAGE;
+var init_powershell_status = __esm({
+  "../packages/host/main/utils/powershell-status.ts"() {
+    "use strict";
+    init_command_runtime();
+    LANGUAGE = "System.Management.Automation.Language";
+  }
+});
+
 // ../packages/host/main/utils/script-file.ts
 function scriptDirectory() {
   return shellStorage("scripts");
@@ -561,7 +598,7 @@ function createFile(content, prefix, extension) {
   const fd = import_node_fs5.default.openSync(file, "wx", 384);
   try {
     try {
-      import_node_fs5.default.writeFileSync(fd, content, "utf8");
+      import_node_fs5.default.writeFileSync(fd, typeof content === "function" ? content(file) : content, "utf8");
     } finally {
       import_node_fs5.default.closeSync(fd);
     }
@@ -581,7 +618,7 @@ function createFile(content, prefix, extension) {
 }
 function scriptInvocation(kind, flags, script, platform = process.platform) {
   if (kind === "powershell") {
-    const file2 = writeScriptFile(script + POWERSHELL_STATUS_TRAILER, ".ps1");
+    const file2 = writeScriptFile((at2) => script + powerShellStatusTrailer(at2, script.length), ".ps1");
     const location = platform === "win32" ? "Set-Location -LiteralPath ([IO.Directory]::GetCurrentDirectory()) -ErrorAction Stop; " : "";
     const loader2 = location + `Invoke-Expression ([System.IO.File]::ReadAllText(${powerShellSingleQuote(file2.path)}))`;
     return { args: [...flags, loader2], loader: loader2, file: file2 };
@@ -600,7 +637,7 @@ function assertCmdLineFits(command, args = [], platform = process.platform, coms
     );
   }
 }
-var import_node_crypto, import_node_fs5, import_node_path5, STALE_MS, REMOVE_FIRST_PAUSE_MS, REMOVE_MAX_PAUSE_MS, REMOVE_DEADLINE_MS, swept, realRemoval, POWERSHELL_STATUS_TRAILER, CMD_LINE_LIMIT;
+var import_node_crypto, import_node_fs5, import_node_path5, STALE_MS, REMOVE_FIRST_PAUSE_MS, REMOVE_MAX_PAUSE_MS, REMOVE_DEADLINE_MS, swept, realRemoval, CMD_LINE_LIMIT;
 var init_script_file = __esm({
   "../packages/host/main/utils/script-file.ts"() {
     "use strict";
@@ -609,6 +646,7 @@ var init_script_file = __esm({
     init_shell_storage();
     import_node_path5 = __toESM(require("node:path"), 1);
     init_command_runtime();
+    init_powershell_status();
     STALE_MS = 24 * 36e5;
     REMOVE_FIRST_PAUSE_MS = 100;
     REMOVE_MAX_PAUSE_MS = 5e3;
@@ -620,7 +658,6 @@ var init_script_file = __esm({
       now: () => Date.now(),
       report: (file, code) => console.warn(`[script-file] could not remove ${file} within ${REMOVE_DEADLINE_MS} ms (${code})`)
     };
-    POWERSHELL_STATUS_TRAILER = "\nif (-not $?) { exit 1 }\n";
     CMD_LINE_LIMIT = 8191;
   }
 });
@@ -9344,6 +9381,9 @@ var init_host_compat = __esm({
 function emitPageEvent(target, channel, ...args) {
   target.send(channel, ...args);
 }
+function pageEventFrame(channel, ...args) {
+  return { kind: "event", channel, args };
+}
 function pageEventSender(target) {
   return (channel, ...args) => target.send(channel, ...args);
 }
@@ -9353,6 +9393,63 @@ function tabEventPublisher(target, tabId) {
 var init_page_events = __esm({
   "../packages/contracts/page-events.ts"() {
     "use strict";
+  }
+});
+
+// ../packages/client/transport/wire-versions.ts
+function peerWire(value2) {
+  if (value2 === void 0 || value2 === null) return 1;
+  if (typeof value2 === "string" && /^[1-9][0-9]{0,8}$/.test(value2)) return Number(value2);
+  return typeof value2 === "number" && Number.isSafeInteger(value2) && value2 >= 1 ? value2 : null;
+}
+function wireRefusalPrefix(channel) {
+  return `Bridge ${channel} wire `;
+}
+function refused(channel, theirs, reason) {
+  const oldest = WIRE_OLDEST[channel], newest = WIRE[channel];
+  const speaks = oldest === newest ? `${newest}` : `${oldest}-${newest}`;
+  return {
+    ok: false,
+    refusal: { kind: "wire-refused", channel, oldest, newest, theirs, message: `${wireRefusalPrefix(channel)}${speaks} cannot talk to a peer that ${reason}. Update the older side.` }
+  };
+}
+function readWireAnswer(channel, answered) {
+  const theirs = peerWire(answered);
+  if (theirs === null) return refused(channel, answered, `answered wire ${JSON.stringify(answered)}`);
+  if (theirs < WIRE_OLDEST[channel] || theirs > WIRE[channel]) return refused(channel, answered, `answered wire ${theirs}`);
+  return { ok: true, version: theirs };
+}
+function readWireRefusal(value2) {
+  const r = value2;
+  return r && r.kind === "wire-refused" && typeof r.channel === "string" && r.channel in WIRE && typeof r.message === "string" && typeof r.oldest === "number" && typeof r.newest === "number" ? r : null;
+}
+var WIRE, WIRE_OLDEST, WIRE_HEADER;
+var init_wire_versions = __esm({
+  "../packages/client/transport/wire-versions.ts"() {
+    "use strict";
+    WIRE = {
+      /** The session socket (client library <-> server). */
+      session: 1,
+      /** The browser workspace socket (page <-> workspace host). */
+      workspace: 1,
+      /** The dashboard feed socket. */
+      dashboard: 1,
+      /** A dashboard console socket. */
+      console: 1,
+      /** The Bridge HTTP API (`X-Bridge-Wire` on a request and its answer). */
+      http: 1,
+      /** KaminIDE host <-> page IPC: one bundle, so the number is only reported. */
+      page: 1
+    };
+    WIRE_OLDEST = {
+      session: 1,
+      workspace: 1,
+      dashboard: 1,
+      console: 1,
+      http: 1,
+      page: 1
+    };
+    WIRE_HEADER = "X-Bridge-Wire";
   }
 });
 
@@ -9675,11 +9772,11 @@ function withSyncAuthorization(path93, init, token) {
   if (!path93.startsWith("/api/sync/") || !token) return init;
   return { ...init, headers: { ...init?.headers ?? {}, Authorization: `Bearer ${token}` } };
 }
-function bridgeToken(data) {
+function bridgeToken(data, asked) {
   const token = data;
-  if (!token || !isText(token.name) || !isText(token.token) || !token.token) return null;
+  if (!token || token.name !== void 0 && !isText(token.name) || !isText(token.token) || !token.token) return null;
   return {
-    name: token.name,
+    name: token.name ?? asked,
     token: token.token,
     ...isText(token.id) ? { id: token.id } : {},
     ...isText(token.createdAt) ? { createdAt: token.createdAt } : {}
@@ -9704,6 +9801,7 @@ var init_http = __esm({
   "../packages/client/transport/http.ts"() {
     "use strict";
     init_http_routes();
+    init_wire_versions();
     TOO_LARGE = "Bridge response exceeds the browser limit";
     HttpError = class extends Error {
       constructor(reason, message, status = 0, body = null, options) {
@@ -9746,6 +9844,8 @@ var init_http = __esm({
         const authenticated = withSyncAuthorization(route, init, this.token);
         const bearer = this.options.bearer?.();
         const headers = {
+          // Every request names this client's HTTP wire; the server echoes the agreed one.
+          [WIRE_HEADER]: String(WIRE.http),
           ...typeof authenticated?.body === "string" ? { "Content-Type": "application/json" } : {},
           ...bearer ? { Authorization: `Bearer ${bearer}` } : {},
           ...authenticated?.headers ?? {}
@@ -9761,6 +9861,13 @@ var init_http = __esm({
             ...redirect ? { redirect } : {},
             ...this.options.session ? { credentials: "same-origin", cache: "no-store" } : {}
           });
+          const echoed = response.headers?.get?.(WIRE_HEADER) ?? null;
+          const wire = echoed === null ? null : readWireAnswer("http", echoed);
+          if (wire && !wire.ok) {
+            void response.body?.getReader().cancel().catch(() => {
+            });
+            throw new HttpError("wire", wire.refusal.message, response.status, wire.refusal);
+          }
           return boundedBy(response, limit);
         } catch (error) {
           limit.clear();
@@ -9812,6 +9919,8 @@ var init_http = __esm({
         } catch {
           data = text4;
         }
+        const refused2 = response.ok ? null : readWireRefusal(data?.wireRefused);
+        if (refused2) throw new HttpError("wire", refused2.message, response.status, refused2);
         return { ok: response.ok, status: response.status, data };
       }
       /** A token named `name` (the existing one when the name is taken). Throws an
@@ -9820,9 +9929,19 @@ var init_http = __esm({
       async createToken(name, signal) {
         const result = await this.call("tokens.create", { json: { name }, ...signal ? { signal } : {} });
         if (!result.ok) throw new HttpError("status", errorText(result), result.status, result.data);
-        const token = bridgeToken(result.data);
+        const token = bridgeToken(result.data, name);
         if (!token) throw new HttpError("invalid-answer", "The server did not answer with a token", result.status, result.data);
         return token;
+      }
+      /** Whose token `token` is: its id, or null when the server refuses it (a
+       *  redirect or a 4xx: revoked, unknown, sign-in off). Throws an HttpError when
+       *  no answer came or the server failed (5xx): that is not a refusal. */
+      async resolveToken(token, signal) {
+        const result = await this.call("tokens.resolve", { json: { token }, redirect: "manual", ...signal ? { signal } : {} });
+        if (result.status >= 300 && result.status < 500) return null;
+        if (!result.ok) throw new HttpError("status", errorText(result), result.status, result.data);
+        const id = result.data?.id;
+        return typeof id === "string" && id ? { id } : null;
       }
       /** The server's version, or null when neither route answers with one (the
        *  legacy /health is asked second; a cancel ends the search). */
@@ -48679,6 +48798,36 @@ var init_emit_bridge_event = __esm({
   }
 });
 
+// ../packages/host/main/mcp/oauth-resource.ts
+function canonicalResource(serverUrl) {
+  if (!serverUrl) return void 0;
+  try {
+    const url = new URL(serverUrl);
+    url.hash = "";
+    return url.toString().replace(/\/$/, "");
+  } catch {
+    return void 0;
+  }
+}
+function metadataCandidates(issuerOrMetadataUrl) {
+  if (/\.well-known\/(oauth-authorization-server|openid-configuration)/.test(issuerOrMetadataUrl)) return [issuerOrMetadataUrl];
+  const issuer = new URL(issuerOrMetadataUrl);
+  const path93 = issuer.pathname.replace(/\/$/, "");
+  if (!path93) return [`${issuer.origin}/.well-known/oauth-authorization-server`, `${issuer.origin}/.well-known/openid-configuration`];
+  return [
+    `${issuer.origin}/.well-known/oauth-authorization-server${path93}`,
+    `${issuer.origin}/.well-known/openid-configuration${path93}`,
+    `${issuer.origin}${path93}/.well-known/openid-configuration`,
+    // Not in the specification's list; what this client used before, kept for servers that relied on it.
+    `${issuer.origin}${path93}/.well-known/oauth-authorization-server`
+  ];
+}
+var init_oauth_resource = __esm({
+  "../packages/host/main/mcp/oauth-resource.ts"() {
+    "use strict";
+  }
+});
+
 // ../packages/host/main/mcp/oauth-flow.ts
 var oauth_flow_exports = {};
 __export(oauth_flow_exports, {
@@ -48699,14 +48848,18 @@ function base64UrlEncode(buf) {
   return buf.toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 async function discoverAuthorizationServerMetadata(metadataOrIssuerUrl, fetchImpl = fetch) {
-  const url = /\.well-known\/(oauth-authorization-server|openid-configuration)/.test(metadataOrIssuerUrl) ? metadataOrIssuerUrl : metadataOrIssuerUrl.replace(/\/$/, "") + "/.well-known/oauth-authorization-server";
-  const res = await fetchImpl(url);
-  if (!res.ok) throw new Error(`OAuth metadata fetch failed: HTTP ${res.status} for ${url}`);
-  const data = await res.json();
-  if (!data.authorization_endpoint || !data.token_endpoint) {
-    throw new Error(`OAuth metadata missing required fields from ${url}`);
+  let failure3 = "";
+  for (const url of metadataCandidates(metadataOrIssuerUrl)) {
+    const res = await fetchImpl(url);
+    if (!res.ok) {
+      failure3 = `OAuth metadata fetch failed: HTTP ${res.status} for ${url}`;
+      continue;
+    }
+    const data = await res.json();
+    if (!data.authorization_endpoint || !data.token_endpoint) throw new Error(`OAuth metadata missing required fields from ${url}`);
+    return data;
   }
-  return data;
+  throw new Error(failure3);
 }
 async function authorize(params, fetchImpl = fetch) {
   const { metadata, clientId, clientSecret, scope, openAuthorizationUrl, signal } = params;
@@ -48723,7 +48876,8 @@ async function authorize(params, fetchImpl = fetch) {
       code_challenge: pkce.codeChallenge,
       code_challenge_method: pkce.method,
       state,
-      ...scope ? { scope } : {}
+      ...scope ? { scope } : {},
+      ...params.resource ? { resource: params.resource } : {}
     });
     await openAuthorizationUrl(authUrl);
     const { code } = await codePromise;
@@ -48733,7 +48887,8 @@ async function authorize(params, fetchImpl = fetch) {
       redirect_uri: redirectUri,
       client_id: clientId,
       code_verifier: pkce.codeVerifier,
-      ...clientSecret ? { client_secret: clientSecret } : {}
+      ...clientSecret ? { client_secret: clientSecret } : {},
+      ...params.resource ? { resource: params.resource } : {}
     }, fetchImpl);
     return tokens;
   } finally {
@@ -48845,12 +49000,13 @@ async function registerOAuthClient(registrationEndpoint, metadata, fetchImpl = f
   }
   throw new Error(`DCR failed at ${registrationEndpoint}: HTTP ${lastStatus} \u2014 ${lastError.slice(0, 500)}`);
 }
-async function refreshAccessToken(tokenEndpoint, clientId, refreshToken, clientSecret, fetchImpl = fetch) {
+async function refreshAccessToken(tokenEndpoint, clientId, refreshToken, clientSecret, fetchImpl = fetch, resource) {
   const tokens = await exchangeCodeForTokens(tokenEndpoint, {
     grant_type: "refresh_token",
     refresh_token: refreshToken,
     client_id: clientId,
-    ...clientSecret ? { client_secret: clientSecret } : {}
+    ...clientSecret ? { client_secret: clientSecret } : {},
+    ...resource ? { resource } : {}
   }, fetchImpl);
   if (!tokens.refresh_token) tokens.refresh_token = refreshToken;
   return tokens;
@@ -48938,6 +49094,7 @@ var init_oauth_flow = __esm({
     "use strict";
     import_http6 = require("http");
     import_crypto7 = require("crypto");
+    init_oauth_resource();
   }
 });
 
@@ -49196,13 +49353,13 @@ var ViewResyncs = class {
     const state = this.state(view);
     state.running = true;
     let pending5 = 0;
-    let refused = false;
+    let refused2 = false;
     let produced = false;
     let judged = false;
     const judge = () => {
       if (judged || !produced || pending5 > 0) return;
       judged = true;
-      if (this.states.get(view) === state) this.finish(view, state, !refused);
+      if (this.states.get(view) === state) this.finish(view, state, !refused2);
     };
     return {
       sent: () => {
@@ -49210,7 +49367,7 @@ var ViewResyncs = class {
       },
       settled: (accepted) => {
         pending5--;
-        if (!accepted) refused = true;
+        if (!accepted) refused2 = true;
         judge();
       },
       produced: () => {
@@ -49251,6 +49408,7 @@ var ViewResyncs = class {
 };
 
 // ../packages/host/folder-change.ts
+init_page_events();
 var FOLDER_CHANGED = "workspace:folder-changed";
 var FolderChanges = class {
   epoch = 0;
@@ -49272,7 +49430,7 @@ var FolderChanges = class {
     this.seen.set(view, epoch);
     let taken;
     try {
-      taken = Promise.resolve(post2({ kind: "event", channel: FOLDER_CHANGED, args: [epoch] }));
+      taken = Promise.resolve(post2(pageEventFrame(FOLDER_CHANGED, epoch)));
     } catch {
       taken = Promise.resolve(false);
     }
@@ -52576,6 +52734,9 @@ var SessionCore = class extends CoreBase {
 // ../packages/client/session/resume-not-found.ts
 var RESUME_NOT_FOUND = "This conversation was not found on the Bridge server. Choose Retry or Start new conversation to continue.";
 
+// ../packages/client/session/start.ts
+init_wire_versions();
+
 // ../packages/client/session/history.ts
 function historyStart(cursor, proveFirst = false) {
   return { mode: "paged", ...!cursor ? {} : proveFirst ? { pageProof: cursor } : { cursor } };
@@ -52626,7 +52787,7 @@ function historyStatus(frame) {
 var CLIENT_STREAM_PROTOCOL = 1;
 var START_COLUMNS = 120;
 var START_ROWS = 40;
-var PROTOCOL_FIELDS = ["type", "token", "cwd", "cols", "rows", "protocolVersion", "history", "noSpawnOnNotFound", "conversationId", "previousSessionId"];
+var PROTOCOL_FIELDS = ["type", "token", "cwd", "cols", "rows", "protocolVersion", "wire", "history", "noSpawnOnNotFound", "conversationId", "previousSessionId"];
 function sessionStartFrame(start) {
   const fields2 = { ...start.fields };
   for (const key2 of PROTOCOL_FIELDS) delete fields2[key2];
@@ -52637,6 +52798,8 @@ function sessionStartFrame(start) {
     cols: START_COLUMNS,
     rows: START_ROWS,
     protocolVersion: CLIENT_STREAM_PROTOCOL,
+    // The session wire; the server answers with the one both speak.
+    wire: WIRE.session,
     // Newest submission format this client reads; the server answers with its own.
     submissionWire: SUBMISSION_WIRE,
     history: start.history ?? historyStart()
@@ -55507,6 +55670,7 @@ function infoFrame(msg, ctx) {
 
 // ../packages/client/host/session-frames.ts
 init_page_events();
+init_wire_versions();
 
 // ../packages/client/session/session-error-frame.ts
 var SESSION_ERROR_FALLBACK = "Session error";
@@ -55523,6 +55687,12 @@ function sessionFrame(msg, ctx) {
   const rules = ctx.rules;
   switch (msg.type) {
     case "session:created": {
+      const wire = readWireAnswer("session", msg.wire);
+      if (!wire.ok) {
+        ctx.holdRefusal(wire.refusal.message);
+        ctx.terminateSessionWithError(wire.refusal.message, false);
+        break;
+      }
       ctx.resetReconnectAttempt();
       ctx.noteSessionCreated();
       emitPageEvent(ctx.window.webContents, "jsonl-status", ctx.tabId, { status: "searching" });
@@ -55585,13 +55755,13 @@ function sessionFrame(msg, ctx) {
       if (!ctx.isIntentionallyDisconnected()) ctx.scheduleReconnect();
       break;
     case "session:error": {
-      const refused = classifySessionError(msg);
-      if (refused.kind === "configuration") ctx.rejectConfiguration(refused.error);
-      else if (refused.kind === "action")
-        emitPageEvent(ctx.window.webContents, "session-restarted", ctx.tabId, { inPlace: true, engineNotice: refused.error });
+      const refused2 = classifySessionError(msg);
+      if (refused2.kind === "configuration") ctx.rejectConfiguration(refused2.error);
+      else if (refused2.kind === "action")
+        emitPageEvent(ctx.window.webContents, "session-restarted", ctx.tabId, { inPlace: true, engineNotice: refused2.error });
       else {
-        if (!refused.retry) ctx.holdRefusal(refused.error);
-        ctx.terminateSessionWithError(refused.error, refused.awaitClosed);
+        if (!refused2.retry) ctx.holdRefusal(refused2.error);
+        ctx.terminateSessionWithError(refused2.error, refused2.awaitClosed);
       }
       break;
     }
@@ -58135,6 +58305,15 @@ init_todo_view();
 
 // ../packages/client/session/order-entries.ts
 var MAX = Number.MAX_SAFE_INTEGER;
+
+// ../packages/client/session/session-gate.ts
+init_wire_versions();
+
+// ../packages/client/session/session-frames.ts
+init_wire_versions();
+
+// ../packages/client/index.ts
+init_wire_versions();
 
 // ../packages/client/host/commands.ts
 var KEPT_ON_CLEAR = ["running", "stopping", "disconnected", "indeterminate"];
@@ -61728,7 +61907,7 @@ var WorkspacePresentation = class {
     const ids = this.unsettled.get(tabId);
     if (!known || !ids || this.awaitsDisk(tabId)) return;
     this.reconcileTranscript(tabId, this.entries(tabId));
-    let refused = false;
+    let refused2 = false;
     this.unsettled.delete(tabId);
     for (const id of ids) {
       const held = this.submissions.get(tabId, id);
@@ -61739,9 +61918,9 @@ var WorkspacePresentation = class {
         { end: "returned", warning: NEVER_SENT_WARNING, restore: held.source }
       ));
       if (!held.receipt.kept) this.submissions.retire(held);
-      refused = true;
+      refused2 = true;
     }
-    if (refused) this.save();
+    if (refused2) this.save();
   }
   /** Restored messages of this tab wait for the server's list (its chat has
    *  not attached since the restart): the embedder attaches it to settle them. */
@@ -62378,6 +62557,11 @@ var NativeSubmissions = class {
   }
 };
 
+// ../packages/contracts/workspace-protocol.ts
+function invokeReply(invoke, outcome) {
+  return { kind: "invoke-reply", id: invoke.id, generation: invoke.generation, ...outcome };
+}
+
 // ../packages/host/view-outbox.ts
 var SEND_WINDOW = 8;
 var MAX_WAITING = 4096;
@@ -62546,6 +62730,7 @@ var ViewFrames = class {
 };
 
 // ../packages/host/catch-up.ts
+init_page_events();
 function receiptChat(frame) {
   const receipt = frame.args[1];
   return frame.channel === "session:submission" && typeof receipt?.id === "string" ? frame.args[0] : void 0;
@@ -62586,7 +62771,7 @@ function catchUp(host, views, parts, sink) {
 }
 function* windowFrames(tabs, id) {
   const state = tabs.getConnection(id)?.getViewSnapshot();
-  const event = (channel, ...args) => ({ kind: "event", channel, args });
+  const event = pageEventFrame;
   yield event("jsonl-status", id, { status: "watching", replayComplete: false });
   const slices = (entries2, frame) => entryFrames(entries2, frame);
   yield* slices(state?.entries ?? [], (slice) => event("jsonl-entries", id, slice));
@@ -64620,6 +64805,7 @@ async function listMcpRegistry(fetchPage = fetch) {
 }
 
 // ../packages/host/main/ipc/mcp.ts
+init_oauth_resource();
 function registerMcpIPC(ctx) {
   const mgr = () => ctx.getMcpServerManager();
   ipcMain.handle("mcp:get-servers", () => {
@@ -64713,6 +64899,7 @@ function registerMcpIPC(ctx) {
         scope: server.oauth.scope,
         callbackPort,
         serverId: id,
+        resource: canonicalResource(server.url),
         openAuthorizationUrl: async (url) => {
           await ctx.openUrlInBrowser(url);
         }
@@ -66469,6 +66656,7 @@ function migrateLegacyStore(resolver) {
 
 // ../packages/host/main/mcp/oauth-bridge.ts
 init_oauth_flow();
+init_oauth_resource();
 function buildTokenCtx(state) {
   if (!state?.config.url) return null;
   return {
@@ -66544,7 +66732,9 @@ async function doRefreshTokens(state) {
       metadata.token_endpoint,
       state.config.oauth.clientId,
       current2.refresh_token,
-      state.config.oauth.clientSecret
+      state.config.oauth.clientSecret,
+      fetch,
+      canonicalResource(state.config.url)
     );
     const next = {
       ...current2,
@@ -66986,6 +67176,68 @@ function endMcpStream(ctx, id, state, error) {
   ctx.onUnexpectedDisconnect?.(id, error.message);
 }
 
+// ../packages/contracts/mcp-revisions.ts
+var MCP_HANDSHAKE_REVISIONS = ["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"];
+var MCP_OLDEST_REVISION = "2024-11-05";
+var MCP_HTTP_VERSION_HEADER_SINCE = "2025-06-18";
+var MCP_CLIENT_REVISIONS = MCP_HANDSHAKE_REVISIONS;
+var MCP_CLIENT_OFFER = "2025-11-25";
+function mcpRevisionAtLeast(revision3, floor) {
+  return revision3 >= floor;
+}
+function acceptMcpInitialize(server, answered, offered = MCP_CLIENT_OFFER) {
+  if (answered === void 0 || answered === null) return { ok: true, revision: MCP_OLDEST_REVISION };
+  if (MCP_CLIENT_REVISIONS.includes(answered)) return { ok: true, revision: answered };
+  const shown = typeof answered === "string" ? answered.slice(0, 64) : String(JSON.stringify(answered)).slice(0, 64);
+  return {
+    ok: false,
+    refusal: {
+      kind: "mcp-revision-refused",
+      server,
+      offered,
+      answered: shown,
+      supported: MCP_CLIENT_REVISIONS,
+      message: `MCP server "${server}" answered protocol ${shown}; this client offered ${offered} and speaks ${MCP_CLIENT_REVISIONS.join(", ")}.`
+    }
+  };
+}
+
+// ../packages/host/main/mcp/transports/handshake.ts
+var MCP_CLIENT_INFO = { name: "open-claude-bridge", version: "4.0.0" };
+var MCP_CLIENT_CAPABILITIES = { elicitation: {} };
+function initializeRequest(requestId) {
+  return {
+    jsonrpc: "2.0",
+    id: requestId,
+    method: "initialize",
+    params: { protocolVersion: MCP_CLIENT_OFFER, capabilities: MCP_CLIENT_CAPABILITIES, clientInfo: MCP_CLIENT_INFO }
+  };
+}
+var McpRevisionError = class extends Error {
+  constructor(refusal) {
+    super(refusal.message);
+    this.refusal = refusal;
+  }
+  refusal;
+  name = "McpRevisionError";
+};
+function acceptInitialize(ctx, id, transport, result) {
+  const state = ctx.servers.get(id);
+  const accepted = acceptMcpInitialize(state.config.name, result?.protocolVersion);
+  if (!accepted.ok) {
+    state.revisionRefusal = accepted.refusal;
+    state.permanentFailure = accepted.refusal.message;
+    ctx.appendLog(id, "error", `[${transport}] ${accepted.refusal.message}`);
+    throw new McpRevisionError(accepted.refusal);
+  }
+  state.protocolVersion = accepted.revision;
+  state.revisionRefusal = void 0;
+  state.capabilities = result?.capabilities ?? {};
+  const info = result?.serverInfo;
+  const server = info?.name ? `server "${info.name}" v${info.version ?? "?"}, ` : "";
+  ctx.appendLog(id, "info", `[${transport}] \u2190 initialize ok: ${server}protocol ${accepted.revision} (offered ${MCP_CLIENT_OFFER})`);
+}
+
 // ../packages/host/main/mcp/transports/ws.ts
 async function connectWs(ctx, id) {
   const state = ctx.servers.get(id);
@@ -67037,18 +67289,7 @@ async function connectWs(ctx, id) {
     });
   });
   ctx.appendLog(id, "info", "[ws] \u2192 initialize");
-  const initResult = await wsJsonRpc(ctx, id, {
-    jsonrpc: "2.0",
-    id: state.nextRequestId++,
-    method: "initialize",
-    params: {
-      protocolVersion: "2024-11-05",
-      capabilities: { sampling: {}, elicitation: {} },
-      clientInfo: { name: "open-claude-bridge", version: "4.0.0" }
-    }
-  });
-  state.capabilities = initResult?.capabilities ?? {};
-  ctx.appendLog(id, "info", initResult?.serverInfo?.name ? `[ws] \u2190 initialize ok: server "${initResult.serverInfo.name}" v${initResult.serverInfo.version ?? "?"}` : "[ws] \u2190 initialize ok");
+  acceptInitialize(ctx, id, "ws", await wsJsonRpc(ctx, id, initializeRequest(state.nextRequestId++)));
   state.ws.send(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }));
   ctx.appendLog(id, "info", "[ws] \u2192 tools/list");
   const tools = await collectMcpList((method, params) => wsJsonRpc(ctx, id, {
@@ -67116,7 +67357,7 @@ async function wsJsonRpc(ctx, id, body) {
 
 // ../packages/host/main/mcp/transports/sse-events.ts
 var MAX_EVENT_BYTES = 16 * 1024 * 1024;
-async function* sseEvents(response) {
+async function* sseEvents(response, cursor) {
   if (!response.body) throw new Error("Missing MCP event stream");
   const reader = response.body.getReader();
   const decoder2 = new TextDecoder();
@@ -67156,6 +67397,8 @@ async function* sseEvents(response) {
         const name = colon < 0 ? field : field.slice(0, colon);
         const value2 = colon < 0 ? "" : field.slice(colon + (field[colon + 1] === " " ? 2 : 1));
         if (name === "event") event = value2;
+        if (name === "id" && cursor && !value2.includes("\0")) cursor.id = value2;
+        if (name === "retry" && cursor && /^\d+$/.test(value2)) cursor.retryMs = Number(value2);
         if (name === "data") {
           data += (hasData ? "\n" : "") + value2;
           hasData = true;
@@ -67174,6 +67417,274 @@ async function* sseEvents(response) {
     });
     reader.releaseLock();
   }
+}
+
+// ../packages/host/main/mcp/server-elicitation.ts
+var import_crypto10 = require("crypto");
+init_elicitation_callers();
+init_page_events();
+var CANCELLED = /* @__PURE__ */ Symbol("cancelled MCP request");
+function relayed(state, params, signal) {
+  const caller = callerOf((name) => state.tools.some((raw) => exposedToolName(state, raw) === name));
+  if (!caller) return void 0;
+  const stopper = new AbortController();
+  const stop = () => stopper.abort();
+  signal.addEventListener("abort", stop, { once: true });
+  caller.ended.addEventListener("abort", stop, { once: true });
+  const release = () => {
+    caller.release();
+    signal.removeEventListener("abort", stop);
+  };
+  const url = params?.mode === "url";
+  const answer = relayToTab(caller.tabId, {
+    serverName: state.config.name,
+    mode: url ? "url" : "form",
+    message: typeof params?.message === "string" ? params.message : "",
+    ...url ? { url: params?.url } : params?.requestedSchema ? { requestedSchema: params.requestedSchema } : {},
+    ...typeof params?.elicitationId === "string" ? { elicitationId: params.elicitationId } : {}
+  }, stopper.signal);
+  if (!answer) release();
+  return answer?.finally(release);
+}
+function elicit(ctx, serverId, state, msg, signal) {
+  const pending5 = state.elicitations ??= /* @__PURE__ */ new Map();
+  const id = msg.id;
+  if (pending5.has(id) || signal?.aborted) return Promise.resolve(CANCELLED);
+  return new Promise((resolve2) => {
+    const requestId = (0, import_crypto10.randomUUID)();
+    const channel = `mcp-elicitation-response:${requestId}`;
+    const relay = new AbortController();
+    let detach;
+    let timer;
+    const cancel = () => settle(CANCELLED);
+    function settle(value2) {
+      if (pending5.get(id) !== cancel) return;
+      pending5.delete(id);
+      signal?.removeEventListener("abort", cancel);
+      if (timer) clearTimeout(timer);
+      relay.abort();
+      if (detach) {
+        try {
+          detach();
+        } catch {
+        }
+        try {
+          emitPageEvent(ctx.window.webContents, "mcp-elicitation-resolved", requestId);
+        } catch {
+        }
+      }
+      if (value2 !== CANCELLED) noteMcpActivity(state);
+      resolve2(value2);
+    }
+    pending5.set(id, cancel);
+    signal?.addEventListener("abort", cancel, { once: true });
+    noteMcpActivity(state);
+    const answer = relayed(state, msg.params, relay.signal);
+    if (answer) {
+      timer = setTimeout(() => settle({ action: "cancel" }), MCP_ELICITATION_TIMEOUT_MS);
+      timer.unref?.();
+      void answer.then(settle);
+      return;
+    }
+    const dismiss = () => settle({ action: "dismiss" });
+    void Promise.resolve().then(() => (init_host_compat(), host_compat_exports)).then(({ ipcMain: ipcMain2 }) => {
+      if (pending5.get(id) !== cancel || ctx.servers.get(serverId) !== state) return cancel();
+      const listener = (_event, payload) => settle(payload);
+      ipcMain2.on(channel, listener);
+      detach = () => ipcMain2.removeListener(channel, listener);
+      timer = setTimeout(dismiss, MCP_ELICITATION_TIMEOUT_MS);
+      timer.unref?.();
+      emitPageEvent(ctx.window.webContents, "mcp-elicitation-request", {
+        requestId,
+        serverId,
+        serverName: state.config.name,
+        message: msg.params?.message,
+        requestedSchema: msg.params?.requestedSchema
+      });
+    }).catch(dismiss);
+  });
+}
+
+// ../packages/host/main/mcp/server-message-handlers.ts
+init_page_events();
+function handleServerMessage2(ctx, serverId, msg, sendResponse, signal) {
+  const state = ctx.servers.get(serverId);
+  if (!state) return;
+  if (msg.id !== void 0 && typeof msg.method === "string") {
+    handleServerRequest(ctx, serverId, msg, signal).then((result) => {
+      if (result === CANCELLED) return;
+      sendResponse({ jsonrpc: "2.0", id: msg.id, result });
+    }).catch((err) => {
+      sendResponse({ jsonrpc: "2.0", id: msg.id, error: { code: -32603, message: err instanceof Error ? err.message : String(err) } });
+    });
+    return;
+  }
+  if (msg.id === void 0 && typeof msg.method === "string") {
+    handleServerNotification(ctx, serverId, msg);
+    return;
+  }
+  if (msg.id !== void 0) {
+    const pending5 = state.pendingRequests.get(msg.id);
+    if (pending5) {
+      state.pendingRequests.delete(msg.id);
+      if (pending5.timer) clearTimeout(pending5.timer);
+      pending5.resolve(msg);
+    }
+  }
+}
+async function handleServerRequest(ctx, serverId, msg, signal) {
+  const method = msg.method;
+  const state = ctx.servers.get(serverId);
+  if (method === "elicitation/create") {
+    return elicit(ctx, serverId, state, msg, signal);
+  }
+  if (method === "sampling/createMessage") {
+    throw new Error("sampling/createMessage is not implemented by open-claude-bridge");
+  }
+  if (method === "ping") {
+    return {};
+  }
+  throw new Error(`Unsupported server request: ${method}`);
+}
+var catalogGenerations = /* @__PURE__ */ new WeakMap();
+var catalogFailures = /* @__PURE__ */ new WeakMap();
+function startCatalogRefresh(state, kind) {
+  const generations = catalogGenerations.get(state) ?? { tools: 0, resources: 0, prompts: 0 };
+  catalogGenerations.set(state, generations);
+  const generation3 = ++generations[kind];
+  return () => generations[kind] === generation3;
+}
+function describeCatalogFailures(failures) {
+  return failures.size ? `Catalog refresh failed: ${[...failures].map(([kind, error]) => `${kind}: ${error}`).join("; ")}` : void 0;
+}
+function reportCatalog(ctx, state, kind, error) {
+  const failures = catalogFailures.get(state) ?? /* @__PURE__ */ new Map();
+  catalogFailures.set(state, failures);
+  const before = describeCatalogFailures(failures);
+  if (error === void 0) failures.delete(kind);
+  else {
+    const message = error instanceof Error ? error.message : String(error);
+    failures.set(kind, message);
+    console.warn(`[MCP ${state.config.name}] ${kind} list refresh failed: ${message}`);
+  }
+  const after = describeCatalogFailures(failures);
+  if (after !== before && (state.error === void 0 || state.error === before)) {
+    state.error = after;
+    ctx.notifyChanged();
+  }
+}
+function handleServerNotification(ctx, serverId, msg) {
+  const method = msg.method;
+  const state = ctx.servers.get(serverId);
+  if (method === "notifications/cancelled") {
+    state.elicitations?.get(msg.params?.requestId)?.();
+    return;
+  }
+  if (method === "notifications/progress") {
+    noteMcpProgress(state, msg.params?.progressToken);
+    try {
+      emitPageEvent(ctx.window.webContents, "mcp-progress", {
+        serverId,
+        serverName: state.config.name,
+        progressToken: msg.params?.progressToken,
+        progress: msg.params?.progress,
+        total: msg.params?.total,
+        message: msg.params?.message
+      });
+    } catch {
+    }
+    return;
+  }
+  if (method === "notifications/tools/list_changed") {
+    const current2 = startCatalogRefresh(state, "tools");
+    void collectMcpList(
+      (listMethod, params) => ctx.rpcRequest(serverId, listMethod, params),
+      "tools/list",
+      "tools"
+    ).then((tools) => {
+      if (!current2()) return;
+      state.tools = tools.map((tool2) => tool2.name);
+      state.toolSchemas.clear();
+      for (const tool2 of tools) state.toolSchemas.set(tool2.name, tool2);
+      reportCatalog(ctx, state, "tools");
+      ctx.notifyChanged();
+      ctx.onToolsChanged?.();
+    }, (error) => {
+      if (current2()) reportCatalog(ctx, state, "tools", error);
+    });
+    return;
+  }
+  if (method === "notifications/resources/list_changed") {
+    const request = (listMethod, params) => ctx.rpcRequest(serverId, listMethod, params);
+    const current2 = startCatalogRefresh(state, "resources");
+    void Promise.allSettled([
+      collectMcpList(request, "resources/list", "resources"),
+      collectMcpList(request, "resources/templates/list", "resourceTemplates")
+    ]).then(([resourcesResult, templatesResult]) => {
+      if (!current2()) return;
+      const failed = [resourcesResult, templatesResult].find((result) => result.status === "rejected");
+      reportCatalog(ctx, state, "resources", failed ? failed.reason ?? "unknown error" : void 0);
+      let changed2 = false;
+      if (resourcesResult.status === "fulfilled") {
+        state.resources = resourcesResult.value.map((resource) => ({
+          uri: String(resource.uri ?? ""),
+          name: String(resource.name ?? resource.uri ?? ""),
+          description: resource.description,
+          mimeType: resource.mimeType
+        })).filter((resource) => resource.uri);
+        changed2 = true;
+      }
+      if (templatesResult.status === "fulfilled") {
+        state.resourceTemplates = templatesResult.value.map((template) => ({
+          uriTemplate: String(template.uriTemplate ?? ""),
+          name: String(template.name ?? template.uriTemplate ?? ""),
+          description: template.description,
+          mimeType: template.mimeType
+        })).filter((template) => template.uriTemplate);
+        changed2 = true;
+      }
+      if (changed2) {
+        ctx.notifyChanged();
+        ctx.onToolsChanged?.();
+      }
+    });
+    return;
+  }
+  if (method === "notifications/prompts/list_changed") {
+    const current2 = startCatalogRefresh(state, "prompts");
+    void collectMcpList(
+      (listMethod, params) => ctx.rpcRequest(serverId, listMethod, params),
+      "prompts/list",
+      "prompts"
+    ).then((prompts) => {
+      if (!current2()) return;
+      state.prompts = prompts.map((prompt) => ({
+        name: String(prompt.name ?? ""),
+        description: prompt.description,
+        arguments: Array.isArray(prompt.arguments) ? prompt.arguments : void 0
+      })).filter((prompt) => prompt.name);
+      reportCatalog(ctx, state, "prompts");
+      ctx.notifyChanged();
+      ctx.onToolsChanged?.();
+    }, (error) => {
+      if (current2()) reportCatalog(ctx, state, "prompts", error);
+    });
+    return;
+  }
+  if (method === "notifications/message" || method === "notifications/logMessage") {
+    const level = msg.params?.level ?? "info";
+    const data = msg.params?.data ?? msg.params?.message ?? "";
+    console.log(`[MCP ${state.config.name}] ${level}:`, typeof data === "string" ? data : JSON.stringify(data));
+    return;
+  }
+}
+
+// ../packages/host/main/mcp/server-frames.ts
+function mcpFrames(parsed) {
+  return (Array.isArray(parsed) ? parsed : [parsed]).filter((m) => !!m && typeof m === "object" && !Array.isArray(m));
+}
+function handleServerFrame(ctx, serverId, frame, sendResponse, signal) {
+  for (const message of mcpFrames(frame)) handleServerMessage2(ctx, serverId, message, sendResponse, signal);
 }
 
 // ../packages/host/main/mcp/transports/sse-legacy.ts
@@ -67213,17 +67724,7 @@ async function connectSseLegacy(ctx, id) {
   abort.signal.throwIfAborted();
   state.sseMessageEndpoint = endpoint.startsWith("http") ? endpoint : new URL(endpoint, url).toString();
   ctx.appendLog(id, "info", `[sse] message endpoint: ${state.sseMessageEndpoint}`);
-  const initResult = await sseJsonRpcRequest(ctx, id, {
-    jsonrpc: "2.0",
-    id: state.nextRequestId++,
-    method: "initialize",
-    params: {
-      protocolVersion: "2024-11-05",
-      capabilities: { sampling: {}, elicitation: {} },
-      clientInfo: { name: "open-claude-bridge", version: "4.0.0" }
-    }
-  });
-  state.capabilities = initResult?.capabilities ?? {};
+  acceptInitialize(ctx, id, "sse", await sseJsonRpcRequest(ctx, id, initializeRequest(state.nextRequestId++)));
   await ssePostMessage(ctx, id, { jsonrpc: "2.0", method: "notifications/initialized" });
   const tools = await collectMcpList((method, params) => sseJsonRpcRequest(ctx, id, {
     jsonrpc: "2.0",
@@ -67245,25 +67746,26 @@ async function sseReaderLoop(ctx, id, res, owner2, endpoint) {
       continue;
     }
     if (event !== "message" || !data) continue;
-    let msg;
+    let parsed;
     try {
-      msg = JSON.parse(data);
+      parsed = JSON.parse(data);
     } catch {
       continue;
     }
-    if (!msg || typeof msg !== "object") continue;
-    if (msg.method) {
-      ctx.handleServerMessage(id, msg, (reply) => {
-        if (owner2.signal.aborted || ctx.servers.get(id)?.sseAbort !== owner2) return;
-        void ssePostMessage(ctx, id, reply).catch(() => {
-          if (!owner2.signal.aborted) ctx.appendLog(id, "error", "[sse] failed to send server response");
+    for (const msg of mcpFrames(parsed)) {
+      if (msg.method) {
+        ctx.handleServerMessage(id, msg, (reply) => {
+          if (owner2.signal.aborted || ctx.servers.get(id)?.sseAbort !== owner2) return;
+          void ssePostMessage(ctx, id, reply).catch(() => {
+            if (!owner2.signal.aborted) ctx.appendLog(id, "error", "[sse] failed to send server response");
+          });
         });
-      });
-      continue;
+        continue;
+      }
+      const pending5 = state.pendingRequests.get(msg.id);
+      if (msg.error) pending5?.reject(new Error(msg.error.message));
+      else if ("result" in msg) pending5?.resolve(msg.result);
     }
-    const pending5 = state.pendingRequests.get(msg.id);
-    if (msg.error) pending5?.reject(new Error(msg.error.message));
-    else if ("result" in msg) pending5?.resolve(msg.result);
   }
   throw new Error("MCP SSE stream closed");
 }
@@ -67426,6 +67928,45 @@ async function fetchDispatcher(deadline2) {
   return dispatcher;
 }
 
+// ../packages/host/main/mcp/transports/http-session.ts
+var MAX_STREAM_RESUMES = 20;
+function httpSessionHeaders(state, method) {
+  if (method === "initialize") return {};
+  return {
+    ...state.httpSessionId ? { "Mcp-Session-Id": state.httpSessionId } : {},
+    ...state.protocolVersion && mcpRevisionAtLeast(state.protocolVersion, MCP_HTTP_VERSION_HEADER_SINCE) ? { "MCP-Protocol-Version": state.protocolVersion } : {}
+  };
+}
+function noteHttpSession(state, method, response) {
+  if (method !== "initialize") return;
+  const session = response.headers.get("mcp-session-id");
+  state.httpSessionId = session && /^[\x21-\x7e]{1,256}$/.test(session) ? session : void 0;
+}
+function httpSessionExpired(state, method, status) {
+  return status === 404 && method !== "initialize" && !!state.httpSessionId;
+}
+async function resumeHttpStream(url, headers, cursor, signal, dispatcher) {
+  await new Promise((resolve2, reject) => {
+    const timer = setTimeout(resolve2, cursor.retryMs ?? 1e3);
+    signal.addEventListener("abort", () => {
+      clearTimeout(timer);
+      reject(signal.reason);
+    }, { once: true });
+  });
+  const res = await fetch(url, {
+    method: "GET",
+    headers: { ...headers, Accept: "text/event-stream", "Last-Event-ID": cursor.id },
+    signal,
+    ...dispatcher ? { dispatcher } : {}
+  });
+  if (!res.ok || !(res.headers.get("content-type") ?? "").includes("text/event-stream")) {
+    void res.body?.cancel().catch(() => {
+    });
+    throw new Error(`MCP event stream could not be resumed: HTTP ${res.status}`);
+  }
+  return res;
+}
+
 // ../packages/host/main/mcp/transports/http.ts
 var HttpStatusError = class extends Error {
   constructor(status, detail) {
@@ -67447,23 +67988,14 @@ async function connectHttp(ctx, id) {
   const url = state.config.url;
   if (!url) throw new Error("HTTP server URL is required");
   ctx.appendLog(id, "info", `[http] POST ${url} \u2192 initialize`);
-  const initResult = await httpJsonRpcAuth(ctx, id, {
-    jsonrpc: "2.0",
-    id: state.nextRequestId++,
-    method: "initialize",
-    params: {
-      protocolVersion: "2024-11-05",
-      capabilities: { sampling: {}, elicitation: {} },
-      clientInfo: { name: "open-claude-bridge", version: "4.0.0" }
-    }
-  });
+  state.httpSessionId = void 0;
+  state.protocolVersion = void 0;
+  const initResult = await httpJsonRpcAuth(ctx, id, initializeRequest(state.nextRequestId++));
   if (initResult.error) {
     ctx.appendLog(id, "error", `[http] initialize error: ${initResult.error.message}`);
     throw new Error(initResult.error.message);
   }
-  state.capabilities = initResult.result?.capabilities ?? {};
-  const serverInfo = initResult.result?.serverInfo;
-  ctx.appendLog(id, "info", serverInfo?.name ? `[http] \u2190 initialize ok: server "${serverInfo.name}" v${serverInfo.version ?? "?"}` : "[http] \u2190 initialize ok");
+  acceptInitialize(ctx, id, "http", initResult.result);
   await httpJsonRpcAuth(ctx, id, {
     jsonrpc: "2.0",
     method: "notifications/initialized"
@@ -67497,7 +68029,7 @@ async function callHttpTool(ctx, id, toolName, input) {
   });
   return result.error ? errorResult(result.error.message) : externalToolResult(result.result);
 }
-async function httpJsonRpcAuth(ctx, id, body) {
+async function httpJsonRpcAuth(ctx, id, body, renewed = false) {
   const state = ctx.servers.get(id);
   const url = state.config.url;
   const method = String(body.method);
@@ -67505,7 +68037,7 @@ async function httpJsonRpcAuth(ctx, id, body) {
   const dispatcher = await fetchDispatcher(deadline2);
   const total = AbortSignal.timeout(mcpRequestDeadline(method).maxMs);
   const signal = ctx.shutdownSignal ? AbortSignal.any([ctx.shutdownSignal, total]) : total;
-  let headers = await ctx.buildHttpHeaders(id);
+  let headers = { ...await ctx.buildHttpHeaders(id), ...httpSessionHeaders(state, method) };
   let res = await httpFetch(url, headers, body, signal, dispatcher);
   if (res.status === 401) {
     if (!state.config.oauth) {
@@ -67519,12 +68051,20 @@ async function httpJsonRpcAuth(ctx, id, body) {
     if (!refreshed) {
       throw new Error("OAuth authorization required \u2014 please reconnect this server");
     }
-    headers = await ctx.buildHttpHeaders(id);
+    headers = { ...await ctx.buildHttpHeaders(id), ...httpSessionHeaders(state, method) };
     res = await httpFetch(url, headers, body, signal, dispatcher);
     if (res.status === 401) {
       throw new Error("OAuth authorization expired \u2014 please reconnect this server");
     }
   }
+  if (httpSessionExpired(state, method, res.status) && !renewed) {
+    void res.body?.cancel().catch(() => {
+    });
+    ctx.appendLog(id, "warn", "[http] session expired (404); initializing a new one");
+    await connectHttp(ctx, id);
+    return httpJsonRpcAuth(ctx, id, body, true);
+  }
+  noteHttpSession(state, method, res);
   if (res.status === 202) {
     void res.body?.cancel().catch(() => {
     });
@@ -67536,31 +68076,36 @@ async function httpJsonRpcAuth(ctx, id, body) {
   const contentType = res.headers.get("content-type") || "";
   if (contentType.includes("text/event-stream")) {
     let prompts;
+    const cursor = {};
     try {
-      for await (const { data } of sseEvents(res)) {
-        let message;
-        try {
-          message = JSON.parse(data);
-        } catch {
-          continue;
+      for (let resumed = 0, stream = res; ; resumed++, stream = await resumeHttpStream(url, headers, cursor, signal, dispatcher)) {
+        for await (const { data } of sseEvents(stream, cursor)) {
+          let parsed;
+          try {
+            parsed = JSON.parse(data);
+          } catch {
+            continue;
+          }
+          for (const message of mcpFrames(parsed)) {
+            if (message.method) {
+              if (method === "tools/call" && body.id !== void 0 && message.method === "notifications/progress" && message.params?.progressToken === body.id) ctx.onProgress?.();
+              if (message.method === "elicitation/create") prompts ??= new AbortController();
+              ctx.handleServerMessage(id, message, (reply) => {
+                if (signal.aborted || ctx.servers.get(id) !== state || state.config.url !== url) return;
+                void httpFetch(url, headers, reply, signal, dispatcher).then((ack) => {
+                  void ack.body?.cancel().catch(() => {
+                  });
+                  if (!ack.ok) ctx.appendLog(id, "error", "[http] reply rejected: " + ack.status);
+                }).catch(() => {
+                  if (!signal.aborted) ctx.appendLog(id, "error", "[http] failed to send server response");
+                });
+              }, prompts?.signal);
+            } else if (body.id !== void 0 && message.id === body.id && ("result" in message || "error" in message)) {
+              return message;
+            }
+          }
         }
-        if (!message || typeof message !== "object") continue;
-        if (message.method) {
-          if (method === "tools/call" && body.id !== void 0 && message.method === "notifications/progress" && message.params?.progressToken === body.id) ctx.onProgress?.();
-          if (message.method === "elicitation/create") prompts ??= new AbortController();
-          ctx.handleServerMessage(id, message, (reply) => {
-            if (signal.aborted || ctx.servers.get(id) !== state || state.config.url !== url) return;
-            void httpFetch(url, headers, reply, signal, dispatcher).then((ack) => {
-              void ack.body?.cancel().catch(() => {
-              });
-              if (!ack.ok) ctx.appendLog(id, "error", "[http] reply rejected: " + ack.status);
-            }).catch(() => {
-              if (!signal.aborted) ctx.appendLog(id, "error", "[http] failed to send server response");
-            });
-          }, prompts?.signal);
-        } else if (body.id !== void 0 && message.id === body.id && ("result" in message || "error" in message)) {
-          return message;
-        }
+        if (body.id === void 0 || !cursor.id || resumed >= MAX_STREAM_RESUMES) break;
       }
     } finally {
       prompts?.abort();
@@ -67849,29 +68394,14 @@ async function connectStdio(ctx, id) {
       state.pendingRequests.set(initId, { resolve: res, reject: rej });
     });
     ctx.appendLog(id, "info", "[stdio] \u2192 initialize");
-    stdioSend(state, {
-      jsonrpc: "2.0",
-      id: initId,
-      method: "initialize",
-      params: {
-        protocolVersion: "2024-11-05",
-        capabilities: {},
-        clientInfo: { name: "open-claude-bridge", version: "4.0.0" }
-      }
-    });
+    stdioSend(state, initializeRequest(initId));
     initPromise.then(async (initResult) => {
       if (initResult.error) {
         ctx.appendLog(id, "error", `[stdio] initialize error: ${initResult.error.message}`);
         finish(false, new Error(initResult.error.message));
         return;
       }
-      state.capabilities = initResult.result?.capabilities ?? {};
-      const serverInfo = initResult.result?.serverInfo;
-      if (serverInfo?.name) {
-        ctx.appendLog(id, "info", `[stdio] \u2190 initialize ok: server "${serverInfo.name}" v${serverInfo.version ?? "?"}`);
-      } else {
-        ctx.appendLog(id, "info", "[stdio] \u2190 initialize ok");
-      }
+      acceptInitialize(ctx, id, "stdio", initResult.result);
       stdioSend(state, { jsonrpc: "2.0", method: "notifications/initialized" });
       ctx.appendLog(id, "info", "[stdio] \u2192 tools/list");
       const tools = await collectMcpList(
@@ -67988,266 +68518,6 @@ async function dispatchRpcRequest(ctx, id, method, params) {
     return res.result;
   }
   throw new Error("Unsupported MCP transport");
-}
-
-// ../packages/host/main/mcp/server-elicitation.ts
-var import_crypto10 = require("crypto");
-init_elicitation_callers();
-init_page_events();
-var CANCELLED = /* @__PURE__ */ Symbol("cancelled MCP request");
-function relayed(state, params, signal) {
-  const caller = callerOf((name) => state.tools.some((raw) => exposedToolName(state, raw) === name));
-  if (!caller) return void 0;
-  const stopper = new AbortController();
-  const stop = () => stopper.abort();
-  signal.addEventListener("abort", stop, { once: true });
-  caller.ended.addEventListener("abort", stop, { once: true });
-  const release = () => {
-    caller.release();
-    signal.removeEventListener("abort", stop);
-  };
-  const url = params?.mode === "url";
-  const answer = relayToTab(caller.tabId, {
-    serverName: state.config.name,
-    mode: url ? "url" : "form",
-    message: typeof params?.message === "string" ? params.message : "",
-    ...url ? { url: params?.url } : params?.requestedSchema ? { requestedSchema: params.requestedSchema } : {},
-    ...typeof params?.elicitationId === "string" ? { elicitationId: params.elicitationId } : {}
-  }, stopper.signal);
-  if (!answer) release();
-  return answer?.finally(release);
-}
-function elicit(ctx, serverId, state, msg, signal) {
-  const pending5 = state.elicitations ??= /* @__PURE__ */ new Map();
-  const id = msg.id;
-  if (pending5.has(id) || signal?.aborted) return Promise.resolve(CANCELLED);
-  return new Promise((resolve2) => {
-    const requestId = (0, import_crypto10.randomUUID)();
-    const channel = `mcp-elicitation-response:${requestId}`;
-    const relay = new AbortController();
-    let detach;
-    let timer;
-    const cancel = () => settle(CANCELLED);
-    function settle(value2) {
-      if (pending5.get(id) !== cancel) return;
-      pending5.delete(id);
-      signal?.removeEventListener("abort", cancel);
-      if (timer) clearTimeout(timer);
-      relay.abort();
-      if (detach) {
-        try {
-          detach();
-        } catch {
-        }
-        try {
-          emitPageEvent(ctx.window.webContents, "mcp-elicitation-resolved", requestId);
-        } catch {
-        }
-      }
-      if (value2 !== CANCELLED) noteMcpActivity(state);
-      resolve2(value2);
-    }
-    pending5.set(id, cancel);
-    signal?.addEventListener("abort", cancel, { once: true });
-    noteMcpActivity(state);
-    const answer = relayed(state, msg.params, relay.signal);
-    if (answer) {
-      timer = setTimeout(() => settle({ action: "cancel" }), MCP_ELICITATION_TIMEOUT_MS);
-      timer.unref?.();
-      void answer.then(settle);
-      return;
-    }
-    const dismiss = () => settle({ action: "dismiss" });
-    void Promise.resolve().then(() => (init_host_compat(), host_compat_exports)).then(({ ipcMain: ipcMain2 }) => {
-      if (pending5.get(id) !== cancel || ctx.servers.get(serverId) !== state) return cancel();
-      const listener = (_event, payload) => settle(payload);
-      ipcMain2.on(channel, listener);
-      detach = () => ipcMain2.removeListener(channel, listener);
-      timer = setTimeout(dismiss, MCP_ELICITATION_TIMEOUT_MS);
-      timer.unref?.();
-      emitPageEvent(ctx.window.webContents, "mcp-elicitation-request", {
-        requestId,
-        serverId,
-        serverName: state.config.name,
-        message: msg.params?.message,
-        requestedSchema: msg.params?.requestedSchema
-      });
-    }).catch(dismiss);
-  });
-}
-
-// ../packages/host/main/mcp/server-message-handlers.ts
-init_page_events();
-function handleServerMessage2(ctx, serverId, msg, sendResponse, signal) {
-  const state = ctx.servers.get(serverId);
-  if (!state) return;
-  if (msg.id !== void 0 && typeof msg.method === "string") {
-    handleServerRequest(ctx, serverId, msg, signal).then((result) => {
-      if (result === CANCELLED) return;
-      sendResponse({ jsonrpc: "2.0", id: msg.id, result });
-    }).catch((err) => {
-      sendResponse({ jsonrpc: "2.0", id: msg.id, error: { code: -32603, message: err instanceof Error ? err.message : String(err) } });
-    });
-    return;
-  }
-  if (msg.id === void 0 && typeof msg.method === "string") {
-    handleServerNotification(ctx, serverId, msg);
-    return;
-  }
-  if (msg.id !== void 0) {
-    const pending5 = state.pendingRequests.get(msg.id);
-    if (pending5) {
-      state.pendingRequests.delete(msg.id);
-      if (pending5.timer) clearTimeout(pending5.timer);
-      pending5.resolve(msg);
-    }
-  }
-}
-async function handleServerRequest(ctx, serverId, msg, signal) {
-  const method = msg.method;
-  const state = ctx.servers.get(serverId);
-  if (method === "elicitation/create") {
-    return elicit(ctx, serverId, state, msg, signal);
-  }
-  if (method === "sampling/createMessage") {
-    throw new Error("sampling/createMessage is not implemented by open-claude-bridge");
-  }
-  if (method === "ping") {
-    return {};
-  }
-  throw new Error(`Unsupported server request: ${method}`);
-}
-var catalogGenerations = /* @__PURE__ */ new WeakMap();
-var catalogFailures = /* @__PURE__ */ new WeakMap();
-function startCatalogRefresh(state, kind) {
-  const generations = catalogGenerations.get(state) ?? { tools: 0, resources: 0, prompts: 0 };
-  catalogGenerations.set(state, generations);
-  const generation3 = ++generations[kind];
-  return () => generations[kind] === generation3;
-}
-function describeCatalogFailures(failures) {
-  return failures.size ? `Catalog refresh failed: ${[...failures].map(([kind, error]) => `${kind}: ${error}`).join("; ")}` : void 0;
-}
-function reportCatalog(ctx, state, kind, error) {
-  const failures = catalogFailures.get(state) ?? /* @__PURE__ */ new Map();
-  catalogFailures.set(state, failures);
-  const before = describeCatalogFailures(failures);
-  if (error === void 0) failures.delete(kind);
-  else {
-    const message = error instanceof Error ? error.message : String(error);
-    failures.set(kind, message);
-    console.warn(`[MCP ${state.config.name}] ${kind} list refresh failed: ${message}`);
-  }
-  const after = describeCatalogFailures(failures);
-  if (after !== before && (state.error === void 0 || state.error === before)) {
-    state.error = after;
-    ctx.notifyChanged();
-  }
-}
-function handleServerNotification(ctx, serverId, msg) {
-  const method = msg.method;
-  const state = ctx.servers.get(serverId);
-  if (method === "notifications/cancelled") {
-    state.elicitations?.get(msg.params?.requestId)?.();
-    return;
-  }
-  if (method === "notifications/progress") {
-    noteMcpProgress(state, msg.params?.progressToken);
-    try {
-      emitPageEvent(ctx.window.webContents, "mcp-progress", {
-        serverId,
-        serverName: state.config.name,
-        progressToken: msg.params?.progressToken,
-        progress: msg.params?.progress,
-        total: msg.params?.total,
-        message: msg.params?.message
-      });
-    } catch {
-    }
-    return;
-  }
-  if (method === "notifications/tools/list_changed") {
-    const current2 = startCatalogRefresh(state, "tools");
-    void collectMcpList(
-      (listMethod, params) => ctx.rpcRequest(serverId, listMethod, params),
-      "tools/list",
-      "tools"
-    ).then((tools) => {
-      if (!current2()) return;
-      state.tools = tools.map((tool2) => tool2.name);
-      state.toolSchemas.clear();
-      for (const tool2 of tools) state.toolSchemas.set(tool2.name, tool2);
-      reportCatalog(ctx, state, "tools");
-      ctx.notifyChanged();
-      ctx.onToolsChanged?.();
-    }, (error) => {
-      if (current2()) reportCatalog(ctx, state, "tools", error);
-    });
-    return;
-  }
-  if (method === "notifications/resources/list_changed") {
-    const request = (listMethod, params) => ctx.rpcRequest(serverId, listMethod, params);
-    const current2 = startCatalogRefresh(state, "resources");
-    void Promise.allSettled([
-      collectMcpList(request, "resources/list", "resources"),
-      collectMcpList(request, "resources/templates/list", "resourceTemplates")
-    ]).then(([resourcesResult, templatesResult]) => {
-      if (!current2()) return;
-      const failed = [resourcesResult, templatesResult].find((result) => result.status === "rejected");
-      reportCatalog(ctx, state, "resources", failed ? failed.reason ?? "unknown error" : void 0);
-      let changed2 = false;
-      if (resourcesResult.status === "fulfilled") {
-        state.resources = resourcesResult.value.map((resource) => ({
-          uri: String(resource.uri ?? ""),
-          name: String(resource.name ?? resource.uri ?? ""),
-          description: resource.description,
-          mimeType: resource.mimeType
-        })).filter((resource) => resource.uri);
-        changed2 = true;
-      }
-      if (templatesResult.status === "fulfilled") {
-        state.resourceTemplates = templatesResult.value.map((template) => ({
-          uriTemplate: String(template.uriTemplate ?? ""),
-          name: String(template.name ?? template.uriTemplate ?? ""),
-          description: template.description,
-          mimeType: template.mimeType
-        })).filter((template) => template.uriTemplate);
-        changed2 = true;
-      }
-      if (changed2) {
-        ctx.notifyChanged();
-        ctx.onToolsChanged?.();
-      }
-    });
-    return;
-  }
-  if (method === "notifications/prompts/list_changed") {
-    const current2 = startCatalogRefresh(state, "prompts");
-    void collectMcpList(
-      (listMethod, params) => ctx.rpcRequest(serverId, listMethod, params),
-      "prompts/list",
-      "prompts"
-    ).then((prompts) => {
-      if (!current2()) return;
-      state.prompts = prompts.map((prompt) => ({
-        name: String(prompt.name ?? ""),
-        description: prompt.description,
-        arguments: Array.isArray(prompt.arguments) ? prompt.arguments : void 0
-      })).filter((prompt) => prompt.name);
-      reportCatalog(ctx, state, "prompts");
-      ctx.notifyChanged();
-      ctx.onToolsChanged?.();
-    }, (error) => {
-      if (current2()) reportCatalog(ctx, state, "prompts", error);
-    });
-    return;
-  }
-  if (method === "notifications/message" || method === "notifications/logMessage") {
-    const level = msg.params?.level ?? "info";
-    const data = msg.params?.data ?? msg.params?.message ?? "";
-    console.log(`[MCP ${state.config.name}] ${level}:`, typeof data === "string" ? data : JSON.stringify(data));
-    return;
-  }
 }
 
 // ../packages/host/main/mcp/test-log.ts
@@ -68659,7 +68929,9 @@ var McpServerManager = class _McpServerManager {
       resources: s.resources,
       resourceTemplates: s.resourceTemplates,
       prompts: s.prompts,
-      error: s.error
+      error: s.error,
+      protocolVersion: s.protocolVersion,
+      revisionRefusal: s.revisionRefusal
     }));
   }
   /** Get the resources advertised by a connected server. */
@@ -69193,7 +69465,7 @@ var McpServerManager = class _McpServerManager {
   /** Top-level inbound dispatcher (request / notification / response).
    *  Implementation lives in `server-message-handlers.ts`. */
   handleServerMessage(serverId, msg, sendResponse, signal) {
-    handleServerMessage2(this.msgCtx(), serverId, msg, sendResponse, signal);
+    handleServerFrame(this.msgCtx(), serverId, msg, sendResponse, signal);
   }
   // ─── Persistence ────────────────────────────────────
   /** Serializes concurrent `.claude.json` writes — losing a write here would
@@ -69977,6 +70249,7 @@ function registerSyncIPC(ctx) {
 
 // ../packages/host/invoke-diagnostics.ts
 var import_node_crypto25 = require("node:crypto");
+init_wire_versions();
 var key = (0, import_node_crypto25.randomBytes)(32);
 var boot = (0, import_node_crypto25.randomBytes)(8).toString("hex");
 var MAX_INPUT_CHARS = 256;
@@ -70041,6 +70314,7 @@ var InvokeDiagnostics = class {
         stage,
         hidden: state.hidden,
         count,
+        wire: WIRE.page,
         elapsedMs: Math.min(1e9, Math.max(0, Math.trunc(elapsedMs)))
       });
     } catch {
@@ -70933,19 +71207,16 @@ var BridgeHost = class {
       const trace = this.invokeDiagnostics.begin(source, msg.id, msg.channel, msg.generation);
       const ticket = this.deferredReplies.reserve(source, msg.generation, msg.id);
       if (!ticket) {
-        await trace.reply(() => this.sendTo(source, {
-          kind: "invoke-reply",
-          id: msg.id,
-          generation: msg.generation,
+        await trace.reply(() => this.sendTo(source, invokeReply(msg, {
           ok: false,
           errorCode: "INVOKE_CAPACITY",
           error: "Invoke rejected before execution: document, request ID or capacity unavailable"
-        }));
+        })));
         return;
       }
       const reply = async (frame) => {
         if (!this.deferredReplies.isCurrent(source, ticket)) return;
-        const full = { kind: "invoke-reply", id: msg.id, generation: msg.generation, ...frame };
+        const full = invokeReply(msg, frame);
         const outcome = await trace.reply(() => this.sendTo(source, full));
         if (outcome === "refused") this.deferredReplies.defer(source, { ticket, frame: full, flushed: trace.deferred() });
         else this.deferredReplies.release(source, ticket);
