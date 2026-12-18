@@ -12,16 +12,16 @@ vi.mock('./session-input-coordinator', async (original) => ({
   ...(await original<typeof import('./session-input-coordinator')>()),
   getSessionInputSnapshot: () => ({ rawInputDirty: false, activeKind: null, queuedSubmissions: 0 }),
 }))
-vi.mock('./session-io', () => ({ sendToClient: (ws: any, frame: any) => ws.send(frame) }))
+vi.mock('./session-io', () => ({ sendToClient: (ws: { send(frame: unknown): void }, frame: unknown) => ws.send(frame) }))
 
 const frame = (hint: string) => `\x1b[H\x1b[2Jhistory\r\n────────────\r\n> \r\n────────────\r\n${hint}`
 const cleanups: Array<() => void> = []
 function fixture() {
-  const frames: any[] = []
+  const frames: Array<{ actions: string[] }> = []
   const session = {
     id: 'agy-send-now',
     state: 'running',
-    ws: { send: (f: any) => frames.push(f) },
+    ws: { send: (f: (typeof frames)[number]) => frames.push(f) },
   } as unknown as PtySession
   const footer = new PromptFooter({ grammar: antigravityInputGrammar, changed: () => inputActivity(session) })
   const steer = vi.fn((_text: string, accepted: () => void) => {
@@ -69,7 +69,7 @@ it.each(['esc to cancelGemini 4 Neon · low', 'esc to cancelplan · Gemini 4 Neo
     const f = fixture()
     await f.paint(frame(hint))
     f.queue.submit('queued', 'Include the checksum')
-    expect(f.frames.at(-1).actions).toEqual(['cancel', 'push', 'interrupt'])
+    expect(f.frames.at(-1)!.actions).toEqual(['cancel', 'push', 'interrupt'])
     f.queue.action('queued', 'push')
     expect(f.steer).toHaveBeenCalledOnce()
     expect(f.footer.ready(0)).toBe(false)
@@ -79,11 +79,11 @@ it.each(['esc to cancelGemini 4 Neon · low', 'esc to cancelplan · Gemini 4 Neo
 it('updates advertised actions when only the complete busy footer is repainted', async () => {
   const f = fixture()
   f.queue.submit('queued', 'Include the checksum')
-  expect(f.frames.at(-1).actions).not.toContain('push')
+  expect(f.frames.at(-1)!.actions).not.toContain('push')
   await f.paint(frame('Gemini 4 Neon · low'))
   await f.paint('\x1b[5;1H\x1b[2Kesc to cancel Gemini 4 Neon · low')
   expect(f.footer.screen.current).toMatchObject({ kind: 'busy', complete: true })
-  expect(f.frames.at(-1).actions).toContain('push')
+  expect(f.frames.at(-1)!.actions).toContain('push')
   expect(f.footer.ready(0)).toBe(false)
 })
 
@@ -91,14 +91,14 @@ it('requires a full frame again after a partial editor or busy footer', async ()
   const f = fixture()
   await f.paint(frame('esc to cancel Gemini 4 Neon · low'))
   f.queue.submit('queued', 'Include the checksum')
-  expect(f.frames.at(-1).actions).toContain('push')
+  expect(f.frames.at(-1)!.actions).toContain('push')
   await f.paint('\x1b[3;1H\x1b[2Kes')
-  expect(f.frames.at(-1).actions).not.toContain('push')
+  expect(f.frames.at(-1)!.actions).not.toContain('push')
   await f.paint('\x1b[3;1H\x1b[2K> ')
   await f.paint('\x1b[5;1H\x1b[2Kesc to cancel Gemini 4 Neon · low')
-  expect(f.frames.at(-1).actions).not.toContain('push')
+  expect(f.frames.at(-1)!.actions).not.toContain('push')
   await f.paint(frame('esc to cancel Gemini 4 Neon · low'))
-  expect(f.frames.at(-1).actions).toContain('push')
+  expect(f.frames.at(-1)!.actions).toContain('push')
   await f.paint('\x1b[5;1H\x1b[2Kesc to cancel Gemini 4 Neon · lo')
-  expect(f.frames.at(-1).actions).not.toContain('push')
+  expect(f.frames.at(-1)!.actions).not.toContain('push')
 })
