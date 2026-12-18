@@ -167,7 +167,7 @@ function AgentRow({ agent, depth, onClick }: { agent: AgentInfo; depth: number; 
       class={`${styles.row} ${depth ? styles.nested : ''}`}
       style={depth > 1 ? `margin-left:${12 * depth}px` : undefined}
       onClick={onClick}
-      title={`${agent.name}${agent.agentType ? ` · ${agent.agentType}` : ''}${agent.model ? ` · ${agent.model}` : ''} — ${STATUS_LABEL[agent.status]}`}
+      title={`${agent.name}${agent.agentType ? ` · ${agent.agentType}` : ''}${agent.model ? ` · ${agent.model}` : ''} — ${STATUS_LABEL[agent.status]}${agent.endReason ? `: ${agent.endReason}` : ''}`}
     >
       <span class={`${styles.dot} ${styles[agent.status]}`} aria-hidden="true" />
       <span class={styles.name}>{agent.name}</span>
