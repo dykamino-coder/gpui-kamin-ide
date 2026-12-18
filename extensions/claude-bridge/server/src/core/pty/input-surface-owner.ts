@@ -1,6 +1,7 @@
 import type { TerminalCursor } from './terminal-frame'
 import { parseInputRegions, type TerminalInputGrammar } from './terminal-input-regions'
 import { registeredTimers } from '../utils/registered-timers'
+import { moveRowProof } from './terminal-row-move'
 
 const { clearTimeout, setTimeout } = registeredTimers('core.pty.input-surface-owner')
 
@@ -61,6 +62,31 @@ export class InputSurfaceOwner {
 
   protected frame() {
     return { lines: this.previous, cursor: this.cursorAt }
+  }
+
+  protected moveRows(start: number, end: number, delta: number): void {
+    for (const proof of [this.painted, this.erased]) moveRowProof(proof, start, end, delta)
+    const box = this.confirmed
+    if (!box || box.top > end || Math.max(box.bottom, ...box.footerRows) < start) return
+    const last = Math.max(box.bottom, ...box.footerRows)
+    if (
+      this.facts.complete &&
+      !this.synchronizing &&
+      (this.owner === 'composer' || this.owner === 'busy') &&
+      box.top >= start &&
+      last <= end &&
+      box.top + delta >= start &&
+      last + delta <= end
+    ) {
+      this.confirmed = {
+        top: box.top + delta,
+        bottom: box.bottom + delta,
+        footerRows: box.footerRows.map((row) => row + delta),
+      }
+    } else {
+      this.confirmed = undefined
+      this.publish({ ...this.facts, kind: this.owner === 'panel' ? 'panel' : 'unknown', complete: false })
+    }
   }
 
   refresh(frame?: { lines: readonly string[]; cursor: TerminalCursor }): void {

@@ -33,20 +33,20 @@ const worked = (rows: JsonlEntryData[]): number | undefined => {
 
 describe('worked time leaves out the wait for a permission', () => {
   it('a shell call that waited 4 min 45 s on its card', () => {
-    expect(worked([prompt(0), call('b', 2, 'mcp__user-tools__Bash', 290, 285_000), say(293)])).toBe(8000)
+    expect(worked([prompt(0), call('b', 2, 'mcp__user-tools__Bash', 290, 285_000), say(293)])).toBe(6000)
   })
 
   it('two calls whose cards were open at the same time count the wait once', () => {
     const rows = [prompt(0), call('a', 2, 'mcp__user-tools__Bash', 100, 95_000), call('b', 2, 'mcp__user-tools__Write', 101, 97_000), say(103)]
-    expect(worked(rows)).toBe(6000)
+    expect(worked(rows)).toBe(4000)
   })
 
   it('a wait inside a question the person answered is not counted twice', () => {
     const rows = [prompt(0), call('r', 1, 'mcp__user-tools__Read', 2), call('q', 2, 'mcp__user-tools__AskUserQuestion', 202, 100_000), say(204)]
-    expect(worked(rows)).toBe(4000)
+    expect(worked(rows)).toBe(3000)
   })
 
   it('a result without a recorded wait is all work', () => {
-    expect(worked([prompt(0), call('b', 2, 'mcp__user-tools__Bash', 20), say(21)])).toBe(21_000)
+    expect(worked([prompt(0), call('b', 2, 'mcp__user-tools__Bash', 20), say(21)])).toBe(19_000)
   })
 })

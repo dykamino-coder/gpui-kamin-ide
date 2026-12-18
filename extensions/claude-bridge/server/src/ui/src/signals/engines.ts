@@ -1,7 +1,7 @@
 import { signal } from '@preact/signals'
 import type { DashboardEngine, DashboardEngineId } from '@kamin/bridge-contracts/dashboard-engines'
 import { api } from '../services/api-client'
-import { mergeEngineObservation } from '../../../shared/engine-observations'
+import { mergeEngineObservation } from '@kamin/bridge-contracts/engine-observations'
 
 export const dashboardEngines = signal<DashboardEngine[]>([])
 export const engineAccountsEventAt = signal(0)

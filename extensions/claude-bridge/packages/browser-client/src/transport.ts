@@ -136,7 +136,9 @@ export function createBridgeTransport(
           ),
         )
     } else if (msg.kind === 'event') {
-      publish(msg.channel, Array.isArray(msg.args) ? msg.args : [])
+      // An event names its channel; its arguments, when present, are a list. Anything else reaches no listener.
+      if (typeof msg.channel === 'string' && (msg.args === undefined || Array.isArray(msg.args))) publish(msg.channel, msg.args ?? [])
+      else console.warn('[bridge] dropped a malformed event frame')
     }
   }
   function publish(channel: string, args: unknown[]): void {

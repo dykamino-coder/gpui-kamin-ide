@@ -17,7 +17,7 @@ interface ConversationIdentity {
   retry?: ReturnType<typeof setTimeout>
 }
 
-const identities = new WeakMap<PtySession, ConversationIdentity>()
+const identities = new WeakMap<Pick<PtySession, 'id'>, ConversationIdentity>()
 /** The identity of the session an engine switch replaces, until its successor
  *  declares its own. */
 const predecessors = new WeakMap<PtySession, string>()
@@ -59,7 +59,7 @@ export function nativeConversationIdentity(session: PtySession): string | null {
   return submissionNativeId(session) ?? session.cliConversationId
 }
 
-export function conversationIdentityStamp(session: PtySession) {
+export function conversationIdentityStamp(session: Pick<PtySession, 'id'>) {
   const identity = identities.get(session)
   return identity ? { sessionId: session.id, conversationId: identity.conversationId, revision: identity.revision } : {}
 }

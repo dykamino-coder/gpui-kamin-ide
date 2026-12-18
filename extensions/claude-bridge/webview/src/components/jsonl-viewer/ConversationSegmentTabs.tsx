@@ -168,7 +168,7 @@ export function ConversationSegmentTabs(): JSX.Element | null {
                     <span style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
                       {segLabel(seg, segs.length - 1 - ri, segs.length)}
                     </span>
-                    <span style="flex-shrink:0;font-size:var(--fs-xs);color:var(--text-muted);font-weight:700">{seg.count ?? '·'}</span>
+                    <span title={seg.count != null ? `${seg.count} messages` : undefined} style="flex-shrink:0;font-size:var(--fs-xs);color:var(--text-muted);font-weight:700">{seg.count ?? '·'}</span>
                   </button>
                 )
               })}
@@ -224,7 +224,7 @@ function SegButton({
       type="button"
       data-seg-key={segKey}
       onClick={onClick}
-      title={count != null ? `${count} entries in this segment` : 'Load this conversation'}
+      title={count != null ? `${count} messages` : 'Load this conversation'}
       style={`
         display:inline-flex;align-items:center;gap:6px;
         padding:4px 10px;border-radius:var(--radius-md);cursor:pointer;

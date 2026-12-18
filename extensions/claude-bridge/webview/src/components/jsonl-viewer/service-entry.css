@@ -1,0 +1,2 @@
+.service-entry { margin: 2px 0; color: var(--text-muted); font-size: var(--app-font-size-small, 12px); }
+.service-entry pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 320px; overflow: auto; }

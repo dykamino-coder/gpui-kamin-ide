@@ -56,10 +56,11 @@ describe('cross-engine chat display parity', () => {
     }
   })
 
-  it('labels the user icon for assistive technology only', () => {
+  it('shows the user message without an author icon or external header', () => {
     act(() => render(<UserEntry entry={{ type: 'user', uuid: 'u', message: { role: 'user', content: 'Hello' } }} />, root))
-    expect(root.querySelector('.entry-role svg[aria-label="User"]')).not.toBeNull()
-    expect(root.querySelector('.entry-role')?.textContent).not.toContain('User')
+    expect(root.querySelector('[aria-label="User"]')).toBeNull()
+    expect(root.querySelector('.entry-header')).toBeNull()
+    expect(root.querySelector('.entry-text')?.textContent).toBe('Hello')
   })
 
   it('surfaces refusal, max_tokens and aborted-mid-stream badges even on empty content', () => {
