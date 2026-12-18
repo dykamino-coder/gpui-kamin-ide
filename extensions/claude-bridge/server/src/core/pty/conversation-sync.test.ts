@@ -39,7 +39,12 @@ import {
   slugDirOf,
   unifiedLogPath,
 } from '../conversation/conversation'
-import { activeSegment, loadManifest, resetManifestCacheForTests } from '../conversation/manifest'
+import {
+  activeSegment,
+  loadManifest,
+  resetManifestCacheForTests,
+  type ConversationManifest,
+} from '../conversation/manifest'
 import { UnifiedLog } from '../conversation/unified-log'
 import { MediaUnavailable } from '../conversation/media'
 import {
@@ -53,9 +58,12 @@ import {
 v8.setFlagsFromString('--expose-gc')
 const collect = vm.runInNewContext('gc') as () => void
 const NATIVE = '11111111-2222-4333-8444-555555555555'
-// Match the live session's strong ownership; the shared cache is deliberately weak.
-const activeManifests = new Set<ReturnType<typeof commitSwitch>>()
 let home = ''
+// The conversation the test runs, held the way its live session's pump holds
+// it. The shared manifest lives only while something holds it: a sync reads an
+// unheld one from disk again, and the fixture's unsaved edits and the segment
+// objects the test checks would then belong to a copy a GC already dropped.
+const running = new Set<ConversationManifest>()
 let envBefore: { HOME?: string; USERPROFILE?: string } = {}
 
 beforeEach(() => {
@@ -70,8 +78,8 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  running.clear()
   resetConversationSyncForTests()
-  activeManifests.clear()
   vi.useRealTimers()
   resetManifestCacheForTests()
   UnifiedLog.resetForTests()
@@ -102,7 +110,7 @@ async function codexRunning() {
     target: { engine: 'codex', model: null },
   }))!
   const manifest = commitSwitch(plan)
-  activeManifests.add(manifest)
+  running.add(manifest)
   activeSegment(manifest).nativeId = 'thread-1'
   return { ref: plan.ref, settingsDir, manifest, log: UnifiedLog.of(unifiedLogPath(plan.ref)) }
 }

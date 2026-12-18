@@ -3,8 +3,7 @@ import type { PtySession, SessionConfig } from '../types/pty'
 import { flushHookNotices } from '../hooks/hook-notices'
 import { startMcpTaskDelivery } from './mcp-tasks'
 import { continueConversationIdentity } from './session-conversation-identity'
-import { publishSessionTitle } from './session-io'
-import { recallConversationTitle } from './session-title'
+import { seedResumedSessionTitle } from './session-title-resume'
 
 /** Registration converts the startup reservation to a live owner in one turn. */
 export function registerStartingSession(
@@ -34,6 +33,5 @@ export function registerStartingSession(
   registered(session)
   startMcpTaskDelivery(() => [...sessions.values()])
   flushHookNotices(session)
-  const title = recallConversationTitle(session, [requestedResumeId, config.resumeConversationId])
-  if (title) publishSessionTitle(session, title.title, title.source)
+  void seedResumedSessionTitle(session, [requestedResumeId, config.resumeConversationId])
 }
