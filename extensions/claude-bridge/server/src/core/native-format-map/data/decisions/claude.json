@@ -129,7 +129,7 @@
     "reader::agent-name": {
       "action": "process",
       "reason": "Agent naming metadata tracked server-side; excluded from chat row store",
-      "codeRef": "server/src/core/pty/segment-index.ts:NON_RENDERING, packages/client/session/transcript-model.ts:JsonlEntry",
+      "codeRef": "packages/client/session/transcript-noise.ts:NON_RENDERING_ENTRY_TYPES, packages/client/session/transcript-model.ts:JsonlEntry",
       "fields": {}
     },
     "reader::agent-setting": {
@@ -140,7 +140,7 @@
     "reader::ai-title": {
       "action": "process",
       "reason": "Consumed for session title discovery; excluded from chat row store",
-      "codeRef": "server/src/core/pty/segment-index.ts:NON_RENDERING, packages/client/session/transcript-model.ts:JsonlEntry",
+      "codeRef": "packages/client/session/transcript-noise.ts:NON_RENDERING_ENTRY_TYPES, packages/client/session/transcript-model.ts:JsonlEntry",
       "fields": {}
     },
     "reader::api-request": {
@@ -220,7 +220,7 @@
     "reader::custom-title": {
       "action": "process",
       "reason": "Consumed for session title discovery; excluded from chat row store",
-      "codeRef": "server/src/core/pty/segment-index.ts:NON_RENDERING, packages/client/session/transcript-model.ts:JsonlEntry",
+      "codeRef": "packages/client/session/transcript-noise.ts:NON_RENDERING_ENTRY_TYPES, packages/client/session/transcript-model.ts:JsonlEntry",
       "fields": {}
     },
     "reader::data-flow-incomplete": {
@@ -296,7 +296,7 @@
     "reader::mode": {
       "action": "process",
       "reason": "Tracks active CLI mode in chat store without drawing a bubble",
-      "codeRef": "packages/client/session/chat-stored-entries.ts:CHAT_STORED_ENTRY_TYPES, server/src/core/pty/segment-index.ts:NON_RENDERING",
+      "codeRef": "packages/client/session/chat-stored-entries.ts:CHAT_STORED_ENTRY_TYPES, packages/client/session/transcript-noise.ts:NON_RENDERING_ENTRY_TYPES",
       "fields": {}
     },
     "reader::observer-ref": {
@@ -307,7 +307,7 @@
     "reader::permission-mode": {
       "action": "process",
       "reason": "Feeds permissions dropdown sync without drawing a bubble",
-      "codeRef": "packages/client/session/chat-stored-entries.ts:CHAT_STORED_ENTRY_TYPES, server/src/core/pty/segment-index.ts:NON_RENDERING",
+      "codeRef": "packages/client/session/chat-stored-entries.ts:CHAT_STORED_ENTRY_TYPES, packages/client/session/transcript-noise.ts:NON_RENDERING_ENTRY_TYPES",
       "fields": {}
     },
     "reader::pr-link": {
@@ -323,7 +323,7 @@
     "reader::queue-operation": {
       "action": "process",
       "reason": "Internal CLI queue bookkeeping tracked by segment-index NON_RENDERING",
-      "codeRef": "server/src/core/pty/segment-index.ts:NON_RENDERING",
+      "codeRef": "packages/client/session/transcript-noise.ts:NON_RENDERING_ENTRY_TYPES",
       "fields": {}
     },
     "reader::relocated": {
@@ -344,7 +344,7 @@
     "reader::summary": {
       "action": "process",
       "reason": "Session summary metadata indexed server-side; excluded from chat row store",
-      "codeRef": "server/src/core/pty/segment-index.ts:NON_RENDERING, packages/client/session/transcript-model.ts:JsonlEntry",
+      "codeRef": "packages/client/session/transcript-noise.ts:NON_RENDERING_ENTRY_TYPES, packages/client/session/transcript-model.ts:JsonlEntry",
       "fields": {}
     },
     "reader::system": {
@@ -710,7 +710,7 @@
     "sample::native-history::mode": {
       "action": "process",
       "reason": "Observed mode record synced to chat store without drawing a bubble",
-      "codeRef": "packages/client/session/chat-stored-entries.ts:CHAT_STORED_ENTRY_TYPES, server/src/core/pty/segment-index.ts:NON_RENDERING",
+      "codeRef": "packages/client/session/chat-stored-entries.ts:CHAT_STORED_ENTRY_TYPES, packages/client/session/transcript-noise.ts:NON_RENDERING_ENTRY_TYPES",
       "fields": {
         "mode": null,
         "sessionId": null,
@@ -720,7 +720,7 @@
     "sample::native-history::permission-mode": {
       "action": "process",
       "reason": "Observed permission-mode record synced to permissions dropdown",
-      "codeRef": "packages/client/session/chat-stored-entries.ts:CHAT_STORED_ENTRY_TYPES, server/src/core/pty/segment-index.ts:NON_RENDERING",
+      "codeRef": "packages/client/session/chat-stored-entries.ts:CHAT_STORED_ENTRY_TYPES, packages/client/session/transcript-noise.ts:NON_RENDERING_ENTRY_TYPES",
       "fields": {
         "permissionMode": null,
         "sessionId": null,
@@ -730,7 +730,7 @@
     "sample::native-history::queue-operation": {
       "action": "process",
       "reason": "Observed queue-operation record classified as non-rendering bookkeeping",
-      "codeRef": "server/src/core/pty/segment-index.ts:NON_RENDERING",
+      "codeRef": "packages/client/session/transcript-noise.ts:NON_RENDERING_ENTRY_TYPES",
       "fields": {
         "content": null,
         "operation": null,
@@ -1047,7 +1047,7 @@
     "writer::agent-name::writer::object::IRr#0.entries#0": {
       "action": "process",
       "reason": "Agent naming metadata tracked server-side; excluded from chat row store",
-      "codeRef": "server/src/core/pty/segment-index.ts:NON_RENDERING, packages/client/session/transcript-model.ts:JsonlEntry",
+      "codeRef": "packages/client/session/transcript-noise.ts:NON_RENDERING_ENTRY_TYPES, packages/client/session/transcript-model.ts:JsonlEntry",
       "fields": {
         "agentName": null,
         "sessionId": null,
@@ -1066,7 +1066,7 @@
     "writer::ai-title::writer::object::IRr#0.entries#0": {
       "action": "process",
       "reason": "Consumed for session title discovery; excluded from chat row store",
-      "codeRef": "server/src/core/pty/segment-index.ts:NON_RENDERING, packages/client/session/transcript-model.ts:JsonlEntry",
+      "codeRef": "packages/client/session/transcript-noise.ts:NON_RENDERING_ENTRY_TYPES, packages/client/session/transcript-model.ts:JsonlEntry",
       "fields": {
         "aiTitle": null,
         "sessionId": null,
@@ -1100,7 +1100,7 @@
     "writer::custom-title::writer::object::IRr#0.entries#0": {
       "action": "process",
       "reason": "Consumed for session title discovery; excluded from chat row store",
-      "codeRef": "server/src/core/pty/segment-index.ts:NON_RENDERING, packages/client/session/transcript-model.ts:JsonlEntry",
+      "codeRef": "packages/client/session/transcript-noise.ts:NON_RENDERING_ENTRY_TYPES, packages/client/session/transcript-model.ts:JsonlEntry",
       "fields": {
         "customTitle": null,
         "sessionId": null,
@@ -1214,7 +1214,7 @@
     "writer::mode::writer::object::IRr#0.entries#0": {
       "action": "process",
       "reason": "Tracks active CLI mode in chat store without drawing a bubble",
-      "codeRef": "packages/client/session/chat-stored-entries.ts:CHAT_STORED_ENTRY_TYPES, server/src/core/pty/segment-index.ts:NON_RENDERING",
+      "codeRef": "packages/client/session/chat-stored-entries.ts:CHAT_STORED_ENTRY_TYPES, packages/client/session/transcript-noise.ts:NON_RENDERING_ENTRY_TYPES",
       "fields": {
         "mode": null,
         "sessionId": null,
@@ -1361,7 +1361,7 @@
     "writer::permission-mode::writer::object::IRr#0.entries#0": {
       "action": "process",
       "reason": "Feeds permissions dropdown sync without drawing a bubble",
-      "codeRef": "packages/client/session/chat-stored-entries.ts:CHAT_STORED_ENTRY_TYPES, server/src/core/pty/segment-index.ts:NON_RENDERING",
+      "codeRef": "packages/client/session/chat-stored-entries.ts:CHAT_STORED_ENTRY_TYPES, packages/client/session/transcript-noise.ts:NON_RENDERING_ENTRY_TYPES",
       "fields": {
         "permissionMode": null,
         "sessionId": null,

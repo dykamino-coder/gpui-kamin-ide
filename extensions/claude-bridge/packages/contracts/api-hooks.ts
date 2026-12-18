@@ -1,3 +1,32 @@
+/** A ready hook from the server's library. */
+export interface HookTemplate<Handler = Record<string, unknown>> {
+  id: string
+  title: string
+  description: string
+  event: string
+  matcher?: string
+  handler: Handler
+  rationale: string
+  category: string
+  recommendedHost?: string
+}
+
+/** One hook run in the server's audit log. */
+export interface HookLogEntry {
+  ts: number
+  sessionId: string
+  hookId: string
+  event: string
+  matcher?: string
+  source: { kind: string; pluginId?: string; projectPath?: string }
+  effectiveHost: string
+  outcome: string
+  exitCode: number
+  durationMs: number
+  stdoutPreview?: string
+  stderrPreview?: string
+}
+
 /** Claude hooks: list, library, log, edit, test and plugin hook approval. */
 export interface HooksApi {
   // Hooks
@@ -18,35 +47,8 @@ export interface HooksApi {
       }
     }>
   }>
-  hooksGetLibrary(): Promise<{
-    templates: Array<{
-      id: string
-      title: string
-      description: string
-      event: string
-      matcher?: string
-      handler: Record<string, unknown>
-      rationale: string
-      category: string
-      recommendedHost?: string
-    }>
-  }>
-  hooksGetLog(limit?: number): Promise<{
-    entries: Array<{
-      ts: number
-      sessionId: string
-      hookId: string
-      event: string
-      matcher?: string
-      source: { kind: string; pluginId?: string; projectPath?: string }
-      effectiveHost: string
-      outcome: string
-      exitCode: number
-      durationMs: number
-      stdoutPreview?: string
-      stderrPreview?: string
-    }>
-  }>
+  hooksGetLibrary(): Promise<{ templates: HookTemplate[] }>
+  hooksGetLog(limit?: number): Promise<{ entries: HookLogEntry[] }>
   hooksClearLog(): Promise<{ ok: boolean; error?: string }>
   hooksActive(sessionId: string): Promise<{ hooks: Array<Record<string, unknown>> }>
   hooksInstallTemplate(templateId: string): Promise<{ ok: boolean; error?: string }>

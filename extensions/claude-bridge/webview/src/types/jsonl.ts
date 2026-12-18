@@ -101,27 +101,10 @@ export interface JsonlEntryData {
   // pragmatic trade — see refactor plan stage B3.
   isCompactSummary?: boolean
   isMeta?: boolean
-  // Field names match the CLI's actual compact_boundary payload (verified on
-  // real 2.1.x transcripts) — NOT the `*TokenCount` guesses that never resolved.
-  compactMetadata?: {
-    trigger?: string
-    preTokens?: number
-    postTokens?: number
-    durationMs?: number
-    preCompactDiscoveredTools?: string[]
-    preservedSegment?: { headUuid?: string; anchorUuid?: string; tailUuid?: string }
-    preservedMessages?: number
-    cumulativeDroppedTokens?: number
-  }
+  compactMetadata?: import('@kamin/bridge-client/session/transcript-model').CompactMetadata
   interruptedByUser?: boolean
   skippedByUser?: boolean
-  attachment?: {
-    type?: string
-    prompt?: string
-    filename?: string
-    snippet?: string
-    [k: string]: unknown
-  }
+  attachment?: import('@kamin/bridge-client/session/transcript-model').EntryAttachment
   /** Tool-burst pseudo-entry: collapses N consecutive tool_use turns into
    *  one card. JsonlViewer fills this when grouping. */
   _groupEntries?: JsonlEntryData[]
