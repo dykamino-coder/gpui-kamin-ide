@@ -9,16 +9,12 @@ import './service-entry.css'
 /** Service deliveries never borrow the human bubble or author chrome. */
 export function ServiceEntry({ entry }: { entry: JsonlEntryData }) {
   const kind = conversationRecordKind(entry)
+  // These renderers already describe their content. The enclosing steps fold
+  // supplies disclosure; another summary repeats the status and leaks subtypes.
+  if (entry.isCompactSummary) return <CompactSummaryEntry entry={entry} />
+  if (entry.type === 'system') return <SystemEntry entry={entry} />
+  if (kind === 'teammate') return <TeammateEntry entry={entry} />
   const content = conversationContent(entry)
   const text = userText(content).trim() || JSON.stringify(entry.attachment ?? content ?? entry, null, 2)
-  const label = kind === 'teammate' ? 'Teammate' : entry.attachment?.type || entry.subtype || 'System'
-  const summary = text.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
-  return <details class="service-entry">
-    <summary><i class={`fas ${kind === 'teammate' ? 'fa-users' : 'fa-circle-info'}`} aria-hidden="true" />
-      <span>{label}</span><span class="service-entry-preview">{summary}</span>
-    </summary>
-    {entry.isCompactSummary ? <CompactSummaryEntry entry={entry} />
-      : entry.type === 'system' ? <SystemEntry entry={entry} />
-        : kind === 'teammate' ? <TeammateEntry entry={entry} /> : <pre>{text}</pre>}
-  </details>
+  return <div class="service-entry"><pre>{text}</pre></div>
 }

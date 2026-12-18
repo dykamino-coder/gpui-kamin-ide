@@ -1,7 +1,2 @@
 .service-entry { margin: 2px 0; color: var(--text-muted); font-size: var(--app-font-size-small, 12px); }
-.service-entry > summary { display: flex; align-items: center; gap: 6px; min-height: 24px; cursor: pointer; }
-.service-entry > summary::marker { content: ''; }
-.service-entry > summary > i { flex: none; }
-.service-entry-preview { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .service-entry pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 320px; overflow: auto; }
-.service-entry > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
