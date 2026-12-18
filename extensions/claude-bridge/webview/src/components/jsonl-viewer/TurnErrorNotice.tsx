@@ -16,7 +16,8 @@ function errorKind(entry: JsonlEntryData): string | undefined {
 export function TurnErrorNotice({ entry, text }: { entry: JsonlEntryData; text: string }): JSX.Element {
   const kind = errorKind(entry)
   const limit = kind === 'rate_limit'
-  const restarted = entry.subtype === 'turn_interrupted' && entry.reason === 'server_restart'
+  const restarted = entry.subtype === 'turn_interrupted' &&
+    (entry as JsonlEntryData & { reason?: string }).reason === 'server_restart'
   return (
     <div class={`jsonl-entry turn-error${limit ? ' turn-error-limit' : ''}`} data-error-kind={kind} role="status">
       <i class={`fas ${limit ? 'fa-clock' : 'fa-triangle-exclamation'} turn-error-mark`} aria-hidden="true" />
