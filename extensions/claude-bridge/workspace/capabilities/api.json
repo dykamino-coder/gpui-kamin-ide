@@ -1869,11 +1869,33 @@
     }
   },
   {
+    "id": "api:onEngineSwitchProgress",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "event:engine-switch-progress"
+    ],
+    "sources": {
+      "packages/contracts/api-session.ts": 1
+    }
+  },
+  {
     "id": "api:onSessionTitle",
     "status": "supported-in-browser-host",
     "provider": "routes",
     "routes": [
       "event:session:title"
+    ],
+    "sources": {
+      "packages/contracts/api-chat.ts": 1
+    }
+  },
+  {
+    "id": "api:onSessionCost",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "event:session:cost"
     ],
     "sources": {
       "packages/contracts/api-chat.ts": 1

@@ -43,6 +43,7 @@
     "./commands": "./commands.ts",
     "./component-limits": "./component-limits.ts",
     "./context-occupancy": "./context-occupancy.ts",
+    "./conversation-cost": "./conversation-cost.ts",
     "./conversation-messages": "./conversation-messages.ts",
     "./conversation-records": "./conversation-records.ts",
     "./cost-window": "./cost-window.ts",

@@ -116,8 +116,7 @@ export interface PtySession {
   teardown?: SessionTeardown
   /** Accumulated PTY output lines (used by output debounce) */
   outputBuffer: string[]
-  /** Running byte total of outputBuffer, maintained incrementally so the hot
-   *  output path never re-sums the whole (≤5000-line) buffer on every chunk. */
+  /** Running byte total of outputBuffer: the hot output path never re-sums the buffer. */
   outputBufferBytes: number
   /** Private output batching lifecycle; reset on attachment changes, dispose on teardown. */
   outputDebounce?: {
@@ -130,8 +129,7 @@ export interface PtySession {
    *  console heartbeats a resize every ~5s; silence ⇒ nobody's watching this
    *  console. Used by the opt-in idle-console PTY shrink. */
   lastResizeAt: number
-  /** True while the PTY is held at the tiny idle-console size (opt-in shrink);
-   *  cleared the moment a real client resize restores the viewport. */
+  /** The PTY is held at the tiny idle-console size (opt-in shrink) until a real client resize. */
   consoleShrunk: boolean
   /** Watcher of the status-line result file (live limits / context fill). */
   statusLineWatcher?: { stop(): void }
@@ -188,6 +186,8 @@ export interface PtySession {
   segmentPump?: { flush(): void; stop(): void }
   /** Engine switch: attaches the transcript once the switch commits. */
   attachTranscript?: () => void
+  /** Engine switch: the transcript watcher goes on from the records the client shows. */
+  continuedHistory?: SessionConfig['history']
   /** Whether this session is a sub-agent (shorter idle timeout) */
   isSubAgent: boolean
   /** Parent session ID (for agent tree) */

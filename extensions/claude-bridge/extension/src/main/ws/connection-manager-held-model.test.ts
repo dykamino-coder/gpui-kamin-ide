@@ -218,7 +218,7 @@ describe('a model pick made while the chat has no socket', () => {
     internal.ws = socket
     internal.dispatchMessage({ type: 'session:created', sessionId: 's1', model: 'claude-opus-5-5', engine: 'claude' })
     expect(frames.filter((f) => f.type === 'session:switch-engine')).toEqual([
-      { type: 'session:switch-engine', engine: 'codex', model: 'gpt-6.2-sol', shownTurn: 'turn-1' },
+      { type: 'session:switch-engine', engine: 'codex', model: 'gpt-6.2-sol', keepHistory: true, shownTurn: 'turn-1' },
     ])
     // Once: a later reconnect does not repeat it.
     internal.dispatchMessage({ type: 'session:created', sessionId: 's2', model: 'claude-opus-5-5', engine: 'claude' })
