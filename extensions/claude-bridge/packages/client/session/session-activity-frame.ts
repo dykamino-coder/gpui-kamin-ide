@@ -8,5 +8,9 @@ export interface SessionActivityFrame {
   promptReady?: boolean
   waiting?: boolean
   lastMessage?: string
+  /** The CLI's text of a Notification hook (a waiting prompt). */
+  notificationMessage?: string
+  /** The CLI mod is loaded and drives delivery. */
+  cliMod?: boolean
   hibernation?: 'asleep' | 'waking' | 'awake'
 }
