@@ -22,6 +22,8 @@ import { claudeInputGrammar } from './claude-input-grammar'
 import { attachClaudeModeControl, changeClaudeModeInPlace, claudeScreenMode } from './claude-mode-switch'
 import { noteLaunchedClaudeMode } from './claude-permissions'
 import { approvedMode } from './plan-approval'
+import { buildClaudeArgs } from './session-env'
+import { nativePermissionModes } from './native-permission-modes'
 import { infoLog } from '../logging'
 
 const RULE = '─'.repeat(100)
@@ -119,6 +121,28 @@ describe('Claude permission mode in the running CLI', () => {
       expect.objectContaining({ session: session.id, target: to, reason: 'mode is outside the running cycle' }),
     )
   })
+
+  // Live 1.0.182 (SLEEP-MODE-182): a chat with a saved mode was launched without
+  // Bypass in its cycle, so picking Bypass restarted the CLI through a
+  // hibernate and wake. Every saved-mode launch now keeps Bypass available
+  // while the saved mode stays the active one.
+  it.each(['default', 'acceptEdits', 'plan', 'dontAsk'] as const)(
+    'a chat launched with its saved %s mode enters Bypass in place, with no restart',
+    async (saved) => {
+      const args = buildClaudeArgs({ claudePermissionMode: saved })
+      expect(args[args.indexOf('--permission-mode') + 1]).toBe(saved)
+      expect(args).not.toContain('--dangerously-skip-permissions')
+      const { session, cli } = await chat(args, WITH_BYPASS, saved)
+      const restart = vi.fn(async () => undefined)
+      const outcome = await nativePermissionModes.change(session, 'bypassPermissions', {
+        isCurrent: () => true,
+        restart,
+      })
+      expect(outcome.kind).toBe('applied')
+      expect(restart).not.toHaveBeenCalled()
+      expect(cli.mode()).toBe('bypassPermissions')
+    },
+  )
 
   it('leaves Don’t Ask in place for a mode of the cycle', async () => {
     const { session, cli } = await chat(['--permission-mode', 'dontAsk'], WITHOUT_BYPASS, 'dontAsk')
