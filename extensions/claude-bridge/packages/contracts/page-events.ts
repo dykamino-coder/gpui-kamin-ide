@@ -5,6 +5,7 @@
 // on, or arguments its listener does not take, do not compile.
 import type { ChannelMap } from './page-channels.js'
 import type { KaminBridgeApi } from './types.js'
+import type { WireRefusal } from './wire-versions.js'
 
 export const EVENT = {
   onCommandsSnapshot: 'commands:snapshot',
@@ -86,6 +87,10 @@ type EventMethod = keyof typeof EVENT
 interface BridgeEvents {
   /** The host's socket to the server is back: re-read what changed meanwhile. */
   'bridge:reconnected': []
+  /** The workspace wire both sides speak, answering the page's first frame. */
+  'workspace:wire': [version: number]
+  /** The host cannot read the page's workspace wire; it closes the socket after this. */
+  'workspace:wire-refused': [refusal: WireRefusal]
 }
 /** A host -> page event channel. */
 export type PageEventChannel = (typeof EVENT)[EventMethod] | keyof BridgeEvents

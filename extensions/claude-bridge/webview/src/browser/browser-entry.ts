@@ -92,6 +92,9 @@ function start(): void {
   const socket = createBrowserSocket({ url: url.href, fileViewIdentity: sessionStorageIdentity(url), onState(state) {
     online = state === 'connected'
     connection(state)
+  }, onWireRefused(refusal) {
+    // This page and the workspace host do not speak one wire: say which to update.
+    locked(refusal.message)
   } })
   transport = socket
   installBrowserApi(socket)

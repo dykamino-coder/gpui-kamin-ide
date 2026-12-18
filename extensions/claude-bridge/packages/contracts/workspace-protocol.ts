@@ -1,3 +1,4 @@
+import type { WireRefusal } from './wire-versions.js'
 // The browser carries existing BridgeHost frames; no alternate tool protocol.
 /** Internal catch-up projection. Omit it to restore every tab after reconnect. */
 export type DeliveryScope = { shown: string } | { receipts: string }
@@ -45,6 +46,15 @@ export function invokeResult(invoke: InvokeRef, result: unknown): InvokeReplyFra
 export function invokeFailure(invoke: InvokeRef, error: unknown, fallback: string, errorCode?: string): InvokeReplyFrame {
   const text = error instanceof Error ? error.message : typeof error === 'string' && error ? error : fallback
   return invokeReply(invoke, { ok: false, error: text, ...(errorCode ? { errorCode } : {}) })
+}
+
+/** The host's answer to the workspace wire of a page's first command (page event \workspace:wire\). */
+export function wireAnswerFrame(version: number): { kind: 'event'; channel: 'workspace:wire'; args: [number] } {
+  return { kind: 'event', channel: 'workspace:wire', args: [version] }
+}
+/** The host cannot read the page's workspace wire (page event \workspace:wire-refused\); it closes the socket next. */
+export function wireRefusedFrame(refusal: WireRefusal): { kind: 'event'; channel: 'workspace:wire-refused'; args: [WireRefusal] } {
+  return { kind: 'event', channel: 'workspace:wire-refused', args: [refusal] }
 }
 
 export interface SendFrame {
