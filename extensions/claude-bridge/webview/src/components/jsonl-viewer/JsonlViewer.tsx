@@ -41,6 +41,8 @@ import { useJsonlReplay } from './useJsonlReplay'
 import { HistoryLoadState } from './HistoryLoadState'
 import { clearTabLoad, failTabLoad, OFFLINE_HISTORY_REASON, STALLED_REASON, tabLoadFailures, UNKNOWN_TAB_REASON } from '../../signals/tab-load'
 import styles from './JsonlViewer.module.css'
+import { renderWindowRows, type PreparedWindowRow } from './window-rows'
+import { WindowRunKeys } from './window-run-keys'
 
 // Pure SAFETY fallback: only drop "Loading conversation…" if replay-complete
 // never arrives (host stall / a session that didn't re-emit). Real sessions
@@ -53,6 +55,7 @@ const REPLAY_WATCHDOG_MS = 20_000
 export function JsonlViewer(): JSX.Element {
   const renderStart = performance.now()
   const drawnRowsRef = useRef(0)
+  const runKeys = useRef(new WindowRunKeys())
   const bridge = useBridge()
   const currentTabId = activeTabId.value
   const missing = activeResumeMissing.value
@@ -306,12 +309,6 @@ export function JsonlViewer(): JSX.Element {
           <EmptyState title="No messages yet." />
         ) : (
           (() => {
-            type Prepared = {
-              entry: JsonlEntryData
-              rendered: any
-              isAssistant: boolean
-            }
-
             // `visibleMerged` (segment-scoped, visibility-filtered, interrupt/skip
             // flagged) and `ver` come from the cached render model above. Mount only
             // the most-recent `renderCap` rows that DRAW (the rest stay behind the
@@ -359,7 +356,7 @@ export function JsonlViewer(): JSX.Element {
             moving.record(displayedEntries, win, end)
             const hiddenCount = win.start
             drawnRowsRef.current = win.drawn.length
-            const prepared: Prepared[] = win.drawn.map(({ index, value }) => {
+            const prepared: PreparedWindowRow[] = win.drawn.map(({ index, value }) => {
               const e = displayedEntries[index]!
               // tool_group renders as an assistant-styled card, so treat it the
               // same for the merge-chain logic below.
@@ -389,86 +386,7 @@ export function JsonlViewer(): JSX.Element {
               for (const k of cache.keys()) if (!usedCacheKeys.has(k)) cache.delete(k)
             }
 
-            // Keep the in-flight turn opted OUT of content-visibility so it keeps
-            // painting through the stub→canonical hand-off (auto would collapse it
-            // to its 80px intrinsic placeholder while off-screen). Cover the last
-            // assistant entry AND everything after it — the CLI appends trailing
-            // attachment/system rows, so the response isn't necessarily the very
-            // last entry.
-            const liveEntries = new Set<unknown>()
-            {
-              let li = -1
-              for (let i = prepared.length - 1; i >= 0; i--) {
-                if (prepared[i]!.isAssistant) {
-                  li = i
-                  break
-                }
-              }
-              const from = li >= 0 ? li : prepared.length - 1
-              for (let i = Math.max(0, from); i < prepared.length; i++) liveEntries.add(prepared[i]!.entry)
-            }
-
-            // Group consecutive assistant-like entries into a single container
-            // — a real DOM wrapper that owns the bg + shadow, so the run reads
-            // as one fused card instead of N siblings juggling merge classes.
-            const out: JSX.Element[] = []
-            let runStart = -1
-            for (let i = 0; i <= prepared.length; i++) {
-              const p = prepared[i]
-              if (p?.isAssistant) {
-                if (runStart < 0) runStart = i
-                continue
-              }
-              if (runStart >= 0) {
-                const run = prepared.slice(runStart, i)
-                out.push(
-                  <div
-                    key={`asst-run-${rowKey(run[0]?.entry) ?? `i${runStart}`}`}
-                    class="asst-merge-container"
-                  >
-                    {run.map((rp, ri) => {
-                      const mergeTop = ri > 0
-                      const mergeBottom = ri < run.length - 1
-                      const cls = [
-                        styles.entryWrapper,
-                        rp.entry.__streaming || liveEntries.has(rp.entry) ? styles.liveEntry : '',
-                        mergeTop ? 'asst-merge-top' : '',
-                        mergeBottom ? 'asst-merge-bottom' : '',
-                      ]
-                        .filter(Boolean)
-                        .join(' ')
-                      return (
-                        // Key on message.id (stable through the stub→canonical
-                        // merge) not uuid — the merge swaps the synthetic
-                        // `stream-<id>` uuid for the real one, and a key change
-                        // would REMOUNT the bubble (unmount+mount), making the
-                        // finished answer visibly vanish then reappear.
-                        <div
-                          key={rowKey(rp.entry) ?? ri}
-                          class={cls}
-                          data-row-key={rowKey(rp.entry) ?? undefined}
-                        >
-                          {rp.rendered}
-                        </div>
-                      )
-                    })}
-                  </div>,
-                )
-                runStart = -1
-              }
-              if (p) {
-                const wrapCls = liveEntries.has(p.entry)
-                  ? `${styles.entryWrapper} ${styles.liveEntry}`
-                  : styles.entryWrapper
-                out.push(
-                  // _ord стабилен в сторе — индексный фолбэк ремаунтил uuid-less строки при
-                  // prepend скролл-апа ровно в момент якорения вьюпорта (аудит #70 D8)
-                  <div key={rowKey(p.entry) ?? i} class={wrapCls} data-row-key={rowKey(p.entry) ?? undefined}>
-                    {p.rendered}
-                  </div>,
-                )
-              }
-            }
+            const out = renderWindowRows(prepared, runKeys.current)
             // Passive "more above" hint for the windowed-off older entries. No
             // button to click — the scroll host auto-loads the next chunk as the
             // user scrolls near the top (useChatScrollPin → onNearTop). Kept as a
