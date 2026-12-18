@@ -1,14 +1,15 @@
-/* The text column stays aligned with steps; the author lives in its gutter. */
-div:has(> .jsonl-entry.assistant-message) {
-  margin-left: -20px;
-  padding-left: 20px;
+/* The text column stays aligned with the step rows (both at --chat-gutter);
+   every message's author icon sits in that gutter. The row wrapper and the
+   entry both contain their paint, so both boxes reach into the gutter. */
+div:has(> .jsonl-entry.assistant-message),
+.jsonl-entry.jsonl-entry-assistant.assistant-message {
+  margin-left: calc(-1 * var(--chat-gutter));
+  padding-left: var(--chat-gutter);
 }
 .jsonl-entry.jsonl-entry-assistant.assistant-message {
   position: relative;
   display: flex;
   flex-direction: column;
-  margin-left: -20px;
-  padding-left: 20px;
 }
 .jsonl-entry.assistant-message > .assistant-caption {
   order: 2;
@@ -41,27 +42,13 @@ div:has(> .jsonl-entry.assistant-message) {
 .assistant-message > .block-text {
   padding: 0;
 }
+/* Centred on the first text line, whatever the panel width. */
 .assistant-message .assistant-author-icon {
   position: absolute;
-  top: 3px;
+  top: calc((var(--fs-md) * var(--lh-base) - 14px) / 2);
   left: 0;
   display: inline-flex;
-  width: 14px;
+  justify-content: center;
+  width: calc(var(--chat-gutter) - 6px);
   height: 14px;
-}
-@media (max-width: 420px) {
-  div:has(> .jsonl-entry.assistant-message) {
-    margin-left: 0;
-    padding-left: 0;
-  }
-  .jsonl-entry.jsonl-entry-assistant.assistant-message {
-    margin-left: 0;
-    padding-left: 0;
-  }
-  .assistant-message .assistant-author-icon {
-    position: static;
-  }
-  .jsonl-entry.assistant-message .entry-role {
-    gap: 4px;
-  }
 }

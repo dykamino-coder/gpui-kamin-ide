@@ -59,7 +59,7 @@ it('sends Dismiss to the receipt owner instead of deleting local state', () => {
   expect(action).toHaveBeenCalledExactlyOnceWith('tab', 'old', 'dismiss')
   expect(submissions.value.get('tab')![0].state).toBe('uncertain')
 })
-it('keeps the queue caption above the message and the reason and actions below', () => {
+it('puts the queue caption, the reason and the actions under the message', () => {
   activeTabId.value = 'tab'
   receiveSubmission('tab', {
     id: 'order',
@@ -83,7 +83,7 @@ it('keeps the queue caption above the message and the reason and actions below',
   )
   const text = root.querySelector('.entry-text')!
   const status = root.querySelector('[role="status"]')!
-  expect(status.compareDocumentPosition(text) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(text.compareDocumentPosition(status) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   expect(text.compareDocumentPosition(root.querySelector('.submission-actions')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   expect(root.textContent!.indexOf('CLI is waiting')).toBeLessThan(root.textContent!.indexOf('Open terminal'))
 })

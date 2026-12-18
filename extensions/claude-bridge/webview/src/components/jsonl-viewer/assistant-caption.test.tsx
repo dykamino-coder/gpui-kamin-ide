@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import fs from 'node:fs'
+import path from 'node:path'
 import { afterEach, expect, it } from 'vitest'
 import { render } from 'preact'
 import { act } from 'preact/test-utils'
@@ -26,22 +28,22 @@ it('marks the assistant caption for compact placement beside and below prose', (
   expect(root.querySelector('.assistant-caption [title]')?.getAttribute('title')).toBeTruthy()
 })
 
-it.each(['claude', 'codex', 'antigravity'])('keeps one %s icon per turn across prepends and streaming replacement', engine => {
-  const first = answer('first', engine)
-  const next = { ...answer('next', engine), __streaming: true }
-  const rows = [prompt, first, next]
-  const m = model(rows)
-  const projected = displayRows(m, rows, undefined, true, true, boundary)
+it('gives every assistant message the icon of the engine that wrote it, across a switch and streaming', () => {
+  const rows = [prompt, answer('first', 'claude'), answer('second', 'claude'), answer('third', 'codex'),
+    { ...answer('fourth', 'codex'), __streaming: true }]
+  const projected = displayRows(model(rows), rows, undefined, true, true, boundary)
   act(() => render(<>{projected.rows.filter(r => r.type === 'assistant').map(r => <AssistantEntry key={r.uuid} entry={r} />)}</>, root))
-  expect(root.querySelectorAll('[data-engine-icon]')).toHaveLength(1)
-  rows[2] = { ...next, message: { role: 'assistant', content: 'More text' } }
-  const delta = displayRows(m, rows, undefined, true, true, boundary, projected)
-  act(() => render(<AssistantEntry entry={delta.rows.at(-1)!} />, root))
-  expect(root.querySelectorAll('[data-engine-icon]')).toHaveLength(0)
-  // The same mounted row learns about earlier history without a new prop.
-  act(() => { displayRows(model([prompt, first, rows[2]!]), rows, undefined, true, false, boundary) })
-  expect(root.querySelectorAll('[data-engine-icon]')).toHaveLength(0)
-  const newTurn = [prompt, rows[2]!]
-  act(() => { displayRows(model(newTurn), newTurn, undefined, true, false, boundary) })
-  expect(root.querySelectorAll('[data-engine-icon]')).toHaveLength(1)
+  const icons = [...root.querySelectorAll('.assistant-message')].map(m => m.querySelector('.assistant-author-icon [data-engine-icon]')?.getAttribute('data-engine-icon'))
+  expect(icons).toEqual(['claude', 'claude', 'codex', 'codex'])
+})
+
+it('reserves the icon gutter at every width: no width rule moves or drops it', () => {
+  const css = (name: string) => fs.readFileSync(path.join(__dirname, '../../theme', name), 'utf8')
+  const caption = css('components/assistant-caption.css')
+  expect(caption).not.toMatch(/@media/)
+  expect(caption).toMatch(/\.assistant-author-icon \{[^}]*position: absolute;[^}]*left: 0;/)
+  expect(css('variables.css')).toMatch(/--chat-gutter: 24px;/)
+  const feed = css('components/jsonl.css')
+  expect(feed).toMatch(/\.asst-merge-container \{[^}]*padding: 0 var\(--chat-pad-x\) var\(--chat-pad-y\) var\(--chat-gutter\);/)
+  expect(feed).toMatch(/\.turn-steps-summary \{[^}]*margin-left: var\(--chat-gutter\);/)
 })

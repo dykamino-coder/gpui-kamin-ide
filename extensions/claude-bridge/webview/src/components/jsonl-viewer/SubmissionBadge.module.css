@@ -1,30 +1,31 @@
+/* Under the bubble, only while the message waits: state, then its controls. */
 .status {
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 6px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px 6px;
   min-width: 0;
   max-width: 100%;
+  margin-top: 4px;
+  padding: 0 4px 2px;
   font-size: max(10px, var(--fs-xs));
   font-weight: 500;
   color: var(--text-secondary);
   text-transform: none;
   letter-spacing: normal;
 }
-.header { display: inline-flex; flex-direction: row; }
 .caption { display: inline-flex; gap: 5px; align-items: center; min-height: 20px; }
 .actions {
   display: flex;
   align-items: center;
   justify-content: flex-end;
   gap: 4px;
-  height: 28px;
   max-width: 100%;
-  margin-top: 6px;
   overflow-x: auto;
   white-space: nowrap;
 }
-
+.actions:empty { display: none; }
 .status > [role='status'] {
   white-space: nowrap;
 }

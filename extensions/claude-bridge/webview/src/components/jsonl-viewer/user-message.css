@@ -2,18 +2,24 @@
   padding: 0;
   background: transparent;
 }
+/* One bottom-right line under the text: badges, copy/save, then the time.
+   The buttons fade in on hover or focus in place, so neither the line's
+   height nor the time moves. */
 .user-message-meta {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  min-height: 28px;
-  margin-bottom: 4px;
+  justify-content: flex-end;
+  gap: 2px 6px;
+  height: auto;
+  min-height: 22px;
+  margin-top: 2px;
+  line-height: 22px;
   color: var(--text-muted);
   font-size: max(10px, var(--fs-xs));
 }
-.user-message-meta > span:first-child { font-size: inherit !important; }
-.user-message-meta .msg-actions { margin-left: auto; }
-.user-message-meta .msg-action-btn { min-height: 28px; min-width: 28px; }
+.user-message-meta .msg-actions { margin-left: 0; padding-left: 0; gap: 2px; }
+.user-message-meta > :last-child { font-size: inherit !important; white-space: nowrap; }
 .user-attachment-chip {
   display: inline-block;
   max-width: 100%;
@@ -28,13 +34,13 @@
   width: fit-content;
   max-width: min(92%, max(18rem, 72%), 46rem);
   margin-left: auto;
-  padding: 10px clamp(12px, 3vw, 20px);
+  padding: 8px clamp(12px, 3vw, 16px) 6px;
   border-radius: 20px;
   background: var(--vscode-input-background, var(--bg-base));
   text-align: left;
   overflow-wrap: anywhere;
 }
-.user-bubble:has([data-state='queued'], [data-state='native'], [data-state='sending']) {
+.user-message:has(> [data-state='queued'], > [data-state='native'], > [data-state='sending']) > .user-bubble {
   outline: 1px dashed var(--text-muted);
   outline-offset: -1px;
 }

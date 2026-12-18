@@ -14,15 +14,21 @@ const entry = (text: string, id = 'bubble'): JsonlEntryData => ({ type: 'user', 
   timestamp: '2026-12-17T10:00:00Z', message: { role: 'user', content: text } })
 afterEach(() => { act(() => render(null, root)); submissions.value = new Map(); action.mockClear() })
 
-it('keeps time, copy and advertised queue actions inside the bubble without an author icon', () => {
+it('ends the bubble with one meta line of copy/save then time, and puts the queue controls under it', () => {
   activeTabId.value = 'bubble-tab'
   receiveSubmission('bubble-tab', { id: 'bubble', state: 'queued', actions: ['interrupt', 'cancel', 'push'] } as never)
   act(() => render(<UserEntry entry={entry('Question')} />, root))
   const bubble = root.querySelector('.user-bubble')!
   expect(root.querySelector('[aria-label="User"]')).toBeNull()
-  expect(bubble.querySelector('.user-message-meta')!.textContent).toContain('Queued')
-  expect(bubble.querySelector('.msg-actions')).not.toBeNull()
-  const buttons = [...bubble.querySelectorAll<HTMLButtonElement>('.submission-actions button')]
+  const meta = bubble.querySelector('.user-message-meta')!
+  expect(bubble.lastElementChild).toBe(meta)
+  expect(meta.firstElementChild!.classList.contains('msg-actions')).toBe(true)
+  expect(meta.lastElementChild!.getAttribute('title')).toContain('2026')
+  expect(meta.textContent).not.toContain('Queued')
+  expect(bubble.querySelector('.submission-status')).toBeNull()
+  const status = root.querySelector('.user-message > .submission-status')!
+  expect(status.textContent).toContain('Queued')
+  const buttons = [...status.querySelectorAll<HTMLButtonElement>('.submission-actions button')]
   expect(buttons.map(button => button.textContent)).toEqual(['Send now', 'Interrupt and send', 'Cancel'])
   buttons.forEach(button => { expect(button.title).not.toBe(''); button.click() })
   expect(action.mock.calls).toEqual(['push', 'interrupt', 'cancel'].map(name => ['bubble-tab', 'bubble', name]))
@@ -37,7 +43,8 @@ it('does not infer actions absent from the server and numbers queued messages', 
   expect(root.querySelector('.submission-actions button')).toBeNull()
   act(() => receiveSubmission('bubble-tab', { id: 'second', state: 'read' }))
   expect(root.textContent).not.toContain('Queued')
-  expect(root.querySelector('.submission-actions')).not.toBeNull()
+  // Delivered: no row is kept for controls that are gone.
+  expect(root.querySelector('.submission-status')).toBeNull()
   act(() => receiveSubmission('bubble-tab', { id: 'second', state: 'cancelled' }))
   expect(root.querySelector('.submission-actions button')).toBeNull()
 })
