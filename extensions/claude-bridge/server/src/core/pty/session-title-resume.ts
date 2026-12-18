@@ -18,12 +18,14 @@ type Publish = (session: PtySession, title: string, source: TitleSource) => void
 export async function seedResumedSessionTitle(
   session: PtySession,
   conversationIds: readonly (string | null | undefined)[],
-  publish: Publish = publishSessionTitle,
+  publish?: Publish,
 ): Promise<void> {
+  // Resolved only when a title is published (session-io is a heavy module).
+  const send = (title: string, source: TitleSource) => (publish ?? publishSessionTitle)(session, title, source)
   const recalled = recallConversationTitle(session, conversationIds)
-  if (recalled) return publish(session, recalled.title, recalled.source)
+  if (recalled) return send(recalled.title, recalled.source)
   const nativeId = conversationIds.find((id): id is string => !!id)
   if (!nativeId && !session.conversation) return
   const title = await transcriptTitleAsync(session, nativeId)
-  if (title && !session.sessionTitle) publish(session, title, 'fallback')
+  if (title && !session.sessionTitle) send(title, 'fallback')
 }
