@@ -1,3 +1,4 @@
+import { startupScope } from './session-startup'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -192,9 +193,8 @@ function context(): SocketContext {
     thinkingDisplayChoice: () => ({}),
     publishAttachedState: vi.fn(),
     broadcastTree: vi.fn(),
-    beginStartup: () => (ctx.startup = {}),
+    beginStartup: () => (ctx.startup = startupScope()),
     ownsStartup: (op: unknown) => ctx.startup === op,
-    RESUME_LOCK_SAFETY_MS: 1000,
   } as unknown as SocketContext
   return ctx
 }

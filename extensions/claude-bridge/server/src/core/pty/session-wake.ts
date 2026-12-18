@@ -61,6 +61,7 @@ export async function wakeConversationSession(
   old: SleepingChat,
   cols: number,
   rows: number,
+  signal?: AbortSignal,
 ): Promise<{ session: PtySession; reused: boolean }> {
   const launch = old.launchConfig ?? {}
   for (const id of [
@@ -86,24 +87,30 @@ export async function wakeConversationSession(
       ? launch.pristineClaudeId
       : undefined)
   try {
-    const session = await createSession(ws, user, old.tokenId, {
-      ...launch,
-      cols,
-      rows,
-      effort: old.effort || undefined,
-      model: old.model || undefined,
-      protocolVersion: old.streamProtocol ?? 0,
-      host: old.host,
-      bearerHash: old.bearerHash,
-      carryRegistrations: old,
-      history: old.history,
-      noSpawnOnNotFound: launch.claudePermissionMode && resumeId ? true : undefined,
-      segmentStart: undefined,
-      deferTranscript: undefined,
-      resumeConversationId: resumeId,
-      reuseSettingsDir: old.cliConversationId || launch.pristineClaudeId ? old.settingsDir : undefined,
-      conversation: old.conversation,
-    })
+    const session = await createSession(
+      ws,
+      user,
+      old.tokenId,
+      {
+        ...launch,
+        cols,
+        rows,
+        effort: old.effort || undefined,
+        model: old.model || undefined,
+        protocolVersion: old.streamProtocol ?? 0,
+        host: old.host,
+        bearerHash: old.bearerHash,
+        carryRegistrations: old,
+        history: old.history,
+        noSpawnOnNotFound: launch.claudePermissionMode && resumeId ? true : undefined,
+        segmentStart: undefined,
+        deferTranscript: undefined,
+        resumeConversationId: resumeId,
+        reuseSettingsDir: old.cliConversationId || launch.pristineClaudeId ? old.settingsDir : undefined,
+        conversation: old.conversation,
+      },
+      signal,
+    )
     // The cursor skips previously delivered title rows; the bounded cache may
     // also have evicted this chat, or its CLI may not have named it yet.
     if (old.title) publishSessionTitle(session, old.title.title, old.title.source)
