@@ -1,5 +1,4 @@
 export { withoutBridgeContext, withoutBridgeContextWhileStreaming, hasBridgeContext } from './bridge-context.js'
-export { failedToolNotice, noticeText } from './notice-text.js'
 export {
   withoutPasteWrapper,
   promptDisplayText,
