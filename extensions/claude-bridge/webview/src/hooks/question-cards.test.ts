@@ -9,7 +9,9 @@ const state = vi.hoisted(() => ({ effects: [] as Array<() => void>, receivers: n
 vi.mock('preact/hooks', () => ({ useRef: (value: unknown) => ({ current: value }), useEffect: (fn: () => (() => void)) => state.effects.push(fn()) }))
 vi.mock('../signals/toasts', () => ({ showToast: vi.fn() }))
 vi.mock('@bridge/storage', () => ({ storage: { getItem: () => null, setItem: vi.fn(), removeItem: vi.fn() } }))
-vi.mock('../lib/webview-api', () => ({ vscodeApi: {
+vi.mock('../lib/webview-api', () => ({
+  sendToWorkspaceHost: (api: { postMessage(message: unknown): void }, channel: string, ...args: unknown[]) => api.postMessage({ kind: 'send', channel, args }),
+  vscodeApi: {
   postMessage: vi.fn(),
   onHostMessage: (receiver: (frame: unknown) => void) => { state.receivers.add(receiver); return () => state.receivers.delete(receiver) },
 } }))

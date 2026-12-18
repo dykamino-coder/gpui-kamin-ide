@@ -5,6 +5,7 @@ import type {
   CodexAccountInfo,
   CodexModelsPayload,
   EngineModelsPayload,
+  SessionUsage,
   TabInfo,
 } from './types'
 // Client → server frames: client-frames.ts.
@@ -247,7 +248,7 @@ export type ServerMessage =
   /** The answer to session:ping, at once. */
   | { type: 'session:pong' }
   | { type: 'session:title'; sessionId?: string; title: string }
-  | { type: 'session:usage'; sessionId: string; usage: unknown }
+  | { type: 'session:usage'; sessionId: string; usage: SessionUsage }
   | {
       type: 'session:conversation-id'
       sessionId: string

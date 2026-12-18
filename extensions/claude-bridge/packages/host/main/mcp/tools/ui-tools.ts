@@ -7,6 +7,8 @@ import type { McpResult, ToolContext } from '../tool-registry'
 import { errorResult, textResult } from '../tool-result'
 import { randomUUID } from 'crypto'
 import { PLAN_APPROVED, PLAN_REJECTED } from '@kamin/bridge-contracts/plan-approval'
+import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
+import type { AskUserQuestionCard, AskUserQuestionItem } from '@kamin/bridge-contracts/api-prompts'
 
 // ─── Pending question bookkeeping ───────────────────────
 // A question is the tool call itself: the call stays open until its card is
@@ -81,7 +83,7 @@ function receiveAnswer(_event: IpcMainEvent, requestId: string, answer: string, 
  *  (answered, cancelled, or no longer known). */
 function publishResolved(tabId: string | null, requestId: string): void {
   try {
-    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('ask-user-resolved', tabId, { requestId })
+    if (mainWindow && !mainWindow.isDestroyed()) emitPageEvent(mainWindow.webContents, 'ask-user-resolved', tabId, { requestId })
   } catch {
     // A detached view drops the card with the closed tab or on its next sync.
   }
@@ -102,7 +104,7 @@ function sourceTab(context?: ToolContext) {
  *  call was stopped first: the card is withdrawn and no answer is taken. */
 function askInTab(
   tabId: string,
-  card: Record<string, unknown>,
+  card: AskUserQuestionCard,
   signal: AbortSignal | undefined,
 ): Promise<string | null> {
   if (signal?.aborted) return Promise.resolve(null)
@@ -124,7 +126,7 @@ function askInTab(
     pendingQuestions.set(requestId, entry)
     signal?.addEventListener('abort', stop, { once: true })
     try {
-      mainWindow!.webContents.send('ask-user-question', tabId, { requestId, ...card })
+      emitPageEvent(mainWindow!.webContents, 'ask-user-question', tabId, { requestId, ...card })
     } catch (error) {
       reject(error)
       stop()
@@ -132,7 +134,7 @@ function askInTab(
   })
 }
 
-type Question = { header?: string; question: string; options?: string[]; multiSelect?: boolean }
+type Question = AskUserQuestionItem
 
 function nonEmpty(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0

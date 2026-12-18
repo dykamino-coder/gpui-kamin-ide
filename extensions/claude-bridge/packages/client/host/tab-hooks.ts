@@ -2,7 +2,7 @@
 // object per host (the tab manager's), passed to each SessionTab.
 // Fields are set by the host's wiring (in KaminIDE: bridge-host, core-ipc,
 // ipc/sessions, sessions-bridge, the workspace runtime); unset hooks are skipped.
-import type { AgentEngine, AgentEngineInfo, ConnectionState, WorkspacePermissionMode } from '@kamin/bridge-contracts/types'
+import type { AgentEngine, AgentEngineInfo, ConnectionState, TreeNode, WorkspacePermissionMode } from '@kamin/bridge-contracts/types'
 import { KNOWN_ENGINES } from '@kamin/bridge-contracts/types'
 
 /** What a host can execute (built-in tools, platform, place), as it declares it at session start. */
@@ -22,9 +22,9 @@ export class TabHooks<Tab extends HookTab = HookTab> {
   /** The registered engines as the server last described them (agent:preferences). */
   engines: readonly AgentEngineInfo[] = KNOWN_ENGINES
   // Keep server ids intact across replay. Tab metadata can change between requests.
-  lastTree: unknown[] | null = null
-  enrichTree: ((tree: unknown[]) => unknown[]) | null = null
-  currentTree(): unknown[] | null {
+  lastTree: TreeNode[] | null = null
+  enrichTree: ((tree: TreeNode[]) => TreeNode[]) | null = null
+  currentTree(): TreeNode[] | null {
     return this.lastTree && this.enrichTree ? this.enrichTree(this.lastTree) : this.lastTree
   }
   onWorkspacePermission: ((tabId: string, mode: WorkspacePermissionMode) => void) | null = null

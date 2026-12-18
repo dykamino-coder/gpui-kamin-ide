@@ -1,6 +1,7 @@
 import type { SubmissionUpdate } from '@kamin/bridge-submissions'
 import type { McpActivity } from './mcp-types.js'
 import type { SessionUsage } from './engine-types.js'
+import type { SessionActivityUpdate } from '@kamin/bridge-client/session/session-activity'
 
 /** One chat: console input and output, messages and their receipts, the editor selection, title, usage and activity. */
 export interface ChatApi {
@@ -20,6 +21,15 @@ export interface ChatApi {
   resolveKeptRefusal(tabId: string, id: string, action: 'restore' | 'discard'): Promise<'done' | 'missing'>
   /** A message's whole draft by id: a view gets only a preview of a long one. */
   submissionDraft(tabId: string, id: string): Promise<import('./workspace-draft.js').WorkspaceDraft | null>
+  /** Take host-held queued messages of the tab back out of its queue; every page's receipts follow. */
+  dismissQueued(tabId: string, ids: string[]): Promise<void>
+  /** The tab's composer draft the host keeps for every page, and a change to it at `revision`. */
+  getWorkspaceDraft(tabId: string): Promise<import('./workspace-draft.js').WorkspaceDraftState>
+  updateWorkspaceDraft(
+    tabId: string,
+    revision: number,
+    value: import('./workspace-draft.js').WorkspaceDraftUpdate,
+  ): Promise<import('./workspace-draft.js').WorkspaceDraftWireReply>
   /** The user is typing in a chat its server put to sleep: start the CLI now. */
   warmSession(tabId: string): void
   /** Submit a full user message via server-side paste + quiet-window Enter gate. */
@@ -71,5 +81,5 @@ export interface ChatApi {
   // ─── Session usage (limits / context) ─────────────
   onSessionUsage(callback: (tabId: string, usage: SessionUsage) => void): () => void
   // ─── Session activity (OSC spinner) ──────────────────────
-  onSessionActivity(callback: (tabId: string, data: { rawTitle: string; isWorking: boolean }) => void): () => void
+  onSessionActivity(callback: (tabId: string, data: SessionActivityUpdate) => void): () => void
 }
