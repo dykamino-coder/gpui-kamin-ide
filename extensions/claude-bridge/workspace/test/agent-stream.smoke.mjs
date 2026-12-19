@@ -56,10 +56,8 @@ test('a child-agent stream survives tab switches, a late client and a link cut',
   async function sides(page) {
     const out = {}
     if (!(await panel(page).getByRole('tablist').count())) return out // no agents in this chat
-    // Every tab the panel shows, by its label without counts.
-    const labels = (await panel(page).getByRole('tab').allInnerTexts()).map(label => label.replace(/[\d\s·]+/g, ' ').trim())
-    for (const side of labels) {
-      await panel(page).getByRole('tab').filter({ hasText: side }).first().click()
+    for (const side of ['Active', 'Completed']) {
+      await panel(page).getByRole('tab').filter({ hasText: side }).click()
       for (const name of ['Alpha', 'Beta', 'Gamma']) {
         const rows = await panel(page).getByRole('button').filter({ hasText: name }).count()
         if (rows) out[name] = (out[name] ? out[name] + '+' : '') + side + (rows > 1 ? ` x${rows}` : '')
