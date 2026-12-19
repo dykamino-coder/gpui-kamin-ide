@@ -52,3 +52,18 @@ it('places a running child whose spawn lies outside the loaded history', () => {
   const lone = createAgentTree()
   expect(adoptChildIndex(lone, [{ id: 'old', parent: null, state: 'unknown' }])).toBe(false)
 })
+
+// INC-2026-0186: after Reconnect the server ends the agents of the stopped
+// engine process; the panel shows them ended with that reason, not RUNNING.
+it('ends a running agent whose engine process stopped, with the reason the index states', () => {
+  parseAgentEntriesInto(tree, [spawn('call-a', 'sleeper'), launched('call-a', 'a'), spawn('call-b', 'other'), launched('call-b', 'b')])
+  const reason = 'Ended when the engine process that ran it stopped (the chat was reconnected or restarted)'
+  adoptChildIndex(tree, [
+    { id: 'a', parent: null, call: 'call-a', state: 'stopped', endReason: reason },
+    { id: 'b', parent: null, call: 'call-b', state: 'running' },
+  ])
+  const by = (id: string) => all(tree).find((agent) => agent.id === id)!
+  expect(by('call-a')).toMatchObject({ status: 'stopped', endReason: reason })
+  expect(by('call-b').status).toBe('running')
+  expect(by('call-b').endReason).toBeUndefined()
+})

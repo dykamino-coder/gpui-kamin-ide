@@ -146,6 +146,7 @@ export class JsonlWatcher {
    *  session: the running one's (the reader), every segment's (the child index). */
   subagentsDirOf?: () => string | null
   childDirsOf?: () => readonly string[]
+  processStartedAt?: () => number | undefined
   /** Every record on its way to the client (live tail, the first read of a new
    *  file, history pages), before it waits for a writable socket: server-side
    *  consumers (read receipts) do not stall while no client is attached. A
@@ -449,10 +450,9 @@ export class JsonlWatcher {
   private logScanOnce(text: string): void {
     logSubagentScan(this.childDir() ?? `skip:${this.filePath ?? ''}`, text)
   }
-
   private activeSubagentId: string | null = null
   private readonly subagentFiles = new SubagentFiles()
-  private readonly children = new ChildAgentIndex()
+  private readonly children = new ChildAgentIndex(() => this.processStartedAt?.())
 
   private stopSubagentWatchers(): void {
     this.subagentGeneration++
