@@ -75,9 +75,17 @@ it('names the one thread a spawn started on its receipt, as Claude’s backgroun
       input: { agents },
       status: 'completed',
       output: [{ type: 'text', text: 'agent_id: x' }],
-    })[1]?.message?.content as unknown as Array<Record<string, unknown>>
-  expect(spawn(['child'])[0]).toMatchObject({ type: 'tool_result', asyncAgentId: 'child' })
-  expect(spawn(['a', 'b'])[0]).not.toHaveProperty('asyncAgentId')
+    })
+  const result = (rows: ReturnType<typeof spawn>, i: number) =>
+    (rows[i]?.message?.content as unknown as Array<Record<string, unknown>>)[0]
+  expect(result(spawn(['child']), 1)).toMatchObject({ type: 'tool_result', asyncAgentId: 'child' })
+  // Several threads from one spawn: one card per thread, each naming its own.
+  const both = spawn(['a', 'b'])
+  expect(both).toHaveLength(4)
+  expect([result(both, 1), result(both, 3)]).toMatchObject([
+    { tool_use_id: 'call-2:0', asyncAgentId: 'a' },
+    { tool_use_id: 'call-2:1', asyncAgentId: 'b' },
+  ])
 })
 
 it.each([

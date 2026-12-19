@@ -1,7 +1,7 @@
 import { tabAgentTrees, type AgentInfo, type AgentTreeState, type SubagentTileState } from '../signals/agents'
 import type { ChildAgentRecord } from '../signals/agent-tree-types'
 import { agentOfTranscript, createAgentTree, parseAgentEntriesInto, scheduleCleanup, touchAgentAlive } from './useAgentTree'
-import { childJournalModel } from '../../../packages/agent-journal/model'
+import { childJournalModel } from '@kamin/bridge-agent-journal/model'
 
 type Row = { type?: string; message?: { model?: unknown; content?: unknown; [key: string]: unknown }; [key: string]: unknown }
 type Block = { type?: string; name?: string; id?: string; tool_use_id?: string; text?: string }

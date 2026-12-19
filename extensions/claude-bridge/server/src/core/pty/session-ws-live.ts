@@ -10,9 +10,9 @@ import type { WsMsgSessionResume } from '../types/ws'
 import { workspacePermission } from '@kamin/bridge-contracts/permission-policy'
 import { lifecycleLog } from '../logging/lifecycle'
 import { publishClaudePermissions } from './claude-permissions'
-import { normalizeHostDeclaration, sameHostDeclaration } from './host-declaration'
+import { normalizeHostDeclaration } from './host-declaration'
 import { applyBasePromptUpdate } from './instruction-note'
-import { notifyToolListChanged, replaceRegisteredTools } from './mcp-tool-notify'
+import { announceCatalogChange, catalogFingerprint } from './mcp-catalog-change'
 import { synchronizeAttachedSession } from './session-attach-configuration'
 import { declareConversationIdentity } from './session-conversation-identity'
 import { codexBinding } from './session-codex'
@@ -62,7 +62,7 @@ export function attachLiveSession(o: LiveAttach): void {
   // session first created by a new one, or a different host kind).
   live.streamProtocol = msg.protocolVersion ?? 0
   const declared = normalizeHostDeclaration(msg.host)
-  const hostChanged = !sameHostDeclaration(live.host, declared)
+  const catalog = catalogFingerprint(live)
   live.host = declared
   sendFrameNow(ws, {
     type: 'session:created',
@@ -90,10 +90,10 @@ export function attachLiveSession(o: LiveAttach): void {
   reattachSession(live, ws)
   void sendAgentPreferences(ws, o.tokenId)
   publishClaudePermissions(live)
-  // The reused CLI keeps its MCP connection: announce a changed catalog
-  // instead of silently swapping the snapshot.
-  if (Array.isArray(msg.externalTools)) replaceRegisteredTools(live, msg.externalTools, 'reattach')
-  if (hostChanged && live.mcpInitialized) notifyToolListChanged(live.id)
+  // The reused CLI keeps its MCP connection: announce a changed catalog once
+  // (host and tools together) instead of silently swapping the snapshot.
+  if (Array.isArray(msg.externalTools)) live.registeredTools = msg.externalTools
+  announceCatalogChange(live, catalog, 'reattach')
   if (live.cliConversationId) {
     lifecycleLog('conversation_id', {
       sessionId: live.id,

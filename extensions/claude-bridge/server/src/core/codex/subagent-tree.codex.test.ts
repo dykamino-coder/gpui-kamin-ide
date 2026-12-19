@@ -24,7 +24,7 @@ afterEach(() => {
 
 const thread = (id: string) => ({ thread: { id, model: 'gpt-5.5', cwd: '/w', path: null }, model: 'gpt-5.5' })
 
-it('ChatGPT: two children with distinct tasks and a nested call form the same tree as the app-server reported', async () => {
+async function tree(together: boolean) {
   dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tree-codex-')))
   const file = path.join(dir, 't1.jsonl')
   const proc = new FakeCodexProcess({
@@ -54,16 +54,19 @@ it('ChatGPT: two children with distinct tasks and a nested call form the same tr
     } as any),
   )
 
-  const spawn = (parent: string, turn: string, child: string, role: string, model: string, prompt: string) => {
-    proc.notify('thread/started', { thread: { id: child, parentThreadId: parent, agentRole: role, model, cwd: '/w' } })
+  type Child = [id: string, role: string, model: string]
+  /** One spawn item; several receivers are children it started at once. */
+  const spawn = (parent: string, turn: string, children: Child[], prompt: string) => {
+    for (const [id, role, model] of children)
+      proc.notify('thread/started', { thread: { id, parentThreadId: parent, agentRole: role, model, cwd: '/w' } })
     const item = {
       type: 'collabAgentToolCall',
-      id: `spawn-${role}`,
+      id: `spawn-${children.map((c) => c[1]).join('-')}`,
       tool: 'spawnAgent',
       senderThreadId: parent,
-      receiverThreadIds: [child],
+      receiverThreadIds: children.map((c) => c[0]),
       prompt,
-      model,
+      model: children[0]![2],
     }
     proc.notify('item/started', { threadId: parent, turnId: turn, item: { ...item, status: 'inProgress' } })
     proc.notify('item/completed', { threadId: parent, turnId: turn, item: { ...item, status: 'completed' } })
@@ -80,12 +83,17 @@ it('ChatGPT: two children with distinct tasks and a nested call form the same tr
   }
 
   proc.notify('turn/started', { threadId: 't1', turn: { id: 'u1', status: 'inProgress', error: null } })
-  spawn('t1', 'u1', 'c-reader', 'reader', 'gpt-5.6-luna', 'Read the README')
-  spawn('t1', 'u1', 'c-writer', 'writer', 'gpt-6.3-astra', 'Write the summary')
+  const reader: Child = ['c-reader', 'reader', 'gpt-5.6-luna']
+  const writer: Child = ['c-writer', 'writer', 'gpt-6.3-astra']
+  if (together) spawn('t1', 'u1', [reader, writer], 'Read the README and write a summary')
+  else {
+    spawn('t1', 'u1', [reader], 'Read the README')
+    spawn('t1', 'u1', [writer], 'Write the summary')
+  }
   await flush()
   run('c-reader', 'r1', 'Intro, Usage.')
   run('c-writer', 'w1', 'Writing', () => {
-    spawn('c-writer', 'w1', 'c-nested', 'nested', 'gpt-5.6-luna', 'Check the wording')
+    spawn('c-writer', 'w1', [['c-nested', 'nested', 'gpt-5.6-luna']], 'Check the wording')
     run('c-nested', 'n1', 'Fine.')
   })
   proc.notify('turn/completed', { threadId: 't1', turn: { id: 'u1', status: 'completed', error: null } })
@@ -94,6 +102,18 @@ it('ChatGPT: two children with distinct tasks and a nested call form the same tr
   off()
 
   const { rows } = await agentTree(file, path.join(dir, 't1', 'subagents'))
-  expect(rows).toEqual(expectedTree({ reader: 'gpt-5.6-luna', writer: 'gpt-6.3-astra', nested: 'gpt-5.6-luna' }))
   await host.close()
+  return rows
+}
+
+const expected = expectedTree({ reader: 'gpt-5.6-luna', writer: 'gpt-6.3-astra', nested: 'gpt-5.6-luna' })
+
+it('ChatGPT: two children with distinct tasks and a nested call form the same tree as the app-server reported', async () => {
+  expect(await tree(false)).toEqual(expected)
+})
+
+// codex names one prompt for the item: both children carry it.
+it('ChatGPT: one spawn item naming two threads links each child to its own call', async () => {
+  const shared = 'Read the README and write a summary'
+  expect(await tree(true)).toEqual(expected.map((row) => (row.parent ? row : { ...row, task: shared })))
 })

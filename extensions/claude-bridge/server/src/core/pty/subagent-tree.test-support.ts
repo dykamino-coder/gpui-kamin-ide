@@ -15,6 +15,8 @@ export interface TreeRow {
   parent: string | null
   model: string | undefined
   state: string
+  /** The prompt of the call that spawned it. */
+  task: unknown
 }
 
 export interface AgentTree {
@@ -22,14 +24,14 @@ export interface AgentTree {
   records: ChildAgentRecord[]
 }
 
-function spawnCalls(file: string): Set<string> {
-  const calls = new Set<string>()
+function spawnCalls(file: string): Map<string, unknown> {
+  const calls = new Map<string, unknown>()
   for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
     if (!line) continue
     const content = (JSON.parse(line) as { message?: { content?: unknown } }).message?.content
     if (!Array.isArray(content)) continue
-    for (const block of content as Array<{ type?: string; name?: string; id?: string }>)
-      if (block.type === 'tool_use' && block.name === 'Agent' && block.id) calls.add(block.id)
+    for (const block of content as Array<{ type?: string; name?: string; id?: string; input?: { prompt?: unknown } }>)
+      if (block.type === 'tool_use' && block.name === 'Agent' && block.id) calls.set(block.id, block.input?.prompt)
   }
   return calls
 }
@@ -71,16 +73,21 @@ export async function agentTree(file: string, subagents: string, children = 3): 
     }
     const records = latest()
     const byId = new Map(records.map((r) => [r.id, r]))
+    const tasks = new Map<string, unknown>()
     for (const record of records) {
       const owner = record.parent === null ? file : path.join(subagents, `agent-${record.parent}.jsonl`)
-      expect(spawnCalls(owner), `${record.type} names a call of its parent`).toContain(record.call)
+      const calls = spawnCalls(owner)
+      expect([...calls.keys()], `${record.type} names a call of its parent`).toContain(record.call)
+      tasks.set(record.id, calls.get(record.call!))
     }
+    expect(new Set(records.map((r) => r.call)).size, 'one call per child').toBe(records.length)
     const rows = records
       .map((r) => ({
         type: r.type ?? '',
         parent: r.parent === null ? null : (byId.get(r.parent)?.type ?? `missing ${r.parent}`),
         model: r.model,
         state: r.state,
+        task: tasks.get(r.id),
       }))
       .sort((a, b) => a.type.localeCompare(b.type))
     return { rows, records }
@@ -92,7 +99,7 @@ export async function agentTree(file: string, subagents: string, children = 3): 
 /** The scenario every engine runs: two children with distinct tasks, and the
  *  second starts a nested child. All three end completed. */
 export const expectedTree = (models: { reader: string; writer: string; nested: string }): TreeRow[] => [
-  { type: 'nested', parent: 'writer', model: models.nested, state: 'completed' },
-  { type: 'reader', parent: null, model: models.reader, state: 'completed' },
-  { type: 'writer', parent: null, model: models.writer, state: 'completed' },
+  { type: 'nested', parent: 'writer', model: models.nested, state: 'completed', task: 'Check the wording' },
+  { type: 'reader', parent: null, model: models.reader, state: 'completed', task: 'Read the README' },
+  { type: 'writer', parent: null, model: models.writer, state: 'completed', task: 'Write the summary' },
 ]
