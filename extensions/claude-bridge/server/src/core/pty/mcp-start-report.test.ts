@@ -1,7 +1,7 @@
 import { afterEach, expect, it } from 'vitest'
 import type { PtySession } from '../types/pty'
 import { clearHookNotices, hookNoticeEntries } from '../hooks/hook-notices'
-import { noteServerStarts, serverStarts } from './mcp-start-report'
+import { noteServerStarts, peekServerStartNote, serverStarts } from './mcp-start-report'
 import { PROJECT_SESSION_TOOLS } from '../project-sessions/tools'
 
 const session = { id: 'starts' } as PtySession
@@ -63,4 +63,22 @@ it('names a registered tool the gateway refuses to offer, with the reason, once'
     hookNoticeEntries('refused').flatMap((entry) => (entry as { hookSummary?: unknown[] }).hookSummary ?? []),
   ).toHaveLength(2)
   clearHookNotices('refused')
+})
+
+it('tells the model once, in its next turn, which server did not start', () => {
+  const told = { id: 'told' } as PtySession
+  noteServerStarts(told, [failed])
+  expect(peekServerStartNote(told, '/compact')).toBeNull()
+  const note = peekServerStartNote(told, 'hello')
+  expect(note?.text).toContain(
+    'Bridge note: MCP server kaiten (plugin kaiten@corp) started but did not complete the MCP handshake',
+  )
+  // Not yet delivered: the next attempt carries the same line.
+  expect(peekServerStartNote(told, 'hello')?.text).toBe(note?.text)
+  note?.accepted()
+  expect(peekServerStartNote(told, 'hello')).toBeNull()
+  // The same failure reported again is not news.
+  noteServerStarts(told, [failed])
+  expect(peekServerStartNote(told, 'hello')).toBeNull()
+  clearHookNotices('told')
 })
