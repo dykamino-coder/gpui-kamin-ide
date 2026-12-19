@@ -96,6 +96,10 @@ const result = await build({
 const headless = Object.entries(result.metafile.outputs).find(([file]) => file.endsWith('headless.cjs'))[1]
 fs.writeFileSync('dist/headless.imports.json', JSON.stringify([...new Set(headless.imports
   .filter(entry => entry.external).map(entry => entry.path))].sort(), null, 2) + '\n')
+// Bytes each source module adds to the host bundle, for the release size budget
+// (scripts/release/library-budget.mjs names the module that grew).
+fs.writeFileSync('dist/headless.modules.json', JSON.stringify(Object.fromEntries(Object.entries(headless.inputs)
+  .map(([file, input]) => [file, input.bytesInOutput]).filter(([, bytes]) => bytes > 0).sort()), null, 1) + '\n')
 
 // Public declarations come from src/headless.ts itself, never a hand-written copy.
 if (!process.argv.includes('--no-types')) {

@@ -53,10 +53,10 @@ KINDS = {
     "fetch": (
         re.compile(r"\bfetch\("),
         re.compile(CLIENT_SIDE),
-        # The one Bridge HTTP client (its routes: packages/client/transport/http-routes.ts),
-        # and third-party HTTP, not a Bridge route: MCP servers, the web tool, transcription,
-        # the preview dev server.
-        re.compile(rf"^(?:packages/client/transport/http\.ts$"
+        # The one Bridge HTTP client (http.ts, the route-free http-client.ts and its
+        # runtime fetch in http-wire.ts; routes: http-routes.ts), and third-party HTTP, not a
+        # Bridge route: MCP servers, the web tool, transcription, the preview dev server.
+        re.compile(rf"^(?:packages/client/transport/http(?:-client|-wire)?\.ts$"
                    rf"|packages/host/(?:main/mcp/transports/|main/mcp/tools/web\.ts$|transcription\.ts$)"
                    rf"|{BROWSER_CLIENT}preview/dev-server\.ts$)"),
     ),

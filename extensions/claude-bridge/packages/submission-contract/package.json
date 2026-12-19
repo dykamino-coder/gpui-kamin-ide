@@ -4,6 +4,7 @@
   "private": true,
   "description": "Pure submission receipt contract shared by the Bridge server, chat page and workspace host.",
   "type": "module",
+  "sideEffects": false,
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",

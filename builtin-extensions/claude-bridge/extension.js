@@ -9574,6 +9574,21 @@ var init_todo_view = __esm({
   }
 });
 
+// ../packages/client/transport/workspace-routes.ts
+var WORKSPACE_ROUTES;
+var init_workspace_routes = __esm({
+  "../packages/client/transport/workspace-routes.ts"() {
+    "use strict";
+    WORKSPACE_ROUTES = {
+      "workspace.session": { method: "GET", path: "/auth/session", host: "workspace" },
+      "workspace.login": { method: "POST", path: "/auth/login", host: "workspace" },
+      "workspace.logout": { method: "POST", path: "/auth/logout", host: "workspace" },
+      "workspace.preview.state": { method: "GET", path: "/preview/state", host: "workspace" },
+      "workspace.preview.unmount": { method: "POST", path: "/preview/unmount", host: "workspace" }
+    };
+  }
+});
+
 // ../packages/client/transport/http-routes.ts
 function routeTarget(name, ...[params, query]) {
   const route = HTTP_ROUTES[name];
@@ -9589,6 +9604,7 @@ var get, post, HTTP_ROUTES;
 var init_http_routes = __esm({
   "../packages/client/transport/http-routes.ts"() {
     "use strict";
+    init_workspace_routes();
     get = (path93) => ({ method: "GET", path: path93 });
     post = (path93) => ({ method: "POST", path: path93 });
     HTTP_ROUTES = {
@@ -9669,16 +9685,12 @@ var init_http_routes = __esm({
       "sync.project": post("/api/sync/:tokenId/project"),
       "sync.remove": { method: "DELETE", path: "/api/sync/:tokenId" },
       // Browser workspace host
-      "workspace.session": { method: "GET", path: "/auth/session", host: "workspace" },
-      "workspace.login": { method: "POST", path: "/auth/login", host: "workspace" },
-      "workspace.logout": { method: "POST", path: "/auth/logout", host: "workspace" },
-      "workspace.preview.state": { method: "GET", path: "/preview/state", host: "workspace" },
-      "workspace.preview.unmount": { method: "POST", path: "/preview/unmount", host: "workspace" }
+      ...WORKSPACE_ROUTES
     };
   }
 });
 
-// ../packages/client/transport/http.ts
+// ../packages/client/transport/http-wire.ts
 function runtimeFetch() {
   return (url, init) => {
     const fetch2 = globalThis.fetch;
@@ -9773,37 +9785,21 @@ function withSyncAuthorization(path93, init, token) {
   if (!path93.startsWith("/api/sync/") || !token) return init;
   return { ...init, headers: { ...init?.headers ?? {}, Authorization: `Bearer ${token}` } };
 }
-function bridgeToken(data, asked) {
-  const token = data;
-  if (!token || token.name !== void 0 && !isText(token.name) || !isText(token.token) || !token.token) return null;
-  return {
-    name: token.name ?? asked,
-    token: token.token,
-    ...isText(token.id) ? { id: token.id } : {},
-    ...isText(token.createdAt) ? { createdAt: token.createdAt } : {}
-  };
-}
-function serverVersionOf(data) {
-  const answer = data;
-  if (!answer || !isText(answer.version) || !answer.version) return null;
-  return {
-    version: answer.version,
-    ...typeof answer.installerAvailable === "boolean" ? { installerAvailable: answer.installerAvailable } : {},
-    ...isText(answer.installerName) || answer.installerName === null ? { installerName: answer.installerName } : {},
-    ...isText(answer.feedUrl) ? { feedUrl: answer.feedUrl } : {}
-  };
-}
-function errorText(answer) {
-  const said = answer.data?.error;
-  return isText(said) && said ? said : `HTTP ${answer.status}`;
-}
-var TOO_LARGE, HttpError, isText, BridgeHttp;
-var init_http = __esm({
-  "../packages/client/transport/http.ts"() {
+var TOO_LARGE;
+var init_http_wire = __esm({
+  "../packages/client/transport/http-wire.ts"() {
     "use strict";
-    init_http_routes();
-    init_wire_versions();
     TOO_LARGE = "Bridge response exceeds the browser limit";
+  }
+});
+
+// ../packages/client/transport/http-client.ts
+var HttpError, HttpClient;
+var init_http_client = __esm({
+  "../packages/client/transport/http-client.ts"() {
+    "use strict";
+    init_wire_versions();
+    init_http_wire();
     HttpError = class extends Error {
       constructor(reason, message, status = 0, body = null, options) {
         super(message, options);
@@ -9816,8 +9812,7 @@ var init_http = __esm({
       body;
       name = "HttpError";
     };
-    isText = (value2) => typeof value2 === "string";
-    BridgeHttp = class {
+    HttpClient = class {
       constructor(origin, token, options = {}) {
         this.token = token;
         this.options = options;
@@ -9875,30 +9870,6 @@ var init_http = __esm({
           throw error;
         }
       }
-      /** The request of a declared route (./http-routes.ts). */
-      routeRequest(name, call) {
-        const { method, path: path93 } = routeTarget(name, ...[call.params, call.query]);
-        const body = call.form ?? call.body ?? (call.json === void 0 ? void 0 : JSON.stringify(call.json));
-        return {
-          path: path93,
-          init: {
-            method,
-            ...body !== void 0 ? { body } : {},
-            ...call.headers ? { headers: call.headers } : {},
-            ...call.redirect ? { redirect: call.redirect } : {}
-          }
-        };
-      }
-      /** A declared route read whole, as request() reads one. */
-      call(name, ...[call]) {
-        const { path: path93, init } = this.routeRequest(name, call ?? {});
-        return this.request(path93, init, call?.signal, call?.timeoutMs);
-      }
-      /** A declared route's response, for a caller that reads its headers or streams its body. */
-      callResponse(name, ...[call]) {
-        const { path: path93, init } = this.routeRequest(name, call ?? {});
-        return this.fetchResponse(path93, init, call?.timeoutMs, call?.signal);
-      }
       /** `route` read whole: its JSON, or its text when it is not JSON. An error
        *  status is an answer, not a failure; a failure to get one throws an
        *  HttpError (`timeout`, `aborted`, `too-large` or `transport`). */
@@ -9923,6 +9894,78 @@ var init_http = __esm({
         const refused2 = response.ok ? null : readWireRefusal(data?.wireRefused);
         if (refused2) throw new HttpError("wire", refused2.message, response.status, refused2);
         return { ok: response.ok, status: response.status, data };
+      }
+      /** request() that never throws: a transport failure is `status: 0` with its reason. */
+      async serverFetch(route, init, signal) {
+        try {
+          return await this.request(route, init, signal);
+        } catch (error) {
+          const reason = this.options.pinned ? "Bridge server request failed" : error instanceof Error ? error.message : String(error);
+          return { ok: false, status: 0, data: null, error: reason };
+        }
+      }
+    };
+  }
+});
+
+// ../packages/client/transport/http.ts
+function bridgeToken(data, asked) {
+  const token = data;
+  if (!token || token.name !== void 0 && !isText(token.name) || !isText(token.token) || !token.token) return null;
+  return {
+    name: token.name ?? asked,
+    token: token.token,
+    ...isText(token.id) ? { id: token.id } : {},
+    ...isText(token.createdAt) ? { createdAt: token.createdAt } : {}
+  };
+}
+function serverVersionOf(data) {
+  const answer = data;
+  if (!answer || !isText(answer.version) || !answer.version) return null;
+  return {
+    version: answer.version,
+    ...typeof answer.installerAvailable === "boolean" ? { installerAvailable: answer.installerAvailable } : {},
+    ...isText(answer.installerName) || answer.installerName === null ? { installerName: answer.installerName } : {},
+    ...isText(answer.feedUrl) ? { feedUrl: answer.feedUrl } : {}
+  };
+}
+function errorText(answer) {
+  const said = answer.data?.error;
+  return isText(said) && said ? said : `HTTP ${answer.status}`;
+}
+var isText, BridgeHttp;
+var init_http = __esm({
+  "../packages/client/transport/http.ts"() {
+    "use strict";
+    init_http_routes();
+    init_http_client();
+    init_http_wire();
+    init_http_client();
+    isText = (value2) => typeof value2 === "string";
+    BridgeHttp = class extends HttpClient {
+      /** The request of a declared route (./http-routes.ts). */
+      routeRequest(name, call) {
+        const { method, path: path93 } = routeTarget(name, ...[call.params, call.query]);
+        const body = call.form ?? call.body ?? (call.json === void 0 ? void 0 : JSON.stringify(call.json));
+        return {
+          path: path93,
+          init: {
+            method,
+            ...body !== void 0 ? { body } : {},
+            ...call.headers ? { headers: call.headers } : {},
+            ...call.redirect ? { redirect: call.redirect } : {}
+          }
+        };
+      }
+      /** A declared route read whole, as request() reads one. */
+      call(name, ...[call]) {
+        const { path: path93, init } = this.routeRequest(name, call ?? {});
+        return this.request(path93, init, call?.signal, call?.timeoutMs);
+      }
+      /** A declared route's response, for a caller that reads its headers or streams its body. */
+      callResponse(name, ...[call]) {
+        const { path: path93, init } = this.routeRequest(name, call ?? {});
+        return this.fetchResponse(path93, init, call?.timeoutMs, call?.signal);
       }
       /** A token named `name` (the existing one when the name is taken). Throws an
        *  HttpError: `status` with the server's error text and body, `invalid-answer`
@@ -9957,15 +10000,6 @@ var init_http = __esm({
           }
         }
         return null;
-      }
-      /** request() that never throws: a transport failure is `status: 0` with its reason. */
-      async serverFetch(route, init, signal) {
-        try {
-          return await this.request(route, init, signal);
-        } catch (error) {
-          const reason = this.options.pinned ? "Bridge server request failed" : error instanceof Error ? error.message : String(error);
-          return { ok: false, status: 0, data: null, error: reason };
-        }
       }
     };
   }
@@ -13993,7 +14027,7 @@ function drain(access) {
     if (waiter.mode === "write") break;
   }
 }
-function wait2(access, mode, signal) {
+function wait(access, mode, signal) {
   return new Promise((resolve2) => {
     const waiter = {
       mode,
@@ -14021,7 +14055,7 @@ async function withPathAccess(file, mode, task, cancel) {
     active2.set(key2, access);
   }
   if (access.writer || access.queue.size || mode === "write" && access.readers) {
-    if (!await wait2(access, mode, signal)) return cancel.result();
+    if (!await wait(access, mode, signal)) return cancel.result();
   } else acquire(access, mode);
   try {
     if (cancel?.signal.aborted) return cancel.result();
@@ -51753,12 +51787,12 @@ var ConfigHandshake = class {
   }
   /** Upload now and answer the server when both the upload and its request are in. */
   await(sock) {
-    const wait3 = { sock };
-    this.wait = wait3;
+    const wait2 = { sock };
+    this.wait = wait2;
     void this.host.prepare().catch(() => false).then((ready) => {
-      if (this.wait !== wait3) return;
+      if (this.wait !== wait2) return;
       this.synced(ready);
-      wait3.result = { hookSyncFailed: !ready, codexHookProtocol: 1 };
+      wait2.result = { hookSyncFailed: !ready, codexHookProtocol: 1 };
       this.answer();
     });
   }
@@ -51774,20 +51808,20 @@ var ConfigHandshake = class {
     const socket = this.host.socket();
     const request = msg.type === "session:config-request";
     if (request && socket && (!this.wait || this.wait.attachId && this.wait.attachId !== msg.attachId)) this.await(socket);
-    const wait3 = this.wait;
-    if (wait3 && wait3.sock === socket && (request || msg.cliPending)) {
-      wait3.held = true;
-      if (request) wait3.attachId = msg.attachId;
+    const wait2 = this.wait;
+    if (wait2 && wait2.sock === socket && (request || msg.cliPending)) {
+      wait2.held = true;
+      if (request) wait2.attachId = msg.attachId;
       this.answer();
     } else if (!request && !msg.reattached) this.wait = null;
     return request;
   }
   answer() {
-    const wait3 = this.wait;
-    if (!wait3?.held || !wait3.result) return;
+    const wait2 = this.wait;
+    if (!wait2?.held || !wait2.result) return;
     this.wait = null;
-    if (!this.host.current(wait3.sock)) return;
-    this.host.send({ type: "session:config-ready", ...wait3.attachId ? { attachId: wait3.attachId } : {}, ...wait3.result });
+    if (!this.host.current(wait2.sock)) return;
+    this.host.send({ type: "session:config-ready", ...wait2.attachId ? { attachId: wait2.attachId } : {}, ...wait2.result });
   }
 };
 
@@ -56279,7 +56313,7 @@ var SessionIdleTracker = class {
       return;
     }
     if (!this.wasWorking) return;
-    const wait3 = this.hookSeen && !hookDriven ? OSC_CONFIRM_MS : DEBOUNCE_MS;
+    const wait2 = this.hookSeen && !hookDriven ? OSC_CONFIRM_MS : DEBOUNCE_MS;
     if (this.debounceTimer) clearTimeout(this.debounceTimer);
     this.debounceTimer = setTimeout(() => {
       this.debounceTimer = null;
@@ -56288,7 +56322,7 @@ var SessionIdleTracker = class {
       if (this.settleActive()) return;
       if (Date.now() - this.lastWorkingAt > RECENT_WORK_WINDOW_MS) return;
       this.onIdle(rawTitle ?? "");
-    }, wait3);
+    }, wait2);
   }
   /** Снять висящий debounce при закрытии таба/сессии: иначе таймер стрелял
    *  тостом «Session finished» для уже закрытого таба (клик вёл в никуда). */
@@ -58495,18 +58529,6 @@ function installIncidentDiagnostics(logDir, subscribe) {
 
 // ../packages/host/shared/session-todos.ts
 init_todo_view();
-
-// ../packages/client/session/order-entries.ts
-var MAX = Number.MAX_SAFE_INTEGER;
-
-// ../packages/client/session/session-gate.ts
-init_wire_versions();
-
-// ../packages/client/session/session-frames.ts
-init_wire_versions();
-
-// ../packages/client/index.ts
-init_wire_versions();
 
 // ../packages/client/host/commands.ts
 var KEPT_ON_CLEAR = ["running", "stopping", "disconnected", "indeterminate"];
@@ -69980,7 +70002,7 @@ var McpServerManager = class _McpServerManager {
   notifyChanged() {
     if (this.disposed || this.window.isDestroyed()) return;
     if (this.notifyTimer) return;
-    const wait3 = Math.max(0, _McpServerManager.NOTIFY_MIN_INTERVAL_MS - (Date.now() - this.notifyLastAt));
+    const wait2 = Math.max(0, _McpServerManager.NOTIFY_MIN_INTERVAL_MS - (Date.now() - this.notifyLastAt));
     this.notifyTimer = setTimeout(() => {
       this.notifyTimer = null;
       this.notifyLastAt = Date.now();
@@ -69988,7 +70010,7 @@ var McpServerManager = class _McpServerManager {
       if (this.window.isDestroyed()) return;
       emitPageEvent(this.window.webContents, "mcp-servers-changed", this.getServers());
       this.publishToolsIfChanged();
-    }, wait3);
+    }, wait2);
   }
   // ─── Test log ───────────────────────────────────────
   /** Append a line to the per-server ring buffer AND broadcast it to the

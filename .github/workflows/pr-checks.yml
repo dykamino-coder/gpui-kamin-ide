@@ -36,6 +36,7 @@ jobs:
       bridge_webview: ${{ steps.changes.outputs.bridge_webview }}
       bridge_workspace: ${{ steps.changes.outputs.bridge_workspace }}
       bridge_imports: ${{ steps.changes.outputs.bridge_imports }}
+      library_budget: ${{ steps.changes.outputs.library_budget }}
       rust: ${{ steps.changes.outputs.rust }}
       vendor: ${{ steps.changes.outputs.vendor }}
       vendor_taffy: ${{ steps.changes.outputs.vendor_taffy }}
@@ -119,6 +120,8 @@ jobs:
           set_scope vendor '^(vendor/|rust-toolchain\.toml$)'
           set_scope vendor_taffy '^(vendor/taffy/|vendor/taffy-kaminide\.patch$|rust-toolchain\.toml$)'
           set_scope vendor_gpui '^(vendor/(gpui|gpui-windows|gpui-base|gpui-component|taffy|resvg|usvg|tendril|xml-rs)/|Cargo\.(toml|lock)$|rust-toolchain\.toml$|scripts/check_vendor_gpui\.py$)'
+          # The three release libraries bundle the workspace, extension and shared sources.
+          set_scope library_budget '^(extensions/claude-bridge/(server|extension|workspace|packages)/|scripts/release/(pack-embedding|library-budget)|package(-lock)?\.json$)'
           set_scope release_pipeline '^(\.github/workflows/docker\.yml$|scripts/release/|extensions/claude-bridge/(server|packages)/)'
 
           {
@@ -426,6 +429,37 @@ jobs:
         env:
           BASE_SHA: ${{ needs.scope.outputs.base_sha }}
         run: node scripts/ci/bridge-app-imports.mjs --base "$BASE_SHA"
+
+  library-budget:
+    name: Bridge library size budget
+    needs: scope
+    if: needs.scope.outputs.library_budget == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out the pull request merge candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+
+      # Packs the release tarballs as the release does, then holds each to its
+      # packed and JS gzip budget (scripts/release/library-budget.json); a
+      # failure names the source modules that grew.
+      - name: Pack the release libraries and check their size budget
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm ci --no-audit --no-fund
+          for package in extension workspace packages/browser-client; do
+            npm --prefix "extensions/claude-bridge/$package" ci --no-audit --no-fund
+          done
+          node scripts/release/pack-embedding.mjs --out "$RUNNER_TEMP/embedding"
+          node scripts/release/library-budget.mjs --tarballs "$RUNNER_TEMP/embedding"
 
   html-layer-imports:
     name: HTML layer imports
@@ -1021,6 +1055,7 @@ jobs:
       - bridge-webview
       - bridge-workspace
       - bridge-app-imports
+      - library-budget
       - rust-lint
       - rust-windows
       - html-layer-imports
@@ -1044,6 +1079,7 @@ jobs:
           WEBVIEW_RESULT: ${{ needs.bridge-webview.result }}
           WORKSPACE_RESULT: ${{ needs.bridge-workspace.result }}
           APP_IMPORTS_RESULT: ${{ needs.bridge-app-imports.result }}
+          LIBRARY_BUDGET_RESULT: ${{ needs.library-budget.result }}
           RUST_LINT_RESULT: ${{ needs.rust-lint.result }}
           RUST_RESULT: ${{ needs.rust-windows.result }}
           HTML_LAYERS_RESULT: ${{ needs.html-layer-imports.result }}
@@ -1065,6 +1101,7 @@ jobs:
             "$WEBVIEW_RESULT" \
             "$WORKSPACE_RESULT" \
             "$APP_IMPORTS_RESULT" \
+            "$LIBRARY_BUDGET_RESULT" \
             "$RUST_LINT_RESULT" \
             "$RUST_RESULT" \
             "$HTML_LAYERS_RESULT" \
