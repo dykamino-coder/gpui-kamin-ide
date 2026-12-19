@@ -56,6 +56,7 @@ it("reports each plugin's skills, hooks and agents per engine, with the reasons"
 
   const report = await pluginCompatibility('alice')
 
+  expect(report.scope).toEqual({ kind: 'user' })
   expect(report.versions.engines.codex).toMatchObject({ available: true, version: 'codex-1.0' })
   expect(typeof report.versions.server).toBe('string')
   const [kit] = report.plugins
@@ -85,4 +86,22 @@ it("reports each plugin's skills, hooks and agents per engine, with the reasons"
 it('answers an account without plugins with an empty list', async () => {
   state.root = fs.mkdtempSync(path.join(os.tmpdir(), 'plugin-compat-'))
   expect((await pluginCompatibility('bob')).plugins).toEqual([])
+})
+
+it("reads a project's own plugins, which replace the user's for a chat in that folder", async () => {
+  state.root = fs.mkdtempSync(path.join(os.tmpdir(), 'plugin-compat-'))
+  const entry = (id: string) => JSON.stringify([{ id, dirName: id, sourceRoot: '/src', hooks: {} }])
+  write('carol/user/plugins.json', entry('mine'))
+  write('carol/user/plugins/mine/.claude-plugin/plugin.json', JSON.stringify({ name: 'mine' }))
+  const project = path.join(state.root, 'carol/project')
+  write('carol/project/plugins.json', entry('team'))
+  write('carol/project/plugins/team/.claude-plugin/plugin.json', JSON.stringify({ name: 'team' }))
+  const inProject = await pluginCompatibility('carol', '/work/app')
+  expect(inProject.scope).toEqual({ kind: 'project', cwd: '/work/app' })
+  expect(inProject.plugins.map((plugin) => plugin.name)).toEqual(['team'])
+  // A folder without synced plugins of its own gets the user's, and says so.
+  fs.rmSync(path.join(project, 'plugins.json'))
+  const elsewhere = await pluginCompatibility('carol', '/work/app')
+  expect(elsewhere.scope).toEqual({ kind: 'user', cwd: '/work/app' })
+  expect(elsewhere.plugins.map((plugin) => plugin.name)).toEqual(['mine'])
 })

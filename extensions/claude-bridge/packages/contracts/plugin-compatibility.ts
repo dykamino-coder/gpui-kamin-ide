@@ -41,6 +41,9 @@ export interface PluginCompatibility {
 }
 
 export interface CompatibilityReport {
+  /** Whose plugins these are. A project's synced plugins replace the user's for a
+   *  chat in that folder, as here; `user` with a `cwd` means the folder has none. */
+  scope: { kind: 'project' | 'user'; cwd?: string }
   plugins: PluginCompatibility[]
   versions: {
     server: string

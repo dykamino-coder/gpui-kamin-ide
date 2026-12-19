@@ -15,9 +15,11 @@ vi.mock('../../../lib/server-fetch', () => ({ serverFetch: server.fetch }))
 vi.mock('../../../lib/engine-icon', () => ({ engineName: (id: string) => ({ claude: 'Claude', codex: 'ChatGPT' })[id] ?? id }))
 
 const { CompatibilityPanel } = await import('./CompatibilityPanel')
+const { tabs, activeTabId } = await import('../../../signals/tabs')
 const root = document.createElement('div')
 
 const report: CompatibilityReport = {
+  scope: { kind: 'project', cwd: 'C:\\work\\shop' },
   plugins: [
     {
       id: 'kit@market',
@@ -65,11 +67,15 @@ async function show(done: () => boolean): Promise<void> {
 
 afterEach(() => {
   act(() => render(null, root))
+  tabs.value = []
+  activeTabId.value = null
   server.fetch.mockReset()
   bridge.getMcpServers.mockReset()
 })
 
 it('shows each plugin per engine with the reasons, its MCP servers on this host and the versions', async () => {
+  tabs.value = [{ id: 't1', cwd: 'C:\\work\\shop' } as never]
+  activeTabId.value = 't1'
   server.fetch.mockResolvedValue({ ok: true, status: 200, data: report })
   bridge.getMcpServers.mockResolvedValue([
     { id: 'm1', name: 'kit-tracker', pluginName: 'kit', pluginServerName: 'tracker', status: 'error', error: 'spawn ENOENT', tools: [] },
@@ -77,7 +83,9 @@ it('shows each plugin per engine with the reasons, its MCP servers on this host 
   ])
   await show(() => !!root.querySelector('[data-plugin]'))
 
-  expect(server.fetch.mock.calls[0]![2]).toMatch(/^\/api\/sync\/[0-9a-f]{16}\/compatibility$/)
+  // The chat's folder is asked for, so its project plugins count, and the view says whose they are.
+  expect(server.fetch.mock.calls[0]![2]).toMatch(/^\/api\/sync\/[0-9a-f]{16}\/compatibility\?cwd=C%3A%5Cwork%5Cshop$/)
+  expect(root.querySelector('[data-testid="compat-scope"]')!.textContent).toContain('Plugins of the project work/shop')
   const versions = root.querySelector('[data-testid="compat-versions"]')!.textContent!
   expect(versions).toContain('Client 1.0.187')
   expect(versions).toContain('Server 6.3.264')
@@ -101,10 +109,19 @@ it('says why there is no report: an older server, or no server', async () => {
   server.fetch.mockResolvedValue({ ok: false, status: 404, error: 'Not Found' })
   bridge.getMcpServers.mockResolvedValue([])
   await show(() => root.textContent!.includes('Not Found'))
+  expect(root.querySelector('[role="alert"]')!.textContent).toContain('Retry')
+  // No chat open: the view says it shows the user's plugins only.
+  expect(root.querySelector('[data-testid="compat-scope"]')!.textContent).toContain('No chat folder is open')
   expect(root.textContent).toContain('Not Found')
 
   act(() => render(null, root))
   bridge.getConfig.mockResolvedValueOnce({ serverUrl: '', token: '' })
   await show(() => root.textContent!.includes('Connect to a Bridge server'))
   expect(root.textContent).toContain('Connect to a Bridge server')
+})
+
+it('shows the empty state when nothing is synced', async () => {
+  server.fetch.mockResolvedValue({ ok: true, status: 200, data: { ...report, scope: { kind: 'user' }, plugins: [] } })
+  bridge.getMcpServers.mockResolvedValue([])
+  await show(() => root.textContent!.includes('No plugins are synced'))
 })

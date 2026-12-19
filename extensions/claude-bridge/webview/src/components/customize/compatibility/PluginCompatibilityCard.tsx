@@ -3,10 +3,7 @@ import type { PluginCompatibility } from '@kamin/bridge-contracts/plugin-compati
 import type { ExternalMcpServerInfo } from '@kamin/bridge-contracts/types'
 import { engineName } from '../../../lib/engine-icon'
 import { AgentCell, McpCell, SupportCell } from './compat-cells'
-
-const th = 'text-align:left;padding:4px 8px;color:var(--text-muted);font-weight:500;font-size:var(--fs-xs)'
-const td = 'padding:4px 8px;vertical-align:top;border-top:1px solid var(--bg-surface)'
-const heading = 'margin:10px 0 4px;color:var(--text-primary);font-size:var(--fs-sm);font-weight:600'
+import styles from './Compatibility.module.css'
 
 /** One plugin: its skills, hooks and agents per engine, and its MCP servers on this host. */
 export function PluginCompatibilityCard(props: {
@@ -16,84 +13,71 @@ export function PluginCompatibilityCard(props: {
 }): JSX.Element {
   const { plugin, engines, mcp } = props
   const head = (first: string) => (
-    <tr>
-      <th style={th}>{first}</th>
-      {engines.map(engine => <th key={engine} style={th}>{engineName(engine)}</th>)}
-    </tr>
+    <div class={styles.head} aria-hidden="true">
+      <span>{first}</span>
+      {engines.map(engine => <span key={engine}>{engineName(engine)}</span>)}
+    </div>
+  )
+  const cell = (engine: string, content: JSX.Element) => (
+    <div key={engine} class={styles.cell}>
+      <span class={styles.engineLabel}>{engineName(engine)}</span>
+      {content}
+    </div>
   )
   return (
-    <section
-      data-plugin={plugin.id}
-      style="padding:10px 14px;background:var(--bg-mantle);border:1px solid var(--bg-surface);border-radius:var(--radius-sm)"
-    >
-      <div style="display:flex;align-items:baseline;gap:8px">
+    <section data-plugin={plugin.id} class={styles.card} style={`--engines:${engines.length}`}>
+      <div class={styles.title}>
         <i class="fas fa-puzzle-piece" style="color:var(--accent-primary)" />
-        <span style="color:var(--text-primary);font-weight:600">{plugin.name}</span>
-        <span style="color:var(--text-muted);font-size:var(--fs-xs)">{plugin.version ? `v${plugin.version}` : 'no version'}</span>
+        <span class={styles.name}>{plugin.name}</span>
+        <span class={styles.version}>{plugin.version ? `v${plugin.version}` : 'no version'}</span>
       </div>
 
-      <div style={heading}>Skills</div>
-      <div style="color:var(--text-secondary);font-size:var(--fs-xs)">
-        {plugin.skills.length ? plugin.skills.join(', ') : 'None'}
-      </div>
+      <div class={styles.heading}>Skills</div>
+      <div class={styles.skills}>{plugin.skills.length ? plugin.skills.join(', ') : 'None'}</div>
 
-      <div style={heading}>Hooks</div>
+      <div class={styles.heading}>Hooks</div>
       {plugin.hooks.length === 0 ? (
-        <div style="color:var(--text-muted);font-size:var(--fs-xs)">None</div>
+        <div class={styles.none}>None</div>
       ) : (
-        <table style="width:100%;border-collapse:collapse">
-          <thead>{head('Hook')}</thead>
-          <tbody>
-            {plugin.hooks.map((hook, index) => (
-              <tr key={index}>
-                <td style={td}>
-                  <div style="color:var(--text-primary);font-size:var(--fs-xs)">
-                    {hook.event}{hook.matcher ? ` · ${hook.matcher}` : ''}
-                  </div>
-                  <code style="color:var(--text-muted);font-size:var(--fs-xs)">{hook.summary}</code>
-                </td>
-                {engines.map(engine => (
-                  <td key={engine} style={td}><SupportCell support={hook.engines[engine as keyof typeof hook.engines]} /></td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <div role="table" aria-label={`${plugin.name} hooks`}>
+          {head('Hook')}
+          {plugin.hooks.map((hook, index) => (
+            <div key={index} class={styles.row} role="row">
+              <div class={styles.subject}>
+                {hook.event}{hook.matcher ? ` · ${hook.matcher}` : ''}
+                <code class={styles.summary}>{hook.summary}</code>
+              </div>
+              {engines.map(engine => cell(engine, <SupportCell support={hook.engines[engine as keyof typeof hook.engines]} />))}
+            </div>
+          ))}
+        </div>
       )}
 
-      <div style={heading}>MCP servers</div>
+      <div class={styles.heading}>MCP servers</div>
       {mcp.length === 0 ? (
-        <div style="color:var(--text-muted);font-size:var(--fs-xs)">None on this host</div>
+        <div class={styles.none}>None on this host</div>
       ) : (
-        <table style="width:100%;border-collapse:collapse">
-          <tbody>
-            {mcp.map(server => (
-              <tr key={server.id}>
-                <td style={td}><span style="color:var(--text-primary);font-size:var(--fs-xs)">{server.pluginServerName || server.name}</span></td>
-                <td style={td}><McpCell server={server} /></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        mcp.map(server => (
+          <div key={server.id} class={styles.row}>
+            <div class={styles.subject}>{server.pluginServerName || server.name}</div>
+            <div class={styles.mcp}><McpCell server={server} /></div>
+          </div>
+        ))
       )}
 
-      <div style={heading}>Agents</div>
+      <div class={styles.heading}>Agents</div>
       {plugin.agents.length === 0 ? (
-        <div style="color:var(--text-muted);font-size:var(--fs-xs)">None</div>
+        <div class={styles.none}>None</div>
       ) : (
-        <table style="width:100%;border-collapse:collapse">
-          <thead>{head('Agent')}</thead>
-          <tbody>
-            {plugin.agents.map(agent => (
-              <tr key={agent.name}>
-                <td style={td}><span style="color:var(--text-primary);font-size:var(--fs-xs)">{agent.name}</span></td>
-                {engines.map(engine => (
-                  <td key={engine} style={td}><AgentCell support={agent.engines[engine as keyof typeof agent.engines]} /></td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <div role="table" aria-label={`${plugin.name} agents`}>
+          {head('Agent')}
+          {plugin.agents.map(agent => (
+            <div key={agent.name} class={styles.row} role="row">
+              <div class={styles.subject}>{agent.name}</div>
+              {engines.map(engine => cell(engine, <AgentCell support={agent.engines[engine as keyof typeof agent.engines]} />))}
+            </div>
+          ))}
+        </div>
       )}
     </section>
   )

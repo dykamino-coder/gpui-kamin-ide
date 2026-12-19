@@ -170,7 +170,9 @@ export async function pluginCompatibility(tokenHash: string, cwd?: string): Prom
     })
   }
   const statuses = await Promise.all(AGENT_ENGINES.map(async (engine) => [engine, await engineCliStatus(engine)]))
+  const project = !!snapshot.project && fs.existsSync(path.join(snapshot.project, 'plugins.json'))
   return {
+    scope: { kind: project ? 'project' : 'user', ...(cwd ? { cwd } : {}) },
     plugins: plugins.sort((a, b) => a.name.localeCompare(b.name)),
     versions: { server: VERSION, engines: Object.fromEntries(statuses) },
   }

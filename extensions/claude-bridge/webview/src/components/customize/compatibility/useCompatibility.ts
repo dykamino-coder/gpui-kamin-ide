@@ -22,7 +22,8 @@ export interface CompatibilityState {
   load: () => Promise<void>
 }
 
-export function useCompatibility(): CompatibilityState {
+/** `cwd`: the chat folder whose project plugins count, as a chat there gets them; none reads the user's. */
+export function useCompatibility(cwd: string | undefined): CompatibilityState {
   const bridge = useBridge()
   const [report, setReport] = useState<CompatibilityReport | null>(null)
   const [mcp, setMcp] = useState(new Map<string, ExternalMcpServerInfo[]>())
@@ -46,7 +47,8 @@ export function useCompatibility(): CompatibilityState {
         return
       }
       const httpUrl = cfg.serverUrl.replace(/^ws(s?):\/\//, 'http$1://')
-      const resp = await serverFetch(bridge, httpUrl, `/api/sync/${await tokenId(cfg.token)}/compatibility`, {
+      const query = cwd ? `?cwd=${encodeURIComponent(cwd)}` : ''
+      const resp = await serverFetch(bridge, httpUrl, `/api/sync/${await tokenId(cfg.token)}/compatibility${query}`, {
         headers: { Authorization: `Bearer ${cfg.token}` },
       })
       if (!resp.ok) {
@@ -66,6 +68,6 @@ export function useCompatibility(): CompatibilityState {
     }
   }
 
-  useEffect(() => { void load() }, [])
+  useEffect(() => { void load() }, [cwd])
   return { report, mcp, clientVersion, loading, error, load }
 }
