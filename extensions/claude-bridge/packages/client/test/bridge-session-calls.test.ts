@@ -84,7 +84,7 @@ it('aborts a running call the server withdraws and reports it as running until t
   })
   net.latest().frame({ type: 'mcp:call', requestId: 'r2', sessionId: 's1', toolName: 'bash' })
   net.latest().frame({ type: 'commands:request' })
-  expect(net.latest().last('commands:report')).toEqual({ type: 'commands:report', report: { calls: [{ id: 'r2', output: '' }], shells: [] } })
+  expect(net.latest().last('commands:report')).toEqual({ type: 'commands:report', report: { calls: [{ id: 'r2', output: '' }], shells: [], instance: expect.any(String) } })
   net.latest().frame({ type: 'mcp:cancel', requestId: 'r2' })
   await vi.advanceTimersByTimeAsync(0)
   expect(signal?.aborted).toBe(true)
