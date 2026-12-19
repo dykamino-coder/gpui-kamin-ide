@@ -361,7 +361,10 @@ Workflow `.github/workflows/pr-checks.yml` автоматически выпол
 `Bridge workspace runtime` (Ubuntu и Windows), `Bridge application imports`
 (запрет новых импортов между приложениями Bridge: связи тестов по коду
 сокращаются до нуля, интеграционные и артефактные — только списком с
-причиной; правило — в `ARCHITECTURE.md`), `Windows Rust tests`,
+причиной; правило — в `ARCHITECTURE.md`), `Bridge library size budget`
+(три release-библиотеки не превышают packed- и gzip-JS-бюджет
+`scripts/release/library-budget.json`; отказ называет выросшие модули),
+`Windows Rust tests`,
 `HTML layer imports`, `HTML transitional paths`, три vendor jobs,
 `Windows installer build` и `release pipeline dry run`; каждый запускается по
 своему фильтру путей. `Bridge workspace runtime` обязателен для PR, которые
