@@ -9,7 +9,7 @@
 import type { PostHookCall, PostHookRun } from '@kamin/bridge-contracts/hook-decision'
 import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
 import type { PtySession } from '../types/pty'
-import type { HookExecutionResult, HookInputPayload } from './types'
+import type { HookExecutionResult, HookInputPayload, RegisteredHook } from './types'
 import { appendExecution } from './audit-log'
 import { basePayload } from './bridge-hook-run'
 import { relayCondition } from './hook-condition'
@@ -117,6 +117,12 @@ export function takeClientRan(sessionId: string, hookId: string, tool: string, i
   if (!call.hookIds.size) calls!.splice(calls!.indexOf(call), 1)
   if (!calls!.length) ran.delete(sessionId)
   return true
+}
+
+/** Whether the client already ran post hook `hook` on this call of an Antigravity Bridge tool (`mcp_bridge_<tool>`). */
+export function ranForCall(sessionId: string, hook: RegisteredHook, rawName: string, input: unknown): boolean {
+  if (!POST_EVENTS.has(hook.event) || !rawName.startsWith('mcp_bridge_')) return false
+  return takeClientRan(sessionId, hook.id, rawName.slice('mcp_bridge_'.length), input)
 }
 
 /** A native relay's answer for a post hook the client already ran on this
