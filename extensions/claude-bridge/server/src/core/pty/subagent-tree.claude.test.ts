@@ -17,15 +17,20 @@ afterEach(() => {
 
 const line = (row: object) => JSON.stringify(row) + '\n'
 const at = (s: number) => new Date(Date.UTC(2026, 11, 19, 10, 0, s)).toISOString()
-const call = (id: string, type: string, prompt: string, model = 'claude-opus-5-5', extra: object = {}) =>
+type Spawn = [id: string, type: string, prompt: string, extra?: object]
+/** One model response; several Agent blocks in it start their children at once. */
+const calls = (model: string, ...spawns: Spawn[]) =>
   line({
     type: 'assistant',
     timestamp: at(1),
     message: {
       model,
-      content: [
-        { type: 'tool_use', name: 'Agent', id, input: { description: type, prompt, subagent_type: type, ...extra } },
-      ],
+      content: spawns.map(([id, type, prompt, extra]) => ({
+        type: 'tool_use',
+        name: 'Agent',
+        id,
+        input: { description: type, prompt, subagent_type: type, ...extra },
+      })),
     },
   })
 const blocking = (id: string, child: string, s: number) =>
@@ -44,7 +49,7 @@ const said = (model: string, text: string, s: number, agentId: string) =>
     message: { model, content: [{ type: 'text', text }] },
   })
 
-it('Claude: two children with distinct tasks and a nested call form the same tree as the CLI wrote', async () => {
+async function tree(together: boolean) {
   dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tree-claude-')))
   const file = path.join(dir, 'session.jsonl')
   const agents = path.join(dir, 'session', 'subagents')
@@ -56,8 +61,9 @@ it('Claude: two children with distinct tasks and a nested call form the same tre
   fs.writeFileSync(
     file,
     line({ type: 'user', timestamp: at(0), message: { content: 'Read the README and write a summary' } }) +
-      call('toolu_reader', 'reader', 'Read the README') +
-      call('toolu_writer', 'writer', 'Write the summary', undefined, { run_in_background: true }) +
+      (together
+        ? calls('claude-opus-5-5', reader, writer)
+        : calls('claude-opus-5-5', reader) + calls('claude-opus-5-5', writer)) +
       blocking('toolu_reader', 'a1', 5) +
       line({
         type: 'user',
@@ -87,13 +93,22 @@ it('Claude: two children with distinct tasks and a nested call form the same tre
     'a2',
     { agentType: 'writer', toolUseId: 'toolu_writer' },
     said('claude-sonnet-5-5', 'Writing', 3, 'a2') +
-      call('toolu_nested', 'nested', 'Check the wording', 'claude-sonnet-5-5') +
+      calls('claude-sonnet-5-5', ['toolu_nested', 'nested', 'Check the wording']) +
       blocking('toolu_nested', 'a3', 7),
   )
   child('a3', { agentType: 'nested', toolUseId: 'toolu_nested' }, said('claude-haiku-5-5', 'Fine.', 6, 'a3'))
 
-  const { rows } = await agentTree(file, agents)
-  expect(rows).toEqual(
-    expectedTree({ reader: 'claude-haiku-5-5', writer: 'claude-sonnet-5-5', nested: 'claude-haiku-5-5' }),
-  )
+  return (await agentTree(file, agents)).rows
+}
+
+const reader: Spawn = ['toolu_reader', 'reader', 'Read the README']
+const writer: Spawn = ['toolu_writer', 'writer', 'Write the summary', { run_in_background: true }]
+const expected = expectedTree({ reader: 'claude-haiku-5-5', writer: 'claude-sonnet-5-5', nested: 'claude-haiku-5-5' })
+
+it('Claude: two children with distinct tasks and a nested call form the same tree as the CLI wrote', async () => {
+  expect(await tree(false)).toEqual(expected)
+})
+
+it('Claude: two children started by one response each keep their own call and task', async () => {
+  expect(await tree(true)).toEqual(expected)
 })
