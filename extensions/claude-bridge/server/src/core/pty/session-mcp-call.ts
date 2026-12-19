@@ -1,5 +1,4 @@
 import { settledResults, rememberResult } from './mcp-settled-results'
-// MCP-call routing extracted from session-core.ts (Sprint 5 / Stage E1).
 // Server queues an MCP call, ships it over the WS to the client host, awaits the
 // response (or denial). Pending calls + their timers live in this module.
 
@@ -13,7 +12,7 @@ import { sendToClient, WS_SEND_MAX_BUFFER } from './session-io'
 import { dropClientElicitations } from './client-elicitation'
 import { mcpCallTimeoutMs } from './mcp-call-timeout'
 import { writeWithTaskHooks } from '../hooks/task-completed'
-import { permissionOffer } from '../hooks/permission-request'
+import { hookOffer, noteClientRan } from '../hooks/client-post-hooks'
 import { mcpCallFrame } from './mcp-progress'
 import { traceSent } from './mcp-trace'
 import { MEDIA_URI, readMedia } from '../conversation/media'
@@ -102,7 +101,7 @@ function sendWorkspaceCall(
 
   const message = {
     ...mcpCallFrame(requestId, { toolName, input, onProgress }),
-    ...permissionOffer(session, toolName),
+    ...hookOffer(session, toolName, input),
     taskCompletionHook,
     taskCreationHook,
   }
@@ -236,7 +235,7 @@ function trySendMcpCall(session: PtySession, requestId: string, pending: Pending
     ws,
     frame ?? {
       ...mcpCallFrame(requestId, pending),
-      ...permissionOffer(session, pending.toolName),
+      ...hookOffer(session, pending.toolName, pending.input),
       taskCompletionHook: pending.taskCompletionHook,
       taskCreationHook: pending.taskCreationHook,
     },
@@ -274,6 +273,7 @@ export function settleMcpResult(sessionId: string, outcome: WsMsgMcpResponse | W
   const pending = pendingMcpCalls.get(outcome.requestId)
   if (!pending || pending.sessionId !== sessionId) return false
   rememberResult(outcome.requestId, sessionId)
+  if (outcome.type === 'mcp:response') noteClientRan(sessionId, pending.toolName, pending.input, outcome.postHooks)
   if (outcome.type === 'mcp:response') handleMcpResponse(outcome.requestId, outcome.result)
   else handleMcpDenied(outcome.requestId, outcome.reason)
   return true

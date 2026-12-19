@@ -16,6 +16,7 @@ import { observeAntigravitySubagents } from './antigravity-subagent-hooks'
 import { basePayload } from './bridge-hook-run'
 import { typedPrompt } from './hook-context'
 import { parseHookDecision } from '@kamin/bridge-contracts/hook-decision'
+import { takeClientRan } from './client-post-hooks'
 
 const record = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value)
@@ -237,6 +238,9 @@ export async function antigravityUserHooks(
         continue
     }
     if (hook.handler.once && executedOnce.has(hook)) continue
+    // The client already ran this post hook on the Bridge tool's result (client-post-hooks).
+    if (rawName !== bareName && event !== 'PreToolUse' && takeClientRan(session.id, hook.id, bareName, call.args))
+      continue
     if (session.launchConfig?.codexHookProtocol !== 1) {
       const reason = 'Hooks require a trusted protocol-v1 client'
       if (event === 'PostToolUse' || event === 'PostToolUseFailure') return { overwriteResult: reason }

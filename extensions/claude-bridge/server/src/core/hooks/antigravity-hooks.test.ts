@@ -7,6 +7,7 @@ import { listSession, clearSession } from './registry'
 import { antigravityUserHooks, registerAntigravityHooks, withAntigravityUserHooks } from './antigravity-hooks'
 import { clearHookNotices, hookNoticeEntries } from './hook-notices'
 import { applyBasePromptUpdate } from '../pty/instruction-note'
+import { hookOffer, noteClientRan } from './client-post-hooks'
 
 const state = vi.hoisted(() => ({ root: '', dispatch: vi.fn() }))
 vi.mock('./dispatcher', () => ({ dispatchHook: state.dispatch }))
@@ -197,4 +198,24 @@ it('reads hook decisions through the shared parser: ask and a changed result', a
   expect(await antigravityUserHooks(own, 'PreToolUse', tool)).toEqual({ decision: 'force_ask', reason: 'Check first' })
   state.dispatch.mockResolvedValueOnce(json({ hookSpecificOutput: { updatedMCPToolOutput: 'redacted' } }))
   expect(await antigravityUserHooks(own, 'PostToolUse', tool)).toMatchObject({ overwriteResult: 'redacted' })
+})
+
+it('does not run again a post hook the client already ran on the result (PP-1)', async () => {
+  const own = { ...session(), engine: 'antigravity' } as PtySession
+  write('user/settings.json', { hooks: { PostToolUse: [{ matcher: 'Read', hooks: [command('mask')] }] } })
+  registerAntigravityHooks(own)
+  const offered = hookOffer(own, 'Read', tool.toolCall.args).postHooks!
+  expect(offered).toEqual([
+    expect.objectContaining({
+      required: true,
+      payload: expect.objectContaining({ tool_name: 'mcp__user-tools__Read' }),
+    }),
+  ])
+  noteClientRan(own.id, 'Read', tool.toolCall.args, { ran: [{ hookId: offered[0]!.hookId }] })
+  expect(await antigravityUserHooks(own, 'PreToolUse', tool)).toEqual({})
+  expect(await antigravityUserHooks(own, 'PostToolUse', tool)).toEqual({})
+  await antigravityUserHooks(own, 'PreToolUse', tool)
+  expect(state.dispatch).not.toHaveBeenCalled()
+  await antigravityUserHooks(own, 'PostToolUse', tool)
+  expect(state.dispatch).toHaveBeenCalledOnce()
 })

@@ -6,6 +6,7 @@ import { dispatchHook } from './dispatcher'
 import { clearSession, registerSessionHooks } from './registry'
 import { clearHookNotices, hookNoticeEntries } from './hook-notices'
 import { codexToolCall, HOOK_SYNC_ERROR, registerCodexToolHooks } from './codex-tool-hooks'
+import { hookOffer, noteClientRan } from './client-post-hooks'
 import type { PtySession } from '../types/pty'
 import type { HookExecutionResult } from './types'
 
@@ -257,5 +258,21 @@ describe('a hook decision on Codex', () => {
     expect(await codexToolCall(a, 'Bash', { command: 'ls' })!.before()).toBe(
       'PreToolUse (Bash): invalid hook output. Tool was not run.',
     )
+  })
+
+  it('does not run again a post hook the client already ran on the result (PP-1)', async () => {
+    const [a] = sessions
+    write(['owner'], guard('PostToolUse', 'Bash'))
+    registerCodexToolHooks(a)
+    const offered = hookOffer(a, 'Bash', { command: 'ls' }).postHooks!
+    expect(offered).toEqual([expect.objectContaining({ required: true, codexToolHook: expect.any(Object) })])
+    noteClientRan(a.id, 'Bash', { command: 'ls' }, { ran: [{ hookId: offered[0]!.hookId }] })
+    const masked = { content: [{ type: 'text', text: 'masked on the client' }] }
+    expect(await codexToolCall(a, 'Bash', { command: 'ls' })!.after(masked)).toBe(masked)
+    expect(dispatchHook).not.toHaveBeenCalled()
+    // A later call alike that did not pass the client runs its hook here.
+    vi.mocked(dispatchHook).mockResolvedValueOnce(success)
+    await codexToolCall(a, 'Bash', { command: 'ls' })!.after(masked)
+    expect(dispatchHook).toHaveBeenCalledOnce()
   })
 })

@@ -5,6 +5,7 @@
 import type { SubmissionActionRequest, SubmissionRequest } from '@kamin/bridge-submissions'
 import type { CommandReport } from './command-report.js'
 import type { ClientTiming } from './mcp-timing.js'
+import type { PostHookRun } from '@kamin/bridge-contracts/hook-decision'
 import type { ChatPermissionPolicy } from './permission-policy.js'
 import type {
   HistoryRequest,
@@ -129,6 +130,8 @@ export interface McpResponseFrame {
   result: unknown
   /** Durations on this host, read by the server's per-call trace (validated on use). */
   timing?: ClientTiming
+  /** The post hooks the client ran on `result` before sending it; no engine runs them again. */
+  postHooks?: { ran: PostHookRun[] }
 }
 
 export interface McpDeniedFrame {
