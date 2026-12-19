@@ -1,5 +1,20 @@
 # Runtime backlog: что осталось и как продолжать
 
+## KaminIDE 1.0.185 / Bridge 6.3.262 delivery — 2026-12-19
+
+Source snapshot: release commit `2a4329bb1`. Published in
+[kaminide-v1.0.185](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.185).
+The published image passed a post-release check on the stand, on Claude. The
+per-card table, gates and owners are in
+[RUNTIME_EXECUTION.md](RUNTIME_EXECUTION.md#пачка-10185--сверка-после-релиза-2026-12-19).
+
+- Delivered, `verify`, proposed `done`: [INC-0183](runtime-issues/INC-2026-0183.md)
+  (a CLI panel holds the chat) and [INC-0184](runtime-issues/INC-2026-0184.md)
+  (a left engine's agents stay running after a switch).
+- Delivered, `verify`, gate "Antigravity signed in":
+  [INC-0175](runtime-issues/INC-2026-0175.md) (#1850).
+- Registered, no fix yet: [INC-0185](runtime-issues/INC-2026-0185.md).
+- Still open from earlier batches: INC-0174, 0176, 0177 and 0180.
 ## KaminIDE 1.0.184 / Bridge 6.3.261 delivery — 2026-12-19
 
 Source snapshot: release commit `1003b9eb8`. Published in

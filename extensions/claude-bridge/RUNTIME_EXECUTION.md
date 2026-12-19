@@ -46,6 +46,28 @@ merge Diagnostic PR. Отсутствие PR реализации или стр�
 - `observation` — только заранее определённая полевая проверка;
 - `none` — новых PR по задаче сейчас не требуется.
 
+## Пачка 1.0.185 — сверка после релиза, 2026-12-19
+
+Published in [kaminide-v1.0.185](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.185) and Bridge server 6.3.262 (release commit `2a4329bb1`, [#1891](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1891)). Every merge commit below is an ancestor of the tag.
+
+Live acceptance by lead acceptor opsdk, on Claude only (ChatGPT is at its limit until 22.12; Antigravity is signed out):
+- 2026-12-19: a regression round on a candidate image of the release tree, main `a7cc6a2f1`.
+- 2026-12-19: the published image `docker.io/dykamino/open-claude-bridge:6.3.262`. Passed: one Claude turn, a message into the running turn, two background agents ending on a switch to ChatGPT and back, `/cost` with Close panel, and the admin pages.
+
+| Card | In kaminide-v1.0.185 | Status | Remaining gate | Owner | Next artifact |
+| --- | --- | --- | --- | --- | --- |
+| 0183 | [#1875](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1875) | verify, proposed done | none on Claude: `/cost` notice and Close panel passed on the tree and on published 6.3.262 | lead | closing decision |
+| 0184 | [#1888](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1888) | verify, proposed done | none on Claude: agents end on a switch, after the switch back, and after a reopen; the other engine pairs wait for ChatGPT and Antigravity | lead | closing decision |
+| 0175 | [#1850](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1850) | verify | Send now on Antigravity during the first tool turn of 3 fresh chats; Antigravity must be signed in on the stand | lead (sign-in decision), then a live acceptor | live check on 6.3.262 |
+
+Notes:
+- The other changes in 1.0.185 have no card. Of these, the following were accepted live on the release tree:
+  - the cancelled-task cause for an agent stop ([#1848](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1848));
+  - the move of the MCP tool definitions ([#1884](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1884)): 30 tools listed, and the file, LSP, session and shell tools were called;
+  - the move of the usage snapshot and compaction policy ([#1886](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1886)): cost, context and usage chips shown, compaction environment applied;
+  - the channel sends ([#1880](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1880)): cut-in 3/3, engine switch and back.
+- Merged, not live: the ChatGPT "Interrupt and send" answers ([#1874](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1874)), because of the ChatGPT limit; the stateless MCP revision in KaminIDE's client ([#1849](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1849)), covered by targeted tests only.
+- INC-2026-0185 (Antigravity Stop with child agents) is registered; no fix is in this release.
 ## Пачка 1.0.184 — сверка после релиза, 2026-12-19
 
 Published in [kaminide-v1.0.184](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.184) and Bridge server 6.3.261 (release commit `1003b9eb8`, [#1873](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1873)). Every merge commit below is an ancestor of the tag.

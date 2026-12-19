@@ -348,3 +348,7 @@ npm --prefix extensions/claude-bridge/browser-client test
 npm --prefix extensions/claude-bridge/browser-client run build      # dist/*.js and generated dist/*.d.ts
 npm --prefix extensions/claude-bridge/browser-client run pack:client
 ```
+
+## Footprint
+
+Packed size, cold import time and the size of earlier releases: [client README, Footprint](../client/README.md#footprint).

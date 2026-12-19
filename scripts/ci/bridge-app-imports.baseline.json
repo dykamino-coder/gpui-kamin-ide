@@ -1,7 +1,6 @@
 {
   "version": 1,
   "pairs": [
-    ["test","webview/src/components/agent-tiles/AgentsToolPanel.test.tsx","server/src/core/pty/segment-index.ts"],
-    ["test","workspace/test/fixtures/voice.mjs","webview/src/hooks/encode-recording.ts"]
+
   ]
 }
