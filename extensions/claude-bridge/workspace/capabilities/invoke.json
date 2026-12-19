@@ -78,7 +78,6 @@
   {"id":"invoke:plugins:add-marketplace","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-channels.ts":1,"packages/host/main/ipc/marketplaces.ts":1}},
   {"id":"invoke:plugins:browse-marketplace","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-channels.ts":1,"packages/host/main/ipc/plugins/handlers-browse.ts":1}},
   {"id":"invoke:plugins:browse-nested-marketplace","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-channels.ts":1,"packages/host/main/ipc/plugins/handlers-browse.ts":1}},
-  {"id":"invoke:plugins:compatibility","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-channels.ts":1,"packages/host/main/ipc/plugin-compatibility.ts":1}},
   {"id":"invoke:plugins:get-contents","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-channels.ts":1,"packages/host/main/ipc/plugins/handlers-content.ts":1}},
   {"id":"invoke:plugins:get-options-schema","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-channels.ts":1,"packages/host/main/ipc/plugins/handlers-options.ts":1}},
   {"id":"invoke:plugins:get-source-path","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-channels.ts":1,"packages/host/main/ipc/plugins/handlers-source.ts":1}},

@@ -1,6 +1,5 @@
 import type { MarketplaceInfo, MarketplacePlugin } from './mcp-types.js'
 import type { PluginContents } from './plugin-contents.js'
-import type { CompatibilityReport } from './plugin-compatibility.js'
 import type { MonitorError, MonitorLine } from './monitor-log.js'
 
 /** Skills, agents and output styles; plugins and marketplaces, with the monitors and LSP servers plugins bring. */
@@ -26,8 +25,6 @@ export interface PluginsApi {
     }[]
   >
   getPluginContents(pluginDir: string): Promise<PluginContents | null>
-  /** What each synced plugin gives each engine, or why the server could not say. */
-  getPluginCompatibility(): Promise<CompatibilityReport | { error: string }>
   syncPluginCache(pluginName: string, marketplace: string): Promise<{ version: string; cacheDir: string }>
   getPluginSourcePath(pluginName: string, marketplace: string): Promise<string | null>
   openFolder(folderPath: string): void
