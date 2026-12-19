@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { encodeRecording } from './encode-recording'
+import { encodeRecording } from '../voice-recording'
 
 afterEach(() => vi.unstubAllGlobals())
 

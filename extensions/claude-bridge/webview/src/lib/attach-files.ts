@@ -1,6 +1,6 @@
 import { BROWSER_FILE_BYTES, BROWSER_UPLOAD_ERROR } from '@kamin/bridge-contracts/browser-file-limits'
 import { imageFileName, imageMime } from '@kamin/bridge-contracts/attachment-formats'
-import { encodeBase64 } from '../utils/base64'
+import { encodeBase64 } from '@kamin/bridge-ui/base64'
 import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
 import { isBrowserHost } from './webview-api'
 import { resizeImage } from '../utils/resize-image'

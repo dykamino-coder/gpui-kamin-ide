@@ -13,7 +13,8 @@ import { act } from 'preact/test-utils'
 const bridge = vi.hoisted(() => ({ onTabClosed: vi.fn(), selectSubagent: vi.fn(), warmSession: vi.fn(), downloadJsonl: vi.fn(), onJsonlDownloadProgress: () => () => {} }))
 vi.mock('../../hooks/useBridge', () => ({ useBridge: () => bridge }))
 
-import { SegmentIndexBuilder } from '../../../../server/src/core/pty/segment-index'
+import { AgentHistoryIndex } from '@kamin/bridge-client/session/agent-history-index'
+import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { setSegmentIndex, dropSegmentIndex } from '../../signals/all-segments'
 import { AgentsToolPanel } from './AgentsToolPanel'
 import { parseAgentEntries } from '../../hooks/useAgentTree'
@@ -102,11 +103,13 @@ it('distinguishes loading a finished child from empty history and allows retry',
 })
 
 it('opens a child outside the latest page without duplicating overlapping live entries', () => {
-  const index = new SegmentIndexBuilder()
-  const rows = [spawn, result(ALPHA), result(BETA), ...Array(300).fill({ type: 'user', message: { content: 'later' } })]
-  rows.forEach((row, pos) => index.add(row, pos))
-  setSegmentIndex(TAB, index.build())
-  setSegmentIndex(TAB, index.build())
+  // The index the server sends for these rows: 300 later messages in one
+  // segment, and the agent rows of the shared lifecycle projection.
+  const agents = new AgentHistoryIndex()
+  for (const row of [spawn, result(ALPHA), result(BETA)]) agents.add(row as JsonlEntry)
+  const index = () => ({ boundaries: [], counts: [300], agentRows: agents.snapshot() })
+  setSegmentIndex(TAB, index())
+  setSegmentIndex(TAB, index())
   draw()
   click('Completed')
   click('Sleep then reply BETA')
