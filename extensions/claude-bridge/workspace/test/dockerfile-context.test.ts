@@ -69,8 +69,8 @@ test('Linux fixture includes package metadata, advertised tools and browser capa
   const matrix = readMatrix()
   const files = new Set([
     'server/package.json',
-    'server/src/core/pty/mcp-tools-defs.ts',
-    'server/src/core/pty/shell-contract.ts',
+    'packages/contracts/mcp-tools.ts',
+    'packages/contracts/mcp-tools-shell.ts',
     'server/src/shared/shell-limits.ts',
   ])
   for (const row of matrix.rows) if (row.evidence) files.add(row.evidence)

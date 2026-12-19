@@ -5,7 +5,7 @@
 // legacy texts.
 import { unavailableClientTool } from '@kamin/bridge-contracts/client-tools'
 import type { HostDeclaration } from '../types/pty'
-import { MCP_TOOLS, POWERSHELL_GUIDANCE, READ_ONLY } from './mcp-tools-defs'
+import { MCP_TOOLS, POWERSHELL_GUIDANCE, READ_ONLY } from '@kamin/bridge-contracts/mcp-tools'
 import { engineDescriptor, isAgentEngineId } from '../engine/engines'
 
 export type { HostDeclaration }

@@ -1,4 +1,4 @@
-import { READ_ONLY } from '../pty/mcp-tools-defs'
+import { READ_ONLY } from '@kamin/bridge-contracts/mcp-tools'
 
 const ID = { type: 'string', description: 'session_id from project_sessions_list.' }
 const AGENT = {
