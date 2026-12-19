@@ -208,10 +208,9 @@ export class AgentHistoryIndex {
   /** An agent lives in its engine's process, which a switch retires with no record
    *  of the child after it: the marker is its end, in the links and the rows. */
   private switched(row: Row): void {
-    const to = field(row.engine)
+    const [to, at, fromEngine] = [field(row.engine), field(row.timestamp, 40), field(row.fromEngine)]
     if (!to) return
-    const at = field(row.timestamp, 40)
-    const end = { type: 'system', subtype: 'engine_switch', engine: to, fromEngine: field(row.fromEngine), timestamp: at }
+    const end = { type: 'system', subtype: 'engine_switch', engine: to, fromEngine, timestamp: at }
     for (const [id, run] of this.runs) {
       if (ended(run) || run.engine === to) continue
       this.runs.set(id, { ...run, end, endedAt: at })

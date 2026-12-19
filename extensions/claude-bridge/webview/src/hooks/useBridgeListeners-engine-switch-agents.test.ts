@@ -15,11 +15,6 @@ import { partitionAgents } from '../signals/agent-partition'
 import { segmentIndexByTab } from '../signals/all-segments'
 import { archivedAgents } from './child-agents'
 import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
-import { mkdtempSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import path from 'node:path'
-import { SegmentIndexBuilder } from '../../../server/src/core/pty/segment-index-builder'
-import { ChildAgentIndex } from '../../../server/src/core/pty/child-agent-index'
 
 const TAB = 'a'
 let listeners: Map<string, (...args: any[]) => void>
@@ -55,17 +50,29 @@ const replay = async (transcript: unknown[]) => {
   listeners.get('onJsonlStatus')!(TAB, { status: 'watching', replayComplete: true })
   await Promise.resolve()
 }
-// The server's own index of the same transcript, as it sends it beside the feed:
-// the agent rows and the child records of the children's journals on disk.
-const journals = mkdtempSync(path.join(tmpdir(), 'inc-0184-'))
-for (const name of ['sleeper1', 'sleeper2'])
-  writeFileSync(path.join(journals, `agent-a${name}-1.jsonl`), JSON.stringify({ type: 'assistant', timestamp: new Date(0).toISOString(), message: { model: 'claude-opus-5-5', content: [{ type: 'text', text: 'working' }] } }) + '\n')
+// The server's segment index of the same transcript, in the shape
+// server/src/core/pty/agent-history-index.test.ts asserts SegmentIndexBuilder
+// and ChildAgentIndex give: the bounded agent rows, and a child record per
+// teammate journal, ended at the marker of a switch away from its engine.
 const boundaries = async (transcript: any[]) => {
-  const children = new ChildAgentIndex()
-  await children.scan([journals])
-  const index = new SegmentIndexBuilder(children)
-  transcript.forEach((entry, pos) => index.add(entry, pos))
-  listeners.get('onBoundaries')!(TAB, index.build())
+  const agentRows: unknown[] = []
+  const childAgents: unknown[] = []
+  const spawns = new Map<string, { row: any; engine: string; end?: any }>()
+  for (const entry of transcript) {
+    const use = entry.message?.content?.[0]
+    if (entry.type === 'assistant' && use?.name === 'Agent') spawns.set(use.id, { row: entry, engine: entry.engine ?? 'claude' })
+    if (entry.subtype === 'engine_switch')
+      for (const spawn of spawns.values()) if (!spawn.end && spawn.engine !== entry.engine)
+        spawn.end = { type: 'system', subtype: 'engine_switch', engine: entry.engine, fromEngine: entry.fromEngine, timestamp: entry.timestamp }
+  }
+  for (const [call, { row, end }] of spawns) {
+    const { name } = row.message.content[0].input
+    agentRows.push({ type: 'assistant', ...(row.engine && { engine: row.engine }), timestamp: row.timestamp, message: { content: [{ type: 'tool_use', name: 'Agent', id: call, input: { name, description: name, subagent_type: 'general-purpose' } }] } })
+    agentRows.push({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: call, is_error: false, content: `Spawned successfully\nname: ${name}` }] }, toolUseResult: { agentId: `a${name}-1` } })
+    if (end) agentRows.push(end)
+    childAgents.push({ id: `a${name}-1`, parent: null, call, model: 'claude-opus-5-5', state: end ? 'stopped' : 'running', ...(end && { endedAt: end.timestamp }) })
+  }
+  listeners.get('onBoundaries')!(TAB, { boundaries: [], counts: [0], agentRows, childAgents })
 }
 const panel = () => {
   // What AgentsToolPanel partitions: the live tree, its history and the server index's finished agents.
