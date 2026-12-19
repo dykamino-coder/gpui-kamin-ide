@@ -3,13 +3,21 @@ import type { PtySession } from '../types/pty'
 import { clearSession, registerSessionHooks } from './registry'
 import { noteClientRan, ranOnClient, takeClientRan } from './client-post-hooks'
 import { hookOffer, taskOffer } from './call-offer'
+import { withClientGaps } from './client-post-hooks'
+import { selectEngineHooks } from './hook-capabilities'
 import type { RegisteredHook } from './types'
 
 vi.mock('./audit-log', () => ({ appendExecution: vi.fn() }))
 
 const ENGINES = { claude: undefined, codex: 'codexToolHook', antigravity: 'antigravityHook' } as const
 const session = (engine: keyof typeof ENGINES) =>
-  ({ id: `s-${engine}`, engine, cwd: '/project', launchConfig: { codexHookProtocol: 1 } }) as unknown as PtySession
+  ({
+    id: `s-${engine}`,
+    engine,
+    cwd: '/project',
+    launchConfig: { codexHookProtocol: 1 },
+    host: { tools: [], platform: 'linux', place: 'the client host', hookOperations: ['pre-tool', 'post-tool'] },
+  }) as unknown as PtySession
 afterEach(() => Object.keys(ENGINES).forEach((engine) => clearSession(`s-${engine}`)))
 
 /** The session's hooks, marked as its engine registers them. */
@@ -110,4 +118,60 @@ it('offers the post hooks with a background task call too, and the engine then s
   noteClientRan(own.id, 'Bash', input, { ran: [{ hookId: id('mask') }] })
   expect(takeClientRan(own.id, id('mask'), 'mcp__user-tools__Bash', input)).toBe(true)
   expect(takeClientRan(own.id, id('on-failure'), 'mcp__user-tools__Bash', input)).toBe(false)
+})
+
+describe('hook operations the client declares (PP-4)', () => {
+  const settings = {
+    PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'before' }] }],
+    PostToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'mask' }] }],
+  } as never
+  const gaps = (
+    engine: 'codex' | 'claude',
+    own: Partial<PtySession>,
+    source = { kind: 'user', client: true } as const,
+  ) =>
+    withClientGaps(engine, selectEngineHooks(engine, settings, source), own as PtySession).map((n) => [
+      n.event,
+      n.reason,
+    ])
+
+  it('reads an older client from its flags, and names each hook it cannot run before the first call', () => {
+    // Older than PP-1: protocol v1 only, no list.
+    const older = gaps('codex', { launchConfig: { codexHookProtocol: 1 } } as never)
+    expect(older).toEqual([['PostToolUse', expect.stringContaining('the result reaches the Bridge server first')]])
+    // Older still: no protocol at all.
+    expect(gaps('codex', {}).map(([event]) => event)).toEqual(['PreToolUse', 'PostToolUse'])
+    // A client that declares both: nothing to say.
+    expect(
+      gaps('codex', { host: { tools: [], platform: 'linux', place: 'p', hookOperations: ['pre-tool', 'post-tool'] } }),
+    ).toEqual([])
+  })
+
+  it('queues the gap for a Claude plugin hook when its settings are written for an older client', async () => {
+    const { rewriteHooksForCli } = await import('./proxy-rewriter')
+    const { hookNoticeEntries, clearHookNotices } = await import('./hook-notices')
+    const plugin = { kind: 'plugin', plugin: 'p', client: true } as never
+    rewriteHooksForCli('pp4-claude-old', settings, plugin, {})
+    expect(JSON.stringify(hookNoticeEntries('pp4-claude-old'))).toContain('the result reaches the Bridge server first')
+    const current = { host: { tools: [], platform: 'linux', place: 'p', hookOperations: ['pre-tool', 'post-tool'] } }
+    rewriteHooksForCli('pp4-claude-new', settings, plugin, current as never)
+    expect(JSON.stringify(hookNoticeEntries('pp4-claude-new'))).not.toContain(
+      'the result reaches the Bridge server first',
+    )
+    clearHookNotices('pp4-claude-old')
+    clearHookNotices('pp4-claude-new')
+  })
+
+  it('applies the post-tool gap on Claude only to plugin hooks, as PP-1 requires them', () => {
+    expect(gaps('claude', {})).toEqual([])
+    expect(gaps('claude', {}, { kind: 'plugin', pluginId: 'p@m' } as never).map(([event]) => event)).toEqual([
+      'PostToolUse',
+    ])
+  })
+
+  it('does not offer post hooks to a client that cannot run them, so the relay keeps them', () => {
+    const own = { ...session('codex'), host: undefined } as unknown as PtySession
+    register(own, ENGINES.codex)
+    expect(hookOffer(own, 'Bash', { command: 'ls' }).postHooks).toBeUndefined()
+  })
 })

@@ -9,7 +9,7 @@ import { basePayload } from './bridge-hook-run'
 import { relayCondition } from './hook-condition'
 import { offerTaskPermission, permissionOffer } from './permission-request'
 import { listSession, registeredBy } from './registry'
-import { claimOnce } from './client-post-hooks'
+import { claimOnce, clientHookOperations } from './client-post-hooks'
 import { BRIDGE_TOOL_PREFIX, matcherAccepts, matcherForCli } from './tool-names'
 
 export { noteClientRan } from './client-post-hooks'
@@ -20,6 +20,8 @@ const POST_EVENTS = new Set(['PostToolUse', 'PostToolUseFailure'])
 /** The post hooks of `tool` that the client can run: local command hooks of
  *  this session's engine whose matcher and condition accept the call. */
 export function postHookOffer(session: PtySession, tool: string, input: Record<string, unknown>) {
+  // A client that does not run post hooks (older than PP-1) would drop them: the relay keeps them (PP-4).
+  if (!clientHookOperations(session).includes('post-tool')) return {}
   const cliName = BRIDGE_TOOL_PREFIX + tool
   const context = { cwd: session.cwd || session.host?.home, home: session.host?.home, bashHome: session.host?.home }
   const postHooks: PostHookCall[] = []

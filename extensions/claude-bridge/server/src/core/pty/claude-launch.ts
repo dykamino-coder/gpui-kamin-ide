@@ -193,9 +193,8 @@ async function launchClaude(launch: EngineLaunch): Promise<PtySession> {
       host.followCompactLinks,
     )
   }
-  // У каждого CLI свой неизменяемый файл: общий settingsDir может получить
-  // другой resume, пока этот процесс ещё читает настройки. Файл вместо JSON
-  // в argv также позволяет передавать большие пользовательские hooks.
+  // У каждого CLI свой неизменяемый файл: общий settingsDir может получить другой resume, пока этот
+  // процесс ещё читает настройки; файл вместо JSON в argv позволяет передавать большие hooks.
   const cliSettingsFile = path.join(settingsDir, `.bridge-hooks-${sessionId}.json`)
   const removeCliSettings = () => {
     try {
@@ -219,6 +218,7 @@ async function launchClaude(launch: EngineLaunch): Promise<PtySession> {
       config.cwd,
       config.bearerHash,
       mcpEndpoint,
+      config,
     )
 
     // Правила нужны и сессии без выбранной папки; cwd передаётся в динамическом промпте.

@@ -1,7 +1,7 @@
 {
  "workspace-host": {
   "packed": 404480,
-  "jsGzip": 398336,
+  "jsGzip": 399360,
   "modules": {
    "packages/client/host.ts": 13,
    "packages/client/host/chat-history-mirror.ts": 2703,
@@ -130,6 +130,7 @@
    "packages/contracts/file-tool-contract.ts": 2239,
    "packages/contracts/folder-transfer.ts": 62,
    "packages/contracts/hook-decision.ts": 4146,
+   "packages/contracts/hook-operations.ts": 386,
    "packages/contracts/invoke-policy.ts": 819,
    "packages/contracts/mcp-revisions.ts": 2199,
    "packages/contracts/message-parts.ts": 801,
@@ -220,7 +221,7 @@
    "packages/host/main/mcp/discovery.ts": 10962,
    "packages/host/main/mcp/elicitation-callers.ts": 1070,
    "packages/host/main/mcp/executor.ts": 2032,
-   "packages/host/main/mcp/host-declaration.ts": 1439,
+   "packages/host/main/mcp/host-declaration.ts": 1477,
    "packages/host/main/mcp/json-schema-check.ts": 7415,
    "packages/host/main/mcp/manager.ts": 44841,
    "packages/host/main/mcp/oauth-bridge.ts": 3137,
