@@ -6,6 +6,9 @@ export function newId(): string {
   return `local-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
 }
 
+/** This client process, named in its command reports (CommandReport.instance). */
+export const CLIENT_INSTANCE = newId()
+
 export type Unsubscribe = () => void
 
 export function subscribe<T>(set: Set<T>, listener: T): Unsubscribe {

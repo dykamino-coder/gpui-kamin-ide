@@ -10,6 +10,8 @@ import { resendImageProgress } from './image-progress'
 import { resendConversationCost } from './conversation-cost-publisher'
 import { pendingMcpCalls, resendUndeliveredMcpCalls } from './session-mcp-call'
 import { resendClientElicitationAnswers } from './client-elicitation'
+import { answerAbandonedCalls } from './mcp-call-report'
+import { abandonedRunReason } from './mcp-task-cancel'
 
 /** Restore outstanding state after the session has acquired its new socket. */
 export function replayReattachedSession(session: PtySession): void {
@@ -41,12 +43,15 @@ export function replayReattachedSession(session: PtySession): void {
     mcpCalls,
   })
   resendUndeliveredMcpCalls(session)
+  // Which of the delivered calls this client still runs: a relaunched one reports none and names its process.
+  if (mcpCalls.length) sendToClient(session.ws, { type: 'commands:request' })
   resendClientElicitationAnswers(session)
 }
 
 /** The other side of a reattach: the detach window lapsed and no client of the tab came back.
- *  It ends at once; its client-run calls are settled by the endpoint the session keeps after it ends. */
+ *  Its durable tasks are settled by the endpoint the session keeps after it ends; its ordinary calls are
+ *  answered with the reason first, and it ends once those answers reached the CLI. */
 export function endAbandonedSession(session: PtySession, graceMs: number, end: () => void): void {
   void settleAbandonedTasks(session, graceMs)
-  end()
+  void answerAbandonedCalls(session, abandonedRunReason(graceMs)).finally(end)
 }

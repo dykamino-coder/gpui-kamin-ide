@@ -10,7 +10,7 @@ import type { ClientMessage } from './client-frames.js'
 // session and dropped with an ended one. `mcp:cancel` aborts the handler's signal.
 import type { ServerFrame } from '../transport/frames.js'
 import { McpResultOutbox, type McpOutcome } from './mcp-results.js'
-import { describe } from './util.js'
+import { CLIENT_INSTANCE, describe } from './util.js'
 
 /** What a tool handler gets besides the call. */
 export interface ToolCallContext {
@@ -92,7 +92,7 @@ export class SessionToolCalls {
       }
       case 'commands:request':
         // The server redelivers a call this client does not report as running.
-        this.send({ type: 'commands:report', report: { calls: [...this.running.keys()].slice(0, 128).map((id) => ({ id, output: '' })), shells: [] } })
+        this.send({ type: 'commands:report', report: { calls: [...this.running.keys()].slice(0, 128).map((id) => ({ id, output: '' })), shells: [], instance: CLIENT_INSTANCE } })
         return true
     }
     return false
