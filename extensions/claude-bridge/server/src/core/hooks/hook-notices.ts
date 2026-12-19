@@ -190,7 +190,7 @@ function summaryEntry(state: SessionNotices, scope: string): Summary | undefined
   const components = items.length - hooks - ended.length
   const parts = [
     ...(hooks ? [`${plural(hooks, 'hook')} will not run${state.engine ? ` on ${state.engine}` : ''}`] : []),
-    ...(components ? [`${plural(components, 'configuration component')} skipped`] : []),
+    ...(components ? [`${plural(components, 'configuration component')} not fully loaded`] : []),
     ...(ended.length
       ? [
           `${plural(ended.length, 'SessionEnd hook')} did not finish${ended[0]?.engine ? ` on ${ended[0]?.engine}` : ''}`,
