@@ -4,7 +4,7 @@ import { repaintReattachedPty } from './reconnect-repaint'
 import { loadCompactLinks, recordCompactLink, followCompactLinks } from './compact-links'
 export { recordCompactLink, followCompactLinks } from './compact-links'
 import { disposePtyWork } from './pty-work'
-import { replayReattachedSession } from './session-reattach-replay'
+import { endAbandonedSession, replayReattachedSession } from './session-reattach-replay'
 // Session manager core registers and tears down sessions started by engine drivers.
 import { startupStep, withSessionStartup } from './session-startup'
 import { registerStartingSession } from './session-registration'
@@ -528,8 +528,8 @@ export function detachSession(sessionId: string): void {
   session.detachedAt = new Date()
   notifySessionAttachmentChanged(session)
   session.detachGraceTimer = setTimeout(() => {
-    debugLog('Detach grace expired — destroying session', { sessionId })
-    destroySession(sessionId, 'detach_grace')
+    debugLog('Detach grace expired — settling its client calls, then destroying the session', { sessionId })
+    endAbandonedSession(session, graceMs, () => destroySession(sessionId, 'detach_grace'))
   }, graceMs)
   debugLog('Session detached (client WS closed), awaiting reattach', {
     sessionId,

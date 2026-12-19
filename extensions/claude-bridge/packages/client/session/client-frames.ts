@@ -227,5 +227,5 @@ export type ClientMessage =
       requestId: string
       taskOwner: string
       executorId: string
-      state: 'running' | 'indeterminate' | 'acknowledged'
+      state: 'running' | 'indeterminate' | 'lost' | 'acknowledged'
     }
