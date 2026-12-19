@@ -148,3 +148,7 @@ Studio's first request (kamin-bridge-webclient PR #1) asked for:
    [INC-2026-0094](../runtime-issues/INC-2026-0094.md). The engine currently
    assumes one owner: one Bridge identity, one tab set and one draft state.
 6. Browser client package — **done**: `@kaminide/bridge-browser-client`.
+
+## Footprint
+
+Packed size, cold import time and the size of earlier releases: [client README, Footprint](../packages/client/README.md#footprint).

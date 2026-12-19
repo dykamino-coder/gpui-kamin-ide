@@ -65,6 +65,57 @@ example as its own process against a real Bridge server
 checks of every pull request that touches `packages/`), and the release
 workflow attaches the same tarball (`scripts/release/pack-embedding.mjs`).
 
+## Footprint
+
+`node scripts/release/library-metrics.mjs --tarballs <dir> [--baseline <dir> ...]`
+measures the three release libraries from their tarballs (the output of
+`scripts/release/pack-embedding.mjs --out <dir>`, or a release's assets): each
+is installed into a scratch project and measured there.
+
+- Packed and unpacked size, and file count.
+- Cold import: a new Node process per import, median of 7.
+- For this client: heap after import, and heap, RSS and sockets of 10 idle
+  sessions after 3 s against a local WebSocket server that accepts the session
+  socket and never answers.
+
+It prints the tables below. Measured 2026-12-19 on Windows 11, Node 26.15.0:
+`release-1.0.181` and `release-1.0.182` are the release assets, and
+`main-a7cc6a2` is packed from that commit. This client was first released
+with 1.0.182. The socket count is the library's own; how many connections a
+live session adds through the server is measured on a stand, not here.
+
+#### @kaminide/bridge-workspace-host
+
+| | release-1.0.181 (6.3.258) | main-a7cc6a2 (6.3.261) |
+| --- | ---: | ---: |
+| packed | 370.3 KiB | 391.7 KiB |
+| unpacked | 1467.3 KiB | 1555.0 KiB |
+| files | 4 | 4 |
+| cold import, median (min) | 161.9 ms (138.8) | 169.6 ms (159.7) |
+
+#### @kaminide/bridge-browser-client
+
+| | release-1.0.181 (6.3.258) | main-a7cc6a2 (6.3.261) |
+| --- | ---: | ---: |
+| packed | 74.6 KiB | 109.9 KiB |
+| unpacked | 258.4 KiB | 388.4 KiB |
+| files | 8 | 8 |
+| cold import, median (min) | 7.9 ms (6.7) | 7.7 ms (6.7) |
+
+#### @kamin/bridge-client
+
+| | release-1.0.182 (6.3.259) | main-a7cc6a2 (6.3.261) |
+| --- | ---: | ---: |
+| packed | 103.8 KiB | 129.4 KiB |
+| unpacked | 346.5 KiB | 432.0 KiB |
+| files | 121 | 144 |
+| cold import, median (min) | 39.3 ms (37.1) | 43.6 ms (35.8) |
+| heap after import | 721.4 KiB | 752.1 KiB |
+| heap per idle session | 203.7 KiB | 202.7 KiB |
+| RSS per idle session | 204.0 KiB | 292.0 KiB |
+| sockets opened per session | 1.0 | 1.0 |
+| sockets open per idle session | 1.0 | 1.0 |
+
 ## Quick start
 
 ```ts
