@@ -1,5 +1,20 @@
 # Runtime backlog: что осталось и как продолжать
 
+## KaminIDE 1.0.186 / Bridge 6.3.263 delivery — 2026-12-19
+
+Source snapshot: release commit `659067cec`. Published in
+[kaminide-v1.0.186](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.186).
+The published image passed a post-release check on the stand, on Claude. The
+per-card table, gates and owners are in
+[RUNTIME_EXECUTION.md](RUNTIME_EXECUTION.md#пачка-10186--сверка-после-релиза-2026-12-19).
+
+- New, open: [INC-0186](runtime-issues/INC-2026-0186.md) (child agents
+  stall after a link cut aborts their tool call; present since at least
+  1.0.185). Fix [#1911](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1911)
+  is in review. Gate: live Reconnect with children, and a real network cut.
+- No open card was delivered in this release.
+- Still open: INC-0174, 0175 (gate "Antigravity signed in"), 0176, 0177,
+  0180 and 0185.
 ## KaminIDE 1.0.185 / Bridge 6.3.262 delivery — 2026-12-19
 
 Source snapshot: release commit `2a4329bb1`. Published in

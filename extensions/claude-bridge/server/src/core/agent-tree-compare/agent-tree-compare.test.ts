@@ -193,7 +193,7 @@ it('ChatGPT: a failed child turn and its retry match the rollouts, nothing left 
   await host.close()
 })
 
-it('Antigravity: a child that errored and its retry: one lost model is reported; the end state is a stated limitation', async () => {
+it('Antigravity: a child that errored and its retry match the native journal, model included; the end state is a stated limitation', async () => {
   const root = temp('cmp-agy-')
   // agy names conversations by UUID; Bridge follows only those.
   const [main, reader, flaky, retry] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()]
@@ -256,12 +256,9 @@ it('Antigravity: a child that errored and its retry: one lost model is reported;
   stop(retry, 'NO_TOOL_CALL')
   for (let i = 0; i < 5; i++) await setImmediate()
   const result = await compareSession('antigravity', brain, output, main)
-  // Found by this instrument: a child whose only model step errored has no row
-  // in Bridge's side chain, so the page loses its model (a follow-up fix).
-  expect(result.children.filter((c) => c.notes.length).map((c) => [c.id === flaky, c.notes])).toEqual([
-    [true, ['model: native gemini-4-flash, Bridge undefined']],
-  ])
-  expect(result.ok).toBe(false)
+  // A child whose only model step errored names its model through the error note.
+  expect(result.children.filter((c) => c.notes.length).map((c) => c.notes)).toEqual([])
+  expect(result.children.find((c) => c.id === flaky)?.fields.model).toBe('match')
   expect(result.limitations).toContain('state')
   const { bridgeTree } = await import('./bridge-tree')
   const tree = await bridgeTree(output, path.join(root, 'project', main, 'subagents'))
