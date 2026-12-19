@@ -16,6 +16,8 @@ export default {
       ...Object.entries(bridgeHostDependencies(dir)).map(([find, replacement]) => ({ find, replacement })),
       // Shared Bridge packages (extensions/claude-bridge/packages), by name from any file.
       { find: /^@kamin\/bridge-contracts\/(.+)$/, replacement: path.resolve(dir, '../packages/contracts') + '/$1.ts' },
+      { find: /^@kamin\/bridge-agent-journal\/(.+)$/, replacement: path.resolve(dir, '../packages/agent-journal') + '/$1.ts' },
+      { find: /^@kamin\/bridge-runtime\/(.+)$/, replacement: path.resolve(dir, '../packages/runtime') + '/$1.ts' },
       { find: /^@kamin\/bridge-browser-client\/(.+)$/, replacement: path.resolve(dir, '../packages/browser-client/src') + '/$1.ts' },
       { find: /^@kamin\/bridge-host\/(.+)$/, replacement: path.resolve(dir, '../packages/host') + '/$1.ts' },
       { find: '@kamin/bridge-submissions/navigation', replacement: path.resolve(dir, '../packages/submission-contract/navigation.ts') },

@@ -255,7 +255,8 @@ Internal entries, for this repository only and not covered by
 session machine — `SessionCore`, `SessionLink`, `SubmissionDesk`, its queues,
 the identity machine, frames, reconnect and liveness policy values, transcript
 rules — and a tab's host pieces), `@kamin/bridge-client/node` (the Node storage
-of transcript copies and downloads, the executor journal's file store, and the`nsession socket over the `ws` class the host passes: `nodeSocketFactory(WebSocket)`), and
+of transcript copies and downloads, the executor journal's file store, and the
+session socket over the `ws` class the host passes: `nodeSocketFactory(WebSocket)`), and
 the `session/*`, `transport/*` and `host/*` module paths.
 `BridgeSession` is the simple policy: it resumes the known conversation after
 every reconnect and denies client tool calls unless `toolCall` answers them.
@@ -264,6 +265,14 @@ A listener that throws never stops the session: the error goes to
 the session's own work (confirming the session, sending held messages) go on.
 Hosts with their own policy (conversation identity choices, permissions, views)
 compose `SessionLink` and `SubmissionDesk` from `/host` as the KaminIDE connection manager does.
+
+There is deliberately no notifications port. When and how to tell the person something is each client's own UI choice: a toast, a badge, a sound, a system notification or nothing. The library already raises every event such a choice needs, and a client renders them itself:
+- `onState` and `SessionState` (with `refusal`);
+- `onReceipt` and its warnings;
+- `onActionRefused`, `onTurn` and `onReply`;
+- the `SessionError` of each wait.
+
+A port would only fix one presentation inside the core.
 
 ## Versioning
 

@@ -1,0 +1,22 @@
+// The package's own matcher against its shared receipt cases, without any
+// application: each application test feeds the same cases through its view.
+// A batch is what one transcript read returns (a replay repeats rows); the
+// rows already claimed stay claimed across batches.
+import { expect, it } from 'vitest'
+import { matchSubmissionQueue, queueRowIdentity } from '@kamin/bridge-submissions'
+import { receiptCases } from '@kamin/bridge-submissions/fixtures'
+
+for (const scenario of receiptCases)
+  it(`receipt case: ${scenario.name}`, () => {
+    const consumed = new Set<string>()
+    const confirmed = new Set<string>()
+    for (const batch of scenario.batches) {
+      const waiting = scenario.items.filter((item) => !confirmed.has(item.id))
+      for (const { item, entry } of matchSubmissionQueue(waiting, batch.entries, consumed)) {
+        confirmed.add(item.id)
+        const identity = queueRowIdentity(entry)
+        if (identity) consumed.add(identity)
+      }
+      expect([...confirmed].sort()).toEqual([...batch.confirmed].sort())
+    }
+  })
