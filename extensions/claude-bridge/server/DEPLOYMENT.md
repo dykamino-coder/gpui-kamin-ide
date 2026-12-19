@@ -394,8 +394,9 @@ journal пишутся события `session_hibernate` и `session_wake`.
   через tool search, Codex — через `tool_search`, Antigravity — через файлы
   схем по запросу.
 - `eager`. Все схемы объявлены сразу: Claude получает
-  `ENABLE_TOOL_SEARCH=false`, сервер `bridge` в Codex — `omit_tools_from:
-  ['deferred']`, Antigravity — `eager` для всех инструментов.
+  `ENABLE_TOOL_SEARCH=false`, сервер `bridge` в Codex —
+  `omit_tools_from: ['deferred']`, Antigravity — `eager` для всех
+  инструментов.
 
 Список инструментов в обоих режимах один и тот же. Режим `eager` нужен для
 A/B-сравнения задачи 6 плана владельца. У Antigravity общий бюджет объявлений:
