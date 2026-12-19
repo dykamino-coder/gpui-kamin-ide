@@ -6,6 +6,7 @@ import {
   type McpRevisionRefusal,
 } from '@kamin/bridge-contracts/mcp-revisions'
 import type { TransportContext } from './context'
+import { reachStage } from '../start-report'
 
 export const MCP_CLIENT_INFO = { name: 'open-claude-bridge', version: '4.0.0' }
 /** What this client really answers: form elicitation (relayed to the chat or
@@ -42,6 +43,7 @@ export function acceptInitialize(ctx: TransportContext, id: string, transport: s
     ctx.appendLog(id, 'error', `[${transport}] ${accepted.refusal.message}`)
     throw new McpRevisionError(accepted.refusal)
   }
+  reachStage(state, 'tools')
   state.protocolVersion = accepted.revision
   state.revisionRefusal = undefined
   state.capabilities = result?.capabilities ?? {}

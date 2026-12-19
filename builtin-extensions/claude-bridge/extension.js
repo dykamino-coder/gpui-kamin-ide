@@ -66873,6 +66873,35 @@ function publishedPrompt(servers, name) {
   }
 }
 
+// ../packages/host/main/mcp/start-report.ts
+var REASON_CHARS = 300;
+function beginStart(state) {
+  const stdio = state.config.type === "stdio" || !state.config.type;
+  state.start = { stage: stdio ? "spawn" : "initialize" };
+}
+function reachStage(state, stage) {
+  state.start = { stage };
+}
+function failStart(state, error) {
+  const message = error instanceof Error ? error.message : String(error);
+  const detail = state.permanentFailure ?? state.start?.lastStderr;
+  const reason = detail && !message.includes(detail) ? `${message}: ${detail}` : message;
+  state.start = { ...state.start, stage: state.start?.stage ?? "spawn", failed: reason.slice(0, REASON_CHARS) };
+}
+function startReport(state) {
+  const start = state.start;
+  const pluginId = state.config.pluginId;
+  return {
+    id: state.config.id,
+    name: state.config.name,
+    ...pluginId ? { pluginId } : {},
+    stage: start?.stage ?? "spawn",
+    ok: !!start && !start.failed && (start.stage !== "ready" || state.status === "connected"),
+    ...start?.failed ? { reason: start.failed } : !start ? { reason: "not started" } : {},
+    tools: state.tools.length
+  };
+}
+
 // ../packages/host/main/mcp/manager.ts
 var import_crypto11 = require("crypto");
 var import_path33 = __toESM(require("path"), 1);
@@ -67701,6 +67730,7 @@ function acceptInitialize(ctx, id, transport, result) {
     ctx.appendLog(id, "error", `[${transport}] ${accepted.refusal.message}`);
     throw new McpRevisionError(accepted.refusal);
   }
+  reachStage(state, "tools");
   state.protocolVersion = accepted.revision;
   state.revisionRefusal = void 0;
   state.capabilities = result?.capabilities ?? {};
@@ -68999,6 +69029,7 @@ async function connectStdio(ctx, id) {
     proc.stdout?.setEncoding("utf8");
     proc.stderr?.setEncoding("utf8");
     ctx.appendLog(id, "info", `[stdio] spawned pid=${proc.pid ?? "n/a"}`);
+    if (proc.pid !== void 0) reachStage(state, "initialize");
     let stderrBuf = "";
     const STDERR_BURST_LIMIT = 20;
     const STDERR_BURST_WINDOW = 1e4;
@@ -69065,6 +69096,7 @@ async function connectStdio(ctx, id) {
           console.info(`[MCP ${state.config.name}] stderr: \u2026\u0434\u0430\u043B\u044C\u0448\u0435 \u0442\u043E\u043B\u044C\u043A\u043E \u0432 \u043F\u0430\u043D\u0435\u043B\u044C \u043B\u043E\u0433\u043E\u0432`);
         }
         ctx.appendLog(id, "stderr", line);
+        if (state.start) state.start.lastStderr = line.trim();
       }
     });
     proc.stdout?.on("data", (data) => {
@@ -69648,7 +69680,8 @@ var McpServerManager = class _McpServerManager {
       prompts: s.prompts,
       error: s.error,
       protocolVersion: s.protocolVersion,
-      revisionRefusal: s.revisionRefusal
+      revisionRefusal: s.revisionRefusal,
+      start: startReport(s)
     }));
   }
   /** Get the resources advertised by a connected server. */
@@ -69927,6 +69960,7 @@ var McpServerManager = class _McpServerManager {
     const state = this.servers.get(id);
     if (!state) return;
     state.status = "connecting";
+    beginStart(state);
     state.expectedDisconnect = false;
     state.error = void 0;
     state.permanentFailure = void 0;
@@ -69957,6 +69991,7 @@ var McpServerManager = class _McpServerManager {
         return;
       }
       state.status = "connected";
+      reachStage(state, "ready");
       state.connectedAt = Date.now();
       try {
         const { emitBridgeHookEvent: emitBridgeHookEvent2 } = await Promise.resolve().then(() => (init_emit_bridge_event(), emit_bridge_event_exports));
@@ -69980,6 +70015,7 @@ var McpServerManager = class _McpServerManager {
       }
       if (state.process || state.config.type === "ws" || state.config.type === "sse") teardownServer(state);
       state.status = "error";
+      failStart(state, err);
       try {
         const { emitBridgeHookEvent: emitBridgeHookEvent2 } = await Promise.resolve().then(() => (init_emit_bridge_event(), emit_bridge_event_exports));
         if (signal.aborted || this.disposed) return;
@@ -70020,7 +70056,7 @@ var McpServerManager = class _McpServerManager {
     this.onToolsChanged();
   }
   catalogKey() {
-    return JSON.stringify([this.getExternalToolSchemas(), this.getExternalContentCatalog()]);
+    return JSON.stringify([this.getExternalToolSchemas(), this.getExternalContentCatalog(), [...this.servers.values()].map(startReport)]);
   }
   /** Публикация изменений без собственного callback (remove/discovery/warm
    *  cache). Пока какой-то сервер в 'connecting', его тулы временно выпадают из
@@ -71378,6 +71414,7 @@ var BridgeHost = class {
       description: s.description,
       inputSchema: s.inputSchema
     }));
+    const startReports = () => this.mcpManager.getServers().flatMap((s) => s.enabled && s.start ? [s.start] : []);
     const sendMcpCatalog = (connection) => {
       const catalog = this.mcpManager.getExternalContentCatalog();
       connection.sendRaw({ type: "mcp:register-external-content", ...catalog });
@@ -71402,8 +71439,7 @@ var BridgeHost = class {
         }
         break;
       }
-      const schemas = buildPayload();
-      if (schemas.length > 0) connection.sendRaw({ type: "mcp:register-external-tools", tools: schemas });
+      connection.sendRaw({ type: "mcp:register-external-tools", tools: buildPayload(), servers: startReports() });
       sendMcpCatalog(connection);
     };
     this.mcpManager.onToolsChanged = () => {
@@ -71411,7 +71447,7 @@ var BridgeHost = class {
       for (const tab of this.tabManager.listTabs()) {
         const conn = this.tabManager.getConnection(tab.id);
         if (conn && conn.getExtendedState().status === "authenticated") {
-          conn.sendRaw({ type: "mcp:register-external-tools", tools });
+          conn.sendRaw({ type: "mcp:register-external-tools", tools, servers: startReports() });
           sendMcpCatalog(conn);
         }
       }

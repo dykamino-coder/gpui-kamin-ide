@@ -1,5 +1,20 @@
 # Runtime backlog: что осталось и как продолжать
 
+## KaminIDE 1.0.187 / Bridge 6.3.264 delivery — 2026-12-19
+
+Source snapshot: release commit `42fd5c989`. Published in
+[kaminide-v1.0.187](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.187).
+It ships [#1911](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1911), [#1912](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1912), [#1915](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1915), [#1917](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1917), [#1918](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1918), [#1920](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1920) and [#1921](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1921).
+The published image passed a post-release check on the stand, on Claude. The
+details are in
+[RUNTIME_EXECUTION.md](RUNTIME_EXECUTION.md#пачка-10187--сверка-после-релиза-2026-12-19).
+
+- [INC-0186](runtime-issues/INC-2026-0186.md): its implementation [#1911](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1911) is
+  delivered, and the live gate passed on the candidate. The card's status is
+  updated by [#1924](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1924).
+- Found during the round, not yet registered: an app restart while children run
+  leaves them RUNNING without a result. It is the same on 6.3.263, so it is not
+  a regression of this release.
 ## KaminIDE 1.0.186 / Bridge 6.3.263 delivery — 2026-12-19
 
 Source snapshot: release commit `659067cec`. Published in

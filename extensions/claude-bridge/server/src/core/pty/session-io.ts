@@ -39,6 +39,7 @@ import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
 import { withContextBlock, withLeadingContextBlock } from '../engine/handoff'
 import { peekEffortNote } from './effort-note'
 import { peekModelSwitchNote } from './model-switch-note'
+import { peekServerStartNote } from './mcp-start-report'
 import { applyTypedEffort, applyTypedModel } from './typed-effort'
 import { deferSessionPublication } from './session-publication'
 import { localCommandResponse } from './local-command-responses'
@@ -359,9 +360,8 @@ export function submitTextToSession(session: PtySession, text: string, submissio
   const prepare: PrepareSubmission = () => {
     const ref = session.conversation
     const handoff = ref && !command ? peekTurnContext(ref, submissionId) : null
-    const note = peekEffortNote(session, deliveryText)
-    const switchNote = peekModelSwitchNote(session, deliveryText)
-    const blocks = [handoff, note?.text ?? null, switchNote?.text ?? null].filter((b): b is string => !!b)
+    const notes = [peekEffortNote, peekModelSwitchNote, peekServerStartNote].map((peek) => peek(session, deliveryText))
+    const blocks = [handoff, ...notes.map((note) => note?.text ?? null)].filter((b): b is string => !!b)
     const context = blocks.length ? blocks.reduce((acc, next) => withContextBlock(acc, next)) : null
     // An expanded command keeps one hidden region before the user's text, so
     // the chat strips it as one block (webview shared/bridge-context.ts).
@@ -379,8 +379,7 @@ export function submitTextToSession(session: PtySession, text: string, submissio
         const title = !command && !session.sessionTitle ? titleSnippet(text) : null
         if (title) publishSessionTitle(session, title, 'fallback')
         if (ref && handoff) acknowledgeTurnContext(ref, handoff, submissionId)
-        note?.accepted()
-        switchNote?.accepted()
+        for (const note of notes) note?.accepted()
       },
       released: () => {
         if (ref && submissionId) releaseTurnContext(ref, submissionId)
