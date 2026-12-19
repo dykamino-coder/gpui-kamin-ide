@@ -8,7 +8,7 @@ The published image passed a post-release check on the stand, on Claude. The
 per-card table, gates and owners are in
 [RUNTIME_EXECUTION.md](RUNTIME_EXECUTION.md#пачка-10185--сверка-после-релиза-2026-12-19).
 
-- Delivered, `verify`, proposed `done`: [INC-0183](runtime-issues/INC-2026-0183.md)
+- Accepted live and `done` (lead, 2026-12-19): [INC-0183](runtime-issues/INC-2026-0183.md)
   (a CLI panel holds the chat) and [INC-0184](runtime-issues/INC-2026-0184.md)
   (a left engine's agents stay running after a switch).
 - Delivered, `verify`, gate "Antigravity signed in":
