@@ -1,0 +1,110 @@
+// @vitest-environment jsdom
+import { render } from 'preact'
+import { act } from 'preact/test-utils'
+import { afterEach, expect, it, vi } from 'vitest'
+import type { CompatibilityReport } from '@kamin/bridge-contracts/plugin-compatibility'
+
+const bridge = vi.hoisted(() => ({
+  getVersion: vi.fn(() => '1.0.187'),
+  getMcpServers: vi.fn(),
+  getConfig: vi.fn(async () => ({ serverUrl: 'ws://bridge.test/ws', token: 'fixture-token' })),
+}))
+const server = vi.hoisted(() => ({ fetch: vi.fn() }))
+vi.mock('../../../hooks/useBridge', () => ({ useBridge: () => bridge }))
+vi.mock('../../../lib/server-fetch', () => ({ serverFetch: server.fetch }))
+vi.mock('../../../lib/engine-icon', () => ({ engineName: (id: string) => ({ claude: 'Claude', codex: 'ChatGPT' })[id] ?? id }))
+
+const { CompatibilityPanel } = await import('./CompatibilityPanel')
+const root = document.createElement('div')
+
+const report: CompatibilityReport = {
+  plugins: [
+    {
+      id: 'kit@market',
+      name: 'kit',
+      version: '2.1.0',
+      skills: ['deploy'],
+      hooks: [
+        {
+          event: 'PostToolBatch',
+          summary: 'node batch.mjs',
+          engines: { claude: { runs: true }, codex: { runs: false, reason: 'ChatGPT has no tool batch event' } },
+        },
+      ],
+      agents: [
+        {
+          name: 'kit:reader',
+          engines: {
+            claude: { runs: true, notCarried: [] },
+            codex: {
+              runs: true,
+              notCarried: ['maxTurns (ChatGPT roles have no turn limit)'],
+              limit: { allow: ['Read', 'Grep'], deny: [] },
+            },
+          },
+        },
+      ],
+    },
+  ],
+  versions: {
+    server: '6.3.264',
+    engines: {
+      claude: { available: true, version: '2.1.336', reason: null },
+      codex: { available: false, version: null, reason: 'not installed' },
+    },
+  },
+}
+
+async function show(done: () => boolean): Promise<void> {
+  await act(async () => { render(<CompatibilityPanel />, root) })
+  await vi.waitFor(async () => {
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 5)) })
+    expect(done()).toBe(true)
+  })
+}
+
+afterEach(() => {
+  act(() => render(null, root))
+  server.fetch.mockReset()
+  bridge.getMcpServers.mockReset()
+})
+
+it('shows each plugin per engine with the reasons, its MCP servers on this host and the versions', async () => {
+  server.fetch.mockResolvedValue({ ok: true, status: 200, data: report })
+  bridge.getMcpServers.mockResolvedValue([
+    { id: 'm1', name: 'kit-tracker', pluginName: 'kit', pluginServerName: 'tracker', status: 'error', error: 'spawn ENOENT', tools: [] },
+    { id: 'm2', name: 'other', pluginName: 'elsewhere', status: 'connected', tools: ['a'] },
+  ])
+  await show(() => !!root.querySelector('[data-plugin]'))
+
+  expect(server.fetch.mock.calls[0]![2]).toMatch(/^\/api\/sync\/[0-9a-f]{16}\/compatibility$/)
+  const versions = root.querySelector('[data-testid="compat-versions"]')!.textContent!
+  expect(versions).toContain('Client 1.0.187')
+  expect(versions).toContain('Server 6.3.264')
+  expect(versions).toContain('Claude 2.1.336')
+  expect(versions).toContain('ChatGPT unavailable')
+
+  const card = root.querySelector('[data-plugin="kit@market"]')!
+  expect(card.textContent).toContain('v2.1.0')
+  expect(card.textContent).toContain('deploy')
+  expect(card.querySelector('[data-state="not-run"]')!.textContent).toContain('ChatGPT has no tool batch event')
+  const partial = card.querySelector('[data-state="partial"]')!.textContent!
+  expect(partial).toContain('Tools: Read, Grep')
+  expect(partial).toContain('Without maxTurns')
+  // Only this plugin's MCP server, with its stage and reason.
+  expect(card.textContent).toContain('tracker')
+  expect(card.textContent).not.toContain('other')
+  expect(card.querySelector('[data-state="error"]')!.textContent).toContain('spawn ENOENT')
+})
+
+it('says why there is no report: an older server, or no server', async () => {
+  server.fetch.mockResolvedValue({ ok: false, status: 404, error: 'Not Found' })
+  bridge.getMcpServers.mockResolvedValue([])
+  await show(() => root.textContent!.includes('Not Found'))
+  expect(root.textContent).toContain('Not Found')
+
+  act(() => render(null, root))
+  bridge.getConfig.mockResolvedValueOnce({ serverUrl: '', token: '' })
+  await show(() => root.textContent!.includes('Connect to a Bridge server'))
+  expect(root.textContent).toContain('Connect to a Bridge server')
+})
