@@ -123,7 +123,13 @@ export interface McpToolInfo {
   description?: string
 }
 
+// The client's report of each MCP server's start is a client frame: the packed client library carries no contracts.
+import type { McpServerStart } from '@kamin/bridge-client/session/client-frames-transfer'
+export type { McpServerStart }
+
 export interface ExternalMcpServerInfo extends ExternalMcpServerConfig {
+  /** How far the server got in starting, and why it stopped there (host start-report.ts). */
+  start?: McpServerStart
   status: 'disconnected' | 'connecting' | 'connected' | 'error'
   tools: string[]
   toolInfos?: McpToolInfo[]

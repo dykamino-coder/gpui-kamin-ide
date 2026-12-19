@@ -35,6 +35,18 @@ function externalName(name: string): boolean {
   )
 }
 
+/** Registered tools the gateway will not offer, each with the reason (PP-3 registration stage). */
+export function refusedExternalTools(tools: readonly { name: string }[]): { name: string; reason: string }[] {
+  const seen = new Set<string>()
+  return tools.flatMap(({ name }) => {
+    if (typeof name !== 'string' || !name.trim()) return [{ name: String(name), reason: 'it has no name' }]
+    if (!externalName(name)) return [{ name, reason: 'its name is taken by a Bridge tool' }]
+    if (seen.has(name)) return [{ name, reason: 'another server registered the same name first' }]
+    seen.add(name)
+    return []
+  })
+}
+
 export function sessionToolCatalog(session: CatalogSource) {
   const serverTools = serverToolsFor(session)
   const seen = new Set<string>()

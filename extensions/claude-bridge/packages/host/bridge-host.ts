@@ -423,11 +423,11 @@ export class BridgeHost {
     })
     registerCoreIpc(context, this.configStore, this.tabManager)
 
-    // Feed external MCP tool schemas into every session at create/auth, and
-    // re-register on all authenticated connections when the server set changes.
+    // Feed external MCP tool schemas into every session at create/auth, and re-register on all authenticated connections when the server set changes.
     const buildPayload = () => this.mcpManager.getExternalToolSchemas().map(s => ({
       name: s.name, description: s.description, inputSchema: s.inputSchema,
     }))
+    const startReports = () => this.mcpManager.getServers().flatMap(s => (s.enabled && s.start ? [s.start] : []))
     const sendMcpCatalog = (connection: ConnectionManager): void => {
       const catalog = this.mcpManager.getExternalContentCatalog()
       connection.sendRaw({ type: "mcp:register-external-content", ...catalog })
@@ -459,8 +459,8 @@ export class BridgeHost {
         }
         break
       }
-      const schemas = buildPayload()
-      if (schemas.length > 0) connection.sendRaw({ type: "mcp:register-external-tools", tools: schemas })
+      // Always, with no tools too: the server tells "no servers" from "a server failed" by `servers` (start-report.ts).
+      connection.sendRaw({ type: "mcp:register-external-tools", tools: buildPayload(), servers: startReports() })
       sendMcpCatalog(connection)
     }
     this.mcpManager.onToolsChanged = () => {
@@ -468,7 +468,7 @@ export class BridgeHost {
       for (const tab of this.tabManager.listTabs()) {
         const conn = this.tabManager.getConnection(tab.id)
         if (conn && conn.getExtendedState().status === "authenticated") {
-          conn.sendRaw({ type: "mcp:register-external-tools", tools })
+          conn.sendRaw({ type: "mcp:register-external-tools", tools, servers: startReports() })
           sendMcpCatalog(conn)
         }
       }
