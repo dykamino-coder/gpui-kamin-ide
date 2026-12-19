@@ -43,6 +43,7 @@ export {
 } from './submission-lifecycle.js'
 export type { WorkspaceDraft, SubmissionDraft, NavigationPanel } from './wire-types.js'
 export { confirmedReceiptIds } from './receipt-identities.js'
+export { hasSubmissionContent } from './submission-content.js'
 export { settleFromTranscript, settledReceipt, transcriptHasUuid, QueueRowClaims, type HeldReceipt } from './transcript-settle.js'
 
 export type { SubmissionState, SubmissionAction, SubmissionRequest, SubmissionActionRequest, SubmissionReceipt, SubmissionReceiptFields, PublishedSubmissionReceipt, SubmissionClientState, SubmissionPresentation } from './submission-wire.js'
