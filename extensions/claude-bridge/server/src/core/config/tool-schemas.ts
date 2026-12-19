@@ -1,11 +1,26 @@
-// How the session's tool schemas reach each engine, the switch of the owner
-// plan's task 6 A/B. `lazy` (the default, the behaviour before the switch):
-// interactive tools are declared up front and the rest are found on demand
-// (Claude tool search, Codex tool_search, Antigravity on-demand schema files).
-// `eager`: every schema is declared up front. The tool list is the same in both
-// modes (mcp-session-catalog.ts); only when the engine sees each schema differs.
+// How the session's tool schemas reach each engine (owner plan task 6).
+// `lazy` (the default): the engines declare one set up front (upFrontTool),
+// the core file and shell tools and the interactive tools (questions, plan
+// transitions; Antigravity also gets Bridge's plan and skills tools, which
+// Claude has natively). Everything else is found on demand: Claude tool
+// search, Codex tool_search, Antigravity on-demand schema files. Codex defers
+// per MCP server, not per tool, so it still declares only the interactive
+// tools up front; the core set there needs its own server and the tool names
+// that come with it (next step). `eager`: every schema is
+// declared up front. The tool list is the same in both modes
+// (mcp-session-catalog.ts); only when the engine sees each schema differs.
 //   BRIDGE_TOOL_SCHEMAS=lazy|eager, read once when the server starts.
 import type { TomlTable } from '../codex/config-toml'
+import { INTERACTIVE_TOOLS } from '../pty/interactive-tools'
+
+/** Used by nearly every coding turn, so on demand they cost each chat a search
+ *  step: on Claude 19.12, +2.7 s to the first shell call and +11 % cost. */
+export const CORE_TOOLS: ReadonlySet<string> = new Set(['Read', 'Write', 'Edit', 'Glob', 'Grep', 'Bash', 'PowerShell'])
+
+/** Whether lazy mode declares this tool's schema up front, on every engine. */
+export function upFrontTool(name: string): boolean {
+  return CORE_TOOLS.has(name) || INTERACTIVE_TOOLS.has(name)
+}
 
 export type ToolSchemaMode = 'lazy' | 'eager'
 
@@ -23,8 +38,8 @@ export function claudeToolSchemaEnv(mode: ToolSchemaMode = TOOL_SCHEMA_MODE): Re
   return mode === 'eager' ? { ENABLE_TOOL_SEARCH: 'false' } : {}
 }
 
-/** Codex: the `bridge` MCP server's tools leave the deferred set, as the
- *  interactive server's always do. */
+/** Codex: the tools outside the up-front set (the `bridge_more` server) leave
+ *  the deferred set too. */
 export function codexBridgeDeferral(mode: ToolSchemaMode = TOOL_SCHEMA_MODE): TomlTable {
   return mode === 'eager' ? { omit_tools_from: ['deferred'] } : {}
 }

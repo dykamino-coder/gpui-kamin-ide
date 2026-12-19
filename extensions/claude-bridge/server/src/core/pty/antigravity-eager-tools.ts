@@ -10,22 +10,21 @@
 // tools the large built-in ones (Read, Edit, Glob, Grep, Bash, PowerShell) were
 // the ones dropped, and the chat could not touch a file.
 //
-// Lazy mode (config/tool-schemas.ts) declares the same set up front as Claude
-// and Codex do: the interactive client tools (questions, plan transitions) and
-// Bridge's plan/skills tools. Every other tool, the file and shell tools
-// included, uses the discovery external tools use: agy lists each name to the
+// Lazy mode declares the same set up front as Claude and Codex do
+// (config/tool-schemas.ts upFrontTool: the core file and shell tools and the
+// interactive tools) plus Bridge's plan/skills tools. Every other tool uses the
+// discovery external tools use: agy lists each name to the
 // model, which reads its schema from <appDir>/mcp/bridge/<tool>.json and calls it
 // with `call_mcp_tool` (both pass antigravity-tool-gate.ts).
 import { open } from 'node:fs/promises'
-import { INTERACTIVE_TOOLS } from './interactive-tools'
 import { GATEWAY_PLAN_TOOLS } from '@kamin/bridge-contracts/mcp-tools-plan'
 import { WORKSPACE_SKILLS_TOOL } from './host-declaration'
 import { sessionToolCatalog, type CatalogSource } from './mcp-session-catalog'
-import { antigravityAllEager, TOOL_SCHEMA_MODE, type ToolSchemaMode } from '../config/tool-schemas'
+import { antigravityAllEager, TOOL_SCHEMA_MODE, upFrontTool, type ToolSchemaMode } from '../config/tool-schemas'
 
 // Only check for dropped declarations among tools requested at startup.
 export function eagerBuiltin(tool: { name: string }): boolean {
-  return antigravityAllEager() || INTERACTIVE_TOOLS.has(tool.name)
+  return antigravityAllEager() || upFrontTool(tool.name)
 }
 
 const ALWAYS_LOADED = new Set([...GATEWAY_PLAN_TOOLS.map((tool) => tool.name), WORKSPACE_SKILLS_TOOL.name])
@@ -45,7 +44,7 @@ export function antigravityToolLoading(
   const { tools, builtinTools } = sessionToolCatalog(source)
   if (antigravityAllEager(schemas)) return { eager: tools.map((tool) => tool.name), onDemand: [] }
   const always = new Set([
-    ...builtinTools.filter((tool) => INTERACTIVE_TOOLS.has(tool.name)).map((tool) => tool.name),
+    ...builtinTools.filter((tool) => upFrontTool(tool.name)).map((tool) => tool.name),
     ...ALWAYS_LOADED,
   ])
   const eager: string[] = []

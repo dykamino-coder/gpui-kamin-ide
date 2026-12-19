@@ -23,8 +23,8 @@ const source = (registeredTools: ReturnType<typeof external>, declared = host) =
   ({ registeredTools, host: declared, engine: 'antigravity' }) as CatalogSource
 
 describe('antigravityToolLoading', () => {
-  it('keeps the interactive and plan tools eager and every other tool discoverable, whatever the catalog', () => {
-    const upFront = ['AskUserQuestion', ...PLAN]
+  it('keeps the shared up-front set and the plan tools eager and every other tool discoverable, whatever the catalog', () => {
+    const upFront = ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'Bash', 'PowerShell', 'AskUserQuestion', ...PLAN]
     const subsets = [
       MCP_TOOLS.map((t) => t.name),
       BUILTINS,
@@ -54,9 +54,10 @@ describe('antigravityToolLoading', () => {
 
 describe('the 06.12 many-external-tools case, modelled', () => {
   // agy keeps up-front declarations within one shared budget and drops the
-  // largest without a message. Model: the up-front schemas of a lazy chat must
-  // not grow with the client's external tools, and every file and shell tool
-  // stays in the catalog, reachable on demand. The live pass on agy is the gate.
+  // largest without a message (Read, Edit, Glob, Grep, Bash, PowerShell were
+  // the ones lost). Model: the up-front schemas of a lazy chat are the shared
+  // set, do not grow with the client's external tools (those stay on demand)
+  // and stay small. The live pass on agy is the gate.
   const upFrontBytes = (registered: ReturnType<typeof external>) => {
     const { tools } = sessionToolCatalog(source(registered))
     const eager = new Set(antigravityToolLoading(source(registered), 'lazy').eager)
@@ -66,9 +67,10 @@ describe('the 06.12 many-external-tools case, modelled', () => {
   it('declares the same small set up front with 0 or 400 large external tools', () => {
     const none = upFrontBytes(external(0, 0))
     expect(upFrontBytes(external(400, 4000))).toBe(none)
-    expect(none).toBeLessThan(4096)
-    const { onDemand } = antigravityToolLoading(source(external(400, 4000)), 'lazy')
-    for (const name of ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'Bash']) expect(onDemand).toContain(name)
+    expect(none).toBeLessThan(12 * 1024)
+    const { eager, onDemand } = antigravityToolLoading(source(external(400, 4000)), 'lazy')
+    for (const name of ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'Bash', 'PowerShell']) expect(eager).toContain(name)
+    expect(onDemand.filter((name) => name.startsWith('ext_'))).toHaveLength(400)
   })
 })
 

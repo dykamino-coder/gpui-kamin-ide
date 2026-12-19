@@ -4,7 +4,14 @@ import { bridgeMcpThreadConfig } from '../codex/config-toml'
 import { antigravityToolLoading } from '../pty/antigravity-eager-tools'
 import { INTERACTIVE_TOOLS } from '../pty/interactive-tools'
 import { sessionToolCatalog, type CatalogSource } from '../pty/mcp-session-catalog'
-import { claudeToolSchemaEnv, codexBridgeDeferral, readToolSchemaMode, type ToolSchemaMode } from './tool-schemas'
+import {
+  claudeToolSchemaEnv,
+  codexBridgeDeferral,
+  CORE_TOOLS,
+  readToolSchemaMode,
+  upFrontTool,
+  type ToolSchemaMode,
+} from './tool-schemas'
 
 const MODES: ToolSchemaMode[] = ['lazy', 'eager']
 const host = { tools: MCP_TOOLS.map((tool) => tool.name), platform: 'linux', place: 'the stand' }
@@ -44,13 +51,20 @@ describe('BRIDGE_TOOL_SCHEMAS', () => {
     expect(codexBridgeDeferral('lazy')).toEqual({})
   })
 
+  it('names one up-front set for every engine: the core file and shell tools and the interactive tools', () => {
+    expect([...CORE_TOOLS]).toEqual(['Read', 'Write', 'Edit', 'Glob', 'Grep', 'Bash', 'PowerShell'])
+    for (const name of [...CORE_TOOLS, ...INTERACTIVE_TOOLS]) expect(upFrontTool(name)).toBe(true)
+    for (const name of ['LspHover', 'NotebookEdit', 'WebFetch', 'TodoWrite', 'ext_0'])
+      expect(upFrontTool(name)).toBe(false)
+  })
+
   it('Antigravity: both modes cover the whole catalog; eager loads all of it up front', () => {
     const catalog = sessionToolCatalog(source).tools.map((tool) => tool.name)
     const lazy = antigravityToolLoading(source, 'lazy')
     const eager = antigravityToolLoading(source, 'eager')
     for (const loading of [lazy, eager]) {
       expect([...loading.eager, ...loading.onDemand].sort()).toEqual([...catalog].sort())
-      for (const name of INTERACTIVE_TOOLS) if (catalog.includes(name)) expect(loading.eager).toContain(name)
+      for (const name of catalog) if (upFrontTool(name)) expect(loading.eager).toContain(name)
     }
     expect(lazy.onDemand).toContain('LspHover')
     expect(lazy.onDemand).toContain('ext_0')
