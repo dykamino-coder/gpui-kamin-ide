@@ -3,7 +3,7 @@ import {
   type SessionSocket,
   type SocketListener,
   type WebSocketLike,
-} from '@kamin/bridge-client'
+} from '@kamin/bridge-client/transport/socket'
 import { ReconnectSchedule } from '@kamin/bridge-client/transport/schedule'
 import { SOCKET_OPEN_TIMEOUT_MS } from '@kamin/bridge-client/transport/policy'
 import { joinParts } from '@kamin/bridge-contracts/message-parts'

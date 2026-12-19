@@ -1,8 +1,12 @@
 // The browser workspace host's HTTP methods for a page: its cookie session
-// (sign-in, sign-out) and the preview. Each is a declared route of the one
-// HTTP client, sent with the page's cookies and past the HTTP cache. The form,
+// (sign-in, sign-out) and the preview. Each is a route of the host's own table
+// (WORKSPACE_ROUTES, part of the Bridge client's HTTP_ROUTES), sent by the one
+// HTTP client with the page's cookies and past the HTTP cache. The page carries
+// neither the Bridge server's routes nor its token methods. The form,
 // navigation and the words the user sees stay with the page.
-import { BridgeHttp, type HttpFetch } from '@kamin/bridge-client/transport/http'
+import { HttpClient } from '@kamin/bridge-client/transport/http-client'
+import type { HttpFetch } from '@kamin/bridge-client/transport/http-wire'
+import { WORKSPACE_ROUTES } from '@kamin/bridge-client/transport/workspace-routes'
 import { hostAddresses, type HostBase } from './address'
 import type { PreviewState } from './types'
 
@@ -33,31 +37,35 @@ export interface WorkspaceHttpOptions {
 
 export function workspaceHttp(options: WorkspaceHttpOptions = {}): WorkspaceHttp {
   const addresses = hostAddresses(options.base, options.origin ?? location.href)
-  const http = new BridgeHttp(addresses.http('/').href, undefined, {
+  const http = new HttpClient(addresses.http('/').href, undefined, {
     session: true,
     ...(options.fetch ? { fetch: options.fetch } : {}),
   })
+  const call = (name: keyof typeof WORKSPACE_ROUTES, json?: unknown) => {
+    const { method, path } = WORKSPACE_ROUTES[name]
+    return http.request(path, { method, ...(json === undefined ? {} : { body: JSON.stringify(json) }) })
+  }
   return {
     async signedIn() {
-      const answer = await http.call('workspace.session')
+      const answer = await call('workspace.session')
       if (!answer.ok) throw new Error('Session unavailable')
       return (answer.data as { authenticated?: unknown } | null)?.authenticated === true
     },
     async login(token) {
-      const answer = await http.call('workspace.login', { json: { token } })
+      const answer = await call('workspace.login', { token })
       return answer.ok ? 'signed-in' : answer.status === 429 ? 'throttled' : 'refused'
     },
     async logout() {
-      const answer = await http.call('workspace.logout')
+      const answer = await call('workspace.logout')
       if (!answer.ok) throw new Error('Sign-out failed')
     },
     async previewState() {
-      const answer = await http.call('workspace.preview.state')
+      const answer = await call('workspace.preview.state')
       if (!answer.ok) throw new Error(answer.status === 404 ? 'Preview is not configured' : 'Workspace session unavailable')
       return answer.data as PreviewState
     },
     async unmountPreview() {
-      const answer = await http.call('workspace.preview.unmount')
+      const answer = await call('workspace.preview.unmount')
       if (!answer.ok) throw new Error('Preview unmount failed')
     },
   }

@@ -22,7 +22,7 @@ const version = argument('--version') ?? serverVersion
 if (!/^\d+\.\d+\.\d+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$/.test(version)) throw new Error('--version must be semver')
 const destination = path.resolve(argument('--out') ?? path.join(here, 'dist-packages'))
 const stage = path.join(destination, 'browser-client')
-const files = ['index.js', 'index.js.map', 'index.d.ts', 'preview.js', 'preview.js.map', 'preview.d.ts']
+const files = ['index.js', 'index.d.ts', 'preview.js', 'preview.d.ts']
 for (const file of files) if (!fs.existsSync(path.join(here, 'dist', file))) throw new Error(`dist/${file} is missing; run npm run build first`)
 fs.rmSync(stage, { recursive: true, force: true })
 fs.mkdirSync(stage, { recursive: true })
