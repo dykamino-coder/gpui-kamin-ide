@@ -94,6 +94,7 @@ export const HTTP_ROUTES = {
   'sync.user': post('/api/sync/:tokenId/user'),
   'sync.project': post('/api/sync/:tokenId/project'),
   'sync.remove': { method: 'DELETE', path: '/api/sync/:tokenId' },
+  'sync.compatibility': get('/api/sync/:tokenId/compatibility'),
   // Browser workspace host
   ...WORKSPACE_ROUTES,
 } as const satisfies Record<string, HttpRoute>

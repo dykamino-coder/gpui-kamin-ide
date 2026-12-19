@@ -1,0 +1,49 @@
+// What each synced plugin gives each engine (`GET /api/sync/:tokenId/compatibility`,
+// page channel `plugins:compatibility`). The server answers from the account's
+// synced snapshot, without a chat. A plugin's MCP servers run on the client
+// host, so their live state is joined by the page from `mcp:get-servers`.
+import type { AgentEngineId } from './agent-events.js'
+import type { EngineCliStatus } from './dashboard-engines.js'
+
+/** Whether something runs on one engine, and why not when it does not. */
+export interface EngineSupport {
+  runs: boolean
+  reason?: string
+}
+
+export interface PluginHookCompatibility {
+  event: string
+  matcher?: string
+  /** The handler as the user wrote it: its command, URL or prompt, shortened. */
+  summary: string
+  engines: Partial<Record<AgentEngineId, EngineSupport>>
+}
+
+export interface AgentEngineSupport extends EngineSupport {
+  /** Frontmatter fields the engine does not carry, each with its reason. */
+  notCarried: string[]
+  /** The tool limit the engine or Bridge holds for it. */
+  limit?: { allow?: string[]; deny: string[] }
+}
+
+export interface PluginAgentCompatibility {
+  name: string
+  engines: Partial<Record<AgentEngineId, AgentEngineSupport>>
+}
+
+export interface PluginCompatibility {
+  id: string
+  name: string
+  version?: string
+  skills: string[]
+  hooks: PluginHookCompatibility[]
+  agents: PluginAgentCompatibility[]
+}
+
+export interface CompatibilityReport {
+  plugins: PluginCompatibility[]
+  versions: {
+    server: string
+    engines: Partial<Record<AgentEngineId, EngineCliStatus>>
+  }
+}

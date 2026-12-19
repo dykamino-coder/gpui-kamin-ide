@@ -618,6 +618,17 @@
     }
   },
   {
+    "id": "api:getPluginCompatibility",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "invoke:plugins:compatibility"
+    ],
+    "sources": {
+      "packages/contracts/api-plugins.ts": 1
+    }
+  },
+  {
     "id": "api:getPluginOptionsSchema",
     "status": "supported-in-browser-host",
     "provider": "routes",

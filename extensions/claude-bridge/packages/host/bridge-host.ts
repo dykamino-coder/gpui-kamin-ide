@@ -37,7 +37,7 @@ import { projectForChat } from "@kamin/bridge-contracts/chat-preview"
 import { projectForTools } from "@kamin/bridge-client/session/tools-projection"
 import { bridgeStatePath } from "./main/bridge-state"
 import { registerSkillsAgentsIPC } from "./main/ipc/skills-agents"
-import { registerHooksIPC } from "./main/ipc/hooks"
+import { registerHooksAndCompatibilityIPC } from "./main/ipc/plugin-compatibility"
 import { registerLogsIPC } from "./main/ipc/logs"
 import { clearDisplayedTab } from "./displayed-tab"
 import { registerMcpIPC } from "./main/ipc/mcp"
@@ -357,7 +357,7 @@ export class BridgeHost {
     ipcMain.handle('submission:draft', (_event: unknown, tabId: unknown, id: unknown) =>
       typeof tabId === 'string' && typeof id === 'string' ? submissions.submissionDraft(tabId, id) ?? null : null)
     registerSkillsAgentsIPC({ getTabManager: () => this.tabManager, getUserCwd })
-    registerHooksIPC({ configStore: this.configStore })
+    registerHooksAndCompatibilityIPC({ configStore: this.configStore })
     registerMcpIPC({
       getMcpServerManager: () => this.mcpManager,
       openUrlInBrowser: async (url: string) => { if (await vscode.env.openExternal(vscode.Uri.parse(url)) === false) throw new Error('Authorization page was not opened') },

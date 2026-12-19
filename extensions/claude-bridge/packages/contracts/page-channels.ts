@@ -91,6 +91,7 @@ export const INVOKE = {
   sendTeamMessage: 'send-team-message',
   listInstalledPlugins: 'plugins:list-installed',
   getPluginContents: 'plugins:get-contents',
+  getPluginCompatibility: 'plugins:compatibility',
   syncPluginCache: 'plugins:sync-cache',
   getPluginSourcePath: 'plugins:get-source-path',
   listMarketplaces: 'plugins:list-marketplaces',
