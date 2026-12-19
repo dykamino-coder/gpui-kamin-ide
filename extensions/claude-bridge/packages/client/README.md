@@ -137,7 +137,7 @@ after it ends. The rest are HTTP keep-alive connections:
 | packed | 74.6 KiB | 109.9 KiB | 39.3 KiB |
 | unpacked | 258.4 KiB | 388.4 KiB | 136.4 KiB |
 | files | 8 | 8 | 6 |
-| cold import, median (min) | 7.9 ms (6.7) | 7.7 ms (6.7) | 7.1 ms (6.2) |
+| cold import, median (min) | 7.9 ms (6.7) | 7.7 ms (6.7) | 6.9 ms (5.9) |
 
 Where the browser client's +35 KiB packed (+47%) went. Sizes are gzip of
 each file. The JS is split by source module through the source map:
