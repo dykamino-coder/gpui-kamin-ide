@@ -1,6 +1,7 @@
 import { debugLog } from '../logging'
 import type { PtySession } from '../types/pty'
 import type { McpPhases } from './mcp-trace'
+import { countMcpOutcome } from './tool-schema-counters'
 const MCP_LOG_MAX = 50
 
 export function logMcpRequest(
@@ -12,6 +13,7 @@ export function logMcpRequest(
   stickyError = true,
   phases?: McpPhases,
 ): void {
+  countMcpOutcome(session, method, status, error)
   session.mcpLog.push({
     ts: Date.now(),
     method,
