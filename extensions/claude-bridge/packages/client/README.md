@@ -65,6 +65,118 @@ example as its own process against a real Bridge server
 checks of every pull request that touches `packages/`), and the release
 workflow attaches the same tarball (`scripts/release/pack-embedding.mjs`).
 
+## Footprint
+
+`node scripts/release/library-metrics.mjs --tarballs <dir> [--baseline <dir> ...]`
+measures the three release libraries from their tarballs (the output of
+`scripts/release/pack-embedding.mjs --out <dir>`, or a release's assets): each
+is installed into a scratch project and measured there.
+
+- Packed and unpacked size, and file count.
+- Cold import: a new Node process per import, median of 7.
+- For this client: heap after import, and heap, RSS and sockets of 10 idle
+  sessions after 3 s against a local WebSocket server that accepts the session
+  socket and never answers.
+
+It prints the tables below. Measured 2026-12-19 on Windows 11, Node 26.15.0:
+`release-1.0.181` and `release-1.0.182` are the release assets, and
+`main-a7cc6a2` is packed from that commit. This client was first released
+with 1.0.182. The socket count is the library's own.
+
+A live chat, measured once on the acceptance stand (2026-12-19, server
+6.3.261 at main a7cc6a2f1; one web-client tab, one Claude turn, then idle):
+
+- The page holds one WebSocket, `/bridge` to the workspace host. Opening a
+  chat adds none.
+- The host holds one session WebSocket to the server per chat.
+- The server process goes from 13 to 23 sockets of every kind (Node `Socket`
+  handles: the CLI's terminal, its MCP stream and hook calls, upstream
+  connections). That is +10 for the running Claude chat, unchanged after the
+  turn and at idle.
+- Closing the chat ends the session socket and the terminal.
+
+Ten open-turn-close cycles followed. Each opened a chat, waited for a Claude
+reply, closed the tab and waited 10 s. Sockets were read inside the
+containers from `/proc/<pid>/fd` and `/proc/net/tcp`:
+
+| After | server process sockets | session sockets | terminals | host → server |
+| --- | ---: | ---: | ---: | ---: |
+| before the first cycle | 17 | 0 | 0 | 2 |
+| each of cycles 1–10 (23–28 while the chat ran) | 17 | 0 | 0 | 2 |
+| 1, 3 and 5 min after the last | 17 | 0 | 0 | 2 |
+| 20 min after the last | 14 | 0 | 0 | 0 |
+
+The count stays flat from the first cycle on, so no session holds a socket
+after it ends. The rest are HTTP keep-alive connections:
+
+- 2 connections from the server to its own port (both ends are in the
+  server process, so 4 sockets). The dashboard background jobs
+  (`core/dashboard/background-jobs.ts`) fetch the server's own API every 2 and
+  5 minutes through Node's global `fetch` pool. undici keeps an idle socket
+  for at most 600 s by default, and the 2-minute usage refresh reuses it
+  before then, so the pool stays at its two connections.
+- Clients on the Windows side of the port forward (podman gateway): 6
+  connections held idle by their callers. The server keeps an idle inbound
+  connection for up to 2 h (`keepAliveTimeout`, `server/src/index.ts`).
+- The workspace host's 2 connections to the server, which it closed after
+  about 15 minutes idle.
+
+#### @kaminide/bridge-workspace-host
+
+| | release-1.0.181 (6.3.258) | main-a7cc6a2 (6.3.261) |
+| --- | ---: | ---: |
+| packed | 370.3 KiB | 391.7 KiB |
+| unpacked | 1467.3 KiB | 1555.0 KiB |
+| files | 4 | 4 |
+| cold import, median (min) | 161.9 ms (138.8) | 169.6 ms (159.7) |
+
+#### @kaminide/bridge-browser-client
+
+| | release-1.0.181 (6.3.258) | main-a7cc6a2 (6.3.261) |
+| --- | ---: | ---: |
+| packed | 74.6 KiB | 109.9 KiB |
+| unpacked | 258.4 KiB | 388.4 KiB |
+| files | 8 | 8 |
+| cold import, median (min) | 7.9 ms (6.7) | 7.7 ms (6.7) |
+
+Where the browser client's +35 KiB packed (+47%) went. Sizes are gzip of
+each file. The JS is split by source module through the source map:
+
+- `index.js.map`: 29.0 → 55.5 KiB, which is three quarters of the growth.
+  The map embeds the full source text (`sourcesContent`) of every module
+  newly bundled from this client.
+- `index.js`: 10.5 → 17.4 KiB. Raw source bytes by module:
+  - `client/transport/http.ts` +10.8 KB and `http-routes.ts` +5.5 KB.
+    `workspace-http.ts` uses `BridgeHttp` for five workspace-host routes;
+    the bundle carries the whole Bridge route table.
+  - Submission validation, +5.4 KB: `submission-validation`,
+    `wire-validation`, `navigation` and `wire-version`. It reaches the
+    bundle only through the `@kamin/bridge-client` root entry that
+    `src/socket.ts` imports. The browser client calls none of it, and tree
+    shaking keeps it because of module-level code.
+  - `wire-versions` +1.9 KB, `message-parts`, `invoke-policy` and
+    `workspace-protocol`. These are the same code as before, now shared with
+    this client (`src/parts.ts`, `src/invoke-policy.ts` and others moved
+    out).
+- `index.d.ts`: +1.6 KiB.
+
+A browser client does not need the embedded source text in its map, the
+routes other than the workspace host's, or the submission validation.
+
+#### @kamin/bridge-client
+
+| | release-1.0.182 (6.3.259) | main-a7cc6a2 (6.3.261) |
+| --- | ---: | ---: |
+| packed | 103.8 KiB | 129.4 KiB |
+| unpacked | 346.5 KiB | 432.0 KiB |
+| files | 121 | 144 |
+| cold import, median (min) | 39.3 ms (37.1) | 43.6 ms (35.8) |
+| heap after import | 721.4 KiB | 752.1 KiB |
+| heap per idle session | 203.7 KiB | 202.7 KiB |
+| RSS per idle session | 204.0 KiB | 292.0 KiB |
+| sockets opened per session | 1.0 | 1.0 |
+| sockets open per idle session | 1.0 | 1.0 |
+
 ## Quick start
 
 ```ts
