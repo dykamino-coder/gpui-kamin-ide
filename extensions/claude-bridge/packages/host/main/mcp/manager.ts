@@ -3,10 +3,10 @@
 // Auto-discovers local Claude MCP configs, discovers tools, forwards tool calls.
 //
 // Transport-specific wire logic lives in ./transports/*.ts.
-// Auto-discovery (plugins / ~/.claude.json / project .mcp.json) lives in ./discovery.ts.
-// Test-log ring buffer helpers live in ./test-log.ts.
+// Auto-discovery (plugins, ~/.claude.json, .mcp.json): ./discovery.ts; test log: ./test-log.ts; start stages: ./start-report.ts.
 
 import { contentCatalog, exposedToolName, publishedPrompt, publishedResource, type ExternalContentCatalog } from './content-catalog'
+import { beginStart, failStart, reachStage, startReport } from './start-report'
 export type { ExternalContentCatalog } from './content-catalog'
 
 import { randomUUID } from 'crypto'
@@ -555,7 +555,7 @@ export class McpServerManager {
       resources: s.resources,
       resourceTemplates: s.resourceTemplates,
       prompts: s.prompts,
-      error: s.error, protocolVersion: s.protocolVersion, revisionRefusal: s.revisionRefusal,
+      error: s.error, protocolVersion: s.protocolVersion, revisionRefusal: s.revisionRefusal, start: startReport(s),
     }))
   }
 
@@ -892,7 +892,7 @@ export class McpServerManager {
     const state = this.servers.get(id)
     if (!state) return
 
-    state.status = 'connecting'
+    state.status = 'connecting'; beginStart(state)
     state.expectedDisconnect = false
     state.error = undefined
     // Явный connect = юзер мог починить путь/конфиг — даём один честный шанс.
@@ -922,7 +922,7 @@ export class McpServerManager {
         await connectStdio(c, id)
       }
       if (signal.aborted || this.disposed) { teardownServer(state); return }
-      state.status = 'connected'
+      state.status = 'connected'; reachStage(state, 'ready')
       // NOT a counter reset. Connecting only proves the transport came up, not
       // that the server works — and resetting here made the backoff unreachable:
       // a server that connects then dies (unity-mcp: connects, its named pipe
@@ -952,7 +952,7 @@ export class McpServerManager {
     } catch (err) {
       if (signal.aborted || this.disposed) { teardownServer(state); return }
       if (state.process || state.config.type === 'ws' || state.config.type === 'sse') teardownServer(state)
-      state.status = 'error'
+      state.status = 'error'; failStart(state, err)
       try {
         const { emitBridgeHookEvent } = await import('../hooks/emit-bridge-event')
         if (signal.aborted || this.disposed) return
@@ -1004,7 +1004,7 @@ export class McpServerManager {
   }
 
   private catalogKey(): string {
-    return JSON.stringify([this.getExternalToolSchemas(), this.getExternalContentCatalog()])
+    return JSON.stringify([this.getExternalToolSchemas(), this.getExternalContentCatalog(), [...this.servers.values()].map(startReport)])
   }
 
   /** Публикация изменений без собственного callback (remove/discovery/warm
