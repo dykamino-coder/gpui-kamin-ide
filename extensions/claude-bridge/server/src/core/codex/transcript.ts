@@ -14,7 +14,7 @@ import {
   type EngineContextFact,
 } from '@kamin/bridge-contracts/engine-accounting'
 import type { ContentBlock, JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
-import { projectActivity, spawnedAgent } from './agent-activity'
+import { projectActivity, toolCards } from './agent-activity'
 import { codexImageBlock } from './codex-media'
 import { setupNotice } from './setup-notice'
 import { noteRowFields } from '../hooks/turn-end'
@@ -147,25 +147,21 @@ export class CodexTranscriptProjector {
       }
       case 'tool.completed': {
         const name = toolName(event.tool)
-        const input = (event.input && typeof event.input === 'object' ? event.input : { value: event.input }) as Record<
-          string,
-          unknown
-        >
         const failed = event.status !== 'completed'
-        return [
-          this.assistant(event, `${event.id}:tool_use`, [{ type: 'tool_use', id: event.id, name, input }]),
-          this.entry(event, `${event.id}:tool_result`, 'user', {
+        return toolCards(event).flatMap(({ id, input, output, asyncAgentId }) => [
+          this.assistant(event, `${id}:tool_use`, [{ type: 'tool_use', id, name, input }]),
+          this.entry(event, `${id}:tool_result`, 'user', {
             role: 'user',
             content: [
               {
                 type: 'tool_result',
-                tool_use_id: event.id,
-                content: resultContent(event.output, failed ? event.error : undefined),
-                ...(failed ? { is_error: true } : spawnedAgent(event)),
+                tool_use_id: id,
+                content: resultContent(output, failed ? event.error : undefined),
+                ...(failed ? { is_error: true } : asyncAgentId ? { asyncAgentId } : {}),
               },
             ],
           }),
-        ]
+        ])
       }
       case 'usage': {
         const e = this.usage(event)
