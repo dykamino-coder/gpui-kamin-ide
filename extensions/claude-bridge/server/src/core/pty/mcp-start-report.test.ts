@@ -2,6 +2,7 @@ import { afterEach, expect, it } from 'vitest'
 import type { PtySession } from '../types/pty'
 import { clearHookNotices, hookNoticeEntries } from '../hooks/hook-notices'
 import { noteServerStarts, serverStarts } from './mcp-start-report'
+import { PROJECT_SESSION_TOOLS } from '../project-sessions/tools'
 
 const session = { id: 'starts' } as PtySession
 afterEach(() => clearHookNotices('starts'))
@@ -44,4 +45,22 @@ it('keeps only well-formed entries of the client report, and nothing for a clien
   ])
   expect(serverStarts(other)).toEqual([{ ...failed, reason: 'r'.repeat(300), tools: 0 }])
   clearHookNotices('other')
+})
+
+it('names a registered tool the gateway refuses to offer, with the reason, once', () => {
+  const refused = { id: 'refused' } as PtySession
+  const taken = PROJECT_SESSION_TOOLS[0]!.name
+  const tools = [{ name: 'lookup' }, { name: 'lookup' }, { name: taken }, { name: 'fine' }]
+  noteServerStarts(refused, undefined, tools)
+  noteServerStarts(refused, undefined, tools)
+  const text = JSON.stringify(hookNoticeEntries('refused'))
+  expect(text).toContain('MCP tool lookup')
+  expect(text).toContain('another server registered the same name first')
+  expect(text).toContain(`MCP tool ${taken}`)
+  expect(text).toContain('its name is taken by a Bridge tool')
+  expect(text).not.toContain('MCP tool fine')
+  expect(
+    hookNoticeEntries('refused').flatMap((entry) => (entry as { hookSummary?: unknown[] }).hookSummary ?? []),
+  ).toHaveLength(2)
+  clearHookNotices('refused')
 })

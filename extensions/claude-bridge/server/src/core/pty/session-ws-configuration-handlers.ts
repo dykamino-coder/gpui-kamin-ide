@@ -100,7 +100,7 @@ export async function handleMcpRegisterExternalTools(
   // the previous name-based merge kept every disappeared old tool.
   const catalogChanged = replaceRegisteredTools(session, externalTools, 'register-external-tools')
   // How far each of the client's servers got in starting: a failure becomes a chat notice (PP-3).
-  noteServerStarts(session, msg.servers)
+  noteServerStarts(session, msg.servers, externalTools)
 
   debugLog('External MCP tools registered', {
     catalogChanged,

@@ -7,6 +7,7 @@
 import type { McpServerStart } from '@kamin/bridge-contracts/types'
 import { flushHookNotices, queueConfigurationNotice } from '../hooks/hook-notices'
 import type { PtySession } from '../types/pty'
+import { refusedExternalTools } from './mcp-session-catalog'
 
 const STAGES = new Set(['spawn', 'initialize', 'tools', 'ready'])
 const STAGE_TEXT: Record<McpServerStart['stage'], string> = {
@@ -49,11 +50,22 @@ export function serverStarts(session: PtySession): readonly McpServerStart[] | u
   return reports.get(session)
 }
 
-export function noteServerStarts(session: PtySession, reported: unknown): void {
-  if (reported === undefined) return
+export function noteServerStarts(
+  session: PtySession,
+  reported: unknown,
+  tools: readonly { name: string }[] = [],
+): void {
+  // Registration: a tool the gateway refuses to offer is named, never silently missing.
+  const refused = refusedExternalTools(tools)
+  for (const { name, reason } of refused)
+    queueConfigurationNotice(session, `MCP tool ${name}`, `is not offered in this chat: ${reason}`)
+  let failed = refused.length > 0
+  if (reported === undefined) {
+    if (failed) flushHookNotices(session)
+    return
+  }
   const starts = read(reported)
   reports.set(session, starts)
-  let failed = false
   for (const start of starts) {
     if (start.ok) continue
     failed = true
