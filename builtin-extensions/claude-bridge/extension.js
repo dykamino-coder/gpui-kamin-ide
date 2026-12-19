@@ -66922,7 +66922,7 @@ function failStart(state, error) {
   const reason = detail && !message.includes(detail) ? `${message}: ${detail}` : message;
   state.start = { ...state.start, stage: state.start?.stage ?? "spawn", failed: reason.slice(0, REASON_CHARS) };
 }
-function startReport(state) {
+function startReport(state, cachedTools) {
   const start = state.start;
   const pluginId = state.config.pluginId;
   return {
@@ -66930,9 +66930,9 @@ function startReport(state) {
     name: state.config.name,
     ...pluginId ? { pluginId } : {},
     stage: start?.stage ?? "spawn",
-    ok: !!start && !start.failed && (start.stage !== "ready" || state.status === "connected"),
-    ...start?.failed ? { reason: start.failed } : !start ? { reason: "not started" } : {},
-    tools: state.tools.length
+    ok: !start || !start.failed && (start.stage !== "ready" || state.status === "connected"),
+    ...start?.failed ? { reason: start.failed } : {},
+    tools: start ? state.tools.length : cachedTools ?? 0
   };
 }
 
@@ -69715,7 +69715,7 @@ var McpServerManager = class _McpServerManager {
       error: s.error,
       protocolVersion: s.protocolVersion,
       revisionRefusal: s.revisionRefusal,
-      start: startReport(s)
+      start: startReport(s, this.lazyCachedSchemasFor(s)?.length)
     }));
   }
   /** Get the resources advertised by a connected server. */

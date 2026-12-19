@@ -27,7 +27,11 @@ export function failStart(state: McpServerState, error: unknown): void {
   state.start = { ...state.start, stage: state.start?.stage ?? 'spawn', failed: reason.slice(0, REASON_CHARS) }
 }
 
-export function startReport(state: McpServerState): McpServerStart {
+/** A server that has not begun a connect has not failed: a stdio server whose
+ *  tools are cached starts at its first call (`cachedTools`, manager.ts
+ *  LAZY_STDIO_MCP), and a cold one may still be queued behind other launches.
+ *  Only a connect that ran and stopped short is a failure. */
+export function startReport(state: McpServerState, cachedTools?: number): McpServerStart {
   const start = state.start
   const pluginId = (state.config as { pluginId?: string }).pluginId
   return {
@@ -35,8 +39,8 @@ export function startReport(state: McpServerState): McpServerStart {
     name: state.config.name,
     ...(pluginId ? { pluginId } : {}),
     stage: start?.stage ?? 'spawn',
-    ok: !!start && !start.failed && (start.stage !== 'ready' || state.status === 'connected'),
-    ...(start?.failed ? { reason: start.failed } : !start ? { reason: 'not started' } : {}),
-    tools: state.tools.length,
+    ok: !start || (!start.failed && (start.stage !== 'ready' || state.status === 'connected')),
+    ...(start?.failed ? { reason: start.failed } : {}),
+    tools: start ? state.tools.length : (cachedTools ?? 0),
   }
 }

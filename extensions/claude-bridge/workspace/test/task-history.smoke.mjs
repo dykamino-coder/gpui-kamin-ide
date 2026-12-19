@@ -114,10 +114,15 @@ test('two chat windows agree on tasks and selected tool history', { timeout: 350
     await fixture.wait(frame => frame.type === 'commands:list')
     fixture.send(sessionId, { type: 'commands:snapshot', snapshot: { sessionId: 'stale', commands: [done] } })
     fixture.send(sessionId, { type: 'commands:snapshot', snapshot: { sessionId, commands: [active, done] } })
+    // A Commands view that mounts or shows again in either window asks for the
+    // snapshot once more (TabCommands.list with force) and every window of the tab
+    // receives it: the same snapshot may repeat, a different one may not.
     for (const page of pages) {
       await page.waitForFunction(() => window.tasks.some(s => s.serverAvailable))
-      assert.deepEqual(await page.evaluate(() => window.tasks.filter(s => s.serverAvailable)),
-        [{ tab: id, sessionId, serverAvailable: true, commands: [done, active] }])
+      const available = await page.evaluate(() => window.tasks.filter(s => s.serverAvailable))
+      for (const snapshot of available) {
+        assert.deepEqual(snapshot, { tab: id, sessionId, serverAvailable: true, commands: [done, active] })
+      }
     }
     await action('clear')
     await fixture.wait(frame => frame.type === 'commands:clear')

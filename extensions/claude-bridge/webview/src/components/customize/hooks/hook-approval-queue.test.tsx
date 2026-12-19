@@ -1,0 +1,87 @@
+// @vitest-environment jsdom
+// 1.0.188 live round, #1919 (4): a plugin hook that waits for approval never
+// runs, so it must never be silently absent. The chat page reviews every
+// waiting plugin in turn and names them once; the Customize page opens one
+// plugin's review only when the Compatibility view asks for it.
+import { render } from 'preact'
+import { act } from 'preact/test-utils'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+
+const toasts = vi.hoisted(() => ({ showToast: vi.fn() }))
+vi.mock('../../../signals/toasts', () => toasts)
+
+const approval = (pluginId: string) => ({
+  pluginId,
+  hooks: [{ event: 'PostToolUse', matcher: 'Bash', handler: { type: 'command', command: 'node count.mjs' }, hash: `${pluginId}-h` }],
+  approvedHashes: [] as string[],
+})
+let container: HTMLDivElement
+let listed: ReturnType<typeof approval>[]
+
+beforeEach(() => {
+  vi.resetModules()
+  toasts.showToast.mockClear()
+  container = document.createElement('div')
+  document.body.append(container)
+  listed = [approval('t188cx@t188local'), approval('t188ok@t188local')]
+  window.kaminBridge = {
+    onPluginHooksAwaitingApproval: () => () => {},
+    hooksListPendingPluginApprovals: vi.fn(async () => listed),
+    hooksSetPluginApproval: vi.fn(async () => ({ ok: true })),
+  } as unknown as Window['kaminBridge']
+})
+afterEach(() => {
+  act(() => { render(null, container) })
+  document.body.replaceChildren()
+})
+
+async function settle(): Promise<void> {
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 5)) })
+}
+const title = () => container.querySelector('#plugin-hook-approval-title')?.textContent ?? null
+const button = (text: string) => Array.from(container.querySelectorAll('button')).find(b => b.textContent?.trim() === text)!
+
+it('names every waiting plugin once at the start, then reviews each in turn', async () => {
+  const { PluginHookApprovalModal } = await import('./PluginHookApprovalModal')
+  act(() => { render(<PluginHookApprovalModal />, container) })
+  await settle()
+  expect(toasts.showToast).toHaveBeenCalledOnce()
+  expect(toasts.showToast.mock.calls[0]![0]).toMatchObject({
+    title: "2 plugins' hooks wait for your approval",
+    message: 't188cx@t188local, t188ok@t188local: their hooks do not run until you allow them.',
+  })
+  expect(title()).toBe('Allow hooks from t188cx@t188local?')
+  await act(async () => { button('Reject all').click() })
+  await settle()
+  expect(title()).toBe('Allow hooks from t188ok@t188local?')
+
+  // A second page of the same session does not repeat the notice.
+  act(() => { render(null, container) })
+  act(() => { render(<PluginHookApprovalModal />, container) })
+  await settle()
+  expect(toasts.showToast).toHaveBeenCalledOnce()
+})
+
+it('says nothing when no plugin waits', async () => {
+  listed = []
+  const { PluginHookApprovalModal } = await import('./PluginHookApprovalModal')
+  act(() => { render(<PluginHookApprovalModal />, container) })
+  await settle()
+  expect(toasts.showToast).not.toHaveBeenCalled()
+  expect(title()).toBeNull()
+})
+
+it('opens only the plugin the Compatibility view asks for on the Customize page', async () => {
+  const { PluginHookApprovalModal } = await import('./PluginHookApprovalModal')
+  const { requestHookApproval } = await import('./hook-approval-queue')
+  act(() => { render(<PluginHookApprovalModal requestedOnly />, container) })
+  await settle()
+  expect(title()).toBeNull()
+  expect(toasts.showToast).not.toHaveBeenCalled()
+  act(() => requestHookApproval('t188ok@t188local'))
+  await settle()
+  expect(title()).toBe('Allow hooks from t188ok@t188local?')
+  await act(async () => { button('Reject all').click() })
+  await settle()
+  expect(title()).toBeNull()
+})
