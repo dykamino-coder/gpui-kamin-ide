@@ -44,10 +44,13 @@ test('a child-agent stream survives tab switches, a late client and a link cut',
   const panel = page => page.getByRole('region', { name: 'AGENTS', exact: true })
   // The panel layout is the workspace's: a late client may already show it.
   // Narrow, as agents.smoke.mjs opens it: the panel then has the page's width.
+  // The narrow layout settles first: a panel seen before the resize may be the wide one.
   async function showAgents(page) {
     await page.setViewportSize({ width: 320, height: 860 })
-    if (await panel(page).waitFor({ timeout: 1500 }).then(() => true, () => false)) return
-    await page.getByRole('button', { name: 'Show Agents', exact: true }).click()
+    const show = page.getByRole('button', { name: 'Show Agents', exact: true })
+    await Promise.race([show.waitFor(), panel(page).waitFor()]).catch(() => {})
+    await sleep(300)
+    if (await show.isVisible()) await show.click()
     await panel(page).waitFor()
   }
   // The side a row is on and how many rows carry its name: one each, never two.
@@ -78,10 +81,10 @@ test('a child-agent stream survives tab switches, a late client and a link cut',
   }
 
   // As agents.smoke.mjs: the main transcript's two Agent calls come first.
-  await showAgents(a)
   send({ type: 'jsonl:status', status: 'watching', replayComplete: true })
   send({ type: 'jsonl:entries', entries: [{ type: 'assistant', uuid: 'spawn', timestamp,
     message: { id: 'msg-spawn', role: 'assistant', content: [spawn('toolu_Alpha', 'Alpha'), spawn('toolu_Beta', 'Beta')] } }] })
+  await showAgents(a)
   await until(a, { Alpha: 'Active', Beta: 'Active' })
   for (let i = 0; i < 4; i++) send(index({ alpha: 'running', beta: 'running', gamma: 'running' }))
   const allRunning = { Alpha: 'Active', Beta: 'Active', Gamma: 'Active' }
