@@ -1,0 +1,54 @@
+// What a Bridge tool call offers the client with `mcp:call`: the permission
+// offer and the post hooks the client can run (PP-1, client-post-hooks.ts).
+// Kept apart from the skip side, which every engine relay imports: building an
+// offer reaches the session core (hook payloads, permissions).
+import type { PostHookCall } from '@kamin/bridge-contracts/hook-decision'
+import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
+import type { PtySession } from '../types/pty'
+import { basePayload } from './bridge-hook-run'
+import { relayCondition } from './hook-condition'
+import { permissionOffer } from './permission-request'
+import { listSession, registeredBy } from './registry'
+import { BRIDGE_TOOL_PREFIX, matcherAccepts, matcherForCli } from './tool-names'
+
+export { noteClientRan } from './client-post-hooks'
+
+const DEFAULT_TIMEOUT_MS = 10 * 60 * 1000
+const POST_EVENTS = new Set(['PostToolUse', 'PostToolUseFailure'])
+
+/** The post hooks of `tool` that the client can run: local command hooks of
+ *  this session's engine whose matcher and condition accept the call. */
+export function postHookOffer(session: PtySession, tool: string, input: Record<string, unknown>) {
+  const cliName = BRIDGE_TOOL_PREFIX + tool
+  const context = { cwd: session.cwd || session.host?.home, home: session.host?.home, bashHome: session.host?.home }
+  const postHooks: PostHookCall[] = []
+  for (const hook of listSession(session.id)) {
+    const handler = hook.handler
+    if (!POST_EVENTS.has(hook.event) || !registeredBy(session, hook) || hook.blockedReason) continue
+    if (handler.type !== 'command' || hook.effectiveHost !== 'local' || handler.async || handler.once) continue
+    const named = matcherAccepts(matcherForCli(hook.event, hook.matcher), cliName) || matcherAccepts(hook.matcher, tool)
+    if (!named || (handler.if !== undefined && !relayCondition(handler.if, tool, [cliName], input, context))) continue
+    postHooks.push({
+      hookId: hook.id,
+      event: hook.event as PostHookCall['event'],
+      command: handler.command,
+      ...(handler.args ? { args: handler.args } : {}),
+      ...(handler.shell ? { shell: handler.shell } : {}),
+      ...(hook.source.kind === 'plugin' ? { pluginId: hook.source.pluginId } : {}),
+      ...(hook.codexToolHook
+        ? { codexToolHook: { source: hook.source.kind, matcher: hook.matcher, handler: hook.handler } }
+        : {}),
+      timeoutMs: (handler.timeout ?? DEFAULT_TIMEOUT_MS / 1000) * 1000,
+      // Each engine's own contract: the Codex and Antigravity relays and plugin
+      // hooks withhold a result their hook could not check; Claude's CLI does not.
+      required: !!capabilitiesOf(session.engine)?.hookMark || hook.source.kind === 'plugin',
+      payload: { ...basePayload(session, hook.event), tool_name: cliName },
+    })
+  }
+  return postHooks.length ? { postHooks } : {}
+}
+
+/** Everything a Bridge tool call offers the client: the permission and post hooks. */
+export function hookOffer(session: PtySession, tool: string, input: Record<string, unknown>) {
+  return { ...permissionOffer(session, tool), ...postHookOffer(session, tool, input) }
+}

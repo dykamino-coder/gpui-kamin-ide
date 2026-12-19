@@ -16,6 +16,7 @@ import { observeAntigravitySubagents } from './antigravity-subagent-hooks'
 import { basePayload } from './bridge-hook-run'
 import { typedPrompt } from './hook-context'
 import { parseHookDecision } from '@kamin/bridge-contracts/hook-decision'
+import { ranForCall } from './client-post-hooks'
 
 const record = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value)
@@ -121,8 +122,7 @@ export function registerAntigravityHooks(
 }
 
 const promptKeys = new WeakMap<PtySession, Map<string, string>>()
-// PostToolUse has no injectSteps field in agy. Keep the original tool result
-// intact and deliver additional context at the next native invocation.
+// PostToolUse has no injectSteps field in agy: keep the tool result, deliver context at the next invocation.
 const pendingContexts = new WeakMap<PtySession, Map<string, string[]>>()
 
 function conversationState<T>(map: WeakMap<PtySession, Map<string, T>>, session: PtySession): Map<string, T> {
@@ -236,7 +236,7 @@ export async function antigravityUserHooks(
       )
         continue
     }
-    if (hook.handler.once && executedOnce.has(hook)) continue
+    if ((hook.handler.once && executedOnce.has(hook)) || ranForCall(session.id, hook, rawName, call.args)) continue
     if (session.launchConfig?.codexHookProtocol !== 1) {
       const reason = 'Hooks require a trusted protocol-v1 client'
       if (event === 'PostToolUse' || event === 'PostToolUseFailure') return { overwriteResult: reason }
