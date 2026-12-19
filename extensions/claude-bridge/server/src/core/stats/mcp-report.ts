@@ -6,7 +6,7 @@ import type {
   McpUsageRow,
   McpServerUsage,
 } from '@kamin/bridge-contracts/mcp-report'
-import { MCP_TOOLS } from '../pty/mcp-tools-defs'
+import { MCP_TOOLS } from '@kamin/bridge-contracts/mcp-tools'
 import { PROJECT_SESSION_TOOLS } from '../project-sessions/tools'
 
 /** Read the durable per-session/tool rollup, never the raw transcript tables. */

@@ -62,13 +62,13 @@ import { awaitMcpTask, cancelMcpTask, createMcpTask, mcpTasks, resolveMcpEndpoin
 import { deliveredByteStream, openToolNotificationStream, type DeliveryFrame } from './mcp-tool-notify'
 import { traceEnd, traceStart } from './mcp-trace'
 import { runPlanModeTool } from './plan-mode-gateway'
-import { GATEWAY_PLAN_TOOLS } from './plan-tool-definitions'
+import { GATEWAY_PLAN_TOOLS } from '@kamin/bridge-contracts/mcp-tools-plan'
 import { getSession, sendMcpCall } from './session-manager'
 import { McpCallInterrupted } from './session-mcp-call'
 
 import { periodic, type Periodic } from '../utils/periodic-timers'
 export { truncateMcpResult, withResultSize } from './mcp-result-size'
-export { MCP_TOOLS } from './mcp-tools-defs' // keep last N entries per session
+export { MCP_TOOLS } from '@kamin/bridge-contracts/mcp-tools' // keep last N entries per session
 
 import { truncateMcpResult } from './mcp-result-size'
 

@@ -15,7 +15,7 @@
 // name to the model, which reads its schema from <appDir>/mcp/bridge/<tool>.json
 // and calls it with `call_mcp_tool` (both pass antigravity-tool-gate.ts).
 import { open } from 'node:fs/promises'
-import { GATEWAY_PLAN_TOOLS } from './plan-tool-definitions'
+import { GATEWAY_PLAN_TOOLS } from '@kamin/bridge-contracts/mcp-tools-plan'
 import { WORKSPACE_SKILLS_TOOL } from './host-declaration'
 import { sessionToolCatalog, type CatalogSource } from './mcp-session-catalog'
 
