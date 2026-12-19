@@ -313,17 +313,15 @@ export function computeContextStats(
 }
 
 /** One amount of the cost chip and the agent it belongs to. */
-export interface CostPart {
-  engine: string
-  text: string
-}
+export interface CostPart { engine: string; text: string }
+/** What the cost chip shows while no engine has reported usage: unknown, never $0.00. */
+export const NO_COST_DATA = 'no data'
 
 /** The chip's cost amounts, each with its agent (the chip draws the agent's
  *  icon before it: the same icons as the engine-switch dividers), and the
- *  tooltip. The chip text is only the icon and the amount; what an amount
- *  means lives in the tooltip, from the engine's price table. Claude lines
- *  (no engine field) show their API cost; every other engine's amount is the
- *  API-equivalent list price, or tokens where no price is published. */
+ *  tooltip. What an amount means lives in the tooltip, from the engine's price
+ *  table: Claude lines (no engine field) show their API cost; every other
+ *  engine's amount is the API-equivalent list price, or tokens without one. */
 export function costDisplay(
   s: Pick<ContextStats, 'cost' | 'engineCosts'>,
   list: readonly AgentEngineInfo[] = engines.value,
@@ -333,6 +331,7 @@ export function costDisplay(
   text: string
   tooltip: string
 } {
+  if (s.cost === 0 && !s.engineCosts.length) return { parts: [], text: NO_COST_DATA, tooltip: 'No usage reported in this conversation yet' }
   const name = (engine: string) =>
     (list.find(info => info.id === engine) ?? KNOWN_ENGINES.find(info => info.id === engine))?.name ?? engine
   const parts: CostPart[] = []

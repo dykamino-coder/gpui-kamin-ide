@@ -6,7 +6,7 @@ import { compactSegments, activeSegmentIdx } from '../../signals/compact-segment
 import { replayProgressByTab } from '../../signals/replay-progress'
 import { costByTab, usageByTab, usageForEngine } from '../../signals/session-usage'
 import { useBridge } from '../../hooks/useBridge'
-import { computeContextStats, costDisplay, type CostPart } from '../../utils/session-cost'
+import { computeContextStats, costDisplay, NO_COST_DATA, type CostPart } from '../../utils/session-cost'
 import { EngineIcon } from '../common/EngineIcon'
 import { engines } from '../../signals/agent'
 import { CHIP_LABEL_STYLE, CHIP_STYLE, METER_TRACK_STYLE, meterFillStyle } from '../input-bar/usage-chip'
@@ -213,6 +213,7 @@ export function SessionStats({ variant = 'strip', meters = true }: { variant?: '
  *  Tabular digits and a minimum width per amount keep the chip from
  *  shifting while a sum grows. */
 export function CostAmounts({ parts }: { parts: CostPart[] }): JSX.Element {
+  if (!parts.length) return <span data-cost-empty style="color:var(--text-disabled);font-weight:600">{NO_COST_DATA}</span>
   return (
     <span style="display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px;font-variant-numeric:tabular-nums;min-width:0">
       {parts.map((p, i) => (
