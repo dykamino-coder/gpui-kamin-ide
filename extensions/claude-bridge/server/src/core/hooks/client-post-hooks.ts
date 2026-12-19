@@ -8,7 +8,20 @@
 // those hooks for that call. A client that does not answer keeps today's path.
 // This file is the skip side every engine relay imports; the offer is call-offer.ts.
 import type { PostHookRun } from '@kamin/bridge-contracts/hook-decision'
-import type { HookExecutionResult, HookInputPayload, RegisteredHook } from './types'
+import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
+import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
+import { readHookOperations, type HookOperation } from '@kamin/bridge-contracts/hook-operations'
+import type { PtySession } from '../types/pty'
+import type {
+  HookEvent,
+  HookExecutionResult,
+  HookInputPayload,
+  HookMatcher,
+  HookSettings,
+  HookSource,
+  RegisteredHook,
+} from './types'
+import { hookBlockedReason, type HookNotice } from './hook-capabilities'
 import { appendExecution } from './audit-log'
 import { getHook } from './registry'
 import { BRIDGE_TOOL_PREFIX } from './tool-names'
@@ -138,4 +151,43 @@ export function ranOnClient(
 ): HookExecutionResult | undefined {
   if (!takeClientRan(sessionId, hookId, String(payload.tool_name ?? ''), payload.tool_input)) return undefined
   return { stdout: '', stderr: '', exitCode: 0, outcome: 'success', durationMs: 0 }
+}
+
+/** The hook operations this session's client executes (PP-4); an older client is read from its flags. */
+export function clientHookOperations(session: Pick<PtySession, 'host' | 'launchConfig'>): HookOperation[] {
+  const host = session.host
+  return readHookOperations(host?.hookOperations, {
+    ...(session.launchConfig?.codexHookProtocol ? { codexHookProtocol: session.launchConfig.codexHookProtocol } : {}),
+    ...(host?.taskCreationProtocol ? { taskCreationProtocol: host.taskCreationProtocol } : {}),
+    ...(host?.taskCompletionProtocol ? { taskCompletionProtocol: host.taskCompletionProtocol } : {}),
+  })
+}
+
+const PRE_EVENTS = new Set(['PreToolUse', 'PermissionRequest'])
+
+/** The engine's selection notices, plus one per hook the client cannot run as it needs (PP-4). They are
+ *  queued with the selection, so they show at session start, before the first tool call. */
+export function withClientGaps(
+  engine: AgentEngineId,
+  selected: { hooks: HookSettings; sourceByMatcher: Map<HookMatcher, HookSource>; notices: HookNotice[] },
+  session: Pick<PtySession, 'host' | 'launchConfig'>,
+): HookNotice[] {
+  const operations = clientHookOperations(session)
+  const relay = !!capabilitiesOf(engine)?.hookMark
+  const gaps: HookNotice[] = []
+  for (const [event, groups] of Object.entries(selected.hooks) as [HookEvent, HookMatcher[]][])
+    for (const group of groups ?? []) {
+      const source = selected.sourceByMatcher.get(group) ?? { kind: 'user' }
+      for (const handler of group.hooks) {
+        if (hookBlockedReason(handler)) continue
+        const reason =
+          relay && PRE_EVENTS.has(event) && !operations.includes('pre-tool')
+            ? 'this client cannot run the hook before a tool call, so matching tools are refused; update KaminIDE or the Bridge client'
+            : (relay || source.kind === 'plugin') && POST_EVENTS.has(event) && !operations.includes('post-tool')
+              ? "this client cannot run the hook on a Bridge tool's result before it leaves the machine: the result reaches the Bridge server first; update KaminIDE or the Bridge client"
+              : undefined
+        if (reason) gaps.push({ event, source, matcher: group.matcher, handler, reason })
+      }
+    }
+  return [...selected.notices, ...gaps]
 }

@@ -15,7 +15,7 @@ import { getUserSyncDir, getProjectSyncDir } from '../sync/storage'
 import { mergeAllHooks } from '../hooks/source-merger'
 import { rewriteHooksForCli } from '../hooks/proxy-rewriter'
 import { bridgeStatusHookMatchers } from '../hooks/bridge-status-hooks'
-import type { HookMatcher } from '../hooks/types'
+import type { HookMatcher, HookSource } from '../hooks/types'
 import { bridgeClaudeMd } from './bridge-default-claude-md'
 import type { HostDeclaration } from './host-declaration'
 import { getDisallowedBuiltinTools } from './session-env'
@@ -136,6 +136,7 @@ export function writeSessionSettings(
   userCwd?: string,
   bearerHash?: string,
   mcpEndpoint?: { id: string; token: string },
+  launch?: import('../types/pty').SessionConfig,
 ): string {
   const port = config.port
   const mcpUrl = `http://127.0.0.1:${port}/mcp/${mcpEndpoint?.id ?? sessionId}`
@@ -193,11 +194,9 @@ export function writeSessionSettings(
   // The relay credential is NOT interpolated here: it reaches the hook child
   // through the CLI's environment (HOOK_RELAY_TOKEN_ENV), so settings.json and
   // every surface that echoes the declaration stay free of the Bearer value.
-  const rewrittenHooks = rewriteHooksForCli(
-    sessionId,
-    merged.hooks,
-    (m) => merged.sourceByMatcher.get(m) ?? { kind: 'user' },
-  )
+  const sourceOf = (m: HookMatcher): HookSource => merged.sourceByMatcher.get(m) ?? { kind: 'user' }
+  const client = launch && { host: launch.host, launchConfig: launch }
+  const rewrittenHooks = rewriteHooksForCli(sessionId, merged.hooks, sourceOf, client)
 
   const settings: Record<string, unknown> = {
     permissions: { deny: settingsDenyRules() },
