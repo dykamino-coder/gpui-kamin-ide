@@ -55493,7 +55493,7 @@ var McpTaskExecutor = class {
   }
   async offer(msg, transport) {
     if (!transport.current() || !msg.taskOwner || msg.taskOwner !== transport.owner || msg.executorId !== await this.id() || !transport.current()) return;
-    const claim = await this.journal.claim(msg.taskOwner, msg.requestId);
+    const claim = await this.journal.claim(msg.taskOwner, msg.requestId, msg.rerunLost === true);
     this.announce(msg, claim, transport);
     if (msg.cancelRequested) this.cancel(msg.taskOwner, msg.requestId);
     if (claim.state !== "new") return;
@@ -55522,7 +55522,7 @@ var McpTaskExecutor = class {
           taskOwner: msg.taskOwner,
           requestId: msg.requestId,
           executorId: msg.executorId,
-          state: claim.state === "indeterminate" ? "indeterminate" : claim.state === "acknowledged" ? "acknowledged" : "running"
+          state: claim.state === "indeterminate" || claim.state === "lost" || claim.state === "acknowledged" ? claim.state : "running"
         });
       } catch (error) {
         console.warn("[Bridge] MCP receipt delivery failed; next offer retries", error);
@@ -57978,7 +57978,7 @@ var McpExecutorJournal = class {
     const existing = this.entries.get(key2);
     if (existing?.state === "acknowledged") return { state: "acknowledged" };
     if (existing?.state === "completed") return { state: "completed", outcome: existing.outcome };
-    if (existing) return { state: this.active.has(key2) ? "running" : "indeterminate" };
+    if (existing) return { state: this.active.has(key2) ? "running" : this.lost(existing) ? "lost" : "indeterminate" };
     return void 0;
   }
   status(owner2, requestId) {
@@ -57988,10 +57988,20 @@ var McpExecutorJournal = class {
       return await this.lookup(key2) ?? { state: "indeterminate" };
     });
   }
-  claim(owner2, requestId) {
+  /** A run another process claimed and that process is gone: nothing can finish it. */
+  lost(entry) {
+    return entry.state === "running" && entry.runner !== void 0 && entry.runner !== this.store.runner?.() && this.store.runnerGone?.(entry.runner) === true;
+  }
+  /** `rerunLost`: the server re-offers a lost run of a tool that only reads; it runs again here. */
+  claim(owner2, requestId, rerunLost = false) {
     return this.run(async () => {
       const key2 = this.key(owner2, requestId);
       const existing = await this.lookup(key2);
+      if (existing?.state === "lost" && rerunLost) {
+        await this.persist(key2, { owner: owner2, requestId, state: "running", ...this.runnerField() });
+        this.active.set(key2, void 0);
+        return { state: "new" };
+      }
       if (existing) return existing;
       const reservation = reservationBytes();
       let temporaryBytes = 0;
@@ -58000,7 +58010,7 @@ var McpExecutorJournal = class {
       }
       const reserved = this.entries.bytes + this.unreadable.size * reservation + temporaryBytes;
       if (reserved + reservation > EXECUTOR_LIMITS.bytes) throw new Error("MCP executor journal is full; awaiting acknowledgement or available storage");
-      const entry = { owner: owner2, requestId, state: "running" };
+      const entry = { owner: owner2, requestId, state: "running", ...this.runnerField() };
       if (!await this.persist(key2, entry, true)) {
         this.unreadable.add(key2);
         return await this.lookup(key2) ?? { state: "indeterminate" };
@@ -58008,6 +58018,9 @@ var McpExecutorJournal = class {
       this.active.set(key2, void 0);
       return { state: "new" };
     });
+  }
+  runnerField() {
+    return this.store.runner ? { runner: this.store.runner() } : {};
   }
   attachCancellation(owner2, id, cancel) {
     this.active.set(this.key(owner2, id), cancel);
@@ -58163,7 +58176,17 @@ function nodeJournalStore(directory) {
     },
     hash: (text5) => (0, import_node_crypto6.createHash)("sha256").update(text5).digest("hex"),
     uuid: () => (0, import_node_crypto6.randomUUID)(),
-    byteLength: (text5) => Buffer.byteLength(text5)
+    byteLength: (text5) => Buffer.byteLength(text5),
+    runner: () => process.pid,
+    // Only a process known to be absent is gone; a denial (EPERM) or anything unclear counts as alive.
+    runnerGone: (runner) => {
+      try {
+        process.kill(runner, 0);
+        return false;
+      } catch (error) {
+        return error.code === "ESRCH";
+      }
+    }
   };
 }
 var McpExecutorJournal2 = class extends McpExecutorJournal {
