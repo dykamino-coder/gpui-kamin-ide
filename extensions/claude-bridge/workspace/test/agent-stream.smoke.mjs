@@ -29,9 +29,6 @@ test('a child-agent stream survives tab switches, a late client and a link cut',
   const timestamp = new Date().toISOString()
   const type = 'general-purpose'
   const spawn = (id, description) => ({ type: 'tool_use', name: 'Agent', id, input: { subagent_type: type, description } })
-  send({ type: 'jsonl:status', status: 'watching', replayComplete: true })
-  send({ type: 'jsonl:entries', entries: [{ type: 'assistant', uuid: 'spawn', timestamp,
-    message: { id: 'msg-spawn', role: 'assistant', content: [spawn('toolu_Alpha', 'Alpha'), spawn('toolu_Beta', 'Beta')] } }] })
   // Alpha's own transcript spawns Gamma: the index carries that row with Alpha.
   const index = states => ({ type: 'jsonl:status', status: 'watching', replayComplete: true, segmentIndex: {
     boundaries: [], counts: [1], childAgents: [
@@ -73,10 +70,15 @@ test('a child-agent stream survives tab switches, a late client and a link cut',
       if (JSON.stringify(seen) === JSON.stringify(expected)) return
       await sleep(100)
     }
-    assert.deepEqual(seen, expected)
+    assert.deepEqual(seen, expected, `panel: ${await panel(page).innerText().catch(e => String(e))}`)
   }
 
+  // As agents.smoke.mjs: the main transcript's two Agent calls come first.
   await showAgents(a)
+  send({ type: 'jsonl:status', status: 'watching', replayComplete: true })
+  send({ type: 'jsonl:entries', entries: [{ type: 'assistant', uuid: 'spawn', timestamp,
+    message: { id: 'msg-spawn', role: 'assistant', content: [spawn('toolu_Alpha', 'Alpha'), spawn('toolu_Beta', 'Beta')] } }] })
+  await until(a, { Alpha: 'Active', Beta: 'Active' })
   working(true)
   for (let i = 0; i < 4; i++) send(index({ alpha: 'running', beta: 'running', gamma: 'running' }))
   const allRunning = { Alpha: 'Active', Beta: 'Active', Gamma: 'Active' }
