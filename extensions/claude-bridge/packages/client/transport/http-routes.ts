@@ -3,6 +3,8 @@
 // (BridgeHttp.call in ./http.ts); a test holds every entry to a route
 // the server (or, for `workspace`, the browser workspace host) registers.
 
+import { WORKSPACE_ROUTES } from './workspace-routes.js'
+
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 export interface HttpRoute {
   readonly method: HttpMethod
@@ -93,11 +95,7 @@ export const HTTP_ROUTES = {
   'sync.project': post('/api/sync/:tokenId/project'),
   'sync.remove': { method: 'DELETE', path: '/api/sync/:tokenId' },
   // Browser workspace host
-  'workspace.session': { method: 'GET', path: '/auth/session', host: 'workspace' },
-  'workspace.login': { method: 'POST', path: '/auth/login', host: 'workspace' },
-  'workspace.logout': { method: 'POST', path: '/auth/logout', host: 'workspace' },
-  'workspace.preview.state': { method: 'GET', path: '/preview/state', host: 'workspace' },
-  'workspace.preview.unmount': { method: 'POST', path: '/preview/unmount', host: 'workspace' },
+  ...WORKSPACE_ROUTES,
 } as const satisfies Record<string, HttpRoute>
 
 export type HttpRouteName = keyof typeof HTTP_ROUTES
