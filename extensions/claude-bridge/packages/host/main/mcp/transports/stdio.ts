@@ -6,6 +6,7 @@
 // per-line into the UI log pane so non-devs can diagnose boot failures.
 
 import { spawn } from 'child_process'
+import { reachStage } from '../start-report'
 import { type McpResult, errorResult, externalToolResult } from '../tool-result'
 import { collectMcpList } from '../pagination'
 import type { McpServerState, TransportContext } from './context'
@@ -55,7 +56,6 @@ export async function connectStdio(ctx: TransportContext, id: string): Promise<v
       cwd,
     })
 
-
     let settled = false
     const timeout = setTimeout(() => {
       if (settled) return
@@ -89,7 +89,7 @@ export async function connectStdio(ctx: TransportContext, id: string): Promise<v
     // frame (Cyrillic tool results arrived corrupted).
     proc.stdout?.setEncoding('utf8')
     proc.stderr?.setEncoding('utf8')
-    ctx.appendLog(id, 'info', `[stdio] spawned pid=${proc.pid ?? 'n/a'}`)
+    ctx.appendLog(id, 'info', `[stdio] spawned pid=${proc.pid ?? 'n/a'}`); if (proc.pid !== undefined) reachStage(state, 'initialize')
 
     let stderrBuf = ''
     // Circuit breaker: some MCP servers (e.g. unity-mcp) hammer their own
@@ -165,7 +165,7 @@ export async function connectStdio(ctx: TransportContext, id: string): Promise<v
         } else if (stderrConsoleCount === STDERR_CONSOLE_LIMIT + 1) {
           console.info(`[MCP ${state.config.name}] stderr: …дальше только в панель логов`)
         }
-        ctx.appendLog(id, 'stderr', line)
+        ctx.appendLog(id, 'stderr', line); if (state.start) state.start.lastStderr = line.trim()
       }
     })
 
