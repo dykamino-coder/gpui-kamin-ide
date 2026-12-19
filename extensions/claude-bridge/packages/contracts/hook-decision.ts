@@ -94,3 +94,52 @@ export function foldDecisions(decisions: readonly { decision: HookDecision; requ
   if (contexts.length) out.additionalContext = contexts.join('\n\n')
   return out
 }
+
+/** A PostToolUse or PostToolUseFailure hook the server hands to the client
+ *  with `mcp:call`: the client runs it on the result before the result leaves
+ *  the machine (`hook:execute` fields; the payload lacks the result). */
+export interface PostHookCall {
+  hookId: string
+  event: 'PostToolUse' | 'PostToolUseFailure'
+  command: string
+  args?: string[]
+  shell?: string
+  pluginId?: string
+  codexToolHook?: Record<string, unknown>
+  timeoutMs: number
+  /** A failure (crash, timeout, invalid output) withholds the result. */
+  required: boolean
+  payload: Record<string, unknown>
+}
+
+/** What the client reports for each post hook it ran, so no engine runs it again. */
+export interface PostHookRun {
+  hookId: string
+  outcome: HookOutcome['outcome']
+  exitCode: number
+  durationMs: number
+}
+
+/** A tool result as the model sees it: an MCP result as it is, anything else as text. */
+export function asToolResult(output: unknown): Record<string, unknown> {
+  const value = record(output)
+  if (value && Array.isArray(value.content)) return value
+  return { content: [{ type: 'text', text: typeof output === 'string' ? output : JSON.stringify(output) }] }
+}
+
+/** The result after a folded post-hook decision: withheld on a denial, replaced
+ *  by the hook's output, with any hook context as a last text block. */
+export function applyPostDecision(
+  result: unknown,
+  decision: HookDecision,
+  refusal: (reason: string | undefined) => string,
+  context: readonly (string | undefined)[] = [],
+): unknown {
+  if (decision.verdict === 'deny') return { isError: true, content: [{ type: 'text', text: refusal(decision.reason) }] }
+  const notes = [...context, decision.additionalContext].filter(Boolean)
+  if (decision.updatedOutput === undefined && !notes.length) return result
+  const output = decision.updatedOutput !== undefined ? asToolResult(decision.updatedOutput) : record(result)
+  if (!notes.length || !Array.isArray(output?.content)) return output
+  return { ...output, content: [...output.content, { type: 'text', text: `Hook context: ${notes.join('\n\n')}` }] }
+}
+
