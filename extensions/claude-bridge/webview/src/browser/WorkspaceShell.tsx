@@ -31,7 +31,10 @@ export function WorkspaceShell() {
   // Compact navigation belongs to this view. Never rewrite the shared desktop layout on resize.
   const [screen] = useState(() => window.matchMedia('(max-width: 840px)'))
   const [compact, setCompact] = useState(screen.matches)
-  const [panel, setPanel] = useState<Panel>('chat')
+  // The compact view shows one panel per session tab: a panel the user opened is still open when they come back.
+  const [panels, setPanels] = useState<Record<string, Panel>>({})
+  const panel = panels[activeTabId.value ?? ''] ?? 'chat'
+  const setPanel = (next: Panel) => setPanels(all => Object.fromEntries([...tabs.peek().filter(tab => tab.id in all).map(tab => [tab.id, all[tab.id]!] as const), [activeTabId.peek() ?? '', next]]))
   const [section, setSection] = useState<AgentSection>('agents')
   const [drawer, setDrawer] = useState(false)
   const settingsPanels = useSettingsPanels(settings, compact ? drawer : state.sidebarVisible, () => setDrawer(false))
@@ -40,8 +43,8 @@ export function WorkspaceShell() {
     screen.addEventListener('change', resize)
     return () => screen.removeEventListener('change', resize)
   }, [screen])
-  const openChat = () => { setDrawer(false); setPanel('chat') }
-  useLayoutEffect(openChat, [activeTabId.value])
+  const closeDrawer = () => setDrawer(false)
+  useLayoutEffect(closeDrawer, [activeTabId.value])
   const toggleSidebar = () => compact ? setDrawer(!drawer) : updateShell({ type: 'sidebar', visible: !state.sidebarVisible })
   const showSettings = () => { sidebarMode.value = 'customize'; activeCustomizePanel.value = 'settings'; setDrawer(true) }
   const panelClass = (id: Panel) => compact && !settings && !drawer && panel === id ? 'ws-icon selected' : 'ws-icon'
@@ -92,7 +95,7 @@ export function WorkspaceShell() {
     <header class="ws-topbar">
       <div class="ws-logo" title="KaminIDE"><img src={kaminoid} alt="KaminIDE" width={26} height={26} /></div>
       <button class="ws-icon" aria-label="Toggle sessions sidebar" onClick={toggleSidebar}><i class="fas fa-table-columns" /></button>
-      <SessionTabs onOpen={openChat} />
+      <SessionTabs onOpen={closeDrawer} />
       <button class="ws-command-search" onClick={() => window.dispatchEvent(new CustomEvent('workspace:command-palette'))}><i class="fas fa-magnifying-glass" />Type a command…<kbd>Ctrl Shift P</kbd></button>
       {!compact && <button class="ws-icon" title="Restore panel layout" aria-label="Restore panel layout" onClick={restoreLayout}><i class="fas fa-border-all" /></button>}
       <button class="ws-icon" title="Toggle theme" aria-label="Toggle theme" onClick={toggleTheme}><i class={'fas ' + (resolvedTheme.value === 'dark' ? 'fa-moon' : 'fa-sun')} /></button>
@@ -106,7 +109,7 @@ export function WorkspaceShell() {
         {more && <div class="ws-more-menu"><button onClick={() => { window.dispatchEvent(new CustomEvent('workspace:command-palette')); setMore(false) }}>Commands</button><button onClick={() => { showSettings(); setMore(false) }}>Settings</button></div>}
       </nav>
       {(compact ? drawer : state.sidebarVisible) && <div class="ws-sidebar-frame">
-        <div hidden={settings}><SessionSidebar onOpen={openChat} /></div>
+        <div hidden={settings}><SessionSidebar onOpen={closeDrawer} /></div>
         {settings && settingsPanels.navigation}
         <div class="ws-sidebar-resize" role="separator" aria-label="Resize sessions sidebar" aria-orientation="vertical" tabIndex={0} onPointerDown={resizeSidebar}
           onKeyDown={e => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); updateShell({ type: 'resize', sidebarWidth: Math.max(200, Math.min(600, state.sidebarWidth + (e.key === 'ArrowRight' ? 20 : -20))) }) } }} />
