@@ -91,7 +91,7 @@ export function registerAntigravityHooks(
   if (!session.bearerHash) return
   try {
     const merged = prepared ?? prepareAntigravityHooks(session.bearerHash, session.cwd)
-    queueHookNotices(session.id, 'antigravity', withClientGaps('antigravity', merged, session))
+    queueHookNotices(session.id, 'antigravity', withClientGaps('antigravity', merged, session, session.id))
     flushHookNotices(session)
     const next = declarations(merged)
     const existing = listSession(session.id).filter((hook) => hook.antigravityHook)

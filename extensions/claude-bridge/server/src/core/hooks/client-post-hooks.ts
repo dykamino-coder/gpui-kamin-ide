@@ -9,6 +9,7 @@
 // This file is the skip side every engine relay imports; the offer is call-offer.ts.
 import type { PostHookRun } from '@kamin/bridge-contracts/hook-decision'
 import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
+import { noteForModel } from '../pty/mcp-start-report'
 import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
 import { readHookOperations, type HookOperation } from '@kamin/bridge-contracts/hook-operations'
 import type { PtySession } from '../types/pty'
@@ -171,6 +172,7 @@ export function withClientGaps(
   engine: AgentEngineId,
   selected: { hooks: HookSettings; sourceByMatcher: Map<HookMatcher, HookSource>; notices: HookNotice[] },
   session: Pick<PtySession, 'host' | 'launchConfig'>,
+  sessionId?: string,
 ): HookNotice[] {
   const operations = clientHookOperations(session)
   const relay = !!capabilitiesOf(engine)?.hookMark
@@ -188,6 +190,15 @@ export function withClientGaps(
               : undefined
         if (reason) gaps.push({ event, source, matcher: group.matcher, handler, reason })
       }
+    }
+  // The model hears it once too (PP-3's note route): a plugin's hook that cannot run is not silently missing.
+  if (sessionId)
+    for (const gap of gaps) {
+      const owner = gap.source.kind === 'plugin' ? `plugin ${gap.source.pluginId}` : 'the user settings'
+      noteForModel(
+        sessionId,
+        `Bridge note: a ${gap.event} hook of ${owner} does not run as it needs in this chat: ${gap.reason}.`,
+      )
     }
   return [...selected.notices, ...gaps]
 }

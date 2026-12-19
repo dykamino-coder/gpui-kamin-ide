@@ -44,7 +44,7 @@ export function rewriteHooksForCli(
 ): HookSettings {
   const selected = selectEngineHooks('claude', hooks, sourceFn)
   // With the client known, a hook it cannot run as needed gets its notice too (PP-4).
-  queueHookNotices(sessionId, 'claude', client ? withClientGaps('claude', selected, client) : selected.notices)
+  queueHookNotices(sessionId, 'claude', client ? withClientGaps('claude', selected, client, sessionId) : selected.notices)
   const annotated = registerSessionHooks(sessionId, selected.hooks, (m) => selected.sourceByMatcher.get(m)!)
   for (const hook of annotated.values()) {
     if (hookCapability('claude', hook.event).mode === 'bridge') hook.bridgeHook = true
