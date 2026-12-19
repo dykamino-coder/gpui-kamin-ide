@@ -101,12 +101,12 @@ export function codexAgentRoles(
   reject?: ConfigurationRejection,
 ): TomlTable {
   if (!session.bearerHash) return {}
-  const prefix = engineDescriptor('codex').mcpToolPrefix
+  const naming = engineDescriptor('codex').mcpTool
   const roles: TomlTable = {}
   const files: Array<[string, string]> = []
   for (const source of sources(session.bearerHash, session.cwd)) {
     try {
-      const text = fs.readFileSync(source.file, 'utf8').replaceAll('mcp__user-tools__', prefix)
+      const text = naming.fromClaude(fs.readFileSync(source.file, 'utf8'))
       const { meta, body } = parseUserFrontmatter(text, source.file)
       const own =
         typeof meta.name === 'string' && meta.name.trim() ? meta.name.trim() : path.basename(source.file, '.md')
