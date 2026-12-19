@@ -10,34 +10,30 @@
 // tools the large built-in ones (Read, Edit, Glob, Grep, Bash, PowerShell) were
 // the ones dropped, and the chat could not touch a file.
 //
-// Reserve up-front space for common client tools and Bridge's plan/skills
-// tools. Specialist tools use the same discovery as external tools: agy lists each
-// name to the model, which reads its schema from <appDir>/mcp/bridge/<tool>.json
-// and calls it with `call_mcp_tool` (both pass antigravity-tool-gate.ts).
+// Lazy mode declares the shared up-front set (config/tool-schemas.ts
+// upFrontTool: the core file and shell tools and the interactive tools), the
+// common client tools reserved since 06.12 (AGY_RESERVED) and Bridge's
+// plan/skills tools. Every other tool uses the discovery external tools use:
+// agy lists each name to the model, which reads its schema from
+// <appDir>/mcp/bridge/<tool>.json and calls it with `call_mcp_tool` (both pass
+// antigravity-tool-gate.ts).
 import { open } from 'node:fs/promises'
 import { GATEWAY_PLAN_TOOLS } from '@kamin/bridge-contracts/mcp-tools-plan'
 import { WORKSPACE_SKILLS_TOOL } from './host-declaration'
 import { sessionToolCatalog, type CatalogSource } from './mcp-session-catalog'
-import { antigravityAllEager, TOOL_SCHEMA_MODE, type ToolSchemaMode } from '../config/tool-schemas'
+import { antigravityAllEager, TOOL_SCHEMA_MODE, upFrontTool, type ToolSchemaMode } from '../config/tool-schemas'
 
-const ON_DEMAND_BUILTINS = new Set([
-  'preview_mount',
-  'preview_update',
-  'preview_unmount',
-  'LspDefinition',
-  'LspReferences',
-  'LspHover',
-  'LspDiagnostics',
-  'EnterWorktree',
-  'ExitWorktree',
-  'NotebookEdit',
-  'ShowWidget',
-  'PushNotification',
-])
+/** Kept up front on agy beyond the shared set until a live agy pass shows the
+ *  06.12 case holds without them. */
+const AGY_RESERVED = new Set(['BashOutput', 'KillShell', 'WebFetch', 'TodoList', 'TodoWrite'])
+
+function agyUpFront(name: string): boolean {
+  return upFrontTool(name) || AGY_RESERVED.has(name)
+}
 
 // Only check for dropped declarations among tools requested at startup.
 export function eagerBuiltin(tool: { name: string }): boolean {
-  return antigravityAllEager() || !ON_DEMAND_BUILTINS.has(tool.name)
+  return antigravityAllEager() || agyUpFront(tool.name)
 }
 
 const ALWAYS_LOADED = new Set([...GATEWAY_PLAN_TOOLS.map((tool) => tool.name), WORKSPACE_SKILLS_TOOL.name])
@@ -57,7 +53,7 @@ export function antigravityToolLoading(
   const { tools, builtinTools } = sessionToolCatalog(source)
   if (antigravityAllEager(schemas)) return { eager: tools.map((tool) => tool.name), onDemand: [] }
   const always = new Set([
-    ...builtinTools.filter((tool) => !ON_DEMAND_BUILTINS.has(tool.name)).map((tool) => tool.name),
+    ...builtinTools.filter((tool) => agyUpFront(tool.name)).map((tool) => tool.name),
     ...ALWAYS_LOADED,
   ])
   const eager: string[] = []
