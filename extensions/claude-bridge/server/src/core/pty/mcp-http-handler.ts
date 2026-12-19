@@ -401,7 +401,7 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
       // host has no executor for it, so the call ends here with the reason.
       if (session.host && isUndeclaredBuiltin(session.host, toolName)) {
         const message = undeclaredToolMessage(session.host, toolName)
-        logMcpRequest(session, `tools/call:${toolName}`, 'error', message)
+        logMcpRequest(session, `tools/call:${toolName}`, 'error', `Unknown tool: ${toolName}: ${message}`)
         return jsonResponse(jsonRpcError(body.id, -32602, message), 400)
       }
 
