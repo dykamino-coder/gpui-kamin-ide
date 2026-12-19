@@ -41,7 +41,7 @@ it('sends the masked result and never the raw one, and says which hooks ran', as
     return answer({ hookSpecificOutput: { hookEventName: 'PostToolUse', updatedToolOutput: response.replace(SECRET, '***') } })
   })
   let tail = ''
-  ctx.commandsChanged = () => { tail = ctx.pendingMcpCalls.get('call')?.output?.last() ?? tail }
+  Object.assign(ctx, { commandsChanged: () => { tail = ctx.pendingMcpCalls.get('call')?.output?.last() ?? tail } })
   await handleMcpCall(ctx, { requestId: 'call', toolName: 'Bash', input: { command: 'cat .env' }, postHooks: [hook('mask')] } as never)
   // The hook saw the raw result, with the call's identity.
   expect(seen[0]).toMatchObject({ type: 'hook:execute', hookId: 'mask', payload: { tool_use_id: 'call', tool_input: { command: 'cat .env' } } })
@@ -68,7 +68,7 @@ it('withholds the result when a required hook cannot check it, and keeps it for 
 
 it('runs the failure hooks on a failed call and blocks with the reason', async () => {
   execute.mockResolvedValue({ isError: true, content: [{ type: 'text', text: SECRET }] })
-  const run = vi.fn(async () => answer({ decision: 'block', reason: 'not for the model' }))
+  const run = vi.fn(async (_frame: Record<string, unknown>) => answer({ decision: 'block', reason: 'not for the model' }))
   const { ctx, delivered, leaked } = setup(run)
   await handleMcpCall(ctx, { requestId: 'f', toolName: 'Bash', input: {}, postHooks: [hook('ok'), hook('fail', false, 'PostToolUseFailure')] } as never)
   expect(run).toHaveBeenCalledTimes(1)
