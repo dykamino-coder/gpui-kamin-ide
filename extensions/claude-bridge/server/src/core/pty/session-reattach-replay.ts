@@ -45,7 +45,8 @@ export function replayReattachedSession(session: PtySession): void {
 }
 
 /** The other side of a reattach: the detach window lapsed and no client of the tab came back.
- *  Its client-run calls are settled first, while the session still names its tasks; then it ends. */
+ *  It ends at once; its client-run calls are settled by the endpoint the session keeps after it ends. */
 export function endAbandonedSession(session: PtySession, graceMs: number, end: () => void): void {
-  void settleAbandonedTasks(session, graceMs).finally(end)
+  void settleAbandonedTasks(session, graceMs)
+  end()
 }
