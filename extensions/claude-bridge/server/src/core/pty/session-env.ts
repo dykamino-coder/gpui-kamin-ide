@@ -11,9 +11,9 @@ import { BASH_HOME_ENV } from '../hooks/hook-environment'
 import { injectProxyEnv } from '../config/settings'
 import { config, DEFAULT_SESSION_MODEL } from '../config'
 import type { SessionConfig } from '../types/pty'
-import { BRIDGE_ONLY_MCP_TOOLS, NATIVE_REPLACED_TOOL_NAMES } from './mcp-tools-defs'
+import { BRIDGE_ONLY_MCP_TOOLS, NATIVE_REPLACED_TOOL_NAMES } from '@kamin/bridge-contracts/mcp-tools'
 import { buildSystemPrompt } from './system-prompt'
-import { claudeOutputGuidance } from './shell-contract'
+import { claudeOutputGuidance } from '@kamin/bridge-contracts/mcp-tools-shell'
 
 export { buildSystemPrompt }
 

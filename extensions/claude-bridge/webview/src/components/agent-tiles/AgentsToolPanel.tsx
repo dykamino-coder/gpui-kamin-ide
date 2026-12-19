@@ -3,8 +3,7 @@ import { DownloadJsonlButton } from '../chat-header/DownloadJsonlButton'
 import type { JSX } from 'preact'
 import { useState, useEffect, useMemo, useRef } from 'preact/hooks'
 import { segmentIndexByTab } from '../../signals/all-segments'
-import { createAgentTree, parseAgentEntriesInto } from '../../hooks/useAgentTree'
-import { adoptChildIndex } from '../../hooks/child-agents'
+import { archivedAgents } from '../../hooks/child-agents'
 import { tabAgentTrees, tabAgentHistory, agentIdentity, agentEntriesWithLive, agentTranscriptDownloadId, agentTranscriptSelection, type AgentInfo } from '../../signals/agents'
 import { partitionAgents, type PartitionSide, type TeamView } from '../../signals/agent-partition'
 import { jsonlEntriesByTab } from '../../signals/jsonl'
@@ -35,14 +34,8 @@ export function AgentsToolPanel(): JSX.Element {
   const tree = tabId ? tabAgentTrees.value.get(tabId) : undefined
   const history = (tabId ? tabAgentHistory.value.get(tabId) : undefined) ?? []
   const { agentRows: rows, childAgents } = (tabId && segmentIndexByTab.value.get(tabId)) || {}
-  const archived = useMemo(() => {
-    if (!rows?.length) return []
-    const snapshot = createAgentTree()
-    parseAgentEntriesInto(snapshot, rows)
-    if (childAgents) adoptChildIndex(snapshot, childAgents) // finished children at any depth
-    // A receipt alone cannot prove the child is still running after a restart.
-    return [...snapshot.pendingAgentCalls.values()].filter(agent => agent.status !== 'running').reverse()
-  }, [rows, childAgents])
+  const archived = useMemo(() => archivedAgents(rows, childAgents), [rows, childAgents])
+
   const partition = partitionAgents(tree, archived.length ? [...history, ...archived] : history)
 
   const bridge = useBridge()
