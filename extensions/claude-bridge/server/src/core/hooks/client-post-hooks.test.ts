@@ -74,10 +74,31 @@ it("takes from the client's report only this session's post hooks", () => {
   expect(takeClientRan(own.id, 'unknown', 'Bash', {})).toBe(false)
 })
 
-it('keeps a once hook on the native path, where its bookkeeping lives', () => {
+it('runs a once hook one time per session: on the client, held while a call has it, never again by a relay', () => {
   const own = session('antigravity')
-  register(own, 'antigravityHook', { once: true })
-  expect(hookOffer(own, 'Bash', {}).postHooks?.map((hook) => hook.command)).toEqual(['mask'])
+  const { id } = register(own, 'antigravityHook', { once: true })
+  const names = (input: Record<string, unknown>) => hookOffer(own, 'Bash', input).postHooks?.map((hook) => hook.command)
+  expect(names({ n: 1 })).toEqual(['mask', 'on-failure'])
+  // Held by the first call: a concurrent call does not get it, and a relay does not run it.
+  expect(names({ n: 2 })).toEqual(['mask'])
+  expect(takeClientRan(own.id, id('on-failure'), 'mcp__user-tools__Bash', { n: 2 })).toBe(true)
+  // The first call reports it ran: spent for the session.
+  noteClientRan(own.id, 'Bash', { n: 1 }, { ran: [{ hookId: id('on-failure') }] })
+  expect(takeClientRan(own.id, id('on-failure'), 'mcp__user-tools__Bash', { n: 1 })).toBe(true)
+  expect(names({ n: 3 })).toEqual(['mask'])
+  expect(takeClientRan(own.id, id('on-failure'), 'mcp__user-tools__Bash', { n: 3 })).toBe(true)
+})
+
+it('releases a once hook the client did not run, and a relay that runs it first spends it for the client', () => {
+  const own = session('codex')
+  const { id } = register(own, ENGINES.codex, { once: true })
+  expect(hookOffer(own, 'Bash', { n: 1 }).postHooks?.map((hook) => hook.command)).toEqual(['mask', 'on-failure'])
+  // Settled without running it: free again.
+  noteClientRan(own.id, 'Bash', { n: 1 }, { ran: [] })
+  // A relay runs it first (a call the client did not hold), so the client is never offered it.
+  expect(takeClientRan(own.id, id('on-failure'), 'Write', { n: 2 })).toBe(false)
+  expect(hookOffer(own, 'Bash', { n: 3 }).postHooks?.map((hook) => hook.command)).toEqual(['mask'])
+  expect(takeClientRan(own.id, id('on-failure'), 'Write', { n: 4 })).toBe(true)
 })
 
 it('offers the post hooks with a background task call too, and the engine then skips the hook the client ran', () => {
