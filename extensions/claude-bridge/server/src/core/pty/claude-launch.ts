@@ -16,7 +16,7 @@ import { devCli, waitForDevCliStartup } from './dev-cli'
 import { mcpIdentity } from './mcp-tasks'
 import { ResumeNotFoundError } from './session-resume-not-found'
 import type { PtySession } from '../types/pty'
-import { DEFAULT_SESSION_MODEL } from '../config'
+import { claudeToolSchemaEnv, DEFAULT_SESSION_MODEL } from '../config'
 import { debugLog, warnLog, infoLog } from '../logging'
 import { lifecycleLog } from '../logging/lifecycle'
 import { attachSessionJsonlWatcher } from './session-jsonl-wiring'
@@ -242,7 +242,7 @@ async function launchClaude(launch: EngineLaunch): Promise<PtySession> {
     signal?.throwIfAborted()
     debugLog('Creating PTY session', { sessionId, userName, cwd: config.cwd })
 
-    const env = buildEnv(sessionId, userName)
+    const env = { ...buildEnv(sessionId, userName), ...claudeToolSchemaEnv() }
     // Hook relay credential travels in the process environment, never in the
     // rewritten hook command — see HOOK_RELAY_TOKEN_ENV.
     env[HOOK_RELAY_TOKEN_ENV] = mcpToken

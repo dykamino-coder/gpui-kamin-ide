@@ -126,7 +126,10 @@ describe('ChatGPT subagents belong to the session that spawned them', () => {
     await flush()
     expect(idle).toHaveLength(3)
     expect(idle[2]).toEqual({ agentId: 'c2', teammateName: 'c2', agentType: 'default', teamName: 'c1' })
-    expect(seen).toEqual([])
+    // Only the model c2's start names reaches its journal; no status frame does.
+    expect(seen.map((s) => [s.agent, s.event.kind, (s.event as { model?: string }).model])).toEqual([
+      ['c2', 'session.started', 'gpt-5.5'],
+    ])
     off()
     status('c1', 'active')
     status('c1', 'idle')
