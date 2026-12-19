@@ -1,13 +1,9 @@
 {
   "version": 1,
   "pairs": [
-    ["test","extension/src/main/mcp/client-tools.test.ts","server/src/core/pty/mcp-tools-defs.ts"],
-    ["test","extension/src/main/mcp/client-tools.test.ts","server/src/core/pty/plan-tool-definitions.ts"],
-    ["test","extension/src/main/mcp/tools/notebook.test.ts","server/src/core/pty/mcp-tools-defs.ts"],
     ["test","webview/src/components/agent-tiles/AgentsToolPanel.test.tsx","server/src/core/pty/segment-index.ts"],
     ["test","webview/src/components/chat-header/engine-context-parity.test.tsx","server/src/core/pty/session-statusline-snapshot.ts"],
     ["test","webview/src/utils/context-occupancy.test.ts","server/src/core/pty/session-statusline-snapshot.ts"],
-    ["test","workspace/test/capability-matrix.test.ts","server/src/core/pty/mcp-tools-defs.ts"],
     ["test","workspace/test/fixtures/voice.mjs","webview/src/hooks/encode-recording.ts"]
   ]
 }

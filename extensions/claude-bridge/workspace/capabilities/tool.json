@@ -6,9 +6,9 @@
   {"id":"tool:Bash","status":"supported-in-browser-host","provider":"shared-host","handler":"bashExecute","sources":{"packages/host/main/mcp/tool-registry.ts":1}},
   {"id":"tool:BashOutput","status":"supported-in-browser-host","provider":"shared-host","handler":"readBackgroundOutput","sources":{"packages/host/main/mcp/tool-registry.ts":1}},
   {"id":"tool:Edit","status":"supported-in-browser-host","provider":"shared-host","handler":"editFile","sources":{"packages/host/main/mcp/tool-registry.ts":1}},
-  {"id":"tool:EnterPlanMode","status":"explicitly-not-applicable-with-reason","reason":"CLI native tool, deliberately not advertised as a client MCP tool; execution stays in the server container.","evidence":"server/src/core/pty/mcp-tools-defs.ts","handler":"enterPlanMode","sources":{"packages/host/main/mcp/tool-registry.ts":1}},
+  {"id":"tool:EnterPlanMode","status":"explicitly-not-applicable-with-reason","reason":"CLI native tool, deliberately not advertised as a client MCP tool; execution stays in the server container.","evidence":"packages/contracts/mcp-tools.ts","handler":"enterPlanMode","sources":{"packages/host/main/mcp/tool-registry.ts":1}},
   {"id":"tool:EnterWorktree","status":"supported-in-browser-host","provider":"shared-host","handler":"enterWorktree","sources":{"packages/host/main/mcp/tool-registry.ts":1}},
-  {"id":"tool:ExitPlanMode","status":"explicitly-not-applicable-with-reason","reason":"CLI native tool, deliberately not advertised as a client MCP tool; execution stays in the server container.","evidence":"server/src/core/pty/mcp-tools-defs.ts","handler":"exitPlanMode","sources":{"packages/host/main/mcp/tool-registry.ts":1}},
+  {"id":"tool:ExitPlanMode","status":"explicitly-not-applicable-with-reason","reason":"CLI native tool, deliberately not advertised as a client MCP tool; execution stays in the server container.","evidence":"packages/contracts/mcp-tools.ts","handler":"exitPlanMode","sources":{"packages/host/main/mcp/tool-registry.ts":1}},
   {"id":"tool:ExitWorktree","status":"supported-in-browser-host","provider":"shared-host","handler":"exitWorktree","sources":{"packages/host/main/mcp/tool-registry.ts":1}},
   {"id":"tool:Glob","status":"supported-in-browser-host","provider":"shared-host","handler":"globSearch","sources":{"packages/host/main/mcp/tool-registry.ts":1}},
   {"id":"tool:Grep","status":"supported-in-browser-host","provider":"shared-host","handler":"grepSearch","sources":{"packages/host/main/mcp/tool-registry.ts":1}},
@@ -25,7 +25,7 @@
   {"id":"tool:ShowWidget","status":"supported-in-browser-host","provider":"shared-host","handler":"showWidget","sources":{"packages/host/main/mcp/tool-registry.ts":1}},
   {"id":"tool:TodoList","status":"supported-in-browser-host","provider":"shared-host","handler":"todoList","sources":{"packages/host/main/mcp/tool-registry.ts":1}},
   {"id":"tool:TodoWrite","status":"supported-in-browser-host","provider":"shared-host","handler":"todoWrite","sources":{"packages/host/main/mcp/tool-registry.ts":1}},
-  {"id":"tool:ToolSearch","status":"explicitly-not-applicable-with-reason","reason":"CLI native tool, deliberately not advertised as a client MCP tool; execution stays in the server container.","evidence":"server/src/core/pty/mcp-tools-defs.ts","handler":"toolSearch","sources":{"packages/host/main/mcp/tool-registry.ts":1}},
+  {"id":"tool:ToolSearch","status":"explicitly-not-applicable-with-reason","reason":"CLI native tool, deliberately not advertised as a client MCP tool; execution stays in the server container.","evidence":"packages/contracts/mcp-tools.ts","handler":"toolSearch","sources":{"packages/host/main/mcp/tool-registry.ts":1}},
   {"id":"tool:WebFetch","status":"supported-in-browser-host","provider":"shared-host","handler":"webFetch","sources":{"packages/host/main/mcp/tool-registry.ts":1}},
   {"id":"tool:Write","status":"supported-in-browser-host","provider":"shared-host","handler":"writeFile","sources":{"packages/host/main/mcp/tool-registry.ts":1}}
 ]

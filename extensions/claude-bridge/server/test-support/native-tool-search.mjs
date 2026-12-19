@@ -7,7 +7,7 @@ import { mkdtempSync } from 'node:fs'
 import { spawn } from 'node:child_process'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
-import { MCP_TOOLS, NATIVE_REPLACED_TOOL_NAMES } from '../src/core/pty/mcp-tools-defs.ts'
+import { MCP_TOOLS, NATIVE_REPLACED_TOOL_NAMES } from '../../packages/contracts/mcp-tools.ts'
 import assert from 'node:assert/strict'
 
 assert.equal(process.cwd(), '/tmp')

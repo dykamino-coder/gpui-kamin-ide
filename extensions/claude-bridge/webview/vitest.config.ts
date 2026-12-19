@@ -32,7 +32,7 @@ export default {
   test: {
     fsModuleCachePath: `${process.env.HOME}/.vitest-cache`,
     setupFiles: [fileURLToPath(new URL('../packages/test-support/setup.mjs', import.meta.url))],
-    include: ['src/**/*.{test,spec}.{ts,tsx}'],
+    include: ['src/**/*.{test,spec}.{ts,tsx}', '../packages/ui/test/*.test.ts'],
     exclude: ['node_modules', 'dist'],
     silent: 'passed-only',
   },

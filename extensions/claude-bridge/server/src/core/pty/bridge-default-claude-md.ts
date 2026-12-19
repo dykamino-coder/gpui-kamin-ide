@@ -1,4 +1,4 @@
-import { legacyShellGuidance, taskShellGuidance } from './shell-contract'
+import { legacyShellGuidance, taskShellGuidance } from '@kamin/bridge-contracts/mcp-tools-shell'
 import { hostHasTool, hostPlace, hostPlatformLabel, hostShells, type HostDeclaration } from './host-declaration'
 import { CLAUDE_RUNTIME_TEXT, runtimeSettingsContext, type EngineRuntimeText } from './runtime-settings-context'
 

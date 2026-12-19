@@ -6,7 +6,7 @@ import { antigravityToolLoading, undeclaredBuiltins } from './antigravity-eager-
 import { bridgeToolGate } from './antigravity-tool-gate'
 import { mcpToolsFor, WORKSPACE_SKILLS_TOOL } from './host-declaration'
 import { sessionToolCatalog, type CatalogSource } from './mcp-session-catalog'
-import { MCP_TOOLS } from './mcp-tools-defs'
+import { MCP_TOOLS } from '@kamin/bridge-contracts/mcp-tools'
 import type { PtySession } from '../types/pty'
 
 const BUILTINS = MCP_TOOLS.map((tool) => tool.name).filter((name) => !name.startsWith('preview_'))
