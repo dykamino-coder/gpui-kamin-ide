@@ -112,13 +112,8 @@ export interface PostHookCall {
   payload: Record<string, unknown>
 }
 
-/** What the client reports for each post hook it ran, so no engine runs it again. */
-export interface PostHookRun {
-  hookId: string
-  outcome: HookOutcome['outcome']
-  exitCode: number
-  durationMs: number
-}
+// The client's report of each post hook it ran is a client frame: the packed client library carries no contracts.
+export type { PostHookRun } from '@kamin/bridge-client/session/client-frames'
 
 /** A tool result as the model sees it: an MCP result as it is, anything else as text. */
 export function asToolResult(output: unknown): Record<string, unknown> {

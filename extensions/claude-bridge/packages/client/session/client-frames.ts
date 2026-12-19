@@ -5,7 +5,6 @@
 import type { SubmissionActionRequest, SubmissionRequest } from '@kamin/bridge-submissions'
 import type { CommandReport } from './command-report.js'
 import type { ClientTiming } from './mcp-timing.js'
-import type { PostHookRun } from '@kamin/bridge-contracts/hook-decision'
 import type { ChatPermissionPolicy } from './permission-policy.js'
 import type {
   HistoryRequest,
@@ -17,6 +16,14 @@ import type { AgentEngine } from './engine-description.js'
 import type { TransferFrame } from './client-frames-transfer.js'
 
 export type { SessionCreateMessage }
+
+/** What the client reports for each post hook it ran, so no engine runs it again (contracts hook-decision.ts re-exports it). */
+export interface PostHookRun {
+  hookId: string
+  outcome: 'success' | 'error' | 'timeout' | 'cancelled'
+  exitCode: number
+  durationMs: number
+}
 
 export interface SessionInputFrame {
   type: 'session:input'
