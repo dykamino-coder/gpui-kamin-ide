@@ -90,10 +90,16 @@ export function projectAgentReplayRow(raw: unknown) {
     const { type, subtype, task_type, task_id, description, status } = entry
     return { ...order, type, subtype, task_type, task_id, description, status }
   }
+  // An engine switch ends the agents of the engine left; a spawn's engine says whose they are.
+  if (entry.type === 'system' && entry.subtype === 'engine_switch') {
+    const { type, subtype, engine, fromEngine } = entry
+    return { ...order, type, subtype, engine, fromEngine }
+  }
   const row = entry.type === 'assistant' && Array.isArray(content) ? assistant(entry, content, true)
     : entry.type === 'user' ? user(entry, content) : undefined
   if (!row) return { ...order, type: undefined }
-  return { ...order, type: row.type, message: { content: row.message?.content }, toolUseResult: row.toolUseResult }
+  const engine = entry.type === 'assistant' && entry.engine !== undefined ? { engine: entry.engine } : {}
+  return { ...order, type: row.type, ...engine, message: { content: row.message?.content }, toolUseResult: row.toolUseResult }
 }
 
 /** The part of these records a tools panel reads; records it reads nothing of

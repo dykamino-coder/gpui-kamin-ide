@@ -1,10 +1,11 @@
 import { agentReceipt, agentNotices, isAgentTerminal } from '@kamin/bridge-contracts/agent-receipt'
 import type { JsonlEntry, ToolResultBlock, ToolUseBlock } from '@kamin/bridge-contracts/jsonl-types'
+import { lineEngine } from '@kamin/bridge-contracts/engine-accounting'
 
 // A bounded lifecycle projection for the Agents panel. No prompt, output,
 // image, thinking or parent transcript is retained by the background scan.
 type Row = { type: string; timestamp?: string; [key: string]: unknown }
-type Run = { spawn: Row; receipt?: Row; child?: string; end?: Row; endedAt?: string }
+type Run = { spawn: Row; engine: string; receipt?: Row; child?: string; end?: Row; endedAt?: string }
 type Ended = 'completed' | 'failed' | 'stopped'
 /** One spawn of this transcript: its call, the child it started and how it ended. */
 export interface AgentLink {
@@ -17,6 +18,16 @@ const MAX_RUNS = 128
 const field = (v: unknown, max = 128) => (typeof v === 'string' ? v.slice(0, max) : undefined)
 const key = (v: unknown) => (typeof v === 'string' && v.length <= 256 ? v : undefined)
 
+const receiptOf = (run: Run) => run.receipt?.toolUseResult as { agentId?: string; status?: string } | undefined
+/** A blocking call ends with its receipt, a launch with its notification, any with a switch away. */
+function ended(run: Run): Ended | undefined {
+  if (run.end) return (run.end.subtype === 'engine_switch' ? 'stopped' : run.end.status) as Ended
+  if (!run.receipt || run.child) return undefined
+  const block = (run.receipt.message as { content?: Array<{ is_error?: boolean }> } | undefined)?.content?.[0]
+  const returned = receiptOf(run)?.status
+  if (block?.is_error) return 'failed'
+  return isAgentTerminal(returned) ? returned : undefined
+}
 export class AgentHistoryIndex {
   private runs = new Map<string, Run>()
   private children = new Map<string, string>()
@@ -62,8 +73,10 @@ export class AgentHistoryIndex {
           subagent_type: field(raw?.subagent_type),
         }
         this.runs.set(id, {
+          engine: lineEngine(entry),
           spawn: {
             type: 'assistant',
+            ...(entry.engine !== undefined && { engine: field(entry.engine) }),
             timestamp: field(entry.timestamp),
             message: { content: [{ type: 'tool_use', name: 'Agent', id, input }] },
           },
@@ -77,24 +90,19 @@ export class AgentHistoryIndex {
           if (block?.type === 'tool_result') this.result(entry, block)
           else if (block?.type === 'text') this.notice(block.text, entry.timestamp)
         }
-    } else if (this.children.size && entry.type === 'system') {
+    } else if (this.runs.size && entry.type === 'system') {
       const row = entry as unknown as Row
       if (row.subtype === 'task_notification') this.finish(key(row.task_id), row.status, entry.timestamp)
+      else if (row.subtype === 'engine_switch') this.switched(row)
     }
   }
 
   links(): AgentLink[] {
     const links: AgentLink[] = []
     for (const [call, run] of this.runs) {
-      const result = run.receipt?.toolUseResult as { agentId?: string; status?: string } | undefined
-      const block = (run.receipt?.message as { content?: Array<{ is_error?: boolean }> } | undefined)?.content?.[0]
-      // A blocking call ends with its receipt; a launch ends with its notification.
-      const returned = result?.status
-      let status = run.end?.status as Ended | undefined
-      if (!status && run.receipt && !run.child && block?.is_error) status = 'failed'
-      else if (!status && run.receipt && !run.child && isAgentTerminal(returned)) status = returned
+      const status = ended(run)
       const endedAt = status ? (run.endedAt ?? (run.end ? undefined : run.receipt?.timestamp)) : undefined
-      links.push({ call, child: run.child ?? result?.agentId, status, endedAt })
+      links.push({ call, child: run.child ?? receiptOf(run)?.agentId, status, endedAt })
     }
     return links
   }
@@ -195,6 +203,19 @@ export class AgentHistoryIndex {
     if (text.includes('<teammate-message')) this.teamNotice(text, timestamp)
     if (!this.children.size || !text.includes('<task-notification>')) return
     for (const { child, status } of agentNotices(text)) this.finish(child, status, timestamp)
+  }
+
+  /** An agent lives in its engine's process, which a switch retires with no record
+   *  of the child after it: the marker is its end, in the links and the rows. */
+  private switched(row: Row): void {
+    const [to, at, fromEngine] = [field(row.engine), field(row.timestamp, 40), field(row.fromEngine)]
+    if (!to) return
+    const end = { type: 'system', subtype: 'engine_switch', engine: to, fromEngine, timestamp: at }
+    for (const [id, run] of this.runs) {
+      if (ended(run) || run.engine === to) continue
+      this.runs.set(id, { ...run, end, endedAt: at })
+      this.dirty = true
+    }
   }
 
   private finish(child: string | undefined, status: unknown, at?: string): void {
