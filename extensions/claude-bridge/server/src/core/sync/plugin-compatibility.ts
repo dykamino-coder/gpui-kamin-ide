@@ -14,6 +14,7 @@ import type {
   PluginHookCompatibility,
 } from '@kamin/bridge-contracts/plugin-compatibility'
 import { VERSION } from '../config'
+import { manifestFieldsNotCarried } from '@kamin/bridge-contracts/plugin-manifest'
 import { codexRoleReport } from '../codex/agent-roles'
 import { AGENT_ENGINES } from '../engine/engines'
 import { engineCliStatus } from '../engine/cli-status'
@@ -152,15 +153,14 @@ export async function pluginCompatibility(tokenHash: string, cwd?: string): Prom
     const { id, dirName } = (item ?? {}) as { id?: unknown; dirName?: unknown }
     if (typeof id !== 'string' || typeof dirName !== 'string') continue
     const root = path.join(snapshot.pluginRoot, dirName)
-    const manifest = (readJson(path.join(root, '.claude-plugin', 'plugin.json')) ?? {}) as {
-      name?: unknown
-      version?: unknown
-    }
+    const manifest = (readJson(path.join(root, '.claude-plugin', 'plugin.json')) ?? {}) as Record<string, unknown>
     const name = typeof manifest.name === 'string' ? manifest.name : id
+    const notCarried = manifestFieldsNotCarried(manifest)
     plugins.push({
       id,
       name,
       ...(typeof manifest.version === 'string' ? { version: manifest.version } : {}),
+      ...(notCarried.length ? { notCarried } : {}),
       skills: entries(path.join(root, 'skills'))
         .filter((entry) => entry.isDirectory() && fs.existsSync(path.join(root, 'skills', entry.name, 'SKILL.md')))
         .map((entry) => entry.name)

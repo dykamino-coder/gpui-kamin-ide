@@ -35,6 +35,8 @@ export interface PluginCompatibility {
   id: string
   name: string
   version?: string
+  /** Manifest fields Bridge does not carry to any engine, each with the reason. */
+  notCarried?: string[]
   skills: string[]
   hooks: PluginHookCompatibility[]
   agents: PluginAgentCompatibility[]

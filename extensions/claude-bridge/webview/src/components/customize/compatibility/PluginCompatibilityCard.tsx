@@ -32,6 +32,12 @@ export function PluginCompatibilityCard(props: {
         <span class={styles.version}>{plugin.version ? `v${plugin.version}` : 'no version'}</span>
       </div>
 
+      {plugin.notCarried?.length ? (
+        <div class={styles.notCarried}>
+          <i class="fas fa-circle-info" /> Not carried to any engine: {plugin.notCarried.join('; ')}
+        </div>
+      ) : null}
+
       <div class={styles.heading}>Skills</div>
       <div class={styles.skills}>{plugin.skills.length ? plugin.skills.join(', ') : 'None'}</div>
 
