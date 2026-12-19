@@ -88,6 +88,7 @@
     "./permission-policy": "./permission-policy.ts",
     "./plan-approval": "./plan-approval.ts",
     "./plugin-contents": "./plugin-contents.ts",
+    "./plugin-manifest": "./plugin-manifest.ts",
     "./session-commands": "./session-commands.ts",
     "./session-create-message": "./session-create-message.ts",
     "./session-menu": "./session-menu.ts",

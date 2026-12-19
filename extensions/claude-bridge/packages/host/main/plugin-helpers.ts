@@ -7,7 +7,7 @@ import type { PluginCatalog } from './plugins/catalog'
 
 import fs from 'fs'
 import path from 'path'
-import { readJsonObject } from './json-settings'
+import { findMarketplaceFile, pluginManifestObject, pluginManifestObjectAsync } from './plugins/manifest-file'
 import os from 'os'
 import YAML from 'yaml'
 
@@ -194,12 +194,9 @@ export function matchYamlField(fm: string, key: string): string | undefined {
   try { return JSON.stringify(v) } catch { return undefined }
 }
 
-/** Read `<pluginRoot>/.claude-plugin/plugin.json` if it exists. Returns the
- *  parsed manifest object or null on missing / malformed JSON. */
+/** The plugin's manifest in any format (plugins/manifest-file.ts), or null. */
 export async function readPluginManifest(pluginRoot: string): Promise<any | null> {
-  const manifestPath = path.join(pluginRoot, '.claude-plugin', 'plugin.json')
-  try { return JSON.parse((await fs.promises.readFile(manifestPath, 'utf-8')).replace(/^\uFEFF/, '')) }
-  catch { return null }
+  return (await pluginManifestObjectAsync(pluginRoot)) ?? null
 }
 
 export function readMarketplacePluginEntry(pluginName: string, marketplace: string) {
@@ -283,9 +280,7 @@ export function readEffectivePluginManifestSync(
 ): Record<string, any> {
   let manifest: Record<string, any> | null = null
   let entry: Record<string, any> | null = null
-  try {
-    manifest = readJsonObject(path.join(pluginRoot, '.claude-plugin', 'plugin.json'))
-  } catch { /* optional local manifest */ }
+  manifest = pluginManifestObject(pluginRoot) ?? null
   if (marketplace && marketplace !== 'local') {
     try {
       const known = JSON.parse(fs.readFileSync(
@@ -294,7 +289,7 @@ export function readEffectivePluginManifestSync(
       ))
       const root = known?.[marketplace]?.installLocation
       if (typeof root === 'string') {
-        const catalog = JSON.parse(fs.readFileSync(path.join(root, '.claude-plugin', 'marketplace.json'), 'utf-8'))
+        const catalog = JSON.parse(fs.readFileSync(findMarketplaceFile(root) ?? '', 'utf-8'))
         const match = Array.isArray(catalog?.plugins)
           ? catalog.plugins.find((candidate: any) => candidate?.name === pluginName)
           : null
@@ -307,7 +302,7 @@ export function readEffectivePluginManifestSync(
 
 export function pluginSkillRefs(root: string, manifest: Record<string, unknown>): string[] {
   const defaultSkills = path.join(root, 'skills')
-  const marketplaceRootSource = fs.existsSync(path.join(root, '.claude-plugin', 'marketplace.json'))
+  const marketplaceRootSource = findMarketplaceFile(root) !== undefined
   const declared = typeof manifest.skills === 'string' ? [manifest.skills] : manifest.skills
   const skillsRefs = [
     ...(fs.existsSync(defaultSkills) && !(marketplaceRootSource && manifest.skills !== undefined) ? ['skills'] : []),
