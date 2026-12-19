@@ -108,6 +108,10 @@
     "./workspace-draft": "./workspace-draft.ts",
     "./wire-versions": "./wire-versions.ts",
     "./workspace-protocol": "./workspace-protocol.ts",
-    "./workspace-shell": "./workspace-shell.ts"
+    "./workspace-shell": "./workspace-shell.ts",
+    "./auto-compact": "./auto-compact.ts",
+    "./plan-usage": "./plan-usage.ts",
+    "./session-usage": "./session-usage.ts",
+    "./statusline": "./statusline.ts"
   }
 }

@@ -11,7 +11,7 @@ import { agyContextReading } from './antigravity-context'
 import { AntigravityTranscript } from './antigravity-transcript'
 import { CodexSessionBinding } from './session-codex'
 import { codexPlanUsage } from './session-codex-usage'
-import { engineContextUsage, parseSessionStatus } from './session-statusline-snapshot'
+import { engineContextUsage, parseSessionStatus } from '@kamin/bridge-contracts/session-usage'
 
 const tokens = (input: number, cached: number, output: number, total: number) => ({
   inputTokens: input,

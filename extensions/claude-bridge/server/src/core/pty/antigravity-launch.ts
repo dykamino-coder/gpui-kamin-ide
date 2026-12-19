@@ -56,7 +56,7 @@ import { killPtyAndWait } from './session-stop'
 import { spawnInteractivePty, interactiveSession, wireInteractiveLifecycle } from './pty-launch'
 import { AntigravityTranscript } from './antigravity-transcript'
 import { agyContextReading } from './antigravity-context'
-import { engineContextUsage, type SessionUsageWindow } from './session-statusline-snapshot'
+import { engineContextUsage, type SessionUsageWindow } from '@kamin/bridge-contracts/session-usage'
 import type { EngineContextFact } from '@kamin/bridge-contracts/engine-accounting'
 import { PlannerReader, antigravityThinking, antigravityThinkingExpanded } from './antigravity-thinking'
 import { antigravityTitle } from './antigravity-title'
@@ -66,7 +66,7 @@ import {
   antigravityImports,
   repairAntigravityJournal,
 } from './antigravity-journal'
-import { autoCompactThreshold } from './auto-compact'
+import { autoCompactThreshold } from '@kamin/bridge-contracts/auto-compact'
 import {
   driverSettles,
   driverNavigation,

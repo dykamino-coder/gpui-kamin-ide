@@ -1,5 +1,5 @@
 import type { RequestLogEntry, ServerConfig, ExtendedStats, UserTimeSeriesEntry } from '../types'
-import type { PlanUsageData as UsageData } from '../../../shared/plan-usage'
+import type { PlanUsageData as UsageData } from '@kamin/bridge-contracts/plan-usage'
 import type { McpUsageReport } from '@kamin/bridge-contracts/mcp-report'
 import type { DashboardEngine, DashboardEngineId } from '@kamin/bridge-contracts/dashboard-engines'
 import type { EngineAccountError, EngineAccountStatus, EngineDeviceLogin } from '@kamin/bridge-contracts/engine-account'
@@ -241,4 +241,4 @@ export interface UserSummary {
   periodTokens?: { d7: number; d30: number }
 }
 
-export type { PlanUsageData as UsageData } from '../../../shared/plan-usage'
+export type { PlanUsageData as UsageData } from '@kamin/bridge-contracts/plan-usage'

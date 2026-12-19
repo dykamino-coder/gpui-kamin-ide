@@ -2,8 +2,6 @@
   "version": 1,
   "pairs": [
     ["test","webview/src/components/agent-tiles/AgentsToolPanel.test.tsx","server/src/core/pty/segment-index.ts"],
-    ["test","webview/src/components/chat-header/engine-context-parity.test.tsx","server/src/core/pty/session-statusline-snapshot.ts"],
-    ["test","webview/src/utils/context-occupancy.test.ts","server/src/core/pty/session-statusline-snapshot.ts"],
     ["test","workspace/test/fixtures/voice.mjs","webview/src/hooks/encode-recording.ts"]
   ]
 }

@@ -1,11 +1,11 @@
 // The ChatGPT chat's `session:usage` snapshot: plan windows, codex's own
 // context count and the point where codex compacts the chat.
 
-import { codexAutoCompactThreshold } from './auto-compact'
+import { codexAutoCompactThreshold } from '@kamin/bridge-contracts/auto-compact'
 import { codexLimitView, type EngineRateLimits } from '../../shared/engine-rate-limits'
 import type { EngineContextFact } from '@kamin/bridge-contracts/engine-accounting'
 import type { SessionUsage, SessionUsageWindow } from './session-statusline'
-import { engineContextUsage } from './session-statusline-snapshot'
+import { engineContextUsage } from '@kamin/bridge-contracts/session-usage'
 
 /** ChatGPT plan windows (`account/rateLimits/read`, account-wide bucket) as a
  *  `session:usage` snapshot tagged `engine: 'codex'`. 5-hour and weekly
