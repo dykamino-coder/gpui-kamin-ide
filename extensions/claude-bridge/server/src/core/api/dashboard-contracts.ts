@@ -4,6 +4,7 @@ import { dashboardStatus } from './dashboard-status'
 import * as s from './schemas'
 import { networkContracts } from './network-contracts'
 import { caContracts } from './ca-contracts'
+import { mcpLogResponse } from './mcp-log-contract'
 
 const p = '/api/dashboard'
 const d = (method: string, path: string, summary: string, response?: z.ZodType, extra: Partial<Contract> = {}) =>
@@ -196,18 +197,7 @@ export const dashboardContracts: Contract[] = [
     admin,
   ),
   d('POST', '/sessions/:id/kill', 'Terminate a live session', s.ok.extend({ id: s.str })),
-  d(
-    'GET',
-    '/sessions/:id/mcp-log',
-    'Recent MCP calls for a session',
-    z.object({
-      sessionId: s.str,
-      mcpInitialized: s.bool,
-      mcpLastError: s.nullableString,
-      mcpCallCount: s.num,
-      log: z.array(s.object),
-    }),
-  ),
+  d('GET', '/sessions/:id/mcp-log', 'Recent MCP calls for a session', mcpLogResponse),
   d('GET', '/sessions/tree', 'Agent hierarchy for a token', z.object({ tree: z.array(s.object) }), {
     query: z.object({ tokenId: s.str.min(1) }),
   }),

@@ -10,6 +10,7 @@ import type { McpRequestContext } from './mcp-request-context'
 import { withResultSize } from './mcp-result-size'
 import { advertisedTool, sessionToolCatalog } from './mcp-session-catalog'
 import { noteMcpToolsListed } from './mcp-tools-listed'
+import { countToolsListed } from './tool-schema-counters'
 export async function handleServerDiscover(context: McpRequestContext): Promise<Response> {
   const { body, session, reqStart, jsonResponse, jsonRpcResponse } = context
 
@@ -104,6 +105,7 @@ export async function handleToolsList(context: McpRequestContext): Promise<Respo
   const { builtinTools, externalTools } = catalog
   const toolList = catalog.tools.map((tool) => withResultSize(advertisedTool(tool)))
   observeMcpCatalog(session, toolList)
+  countToolsListed(session, toolList)
 
   logMcpRequest(session, 'tools/list', 'ok', undefined, Date.now() - reqStart)
   noteMcpToolsListed(session)
