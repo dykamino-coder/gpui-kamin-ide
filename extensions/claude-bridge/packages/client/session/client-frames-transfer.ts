@@ -2,6 +2,7 @@
 // session: transcript downloads, sync and archived segments, external MCP
 // registrations, hook results and the engine/model requests of the selector.
 import type { ToolDefinition } from './session-create-message.js'
+import type { McpServerStart } from '@kamin/bridge-contracts/types'
 import type { AgentEngine } from './engine-description.js'
 
 export interface ExternalResourceDefinition {
@@ -34,7 +35,10 @@ export interface ExternalPromptDefinition {
 export interface RegisterExternalToolsFrame {
   type: 'mcp:register-external-tools'
   tools: ToolDefinition[]
+  /** How far each of the client's MCP servers got in starting, and why it stopped there. */
+  servers?: McpServerStart[]
 }
+
 
 export interface RegisterExternalContentFrame {
   type: 'mcp:register-external-content'

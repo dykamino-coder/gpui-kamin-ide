@@ -123,7 +123,21 @@ export interface McpToolInfo {
   description?: string
 }
 
+/** One MCP server's start: the last stage it reached, and on a failure the reason. */
+export interface McpServerStart {
+  id: string
+  name: string
+  pluginId?: string
+  /** spawn → initialize → tools → ready; a failure names the stage it stopped in. */
+  stage: 'spawn' | 'initialize' | 'tools' | 'ready'
+  ok: boolean
+  reason?: string
+  tools: number
+}
+
 export interface ExternalMcpServerInfo extends ExternalMcpServerConfig {
+  /** How far the server got in starting, and why it stopped there (host start-report.ts). */
+  start?: McpServerStart
   status: 'disconnected' | 'connecting' | 'connected' | 'error'
   tools: string[]
   toolInfos?: McpToolInfo[]
