@@ -10,6 +10,7 @@
 .version { color: var(--text-muted); font-size: var(--fs-xs); }
 .heading { margin: 12px 0 4px; color: var(--text-primary); font-size: var(--fs-sm); font-weight: 600; }
 .none { color: var(--text-muted); font-size: var(--fs-xs); }
+.notCarried { margin-top: 6px; color: var(--text-muted); font-size: var(--fs-xs); }
 .skills { color: var(--text-secondary); font-size: var(--fs-xs); }
 /* One grid for every section, so the engine columns line up across Hooks, MCP and Agents. */
 .row {

@@ -105,3 +105,23 @@ it("reads a project's own plugins, which replace the user's for a chat in that f
   expect(elsewhere.scope).toEqual({ kind: 'user', cwd: '/work/app' })
   expect(elsewhere.plugins.map((plugin) => plugin.name)).toEqual(['mine'])
 })
+
+it('lists the fields of a ChatGPT-format plugin that no engine gets', async () => {
+  state.root = fs.mkdtempSync(path.join(os.tmpdir(), 'plugin-compat-'))
+  write('dave/user/plugins.json', JSON.stringify([{ id: 'apps', dirName: 'apps', sourceRoot: '/src', hooks: {} }]))
+  write(
+    'dave/user/plugins/apps/.claude-plugin/plugin.json',
+    JSON.stringify({
+      name: 'apps',
+      apps: './.app.json',
+      interface: { displayName: 'Apps', defaultPrompt: ['Try it'] },
+    }),
+  )
+  const [plugin] = (await pluginCompatibility('dave')).plugins
+  expect(plugin!.notCarried).toEqual([
+    'apps: ChatGPT app connectors have no Bridge equivalent',
+    'interface.defaultPrompt: starter prompts are not shown',
+  ])
+  write('dave/user/plugins/apps/.claude-plugin/plugin.json', JSON.stringify({ name: 'apps' }))
+  expect((await pluginCompatibility('dave')).plugins[0]!.notCarried).toBeUndefined()
+})
