@@ -4,6 +4,7 @@
 
 import fs from 'fs'
 import path from 'path'
+import { PLUGIN_MANIFEST_CANDIDATES } from '@kamin/bridge-contracts/plugin-manifest'
 import type { SyncPluginFile } from '../../shared/sync-types'
 
 const MAX_FILE_BYTES = 512 * 1024
@@ -11,9 +12,10 @@ const MAX_TREE_BYTES = 4 * 1024 * 1024
 const MAX_TREE_FILES = 2000
 
 /** Paths the server builds itself or that would start a host-side component
- *  (MCP, LSP, monitors, event hooks) a second time inside the container. */
+ *  (MCP, LSP, monitors, event hooks) a second time inside the container. The server
+ *  writes the manifest; another format would be read ahead of it. */
 const SKIPPED_FILES = new Set([
-  '.claude-plugin/plugin.json',
+  ...PLUGIN_MANIFEST_CANDIDATES.map(candidate => candidate.path),
   '.mcp.json',
   '.lsp.json',
   'hooks/hooks.json',

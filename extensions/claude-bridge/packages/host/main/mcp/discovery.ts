@@ -14,6 +14,8 @@ import path from 'path'
 import fs from 'fs'
 import os from 'os'
 import type { ExternalMcpServerConfig } from '../../shared/types'
+import { PLUGIN_MANIFEST_CANDIDATES } from '@kamin/bridge-contracts/plugin-manifest'
+import { findMarketplaceFile, findPluginManifest } from '../plugins/manifest-file'
 import { listEnabledInstalledPlugins, loadPluginOptions, readEffectivePluginManifest, substituteUserConfig } from '../plugin-helpers'
 
 /** Substitute ${ENV_VAR} / ${ENV_VAR:-default} references with process.env values.
@@ -51,9 +53,9 @@ export function parseMcpJson(parsed: Record<string, any>, sourcePath: string, pl
 
   // ${CLAUDE_PLUGIN_ROOT} should resolve to the plugin root. `sourcePath`
   // may be `<plugin>/.mcp.json` (root is dirname) OR
-  // `<plugin>/.claude-plugin/plugin.json` (root is dirname's dirname).
+  // a manifest in its own folder such as `<plugin>/.claude-plugin/plugin.json` (root is dirname's dirname).
   let pluginRoot = path.dirname(sourcePath)
-  if (path.basename(pluginRoot) === '.claude-plugin') {
+  if (PLUGIN_MANIFEST_CANDIDATES.some(c => c.path.includes('/') && c.path.split('/')[0] === path.basename(pluginRoot))) {
     pluginRoot = path.dirname(pluginRoot)
   }
   // Expand in this order: ${user_config.*} → ${CLAUDE_PLUGIN_ROOT} →
@@ -146,7 +148,7 @@ async function loadMarketplaceDescriptionsAsync(pluginsDir: string): Promise<Map
   try { marketplaces = await fs.promises.readdir(pluginsDir) }
   catch { return descriptions }
   await Promise.allSettled(marketplaces.map(async (marketplace) => {
-    const manifestPath = path.join(pluginsDir, marketplace, '.claude-plugin', 'marketplace.json')
+    const manifestPath = findMarketplaceFile(path.join(pluginsDir, marketplace)) ?? ''
     let raw: string
     try { raw = await fs.promises.readFile(manifestPath, 'utf-8') } catch { return }
     try {
@@ -192,7 +194,7 @@ export async function discoverPluginConfigs(pluginsDir: string): Promise<Externa
     // 2. `mcpServers` field inside the plugin manifest. Also grab the
     //    manifest-level `description` so it beats the marketplace.json
     //    fallback — plugin authors usually put a better blurb there.
-    const manifestJson = path.join(installPath, '.claude-plugin', 'plugin.json')
+    const manifestJson = findPluginManifest(installPath)?.file ?? path.join(installPath, '.claude-plugin', 'plugin.json')
     const effectiveManifest = await readEffectivePluginManifest(installPath, name, marketplace)
     let manifestDescription: string | undefined
     try {

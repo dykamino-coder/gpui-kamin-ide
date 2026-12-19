@@ -19,6 +19,7 @@ import {
 } from '../plugin-helpers'
 import type { TabManager } from '../tab-manager'
 import { createSkillFile, deleteSkillFile, type SkillRoots } from './skill-files'
+import { findMarketplaceFile } from '../plugins/manifest-file'
 
 export interface SkillsAgentsContext {
   getTabManager: () => TabManager | null
@@ -229,7 +230,7 @@ export function registerSkillsAgentsIPC(ctx: SkillsAgentsContext): void {
           )
           for (const r of scanRows) if (r) rows.push(r)
 
-          const marketplaceRootSource = fs.existsSync(path.join(pluginRoot, '.claude-plugin', 'marketplace.json'))
+          const marketplaceRootSource = findMarketplaceFile(pluginRoot) !== undefined
           const skillRefs = [
             ...(!(marketplaceRootSource && manifest.skills !== undefined) ? ['skills'] : []),
             ...(Array.isArray(manifest.skills) ? manifest.skills : [manifest.skills]).filter(

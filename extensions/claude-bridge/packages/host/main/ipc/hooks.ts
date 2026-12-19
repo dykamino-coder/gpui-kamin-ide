@@ -13,6 +13,7 @@ import { readJsonObject, writeJsonAtomic } from '../json-settings'
 import { bridgeStatePath } from '../bridge-state'
 import { getHookApprovalReviewMarker, listPendingHookApprovals } from './plugins/handlers-install'
 import { readEffectivePluginManifestSync } from '../plugin-helpers'
+import { findPluginManifest } from '../plugins/manifest-file'
 import type { ConfigStore } from '../config/store'
 import { resetSyncTimers, syncUserData } from '../sync/sync-client'
 
@@ -100,11 +101,10 @@ function loadEnabledPluginsHost(): Array<{ pluginId: string; installPath: string
 }
 
 function readPluginHooksHost(installPath: string): Record<string, MinimalMatcher[]> | null {
-  // 1. Standard discovery paths the CLI scans regardless of manifest.
+  // 1. The manifest in any format (plugins/manifest-file.ts), then the standard paths.
+  const manifestFile = findPluginManifest(installPath)?.file
   for (const cand of [
-    path.join(installPath, '.claude-plugin', 'plugin.json'),
-    // CLI supports a legacy `<dir>/plugin.json` fallback when the
-    // .claude-plugin directory is absent.
+    ...(manifestFile ? [manifestFile] : []),
     path.join(installPath, 'plugin.json'),
     path.join(installPath, 'hooks.json'),
     path.join(installPath, '.claude-plugin', 'hooks.json'),
@@ -116,10 +116,7 @@ function readPluginHooksHost(installPath: string): Record<string, MinimalMatcher
   }
   // 2. Manifest-declared `hooks` field as a path string or array of paths
   //    (CLI: manifest.hooks accepts inline objects OR file references).
-  for (const mp of [
-    path.join(installPath, '.claude-plugin', 'plugin.json'),
-    path.join(installPath, 'plugin.json'),
-  ]) {
+  for (const mp of [...(manifestFile ? [manifestFile] : []), path.join(installPath, 'plugin.json')]) {
     if (!fs.existsSync(mp)) continue
     try {
       const m = JSON.parse(fs.readFileSync(mp, 'utf-8'))
@@ -175,7 +172,7 @@ function mergeHooksOnHost(cwd?: string): { hooks: FlatHook[] } {
   for (const p of loadEnabledPluginsHost()) {
     const hooks = readPluginHooksHost(p.installPath)
     if (!hooks) continue
-    const manifestPath = path.join(p.installPath, '.claude-plugin', 'plugin.json')
+    const manifestPath = findPluginManifest(p.installPath)?.file ?? path.join(p.installPath, '.claude-plugin', 'plugin.json')
     pushAll(hooks, { kind: 'plugin', pluginId: p.pluginId, manifestPath })
   }
 
