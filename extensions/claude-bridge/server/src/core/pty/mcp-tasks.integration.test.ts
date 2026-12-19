@@ -217,6 +217,31 @@ describe('MCP Tasks HTTP / WS lifecycle', () => {
     },
   )
 
+  it('ends the calls of a client that never comes back within the detach window, with the reason and no re-run', async () => {
+    const owner = session.mcpEndpoint!.id
+    // The app was killed and never relaunched: one call it accepted, one it never received.
+    const delivered = await create('sleep 150')
+    await vi.waitFor(() =>
+      expect(mock.send.mock.calls.some(([, frame]) => frame.type === 'mcp:call' && frame.requestId === delivered)).toBe(
+        true,
+      ),
+    )
+    await tasks.receiveMcpReceipt(session, { requestId: delivered, taskOwner: owner, executorId, state: 'running' })
+    Object.assign(session.ws, { readyState: 0 })
+    const undelivered = (await tasks.mcpTasks.create(owner, 'Bash', { command: 'never offered' })).taskId
+    mock.send.mockClear()
+    await tasks.settleAbandonedTasks(session, 10 * 60 * 1000)
+    const ended = (await tasks.mcpTasks.get(owner, delivered))!
+    expect(ended.result).toMatchObject({
+      isError: true,
+      content: [{ text: expect.stringContaining('did not come back within 10 minutes') }],
+    })
+    expect(taskView(ended).status).not.toBe('working')
+    expect(taskView((await tasks.mcpTasks.get(owner, undelivered))!).status).toBe('cancelled')
+    // Nobody is there to run it again: nothing is offered.
+    expect(mock.send.mock.calls.filter(([, frame]) => frame.type === 'mcp:call')).toEqual([])
+  })
+
   it('fails a command whose app was killed mid-run with the reason, and runs a read again (INC-2026-0186)', async () => {
     const { settleLostTask, LOST_RUN_REASON } = await import('./mcp-task-lost')
     const owner = session.mcpEndpoint!.id

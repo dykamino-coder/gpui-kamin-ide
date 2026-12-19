@@ -255,7 +255,7 @@ export async function createMcpTask(
   void drainTasks()
   return { ...taskView(task), resultType: 'task' }
 }
-export { cancelEndedSessionTasks, cancelMcpTask } from './mcp-task-cancel'
+export { cancelEndedSessionTasks, cancelMcpTask, settleAbandonedTasks } from './mcp-task-cancel'
 
 /** Waits up to `graceMs` for a task to leave `working`; returns the latest record.
  *  Woken by the store the moment the settled record is saved — a 200 ms poll
