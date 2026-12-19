@@ -56,8 +56,8 @@ Live acceptance by lead acceptor opsdk, on Claude only (ChatGPT is at its limit 
 
 | Card | In kaminide-v1.0.185 | Status | Remaining gate | Owner | Next artifact |
 | --- | --- | --- | --- | --- | --- |
-| 0183 | [#1875](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1875) | verify, proposed done | none on Claude: `/cost` notice and Close panel passed on the tree and on published 6.3.262 | lead | closing decision |
-| 0184 | [#1888](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1888) | verify, proposed done | none on Claude: agents end on a switch, after the switch back, and after a reopen; the other engine pairs wait for ChatGPT and Antigravity | lead | closing decision |
+| 0183 | [#1875](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1875) | done (lead, 2026-12-19) | none: `/cost` notice and Close panel passed on Claude on the tree and on published 6.3.262 | none | none |
+| 0184 | [#1888](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1888) | done (lead, 2026-12-19) | none on Claude: agents end on a switch, after the switch back, and after a reopen; the ChatGPT-to-Claude and Antigravity pairs were not run | none | none |
 | 0175 | [#1850](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1850) | verify | Send now on Antigravity during the first tool turn of 3 fresh chats; Antigravity must be signed in on the stand | lead (sign-in decision), then a live acceptor | live check on 6.3.262 |
 
 Notes:
