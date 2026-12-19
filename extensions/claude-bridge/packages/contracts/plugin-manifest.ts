@@ -55,6 +55,14 @@ export function choosePluginManifest(read: (relativePath: string) => unknown): P
   return undefined
 }
 
+/** Manifest fields a plugin can declare that Bridge does not carry to any engine. */
+export function manifestFieldsNotCarried(manifest: Record<string, unknown>): string[] {
+  const notCarried: string[] = []
+  if (manifest.apps !== undefined) notCarried.push('apps: ChatGPT app connectors have no Bridge equivalent')
+  if (record(manifest.interface)?.defaultPrompt !== undefined) notCarried.push('interface.defaultPrompt: starter prompts are not shown')
+  return notCarried
+}
+
 function record(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined
 }
