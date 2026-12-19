@@ -29,8 +29,9 @@ test('a child-agent stream survives tab switches, a late client and a link cut',
   const timestamp = new Date().toISOString()
   const type = 'general-purpose'
   const spawn = (id, description) => ({ type: 'tool_use', name: 'Agent', id, input: { subagent_type: type, description } })
-  // Alpha's own transcript spawns Gamma: the index carries that row with Alpha.
-  const index = states => ({ type: 'jsonl:status', status: 'watching', replayComplete: true, segmentIndex: {
+  // Alpha's own transcript spawns Gamma: the index carries that row with Alpha. As the server's live
+  // index announcement (jsonl-watcher): a watching status with the index and no replay marker.
+  const index = states => ({ type: 'jsonl:status', status: 'watching', filePath: '/fixture/main.jsonl', segmentIndex: {
     boundaries: [], counts: [1], childAgents: [
       { id: 'a1', parent: null, call: 'toolu_Alpha', type, model: 'claude-haiku-5-5', state: states.alpha, startedAt: timestamp,
         rows: [{ type: 'assistant', isSidechain: true, agentId: 'a1', message: { content: [spawn('toolu_Gamma', 'Gamma')] } }] },
