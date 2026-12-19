@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { PtySession } from '../types/pty'
 import { clearSession, registerSessionHooks } from './registry'
 import { noteClientRan, ranOnClient, takeClientRan } from './client-post-hooks'
-import { hookOffer } from './call-offer'
+import { hookOffer, taskOffer } from './call-offer'
 import type { RegisteredHook } from './types'
 
 vi.mock('./audit-log', () => ({ appendExecution: vi.fn() }))
@@ -78,4 +78,15 @@ it('keeps a once hook on the native path, where its bookkeeping lives', () => {
   const own = session('antigravity')
   register(own, 'antigravityHook', { once: true })
   expect(hookOffer(own, 'Bash', {}).postHooks?.map((hook) => hook.command)).toEqual(['mask'])
+})
+
+it('offers the post hooks with a background task call too, and the engine then skips the hook the client ran', () => {
+  const own = session('codex')
+  const { id } = register(own, ENGINES.codex)
+  const input = { command: 'build', run_in_background: true }
+  const offer = taskOffer(own, { taskId: 'task-1', toolName: 'Bash', input })
+  expect(offer.postHooks?.map((hook) => hook.command)).toEqual(['mask', 'on-failure'])
+  noteClientRan(own.id, 'Bash', input, { ran: [{ hookId: id('mask') }] })
+  expect(takeClientRan(own.id, id('mask'), 'mcp__user-tools__Bash', input)).toBe(true)
+  expect(takeClientRan(own.id, id('on-failure'), 'mcp__user-tools__Bash', input)).toBe(false)
 })

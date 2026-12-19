@@ -7,7 +7,7 @@ import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
 import type { PtySession } from '../types/pty'
 import { basePayload } from './bridge-hook-run'
 import { relayCondition } from './hook-condition'
-import { permissionOffer } from './permission-request'
+import { offerTaskPermission, permissionOffer } from './permission-request'
 import { listSession, registeredBy } from './registry'
 import { BRIDGE_TOOL_PREFIX, matcherAccepts, matcherForCli } from './tool-names'
 
@@ -51,4 +51,16 @@ export function postHookOffer(session: PtySession, tool: string, input: Record<s
 /** Everything a Bridge tool call offers the client: the permission and post hooks. */
 export function hookOffer(session: PtySession, tool: string, input: Record<string, unknown>) {
   return { ...permissionOffer(session, tool), ...postHookOffer(session, tool, input) }
+}
+
+/** A durable task's offer (mcp-tasks.ts): its permission and the post hooks, so a
+ *  background command's result is masked on the client as a foreground one is. */
+export function taskOffer(
+  session: PtySession,
+  task: { taskId: string; toolName: string; input: Record<string, unknown> },
+) {
+  return {
+    ...offerTaskPermission(session, task.taskId, task.toolName),
+    ...postHookOffer(session, task.toolName, task.input),
+  }
 }
