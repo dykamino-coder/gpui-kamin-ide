@@ -7,7 +7,8 @@ import { bridge, unavailable, UNIT, type HookCell } from './hook-cells.js'
 
 const TOOL = 'tool_name, tool_input, tool_use_id (from the MCP call)'
 const GATE = 'a tool call at the Bridge MCP gateway'
-const TOOL_OUTPUT = 'allow, block or error; an unsupported transformation is reported as a tool error'
+const TOOL_OUTPUT =
+  'allow, block or error; PreToolUse updatedInput runs the call with the new arguments, PostToolUse updatedToolOutput/updatedMCPToolOutput replaces the result, additionalContext is added to it; ask is a denial until the client can show it'
 const NOT_APPLIED = 'Bridge observes it after codex: the output is not applied'
 
 export const CODEX_CLI_CELLS: Record<CliHookEvent, HookCell> = {
