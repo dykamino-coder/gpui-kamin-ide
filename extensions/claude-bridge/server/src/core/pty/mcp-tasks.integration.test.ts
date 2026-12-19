@@ -217,6 +217,71 @@ describe('MCP Tasks HTTP / WS lifecycle', () => {
     },
   )
 
+  it('ends the calls of a client that never comes back within the detach window, with the reason and no re-run', async () => {
+    const owner = session.mcpEndpoint!.id
+    // The app was killed and never relaunched: one call it accepted, one it never received.
+    const delivered = await create('sleep 150')
+    await vi.waitFor(() =>
+      expect(mock.send.mock.calls.some(([, frame]) => frame.type === 'mcp:call' && frame.requestId === delivered)).toBe(
+        true,
+      ),
+    )
+    await tasks.receiveMcpReceipt(session, { requestId: delivered, taskOwner: owner, executorId, state: 'running' })
+    Object.assign(session.ws, { readyState: 0 })
+    const undelivered = (await tasks.mcpTasks.create(owner, 'Bash', { command: 'never offered' })).taskId
+    mock.send.mockClear()
+    await tasks.settleAbandonedTasks(session, 10 * 60 * 1000)
+    const ended = (await tasks.mcpTasks.get(owner, delivered))!
+    expect(ended.result).toMatchObject({
+      isError: true,
+      content: [{ text: expect.stringContaining('did not come back within 10 minutes') }],
+    })
+    expect(taskView(ended).status).not.toBe('working')
+    expect(taskView((await tasks.mcpTasks.get(owner, undelivered))!).status).toBe('cancelled')
+    // Nobody is there to run it again: nothing is offered.
+    expect(mock.send.mock.calls.filter(([, frame]) => frame.type === 'mcp:call')).toEqual([])
+  })
+
+  it('fails a command whose app was killed mid-run with the reason, and runs a read again (INC-2026-0186)', async () => {
+    const { settleLostTask, LOST_RUN_REASON } = await import('./mcp-task-lost')
+    const owner = session.mcpEndpoint!.id
+    // The killed app had accepted a Bash command; the relaunched app's journal reports it lost.
+    const id = await create('sleep 150')
+    await vi.waitFor(() =>
+      expect(mock.send.mock.calls.some(([, frame]) => frame.type === 'mcp:call' && frame.requestId === id)).toBe(true),
+    )
+    await tasks.receiveMcpReceipt(session, { requestId: id, taskOwner: owner, executorId, state: 'running' })
+    await settleLostTask(session, { requestId: id, taskOwner: owner, executorId })
+    const failed = await tasks.mcpTasks.get(owner, id)
+    expect(JSON.stringify(failed?.result)).toContain('closed or restarted before the call finished')
+    expect(failed?.result).toMatchObject({ isError: true, content: [{ text: LOST_RUN_REASON }] })
+    // Not pending any more: the agent waiting on it gets an answer.
+    expect(failed && taskView(failed).status).not.toBe('working')
+    // A lost receipt from another executor, or for a settled task, changes nothing.
+    await settleLostTask(session, {
+      requestId: id,
+      taskOwner: owner,
+      executorId: '22222222-2222-4222-8222-222222222222',
+    })
+    expect((await tasks.mcpTasks.get(owner, id))?.result).toEqual(failed?.result)
+
+    // A call that only reads is offered again to the new instance, marked as a re-run.
+    const readId = (await tasks.mcpTasks.create(owner, 'Read', { file_path: '/synthetic' })).taskId
+    deliveryTick()
+    await vi.waitFor(() =>
+      expect(mock.send.mock.calls.some(([, frame]) => frame.type === 'mcp:call' && frame.requestId === readId)).toBe(
+        true,
+      ),
+    )
+    await tasks.receiveMcpReceipt(session, { requestId: readId, taskOwner: owner, executorId, state: 'running' })
+    mock.send.mockClear()
+    await settleLostTask(session, { requestId: readId, taskOwner: owner, executorId })
+    expect(mock.send.mock.calls.map(([, frame]) => frame)).toEqual([
+      expect.objectContaining({ type: 'mcp:call', requestId: readId, toolName: 'Read', rerunLost: true, executorId }),
+    ])
+    expect(taskView((await tasks.mcpTasks.get(owner, readId))!).status).toBe('working')
+  })
+
   it.each(['running', 'indeterminate'] as const)(
     'reconciles accepted %s commands with bounded identifier-only traffic',
     async (state) => {

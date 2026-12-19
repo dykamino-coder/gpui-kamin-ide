@@ -46,3 +46,31 @@ export async function cancelEndedSessionTasks(session: PtySession): Promise<void
     }
   }
 }
+
+/** The answer to a call whose client never came back within the detach window (INC-2026-0186). */
+export function abandonedRunReason(graceMs: number): string {
+  return (
+    `The KaminIDE app that ran this call did not come back within ${Math.round(graceMs / 60_000)} minutes, ` +
+    'so its result is lost and the call ends here. Run it again if it is still needed.'
+  )
+}
+
+/** The tab's client did not come back within the detach window: nothing will ever answer its calls.
+ *  A delivered one is settled as lost with the reason, with no re-run, since nobody is there to run it;
+ *  an undelivered one is cancelled. So the agents waiting on them end, and nothing stays RUNNING. */
+export async function settleAbandonedTasks(session: PtySession, graceMs: number): Promise<void> {
+  const owner = session.mcpEndpoint?.id
+  if (!owner) return
+  const result = { isError: true, content: [{ type: 'text', text: abandonedRunReason(graceMs) }] }
+  for (const task of await mcpTasks.working()) {
+    if (task.owner !== owner) continue
+    try {
+      const ended = task.delivered
+        ? await mcpTasks.settle(owner, task.taskId, result, undefined, task.delivery?.executorId)
+        : await cancelMcpTask(session, task.taskId, 'session-ended')
+      if (ended) notifyMcpTask(session.id, ended)
+    } catch (error) {
+      errorLog('Abandoned task settlement failed; task remains pending', { taskId: task.taskId, error: String(error) })
+    }
+  }
+}

@@ -4,6 +4,7 @@ import { rememberCommandResult } from './commands'
 import { settlePreparationAttachment } from './conversation-media'
 import { checkMcpPermission } from './mcp-permission'
 import { mcpTasks, receiveMcpReceipt, registerMcpExecutor, settleMcpTask } from './mcp-tasks'
+import { settleLostTask } from './mcp-task-lost'
 import { noteClientRan } from '../hooks/client-post-hooks'
 import { traceAnswered } from './mcp-trace'
 import { sendToClient } from './session-io'
@@ -35,7 +36,9 @@ export async function handleMcpExecutorReady(
   if (!session) return
   try {
     if (msg.type === 'mcp:executor-ready') registerMcpExecutor(session, msg.executorId)
-    else if (msg.sessionId === ctx.authenticatedSessionId) await receiveMcpReceipt(session, msg)
+    // A run lost with a killed or restarted app is re-run (reads) or failed, never left pending.
+    else if (msg.sessionId === ctx.authenticatedSessionId)
+      await (msg.state === 'lost' ? settleLostTask(session, msg) : receiveMcpReceipt(session, msg))
   } catch (error) {
     errorLog('MCP executor receipt failed; host will retry', { error: String(error) })
   }
