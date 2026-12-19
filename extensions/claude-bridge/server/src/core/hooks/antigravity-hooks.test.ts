@@ -201,7 +201,11 @@ it('reads hook decisions through the shared parser: ask and a changed result', a
 })
 
 it('does not run again a post hook the client already ran on the result (PP-1)', async () => {
-  const own = { ...session(), engine: 'antigravity' } as PtySession
+  const own = {
+    ...session(),
+    engine: 'antigravity',
+    host: { tools: [], platform: 'linux', place: 'the client host', hookOperations: ['pre-tool', 'post-tool'] },
+  } as PtySession
   write('user/settings.json', { hooks: { PostToolUse: [{ matcher: 'Read', hooks: [command('mask')] }] } })
   registerAntigravityHooks(own)
   const offered = hookOffer(own, 'Read', tool.toolCall.args).postHooks!
