@@ -22,16 +22,23 @@ export interface SegmentIndex {
 
 export const segmentIndexByTab = signal<Map<string, SegmentIndex>>(new Map())
 
-/** Agent metadata is sent only when it changed: an index without it keeps the last. */
+const same = (a: unknown, b: unknown): boolean => a === b || JSON.stringify(a) === JSON.stringify(b)
+
+/** Agent metadata is sent only when it changed: an index without it keeps the last.
+ *  The server resends the whole index on every announcement; a field equal to the
+ *  one held keeps its reference, and an index equal in every field publishes
+ *  nothing, so the panels that read it do not re-render on an unchanged index. */
 export function setSegmentIndex(tabId: string, index: SegmentIndex): void {
-  const next = new Map(segmentIndexByTab.value)
-  const prev = next.get(tabId)
-  next.set(tabId, {
+  const prev = segmentIndexByTab.value.get(tabId)
+  const incoming: SegmentIndex = {
     ...index,
     ...(!index.agentRows && prev?.agentRows && { agentRows: prev.agentRows }),
     ...(!index.childAgents && prev?.childAgents && { childAgents: prev.childAgents }),
-  })
-  segmentIndexByTab.value = next
+  }
+  const keys = Object.keys(incoming) as (keyof SegmentIndex)[]
+  const merged = Object.fromEntries(keys.map((key) => [key, prev && same(incoming[key], prev[key]) ? prev[key] : incoming[key]])) as unknown as SegmentIndex
+  if (prev && keys.length === Object.keys(prev).length && keys.every((key) => merged[key] === prev[key])) return
+  segmentIndexByTab.value = new Map(segmentIndexByTab.value).set(tabId, merged)
 }
 
 export function dropSegmentIndex(tabId: string): void {
