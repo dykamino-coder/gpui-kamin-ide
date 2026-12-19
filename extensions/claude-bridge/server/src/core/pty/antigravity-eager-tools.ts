@@ -18,6 +18,7 @@ import { open } from 'node:fs/promises'
 import { GATEWAY_PLAN_TOOLS } from '@kamin/bridge-contracts/mcp-tools-plan'
 import { WORKSPACE_SKILLS_TOOL } from './host-declaration'
 import { sessionToolCatalog, type CatalogSource } from './mcp-session-catalog'
+import { antigravityAllEager, TOOL_SCHEMA_MODE, type ToolSchemaMode } from '../config/tool-schemas'
 
 const ON_DEMAND_BUILTINS = new Set([
   'preview_mount',
@@ -36,7 +37,7 @@ const ON_DEMAND_BUILTINS = new Set([
 
 // Only check for dropped declarations among tools requested at startup.
 export function eagerBuiltin(tool: { name: string }): boolean {
-  return !ON_DEMAND_BUILTINS.has(tool.name)
+  return antigravityAllEager() || !ON_DEMAND_BUILTINS.has(tool.name)
 }
 
 const ALWAYS_LOADED = new Set([...GATEWAY_PLAN_TOOLS.map((tool) => tool.name), WORKSPACE_SKILLS_TOOL.name])
@@ -48,9 +49,17 @@ export interface AntigravityToolLoading {
   onDemand: string[]
 }
 
-export function antigravityToolLoading(source: CatalogSource): AntigravityToolLoading {
+/** `schemas` eager (config/tool-schemas.ts): every tool up front, none on demand. */
+export function antigravityToolLoading(
+  source: CatalogSource,
+  schemas: ToolSchemaMode = TOOL_SCHEMA_MODE,
+): AntigravityToolLoading {
   const { tools, builtinTools } = sessionToolCatalog(source)
-  const always = new Set([...builtinTools.filter(eagerBuiltin).map((tool) => tool.name), ...ALWAYS_LOADED])
+  if (antigravityAllEager(schemas)) return { eager: tools.map((tool) => tool.name), onDemand: [] }
+  const always = new Set([
+    ...builtinTools.filter((tool) => !ON_DEMAND_BUILTINS.has(tool.name)).map((tool) => tool.name),
+    ...ALWAYS_LOADED,
+  ])
   const eager: string[] = []
   const onDemand: string[] = []
   for (const tool of tools) (always.has(tool.name) ? eager : onDemand).push(tool.name)

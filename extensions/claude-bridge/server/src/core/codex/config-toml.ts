@@ -20,6 +20,7 @@
 
 import { INTERACTIVE_TOOLS } from '../pty/interactive-tools'
 import { AUTO_COMPACT_TARGET_TOKENS } from '@kamin/bridge-contracts/auto-compact'
+import { codexBridgeDeferral, type ToolSchemaMode } from '../config/tool-schemas'
 
 export type TomlScalar = string | number | boolean
 export type TomlValue = TomlScalar | TomlValue[] | TomlTable
@@ -111,6 +112,8 @@ export interface BridgeMcpOptions {
   token: string
   toolTimeoutSec?: number
   interactiveTools?: Iterable<string>
+  /** Whether the `bridge` server's tools may be deferred (config/tool-schemas.ts). */
+  schemas?: ToolSchemaMode
 }
 
 /** `config` for thread/start|resume: the session's Bridge MCP endpoint. */
@@ -133,6 +136,7 @@ export function bridgeMcpThreadConfig(options: BridgeMcpOptions): TomlTable {
       [BRIDGE_MCP_SERVER]: {
         ...server(options.toolTimeoutSec ?? BRIDGE_MCP_TOOL_TIMEOUT_SEC),
         disabled_tools: interactive,
+        ...codexBridgeDeferral(options.schemas),
       },
       [BRIDGE_INTERACTIVE_MCP_SERVER]: {
         ...server(BRIDGE_INTERACTIVE_TOOL_TIMEOUT_SEC, interactiveUrl),
