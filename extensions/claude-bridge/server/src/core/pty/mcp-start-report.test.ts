@@ -82,3 +82,30 @@ it('tells the model once, in its next turn, which server did not start', () => {
   expect(peekServerStartNote(told, 'hello')).toBeNull()
   clearHookNotices('told')
 })
+
+it('says nothing about a server held for its first call: it has not failed', () => {
+  const held = { id: 'held' } as PtySession
+  noteServerStarts(held, [{ id: 'l', name: 'lazy', pluginId: 'p@local', stage: 'spawn', ok: true, tools: 1 }])
+  expect(hookNoticeEntries('held')).toEqual([])
+  expect(peekServerStartNote(held, 'hello')).toBeNull()
+  clearHookNotices('held')
+})
+
+it('names a connected server that offers no tools, in the chat and to the model, once', () => {
+  const empty = { id: 'empty' } as PtySession
+  const start = { id: 'e', name: 't188empty', pluginId: 'p@local', stage: 'ready', ok: true, tools: 0 }
+  noteServerStarts(empty, [start])
+  noteServerStarts(empty, [start])
+  const text = JSON.stringify(hookNoticeEntries('empty'))
+  expect(text).toContain('MCP server t188empty (plugin p@local)')
+  expect(text).toContain('connected but offers no tools')
+  expect(
+    hookNoticeEntries('empty').flatMap((entry) => (entry as { hookSummary?: unknown[] }).hookSummary ?? []),
+  ).toHaveLength(1)
+  const note = peekServerStartNote(empty, 'hello')
+  expect(note?.text).toContain('Bridge note: MCP server t188empty (plugin p@local) is connected but offers no tools.')
+  note?.accepted()
+  noteServerStarts(empty, [start])
+  expect(peekServerStartNote(empty, 'hello')).toBeNull()
+  clearHookNotices('empty')
+})

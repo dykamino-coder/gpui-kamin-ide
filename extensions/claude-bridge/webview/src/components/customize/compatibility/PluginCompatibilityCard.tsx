@@ -3,6 +3,8 @@ import type { PluginCompatibility } from '@kamin/bridge-contracts/plugin-compati
 import type { ExternalMcpServerInfo } from '@kamin/bridge-contracts/types'
 import { engineName } from '../../../lib/engine-icon'
 import { AgentCell, McpCell, SupportCell } from './compat-cells'
+import { handlerSummary } from '../hooks/hook-approval-display'
+import { requestHookApproval, waitingHooks, type PendingApproval } from '../hooks/hook-approval-queue'
 import styles from './Compatibility.module.css'
 
 /** One plugin: its skills, hooks and agents per engine, and its MCP servers on this host. */
@@ -10,8 +12,11 @@ export function PluginCompatibilityCard(props: {
   plugin: PluginCompatibility
   engines: string[]
   mcp: ExternalMcpServerInfo[]
+  /** This plugin's hooks review, when some of its hooks wait for the user's approval. */
+  waiting?: PendingApproval
 }): JSX.Element {
   const { plugin, engines, mcp } = props
+  const waiting = waitingHooks(props.waiting)
   const head = (first: string) => (
     <div class={styles.head} aria-hidden="true">
       <span>{first}</span>
@@ -42,11 +47,31 @@ export function PluginCompatibilityCard(props: {
       <div class={styles.skills}>{plugin.skills.length ? plugin.skills.join(', ') : 'None'}</div>
 
       <div class={styles.heading}>Hooks</div>
-      {plugin.hooks.length === 0 ? (
+      {waiting.length > 0 && (
+        <div class={styles.awaiting} data-testid="hooks-awaiting">
+          <i class="fas fa-hourglass-half" />
+          <span>
+            {waiting.length === 1 ? '1 hook waits' : `${waiting.length} hooks wait`} for your approval and {waiting.length === 1 ? 'does' : 'do'} not run on any engine until you allow {waiting.length === 1 ? 'it' : 'them'}.
+          </span>
+          <button type="button" class={styles.approve} onClick={() => requestHookApproval(plugin.id)}>
+            Approve…
+          </button>
+        </div>
+      )}
+      {plugin.hooks.length === 0 && waiting.length === 0 ? (
         <div class={styles.none}>None</div>
       ) : (
         <div role="table" aria-label={`${plugin.name} hooks`}>
           {head('Hook')}
+          {waiting.map(hook => (
+            <div key={hook.hash} class={styles.row} role="row" data-hook-waiting>
+              <div class={styles.subject}>
+                {hook.event}{hook.matcher ? ` · ${hook.matcher}` : ''}
+                <code class={styles.summary}>{handlerSummary(hook.handler)}</code>
+              </div>
+              {engines.map(engine => cell(engine, <span class={styles.waitingState} data-state="awaiting-approval"><i class="fas fa-hourglass-half" style="margin-right:4px" />Waiting for your approval</span>))}
+            </div>
+          ))}
           {plugin.hooks.map((hook, index) => (
             <div key={index} class={styles.row} role="row">
               <div class={styles.subject}>

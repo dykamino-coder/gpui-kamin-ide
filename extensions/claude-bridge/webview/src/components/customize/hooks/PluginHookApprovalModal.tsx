@@ -1,5 +1,6 @@
 import type { JSX } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { useHookApprovalQueue } from './hook-approval-queue'
 import { useBridge } from '../../../hooks/useBridge'
 import styles from './PluginHookApprovalModal.module.css'
 import { showToast } from '../../../signals/toasts'
@@ -15,12 +16,6 @@ import {
   looksDangerous,
   type ApprovalHandler,
 } from './hook-approval-display'
-
-interface PendingApproval {
-  pluginId: string
-  hooks: Array<{ event: string; matcher?: string; handler: ApprovalHandler; hash: string }>
-  approvedHashes?: string[]
-}
 
 interface SelectionState {
   approvalKey: string
@@ -59,10 +54,12 @@ function showRestartNotice(pluginId: string): void {
 /** Modal that pops when a freshly installed plugin declares hooks. User
  *  must explicitly approve each (or all) before they can fire. Approved
  *  set is stored as sha256 hashes per plugin — re-install of the same
- *  manifest auto-approves; any change re-prompts. */
-export function PluginHookApprovalModal(): JSX.Element | null {
+ *  manifest auto-approves; any change re-prompts. Every waiting plugin is
+ *  reviewed in turn (hook-approval-queue.ts); `requestedOnly` opens one only
+ *  when asked by name. */
+export function PluginHookApprovalModal({ requestedOnly = false }: { requestedOnly?: boolean } = {}): JSX.Element | null {
   const bridge = useBridge()
-  const [queue, setQueue] = useState<PendingApproval[]>([])
+  const [queue, setQueue] = useHookApprovalQueue(requestedOnly)
   const pending = queue[0] ?? null
   const [selection, setSelection] = useState<SelectionState>({ approvalKey: '', hashes: new Set() })
   const [saving, setSaving] = useState(false)
@@ -73,20 +70,6 @@ export function PluginHookApprovalModal(): JSX.Element | null {
     ? approvalSelectionKey(pending.pluginId, pending.hooks, pending.approvedHashes ?? [])
     : ''
   const selected = selection.approvalKey === pendingApprovalKey ? selection.hashes : EMPTY_SELECTION
-
-  useEffect(() => {
-    const enqueue = (data: PendingApproval) => {
-      setQueue(current => [...current.filter(item => item.pluginId !== data.pluginId), data])
-    }
-    const off = bridge.onPluginHooksAwaitingApproval(enqueue)
-    void bridge.hooksListPendingPluginApprovals().then((items) => {
-      setQueue(current => {
-        const refreshed = new Set(items.map(item => item.pluginId))
-        return [...current.filter(item => !refreshed.has(item.pluginId)), ...items]
-      })
-    }).catch(() => { /* keep runtime event fallback */ })
-    return () => { try { off?.() } catch { /* ignore */ } }
-  }, [])
 
   useEffect(() => {
     if (!pending) return

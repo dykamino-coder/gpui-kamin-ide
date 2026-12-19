@@ -92,9 +92,16 @@ export function noteServerStarts(
   const starts = read(reported)
   reports.set(session, starts)
   for (const start of starts) {
+    const source = `MCP server ${start.name}${start.pluginId ? ` (plugin ${start.pluginId})` : ''}`
+    // Connected and working, yet nothing to call: said once, so a missing tool is never silent.
+    const empty = start.ok && start.stage === 'ready' && start.tools === 0
+    if (empty) {
+      failed = true
+      queueConfigurationNotice(session, source, 'connected but offers no tools')
+      noteForModel(session, `Bridge note: ${source} is connected but offers no tools.`)
+    }
     if (start.ok) continue
     failed = true
-    const source = `MCP server ${start.name}${start.pluginId ? ` (plugin ${start.pluginId})` : ''}`
     const reason = `${STAGE_TEXT[start.stage]}${start.reason ? `: ${start.reason}` : ''}. Its tools are not available in this chat`
     queueConfigurationNotice(session, source, reason)
     noteForModel(session, `Bridge note: ${source} ${reason}; do not look for them.`)

@@ -6,6 +6,7 @@ import type { CompatibilityReport } from '@kamin/bridge-contracts/plugin-compati
 import type { ExternalMcpServerInfo } from '@kamin/bridge-contracts/types'
 import { useBridge } from '../../../hooks/useBridge'
 import { serverFetch } from '../../../lib/server-fetch'
+import type { PendingApproval } from '../hooks/hook-approval-queue'
 
 async function tokenId(token: string): Promise<string> {
   const buf = await window.crypto.subtle.digest('SHA-256', new TextEncoder().encode(token))
@@ -16,6 +17,8 @@ export interface CompatibilityState {
   report: CompatibilityReport | null
   /** The host's MCP servers that a plugin declared, by plugin name. */
   mcp: Map<string, ExternalMcpServerInfo[]>
+  /** Plugins whose hooks wait for the user's approval on this host, by plugin id: the server never sees them. */
+  waiting: Map<string, PendingApproval>
   clientVersion: string | null
   loading: boolean
   error: string | null
@@ -27,6 +30,7 @@ export function useCompatibility(cwd: string | undefined): CompatibilityState {
   const bridge = useBridge()
   const [report, setReport] = useState<CompatibilityReport | null>(null)
   const [mcp, setMcp] = useState(new Map<string, ExternalMcpServerInfo[]>())
+  const [waiting, setWaiting] = useState(new Map<string, PendingApproval>())
   const [clientVersion, setClientVersion] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -41,6 +45,8 @@ export function useCompatibility(cwd: string | undefined): CompatibilityState {
       for (const server of servers ?? [])
         if (server.pluginName) byPlugin.set(server.pluginName, [...(byPlugin.get(server.pluginName) ?? []), server])
       setMcp(byPlugin)
+      const pending = await bridge.hooksListPendingPluginApprovals().catch(() => [] as PendingApproval[])
+      setWaiting(new Map((pending ?? []).map(item => [item.pluginId, item])))
       const cfg = await bridge.getConfig()
       if (!cfg?.serverUrl || !cfg?.token) {
         setError('Connect to a Bridge server to see what each engine supports.')
@@ -69,5 +75,5 @@ export function useCompatibility(cwd: string | undefined): CompatibilityState {
   }
 
   useEffect(() => { void load() }, [cwd])
-  return { report, mcp, clientVersion, loading, error, load }
+  return { report, mcp, waiting, clientVersion, loading, error, load }
 }

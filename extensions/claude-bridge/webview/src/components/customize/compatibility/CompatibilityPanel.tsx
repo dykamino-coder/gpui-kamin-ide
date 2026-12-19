@@ -39,7 +39,7 @@ function ScopeNote({ cwd, report }: { cwd: string | undefined; report: Compatibi
 /** What each synced plugin gives each engine, and the versions that decide it. */
 export function CompatibilityPanel(): JSX.Element {
   const cwd = tabs.value.find(tab => tab.id === activeTabId.value)?.cwd || undefined
-  const { report, mcp, clientVersion, loading, error, load } = useCompatibility(cwd)
+  const { report, mcp, waiting, clientVersion, loading, error, load } = useCompatibility(cwd)
   const engines = Object.keys(report?.versions.engines ?? {})
   return (
     <div style="flex:1;display:flex;flex-direction:column;min-height:0;padding:16px;gap:12px;overflow:auto">
@@ -80,7 +80,13 @@ export function CompatibilityPanel(): JSX.Element {
         />
       ) : (
         report?.plugins.map(plugin => (
-          <PluginCompatibilityCard key={plugin.id} plugin={plugin} engines={engines} mcp={mcp.get(plugin.name) ?? []} />
+          <PluginCompatibilityCard
+            key={plugin.id}
+            plugin={plugin}
+            engines={engines}
+            mcp={mcp.get(plugin.name) ?? []}
+            waiting={waiting.get(plugin.id)}
+          />
         ))
       )}
     </div>
