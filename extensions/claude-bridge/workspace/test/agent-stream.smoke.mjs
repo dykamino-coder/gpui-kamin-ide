@@ -43,9 +43,9 @@ test('a child-agent stream survives tab switches, a late client and a link cut',
 
   const panel = page => page.getByRole('region', { name: 'AGENTS', exact: true })
   // The panel layout is the workspace's: a late client may already show it.
-  // Desktop width: an agent's reader opens beside the panel, not over it.
+  // Narrow, as agents.smoke.mjs opens it: the panel then has the page's width.
   async function showAgents(page) {
-    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.setViewportSize({ width: 320, height: 860 })
     const show = page.getByRole('button', { name: 'Show Agents', exact: true })
     await Promise.race([show.waitFor(), panel(page).waitFor()]).catch(() => {})
     await sleep(300)
