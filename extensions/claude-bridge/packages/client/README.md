@@ -81,8 +81,20 @@ is installed into a scratch project and measured there.
 It prints the tables below. Measured 2026-12-19 on Windows 11, Node 26.15.0:
 `release-1.0.181` and `release-1.0.182` are the release assets, and
 `main-a7cc6a2` is packed from that commit. This client was first released
-with 1.0.182. The socket count is the library's own; how many connections a
-live session adds through the server is measured on a stand, not here.
+with 1.0.182. The socket count is the library's own.
+
+A live chat, measured once on the acceptance stand (2026-12-19, server
+6.3.261 at main a7cc6a2f1; one web-client tab, one Claude turn, then idle):
+
+- The page holds one WebSocket, `/bridge` to the workspace host. Opening a
+  chat adds none.
+- The host holds one session WebSocket to the server per chat.
+- The server process goes from 13 to 23 sockets of every kind (Node `Socket`
+  handles: the CLI's terminal, its MCP stream and hook calls, upstream
+  connections). That is +10 for the running Claude chat, unchanged after the
+  turn and at idle.
+- Closing the chat ends the session socket and the terminal. 17 sockets
+  remained two minutes later; those four are not attributed yet.
 
 #### @kaminide/bridge-workspace-host
 
