@@ -9,6 +9,7 @@ import {
   BRIDGE, collectPairs, compare, growth, isTestFile, parseBaseline, serializeBaseline,
 } from "./bridge-app-imports/pairs.mjs";
 import { moduleReferences } from "./bridge-app-imports/references.mjs";
+import { isArtifact, parseDeclared, splitDeclared } from "./bridge-app-imports/declared.mjs";
 
 const CLI = fileURLToPath(new URL("./bridge-app-imports.mjs", import.meta.url));
 const BASELINE = "scripts/ci/bridge-app-imports.baseline.json";
@@ -288,4 +289,65 @@ test("the command fails on a new import, on a stale entry and on a list that gre
   write("extension/src/moved.ts", "export const x = 1\n");
   assert.equal(run("--update").status, 0);
   assert.match(readFileSync(path.join(root, BASELINE), "utf8"), /"pairs": \[\n\n {2}\]/);
+});
+
+test("declared links: integration and artifacts by reason, code links stay with the ratchet", () => {
+  const pair = (kind, consumer, imported) => ({ kind, consumer, imported });
+  const link = (kind, consumer, imported, reason = "a reason long enough") => ({ kind, consumer, imported, reason });
+  const text = (links) => JSON.stringify({ version: 1, links });
+  assert.equal(isArtifact("webview/dist/browser"), true);
+  assert.equal(isArtifact("webview/package.json"), true);
+  assert.equal(isArtifact("webview/src/distance.ts"), false);
+  assert.throws(() => parseDeclared(text([link("integration", "a.test.ts", LIMITS, "short")])), /reason/);
+  assert.throws(() => parseDeclared(text([link("artifact", "a.test.ts", LIMITS)])), /does not match its target/);
+  assert.throws(() => parseDeclared(text([link("integration", "a.test.ts", "webview/package.json")])), /does not match/);
+  assert.throws(() => parseDeclared(text([link("code", "a.test.ts", LIMITS)])), /Invalid/);
+  const twice = link("integration", "a.test.ts", LIMITS);
+  assert.throws(() => parseDeclared(text([twice, twice])), /repeated/);
+
+  const declared = parseDeclared(text([
+    link("integration", "extension/acceptance/run.test.ts", LIMITS),
+    link("artifact", "workspace/test/page.smoke.mjs", "webview/dist/browser"),
+    link("integration", "extension/acceptance/gone.test.ts", LIMITS),
+    link("integration", "extension/src/use.ts", LIMITS),
+  ]));
+  const result = splitDeclared([
+    pair("test", "extension/acceptance/run.test.ts", LIMITS),
+    pair("test", "workspace/test/page.smoke.mjs", "webview/dist/browser"),
+    pair("test", "workspace/test/other.smoke.mjs", "webview/package.json"),
+    pair("test", "webview/src/a.test.ts", LIMITS),
+    pair("runtime", "extension/src/use.ts", LIMITS),
+  ], declared);
+  assert.deepEqual([result.integration.length, result.artifacts.length], [1, 1]);
+  // A declared production pair stays a link of the ratchet and is reported.
+  assert.deepEqual(result.links.map((p) => p.consumer), ["webview/src/a.test.ts", "extension/src/use.ts"]);
+  assert.deepEqual(result.problems, [
+    "UNDECLARED artifact: workspace/test/other.smoke.mjs -> webview/package.json (add it to scripts/ci/bridge-app-imports.declared.json with a reason)",
+    "DECLARED integration is a runtime pair; only tests may be declared: extension/src/use.ts -> server/src/shared/limits.ts",
+    "STALE declared integration: extension/acceptance/gone.test.ts -> server/src/shared/limits.ts",
+  ]);
+});
+
+test("the command prints the three counts and fails on an undeclared artifact", (t) => {
+  const smoke = "extension/test/page.smoke.mjs";
+  const { root } = tree({
+    "server/package.json": "{}\n",
+    [smoke]: "export const page = new URL('../../server/package.json', import.meta.url)\n",
+    "extension/test/limits.test.ts": "import { LIMIT } from '@limits'\nexport const x = LIMIT\n",
+  });
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const run = (...args) => spawnSync(process.execPath, [CLI, "--root", root, ...args], { encoding: "utf8" });
+  execFileSync("git", ["-C", root, "init", "-q"]);
+  mkdirSync(path.join(root, path.dirname(BASELINE)), { recursive: true });
+  const undeclared = run("--update");
+  assert.equal(undeclared.status, 1);
+  assert.match(undeclared.stdout, /UNDECLARED artifact: extension\/test\/page\.smoke\.mjs -> server\/package\.json/);
+  writeFileSync(path.join(root, "scripts/ci/bridge-app-imports.declared.json"), JSON.stringify({
+    version: 1,
+    links: [{ kind: "artifact", consumer: smoke, imported: "server/package.json", reason: "reads the server's manifest" }],
+  }));
+  assert.equal(run("--update").status, 0);
+  const passed = run();
+  assert.equal(passed.status, 0);
+  assert.match(passed.stdout, /SUMMARY code-links=1 integration=0 artifacts=1 baseline=1 /);
 });
