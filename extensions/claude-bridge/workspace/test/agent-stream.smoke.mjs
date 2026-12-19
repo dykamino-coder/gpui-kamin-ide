@@ -77,7 +77,10 @@ test('a child-agent stream survives tab switches, a late client and a link cut',
     // The container run keeps /reports as the job's artifact: a picture of the failed state.
     if (process.env.BRIDGEWEB_ACC_CONTAINER === '1')
       await page.screenshot({ path: `/reports/agent-stream-${Date.now()}.png`, fullPage: true }).catch(() => {})
-    assert.deepEqual(seen, expected, `panel: ${await panel(page).innerText({ timeout: 1000 }).catch(e => String(e))}`)
+    // What the page shows instead: its regions and the start of its text.
+    const regions = await page.getByRole('region').evaluateAll(els => els.map(e => e.getAttribute('aria-label') || e.textContent?.slice(0, 40)))
+    const text = (await page.locator('body').innerText({ timeout: 1000 }).catch(e => String(e))).slice(0, 1500)
+    assert.deepEqual(seen, expected, `regions: ${JSON.stringify(regions)}\npage: ${text}`)
   }
 
   // As agents.smoke.mjs: the main transcript's two Agent calls come first.
