@@ -13,7 +13,7 @@ import { readSubagentMeta } from '../project-sessions/agent-metadata'
 import { AgentHistoryIndex, type AgentLink } from '@kamin/bridge-client/session/agent-history-index'
 import { readJsonlLines } from './jsonl-lines'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
-import { childJournalModel } from '../../../../packages/agent-journal/model'
+import { childJournalModel } from '@kamin/bridge-agent-journal/model'
 
 /** Journals followed per session; older ones beyond it are retired by id. */
 export const MAX_CHILD_AGENTS = 256
