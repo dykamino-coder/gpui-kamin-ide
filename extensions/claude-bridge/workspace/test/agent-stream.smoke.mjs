@@ -105,6 +105,7 @@ test('a child-agent stream survives tab switches, a late client and a link cut',
   await until(a, {})
   await a.evaluate(id => window.kaminBridge.switchTab(id), tab.id)
   await waitForHost(a, 6000, async id => (await window.kaminBridge.getActiveTab()) === id, tab.id)
+  // The panel the user opened belongs to this tab: still open on return, never reopened here.
   await until(a, allRunning)
 
   // A second browser client attaches late and sees the same tree from catch-up.
