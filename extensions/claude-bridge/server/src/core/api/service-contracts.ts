@@ -102,6 +102,13 @@ export const serviceContracts: Contract[] = [
   op('GET', '/api/sync/:tokenId/tree', 'Synced file tree', z.looseObject({ projects: z.array(s.object) }), sync),
   op(
     'GET',
+    '/api/sync/:tokenId/compatibility',
+    'What each synced plugin gives each engine',
+    z.looseObject({ plugins: z.array(s.object), versions: s.object }),
+    { ...sync, query: z.object({ cwd: s.str.optional() }) },
+  ),
+  op(
+    'GET',
     '/api/sync/:tokenId/file',
     'Read a synced file preview',
     z.object({ path: s.str, size: s.num, truncated: s.bool, content: s.str }),

@@ -88,6 +88,22 @@ function notCarried(meta: Record<string, unknown>): string[] {
   return out
 }
 
+/** What a ChatGPT role makes of an agent's frontmatter. Throws when its tool limit
+ *  cannot be read: a limit is not guessed at, so such a role is not offered. */
+export function codexRoleReport(
+  meta: Record<string, unknown>,
+  prefix = engineDescriptor('codex').mcpToolPrefix,
+): { limit?: ToolLimit; effort?: string; notCarried: string[] } {
+  const allow = toolNames(meta.tools, 'tools', prefix)
+  const deny = toolNames(meta.disallowedTools, 'disallowedTools', prefix) ?? []
+  if (allow && !allow.length) throw new Error('tools names no tool, so the agent would have none')
+  return {
+    ...(allow || deny.length ? { limit: { ...(allow ? { allow } : {}), deny } } : {}),
+    ...(EFFORTS.has(String(meta.effort)) ? { effort: String(meta.effort) } : {}),
+    notCarried: notCarried(meta),
+  }
+}
+
 interface AgentSource {
   file: string
   namespace: string
@@ -172,18 +188,15 @@ export function codexAgentRoles(
       if (roles[name]) throw new Error(`Another agent is already named ${name}`)
       if (AGENTS_SETTINGS.has(name)) throw new Error(`${name} is a ChatGPT agents setting, not an agent name`)
       const description = describe(meta, body, name)
-      // A limit that does not parse is not guessed at: the role is not offered.
-      const allow = toolNames(meta.tools, 'tools', prefix)
-      const deny = toolNames(meta.disallowedTools, 'disallowedTools', prefix) ?? []
-      if (allow && !allow.length) throw new Error('tools names no tool, so the agent would have none')
+      const report = codexRoleReport(meta, prefix)
       const file = path.join(session.settingsDir, ROLE_DIR, `role-${files.length}.toml`)
-      const effort = EFFORTS.has(String(meta.effort)) ? { model_reasoning_effort: String(meta.effort) } : {}
+      const effort = report.effort ? { model_reasoning_effort: report.effort } : {}
       const instructions = body.trim() ? { developer_instructions: body.trim() } : {}
       files.push([file, renderToml({ name, description, ...instructions, ...effort })])
       roles[name] = { description, config_file: file }
-      if (allow || deny.length) held.set(name, { ...(allow ? { allow } : {}), deny })
+      if (report.limit) held.set(name, report.limit)
       // Offered all the same; the chat says which fields its role does without.
-      const missing = notCarried(meta)
+      const missing = report.notCarried
       if (missing.length) reject?.(source.file, new Error(`Carried as a ChatGPT role without ${missing.join(', ')}`))
     } catch (error) {
       reject?.(source.file, error)
