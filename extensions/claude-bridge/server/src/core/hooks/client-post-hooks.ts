@@ -33,6 +33,40 @@ function canonical(value: unknown): string {
 
 const callKey = (tool: string, input: unknown) => `${tool}\0${canonical(input ?? {})}`
 
+// A once hook runs one time per session: on the client or by an engine relay, never both.
+// Held: offered to a client call still in flight. Spent: it ran (or a relay is running it).
+const onceSpent = new Map<string, Set<string>>()
+const onceHeld = new Map<string, Map<string, { key: string; expires: number }>>()
+
+function pruneOnce(now: number): void {
+  for (const [sessionId, spent] of onceSpent) {
+    for (const hookId of spent) if (!getHook(sessionId, hookId)) spent.delete(hookId)
+    if (!spent.size) onceSpent.delete(sessionId)
+  }
+  for (const [sessionId, held] of onceHeld) {
+    for (const [hookId, hold] of held) if (hold.expires <= now || !getHook(sessionId, hookId)) held.delete(hookId)
+    if (!held.size) onceHeld.delete(sessionId)
+  }
+}
+
+const onceTaken = (sessionId: string, hookId: string) =>
+  !!onceSpent.get(sessionId)?.has(hookId) || !!onceHeld.get(sessionId)?.has(hookId)
+
+function spendOnce(sessionId: string, hookId: string): void {
+  onceSpent.set(sessionId, (onceSpent.get(sessionId) ?? new Set()).add(hookId))
+  onceHeld.get(sessionId)?.delete(hookId)
+}
+
+/** Offer side: whether the client may run once hook `hookId` on this call; if so it is held for that call. */
+export function claimOnce(sessionId: string, hookId: string, tool: string, input: unknown): boolean {
+  const now = Date.now()
+  pruneOnce(now)
+  if (onceTaken(sessionId, hookId)) return false
+  const held = onceHeld.get(sessionId) ?? new Map()
+  onceHeld.set(sessionId, held.set(hookId, { key: callKey(tool, input), expires: now + RAN_TTL_MS }))
+  return true
+}
+
 /** Record the post hooks the client ran on a call, and audit them as dispatched hooks are. */
 export function noteClientRan(sessionId: string, tool: string, input: unknown, reported: unknown) {
   const now = Date.now()
@@ -43,9 +77,14 @@ export function noteClientRan(sessionId: string, tool: string, input: unknown, r
     (run): run is PostHookRun =>
       typeof run?.hookId === 'string' && POST_EVENTS.has(getHook(sessionId, run.hookId)?.event ?? ''),
   )
+  // The call is settled: its once hooks are spent if they ran, released if they did not.
+  for (const run of runs) if (getHook(sessionId, run.hookId)?.handler.once) spendOnce(sessionId, run.hookId)
+  const key = callKey(tool, input)
+  for (const [hookId, hold] of onceHeld.get(sessionId) ?? [])
+    if (hold.key === key) onceHeld.get(sessionId)!.delete(hookId)
   if (!runs.length) return
   const calls = (ran.get(sessionId) ?? []).filter((call) => call.expires > now).slice(-255)
-  calls.push({ key: callKey(tool, input), hookIds: new Set(runs.map((run) => run.hookId)), expires: now + RAN_TTL_MS })
+  calls.push({ key, hookIds: new Set(runs.map((run) => run.hookId)), expires: now + RAN_TTL_MS })
   ran.set(sessionId, calls)
   for (const run of runs) {
     const hook = getHook(sessionId, run.hookId)!
@@ -70,6 +109,13 @@ export function takeClientRan(sessionId: string, hookId: string, tool: string, i
   const calls = ran.get(sessionId)
   const key = callKey(tool.startsWith(BRIDGE_TOOL_PREFIX) ? tool.slice(BRIDGE_TOOL_PREFIX.length) : tool, input)
   const call = calls?.find((entry) => entry.key === key && entry.expires > Date.now() && entry.hookIds.has(hookId))
+  const hook = call ? undefined : getHook(sessionId, hookId)
+  if (hook?.handler.once && POST_EVENTS.has(hook.event)) {
+    // A once hook the client ran or holds is not run again; one the relay runs now is spent for the client.
+    if (onceTaken(sessionId, hookId)) return true
+    spendOnce(sessionId, hookId)
+    return false
+  }
   if (!call) return false
   call.hookIds.delete(hookId)
   if (!call.hookIds.size) calls!.splice(calls!.indexOf(call), 1)
@@ -79,8 +125,8 @@ export function takeClientRan(sessionId: string, hookId: string, tool: string, i
 
 /** Whether the client already ran post hook `hook` on this call of an Antigravity Bridge tool (`mcp_bridge_<tool>`). */
 export function ranForCall(sessionId: string, hook: RegisteredHook, rawName: string, input: unknown): boolean {
-  if (!POST_EVENTS.has(hook.event) || !rawName.startsWith('mcp_bridge_')) return false
-  return takeClientRan(sessionId, hook.id, rawName.slice('mcp_bridge_'.length), input)
+  if (!POST_EVENTS.has(hook.event)) return false
+  return takeClientRan(sessionId, hook.id, rawName.replace(/^mcp_bridge_/, ''), input)
 }
 
 /** A native relay's answer for a post hook the client already ran on this
