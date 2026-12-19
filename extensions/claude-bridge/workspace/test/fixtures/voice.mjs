@@ -24,7 +24,7 @@ export async function checkVoice(t, page) {
   }, value)
   await set({ ...config, whisperUrl: 'http://127.0.0.1:' + server.address().port, whisperModel: 'fixture-model' })
   try {
-    const entry = fileURLToPath(new URL('../../../webview/src/hooks/encode-recording.ts', import.meta.url))
+    const entry = fileURLToPath(new URL('../../../packages/ui/voice-recording.ts', import.meta.url))
     const js = await build({ entryPoints: [entry], bundle: true, write: false, platform: 'browser', format: 'esm' })
     await page.route('**/voice-test.js', route => route.fulfill({ body: js.outputFiles[0].text, contentType: 'text/javascript' }))
     const run = seconds => page.evaluate(async seconds => {

@@ -2,13 +2,15 @@
   "name": "@kamin/bridge-ui",
   "version": "0.0.0",
   "private": true,
-  "description": "Browser UI pieces the Bridge webview and the server dashboard share: the Escape key router and the terminal console behaviour. Source only; DOM, no framework.",
+  "description": "Browser UI pieces the Bridge webview and the server dashboard share: the Escape key router, the terminal console behaviour, base64 and the voice recording encoder. Source only; DOM, no framework.",
   "type": "module",
   "exports": {
+    "./base64": "./base64.ts",
     "./escape-router": "./escape-router.ts",
     "./terminal-console/clipboard": "./terminal-console/clipboard.ts",
     "./terminal-console/console.css": "./terminal-console/console.css",
     "./terminal-console/index": "./terminal-console/index.ts",
-    "./terminal-console/interaction": "./terminal-console/interaction.ts"
+    "./terminal-console/interaction": "./terminal-console/interaction.ts",
+    "./voice-recording": "./voice-recording.ts"
   }
 }
