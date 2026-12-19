@@ -5,7 +5,7 @@ import path from 'node:path'
 import fs from 'node:fs'
 import { withSyncSnapshotLock } from '../sync/lock'
 import { getProjectSyncDir, getUserSyncDir, syncTurnedOff } from '../sync/storage'
-import { INTERACTIVE_TOOLS } from '../pty/interactive-tools'
+import { CODEX_TOOL_NAMING } from '../codex/bridge-servers'
 import { record } from '../pty/mcp-modern'
 import type { PtySession } from '../types/pty'
 import { mergeClientHooks, unavailableHooks } from './source-merger'
@@ -138,7 +138,7 @@ export function codexToolCall(session: PtySession, tool: string, input: Record<s
       after: async (_result: unknown) => hookToolError(HOOK_SYNC_ERROR),
     }
   const cliName = BRIDGE_TOOL_PREFIX + tool
-  const codexName = (INTERACTIVE_TOOLS.has(tool) ? 'mcp__bridge_interactive__' : 'mcp__bridge__') + tool
+  const codexName = CODEX_TOOL_NAMING.name(tool)
   const hooks = listSession(session.id).flatMap((h) => {
     if (!events.some((event) => event === h.event) || !registeredBy(session, h)) return []
     if (matcherAccepts(matcherForCli(h.event, h.matcher), cliName)) return [{ h, toolName: cliName }]

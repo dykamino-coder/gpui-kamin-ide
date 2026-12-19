@@ -56,7 +56,7 @@ type Metadata = Record<string, unknown>
 const record = (value: unknown): value is Metadata => !!value && typeof value === 'object' && !Array.isArray(value)
 
 function markdown(text: string, source: string): { meta: Metadata; body: string } {
-  text = text.replaceAll('mcp__user-tools__', engineDescriptor('antigravity').mcpToolPrefix)
+  text = engineDescriptor('antigravity').mcpTool.fromClaude(text)
   return parseUserFrontmatter(text, source)
 }
 

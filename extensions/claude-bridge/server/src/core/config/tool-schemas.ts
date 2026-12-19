@@ -4,9 +4,8 @@
 // transitions; Antigravity also gets Bridge's plan and skills tools, which
 // Claude has natively). Everything else is found on demand: Claude tool
 // search, Codex tool_search, Antigravity on-demand schema files. Codex defers
-// per MCP server, not per tool, so it still declares only the interactive
-// tools up front; the core set there needs its own server and the tool names
-// that come with it (next step). `eager`: every schema is
+// per MCP server, not per tool, so the up-front set has its own servers there
+// (codex/bridge-servers.ts). `eager`: every schema is
 // declared up front. The tool list is the same in both modes
 // (mcp-session-catalog.ts); only when the engine sees each schema differs.
 //   BRIDGE_TOOL_SCHEMAS=lazy|eager, read once when the server starts.
