@@ -54,7 +54,7 @@ describe('antigravityToolLoading', () => {
         const declared = { ...host, tools: [...tools] }
         for (const registered of [external(count, size), external(count, size).reverse()]) {
           const catalog = sessionToolCatalog(source(registered, declared)).tools.map((tool) => tool.name)
-          const { eager, onDemand } = antigravityToolLoading(source(registered, declared))
+          const { eager, onDemand } = antigravityToolLoading(source(registered, declared), 'lazy')
           const expected = catalog.filter(
             (name) => (tools.includes(name) && !specialist.includes(name)) || PLAN.includes(name),
           )

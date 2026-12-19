@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { encodeBase64 } from './base64'
+import { encodeBase64 } from '../base64'
 
 it('encodes only the visible bytes with exact padding across fallback chunks', () => {
   for (const length of [0, 1, 2, 3, 6143, 6144, 6145, 12290]) {
