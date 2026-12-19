@@ -1,5 +1,5 @@
 import { ConversationMessageCounter } from '@kamin/bridge-contracts/conversation-messages'
-import { AgentHistoryIndex } from './agent-history-index'
+import { AgentHistoryIndex } from '@kamin/bridge-client/session/agent-history-index'
 import type { ChildAgentIndex } from './child-agent-index'
 import { isPromptEntry, type SegmentBoundary, type SegmentIndex } from './segment-index'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
