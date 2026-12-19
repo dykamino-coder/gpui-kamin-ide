@@ -262,6 +262,7 @@ describe('a hook decision on Codex', () => {
 
   it('does not run again a post hook the client already ran on the result (PP-1)', async () => {
     const [a] = sessions
+    a!.host = { tools: [], platform: 'linux', place: 'the client host', hookOperations: ['pre-tool', 'post-tool'] }
     write(['owner'], guard('PostToolUse', 'Bash'))
     registerCodexToolHooks(a)
     const offered = hookOffer(a, 'Bash', { command: 'ls' }).postHooks!

@@ -16,7 +16,7 @@ import { observeAntigravitySubagents } from './antigravity-subagent-hooks'
 import { basePayload } from './bridge-hook-run'
 import { typedPrompt } from './hook-context'
 import { parseHookDecision } from '@kamin/bridge-contracts/hook-decision'
-import { ranForCall } from './client-post-hooks'
+import { ranForCall, withClientGaps } from './client-post-hooks'
 
 const record = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value)
@@ -91,7 +91,7 @@ export function registerAntigravityHooks(
   if (!session.bearerHash) return
   try {
     const merged = prepared ?? prepareAntigravityHooks(session.bearerHash, session.cwd)
-    queueHookNotices(session.id, 'antigravity', merged.notices)
+    queueHookNotices(session.id, 'antigravity', withClientGaps('antigravity', merged, session))
     flushHookNotices(session)
     const next = declarations(merged)
     const existing = listSession(session.id).filter((hook) => hook.antigravityHook)

@@ -31,6 +31,8 @@ export interface HostDeclarationFrame {
   place?: string
   home?: string
   taskCreationProtocol?: 1
+  /** The hook operations this client executes (contracts hook-operations.ts, PP-4). */
+  hookOperations?: readonly string[]
   taskCompletionProtocol?: 1
 }
 

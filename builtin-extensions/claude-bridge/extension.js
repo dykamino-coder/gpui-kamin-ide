@@ -59742,6 +59742,16 @@ var ClientCommands = class extends TabCommands {
   }
 };
 
+// ../packages/contracts/hook-operations.ts
+var HOOK_OPERATIONS = [
+  /** Runs a PreToolUse or PermissionRequest command before the call (`codexHookProtocol: 1`). */
+  "pre-tool",
+  /** Runs offered post hooks before delivering a Bridge tool's result, applies their decision, reports them (PP-1). */
+  "post-tool",
+  /** Checks task creation and completion (`taskCreationProtocol`, `taskCompletionProtocol`). */
+  "task-hooks"
+];
+
 // ../packages/host/main/mcp/host-declaration.ts
 var import_node_os7 = require("node:os");
 init_command_runtime();
@@ -59765,7 +59775,7 @@ async function probeHostDeclaration(registered, traits, lookup2 = {}) {
   ]);
   const available2 = { always: true, bash, powershell: powerShell, shell: bash || powerShell, git: git2, preview: traits.preview };
   const tools = registered.filter((name) => available2[clientTool(name)?.requires ?? "always"]);
-  return { tools, platform, place: traits.place, home: (0, import_node_os7.homedir)(), taskCompletionProtocol: 1, taskCreationProtocol: 1 };
+  return { tools, platform, place: traits.place, home: (0, import_node_os7.homedir)(), taskCompletionProtocol: 1, taskCreationProtocol: 1, hookOperations: [...HOOK_OPERATIONS] };
 }
 var HostToolCatalog = class {
   constructor(probe2) {

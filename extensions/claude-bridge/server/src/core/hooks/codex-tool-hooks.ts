@@ -22,7 +22,7 @@ import {
   parseHookDecision,
   type HookDecision,
 } from '@kamin/bridge-contracts/hook-decision'
-import { takeClientRan } from './client-post-hooks'
+import { takeClientRan, withClientGaps } from './client-post-hooks'
 
 export const HOOK_SYNC_ERROR =
   'Workspace hooks could not be synchronized. Reconnect this chat after workspace sync succeeds.'
@@ -68,7 +68,7 @@ export function registerCodexToolHooks(session: PtySession, incomingProtocol?: n
     merged.hooks,
     (group) => merged.sourceByMatcher.get(group) ?? { kind: 'user', client: true },
   )
-  queueHookNotices(session.id, 'codex', selected.notices)
+  queueHookNotices(session.id, 'codex', withClientGaps('codex', selected, session))
   flushHookNotices(session)
   const signature = createHash('sha256')
     .update(

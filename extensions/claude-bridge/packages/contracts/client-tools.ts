@@ -6,6 +6,8 @@ export interface HostDeclaration {
   /** Compares identified todos after local approval and waits for a hook decision. */
   taskCompletionProtocol?: 1
   taskCreationProtocol?: 1
+  /** The hook operations this client executes (hook-operations.ts, PP-4). */
+  hookOperations?: string[]
   tools: string[]
   platform: string
   place: string
