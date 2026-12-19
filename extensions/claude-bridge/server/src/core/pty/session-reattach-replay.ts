@@ -1,5 +1,5 @@
 import type { PtySession } from '../types/pty'
-import { drainMcpTasks } from './mcp-tasks'
+import { drainMcpTasks, settleAbandonedTasks } from './mcp-tasks'
 import { sessionCliControl } from './session-cli-control'
 import { replaySubmissionReceipts } from './submission-receipts'
 import { notifySessionAttachmentChanged } from './session-input-coordinator'
@@ -42,4 +42,11 @@ export function replayReattachedSession(session: PtySession): void {
   })
   resendUndeliveredMcpCalls(session)
   resendClientElicitationAnswers(session)
+}
+
+/** The other side of a reattach: the detach window lapsed and no client of the tab came back.
+ *  It ends at once; its client-run calls are settled by the endpoint the session keeps after it ends. */
+export function endAbandonedSession(session: PtySession, graceMs: number, end: () => void): void {
+  void settleAbandonedTasks(session, graceMs)
+  end()
 }

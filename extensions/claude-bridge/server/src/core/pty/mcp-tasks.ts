@@ -46,7 +46,7 @@ export function resolveMcpEndpoint(id: string): PtySession | undefined {
   const starting = startingEndpoints.get(id)
   return starting && !starting.teardown ? starting : undefined
 }
-const executors = new WeakMap<PtySession['ws'], string>()
+export const executors = new WeakMap<PtySession['ws'], string>()
 /** The identity belongs to the host's persistent journal, never to a socket. */
 export function registerMcpExecutor(session: PtySession, executorId: string): void {
   if (!/^[a-f0-9-]{36}$/.test(executorId)) throw new Error('Invalid MCP executor identity')
@@ -118,7 +118,7 @@ export async function receiveMcpReceipt(
     requestId: string
     taskOwner: string
     executorId: string
-    state: 'running' | 'indeterminate' | 'acknowledged'
+    state: 'running' | 'indeterminate' | 'lost' | 'acknowledged'
   },
 ): Promise<void> {
   if (receipt.taskOwner !== session.mcpEndpoint?.id || executors.get(session.ws) !== receipt.executorId) return
@@ -255,7 +255,7 @@ export async function createMcpTask(
   void drainTasks()
   return { ...taskView(task), resultType: 'task' }
 }
-export { cancelEndedSessionTasks, cancelMcpTask } from './mcp-task-cancel'
+export { cancelEndedSessionTasks, cancelMcpTask, settleAbandonedTasks } from './mcp-task-cancel'
 
 /** Waits up to `graceMs` for a task to leave `working`; returns the latest record.
  *  Woken by the store the moment the settled record is saved — a 200 ms poll
