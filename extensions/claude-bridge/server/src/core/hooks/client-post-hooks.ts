@@ -7,6 +7,7 @@
 // Codex gateway, Claude's hook relay, Antigravity's hook relay) skips exactly
 // those hooks for that call. A client that does not answer keeps today's path.
 import type { PostHookCall, PostHookRun } from '@kamin/bridge-contracts/hook-decision'
+import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
 import type { PtySession } from '../types/pty'
 import type { HookExecutionResult, HookInputPayload } from './types'
 import { appendExecution } from './audit-log'
@@ -44,7 +45,7 @@ export function postHookOffer(session: PtySession, tool: string, input: Record<s
       timeoutMs: (handler.timeout ?? DEFAULT_TIMEOUT_MS / 1000) * 1000,
       // Each engine's own contract: the Codex and Antigravity relays and plugin
       // hooks withhold a result their hook could not check; Claude's CLI does not.
-      required: hook.codexToolHook === true || hook.source.kind === 'plugin',
+      required: !!capabilitiesOf(session.engine)?.hookMark || hook.source.kind === 'plugin',
       payload: { ...basePayload(session, hook.event), tool_name: cliName },
     })
   }
