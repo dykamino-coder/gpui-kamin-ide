@@ -2,8 +2,19 @@
 // session: transcript downloads, sync and archived segments, external MCP
 // registrations, hook results and the engine/model requests of the selector.
 import type { ToolDefinition } from './session-create-message.js'
-import type { McpServerStart } from '@kamin/bridge-contracts/types'
 import type { AgentEngine } from './engine-description.js'
+
+/** One MCP server's start (contracts mcp-types.ts re-exports it): the last stage it reached, and on a failure the reason. */
+export interface McpServerStart {
+  id: string
+  name: string
+  pluginId?: string
+  /** spawn → initialize → tools → ready; a failure names the stage it stopped in. */
+  stage: 'spawn' | 'initialize' | 'tools' | 'ready'
+  ok: boolean
+  reason?: string
+  tools: number
+}
 
 export interface ExternalResourceDefinition {
   uri: string

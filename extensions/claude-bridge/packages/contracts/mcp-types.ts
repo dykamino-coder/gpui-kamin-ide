@@ -123,17 +123,9 @@ export interface McpToolInfo {
   description?: string
 }
 
-/** One MCP server's start: the last stage it reached, and on a failure the reason. */
-export interface McpServerStart {
-  id: string
-  name: string
-  pluginId?: string
-  /** spawn → initialize → tools → ready; a failure names the stage it stopped in. */
-  stage: 'spawn' | 'initialize' | 'tools' | 'ready'
-  ok: boolean
-  reason?: string
-  tools: number
-}
+// The client's report of each MCP server's start is a client frame: the packed client library carries no contracts.
+import type { McpServerStart } from '@kamin/bridge-client/session/client-frames-transfer'
+export type { McpServerStart }
 
 export interface ExternalMcpServerInfo extends ExternalMcpServerConfig {
   /** How far the server got in starting, and why it stopped there (host start-report.ts). */
