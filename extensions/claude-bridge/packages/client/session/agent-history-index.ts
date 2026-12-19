@@ -4,15 +4,16 @@ import { lineEngine } from '@kamin/bridge-contracts/engine-accounting'
 
 // A bounded lifecycle projection for the Agents panel. No prompt, output,
 // image, thinking or parent transcript is retained by the background scan.
-type Row = { type: string; timestamp?: string; [key: string]: unknown }
-type Run = { spawn: Row; engine: string; receipt?: Row; child?: string; end?: Row; endedAt?: string }
+type Maybe = string | undefined
+type Row = { type: string; timestamp?: Maybe; [key: string]: unknown }
+type Run = { spawn: Row; engine: string; receipt?: Row; child?: Maybe; end?: Row; endedAt?: Maybe }
 type Ended = 'completed' | 'failed' | 'stopped'
 /** One spawn of this transcript: its call, the child it started and how it ended. */
 export interface AgentLink {
   call: string
-  child?: string
-  status?: Ended
-  endedAt?: string
+  child?: Maybe
+  status?: Ended | undefined
+  endedAt?: Maybe
 }
 const MAX_RUNS = 128
 const field = (v: unknown, max = 128) => (typeof v === 'string' ? v.slice(0, max) : undefined)
@@ -31,7 +32,7 @@ function ended(run: Run): Ended | undefined {
 export class AgentHistoryIndex {
   private runs = new Map<string, Run>()
   private children = new Map<string, string>()
-  private latest?: string
+  private latest?: string | undefined
   private events = new Map<Row, string>()
   private followUps = new Set<string>()
   private dirty = false
