@@ -151,7 +151,7 @@ it('marks hooks that wait for approval in every engine column, with one Approve 
   expect(waiting[0]!.textContent).toContain('PostToolUse · Bash')
   expect(waiting[0]!.textContent).toContain('node count.mjs')
   expect(waiting[0]!.textContent!.match(/Waiting for your approval/g)).toHaveLength(2)
-  expect(waiting[0]!.querySelector('[data-state]')).toBeNull()
+  expect([...waiting[0]!.querySelectorAll('[data-state]')].map(cell => cell.getAttribute('data-state'))).toEqual(['awaiting-approval', 'awaiting-approval'])
   expect(card.querySelector('[data-testid="hooks-awaiting"]')!.textContent).toContain('1 hook waits for your approval')
   const approve = card.querySelector<HTMLButtonElement>('[data-testid="hooks-awaiting"] button')!
   act(() => approve.click())

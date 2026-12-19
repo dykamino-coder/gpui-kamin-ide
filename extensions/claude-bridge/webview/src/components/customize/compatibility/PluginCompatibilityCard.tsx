@@ -69,7 +69,7 @@ export function PluginCompatibilityCard(props: {
                 {hook.event}{hook.matcher ? ` · ${hook.matcher}` : ''}
                 <code class={styles.summary}>{handlerSummary(hook.handler)}</code>
               </div>
-              {engines.map(engine => cell(engine, <span class={styles.waitingState}>Waiting for your approval</span>))}
+              {engines.map(engine => cell(engine, <span class={styles.waitingState} data-state="awaiting-approval"><i class="fas fa-hourglass-half" style="margin-right:4px" />Waiting for your approval</span>))}
             </div>
           ))}
           {plugin.hooks.map((hook, index) => (

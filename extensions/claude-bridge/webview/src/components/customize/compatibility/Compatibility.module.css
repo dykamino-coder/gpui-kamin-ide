@@ -25,7 +25,7 @@
   color: var(--text-primary);
   font-size: var(--fs-xs);
 }
-.awaiting > i { color: var(--accent-yellow); }
+.awaiting > i { color: var(--accent-orange); }
 .awaiting > span { flex: 1 1 220px; min-width: 0; }
 .approve {
   padding: 3px 12px;
@@ -40,7 +40,7 @@
 }
 .approve:hover { filter: brightness(1.08); }
 .approve:focus-visible { outline: 2px solid var(--accent-action); outline-offset: 2px; }
-.waitingState { color: var(--accent-yellow-dark); font-size: var(--fs-xs); }
+.waitingState { color: var(--accent-orange); font-size: var(--fs-xs); }
 .skills { color: var(--text-secondary); font-size: var(--fs-xs); }
 /* One grid for every section, so the engine columns line up across Hooks, MCP and Agents. */
 .row {
