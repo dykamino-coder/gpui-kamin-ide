@@ -25,6 +25,7 @@ const report: CompatibilityReport = {
       id: 'kit@market',
       name: 'kit',
       version: '2.1.0',
+      notCarried: ['apps: ChatGPT app connectors have no Bridge equivalent'],
       skills: ['deploy'],
       hooks: [
         {
@@ -94,6 +95,7 @@ it('shows each plugin per engine with the reasons, its MCP servers on this host 
 
   const card = root.querySelector('[data-plugin="kit@market"]')!
   expect(card.textContent).toContain('v2.1.0')
+  expect(card.textContent).toContain('Not carried to any engine: apps: ChatGPT app connectors')
   expect(card.textContent).toContain('deploy')
   expect(card.querySelector('[data-state="not-run"]')!.textContent).toContain('ChatGPT has no tool batch event')
   const partial = card.querySelector('[data-state="partial"]')!.textContent!
