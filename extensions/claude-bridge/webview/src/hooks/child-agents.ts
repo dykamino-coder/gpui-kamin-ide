@@ -70,7 +70,7 @@ export function adoptChildIndex(tree: AgentTreeState, records: readonly ChildAge
     const model = record.model ? [{ type: 'assistant', message: { model: record.model } }] : []
     changed = adoptChildTranscript(tree, { name: record.id, fileId: record.id, call: record.call }, [...model, ...((record.rows ?? []) as Row[])]) || changed
     const ended = record.state in ENDED ? ENDED[record.state as keyof typeof ENDED] : undefined
-    if (agent && ended && agent.status === 'running') { agent.status = ended; changed = true }
+    if (agent && ended && agent.status === 'running') { agent.status = ended; if (record.endReason) agent.endReason = record.endReason; changed = true }
     if (agent && record.type && !agent.agentType) { agent.agentType = record.type; changed = true }
   }
   return changed

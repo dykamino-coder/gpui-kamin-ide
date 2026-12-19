@@ -452,7 +452,7 @@ export class JsonlWatcher {
 
   private activeSubagentId: string | null = null
   private readonly subagentFiles = new SubagentFiles()
-  private readonly children = new ChildAgentIndex()
+  readonly children = new ChildAgentIndex()
 
   private stopSubagentWatchers(): void {
     this.subagentGeneration++

@@ -222,6 +222,8 @@ function startJsonlWatcher(
     jsonlWatcher.subagentsDirOf = () => segmentSubagentsDir(conversation)
     jsonlWatcher.childDirsOf = () => conversationSubagentsDirs(conversation)
   }
+  // A child that started before this engine process ended with its own (INC-2026-0186).
+  jsonlWatcher.children.processStartedAt = () => session.createdAt?.getTime()
   // Read receipts: the server finds the stored prompt row itself.
   jsonlWatcher.onEntries = (entries) => sessionCliControl(session)?.transcript(entries)
   jsonlWatcher.onRead = () => sessionCliControl(session)?.output()
