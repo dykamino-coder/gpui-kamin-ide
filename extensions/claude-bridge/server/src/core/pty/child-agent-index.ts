@@ -72,8 +72,8 @@ export class ChildAgentIndex {
   private journals = new Map<string, Journal>()
   private retired = new Set<string>()
   private dirty = false
-  /** When the session's current engine process started (ms); set by its watcher. */
-  processStartedAt?: () => number | undefined
+  /** `processStartedAt`: when the session's current engine process started (ms). */
+  constructor(public processStartedAt?: () => number | undefined) {}
 
   /** Reads what the journals in `dirs` (every segment of the chat) added since
    *  the last scan, the newest folder first; true when the index changed. */
