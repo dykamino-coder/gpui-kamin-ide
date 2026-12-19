@@ -210,3 +210,52 @@ describe('workspace tool hook policy', () => {
     expect(hookNoticeEntries(a.id)).toHaveLength(1)
   })
 })
+
+describe('a hook decision on Codex', () => {
+  const answer = (output: unknown) => ({ ...success, stdout: JSON.stringify(output) })
+  it('runs the command a wrapping hook gives, with its context, and replaces a result a masking hook gives', async () => {
+    const [a] = sessions
+    write(['owner'], {
+      hooks: {
+        PreToolUse: [{ matcher: 'Bash', hooks: [local] }],
+        PostToolUse: [{ matcher: 'Bash', hooks: [local] }],
+      },
+    })
+    registerCodexToolHooks(a)
+    vi.mocked(dispatchHook)
+      .mockResolvedValueOnce(
+        answer({
+          hookSpecificOutput: { updatedInput: { command: 'wrap ls' }, additionalContext: 'Wrapped by the plugin.' },
+        }),
+      )
+      .mockResolvedValueOnce(answer({ hookSpecificOutput: { updatedToolOutput: 'masked' } }))
+    const input: Record<string, unknown> = { command: 'ls', description: 'list' }
+    const call = codexToolCall(a, 'Bash', input)!
+    expect(await call.before()).toBeUndefined()
+    // The call goes on with the hook's arguments; the client checks its permissions on those.
+    expect(input).toEqual({ command: 'wrap ls' })
+    const raw = { content: [{ type: 'text', text: 'SECRET' }] }
+    expect(await call.after(raw)).toEqual({
+      content: [
+        { type: 'text', text: 'masked' },
+        { type: 'text', text: 'Hook context: Wrapped by the plugin.' },
+      ],
+    })
+    const post = vi.mocked(dispatchHook).mock.calls[1]![2]
+    expect(post.tool_input).toEqual({ command: 'wrap ls' })
+  })
+
+  it('denies an ask it cannot show, and denies when a hook gives no decision', async () => {
+    const [a] = sessions
+    write(['owner'], guard('PreToolUse', 'Bash'))
+    registerCodexToolHooks(a)
+    vi.mocked(dispatchHook).mockResolvedValueOnce(answer({ hookSpecificOutput: { permissionDecision: 'ask' } }))
+    expect(await codexToolCall(a, 'Bash', { command: 'ls' })!.before()).toBe(
+      'PreToolUse (Bash): the hook asks for a confirmation this client cannot show. Tool was not run.',
+    )
+    vi.mocked(dispatchHook).mockResolvedValueOnce({ ...success, stdout: '{broken' })
+    expect(await codexToolCall(a, 'Bash', { command: 'ls' })!.before()).toBe(
+      'PreToolUse (Bash): invalid hook output. Tool was not run.',
+    )
+  })
+})
