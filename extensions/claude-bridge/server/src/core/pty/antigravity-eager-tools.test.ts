@@ -52,6 +52,26 @@ describe('antigravityToolLoading', () => {
   })
 })
 
+describe('the 06.12 many-external-tools case, modelled', () => {
+  // agy keeps up-front declarations within one shared budget and drops the
+  // largest without a message. Model: the up-front schemas of a lazy chat must
+  // not grow with the client's external tools, and every file and shell tool
+  // stays in the catalog, reachable on demand. The live pass on agy is the gate.
+  const upFrontBytes = (registered: ReturnType<typeof external>) => {
+    const { tools } = sessionToolCatalog(source(registered))
+    const eager = new Set(antigravityToolLoading(source(registered), 'lazy').eager)
+    return JSON.stringify(tools.filter((tool) => eager.has(tool.name))).length
+  }
+
+  it('declares the same small set up front with 0 or 400 large external tools', () => {
+    const none = upFrontBytes(external(0, 0))
+    expect(upFrontBytes(external(400, 4000))).toBe(none)
+    expect(none).toBeLessThan(4096)
+    const { onDemand } = antigravityToolLoading(source(external(400, 4000)), 'lazy')
+    for (const name of ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'Bash']) expect(onDemand).toContain(name)
+  })
+})
+
 describe('undeclaredBuiltins', () => {
   const builtins = mcpToolsFor(host)
   const declaredStore = (names: string[]) =>
