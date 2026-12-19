@@ -132,12 +132,12 @@ after it ends. The rest are HTTP keep-alive connections:
 
 #### @kaminide/bridge-browser-client
 
-| | release-1.0.181 (6.3.258) | main-a7cc6a2 (6.3.261) |
-| --- | ---: | ---: |
-| packed | 74.6 KiB | 109.9 KiB |
-| unpacked | 258.4 KiB | 388.4 KiB |
-| files | 8 | 8 |
-| cold import, median (min) | 7.9 ms (6.7) | 7.7 ms (6.7) |
+| | release-1.0.181 (6.3.258) | main-a7cc6a2 (6.3.261) | trimmed (6.3.262) |
+| --- | ---: | ---: | ---: |
+| packed | 74.6 KiB | 109.9 KiB | 39.3 KiB |
+| unpacked | 258.4 KiB | 388.4 KiB | 136.4 KiB |
+| files | 8 | 8 | 6 |
+| cold import, median (min) | 7.9 ms (6.7) | 7.7 ms (6.7) | 7.1 ms (6.2) |
 
 Where the browser client's +35 KiB packed (+47%) went. Sizes are gzip of
 each file. The JS is split by source module through the source map:
@@ -161,7 +161,13 @@ each file. The JS is split by source module through the source map:
 - `index.d.ts`: +1.6 KiB.
 
 A browser client does not need the embedded source text in its map, the
-routes other than the workspace host's, or the submission validation.
+routes other than the workspace host's, or the submission validation. The
+trimmed column drops all three: the tarball ships no source map, the
+workspace host's five routes have their own table
+(`transport/workspace-routes.ts`) and a route-free `HttpClient`, the socket
+imports the transport subpath, and `sideEffects: false` lets the bundler drop
+unused modules. `scripts/release/library-budget.json` holds the limits CI
+checks.
 
 #### @kamin/bridge-client
 

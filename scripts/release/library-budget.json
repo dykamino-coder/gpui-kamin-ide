@@ -105,7 +105,7 @@
    "packages/client/transport/policy.ts": 1206,
    "packages/client/transport/schedule.ts": 1505,
    "packages/client/transport/socket.ts": 48,
-   "packages/client/transport/wire-versions.ts": 2496,
+   "packages/client/transport/wire-versions.ts": 2514,
    "packages/client/transport/workspace-routes.ts": 627,
    "packages/contracts/agent-preferences.ts": 409,
    "packages/contracts/antigravity-chat-commands.ts": 3312,
@@ -116,7 +116,7 @@
    "packages/contracts/browser-file-limits.ts": 227,
    "packages/contracts/chat-menu.ts": 887,
    "packages/contracts/chat-preview.ts": 1768,
-   "packages/contracts/circular-buffer.ts": 2546,
+   "packages/contracts/circular-buffer.ts": 2528,
    "packages/contracts/claude-chat-commands.ts": 6825,
    "packages/contracts/client-tools.ts": 2959,
    "packages/contracts/codex-chat-commands.ts": 1477,
@@ -461,7 +461,7 @@
   }
  },
  "client": {
-  "packed": 134144,
+  "packed": 136192,
   "jsGzip": 87040,
   "modules": {
    "dist/http.js": 649,
