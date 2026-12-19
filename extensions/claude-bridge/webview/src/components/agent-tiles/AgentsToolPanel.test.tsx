@@ -134,6 +134,20 @@ it('keeps a confirmed cancellation separate from an error or a successful comple
   expect(root.textContent).not.toContain('error')
 })
 
+// Owner plan task 5: a child whose engine gave no statistics (still running,
+// or an engine without them) has no figures, never zero tokens or cost.
+it('a child row without statistics shows no zero tokens or cost', () => {
+  main(spawn, result(ALPHA))
+  draw()
+  const tree = tabAgentTrees.value.get(TAB)!
+  const agents = [...tree.standaloneAgents.values()]
+  expect(agents.length).toBe(2)
+  expect(agents.filter((agent) => agent.totalTokens === undefined)).toHaveLength(1)
+  const text = root.textContent ?? ''
+  expect(text).not.toMatch(/\$\s?0(\.0+)?\b/)
+  expect(text).not.toMatch(/\b0\s?(tok|tokens)\b/i)
+})
+
 it('two finished parallel subagents: each opens its own transcript', () => {
   main(spawn, result(ALPHA), result(BETA))
   draw()

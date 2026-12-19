@@ -305,6 +305,8 @@ describe('ChatGPT (codex) responses in the cost and context chip', () => {
     expect(stats.engineCosts).toEqual([{ engine: 'codex', usd: 0, unpricedTokens: 2000 }])
     expect(costDisplay(stats).parts).toEqual([{ engine: 'codex', text: '2.0K tok' }])
     // A chat of one engine shows that engine's icon before its one amount.
+    // No engine reported usage: no amount and no engine icon, the chip says so.
+    expect(costDisplay({ cost: 0, engineCosts: [] })).toMatchObject({ parts: [], text: 'no data' })
     expect(costDisplay({ cost: 0.5, engineCosts: [] }).parts).toEqual([
       { engine: 'claude', text: formatCost(0.5) },
     ])
