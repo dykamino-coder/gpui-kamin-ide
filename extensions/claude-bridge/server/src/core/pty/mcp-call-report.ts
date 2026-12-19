@@ -89,8 +89,10 @@ function lostWithClient(session: PtySession, requestId: string): void {
  * after ANSWER_FLUSH_MS), so the CLI records the reason and not its own
  * "connection closed" when it is stopped.
  */
-export function answerAbandonedCalls(session: PtySession, text: string): Promise<void> {
+export function answerAbandonedCalls(session: PtySession, text: string, end: () => void): void {
   const ids = [...pendingMcpCalls].filter(([, call]) => call.sessionId === session.id).map(([id]) => id)
+  // Nothing waits: the session ends at once, as before.
+  if (!ids.length) return end()
   for (const id of ids) handleMcpResponse(id, errorResult(text))
-  return foregroundCallsAnswered(session.id, ANSWER_FLUSH_MS)
+  void foregroundCallsAnswered(session.id, ANSWER_FLUSH_MS).finally(end)
 }

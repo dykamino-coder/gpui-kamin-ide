@@ -53,5 +53,5 @@ export function replayReattachedSession(session: PtySession): void {
  *  answered with the reason first, and it ends once those answers reached the CLI. */
 export function endAbandonedSession(session: PtySession, graceMs: number, end: () => void): void {
   void settleAbandonedTasks(session, graceMs)
-  void answerAbandonedCalls(session, abandonedRunReason(graceMs)).finally(end)
+  answerAbandonedCalls(session, abandonedRunReason(graceMs), end)
 }
