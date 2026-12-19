@@ -1,6 +1,4 @@
-// Reads a plugin's manifest from disk in the shared load order
-// (contracts/plugin-manifest.ts): the one place the host names manifest files.
-// Only candidates that exist are read, each once per call.
+// The one place the host names manifest files (order: contracts/plugin-manifest.ts).
 import fs from 'node:fs'
 import path from 'node:path'
 import {
@@ -20,7 +18,7 @@ function parse(raw: string): unknown {
   }
 }
 
-/** A reader of the plugin's files by relative path that reads each existing one once. */
+/** Reads each existing file once. */
 export function pluginFileReader(pluginRoot: string): (relative: string) => unknown {
   const seen = new Map<string, unknown>()
   return relative => {
@@ -36,22 +34,17 @@ export function pluginFileReader(pluginRoot: string): (relative: string) => unkn
   }
 }
 
-/** The plugin's manifest with its format and absolute path, or undefined for a
- *  manifest-less plugin. A manifest this reader cannot load carries `error`. */
 export function findPluginManifest(pluginRoot: string, read = pluginFileReader(pluginRoot)): FoundManifest | undefined {
   const choice = choosePluginManifest(read)
   return choice && { ...choice, file: path.join(pluginRoot, choice.path) }
 }
 
-/** The loadable manifest object, or undefined (absent, malformed or unsupported). */
 export function pluginManifestObject(pluginRoot: string): Record<string, unknown> | undefined {
   const choice = findPluginManifest(pluginRoot)
   return choice && !choice.error ? choice.manifest : undefined
 }
 
-/** Asynchronous form for scans that read on the event loop (and can be cancelled
- *  between reads). As Codex's lookup, a candidate whose folder is absent is skipped
- *  unread; the root `plugin.json` is always tried. */
+/** Async (cancellable scans). As Codex, a candidate whose folder is absent is skipped. */
 export async function pluginManifestObjectAsync(pluginRoot: string): Promise<Record<string, unknown> | undefined> {
   const values = new Map<string, unknown>()
   for (const candidate of PLUGIN_MANIFEST_CANDIDATES) {
@@ -64,13 +57,11 @@ export async function pluginManifestObjectAsync(pluginRoot: string): Promise<Rec
   return undefined
 }
 
-/** True when the directory has a manifest file in any format, without reading it
- *  (a root `plugin.json` counts, as the legacy manifest Bridge has always read). */
+/** Any manifest file, unread (a root `plugin.json` counts, as before). */
 export function hasPluginManifest(pluginRoot: string): boolean {
   return PLUGIN_MANIFEST_CANDIDATES.some(c => fs.existsSync(path.join(pluginRoot, c.path)))
 }
 
-/** The first marketplace catalogue file under a root, or undefined. */
 export function findMarketplaceFile(root: string): string | undefined {
   for (const relative of PLUGIN_MARKETPLACE_CANDIDATES) {
     const file = path.join(root, relative)

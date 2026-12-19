@@ -12,9 +12,8 @@ const MAX_TREE_BYTES = 4 * 1024 * 1024
 const MAX_TREE_FILES = 2000
 
 /** Paths the server builds itself or that would start a host-side component
- *  (MCP, LSP, monitors, event hooks) a second time inside the container. Every
- *  manifest format is the server's to write: a shipped Codex or Agent Plugins
- *  manifest would be read ahead of the one it builds. */
+ *  (MCP, LSP, monitors, event hooks) a second time inside the container. The server
+ *  writes the manifest; another format would be read ahead of it. */
 const SKIPPED_FILES = new Set([
   ...PLUGIN_MANIFEST_CANDIDATES.map(candidate => candidate.path),
   '.mcp.json',
