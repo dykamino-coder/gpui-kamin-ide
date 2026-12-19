@@ -6,7 +6,7 @@ import { dispatchHook } from './dispatcher'
 import { clearSession, registerSessionHooks } from './registry'
 import { clearHookNotices, hookNoticeEntries } from './hook-notices'
 import { codexToolCall, HOOK_SYNC_ERROR, registerCodexToolHooks } from './codex-tool-hooks'
-import { hookOffer, noteClientRan } from './client-post-hooks'
+import { hookOffer, noteClientRan } from './call-offer'
 import type { PtySession } from '../types/pty'
 import type { HookExecutionResult } from './types'
 

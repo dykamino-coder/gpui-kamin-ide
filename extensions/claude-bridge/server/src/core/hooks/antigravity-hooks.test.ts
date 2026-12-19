@@ -7,7 +7,7 @@ import { listSession, clearSession } from './registry'
 import { antigravityUserHooks, registerAntigravityHooks, withAntigravityUserHooks } from './antigravity-hooks'
 import { clearHookNotices, hookNoticeEntries } from './hook-notices'
 import { applyBasePromptUpdate } from '../pty/instruction-note'
-import { hookOffer, noteClientRan } from './client-post-hooks'
+import { hookOffer, noteClientRan } from './call-offer'
 
 const state = vi.hoisted(() => ({ root: '', dispatch: vi.fn() }))
 vi.mock('./dispatcher', () => ({ dispatchHook: state.dispatch }))

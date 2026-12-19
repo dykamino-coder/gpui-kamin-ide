@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { PtySession } from '../types/pty'
 import { clearSession, registerSessionHooks } from './registry'
-import { hookOffer, noteClientRan, ranOnClient, takeClientRan } from './client-post-hooks'
+import { noteClientRan, ranOnClient, takeClientRan } from './client-post-hooks'
+import { hookOffer } from './call-offer'
 import type { RegisteredHook } from './types'
 
 vi.mock('./audit-log', () => ({ appendExecution: vi.fn() }))
