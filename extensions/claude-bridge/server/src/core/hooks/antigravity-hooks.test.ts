@@ -180,3 +180,21 @@ it('hands changed instructions to the next prompt once, as a system message step
       .injectSteps,
   ).toBeUndefined()
 })
+
+it('reads hook decisions through the shared parser: ask and a changed result', async () => {
+  const own = session()
+  write('user/settings.json', {
+    hooks: {
+      PreToolUse: [{ matcher: 'Read', hooks: [command('pre')] }],
+      PostToolUse: [{ matcher: 'mcp__user-tools__Read', hooks: [command('post')] }],
+    },
+  })
+  registerAntigravityHooks(own)
+  const json = (value: unknown) => ({ exitCode: 0, outcome: 'success', stdout: JSON.stringify(value), stderr: '' })
+  state.dispatch.mockResolvedValueOnce(
+    json({ hookSpecificOutput: { permissionDecision: 'ask', permissionDecisionReason: 'Check first' } }),
+  )
+  expect(await antigravityUserHooks(own, 'PreToolUse', tool)).toEqual({ decision: 'force_ask', reason: 'Check first' })
+  state.dispatch.mockResolvedValueOnce(json({ hookSpecificOutput: { updatedMCPToolOutput: 'redacted' } }))
+  expect(await antigravityUserHooks(own, 'PostToolUse', tool)).toMatchObject({ overwriteResult: 'redacted' })
+})
