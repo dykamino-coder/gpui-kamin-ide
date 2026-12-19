@@ -26,7 +26,7 @@ afterEach(() => {
   dir = undefined
 })
 
-async function run(stop: boolean) {
+async function run(stop: boolean, together = false) {
   dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tree-agy-')))
   const [main, reader, writer, nested] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()]
   const journal = (id: string) => path.join(dir!, 'brain', id, '.system_generated/logs/transcript_full.jsonl')
@@ -46,11 +46,15 @@ async function run(stop: boolean) {
     content: `<SYSTEM_MESSAGE>\n[Message] timestamp=t sender=${parent} priority=HIGH content=${task}`,
   })
   const said = (model: string, content: string) => ({ type: 'PLANNER_RESPONSE', source: 'MODEL', model, content })
-  const invoke = (model: string, type: string, prompt: string) => ({
+  /** One model response; several calls in it start their children at once. */
+  const invoke = (model: string, ...calls: Array<[type: string, prompt: string]>) => ({
     type: 'PLANNER_RESPONSE',
     source: 'MODEL',
     model,
-    tool_calls: [{ name: 'invoke_subagent', args: { TypeName: type, Role: type, Prompt: prompt } }],
+    tool_calls: calls.map(([type, prompt]) => ({
+      name: 'invoke_subagent',
+      args: { TypeName: type, Role: type, Prompt: prompt },
+    })),
   })
   const created = (child: string) => ({
     type: 'INVOKE_SUBAGENT',
@@ -60,16 +64,24 @@ async function run(stop: boolean) {
   steps(
     main,
     { type: 'USER_INPUT', source: 'USER', content: 'Read the README and write a summary' },
-    invoke('gemini-4-neon-high', 'reader', 'Read the README'),
-    created(reader),
-    invoke('gemini-4-neon-high', 'writer', 'Write the summary'),
-    created(writer),
+    ...(together
+      ? [
+          invoke('gemini-4-neon-high', ['reader', 'Read the README'], ['writer', 'Write the summary']),
+          created(reader),
+          created(writer),
+        ]
+      : [
+          invoke('gemini-4-neon-high', ['reader', 'Read the README']),
+          created(reader),
+          invoke('gemini-4-neon-high', ['writer', 'Write the summary']),
+          created(writer),
+        ]),
   )
   steps(reader, from(main, 'Read the README'), said('gemini-4-flash', 'Intro, Usage.'))
   steps(
     writer,
     from(main, 'Write the summary'),
-    invoke('gemini-4-neon-high', 'nested', 'Check the wording'),
+    invoke('gemini-4-neon-high', ['nested', 'Check the wording']),
     created(nested),
     said('gemini-4-neon-high', 'Written.'),
   )
@@ -119,4 +131,8 @@ it('Antigravity: two children with distinct tasks and a nested call form the sam
 it('Antigravity: Stop ends the nested child too, and nothing is left running', async () => {
   const stopped = expectedTree(models).map((row) => (row.type === 'reader' ? row : { ...row, state: 'stopped' }))
   expect(await run(true)).toEqual(stopped)
+})
+
+it('Antigravity: two children started by one response each keep their own call and task', async () => {
+  expect(await run(false, true)).toEqual(expectedTree(models))
 })
