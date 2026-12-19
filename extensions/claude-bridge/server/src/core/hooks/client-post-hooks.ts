@@ -8,6 +8,7 @@
 // those hooks for that call. A client that does not answer keeps today's path.
 import type { PostHookCall, PostHookRun } from '@kamin/bridge-contracts/hook-decision'
 import type { PtySession } from '../types/pty'
+import type { HookExecutionResult, HookInputPayload } from './types'
 import { appendExecution } from './audit-log'
 import { basePayload } from './bridge-hook-run'
 import { relayCondition } from './hook-condition'
@@ -28,8 +29,7 @@ export function postHookOffer(session: PtySession, tool: string, input: Record<s
     const handler = hook.handler
     if (!POST_EVENTS.has(hook.event) || !registeredBy(session, hook) || hook.blockedReason) continue
     if (handler.type !== 'command' || hook.effectiveHost !== 'local' || handler.async || handler.once) continue
-    const named =
-      matcherAccepts(matcherForCli(hook.event, hook.matcher), cliName) || matcherAccepts(hook.matcher, tool)
+    const named = matcherAccepts(matcherForCli(hook.event, hook.matcher), cliName) || matcherAccepts(hook.matcher, tool)
     if (!named || (handler.if !== undefined && !relayCondition(handler.if, tool, [cliName], input, context))) continue
     postHooks.push({
       hookId: hook.id,
@@ -75,26 +75,33 @@ function canonical(value: unknown): string {
 const callKey = (tool: string, input: unknown) => `${tool}\0${canonical(input ?? {})}`
 
 /** Record the post hooks the client ran on a call, and audit them as dispatched hooks are. */
-export function noteClientRan(session: PtySession, tool: string, input: unknown, runs: readonly PostHookRun[]) {
+export function noteClientRan(sessionId: string, tool: string, input: unknown, reported: unknown) {
   const now = Date.now()
-  const calls = (ran.get(session.id) ?? []).filter((call) => call.expires > now).slice(-255)
+  for (const [id, calls] of ran) if (!calls.some((call) => call.expires > now)) ran.delete(id)
+  // Client input: only this session's post hooks count.
+  const list = (reported as { ran?: unknown } | undefined)?.ran
+  const runs = (Array.isArray(list) ? list : []).filter(
+    (run): run is PostHookRun =>
+      typeof run?.hookId === 'string' && POST_EVENTS.has(getHook(sessionId, run.hookId)?.event ?? ''),
+  )
+  if (!runs.length) return
+  const calls = (ran.get(sessionId) ?? []).filter((call) => call.expires > now).slice(-255)
   calls.push({ key: callKey(tool, input), hookIds: new Set(runs.map((run) => run.hookId)), expires: now + RAN_TTL_MS })
-  ran.set(session.id, calls)
+  ran.set(sessionId, calls)
   for (const run of runs) {
-    const hook = getHook(session.id, run.hookId)
-    if (!hook) continue
+    const hook = getHook(sessionId, run.hookId)!
     appendExecution({
       ts: now,
-      tokenId: session.tokenId ?? 'unknown',
-      sessionId: session.id,
+      tokenId: undefined,
+      sessionId,
       hookId: hook.id,
       event: hook.event,
       matcher: hook.matcher,
       source: hook.source,
       effectiveHost: hook.effectiveHost,
       outcome: run.outcome,
-      exitCode: run.exitCode,
-      durationMs: run.durationMs,
+      exitCode: Number(run.exitCode),
+      durationMs: Number(run.durationMs) || 0,
     })
   }
 }
@@ -107,9 +114,17 @@ export function takeClientRan(sessionId: string, hookId: string, tool: string, i
   if (!call) return false
   call.hookIds.delete(hookId)
   if (!call.hookIds.size) calls!.splice(calls!.indexOf(call), 1)
+  if (!calls!.length) ran.delete(sessionId)
   return true
 }
 
-export function forgetClientRan(sessionId: string): void {
-  ran.delete(sessionId)
+/** A native relay's answer for a post hook the client already ran on this
+ *  Bridge tool's result: done, with nothing to add; undefined otherwise. */
+export function ranOnClient(
+  sessionId: string,
+  hookId: string,
+  payload: HookInputPayload,
+): HookExecutionResult | undefined {
+  if (!takeClientRan(sessionId, hookId, String(payload.tool_name ?? ''), payload.tool_input)) return undefined
+  return { stdout: '', stderr: '', exitCode: 0, outcome: 'success', durationMs: 0 }
 }

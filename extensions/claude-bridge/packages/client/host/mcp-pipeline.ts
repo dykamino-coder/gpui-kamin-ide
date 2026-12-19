@@ -5,6 +5,8 @@ import { checkTaskChanges, checkToolPermission, progressReporter, withUserWait, 
 import type { McpActivityValue, McpCallCtx, PendingMcpExecution } from './mcp-pipeline-types.js'
 import type { McpOutcome } from './mcp-types.js'
 import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
+import type { PostHookCall, PostHookRun } from '@kamin/bridge-contracts/hook-decision'
+import { runPostToolHooks, WITHHELD_OUTPUT } from './post-tool-hooks.js'
 
 /** Bounds of the durable task executor; a stored result leaves room for its frame. */
 export const EXECUTOR_LIMITS = { bytes: 64 * 1024 * 1024, resultBytes: 512 * 1024 }
@@ -61,6 +63,8 @@ export interface McpCallOffer {
   taskDeadlineMs?: number
   serverSkillCatalog?: boolean
   progress?: boolean
+  /** Post hooks this host runs on the result before sending it (post-tool-hooks.ts). */
+  postHooks?: PostHookCall[]
 }
 
 /** Handle incoming MCP tool call from server. Stores as pending, checks
@@ -85,6 +89,8 @@ export async function handleMcpCall<D extends string>(
     executorId: msg.executorId,
     controller,
   }
+  const postHooks = ctx.runHook && msg.postHooks?.length ? msg.postHooks : undefined
+  if (postHooks) call.output = WITHHELD_OUTPUT
   ctx.pendingMcpCalls.set(msg.requestId, call)
   ctx.commandsChanged?.()
   if (msg.executorId && msg.taskOwner) ctx.registerCancellation?.(msg.taskOwner, msg.requestId, () => cancelMcpCall(ctx, msg.requestId, msg.taskOwner))
@@ -163,6 +169,12 @@ export async function handleMcpCall<D extends string>(
   const toolEndedAt = performance.now()
   tools.diagnostic('execution-finished', { ...correlation, durationMs: Date.now() - start })
   if (ctx.pendingMcpCalls.get(msg.requestId) !== call) return
+  let ran: PostHookRun[] | undefined
+  if (postHooks) {
+    const cwd = ctx.workingDirectory?.()
+    ;({ result, ran } = await runPostToolHooks(ctx.runHook!, postHooks, { ...correlation, input: msg.input, cwd }, result))
+    if (ctx.pendingMcpCalls.get(msg.requestId) !== call) return
+  }
   try {
     const delivery = ctx.deliverResult({
       type: 'mcp:response',
@@ -170,6 +182,7 @@ export async function handleMcpCall<D extends string>(
       result: withUserWait(result, waitedMs),
       taskOwner: msg.taskOwner,
       timing: callTiming(receivedAt, toolStartedAt, toolEndedAt, performance.now(), waitedMs, call.taskHookMs),
+      ...(ran ? { postHooks: { ran } } : {}),
     } as McpOutcome)
     // The outbox owns its bounded serialized frame while awaiting an ack.
     result = undefined

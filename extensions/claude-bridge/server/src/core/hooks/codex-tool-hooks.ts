@@ -16,7 +16,13 @@ import { queueHookNotices, flushHookNotices } from './hook-notices'
 import { BRIDGE_TOOL_PREFIX, matcherAccepts, matcherForCli } from './tool-names'
 import { relayCondition } from './hook-condition'
 import type { HookInputPayload, RegisteredHook } from './types'
-import { foldDecisions, parseHookDecision, type HookDecision } from '@kamin/bridge-contracts/hook-decision'
+import {
+  applyPostDecision,
+  foldDecisions,
+  parseHookDecision,
+  type HookDecision,
+} from '@kamin/bridge-contracts/hook-decision'
+import { takeClientRan } from './client-post-hooks'
 
 export const HOOK_SYNC_ERROR =
   'Workspace hooks could not be synchronized. Reconnect this chat after workspace sync succeeds.'
@@ -93,12 +99,6 @@ export async function refreshCodexToolHooks(session: PtySession, signal?: AbortS
     })
 }
 
-/** The model's view of a hook's replacement output: a tool result as it is, anything else as text. */
-function asToolResult(output: unknown): unknown {
-  if (Array.isArray(record(output)?.content)) return output
-  return { content: [{ type: 'text', text: typeof output === 'string' ? output : JSON.stringify(output) }] }
-}
-
 export function hookToolError(message: string) {
   return { isError: true, content: [{ type: 'text', text: message }] }
 }
@@ -129,7 +129,8 @@ export function codexToolCall(session: PtySession, tool: string, input: Record<s
     const decisions: { decision: HookDecision; required: boolean }[] = []
     let current = input // a later hook sees the arguments an earlier one gave
     for (const { h, toolName } of hooks) {
-      if (h.event !== event) continue
+      // The client already ran this post hook on the result before sending it (client-post-hooks).
+      if (h.event !== event || (event !== 'PreToolUse' && takeClientRan(session.id, h.id, tool, input))) continue
       const payload: HookInputPayload = {
         hook_event_name: event,
         session_id: session.cliConversationId || session.id,
@@ -197,13 +198,7 @@ export function codexToolCall(session: PtySession, tool: string, input: Record<s
     after: async (result: unknown) => {
       const event = record(result)?.isError === true ? 'PostToolUseFailure' : 'PostToolUse'
       const decision = await run(event, event === 'PostToolUse' ? { tool_response: result } : { error: result })
-      if (decision.verdict === 'deny') return hookToolError(refusal(event, decision.reason))
-      const notes = [preContext, decision.additionalContext].filter(Boolean)
-      if (decision.updatedOutput === undefined && !notes.length) return result
-      const output = record(decision.updatedOutput !== undefined ? asToolResult(decision.updatedOutput) : result)
-      if (!notes.length || !Array.isArray(output?.content)) return output
-      const note = { type: 'text', text: `Hook context: ${notes.join('\n\n')}` }
-      return { ...output, content: [...output.content, note] }
+      return applyPostDecision(result, decision, (reason) => refusal(event, reason), [preContext])
     },
   }
 }
