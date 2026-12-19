@@ -2,7 +2,7 @@ import { afterEach, expect, it } from 'vitest'
 import { appendFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { ChildAgentIndex, MAX_CHILD_AGENTS } from './child-agent-index'
+import { ChildAgentIndex, MAX_CHILD_AGENTS, PROCESS_ENDED } from './child-agent-index'
 
 // Every engine leaves a child as `subagents/agent-<id>.jsonl` (+ .meta.json) in
 // the Claude transcript shape: Claude's CLI by itself, the Codex and
@@ -164,3 +164,26 @@ it(`keeps at most ${MAX_CHILD_AGENTS} journals, the newest, without rereading re
   expect(records.map((r) => r.id)).toContain(`n${total - 1}`)
   expect(await index.scan([agents])).toBe(false)
 }, 60_000)
+
+// INC-2026-0186: Reconnect resumes the chat in a new engine process; the agents
+// the old one ran can never report again. One rule for every engine's layout.
+it.each(['claude', 'codex', 'antigravity'])(
+  '%s: a child left running by an earlier engine process ends with it, with the reason; a current one runs on',
+  async (engine) => {
+    const { agents, child } = await session()
+    const meta = (call: string) => ({ engine, agentType: 'worker', toolUseId: call })
+    await child('old', meta('toolu_old'), said('m', '2026-12-19T10:17:41Z'))
+    await child('done', meta('toolu_done'), said('m', '2026-12-19T10:17:42Z'))
+    await child('new', meta('toolu_new'), said('m', '2026-12-19T10:19:00Z'))
+    const index = new ChildAgentIndex()
+    index.processStartedAt = () => Date.parse('2026-12-19T10:18:20Z')
+    await index.scan([agents])
+    const root = [{ call: 'toolu_old' }, { call: 'toolu_done', status: 'completed' as const }, { call: 'toolu_new' }]
+    const byId = Object.fromEntries(index.records(root).map((r) => [r.id, r]))
+    expect(byId.old).toMatchObject({ state: 'stopped', endReason: PROCESS_ENDED })
+    expect(byId.done).toMatchObject({ state: 'completed' })
+    expect(byId.done?.endReason).toBeUndefined()
+    expect(byId.new).toMatchObject({ state: 'running' })
+    expect(byId.new?.endReason).toBeUndefined()
+  },
+)
