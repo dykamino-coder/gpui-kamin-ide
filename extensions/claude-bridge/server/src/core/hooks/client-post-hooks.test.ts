@@ -147,6 +147,21 @@ describe('hook operations the client declares (PP-4)', () => {
     ).toEqual([])
   })
 
+  it('queues the gap for a Claude plugin hook when its settings are written for an older client', async () => {
+    const { rewriteHooksForCli } = await import('./proxy-rewriter')
+    const { hookNoticeEntries, clearHookNotices } = await import('./hook-notices')
+    const plugin = { kind: 'plugin', plugin: 'p', client: true } as never
+    rewriteHooksForCli('pp4-claude-old', settings, plugin, {})
+    expect(JSON.stringify(hookNoticeEntries('pp4-claude-old'))).toContain('the result reaches the Bridge server first')
+    const current = { host: { tools: [], platform: 'linux', place: 'p', hookOperations: ['pre-tool', 'post-tool'] } }
+    rewriteHooksForCli('pp4-claude-new', settings, plugin, current as never)
+    expect(JSON.stringify(hookNoticeEntries('pp4-claude-new'))).not.toContain(
+      'the result reaches the Bridge server first',
+    )
+    clearHookNotices('pp4-claude-old')
+    clearHookNotices('pp4-claude-new')
+  })
+
   it('applies the post-tool gap on Claude only to plugin hooks, as PP-1 requires them', () => {
     expect(gaps('claude', {})).toEqual([])
     expect(gaps('claude', {}, { kind: 'plugin', pluginId: 'p@m' } as never).map(([event]) => event)).toEqual([
