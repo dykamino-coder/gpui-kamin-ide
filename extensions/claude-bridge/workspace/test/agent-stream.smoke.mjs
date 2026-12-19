@@ -105,6 +105,8 @@ test('a child-agent stream survives tab switches, a late client and a link cut',
   await until(a, {})
   await a.evaluate(id => window.kaminBridge.switchTab(id), tab.id)
   await waitForHost(a, 6000, async id => (await window.kaminBridge.getActiveTab()) === id, tab.id)
+  // At this narrow width the dock panel closes on a tab switch (CI run 50491375393): reopen it.
+  await showAgents(a)
   await until(a, allRunning)
 
   // A second browser client attaches late and sees the same tree from catch-up.
