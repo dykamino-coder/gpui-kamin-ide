@@ -38,6 +38,8 @@ export interface ChildAgentRecord {
   state: 'running' | 'completed' | 'failed' | 'stopped' | 'unknown'
   startedAt?: string
   endedAt?: string
+  /** Why it ended when no record of its own says so (its engine process stopped). */
+  endReason?: string
   /** Lifecycle rows of the agents this child spawned. */
   rows?: unknown[]
 }
