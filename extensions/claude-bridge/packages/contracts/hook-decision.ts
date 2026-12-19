@@ -142,4 +142,3 @@ export function applyPostDecision(
   if (!notes.length || !Array.isArray(output?.content)) return output
   return { ...output, content: [...output.content, { type: 'text', text: `Hook context: ${notes.join('\n\n')}` }] }
 }
-
