@@ -238,19 +238,19 @@ Generated from the capability table; `hook-table.test.ts` fails when it differs.
 ### PreToolUse
 
 - **Claude** — native. Source: Claude Code CLI. Fields: tool_name, tool_input, tool_use_id. Decides: blocks the tool call; permission decision. Checked: run by the CLI; Bridge only relays the declaration.
-- **ChatGPT** — bridge. Source: a tool call at the Bridge MCP gateway. Fields: tool_name, tool_input, tool_use_id (from the MCP call). Decides: allow, block or error; an unsupported transformation is reported as a tool error. Checked: unit; live not recorded in this table.
+- **ChatGPT** — bridge. Source: a tool call at the Bridge MCP gateway. Fields: tool_name, tool_input, tool_use_id (from the MCP call). Decides: allow, block or error; PreToolUse updatedInput runs the call with the new arguments, PostToolUse updatedToolOutput/updatedMCPToolOutput replaces the result, additionalContext is added to it; ask is a denial until the client can show it. Checked: unit; live not recorded in this table.
 - **Antigravity** — native. Source: agy PreToolUse. Fields: toolCall id, name and args as tool_use_id, tool_name and tool_input. Decides: agy's own output schema: decision and reason, updatedInput, injectSteps, overwriteResult, terminationBehavior. Checked: unit; live not recorded in this table.
 
 ### PostToolUse
 
 - **Claude** — native. Source: Claude Code CLI. Fields: tool_name, tool_input, tool_use_id, tool_response. Decides: cannot block (the tool ran); block is feedback to the model. Checked: run by the CLI; Bridge only relays the declaration.
-- **ChatGPT** — bridge. Source: a tool call at the Bridge MCP gateway returned. Fields: tool_name, tool_input, tool_use_id (from the MCP call), tool_response. Decides: allow, block or error; an unsupported transformation is reported as a tool error. Checked: unit; live not recorded in this table.
+- **ChatGPT** — bridge. Source: a tool call at the Bridge MCP gateway returned. Fields: tool_name, tool_input, tool_use_id (from the MCP call), tool_response. Decides: allow, block or error; PreToolUse updatedInput runs the call with the new arguments, PostToolUse updatedToolOutput/updatedMCPToolOutput replaces the result, additionalContext is added to it; ask is a denial until the client can show it. Checked: unit; live not recorded in this table.
 - **Antigravity** — native. Source: agy PostToolUse. Fields: toolCall id, name and args as tool_use_id, tool_name and tool_input, tool_response. Decides: agy's own output schema: decision and reason, updatedInput, injectSteps, overwriteResult, terminationBehavior. Checked: unit; live not recorded in this table.
 
 ### PostToolUseFailure
 
 - **Claude** — native. Source: Claude Code CLI. Fields: tool_name, tool_input, tool_use_id. Decides: cannot block (the tool failed); feedback to the model. Checked: run by the CLI; Bridge only relays the declaration.
-- **ChatGPT** — bridge. Source: a tool call at the Bridge MCP gateway failed. Fields: tool_name, tool_input, tool_use_id (from the MCP call). Decides: allow, block or error; an unsupported transformation is reported as a tool error. Checked: unit; live not recorded in this table.
+- **ChatGPT** — bridge. Source: a tool call at the Bridge MCP gateway failed. Fields: tool_name, tool_input, tool_use_id (from the MCP call). Decides: allow, block or error; PreToolUse updatedInput runs the call with the new arguments, PostToolUse updatedToolOutput/updatedMCPToolOutput replaces the result, additionalContext is added to it; ask is a denial until the client can show it. Checked: unit; live not recorded in this table.
 - **Antigravity** — native. Source: agy PostToolUse with an error result. Fields: toolCall id, name and args as tool_use_id, tool_name and tool_input. Decides: agy's own output schema: decision and reason, updatedInput, injectSteps, overwriteResult, terminationBehavior. Checked: unit; live not recorded in this table.
 
 ### PostToolBatch
