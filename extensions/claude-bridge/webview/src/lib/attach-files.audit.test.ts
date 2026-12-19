@@ -68,6 +68,28 @@ it('skips unreadable oversized uploads before allocating and keeps the next file
   expect(draftValue(owner).attachments.map(a => a.name)).toEqual(['empty.txt'])
 })
 
+// Owner plan task 2: no empty attachments. An upload that the link cut, or a
+// host that saved nothing, leaves no chip without a file; the error is on that
+// file's operation and the other files of the drop are kept whole.
+it('adds no attachment for an upload the link cut or the host did not save', async () => {
+  const owner = draftOwner('no-empty')
+  const saveDroppedFile = vi.fn(async (_data: string, name: string) => {
+    if (name === 'cut.txt') throw new Error('Connection lost')
+    return name === 'unsaved.txt' ? '' : '/saved/' + name
+  })
+  attachFiles({ saveDroppedFile } as unknown as KaminBridgeApi,
+    ['before.txt', 'cut.txt', 'unsaved.txt', 'after.txt'].map(name => new File([name], name)), owner)
+  const ops = draftOperations.peek().filter(op => op.owner === owner)
+  await Promise.all(ops.map(op => op.done))
+  const attachments = draftValue(owner).attachments
+  expect(attachments.map(a => a.name)).toEqual(['before.txt', 'after.txt'])
+  expect(attachments.every(a => !!a.path && !!a.name)).toBe(true)
+  expect(draftOperations.peek().filter(op => op.owner === owner).map(op => op.error)).toEqual([
+    expect.stringMatching(/Connection lost/),
+    expect.stringMatching(/did not save/),
+  ])
+})
+
 it.each([true, false])('B3/B4: keeps usable physical bytes and extension (resize succeeds=%s)', async success => {
   const readOriginal = vi.fn(async () => new TextEncoder().encode('original').buffer)
   const owner = draftOwner('image-' + success)
