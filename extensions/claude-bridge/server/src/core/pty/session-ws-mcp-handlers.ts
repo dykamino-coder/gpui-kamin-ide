@@ -3,7 +3,8 @@ import { errorLog } from '../logging'
 import { rememberCommandResult } from './commands'
 import { settlePreparationAttachment } from './conversation-media'
 import { checkMcpPermission } from './mcp-permission'
-import { receiveMcpReceipt, registerMcpExecutor, settleMcpTask } from './mcp-tasks'
+import { mcpTasks, receiveMcpReceipt, registerMcpExecutor, settleMcpTask } from './mcp-tasks'
+import { noteClientRan } from '../hooks/client-post-hooks'
 import { traceAnswered } from './mcp-trace'
 import { sendToClient } from './session-io'
 import { getSession, handleElicitationResponse as settleElicitationResponse } from './session-manager'
@@ -53,6 +54,11 @@ export async function handleMcpResponse(
   let accepted: boolean
   try {
     const session = getSession(ctx.authenticatedSessionId)
+    // A task's post hooks the client ran, recorded before the result can reach an engine relay.
+    const task =
+      msg.taskOwner && msg.type === 'mcp:response' ? await mcpTasks.get(msg.taskOwner, msg.requestId) : undefined
+    if (task && session && msg.type === 'mcp:response')
+      noteClientRan(session.id, task.toolName, task.input, msg.postHooks)
     accepted = msg.taskOwner
       ? msg.sessionId === ctx.authenticatedSessionId && !!session && (await settleMcpTask(session, msg))
       : settleMcpResult(ctx.authenticatedSessionId, msg)

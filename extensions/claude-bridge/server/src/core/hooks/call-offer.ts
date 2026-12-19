@@ -7,8 +7,9 @@ import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
 import type { PtySession } from '../types/pty'
 import { basePayload } from './bridge-hook-run'
 import { relayCondition } from './hook-condition'
-import { permissionOffer } from './permission-request'
+import { offerTaskPermission, permissionOffer } from './permission-request'
 import { listSession, registeredBy } from './registry'
+import { claimOnce } from './client-post-hooks'
 import { BRIDGE_TOOL_PREFIX, matcherAccepts, matcherForCli } from './tool-names'
 
 export { noteClientRan } from './client-post-hooks'
@@ -25,9 +26,11 @@ export function postHookOffer(session: PtySession, tool: string, input: Record<s
   for (const hook of listSession(session.id)) {
     const handler = hook.handler
     if (!POST_EVENTS.has(hook.event) || !registeredBy(session, hook) || hook.blockedReason) continue
-    if (handler.type !== 'command' || hook.effectiveHost !== 'local' || handler.async || handler.once) continue
+    if (handler.type !== 'command' || hook.effectiveHost !== 'local' || handler.async) continue
     const named = matcherAccepts(matcherForCli(hook.event, hook.matcher), cliName) || matcherAccepts(hook.matcher, tool)
     if (!named || (handler.if !== undefined && !relayCondition(handler.if, tool, [cliName], input, context))) continue
+    // A once hook goes to the client only while no other run has it (client-post-hooks claimOnce).
+    if (handler.once && !claimOnce(session.id, hook.id, tool, input)) continue
     postHooks.push({
       hookId: hook.id,
       event: hook.event as PostHookCall['event'],
@@ -51,4 +54,16 @@ export function postHookOffer(session: PtySession, tool: string, input: Record<s
 /** Everything a Bridge tool call offers the client: the permission and post hooks. */
 export function hookOffer(session: PtySession, tool: string, input: Record<string, unknown>) {
   return { ...permissionOffer(session, tool), ...postHookOffer(session, tool, input) }
+}
+
+/** A durable task's offer (mcp-tasks.ts): its permission and the post hooks, so a
+ *  background command's result is masked on the client as a foreground one is. */
+export function taskOffer(
+  session: PtySession,
+  task: { taskId: string; toolName: string; input: Record<string, unknown> },
+) {
+  return {
+    ...offerTaskPermission(session, task.taskId, task.toolName),
+    ...postHookOffer(session, task.toolName, task.input),
+  }
 }
