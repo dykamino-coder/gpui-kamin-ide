@@ -1,4 +1,5 @@
 import type { CommandSnapshot } from './commands'
+import type { PostHookCall } from './hook-decision'
 import type { ConversationCostTotals } from './conversation-cost'
 import type { WireRefusal } from './wire-versions'
 import type {
@@ -138,9 +139,8 @@ export type ServerMessage =
     }
   | {
       type: 'mcp:call'
-      permissionHook?: boolean
-      taskCompletionHook?: boolean
-      taskCreationHook?: boolean
+      permissionHook?: boolean; taskCompletionHook?: boolean; taskCreationHook?: boolean
+      postHooks?: PostHookCall[] // run on the result before it is sent (client post-tool-hooks.ts)
       progress?: boolean
       serverSkillCatalog?: boolean
       preparation?: boolean // Bounded Read during cold resume, before session binding.

@@ -17,6 +17,14 @@ import type { TransferFrame } from './client-frames-transfer.js'
 
 export type { SessionCreateMessage }
 
+/** What the client reports for each post hook it ran, so no engine runs it again (contracts hook-decision.ts re-exports it). */
+export interface PostHookRun {
+  hookId: string
+  outcome: 'success' | 'error' | 'timeout' | 'cancelled'
+  exitCode: number
+  durationMs: number
+}
+
 export interface SessionInputFrame {
   type: 'session:input'
   data: string
@@ -129,6 +137,8 @@ export interface McpResponseFrame {
   result: unknown
   /** Durations on this host, read by the server's per-call trace (validated on use). */
   timing?: ClientTiming
+  /** The post hooks the client ran on `result` before sending it; no engine runs them again. */
+  postHooks?: { ran: PostHookRun[] }
 }
 
 export interface McpDeniedFrame {
