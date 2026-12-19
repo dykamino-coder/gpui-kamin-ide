@@ -65,6 +65,7 @@
     "./folder-transfer": "./folder-transfer.ts",
     "./gemini-pricing": "./gemini-pricing.ts",
     "./history-range": "./history-range.ts",
+    "./hook-decision": "./hook-decision.ts",
     "./hook-events": "./hook-events.ts",
     "./invoke-policy": "./invoke-policy.ts",
     "./jsonl-types": "./jsonl-types.ts",
