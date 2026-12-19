@@ -51448,6 +51448,14 @@ async function handleMcpCall(ctx, msg, publishSkills) {
   }
 }
 
+// ../packages/client/session/util.ts
+function newId() {
+  const crypto6 = globalThis.crypto;
+  if (crypto6?.randomUUID) return crypto6.randomUUID();
+  return `local-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+var CLIENT_INSTANCE = newId();
+
 // ../packages/client/host/tab-command-events.ts
 function commandSnapshot(pending5, owner2, shells) {
   const calls2 = [];
@@ -51456,7 +51464,7 @@ function commandSnapshot(pending5, owner2, shells) {
     calls2.push({ id, output: call.output?.last() ?? "" });
     if (calls2.length === 128) break;
   }
-  return { calls: calls2, shells };
+  return { calls: calls2, shells, instance: CLIENT_INSTANCE };
 }
 function mcpActivity(requestId, call, ending) {
   return {
@@ -52557,13 +52565,6 @@ var ReconnectOutbox = class {
     return item;
   }
 };
-
-// ../packages/client/session/util.ts
-function newId() {
-  const crypto6 = globalThis.crypto;
-  if (crypto6?.randomUUID) return crypto6.randomUUID();
-  return `local-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-}
 
 // ../packages/client/session/desk.ts
 var RECONNECTING_REFUSAL = "Message not sent: the chat is reconnecting. Your text was returned to the composer.";
