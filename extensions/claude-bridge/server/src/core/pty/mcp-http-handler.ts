@@ -418,7 +418,7 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
       }
 
       const hooks = codexToolCall(session, toolName, toolInput)
-      const denied = hooks && (await beforeTool(hooks))
+      const denied = (await driver.toolLimit?.(session, toolName, params)) || (hooks && (await beforeTool(hooks)))
       if (denied) return jsonResponse(jsonRpcResponse(body.id, hookToolError(denied)))
       const finish = async (result: unknown, onUnmodified?: () => void) => {
         const output = hooks ? await hooks.after(result) : result

@@ -4,9 +4,10 @@
 // list, from the same authenticated snapshot and with the same precedence
 // (project over user, plugin agents namespaced as Claude names them), as roles
 // it offers its spawn tool (refs codex agent-roles: `[agents.<name>]` with a
-// description and a role `config_file`). A role can only shape the child's
-// instructions: codex roles cannot change its tools, so a child keeps the
-// parent's Bridge MCP tools whatever the agent's `tools` say.
+// description and a role `config_file`). A role can shape the child's
+// instructions and effort, not its tools (refs codex agent/role.rs), so an
+// agent's `tools` and `disallowedTools` are held by Bridge at its MCP endpoint
+// (pty/codex-tool-limit.ts); every other field it cannot carry is reported.
 import fs from 'node:fs'
 import path from 'node:path'
 import { parseUserFrontmatter } from '../user-frontmatter'
@@ -30,6 +31,62 @@ const AGENTS_SETTINGS = new Set([
   'job_max_runtime_seconds',
   'interrupt_message',
 ])
+
+/** An agent's tool limit, as Bridge tool names: `allow` absent means every tool. */
+export interface ToolLimit {
+  allow?: string[]
+  deny: string[]
+}
+
+/** The limits of the roles last written into each settings folder, by role name. */
+const limits = new Map<string, Map<string, ToolLimit>>()
+
+export function roleToolLimits(settingsDir: string): ReadonlyMap<string, ToolLimit> | undefined {
+  const found = limits.get(settingsDir)
+  return found?.size ? found : undefined
+}
+
+/** Claude's frontmatter fields a ChatGPT role cannot carry, with the reason. */
+const NOT_CARRIED: Record<string, string> = {
+  maxTurns: 'ChatGPT roles have no turn limit',
+  autoCompactWindow: 'ChatGPT roles have no compaction window of their own',
+  skills: 'ChatGPT roles cannot preload skills',
+  memory: 'ChatGPT roles have no agent memory',
+  background: 'ChatGPT decides itself whether to wait for a child',
+  omitClaudeMd: 'ChatGPT roles always receive the project instructions',
+  isolation: 'ChatGPT roles cannot run in a worktree of their own',
+  color: 'ChatGPT roles have no display color',
+  initialPrompt: 'ChatGPT roles have no first prompt',
+  permissionMode: "a child keeps its chat's permission mode",
+  hooks: 'ChatGPT roles cannot carry hooks of their own',
+  mcpServers: 'ChatGPT roles cannot add MCP servers',
+  experimental: 'ChatGPT roles have no such options',
+}
+const EFFORTS = new Set(['low', 'medium', 'high', 'xhigh'])
+
+/** `Read, Bash(git *)` or a YAML list → Bridge tool names; a specifier removes the whole tool, as in Claude. */
+function toolNames(value: unknown, field: string, prefix: string): string[] | undefined {
+  if (value === undefined || value === null) return undefined
+  const entries = typeof value === 'string' ? value.split(',') : Array.isArray(value) ? value : undefined
+  if (!entries || entries.some((entry) => typeof entry !== 'string'))
+    throw new Error(`${field} must be a comma-separated string or a list of tool names`)
+  return (entries as string[])
+    .map((entry) => entry.replace(/\(.*$/s, '').trim())
+    .map((entry) => (entry.startsWith(prefix) ? entry.slice(prefix.length) : entry))
+    .filter(Boolean)
+}
+
+/** The fields this agent sets that its role does not carry, with the reason for each. */
+function notCarried(meta: Record<string, unknown>): string[] {
+  const out = Object.keys(NOT_CARRIED)
+    .filter((key) => meta[key] !== undefined && meta[key] !== null)
+    .map((key) => `${key} (${NOT_CARRIED[key]})`)
+  if (typeof meta.model === 'string' && meta.model.trim() && meta.model.trim() !== 'inherit')
+    out.unshift("model (the child runs the chat's ChatGPT model)")
+  if (meta.effort !== undefined && !EFFORTS.has(String(meta.effort)))
+    out.push('effort (this level has no ChatGPT equivalent)')
+  return out
+}
 
 interface AgentSource {
   file: string
@@ -104,6 +161,7 @@ export function codexAgentRoles(
   const prefix = engineDescriptor('codex').mcpToolPrefix
   const roles: TomlTable = {}
   const files: Array<[string, string]> = []
+  const held = new Map<string, ToolLimit>()
   for (const source of sources(session.bearerHash, session.cwd)) {
     try {
       const text = fs.readFileSync(source.file, 'utf8').replaceAll('mcp__user-tools__', prefix)
@@ -114,17 +172,25 @@ export function codexAgentRoles(
       if (roles[name]) throw new Error(`Another agent is already named ${name}`)
       if (AGENTS_SETTINGS.has(name)) throw new Error(`${name} is a ChatGPT agents setting, not an agent name`)
       const description = describe(meta, body, name)
+      // A limit that does not parse is not guessed at: the role is not offered.
+      const allow = toolNames(meta.tools, 'tools', prefix)
+      const deny = toolNames(meta.disallowedTools, 'disallowedTools', prefix) ?? []
+      if (allow && !allow.length) throw new Error('tools names no tool, so the agent would have none')
       const file = path.join(session.settingsDir, ROLE_DIR, `role-${files.length}.toml`)
-      files.push([
-        file,
-        renderToml({ name, description, ...(body.trim() ? { developer_instructions: body.trim() } : {}) }),
-      ])
+      const effort = EFFORTS.has(String(meta.effort)) ? { model_reasoning_effort: String(meta.effort) } : {}
+      const instructions = body.trim() ? { developer_instructions: body.trim() } : {}
+      files.push([file, renderToml({ name, description, ...instructions, ...effort })])
       roles[name] = { description, config_file: file }
+      if (allow || deny.length) held.set(name, { ...(allow ? { allow } : {}), deny })
+      // Offered all the same; the chat says which fields its role does without.
+      const missing = notCarried(meta)
+      if (missing.length) reject?.(source.file, new Error(`Carried as a ChatGPT role without ${missing.join(', ')}`))
     } catch (error) {
       reject?.(source.file, error)
     }
   }
   publish(path.join(session.settingsDir, ROLE_DIR), files)
+  limits.set(session.settingsDir, held)
   return files.length ? { agents: roles } : {}
 }
 
