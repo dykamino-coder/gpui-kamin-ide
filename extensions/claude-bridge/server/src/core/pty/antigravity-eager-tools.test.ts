@@ -23,21 +23,8 @@ const source = (registeredTools: ReturnType<typeof external>, declared = host) =
   ({ registeredTools, host: declared, engine: 'antigravity' }) as CatalogSource
 
 describe('antigravityToolLoading', () => {
-  it('keeps the common tools eager and specialist tools discoverable, whatever the catalog', () => {
-    const specialist = [
-      'preview_mount',
-      'preview_update',
-      'preview_unmount',
-      'LspDefinition',
-      'LspReferences',
-      'LspHover',
-      'LspDiagnostics',
-      'EnterWorktree',
-      'ExitWorktree',
-      'NotebookEdit',
-      'ShowWidget',
-      'PushNotification',
-    ]
+  it('keeps the interactive and plan tools eager and every other tool discoverable, whatever the catalog', () => {
+    const upFront = ['AskUserQuestion', ...PLAN]
     const subsets = [
       MCP_TOOLS.map((t) => t.name),
       BUILTINS,
@@ -56,7 +43,7 @@ describe('antigravityToolLoading', () => {
           const catalog = sessionToolCatalog(source(registered, declared)).tools.map((tool) => tool.name)
           const { eager, onDemand } = antigravityToolLoading(source(registered, declared), 'lazy')
           const expected = catalog.filter(
-            (name) => (tools.includes(name) && !specialist.includes(name)) || PLAN.includes(name),
+            (name) => (tools.includes(name) && upFront.includes(name)) || PLAN.includes(name),
           )
           expect(eager).toEqual(expected)
           expect(onDemand).toEqual(catalog.filter((name) => !expected.includes(name)))
