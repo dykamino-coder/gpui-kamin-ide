@@ -15,7 +15,8 @@ export interface ToolSchemaCounters {
   lastListBytes: number
   /** notifications/tools/list_changed announcements. */
   listChanged: number
-  /** tools/call refused: the tool is not in the session's catalog. */
+  /** tools/call refused: the tool is not in the session's catalog (removed, renamed or
+   *  a built-in the host no longer declares). */
   refused: number
 }
 
