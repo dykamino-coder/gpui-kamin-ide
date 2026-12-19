@@ -22,6 +22,8 @@ export type AntigravityEntry = JsonlEntry & {
   usage?: EngineUsageBlock
 }
 export type NoteLevel = 'info' | 'error'
+/** A native step; a turn note about one carries its time and model (a child whose only model step failed still names it). */
+export type StepRow = Record<string, unknown>
 export type { PendingCall } from './antigravity-results'
 export const INTERRUPTED = 'Interrupted by user'
 
