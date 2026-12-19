@@ -8,6 +8,7 @@ const bridge = vi.hoisted(() => ({
   getVersion: vi.fn(() => '1.0.187'),
   getMcpServers: vi.fn(),
   getConfig: vi.fn(async () => ({ serverUrl: 'ws://bridge.test/ws', token: 'fixture-token' })),
+  hooksListPendingPluginApprovals: vi.fn(async () => [] as unknown[]),
 }))
 const server = vi.hoisted(() => ({ fetch: vi.fn() }))
 vi.mock('../../../hooks/useBridge', () => ({ useBridge: () => bridge }))
@@ -126,4 +127,34 @@ it('shows the empty state when nothing is synced', async () => {
   server.fetch.mockResolvedValue({ ok: true, status: 200, data: { ...report, scope: { kind: 'user' }, plugins: [] } })
   bridge.getMcpServers.mockResolvedValue([])
   await show(() => root.textContent!.includes('No plugins are synced'))
+})
+
+it('marks hooks that wait for approval in every engine column, with one Approve per plugin', async () => {
+  const { requestedHookApproval } = await import('../hooks/hook-approval-queue')
+  server.fetch.mockResolvedValue({ ok: true, status: 200, data: report })
+  bridge.getMcpServers.mockResolvedValue([])
+  bridge.hooksListPendingPluginApprovals.mockResolvedValueOnce([
+    {
+      pluginId: 'kit@market',
+      hooks: [
+        { event: 'PostToolUse', matcher: 'Bash', handler: { type: 'command', command: 'node count.mjs' }, hash: 'h1' },
+        { event: 'Stop', handler: { type: 'command', command: 'node done.mjs' }, hash: 'h2' },
+      ],
+      approvedHashes: ['h2'],
+    },
+  ])
+  await show(() => !!root.querySelector('[data-hook-waiting]'))
+  const card = root.querySelector('[data-plugin="kit@market"]')!
+  // Only the hook not yet approved waits; it says so on each engine instead of Runs/Does not run.
+  const waiting = card.querySelectorAll('[data-hook-waiting]')
+  expect(waiting).toHaveLength(1)
+  expect(waiting[0]!.textContent).toContain('PostToolUse · Bash')
+  expect(waiting[0]!.textContent).toContain('node count.mjs')
+  expect(waiting[0]!.textContent!.match(/Waiting for your approval/g)).toHaveLength(2)
+  expect(waiting[0]!.querySelector('[data-state]')).toBeNull()
+  expect(card.querySelector('[data-testid="hooks-awaiting"]')!.textContent).toContain('1 hook waits for your approval')
+  const approve = card.querySelector<HTMLButtonElement>('[data-testid="hooks-awaiting"] button')!
+  act(() => approve.click())
+  expect(requestedHookApproval.value).toEqual({ pluginId: 'kit@market' })
+  requestedHookApproval.value = null
 })
