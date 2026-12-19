@@ -46,6 +46,38 @@ merge Diagnostic PR. Отсутствие PR реализации или стр�
 - `observation` — только заранее определённая полевая проверка;
 - `none` — новых PR по задаче сейчас не требуется.
 
+## Пачка 1.0.187 — сверка после релиза, 2026-12-19
+
+Published in [kaminide-v1.0.187](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.187) and Bridge server 6.3.264 (release commit `42fd5c989`, [#1923](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1923)). Every PR below is an ancestor of the tag:
+
+- [#1911](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1911): ends an agent with the engine process that spawned it.
+- [#1912](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1912): keeps an Antigravity child's model.
+- [#1915](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1915): one hook decision for every engine.
+- [#1917](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1917): post hooks of Bridge tools run on the client.
+- [#1918](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1918): the Agents panel stays still on an unchanged index.
+- [#1920](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1920): the compact web view keeps its panel per tab.
+- [#1921](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1921): post hooks also run on the client for background task calls and for `once` hooks.
+
+Live acceptance by opsdk, on Claude only (ChatGPT is at its limit until 22.12; Antigravity is signed out):
+
+- **Candidate image of main `d7f5ebeb9`:**
+  - every row passed except one;
+  - two rows were not run as written: a required hook that is withheld (on Claude a user hook is optional; only plugin hooks are required) and the 320 px web check (the web image was older).
+- **The one FAIL:** the app was restarted while children ran. Both children stay RUNNING without a result. The same steps on published 6.3.263 with the 1.0.186 client give the same result, so this is not a regression of this release.
+- **Published image `docker.io/dykamino/open-claude-bridge:6.3.264` with the 1.0.187 client:** passed version, one turn, a masking PostToolUse hook on Read (0 marker hits in the session's server journal), Disconnect/Reconnect with one child (STOPPED with the reason) and the admin pages.
+
+| Card | In kaminide-v1.0.187 | Status | Remaining gate | Owner | Next artifact |
+| --- | --- | --- | --- | --- | --- |
+| 0186 | [#1911](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1911) | the card is updated by [#1924](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1924) | live gate passed: Reconnect with running children ends them with a reason, and a real 8 s network cut keeps the in-flight call (candidate `d7f5ebeb9`; Reconnect also on 6.3.264) | lead | merge of [#1924](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1924) |
+| — (new, unregistered) | — | not a regression (same on 6.3.263) | an app restart leaves the children RUNNING: their client-side tool calls never get a result | lead (registration) | an INC card |
+
+Notes:
+- PP-1 ([#1917](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1917), [#1921](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1921)) was accepted live on Claude for Read, Bash, background Bash with its output read, and a `once` hook:
+  - the model saw only the masked text;
+  - the marker had 0 hits in the server journals, `/app/logs` and `/app/data`;
+  - each hook ran exactly once per call.
+- The regression rows of PP-2 ([#1915](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1915)) passed: a PreToolUse deny with its reason, and a PostToolUse `additionalContext`.
+- [#1918](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1918) passed: a child selected in the panel stayed selected for 30 s while two children ran.
 ## Пачка 1.0.186 — сверка после релиза, 2026-12-19
 
 Published in [kaminide-v1.0.186](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.186) and Bridge server 6.3.263 (release commit `659067cec`, [#1910](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1910)). Every merge commit below is an ancestor of the tag.

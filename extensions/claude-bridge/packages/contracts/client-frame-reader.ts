@@ -19,7 +19,7 @@ const CLIENT_FRAME_FIELDS: { readonly [T in ClientMessage['type']]: Fields } = {
   'commands:stop': { id: 'string' },
   'commands:output': { id: 'string' },
   'commands:report': { report: 'object' },
-  'mcp:register-external-tools': { tools: 'array' },
+  'mcp:register-external-tools': { tools: 'array', servers: 'array' },
   'mcp:register-external-content': { resources: 'array', resourceTemplates: 'array', prompts: 'array' },
   'jsonl:download-request': { agentId: 'string', transferId: 'string' },
   'jsonl:sync-request': {},
