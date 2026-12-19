@@ -73,7 +73,7 @@ export const ANTIGRAVITY_CLI_CELLS: Record<CliHookEvent, HookCell> = {
     c.CLIENT_ELICITATION_SOURCE,
     c.ELICITATION_FIELDS,
     c.ELICITATION_DECIDES,
-    c.UNIT_PENDING,
+    `${c.LIVE_1_0_182}: a form question accepted on the card; a command hook that answered alone ran once and opened no card; a link cut while the card waited gave one cancel`,
     AGY_ELICITATION_LIMIT,
   ),
   ElicitationResult: bridge(
