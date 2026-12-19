@@ -46,6 +46,27 @@ merge Diagnostic PR. Отсутствие PR реализации или стр�
 - `observation` — только заранее определённая полевая проверка;
 - `none` — новых PR по задаче сейчас не требуется.
 
+## Пачка 1.0.186 — сверка после релиза, 2026-12-19
+
+Published in [kaminide-v1.0.186](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.186) and Bridge server 6.3.263 (release commit `659067cec`, [#1910](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1910)). Every merge commit below is an ancestor of the tag.
+
+Live acceptance by lead acceptor opsdk, on Claude only (ChatGPT is at its limit until 22.12; Antigravity is signed out):
+- 2026-12-19: the candidate image of main `7f572cdb8`, following the 1.0.186 checklist.
+- 2026-12-19: the published image `docker.io/dykamino/open-claude-bridge:6.3.263` with the 1.0.186 client. Passed: one turn; a shell turn with its first tool at 2.8 s and no ToolSearch step; cut-in; two agents stopped with the reason on a switch to ChatGPT; "no data" on a new chat; the admin pages.
+
+| Card | In kaminide-v1.0.186 | Status | Remaining gate | Owner | Next artifact |
+| --- | --- | --- | --- | --- | --- |
+| 0186 (new) | diagnostic [#1909](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1909) only | investigation; fix in review | live: Reconnect with running children, and a real network cut; children continue or end with a stated reason, and the panel and chat state agree | lead (review of [#1911](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1911)), then opsdk (live gate) | merge of #1911, then the live check on its release |
+
+Notes:
+- The other changes in 1.0.186 have no card. Of these, the following were accepted live on the candidate:
+  - the child-agent tree for nested calls and for several children from one call ([#1901](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1901), [#1902](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1902)): the compare tool ([#1907](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1907)) matched 4/4 children;
+  - lazy + core tool schemas by default ([#1893](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1893), [#1896](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1896)): 8 tools up front, first request about 16.8K tokens, as in [#1898](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1898);
+  - the catalog counters ([#1895](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1895), [#1903](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1903)): no announce on a reattach with an unchanged catalog;
+  - "no data" in place of $0.00 ([#1906](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1906));
+  - two identical sends, a child with the same text, and a cut during a send. The cut keeps an Unconfirmed row with Retry and Cancel, which the lead accepted.
+- Per session, at 1, 5 and 10 sessions on the candidate: client +1 TCP connection and about +2.6 MB; server +6.6 sockets. Everything returned to the baseline after the sessions closed.
+- Not live: stopping one child mid-run (Claude in Bridge has no per-child stop); the same session in a second web client; the eager re-runs.
 ## Пачка 1.0.185 — сверка после релиза, 2026-12-19
 
 Published in [kaminide-v1.0.185](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.185) and Bridge server 6.3.262 (release commit `2a4329bb1`, [#1891](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1891)). Every merge commit below is an ancestor of the tag.
