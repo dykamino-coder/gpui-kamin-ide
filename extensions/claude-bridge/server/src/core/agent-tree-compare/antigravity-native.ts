@@ -33,7 +33,8 @@ function createdChild(content: string | undefined): string | undefined {
 }
 
 /** The children of conversation `root` at any depth, read from `brain`. */
-export function antigravityNative(brain: string, root: string): ChildFacts[] {
+export function antigravityNative(brain: string, root?: string): ChildFacts[] {
+  if (!root) throw new Error('--root <conversation id> is required for antigravity')
   const out: ChildFacts[] = []
   const seen = new Set([root])
   const walk = (conversation: string, parent: string | null) => {

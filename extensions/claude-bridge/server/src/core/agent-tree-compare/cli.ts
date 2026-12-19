@@ -17,14 +17,18 @@ import { compareTrees, markdownReport, type ChildFacts, type Comparison } from '
 
 const subagentsOf = (session: string) => path.join(session.replace(/\.jsonl$/, ''), 'subagents')
 
+/** Each engine's native-journal reader, keyed by engine id: the knowledge of
+ *  an engine's journal stays in its own reader file. */
+const NATIVE_READERS: Record<string, (native: string, root?: string) => ChildFacts[]> = {
+  claude: (native) => claudeNative(native, subagentsOf(native)),
+  codex: codexNative,
+  antigravity: antigravityNative,
+}
+
 export function nativeChildren(engine: string, native: string, root?: string): ChildFacts[] {
-  if (engine === 'claude') return claudeNative(native, subagentsOf(native))
-  if (engine === 'codex') return codexNative(native, root)
-  if (engine === 'antigravity') {
-    if (!root) throw new Error('--root <conversation id> is required for antigravity')
-    return antigravityNative(native, root)
-  }
-  throw new Error(`unknown engine ${engine}: claude, codex or antigravity`)
+  const read = Object.hasOwn(NATIVE_READERS, engine) ? NATIVE_READERS[engine] : undefined
+  if (!read) throw new Error(`unknown engine ${engine}: ${Object.keys(NATIVE_READERS).join(', ')}`)
+  return read(native, root)
 }
 
 export async function compareSession(
