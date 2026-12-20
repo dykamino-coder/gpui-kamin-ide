@@ -86,6 +86,68 @@ pub fn same_cascaded_box<'a>(
         })
 }
 
+/// The subtrees of `a` and `b` (the same node ids and structure) leave the
+/// same document-order state to the boxes after them: every element and its
+/// style stages cascade equal generated-content values (`content`, `quotes`,
+/// the counters, the marker) and `display` (a list item counts `list-item`)
+/// (css-lists-3 §4, css-content-3 §4), in their running animation and
+/// transition frames too. Other values of a restyle change boxes of the
+/// subtree only.
+pub fn same_document_order(a: &Element, b: &Element) -> bool {
+    document_order_difference(a, b).is_none()
+}
+
+/// What makes `same_document_order` false: the first element that differs
+/// and how (the DevTools journal).
+pub fn document_order_difference(a: &Element, b: &Element) -> Option<String> {
+    let values = |x: &Computed, y: &Computed| {
+        if x.reset_generated != y.reset_generated {
+            return Some("generated content");
+        }
+        (x.reset_box_layout.display != y.reset_box_layout.display).then_some("display")
+    };
+    let order = |x: &SharedStyle, y: &SharedStyle| values(x.cascaded(), y.cascaded());
+    // A running effect plays frames of the cascaded style with its animated
+    // values replaced (`style::animation`): it reaches on only if a frame
+    // carries other generated content or display than the style it replaces.
+    let frames = |x: &Element, y: &Element| {
+        let played = |e: &Element, other: &Element| {
+            e.anim.iter().flat_map(|f| f.iter()).find_map(|(_, frame)| {
+                values(frame, other.style.cascaded()).map(|_| "animation frames")
+            })
+        };
+        played(x, y).or_else(|| played(y, x))
+    };
+    let mut found = None;
+    let mut element = |x: &Element, y: &Element| {
+        let why = if x.attrs != y.attrs {
+            Some("attributes")
+        } else if (x.tag.as_str(), x.inline, x.list_item) != (y.tag.as_str(), y.inline, y.list_item)
+        {
+            Some("shape")
+        } else {
+            order(&x.style, &y.style)
+                .or_else(|| frames(x, y))
+                .or_else(|| {
+                    layers(x)
+                        .into_iter()
+                        .zip(layers(y))
+                        .find_map(|pair| match pair {
+                            (None, None) => None,
+                            (Some(x), Some(y)) => order(x, y),
+                            _ => Some("stages"),
+                        })
+                })
+        };
+        if let Some(why) = why {
+            found = Some(format!("<{} {}> {why}", y.tag, y.node_id));
+        }
+        why.is_none()
+    };
+    let same = a.node_id == b.node_id && element(a, b) && walk(true, &a.children, b, &mut element);
+    (!same).then(|| found.unwrap_or_else(|| "node ids or texts".into()))
+}
+
 /// The subtrees of `a` and `b` have the same node ids, structure, texts and
 /// attributes, and cascade equal values throughout (`layout`: equal but for
 /// paint-only values; see the module).

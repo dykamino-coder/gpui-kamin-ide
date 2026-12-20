@@ -15,21 +15,15 @@
 // same connection — no reconnect, no respawn.
 //
 // Lifecycle contract (see the INC-2026-0042 research boundary):
-// - at most ONE stream per session: a new GET replaces (closes) the previous
-//   one, so a notification is never broadcast on several streams (spec) and
-//   resources stay bounded across client reconnects;
-// - streams are keyed by the authenticated session id only — no cross-session
-//   delivery;
+// - at most ONE stream per MCP client of a session (mcp-tool-streams.ts);
+// - streams are keyed by the authenticated session id (no cross-session);
 // - the outgoing queue is bounded. `list_changed` carries no payload and the
 //   CLI always re-reads the CURRENT snapshot, so any number of changes that
 //   happen while the reader is behind collapse into one dirty flag, sent when
 //   the reader pulls again. A reader that stays full across several keepalive
 //   ticks is treated as stalled: the stream is closed with a warning and its
 //   unsent change is kept as the pending flag below;
-// - a change while no stream is attached (CLI between reconnects) is kept as a
-//   single pending flag per session and flushed when the next stream opens;
-//   the set of pending sessions is capped, and every session terminal path
-//   (exit/finalize, destroy, restart, shutdown) forgets the flag;
+// - a change while a client has no stream is kept as a pending flag;
 // - the stream ends when the request is aborted, when keepalive finds the
 //   session gone, or on teardown.
 // Only the tools catalog is announced: resources/prompts keep their old
@@ -38,7 +32,28 @@
 // https://modelcontextprotocol.io/specification/2025-11-25/server/tools#list-changed-notification
 
 import { debugLog, warnLog } from '../logging'
-import type { ToolDefinition } from './types'
+import { periodic, type Periodic } from '../utils/periodic-timers'
+import type { ToolDefinition } from '../types/pty'
+import { countToolListChanged } from './tool-schema-counters'
+import {
+  addStream,
+  markPending,
+  notifyToolListChanged,
+  removeStream,
+  replaceStream,
+  takePending,
+  type NotificationStream,
+} from './mcp-tool-streams'
+export {
+  MAX_PENDING_SESSIONS,
+  closeToolNotificationStream,
+  hasPendingToolNotification,
+  hasToolNotificationStream,
+  notifyTaskChanged,
+  notifyToolListChanged,
+  pendingToolNotificationCount,
+  type NotifyResult,
+} from './mcp-tool-streams'
 
 export const KEEPALIVE_MS = 25_000
 /** Frames the stream may hold for a slow reader (headers flush + one change +
@@ -48,27 +63,41 @@ export const STREAM_QUEUE_FRAMES = 4
 /** Consecutive keepalive ticks with a full queue before the reader counts as
  *  stalled and the stream is closed. */
 export const STALLED_KEEPALIVE_TICKS = 3
-/** Upper bound on sessions holding an undelivered flag without a stream. Only
- *  live sessions add to it and every terminal path removes them, so the cap is
- *  a guard against a missed cleanup, not a normal limit. */
-export const MAX_PENDING_SESSIONS = 1024
 const encoder = new TextEncoder()
 
-export const TOOLS_LIST_CHANGED = 'notifications/tools/list_changed'
-
-/** Outcome of one change announcement. */
-export type NotifyResult = 'sent' | 'coalesced' | 'pending' | 'dropped'
-
-interface NotificationStream {
-  readonly id: number
-  /** Announce a change: send now if the reader has room, else coalesce. */
-  notify(): 'sent' | 'coalesced' | 'closed'
-  task(task: Record<string, unknown>): void
-  close(): void
+export interface DeliveryFrame {
+  bytes: Uint8Array
+  delivered?: () => Promise<void>
 }
 
-const streams = new Map<string, NotificationStream>()
-const pending = new Set<string>()
+/** No prefetch: acknowledge a frame only when the HTTP consumer pulls it.
+ * Bookkeeping failure cannot replace a factual response with an error. */
+export function deliveredByteStream(source: ReadableStream<DeliveryFrame>): ReadableStream<Uint8Array> {
+  const reader = source.getReader()
+  return new ReadableStream<Uint8Array>(
+    {
+      async pull(controller) {
+        const frame = await reader.read()
+        if (frame.done) {
+          controller.close()
+          return
+        }
+        controller.enqueue(frame.value.bytes)
+        try {
+          await frame.value.delivered?.()
+        } catch (error) {
+          warnLog('MCP result delivery bookkeeping failed', { error: String(error) })
+        }
+      },
+      cancel(reason) {
+        return reader.cancel(reason)
+      },
+    },
+    { highWaterMark: 0 },
+  )
+}
+
+export const TOOLS_LIST_CHANGED = 'notifications/tools/list_changed'
 let nextStreamId = 1
 
 function frame(message: unknown): string {
@@ -79,33 +108,20 @@ const LIST_CHANGED_FRAME = encoder.encode(frame({ jsonrpc: '2.0', method: TOOLS_
 const OPEN_FRAME = encoder.encode(': open\n\n')
 const KEEPALIVE_FRAME = encoder.encode(': keepalive\n\n')
 
-function markPending(sessionId: string, reason: string): 'pending' | 'dropped' {
-  if (pending.has(sessionId)) return 'pending'
-  if (pending.size >= MAX_PENDING_SESSIONS) {
-    warnLog('MCP tools/list_changed dropped: pending cap reached', {
-      sessionId,
-      reason,
-      cap: MAX_PENDING_SESSIONS,
-    })
-    return 'dropped'
-  }
-  pending.add(sessionId)
-  return 'pending'
-}
-
 /**
- * Open the session's server→client SSE stream. Replaces any earlier stream of
- * the same session. `isAlive` is checked on every keepalive so a stream never
- * outlives its session even if the teardown hook is missed; `signal` (the
- * request's abort signal) ends it as soon as the client goes away.
+ * Open the server→client SSE stream of one MCP client of the session. Replaces
+ * any earlier stream of the same client. `isAlive` is checked on every keepalive
+ * so a stream never outlives its session even if the teardown hook is missed;
+ * `signal` (the request's abort signal) ends it as soon as the client goes away.
  */
 export function openToolNotificationStream(
   sessionId: string,
   isAlive: () => boolean,
   signal?: AbortSignal,
   subscription?: { id: string | number; toolsListChanged: boolean; taskIds?: string[] },
+  client = '',
 ): Response {
-  streams.get(sessionId)?.close()
+  replaceStream(sessionId, client)
 
   const listFrame = subscription
     ? encoder.encode(
@@ -120,21 +136,21 @@ export function openToolNotificationStream(
   let closed = false
   // A change the reader has not received yet (queue was full). At most one.
   let dirty = false
-  const taskUpdates = new Map<string, Uint8Array>()
+  const taskUpdates = new Map<string, DeliveryFrame>()
   let stalledTicks = 0
-  let timer: ReturnType<typeof setInterval> | null = null
-  let ctrl: ReadableStreamDefaultController<Uint8Array> | null = null
+  let timer: Periodic | null = null
+  let ctrl: ReadableStreamDefaultController<DeliveryFrame> | null = null
 
   const onAbort = (): void => finish('request-aborted')
 
   /** Enqueue only when the reader has room; never grows the queue past its
    *  high-water mark. */
-  const offer = (chunk: Uint8Array): boolean => {
+  const offer = (bytes: Uint8Array, delivered?: () => Promise<void>): boolean => {
     if (closed || !ctrl) return false
     const room = ctrl.desiredSize
     if (room === null || room <= 0) return false
     try {
-      ctrl.enqueue(chunk)
+      ctrl.enqueue({ bytes, delivered })
       return true
     } catch {
       finish('enqueue-failed')
@@ -143,13 +159,12 @@ export function openToolNotificationStream(
   }
   /** Leave the registry; an unsent change survives as the pending flag. */
   const detach = (): void => {
-    if (timer) clearInterval(timer)
-    timer = null
+    timer?.clear()
     signal?.removeEventListener('abort', onAbort)
-    if (streams.get(sessionId)?.id === id) streams.delete(sessionId)
+    removeStream(sessionId, client, id)
     if (dirty) {
       dirty = false
-      markPending(sessionId, 'stream-closed')
+      markPending(sessionId, client, 'stream-closed')
     }
   }
   function finish(reason: string): void {
@@ -160,9 +175,9 @@ export function openToolNotificationStream(
       // Controlled shutdown completes the subscriptions/listen request. A
       // disconnected/stalled reader instead reconnects and fetches task state.
       if (subscription && ['session-gone', 'replaced-or-teardown'].includes(reason)) {
-        ctrl?.enqueue(
-          encoder.encode(frame({ jsonrpc: '2.0', id: subscription.id, result: { resultType: 'complete' } })),
-        )
+        ctrl?.enqueue({
+          bytes: encoder.encode(frame({ jsonrpc: '2.0', id: subscription.id, result: { resultType: 'complete' } })),
+        })
       }
       ctrl?.close()
     } catch {
@@ -183,7 +198,7 @@ export function openToolNotificationStream(
       dirty = true
       return 'coalesced'
     },
-    task(task) {
+    task(task, delivered) {
       const taskId = String(task.taskId)
       if (!subscription?.taskIds?.includes(taskId) || closed) return
       const bytes = encoder.encode(
@@ -193,13 +208,14 @@ export function openToolNotificationStream(
           params: { ...task, _meta: { 'io.modelcontextprotocol/subscriptionId': subscription.id } },
         }),
       )
-      if (offer(bytes)) taskUpdates.delete(taskId)
-      else taskUpdates.set(taskId, bytes)
+      if (offer(bytes, delivered)) {
+        taskUpdates.delete(taskId)
+      } else taskUpdates.set(taskId, { bytes, delivered })
     },
     close: () => finish('replaced-or-teardown'),
   }
 
-  const body = new ReadableStream<Uint8Array>(
+  const body = new ReadableStream<DeliveryFrame>(
     {
       start(controller) {
         ctrl = controller
@@ -221,9 +237,9 @@ export function openToolNotificationStream(
               )
             : OPEN_FRAME,
         )
-        if (pending.delete(sessionId) && (!subscription || subscription.toolsListChanged)) dirty = true
+        if (takePending(sessionId, client) && (!subscription || subscription.toolsListChanged)) dirty = true
         if (dirty && offer(listFrame)) dirty = false
-        timer = setInterval(() => {
+        timer = periodic('mcp-notify.keepalive', KEEPALIVE_MS, () => {
           if (!isAlive()) {
             finish('session-gone')
             return
@@ -237,14 +253,14 @@ export function openToolNotificationStream(
             warnLog('MCP notification stream stalled — closing', { sessionId, streamId: id, ticks: stalledTicks })
             finish('stalled-reader')
           }
-        }, KEEPALIVE_MS)
+        })
       },
       pull() {
         // The reader drained the queue: deliver the coalesced change, once.
         stalledTicks = 0
         if (dirty && offer(listFrame)) dirty = false
-        for (const [taskId, bytes] of taskUpdates) {
-          if (!offer(bytes)) break
+        for (const [taskId, update] of taskUpdates) {
+          if (!offer(update.bytes, update.delivered)) break
           taskUpdates.delete(taskId)
         }
       },
@@ -262,10 +278,10 @@ export function openToolNotificationStream(
     if (signal.aborted) queueMicrotask(onAbort)
     else signal.addEventListener('abort', onAbort, { once: true })
   }
-  streams.set(sessionId, handle)
-  debugLog('MCP notification stream opened', { sessionId, streamId: id })
+  addStream(sessionId, client, handle)
+  debugLog('MCP notification stream opened', { sessionId, streamId: id, client })
 
-  return new Response(body, {
+  return new Response(deliveredByteStream(body), {
     status: 200,
     headers: {
       'Content-Type': 'text/event-stream',
@@ -275,43 +291,6 @@ export function openToolNotificationStream(
       ...(!subscription ? { 'Mcp-Session-Id': sessionId } : {}),
     },
   })
-}
-
-/** Announce `notifications/tools/list_changed` to the session's CLI:
- *  `sent` — written to the live stream; `coalesced` — the reader is behind and
- *  already owes one notification; `pending` — no stream, flushed when the next
- *  one opens; `dropped` — no stream and the pending cap is reached (logged). */
-export function notifyTaskChanged(sessionId: string, task: Record<string, unknown>): void {
-  streams.get(sessionId)?.task(task)
-}
-
-export function notifyToolListChanged(sessionId: string): NotifyResult {
-  const result = streams.get(sessionId)?.notify()
-  if (result === 'sent' || result === 'coalesced') {
-    pending.delete(sessionId)
-    return result
-  }
-  return markPending(sessionId, 'no-stream')
-}
-
-/** Close the stream and forget pending state. Every session terminal path
- *  calls it: destroy, exit/finalize, restart and shutdown. */
-export function closeToolNotificationStream(sessionId: string): void {
-  streams.get(sessionId)?.close()
-  pending.delete(sessionId)
-}
-
-export function hasToolNotificationStream(sessionId: string): boolean {
-  return streams.has(sessionId)
-}
-
-export function hasPendingToolNotification(sessionId: string): boolean {
-  return pending.has(sessionId)
-}
-
-/** Diagnostics/tests: number of sessions holding an undelivered flag. */
-export function pendingToolNotificationCount(): number {
-  return pending.size
 }
 
 /** Semantic catalog identity: names, descriptions and schemas, order-free. */
@@ -340,6 +319,6 @@ export function replaceRegisteredTools(session: ToolCatalogHolder, tools: ToolDe
   session.registeredTools = tools
   if (!changed || !session.mcpInitialized) return changed
   const delivery = notifyToolListChanged(session.id)
-  debugLog('MCP tools/list_changed', { sessionId: session.id, reason, count: tools.length, delivery })
+  countToolListChanged(session, reason, tools.length, delivery)
   return changed
 }

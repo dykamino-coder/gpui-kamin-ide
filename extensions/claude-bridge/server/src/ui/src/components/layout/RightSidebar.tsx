@@ -1,13 +1,17 @@
 import { memo } from 'preact/compat'
 import { useEffect, useMemo, useState } from 'preact/hooks'
 import { selectTokenId } from '../../signals/ui'
-import { formatTokens, formatCost } from '../../utils/formatters'
+import { formatTokens } from '../../utils/formatters'
 import { userColor } from '../../utils/user-colors'
 import { api } from '../../services/api-client'
 import type { UserSummary } from '../../services/api-client'
 import { refreshUsers, statsBuilding, subscribeUserStats, users } from '../../signals/users-stats'
+import { dashboardEngines } from '../../signals/engines'
 import styles from './RightSidebar.module.css'
-import { codexCostLine, engineTokensTooltip } from './user-engine-lines'
+import { costLines, engineTokensTooltip } from './user-engine-lines'
+
+const engineColor = (id: string): string =>
+  dashboardEngines.value.find((engine) => engine.id === id)?.color ?? 'var(--accent-green)'
 
 // Explicit, labelled sort. The order is frozen between data refreshes so rows
 // never jump under the pointer; new users are appended, and a "Re-sort" button
@@ -133,24 +137,17 @@ const UserRow = memo(function UserRow({ u, mode }: { u: UserSummary; mode: SortM
               {formatTokens(u.contextTokens)}
             </span>
           )}
-          {u.cost > 0 && (
+          {costLines(u).map((line) => (
             <span
+              key={line.engine}
               class={styles.userMetaItem}
-              title="Claude estimated USD cost"
+              title={line.tooltip}
               style={{ color: 'var(--accent-green)' }}
             >
-              {formatCost(u.cost)}
+              <i class={styles.engineDot} style={{ background: engineColor(line.engine) }} />
+              {line.text}
             </span>
-          )}
-          {codexCostLine(u) && (
-            <span
-              class={styles.userMetaItem}
-              title={codexCostLine(u)!.tooltip}
-              style={{ color: 'var(--accent-green)' }}
-            >
-              {codexCostLine(u)!.text}
-            </span>
-          )}
+          ))}
         </div>
         {u.lastSeen && <div class={styles.userTime}>{timeAgo(u.lastSeen)}</div>}
       </div>

@@ -12,7 +12,7 @@ export const CHIP_STYLE = `
 `
 
 export const CHIP_LABEL_STYLE =
-  'color:var(--text-muted);letter-spacing:0.04em;text-transform:uppercase;font-size:9px'
+  'color:var(--text-muted);letter-spacing:0.04em;text-transform:uppercase;font-size:var(--fs-xs)'
 
 export const METER_TRACK_STYLE =
   'position:relative;width:34px;height:4px;flex:none;border-radius:2px;overflow:hidden;' +

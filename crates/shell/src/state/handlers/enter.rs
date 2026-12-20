@@ -1,18 +1,34 @@
 //! Enter корня: приоритет оверлеев и подтверждение inline rename.
 
 use crate::actions::PressEnter;
-use crate::host::events::EdEvent;
+use crate::events::EdEvent;
 use crate::host_link::ShellEvent;
 use crate::state::model::RootView;
 use gpui::{Context, Window};
 
 impl RootView {
-    pub(super) fn press_enter(&mut self, _: &PressEnter, _: &mut Window, cx: &mut Context<Self>) {
-        // Confirm-модалка без инпута: у оригинала кнопка Confirm
-        // автофокусится, и Enter её нажимает (`ConfirmModal.tsx:46-56`).
-        // Prompt-вариант ловит Enter сам — в своём инпуте (overlay).
-        if self.modal.as_ref().is_some_and(|m| m.prompt.is_none()) {
-            let _ = self.tx.try_send(ShellEvent::ConfirmModal);
+    pub(super) fn press_enter(
+        &mut self,
+        _: &PressEnter,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // Prompt ловит Enter сам. До установки фокуса учитываем безопасную
+        // кнопку текущего диалога, даже если прошлый оставил фокус на Confirm.
+        if let Some(modal) = self.modal.as_ref().filter(|m| m.prompt.is_none()) {
+            let confirm = if self.modal_autofocus_pending {
+                modal.default_button() == "modal-confirm"
+            } else if crate::ui::focus_ring::is_focused("modal-cancel", window) {
+                false
+            } else {
+                modal.default_button() == "modal-confirm"
+                    || crate::ui::focus_ring::is_focused("modal-confirm", window)
+            };
+            let _ = self.tx.try_send(if confirm {
+                ShellEvent::ConfirmModal
+            } else {
+                ShellEvent::CloseModal
+            });
             cx.notify();
             return;
         }
@@ -21,7 +37,7 @@ impl RootView {
             // multi → отмеченные, single → первый ОТФИЛЬТРОВАННЫЙ
             // не-сепаратор (`QuickPickModal.tsx:83-87`); раньше здесь
             // безусловно уезжал `[0]` — мимо фильтра, мимо чекбоксов
-            // и с риском вернуть сепаратор (ревью ц.25)
+            // и с риском вернуть сепаратор
             let query = self
                 .qp_input
                 .as_ref()

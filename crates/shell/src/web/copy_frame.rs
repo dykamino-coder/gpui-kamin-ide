@@ -45,14 +45,23 @@ pub(crate) fn frame_arrived(id: &str) {
     }
 }
 
-/// Забыть свою текстуру одного вью (закрытие браузера).
-pub(crate) fn forget_view(id: &str) {
+/// Drop renderer resources while retaining the view's producer recovery budget.
+/// Restarting the producer must not grant another unbounded set of retries.
+pub(crate) fn forget_renderer(id: &str) {
     frame_arrived(id);
-    if let Ok(mut recovery) = RECOVERY.lock() {
-        recovery.remove(id);
+    if let Ok(mut copied) = COPIED.lock() {
+        copied.remove(id);
     }
     if let Ok(mut map) = OWN.lock() {
         map.remove(id);
+    }
+}
+
+/// Forget the view itself, including its lifetime recovery budget.
+pub(crate) fn forget_view(id: &str) {
+    forget_renderer(id);
+    if let Ok(mut recovery) = RECOVERY.lock() {
+        recovery.remove(id);
     }
 }
 
@@ -92,7 +101,7 @@ pub(crate) type Rect = (i32, i32, i32, i32);
 /// The own texture then changes only where the producer reported a repaint.
 /// CEF's frames also change texels it does not report: the translucent
 /// antialiased texels of a page's rounded corners drift by a level or two
-/// from frame to frame (measured live on the Bridge Console, INC-2026-0064).
+/// from frame to frame (measured live on the Bridge Console).
 /// A whole copy carried that drift into the texture outside the reported
 /// damage, so a later whole redraw of the window differed from the frames
 /// presented by damage. Chromium's own compositor shows an embedded surface
@@ -246,7 +255,7 @@ pub(crate) fn copy_damage_into_own(
                     let view = id.strip_suffix("::popup").unwrap_or(id);
                     let mut budget = RECOVERY.lock().ok()?.get(view).cloned().unwrap_or_default();
                     let retry = budget.take();
-                    forget_view(view);
+                    forget_renderer(view);
                     super::shared_texture::forget_view(view);
                     super::popup::forget_view(view);
                     RECOVERY.lock().ok()?.insert(view.to_string(), budget);

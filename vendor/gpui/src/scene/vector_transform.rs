@@ -8,7 +8,11 @@ impl Scene {
     pub(crate) fn transform_vector(mut self, transform: VectorTransform) -> Self {
         let matrix = transform.matrix();
         let groups = mem::take(&mut self.groups);
+        // KaminIDE patch: the presented copy names the record's hit entries.
+        let hits = mem::take(&mut self.hits);
         let mut scene = self.transform_commands(transform, matrix);
+        scene.hits.present(&hits, &transform.inverse_matrix());
+        scene.hits.seal();
         scene.groups = groups.into_iter().map(|mut group| {
             group.bounds = map_bounds(group.bounds, matrix);
             group.blur_radius *= transform.scale();
@@ -81,6 +85,10 @@ fn surface(p: &mut PaintSurface, t: VectorTransform, m: TransformationMatrix) {
 }
 
 fn primitive(p: &mut Primitive, t: VectorTransform, m: TransformationMatrix) {
+    // KaminIDE patch: the rounded clip follows the masks (`corner_mapped`).
+    if let Some(clip) = p.corner_clip_mut() {
+        *clip = super::corner_clip::mapped(*clip, &|c| super::affine_transform::corner_mapped(c, &m));
+    }
     match p {
         Primitive::Gradient(g) => {
             let p = &mut g.quad;

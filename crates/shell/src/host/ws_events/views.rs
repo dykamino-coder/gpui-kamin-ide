@@ -1,27 +1,25 @@
 //! Реестр расширений и вебвью: HTML, доставка сообщений.
-//!
-//! Ветки перенесены дословно из `connect_ws` (`plan/100-refactor-250.md`).
 
-use crate::host::events::CzEvent;
-use crate::host::events::TermEvent;
+use crate::events::CzEvent;
 use serde_json::Value;
 use smol::channel::Sender;
 
-use crate::host::connect::{KNOWN_WEBVIEWS, dynamic_webviews, request_view, webview_known};
 use crate::host::status::request_status;
-use crate::host_link::{ShellEvent, client, t0, view_resolution};
+use crate::host::webview_resolve::request_open_views;
+use crate::host_link::{ShellEvent, client, view_resolution};
 
 /// Имя параметра `on_event_tx` сохранено из замыкания: тела веток
-/// перенесены дословно. `true` — канал обработан здесь.
+///`true` — канал обработан здесь.
 pub(crate) fn handle(on_event_tx: &Sender<ShellEvent>, channel: &str, payload: &Value) -> bool {
     match channel {
         // The new child has no providers/views from the previous generation.
         "kamin:exthost:respawned" => {
+            crate::host::webview_page::reset_editors();
             view_resolution().lock().unwrap().reset();
             request_status(on_event_tx.clone());
             // Модели событие тоже нужно: у нового ребёнка пустые зеркала
             // документов и редакторов, и повторный посев делает она — там
-            // лежат открытые табы с их текстом (BR-04).
+            // лежат открытые табы с их текстом.
             let _ = on_event_tx.try_send(ShellEvent::HostEvent(channel.into(), payload.clone()));
             // Резолвим сразу, а не ждём `kamin:registry:update`: тот приходит
             // от активации расширений, а после перезапуска ребёнка встроенные
@@ -29,15 +27,8 @@ pub(crate) fn handle(on_event_tx: &Sender<ShellEvent>, channel: &str, payload: &
             // хоть одно contributed-расширение.
             std::thread::spawn(|| {
                 if let Some(client) = client() {
-                    let dynamic: Vec<String> =
-                        dynamic_webviews().lock().unwrap().iter().cloned().collect();
-                    let ids = KNOWN_WEBVIEWS
-                        .iter()
-                        .map(|s| (*s).to_string())
-                        .chain(dynamic);
-                    for id in ids {
-                        request_view(&client, &id);
-                    }
+                    crate::host::webview_state::restore_panels(&client);
+                    request_open_views(&client);
                 }
             });
         }
@@ -62,118 +53,35 @@ pub(crate) fn handle(on_event_tx: &Sender<ShellEvent>, channel: &str, payload: &
             request_status(on_event_tx.clone());
             std::thread::spawn(|| {
                 if let Some(client) = client() {
-                    // Встроенные + contributed: страницы Customize тоже
-                    // теряли resolve, если активация обогнала первый.
-                    // Claim before RPC, not on HTML: registry bursts must not
-                    // retransmit cached multi-megabyte HTML while resolve runs.
-                    let dynamic: Vec<String> =
-                        dynamic_webviews().lock().unwrap().iter().cloned().collect();
-                    let ids = KNOWN_WEBVIEWS
-                        .iter()
-                        .map(|s| (*s).to_string())
-                        .chain(dynamic);
-                    for id in ids {
-                        request_view(&client, &id);
-                    }
+                    request_open_views(&client);
                 }
             });
         }
-        // HTML любого известного вью → хосту на /__webview + навигация
-        "kamin:webviewView:html" => {
-            let id = payload
-                .get("id")
-                .and_then(Value::as_str)
-                .unwrap_or_default();
-            if webview_known(id) {
-                let html = payload
-                    .get("html")
-                    .and_then(Value::as_str)
+        channel if crate::host::webview_editor::handle(on_event_tx, channel, payload) => {}
+        "kamin:webviewView:options" => {
+            if let Some(owner) = crate::host::webview_owner::identity(payload, true) {
+                let roots = payload["localResourceRoots"]
+                    .as_array()
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(Value::as_str)
+                            .map(String::from)
+                            .collect()
+                    })
                     .unwrap_or_default();
-                if !view_resolution().lock().unwrap().accept_html(id, html) {
-                    return true;
-                }
-                eprintln!(
-                    "[t+{:.1}s] webview html arrived",
-                    t0().elapsed().as_secs_f32()
-                );
-                // В сторе — shim + html БЕЗ тема-блока: тему вставляет
-                // обработчик схемы при КАЖДОЙ отдаче (`web/scheme.rs`), так
-                // перезагрузка вью всегда получает актуальную палитру, а стор
-                // не зависит от темы (дедуп/rev не дёргаются её сменой).
-                let html = format!("{}{}", crate::ui::chat_webview::vscode_api_shim(id), html);
-                let _ = on_event_tx.try_send(ShellEvent::Term(TermEvent::WebviewHtml(
-                    id.to_string(),
-                    html,
-                )));
+                crate::host::webview_page::grant(&owner, roots);
             }
         }
-        // Сообщения расширения к вебвью: батч {ids,msg} → доставка per-id.
-        // Доставляем ПРЯМО ОТСЮДА (WS-поток) в CEF, минуя main loop: раньше
-        // каждый пост шёл событием через UI-очередь, и лавина pty-output от
-        // прогретого пула сессий (тысячи событий) задерживала tab:switched на
-        // ДЕСЯТКИ СЕКУНД — «переключение не работает». RootView для доставки
-        // не нужен (web::deliver потокобезопасен: outbox + post_task CEF).
-        "kamin:webview:post" => {
-            use std::collections::HashMap as Hm;
-            let mut per_view: Hm<String, Vec<Value>> = Hm::new();
-            if let Some(batch) = payload.get("batch").and_then(Value::as_array) {
-                for group in batch {
-                    let Some(msg) = group.get("msg") else {
-                        continue;
-                    };
-                    if let Some(ids) = group.get("ids").and_then(Value::as_array) {
-                        for id in ids.iter().filter_map(Value::as_str) {
-                            if webview_known(id) {
-                                per_view.entry(id.into()).or_default().push(msg.clone());
-                            } else {
-                                // Диагностика молчаливых потерь: id вне реестра =
-                                // вью не получит НИЧЕГО (класс «панель агентов
-                                // пустая»). Один warn на id за жизнь процесса.
-                                warn_unknown_view_once(id);
-                            }
-                        }
-                    }
-                }
-            }
-            // Каждое вью — включая contributed Customize-страницы — живёт под
-            // СВОИМ id (czShared-контейнер упразднён: без имени раздела в
-            // pathname бандл не мог выбрать секцию).
-            for (id, msgs) in per_view {
-                if let Ok(json) = serde_json::to_string(&msgs) {
-                    if json.contains("tab:switched") {
-                        eprintln!(
-                            "[wv:deliver] {id} tab:switched t+{:.2}s",
-                            t0().elapsed().as_secs_f32()
-                        );
-                    }
-                    if crate::web::enabled() {
-                        crate::web::deliver(&id, json);
-                    }
-                }
-            }
-        }
+        "kamin:webview:post" => crate::host::webview_delivery::route(payload),
         // Тост от хоста (showInformationMessage/…)
         _ => return false,
     }
     true
 }
 
-/// Один warn на неизвестный вебвью-id за жизнь процесса: сообщения таким вью
-/// молча выбрасываются (`webview_known`), и класс багов «панель пустая»
-/// иначе не оставляет никакого следа в логе.
-fn warn_unknown_view_once(id: &str) {
-    use std::collections::HashSet;
-    use std::sync::{Mutex, OnceLock};
-    static SEEN: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
-    let seen = SEEN.get_or_init(Default::default);
-    if seen.lock().unwrap().insert(id.to_string()) {
-        eprintln!("[wv:drop] сообщения вью {id} отброшены: id вне реестра webview_known");
-    }
-}
-
 #[cfg(test)]
 mod respawn_tests {
-    //! BR-04: после перезапуска ребёнка extension-host отметки «вью уже
+    //! После перезапуска ребёнка extension-host отметки «вью уже
     //! резолвнуто» обязаны сниматься, иначе фильтр в ветке реестра навсегда
     //! пропускает эти вью и панели остаются пустыми до полного перезапуска
     //! приложения.
@@ -218,7 +126,7 @@ mod respawn_tests {
 
         // Модель тоже обязана узнать о перезапуске: у нового ребёнка пустое
         // зеркало документов, и засеять его может только она — разбор канала
-        // об открытых табах не знает (BR-04).
+        // об открытых табах не знает.
         let mut forwarded = false;
         while let Ok(event) = _rx.try_recv() {
             if let crate::host_link::ShellEvent::HostEvent(channel, _) = event
@@ -231,16 +139,16 @@ mod respawn_tests {
             forwarded,
             "событие перезапуска не дошло до модели: документы не засеются заново",
         );
-        let html = serde_json::json!({ "id": "claudeBridgeChat", "html": "<p>first</p>" });
-        super::handle(&tx, "kamin:webviewView:html", &html);
-        super::handle(&tx, "kamin:webviewView:html", &html);
+        crate::host::webview_owner::workspace(Some("respawn-test".into()), &tx);
+        let html = serde_json::json!({ "id": "claudeBridgeChat", "extensionId":"respawn.owner", "project":"respawn-test", "provider": "test", "generation": "respawn-test", "revision": 1, "html": "<p>first</p>" });
+        crate::host::webview_html::handle(&tx, "kamin:webviewView:identity", &html);
+        crate::host::webview_html::handle(&tx, "kamin:webviewView:html", &html);
+        crate::host::webview_html::handle(&tx, "kamin:webviewView:html", &html);
         let delivered = std::iter::from_fn(|| _rx.try_recv().ok())
             .filter(|event| {
                 matches!(
                     event,
-                    crate::host_link::ShellEvent::Term(
-                        crate::host::events::TermEvent::WebviewHtml(_, _)
-                    )
+                    crate::host_link::ShellEvent::Term(crate::events::TermEvent::WebviewHtml(_, _))
                 )
             })
             .count();

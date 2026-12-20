@@ -1,4 +1,4 @@
-//! BR-29B: a keyboard focus move scrolls its scroll container so the focused
+//! A keyboard focus move scrolls its scroll container so the focused
 //! element is visible, like `focus()` in a browser. A mouse focus and later
 //! scrolling by the user do not scroll it back.
 //!

@@ -64,10 +64,11 @@ pub(super) fn clip_rect(
             None
         } else {
             Some(Len::parse(word, vcx).filter(|l| {
-                !matches!(
-                    l,
-                    Len::Auto | Len::Pct(_) | Len::MinContent | Len::MaxContent | Len::FitContent
-                )
+                !l.has_percentage(vcx)
+                    && !matches!(
+                        l,
+                        Len::Auto | Len::MinContent | Len::MaxContent | Len::FitContent
+                    )
             })?)
         };
     }

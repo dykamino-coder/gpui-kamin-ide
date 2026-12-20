@@ -18,7 +18,10 @@ import fs from 'fs'
 import path from 'path'
 import { getDb, closeDb, getDbForMaintenance, withExclusiveDb, getDataDir, getDuckDbPath } from './lifecycle'
 import { infoLog, warnLog, errorLog } from '../../logging'
+import { pruneRequestsDedupeBackup } from './requests-dedupe'
+import { registeredTimers } from '../../utils/registered-timers'
 
+const { clearInterval, setInterval, setTimeout } = registeredTimers('core.stats.database.maintenance')
 // Retention windows. Only tables whose old rows are provably never re-read are
 // aged out (see the DB audit): otel_events (dashboard reads only the most
 // recent ~50 + by-id) and api_errors (timeseries capped at 30d, recent capped
@@ -26,7 +29,6 @@ import { infoLog, warnLog, errorLog } from '../../logging'
 // aged out here — that would silently change historical totals.
 const OTEL_EVENTS_RETENTION_DAYS = Number(process.env.OCB_OTEL_EVENTS_DAYS || 30)
 const API_ERRORS_RETENTION_DAYS = Number(process.env.OCB_API_ERRORS_DAYS || 90)
-
 export interface TableDiag {
   table: string
   rows: number
@@ -38,7 +40,6 @@ export interface DbDiag {
   sumTextMB: number
   freeBlockRatio: number | null
 }
-
 function num(v: unknown): number {
   return typeof v === 'bigint' ? Number(v) : Number(v ?? 0)
 }
@@ -250,8 +251,20 @@ export async function compactDatabase(): Promise<CompactResult> {
       const esc = (s: string) => s.replace(/'/g, "''")
       const cat = (await conn.runAndReadAll(`SELECT current_catalog() AS c`)).getRowObjects()[0] as { c: unknown }
       await conn.run(`ATTACH '${esc(p.tmp)}' AS clean`)
-      await conn.run(`COPY FROM DATABASE "${String(cat.c)}" TO clean`)
-      await conn.run(`DETACH clean`)
+      let detachFailure: { error: unknown } | undefined
+      try {
+        await conn.run(`COPY FROM DATABASE "${String(cat.c)}" TO clean`)
+      } finally {
+        // Unlinking the scratch file does not release DuckDB's attachment.
+        // Release it before the failure handler removes the file.
+        try {
+          await conn.run('DETACH clean')
+        } catch (error) {
+          await closeDb()
+          detachFailure = { error }
+        }
+      }
+      if (detachFailure) throw detachFailure.error
 
       // 2. Close the pool → releases the OS lock on proxy.duckdb. Lease handles
       //    held by other modules resolve to the reopened pool afterwards.
@@ -333,6 +346,7 @@ async function maintenanceTick(): Promise<void> {
     const today = new Date().toISOString().slice(0, 10)
     if (today !== lastRetentionDay) {
       lastRetentionDay = today
+      await pruneRequestsDedupeBackup().catch(() => errorLog('[db-maint] requests dedupe backup cleanup failed'))
       await runRetention()
     }
 
@@ -386,11 +400,4 @@ export function startDbMaintenance(): void {
     void maintenanceTick()
   }, MAINT_INTERVAL_MS)
   infoLog('[db-maint] scheduler started', { intervalMs: MAINT_INTERVAL_MS, thresholdMB: COMPACT_THRESHOLD_MB })
-}
-
-export function stopDbMaintenance(): void {
-  if (maintTimer) {
-    clearInterval(maintTimer)
-    maintTimer = null
-  }
 }

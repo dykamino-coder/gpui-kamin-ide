@@ -1,11 +1,9 @@
 //! Выбор пути в дереве файлов: раскрытие родителей и подгрузка.
-//!
-//! Методы перенесены из `root.rs` дословно (`plan/100-refactor-250.md`).
 
+use crate::events::EdEvent;
+use crate::events::TreeEvent;
 use crate::file_names::{file_name_error, is_reserved_name};
-use crate::host::events::EdEvent;
-use crate::host::events::TreeEvent;
-use crate::host_link::{self, ShellEvent};
+use crate::host_link::ShellEvent;
 use crate::state::model::RootView;
 use crate::ui::modal::{Modal, ModalAction};
 impl RootView {
@@ -15,7 +13,7 @@ impl RootView {
         // Явный мультиселект (Ctrl/Shift) синк НЕ трогает: жест не меняет
         // `selectedFile`, поэтому эффект оригинала его не перебивает
         // (`file-selection.ts:51-56`) — иначе Shift-диапазон схлопывался
-        // обратно в одну строку (ревью ц.23)
+        // обратно в одну строку
         if self.tree(cx).selected.len() > 1 {
             return;
         }
@@ -34,12 +32,20 @@ impl RootView {
         });
     }
 
-    pub(crate) fn run_modal_action(&mut self, modal: Modal, input: Option<String>) {
+    pub(crate) fn run_modal_action(
+        &mut self,
+        modal: Modal,
+        input: Option<String>,
+        cx: &mut gpui::Context<Self>,
+    ) {
         let tx = self.tx.clone();
         match modal.action {
             // Демо-модалки Design-панели: подтверждение ничего не делает
             // (в оригинале showConfirm/showPrompt просто резолвят промис).
             ModalAction::Noop => {}
+            ModalAction::QuitWithoutSaving => self.finish_quit(cx),
+            ModalAction::OverwriteEditor { editor, disk } => self.save_revision(editor, disk, cx),
+            ModalAction::DiscardEditorTabs(tabs) => self.finish_editor_close(&tabs),
             ModalAction::RemoveLegacyBridge => {
                 // Порядок оригинала: СНАЧАЛА реимпорт сессий (пока конфиг жив),
                 // затем uninstall. Блокирующий `cmd /C <uninstaller>` уводим в
@@ -47,7 +53,7 @@ impl RootView {
                 self.cz.legacy_removing = true;
                 std::thread::spawn(|| {
                     if let Some(c) = crate::host_link::client() {
-                        let _ = c.request("kamin:bridge:reimportSessions", vec![]);
+                        crate::host::rpc::request_on(&c, "kamin:bridge:reimportSessions", vec![]);
                     }
                     match crate::legacy_bridge::uninstall_electron_bridge() {
                         Ok(report) => eprintln!("legacy bridge removed: {report}"),
@@ -56,20 +62,16 @@ impl RootView {
                 });
             }
             ModalAction::DeleteSession(id) => {
+                let bridge = crate::state::session_delete::has_bridge_conversation(
+                    self.sessions.as_ref(),
+                    &id,
+                );
                 std::thread::spawn(move || {
-                    if let Some(client) = host_link::client() {
-                        let _ =
-                            client.request("kamin:sessions:delete", vec![serde_json::json!(id)]);
-                    }
+                    crate::state::session_delete::delete_session(&id, bridge, &tx);
                 });
             }
             ModalAction::DeleteProject(id) => {
-                std::thread::spawn(move || {
-                    if let Some(client) = host_link::client() {
-                        let _ = client
-                            .request("kamin:sessions:deleteProject", vec![serde_json::json!(id)]);
-                    }
-                });
+                crate::host::rpc::fire("kamin:sessions:deleteProject", vec![serde_json::json!(id)]);
             }
             ModalAction::CreateEntry { dir, folder } => {
                 let Some(name) = input

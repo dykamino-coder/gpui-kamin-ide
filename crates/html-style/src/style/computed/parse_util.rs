@@ -19,7 +19,7 @@ pub(super) use border::{
     corner_shape_param, corner_shape_shorthand, four, parse_border_shape, parse_overflow,
     uniform_round,
 };
-pub use font::{GENERIC_SANS, generic_family};
+pub use font::generic_family;
 pub use font::{family_name_ok, feature_list, font_lengths_to_px, is_generic};
 pub(super) use font::{has_font_units, stretch_keyword};
 pub(super) use shadow::{ShadowValue, box_shadow_valid, parse_shadows, shadow_values};

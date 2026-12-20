@@ -1,6 +1,4 @@
 //! Закрытие поповеров, кроме одного.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::state::model::RootView;
 
@@ -19,6 +17,7 @@ impl RootView {
         }
         if keep != "picker" {
             self.tool_picker = None;
+            self.file_panel_menu = None;
         }
         if keep != "etab" {
             self.ed.editor_tab_menu = None;

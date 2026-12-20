@@ -165,7 +165,7 @@ impl Window {
         }
         if self.segment_capture_mask().is_some() { scene.inherit_segments(&self.next_frame.scene); }
         mem::swap(&mut self.next_frame.scene, &mut scene);
-        self.with_restore(scene, |window, scene| {
+        let (result, mut scene) = self.with_restore(scene, |window, scene| {
             mem::swap(&mut window.next_frame.scene, scene);
             // Listeners and state reads go to the window, not the scene: the
             // effects the isolated paint allowed (`Window::offscreen_inert`)
@@ -173,6 +173,9 @@ impl Window {
             let inner = scene.ink_allowed;
             let outer = &mut window.next_frame.scene.ink_allowed;
             *outer = (outer.0 + inner.0, outer.1 + inner.1);
-        }, |window| window.with_paint_scope(f))
+        }, |window| window.with_paint_scope(f));
+        // KaminIDE patch: its hit entries are final; copies name them (`hits`).
+        scene.hits.seal();
+        (result, scene)
     }
 }

@@ -1,6 +1,6 @@
 import type { JSX } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
-import type { RunningCommand } from '../../../shared/commands'
+import type { RunningCommand } from '@kamin/bridge-contracts/commands'
 import { useBridge } from '../../hooks/useBridge'
 
 export const isCommandActive = (command: RunningCommand): boolean =>
@@ -14,8 +14,11 @@ export function commandDuration(command: RunningCommand, now: number): string {
 }
 
 function commandStatus(command: RunningCommand): string {
+  if (command.status === 'indeterminate') return 'Outcome unknown'
+  if (command.pipesOpen) return 'Output still open'
   if (command.status === 'completed') return 'Completed'
   if (command.status === 'stopped') return 'Stopped'
+  if (command.status === 'failed' && command.exitSignal) return `Failed (signal ${command.exitSignal})`
   if (command.status === 'failed') return command.exitCode != null ? `Failed (exit ${command.exitCode})` : 'Failed'
   if (command.status === 'stopping') return 'Stopping…'
   if (command.status === 'disconnected') return 'Reconnecting…'
@@ -24,23 +27,36 @@ function commandStatus(command: RunningCommand): string {
 
 // Mounted only while a card is visible and expanded. Output reads do not consume
 // the agent's BashOutput cursor; closing the card stops both polling and events.
-export function CommandOutput({ tabId, id }: { tabId: string; id: string }): JSX.Element {
+export function CommandOutput({ tabId, id, poll }: { tabId: string; id: string; poll: boolean }): JSX.Element {
   const bridge = useBridge()
   const [output, setOutput] = useState('')
   const tail = useRef<HTMLPreElement>(null)
+  useEffect(() => { setOutput('') }, [bridge, tabId, id])
   useEffect(() => {
-    setOutput('')
+    let timer: ReturnType<typeof setInterval> | undefined
+    let received = false
     const off = bridge.onCommandOutput((tab, result) => {
-      if (tab === tabId && result.id === id) setOutput(result.output)
+      if (tab !== tabId || result.id !== id) return
+      setOutput(result.output)
+      received = true
+      if (!poll) clearInterval(timer)
     })
     const read = () => bridge.commandAction(tabId, 'output', id)
-    read()
-    const timer = setInterval(read, 1000)
+    const refresh = () => {
+      clearInterval(timer)
+      if (document.hidden || (!poll && received)) return
+      // Retry a lost final read, including when the card opened during reconnect.
+      timer = setInterval(read, 1000)
+      read()
+    }
+    refresh()
+    document.addEventListener('visibilitychange', refresh)
     return () => {
+      document.removeEventListener('visibilitychange', refresh)
       off()
       clearInterval(timer)
     }
-  }, [bridge, tabId, id])
+  }, [bridge, tabId, id, poll])
   useEffect(() => {
     if (tail.current) tail.current.scrollTop = tail.current.scrollHeight
   }, [output])
@@ -80,7 +96,7 @@ export function CommandCard({
             {title}
           </span>
           <span class="commands-timing">
-            <span class="commands-duration">{commandDuration(command, now)}</span>
+            {command.status !== 'indeterminate' && <span class="commands-duration">{commandDuration(command, now)}</span>}
             {command.status !== 'running' && <span class="commands-status">{status}</span>}
           </span>
         </button>
@@ -100,7 +116,7 @@ export function CommandCard({
       {expanded && (
         <div class="commands-details">
           <pre class="commands-command">&gt; {command.command}</pre>
-          <CommandOutput tabId={tabId} id={command.id} />
+          <CommandOutput tabId={tabId} id={command.id} poll={active || command.pipesOpen === true} />
         </div>
       )}
     </article>

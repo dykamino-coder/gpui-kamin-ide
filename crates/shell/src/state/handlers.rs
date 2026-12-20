@@ -1,7 +1,6 @@
 //! Обработчики корня: действия, клавиши и мышь окна.
 //!
-//! Куски цепочки `render` вынесены как есть (`plan/100-refactor-250.md`):
-//! обобщены по типу элемента, чтобы не зависеть от места в цепочке.
+//! Куски цепочки `render`, обобщённые по типу элемента, чтобы не зависеть от места в цепочке.
 
 use crate::actions::{
     CloseOverlay, ToggleFindInFiles, TogglePalette, ToggleQuickOpen, ToggleWorkspaceSymbols,
@@ -40,14 +39,7 @@ impl RootView {
             cx.notify();
         }))
         .on_action(cx.listener(|this, _: &ToggleFindInFiles, _, cx| {
-            this.sov.fif_open = !this.sov.fif_open;
-            if !this.sov.fif_open {
-                this.sov.fif_input = None;
-                this.sov.fif_sub = None;
-                this.sov.fif_results.clear();
-                this.sov.fif_query_len = 0;
-                this.sov.fif_busy = false;
-            }
+            this.sov.toggle_find();
             cx.notify();
         }))
         .on_action(cx.listener(|this, _: &ToggleWorkspaceSymbols, _, cx| {
@@ -75,11 +67,7 @@ impl RootView {
             let norm = crate::contrib_keys::normalize_keystroke(&ev.keystroke);
             if let Some(cmd) = this.contrib_keys.get(&norm).cloned() {
                 cx.stop_propagation();
-                std::thread::spawn(move || {
-                    if let Some(c) = crate::host_link::client() {
-                        let _ = c.request("kamin:command:execute", vec![serde_json::json!(cmd)]);
-                    }
-                });
+                crate::host::rpc::fire("kamin:command:execute", vec![serde_json::json!(cmd)]);
             }
         }))
         .on_action(
@@ -97,10 +85,8 @@ impl RootView {
         )
         .on_action(
             cx.listener(|this, _: &crate::actions::ToggleSidebarAction, _, cx| {
-                this.sidebar_visible = !this.sidebar_visible;
-                crate::layout_store::save_patch(
-                    serde_json::json!({"sidebarVisible": this.sidebar_visible}),
-                );
+                let show = !this.layout.sidebar_visible;
+                this.apply_layout_flags(&["sidebar"], show);
                 cx.notify();
             }),
         )
@@ -132,12 +118,7 @@ impl RootView {
                 this.sov.ws_open = false;
                 this.close_ws();
             } else if this.sov.fif_open {
-                this.sov.fif_open = false;
-                this.sov.fif_input = None;
-                this.sov.fif_sub = None;
-                this.sov.fif_results.clear();
-                this.sov.fif_query_len = 0;
-                this.sov.fif_busy = false;
+                this.sov.close_find();
             } else if this.sov.quickopen_open {
                 this.sov.quickopen_open = false;
                 this.sov.quickopen_input = None;
@@ -153,8 +134,9 @@ impl RootView {
                 this.session_menu = None;
             } else if this.file_menu.is_some() {
                 this.file_menu = None;
-            } else if this.tool_picker.is_some() {
+            } else if this.tool_picker.is_some() || this.file_panel_menu.is_some() {
                 this.tool_picker = None;
+                this.file_panel_menu = None;
             } else if this.tool_tab_menu.is_some() {
                 // Escape закрывает контекст-меню тула вместе с сабменю
                 this.tool_tab_menu = None;

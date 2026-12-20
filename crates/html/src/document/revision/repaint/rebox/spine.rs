@@ -143,6 +143,7 @@ impl Passes<'_> {
             e.style = parent.fold(handle, own, vcx).into();
             e.style.set_background_paint(input.background_paint);
             e.style.set_canvas_background(input.canvas_background);
+            parent.seed_cursor(handle, &mut e.style, vcx);
         }
         let mut one = [Node::Element(e)];
         if let Some(base) = self.base {

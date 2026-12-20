@@ -1,3 +1,4 @@
+import type { ToolResultMap } from '../../lib/tool-result-cache'
 import type { JSX } from 'preact'
 import { assistantHasVisibleContent } from './entry-draws'
 import type { JsonlEntryData, ContentBlock } from '../../types/jsonl'
@@ -5,6 +6,7 @@ import { formatTokens, hasCliXmlTags } from './utils'
 import { getAgentColor } from '../../utils/agent-color'
 import { activeSessionTitle } from '../../signals/tabs'
 import { serverPathVisible } from '../../signals/ui'
+import { OpenTerminalButton } from '../ui/OpenTerminalButton'
 import { JsonlTimestamp } from './JsonlTimestamp'
 import { CliXmlContent } from './CliXmlContent'
 import { ToolResultBlock } from './ToolResultBlock'
@@ -13,10 +15,19 @@ import { renderContentBlocks } from './ContentBlocks'
 import { contentWithThinkingDuration } from './thinking-duration'
 import { MessageActions } from './MessageActions'
 import { streamingView } from '../../utils/bridge-context'
+import { EngineIcon } from '../common/EngineIcon'
+import { NavigationPanel } from './NavigationPanel'
+import { TurnErrorNotice } from './TurnErrorNotice'
+
+const errorBadges = {
+  anthropic: { title: 'Anthropic API', icon: 'fas fa-cloud-bolt', color: 'red' },
+  cli: { title: 'Claude CLI', icon: 'fas fa-terminal', color: 'orange' },
+  bridge: { title: 'Open Claude Bridge', icon: 'fas fa-plug', color: 'primary' },
+}
 
 interface AssistantEntryProps {
   entry: JsonlEntryData
-  toolResults?: Map<string, { content: string; isError: boolean }>
+  toolResults?: ToolResultMap
 }
 
 /** Classify an assistant text payload into who caused the error — Anthropic
@@ -47,6 +58,15 @@ function classifyAssistantText(text: string): { origin: 'anthropic' | 'cli' | 'b
   return { origin: null, label: '' }
 }
 
+function assistantText(content: ContentBlock[] | string | undefined): string {
+  if (typeof content === 'string') return content
+  let text = ''
+  for (const block of content ?? []) {
+    if (block.type === 'text' && block.text) text += block.text + '\n'
+  }
+  return text
+}
+
 export function AssistantEntry({ entry: row, toolResults }: AssistantEntryProps): JSX.Element | null {
   // A live stream can hold the start of Bridge's hidden history block (an
   // answer that quotes its prompt) long before the closing tag arrives.
@@ -65,20 +85,14 @@ export function AssistantEntry({ entry: row, toolResults }: AssistantEntryProps)
   // a row that mounts as nothing.
   if (!assistantHasVisibleContent(entry)) return null
 
-  // Origin classifier — inspect all visible text to tag the entry header.
-  let textForClassify = ''
-  if (typeof content === 'string') textForClassify = content
-  else if (Array.isArray(content)) {
-    for (const b of content as ContentBlock[]) {
-      if (b.type === 'text' && b.text) textForClassify += b.text + '\n'
-    }
-  }
-  // Живой стрим НЕ классифицируем: 5 регэкспов по растущему ответу гонялись
-  // на каждый rAF-кадр хвоста (аудит #70 B7); ошибки метятся на каноникале,
-  // который watcher доставляет сразу после стрима.
-  const classified = entry.__streaming === undefined
-    ? classifyAssistantText(textForClassify)
-    : null
+  // Only classify settled replies. Build the copy payload from the visible
+  // content on demand, especially for streaming text and base64 images.
+  const text = entry.__streaming === undefined ? assistantText(content) : undefined
+  // The engine's own API-error message (a spent quota, a refused sign-in): the
+  // same notice every engine's failed turn gets, not a reply bubble.
+  if (text !== undefined && entry.isApiErrorMessage) return <TurnErrorNotice entry={entry} text={text.trim()} />
+  const classified = text === undefined ? null : classifyAssistantText(text)
+  const badge = classified?.origin && errorBadges[classified.origin]
 
   const tokenParts: string[] = []
   if (usage?.input_tokens) tokenParts.push(`in ${formatTokens(usage.input_tokens)}`)
@@ -97,53 +111,77 @@ export function AssistantEntry({ entry: row, toolResults }: AssistantEntryProps)
   // up in ChatHeader. When off, hide the assistant's model name + token
   // breakdown so the bubble header stays clean.
   const systemInfoVisible = serverPathVisible.value
+  const modelName = entry.model ?? entry.message?.model
+  const stopReason = entry.message?.stop_reason
+  const stopNotice = entry.isAbortedMidStream
+    ? { label: 'Aborted mid-stream', color: 'var(--accent-orange)' }
+    : stopReason === 'refusal'
+      ? { label: 'Refused by model', color: 'var(--accent-red)' }
+      : stopReason === 'max_tokens'
+        ? { label: 'Truncated (max tokens)', color: 'var(--accent-orange)' }
+        : stopReason === 'model_context_window_exceeded'
+          ? { label: 'Context window exceeded', color: 'var(--accent-red)' }
+          : null
 
   // Color based on session title hash
   // Узкий computed вместо широкого tabs: запись tabs (флап соединения)
   // ререндерила все баблы ленты (аудит #70 D3).
   const agentColor = getAgentColor(activeSessionTitle.value)
-  const roleColor = agentColor || 'var(--accent-green)'
+  const roleColor = entry.localCommand ? 'var(--text-subtext)' : agentColor || 'var(--accent-green)'
   // Propagate the agent accent through a CSS variable so nested `.tool-name`
   // chips match the same pink/red/green hue the session's header uses.
-  const cardStyle = `border-left-color:${roleColor};--agent-color:${roleColor}`
+  const cardStyle = `--agent-color:${roleColor}`
+  // Older history and streaming rows can carry just the provider's model id.
+  const engine = entry.engine ?? (modelName?.startsWith('gpt-') || modelName?.startsWith('codex-') ? 'codex'
+    : modelName?.startsWith('gemini-') ? 'antigravity' : undefined)
 
   return (
-    <div class="jsonl-entry jsonl-entry-assistant" style={cardStyle}>
-      <div class="entry-header">
+    <div class="jsonl-entry jsonl-entry-assistant assistant-message" style={cardStyle}>
+      <div class="entry-header assistant-caption">
         <span class="entry-role" style={`color:${roleColor}`}>
-          <span class="entry-role-label">
-            <span class="entry-role-dot" style={`background:${roleColor}`} aria-hidden="true" />
-            {entry.isSidechain
-              ? <><i class="fas fa-robot" style="font-size:10px" />{' '}Assistant</>
-              : 'Assistant'}
+          <span class="entry-role-label" data-tooltip={modelName}>
+            <span class="assistant-author-icon"><EngineIcon engine={engine} size={14} /></span>
+            {entry.localCommand && (entry.localResponseTitle ?? 'CLI · Local command')}
           </span>
-          {' '}
           {entry.timestamp && <JsonlTimestamp timestamp={entry.timestamp} />}
         </span>
+        <MessageActions
+          text={() => (text ?? assistantText(content)).trim() || (typeof content === 'string' ? content : JSON.stringify(content, null, 2))}
+          defaultName={`assistant-${entry.timestamp ?? Date.now()}.md`}
+        />
         {entry.isSidechain && (
           <span class="entry-sidechain">Subagent</span>
         )}
-        {systemInfoVisible && entry.model && (
-          <span class="entry-model">{entry.model}</span>
+        {systemInfoVisible && modelName && (
+          <span class="entry-model">{modelName}</span>
         )}
         {systemInfoVisible && tokenParts.length > 0 && (
           <span class="entry-tokens">{tokenParts.join(' | ')}</span>
         )}
-        {classified?.origin && (
+        {stopNotice && (
           <span
-            data-tooltip={classified.label}
-            style={`margin-left:8px;padding:1px 8px;border-radius:var(--radius-xs);font-size:10px;letter-spacing:0.3px;border:1px solid ${classified.origin === 'anthropic' ? 'var(--accent-red)' : classified.origin === 'cli' ? 'var(--accent-orange)' : 'var(--accent-primary)'};color:${classified.origin === 'anthropic' ? 'var(--accent-red)' : classified.origin === 'cli' ? 'var(--accent-orange)' : 'var(--accent-primary)'};background:var(--bg-mantle)`}
+            class="entry-stop-notice"
+            style={`margin-left:8px;padding:1px 8px;border-radius:var(--radius-xs);font-size:var(--fs-xs);letter-spacing:0.3px;border:1px solid ${stopNotice.color};color:${stopNotice.color};background:var(--bg-mantle)`}
           >
-            <i class={classified.origin === 'anthropic' ? 'fas fa-cloud-bolt' : classified.origin === 'cli' ? 'fas fa-terminal' : 'fas fa-plug'} style="margin-right:4px" />
-            {classified.origin === 'anthropic' ? 'Anthropic API' : classified.origin === 'cli' ? 'Claude CLI' : 'Open Claude Bridge'}
+            <i class="fas fa-triangle-exclamation" style="margin-right:4px" />
+            {stopNotice.label}
           </span>
         )}
-        <MessageActions
-          text={textForClassify.trim() || (typeof content === 'string' ? content : JSON.stringify(content, null, 2))}
-          defaultName={`assistant-${entry.timestamp ?? Date.now()}.md`}
-        />
+        {badge && classified && (
+          <span
+            data-tooltip={classified.label}
+            style={`margin-left:8px;padding:1px 8px;border-radius:var(--radius-xs);font-size:var(--fs-xs);letter-spacing:0.3px;border:1px solid currentColor;color:var(--accent-${badge.color});background:var(--bg-mantle)`}
+          >
+            <i class={badge.icon} style="margin-right:4px" />
+            {badge.title}
+          </span>
+        )}
       </div>
-      {typeof content === 'string'
+      {entry.localCommand && entry.navigation
+        ? <NavigationPanel panel={entry.navigation} />
+        : entry.localCommand && typeof content === 'string'
+        ? <><div style="max-height:320px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;margin-bottom:8px">{content}</div><OpenTerminalButton primary /></>
+        : typeof content === 'string'
         ? <JsonlTextBlock text={content} />
         : Array.isArray(content)
           ? renderContentBlocks(
@@ -173,7 +211,7 @@ export function ToolResultUserEntry({ entry }: { entry: JsonlEntryData }): JSX.E
           }
           if (block.text.trim()) {
             return (
-              <div key={i} style="font-size:12px;color:var(--text-subtext);padding:2px 0;">
+              <div key={i} style="font-size:var(--fs-sm);color:var(--text-subtext);padding:2px 0;">
                 {block.text}
               </div>
             )

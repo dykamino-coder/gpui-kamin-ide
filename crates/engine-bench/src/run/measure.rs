@@ -21,6 +21,7 @@ pub(crate) async fn measure(
     luid: &work::Adapter,
 ) -> Result<(serde_json::Map<String, serde_json::Value>, Frames)> {
     super::super::animation::prepare(cx, window, args, 0)?;
+    super::super::animation::place_pointer(cx, window, args)?;
     let mut modes = serde_json::Map::new();
     // Work samples of each mode stay numbers until the report is printed.
     let mut work_samples = Vec::with_capacity(3);
@@ -28,9 +29,35 @@ pub(crate) async fn measure(
     let mut snapshot_pending = args.snapshot.as_deref();
     if matches!(
         args.mode,
-        Mode::Warm | Mode::Relayout | Mode::Scroll | Mode::Edit
+        Mode::Warm
+            | Mode::Relayout
+            | Mode::Scroll
+            | Mode::Smooth
+            | Mode::Edit
+            | Mode::Pointer
+            | Mode::HoverScroll
     ) {
         sample(cx, window, fonts, args, Step::Cold(None), capture, luid).await?;
+    }
+    // The pointer hits the boxes of a drawn frame: it moves after the first one.
+    super::super::animation::place_pointer(cx, window, args)?;
+    if args.mode == Mode::Pointer {
+        modes.insert(
+            "pointer".into(),
+            crate::pointer_moves::run(cx, window, args)?,
+        );
+    }
+    if args.mode == Mode::Smooth {
+        modes.insert(
+            "smooth-scroll".into(),
+            super::smooth::run(cx, window, args, capture).await?,
+        );
+    }
+    if args.mode == Mode::HoverScroll {
+        modes.insert(
+            "hover-scroll".into(),
+            super::hover_wheel::run(cx, window, args, capture).await?,
+        );
     }
     if args.mode == Mode::Edit {
         let (edits, work) = crate::edits::run(cx, window, fonts, args, capture, luid).await?;

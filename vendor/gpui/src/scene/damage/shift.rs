@@ -30,6 +30,8 @@ use items::{Item, bin, each_primitive, items, unchanged_layers};
 
 mod compare;
 #[cfg(test)]
+mod curve_tests;
+#[cfg(test)]
 mod group_tests;
 mod items;
 #[cfg(test)]

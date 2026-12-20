@@ -7,18 +7,21 @@
 
 use std::collections::HashSet;
 
-use crate::host::events::{TermEvent, TreeEvent};
+use crate::events::{TermEvent, TreeEvent};
 use crate::host_link::ShellEvent;
 
-/// `alive` — вью, чей скрипт уже отчитался (`RootView::webviews_alive`).
+/// `alive` — полные ключи вью, чей скрипт уже отчитался (`RootView::webviews_alive`).
 pub(super) fn needs_frame(event: &ShellEvent, alive: &HashSet<String>) -> bool {
     match event {
         // Страница шлёт признак жизни с КАЖДЫМ своим сообщением (опросы чата,
         // `pty-resize` консоли — около одного в секунду в простое). Состояние
         // меняет только первый: с вью снимается обложка загрузки. Иначе
         // простаивающее окно перерисовывалось целиком на каждое сообщение
-        // страницы (INC-2026-0064).
-        ShellEvent::Term(TermEvent::WebviewAlive(id)) => !alive.contains(id),
+        // страницы.
+        ShellEvent::Term(TermEvent::WebviewAlive(id)) => {
+            crate::host::webview_owner::active(id)
+                && !alive.contains(&crate::host::webview_owner::key(id))
+        }
         _ => !matches!(
             event,
             // Насос терминала сам будит грид; событие состояния не меняет.
@@ -27,6 +30,7 @@ pub(super) fn needs_frame(event: &ShellEvent, alive: &HashSet<String>) -> bool {
                 | ShellEvent::Term(TermEvent::WvJs { .. })
                 // Маршрут «в сторы следующих фаз» — пустой обработчик.
                 | ShellEvent::HostEvent { .. }
+                | ShellEvent::HostRpc { .. }
                 // Перечитка листингов: только исходящие запросы, мутации
                 // придут отдельными DirListing.
                 | ShellEvent::Tree(TreeEvent::RefreshTree)
@@ -37,7 +41,7 @@ pub(super) fn needs_frame(event: &ShellEvent, alive: &HashSet<String>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::needs_frame;
-    use crate::host::events::{TermEvent, TreeEvent};
+    use crate::events::{TermEvent, TreeEvent};
     use crate::host_link::ShellEvent;
     use std::collections::HashSet;
 
@@ -47,10 +51,13 @@ mod tests {
 
     #[test]
     fn only_the_first_sign_of_life_of_a_view_needs_a_frame() {
-        let event = ShellEvent::Term(TermEvent::WebviewAlive("claudeBridgeChat".into()));
+        let _serial = crate::host::view_resolution::serial_test();
+        let chat = crate::host::webview_owner::key("claudeBridgeChat");
+        let console = crate::host::webview_owner::key("claudeBridgeConsoleView");
+        let event = ShellEvent::Term(TermEvent::WebviewAlive(chat.clone()));
         assert!(needs_frame(&event, &alive(&[])));
-        assert!(needs_frame(&event, &alive(&["claudeBridgeConsoleView"])));
-        assert!(!needs_frame(&event, &alive(&["claudeBridgeChat"])));
+        assert!(needs_frame(&event, &alive(&[&console])));
+        assert!(!needs_frame(&event, &alive(&[&chat])));
     }
 
     #[test]

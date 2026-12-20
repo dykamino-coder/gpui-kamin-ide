@@ -30,7 +30,7 @@ pub(super) fn textarea(
         opts.cx.contracts.build.paragraph(&e.children, style, opts)
     };
     let natural = natural(e, style, opts.cx.text_fonts(), vcx);
-    let mut paint = field_box(style, vcx)
+    let mut paint = field_box(e, style, vcx)
         .items_start()
         .child(div().w_full().child(body));
     // UA dimensions are preferred intrinsic sizes, never authored minima.

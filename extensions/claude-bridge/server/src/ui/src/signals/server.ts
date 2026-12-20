@@ -1,3 +1,4 @@
+import type { WireRefusal } from '@kamin/bridge-contracts/wire-versions'
 import { signal, computed } from '@preact/signals'
 import type { CodexStatus } from '../components/dashboard/codex-account-model'
 import type { HealthCheck, ExtendedStats } from '../types'
@@ -19,12 +20,15 @@ export interface PtySessionInfo {
   /** 'claude' | 'codex' (absent from older servers = claude). */
   engine?: string
   cliConversationId?: string | null
+  conversationId?: string | null
+  duplicateSessionIds?: string[]
   // Live transcript counters, refreshed alongside CPU/RSS every 5s.
   userMessages?: number
   assistantMessages?: number
   compactCount?: number
   totalTokens?: number
   contextTokens?: number
+  engineCosts?: Record<string, { usd: number; estimated: boolean }>
   model?: string | null
   // Live resource use over the session's process tree (Linux only; merged from
   // the sessions REST endpoint on a 5s poll). null when unknown / non-Linux.
@@ -40,9 +44,12 @@ export const serverHealth = signal<HealthCheck | null>(null)
 export const healthCheckedAt = signal<Date | null>(null)
 export const serverStats = signal<ExtendedStats | null>(null)
 export const isConnected = signal(false)
+/** The server and this dashboard do not speak one feed wire: why, shown instead of reconnecting. */
+export const feedWireRefusal = signal<WireRefusal | null>(null)
 export const terminalSessions = signal(0)
 export const ptySessions = signal<PtySessionInfo[]>([])
 export const serverStatus = signal<{
+  chatDisk?: import('@kamin/bridge-contracts/chat-disk').ChatDisk | null
   os?: string
   nodeVersion?: string
   startedAt?: string

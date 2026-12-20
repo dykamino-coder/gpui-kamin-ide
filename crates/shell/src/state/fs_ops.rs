@@ -1,8 +1,6 @@
 //! Файловые операции и утилиты состояния: ответ на QuickPick, проверка имён (зарезервированные имена Windows), нормализация путей, восстановление из корзины, язык редактора по расширению, запрос списка расширений, копирование и перенос файлов.
-//!
-//! Вынесено без изменения поведения (`plan/100-refactor-250.md`).
 
-use crate::host::events::CzEvent;
+use crate::events::CzEvent;
 use crate::host_link::{self, ShellEvent};
 
 /// Ответ хосту на shell.showQuickPick по билету: indices или null (cancel).
@@ -139,7 +137,7 @@ mod tests {
     /// до переполнения стека (краш 2026-07-31).
     #[test]
     fn paste_dir_into_itself_is_rejected() {
-        let base = std::env::temp_dir().join(format!("kamin-paste-{}", std::process::id()));
+        let base = crate::test_temp::dir("kamin-paste");
         let dir = base.join("src-dir");
         std::fs::create_dir_all(dir.join("inner")).unwrap();
         std::fs::write(dir.join("a.txt"), "x").unwrap();

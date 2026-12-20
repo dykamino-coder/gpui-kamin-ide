@@ -92,7 +92,11 @@ impl Admits {
                 ci: true,
                 ..a.clone()
             };
-            a.matches(value(&a.name))
+            attrs.iter().any(|attr| {
+                a.namespace_matches(&attr.name.ns)
+                    && str::eq_ignore_ascii_case(&attr.name.local, &a.name)
+                    && a.matches(Some(&attr.value))
+            })
         };
         self.tag
             .as_ref()

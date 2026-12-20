@@ -1,100 +1,67 @@
+import { PendingDelivery } from './session-pending-delivery'
+import { readClientFrame, sendFrameNow } from './session-wire'
+import { changePermissionMode } from './permission-mode-change'
+import type { SocketContext, SocketStartup } from './session-ws-context'
+import { startupScope, startupStep, withSessionStartup } from './session-startup'
+import { dispatchSocketMessage } from './session-ws-dispatch'
+import { sleepAction, URGENT_WAKE } from './session-ws-policy'
+export { sleepAction } from './session-ws-policy'
 // ============================================================================
 // Session WebSocket — multiplexed PTY stream + MCP on /ws/session
 // ============================================================================
 
-import {
-  acceptCommandReport,
-  runningShellCount,
-  commandSnapshot,
-  commandOutput,
-  stopCommand,
-  clearCompletedCommands,
-  rememberCommandResult,
-} from './commands'
-import { cancelEndedSessionTasks, mcpTasks, settleMcpTask } from './mcp-tasks'
-import { traceAnswered } from './mcp-trace'
-import { lifecycleLog, type DestroyReason } from '../logging/lifecycle'
-import { WebSocketServer, WebSocket as WS } from 'ws'
 import type { Server as HttpServer } from 'http'
-import crypto from 'crypto'
-import fs from 'fs'
-import fsp from 'fs/promises'
-import path from 'path'
-import { subagentTranscriptPath } from './subagent-transcript-path'
-import { ResumeNotFoundError } from './session-resume-not-found'
-import { SessionAdmissionError } from './session-admission'
-import { armSwitchConfirm, effortCommand, isEffortLevel, isSafeModelId } from './live-switch'
-import { interruptClaudeTurn, switchClaudeModelInPlace } from './claude-turn'
-import { rememberEffortSelection } from './effort-selection'
-import { noteEffortChanged } from './effort-note'
-import type { SessionConfig } from '../types/pty'
+import { randomUUID } from 'node:crypto'
+import { WebSocketServer, WebSocket as WS } from 'ws'
+import { engineOrLegacy } from '../engine/engines'
+import { eventBus } from '../events/bus'
+import { sessionClosing } from '../hooks/session-end'
+import { captureSleepingSessionEnd, type SleepingSessionEnd } from '../hooks/sleeping-session-end'
+import { debugLog, errorLog, warnLog } from '../logging'
+import { lifecycleLog, type DestroyReason } from '../logging/lifecycle'
+import { registerWsRoute } from '../server/ws'
+import type { PtySession, SessionConfig } from '../types/pty'
+import { sleepingChat, wakeConversationSession, type SleepingChat } from './session-wake'
+import { bindWokenSession } from './session-ws-wake-binding'
+import type { ClientToServerMsg } from '../types/ws'
+import { publishClaudePermissions } from './claude-permissions'
+import { onCommandsChanged } from './commands-change'
+import { engineDriver } from './engine-drivers'
+import { OpeningAgentPreview } from './opening-agent-preview'
+import { sessionCliControl } from './session-cli-control'
+import { isDisposableUnattached } from './session-disposable'
+import { sendActionError, sendSessionError } from './session-error'
+import { acquireWakeSlot, promoteWake, registerHibernationHandle, type WakeTicket } from './session-hibernation'
+import { inputBudget } from './session-input-budget'
+import { isTerminalResponseInput } from './session-input-coordinator'
+import { resendSessionTitle, sendToClient } from './session-io'
+import {
+  destroySession,
+  detachGraceMs,
+  detachSession,
+  findSessionByConversation,
+  getSession,
+  getSessionTree,
+  hibernateSession,
+} from './session-manager'
+import { broadcastAgentPreferences } from './session-ws-agent'
+import { ConfigMailbox } from './session-ws-opening'
+import { wsDeflateOptions } from './ws-compression'
+import { untilInputReady as waitForInput } from './until-input-ready'
+import { periodic } from '../utils/periodic-timers'
+import { runtimeCounter } from '../utils/runtime-counters'
 
 /** A client's per-chat thinking display, validated: unknown values keep the default. */
 function thinkingDisplayChoice(value: unknown): Pick<SessionConfig, 'thinkingDisplay'> {
   return value === 'summarized' || value === 'updates' ? { thinkingDisplay: value } : {}
 }
-import {
-  codexBinding,
-  codexEffort as codexReasoningEffort,
-  effectiveEffort,
-  codexModel as toCodexModel,
-  saveCodexChoice,
-} from './session-codex'
-import { isAgentEngineId } from '../engine/engines'
-import { broadcastAgentPreferences, handleAgentWsMessage, sendAgentPreferences } from './session-ws-agent'
-import { chooseEngineForNewChat, mainAgentRefusal } from '../engine/engine-auth'
-import { codexRuntime } from '../codex/codex-runtime'
-import { streamFileChunks, waitForDrain, type DrainOutcome } from './download-backpressure'
-import { fingerprintTranscript, canResume, isRecordBoundary, recordUuidMatches } from './jsonl-fingerprint'
-import { SKIP_LINE_MARKER } from './jsonl-watcher'
-import { readJsonlLines } from './jsonl-lines'
-import { readHistoryPage } from './jsonl-page'
-import type { JsonlEntry } from '../../shared/jsonl-types'
-import { registerWsRoute } from '../server/ws'
-import { resolveToken } from '../auth/tokens'
-import { debugLog, warnLog, errorLog, infoLog } from '../logging'
-import type { ClientToServerMsg, PtySession } from './types'
-import {
-  createSession,
-  destroySession,
-  detachSession,
-  reattachSession,
-  findSessionByConversation,
-  followCompactLinks,
-  writeInput,
-  submitText,
-  resizeTerminal,
-  handleElicitationResponse,
-  getSession,
-  restartWithEffort,
-  restartWithModel,
-  switchSessionEngine,
-  getSessionTree,
-  deleteSessionByConversationId,
-  hibernateSession,
-} from './session-manager'
-import { acquireWakeSlot, promoteWake, registerHibernationHandle, type WakeTicket } from './session-hibernation'
-import { hasInflightMcpCall, settleMcpResult } from './session-mcp-call'
-import { sendToClient } from './session-io'
-import { wsDeflateOptions } from './ws-compression'
-import { isTerminalResponseInput } from './session-input-coordinator'
-import { sessionCliControl } from './session-cli-control'
 
 /** A queued message the leaving CLI had taken but not confirmed when the chat
  *  moved to the other engine: it is not sent on, the user decides. */
-export const SWITCH_RETURNED_WARNING =
+const SWITCH_RETURNED_WARNING =
   'The chat moved to the other engine before this queued message was confirmed, so it was not sent on. ' +
   'Check the chat; your text is back in the input.'
-import { eventBus } from '../events/bus'
-import { sendSessionError as sendError } from './session-error'
-import { notifyToolListChanged, replaceRegisteredTools } from './mcp-tool-notify'
-import { normalizeHostDeclaration, sameHostDeclaration } from './host-declaration'
-import { noteSegmentModel } from '../conversation/conversation'
 
-/**
- * Map: sessionId → WS client.
- * Used by MCP HTTP handler to find the correct KaminIDE client.
- */
 /** Transcript download chunk size, in bytes. Small enough that each frame
  *  serialises quickly and progress moves visibly; large enough that a 36MB
  *  transcript is ~36 frames rather than thousands. */
@@ -110,15 +77,15 @@ const SEGMENT_RESPONSE_MAX_BYTES = 8 * 1024 * 1024
 
 const sessionWsMap = new Map<string, WS>()
 
-/**
- * Map: tokenId → Set of WS clients (for broadcasting tree updates).
- */
+/** Token clients receiving session-tree broadcasts. */
 const tokenWsMap = new Map<string, Set<WS>>()
 // In-flight session:resume по `${tokenId}:${conversationId}` — сериализация
 // конкурентных резюмов одного диалога (см. комментарий в case 'session:resume').
 const resumeLocks = new Map<string, Promise<void>>()
-// Страховка от повисшего лока, если владелец упал вне внутреннего try.
-const RESUME_LOCK_SAFETY_MS = 30_000
+runtimeCounter('sessionSockets', () => sessionWsMap.size)
+runtimeCounter('tokenSocketSets', () => tokenWsMap.size)
+runtimeCounter('tokenSockets', () => [...tokenWsMap.values()].reduce((n, clients) => n + clients.size, 0))
+runtimeCounter('resumeLocks', () => resumeLocks.size)
 
 // Model selectors follow sign-in and sign-out of either engine live.
 let agentAuthBroadcast: Promise<void> = Promise.resolve()
@@ -130,117 +97,59 @@ const pushAgentAuth = (): void => {
 eventBus.on('claude:account-updated', pushAgentAuth)
 eventBus.on('codex:account-updated', pushAgentAuth)
 
-/**
- * Get the WS client for a session (used by mcp-http-handler).
- */
 /** What a message does to a chat whose CLI hibernates: `wake` respawns it
  *  first, `pass` needs no CLI, `ignore` has nothing to act on (its effect, if
  *  any, is kept for the wake), `release` drops the sleeping chat from this
  *  socket (a new chat, or an explicit end). */
-/** What a sleeping chat keeps: enough to respawn it as it was. The stopped
- *  session object (output buffer, watchers, MCP log) is left to the GC. */
-type SleepingChat = Pick<
-  PtySession,
-  | 'id'
-  | 'tokenId'
-  | 'cliConversationId'
-  | 'settingsDir'
-  | 'effort'
-  | 'model'
-  | 'streamProtocol'
-  | 'host'
-  | 'bearerHash'
-  | 'conversation'
-  | 'launchConfig'
-  | 'registeredTools'
-  | 'registeredResources'
-  | 'registeredResourceTemplates'
-  | 'registeredPrompts'
->
-
-function sleepingChat(s: PtySession): SleepingChat {
-  return {
-    id: s.id,
-    tokenId: s.tokenId,
-    cliConversationId: s.cliConversationId,
-    settingsDir: s.settingsDir,
-    effort: s.effort,
-    model: s.model,
-    streamProtocol: s.streamProtocol,
-    host: s.host,
-    bearerHash: s.bearerHash,
-    conversation: s.conversation,
-    launchConfig: s.launchConfig,
-    registeredTools: s.registeredTools,
-    registeredResources: s.registeredResources,
-    registeredResourceTemplates: s.registeredResourceTemplates,
-    registeredPrompts: s.registeredPrompts,
-  }
-}
 // Twenty CLIs booting at once on a small server can take well over ten seconds;
 // waiting is better than falling back to terminal typing with a warning.
 const WAKE_INPUT_READY_MS = 30_000
 
-/** Resolves once the CLI accepts input (or after `limitMs`: delivery then
- *  takes the ordinary fallback path rather than waiting forever). */
-async function untilInputReady(session: PtySession, limitMs: number): Promise<void> {
-  const deadline = Date.now() + limitMs
-  while (Date.now() < deadline && session.state === 'running') {
-    const control = sessionCliControl(session)
-    if (!control || control.inputReady()) return
-    await new Promise((resolve) => setTimeout(resolve, 10))
-  }
+/** A wake succeeds only once the CLI accepts input; timeout refuses held input. */
+function untilInputReady(session: PtySession, limitMs: number, signal?: AbortSignal): Promise<void> {
+  return waitForInput(
+    session,
+    limitMs,
+    () => {
+      const control = sessionCliControl(session)
+      return !control || control.inputReady()
+    },
+    { requireReady: true, signal },
+  )
 }
 
-const IDLE_COMMANDS_REQUEST_MS = 10_000
+// Preparation can read attachments through the source's workspace executor.
+// Its outcomes must settle before the switch can commit; only new commands wait.
+/** Messages that begin or end a session binding themselves. */
+const STARTS = new Set(['session:create', 'session:resume', 'session:end'])
+/** An engine switch the chat's end (or another start) overtook. */
+const SWITCH_SUPERSEDED = 'The agent switch was stopped: the chat ended or restarted meanwhile'
 
-/** Messages from the user that need the CLI: their wake goes to the front of
- *  the pool. Everything else that wakes a chat (a transcript request when a tab
- *  is shown, say) waits behind them like a warm-up. */
-const URGENT_WAKE = new Set([
-  'session:submitText',
-  'session:input',
-  'session:change-effort',
-  'session:change-model',
-  'session:switch-engine',
+const SWITCH_COMPLETIONS = new Set([
+  'session:end',
+  'mcp:executor-ready',
+  'mcp:receipt',
+  'mcp:permission-check',
+  'mcp:todo-check',
+  'mcp:progress',
+  'mcp:response',
+  'mcp:denied',
+  'hook:response',
+  'elicitation:response',
 ])
-
-export function sleepAction(type: string): 'wake' | 'warm' | 'pass' | 'ignore' | 'release' {
-  switch (type) {
-    case 'session:warm':
-      return 'warm'
-    case 'session:create':
-    case 'session:resume':
-    case 'session:end':
-      return 'release'
-    case 'session:resize':
-    case 'session:interrupt':
-    case 'session:submission-action':
-    case 'mcp:response':
-    case 'mcp:denied':
-    case 'hook:response':
-    case 'elicitation:response':
-    case 'jsonl:subagent-select':
-    case 'mcp:register-external-tools':
-    case 'mcp:register-external-content':
-      return 'ignore'
-    case 'agent:set-default-engine':
-    case 'codex:models':
-    case 'session:delete-data':
-      return 'pass'
-    default:
-      return type.startsWith('commands:') ? 'pass' : 'wake'
-  }
-}
 
 export function getSessionWs(sessionId: string): WS | undefined {
   return sessionWsMap.get(sessionId)
 }
+// The CLI may have reported activity before the client learned this session id.
+function publishAttachedState(session: PtySession, title = false): void {
+  engineDriver(engineOrLegacy(session.engine)).reattached?.(session, 'ready')
+  if (title) resendSessionTitle(session)
+  const control = sessionCliControl(session)
+  if (control?.authoritative()) control.snapshot()
+}
 
-/**
- * Attach WebSocket server for client host ↔ server session communication.
- * Path: /ws/session
- */
+/** Attach the client host at /ws/session. */
 export function attachSessionWebSocket(_server: HttpServer): void {
   // perMessageDeflate: bulk frames (history pages, replays, top-ups, large
   // tool results) are repetitive JSON that deflates 5-10×, and the `ws` CLIENT
@@ -269,23 +178,44 @@ export function attachSessionWebSocket(_server: HttpServer): void {
     // (a prompt typed right after the pick) wait for the new one instead of
     // failing with 'Not authenticated' and dropping the socket.
     let engineSwitch: Promise<unknown> | null = null
-    type Startup = { reason?: 'disconnected' | 'ended' | 'replaced'; destroyReason?: DestroyReason }
+    const openingAgent = new OpeningAgentPreview()
+    let cliPending: string | null = null
+    let startLost: string | null = null
+    /** Messages that wait for that start, by submission id: a failed start
+     *  gives each its text back before the socket is closed. */
+    const deliveries = new PendingDelivery(ws)
+    const heldForStart = deliveries.held
+    const returnHeldForStart = (warning: string) => deliveries.returnAll(warning)
+    const configMailbox = new ConfigMailbox()
+    const liveAttach = { ws, mailbox: configMailbox, sockets: sessionWsMap, tokenSockets: tokenWsMap, broadcastTree }
+    // Why the chat has no session after a restart that could start neither the
+    // new nor the previous settings: messages that waited for it are refused
+    // with this text, not with a fatal 'Not authenticated'.
+    let restartLost: string | null = null
+    type Startup = SocketStartup
     let startup: Startup | undefined
     const beginStartup = (reason: DestroyReason): Startup => {
       if (startup) {
         startup.reason ??= 'replaced'
         startup.destroyReason ??= reason
+        startup.abort()
+        startup.dispose()
       }
-      return (startup = {})
+      return (startup = startupScope())
     }
     const ownsStartup = (operation: Startup) =>
       startup === operation && !operation.reason && !socketGone && ws.readyState === WS.OPEN
     const cancelStartup = (reason: Startup['reason']) => {
+      openingAgent.stop()
+      configMailbox.reset()
       if (startup) {
         startup.reason ??= reason
         if (reason === 'ended') startup.destroyReason ??= 'explicit_end'
+        startup.abort()
+        startup.dispose()
       }
       startup = undefined
+      unregisterHibernation.refresh()
     }
     const dropTokenIndex = () => {
       if (!authenticatedTokenId) return
@@ -308,7 +238,24 @@ export function attachSessionWebSocket(_server: HttpServer): void {
       if (session.ws !== ws || (sessionWsMap.has(session.id) && sessionWsMap.get(session.id) !== ws)) return
       if (operation.reason === 'ended' || operation.reason === 'replaced')
         destroySession(session.id, operation.destroyReason)
+      // A session that finished starting after its socket left was never
+      // delivered to any client. One that carries no conversation (a new
+      // chat nobody wrote into) cannot be resumed by any client: the grace
+      // window only kept a live engine nobody would attach, counted against
+      // the token's session limit. A resumed or continued one keeps it.
+      else if ((!operation.reason && operation.signal.aborted) || isDisposableUnattached(session))
+        destroySession(session.id, 'startup_unclaimed')
       else detachSession(session.id)
+    }
+    const sendError: typeof sendSessionError = (socket, error, code, reason, retry) => {
+      const session =
+        authenticatedSessionId && sessionWsMap.get(authenticatedSessionId) === socket
+          ? getSession(authenticatedSessionId)
+          : undefined
+      if (!session) return sendSessionError(socket, error, code, reason, retry)
+      const done = sessionClosing(session).done
+      retireBinding('explicit_end')
+      void done.then(() => sendSessionError(socket, error, code, reason, retry))
     }
 
     // Heartbeat: detect half-open sockets that the OS hasn't reported as
@@ -321,7 +268,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
     ws.on('pong', () => {
       isAlive = true
     })
-    const heartbeat = setInterval(() => {
+    const heartbeat = periodic('session-ws.heartbeat', 15_000, () => {
       if (!isAlive) {
         debugLog('Session WS heartbeat timeout — terminating', { sessionId: authenticatedSessionId })
         try {
@@ -337,35 +284,45 @@ export function attachSessionWebSocket(_server: HttpServer): void {
       } catch {
         /* socket already closing */
       }
-    }, 15_000)
+    })
 
-    // The client's command report drives redelivery of lost calls and the
-    // running-commands view. It is only time-critical while something runs:
-    // a call in flight, an MCP task, or a background shell. An idle chat is
-    // asked every 10 s instead of every second (200 chats × 2 frames/s was a
-    // steady share of the main thread).
-    let lastCommandsRequest = 0
-    const commandsTimer = setInterval(() => {
-      if (!authenticatedSessionId || sessionWsMap.get(authenticatedSessionId) !== ws) return
-      const session = getSession(authenticatedSessionId)
-      const now = Date.now()
-      const live =
-        !!session &&
-        (hasInflightMcpCall(session.id) ||
-          runningShellCount(session) > 0 ||
-          (!!session.mcpEndpoint && mcpTasks.hasWorkingOwner(session.mcpEndpoint.id)))
-      if (!live && now - lastCommandsRequest < IDLE_COMMANDS_REQUEST_MS) return
-      lastCommandsRequest = now
+    // The client reports on attach and shell changes; server-owned calls
+    // request reconciliation when their state changes.
+    const offCommands = onCommandsChanged((sessionId) => {
+      if (sessionId !== authenticatedSessionId || sessionWsMap.get(sessionId) !== ws) return
       sendToClient(ws, { type: 'commands:request' })
-    }, 1000)
-    commandsTimer.unref?.()
-    ws.once('close', () => clearInterval(commandsTimer))
+    })
+    ws.once('close', offCommands)
 
     // ── Idle hibernation (session-hibernation.ts) ──────────────────────────
     // While asleep the chat has no CLI: `asleep` keeps the stopped session's
     // object (launch config, model, effort, registrations) and `done` settles
     // once its teardown finished. The next message that needs the CLI wakes it.
-    let asleep: { session: SleepingChat; done: Promise<void>; cols: number; rows: number } | null = null
+    let asleep: {
+      session: SleepingChat
+      done: Promise<void>
+      cols: number
+      rows: number
+      pendingEnd: SleepingSessionEnd
+    } | null = null
+    const hibernate = () => {
+      const id = authenticatedSessionId
+      const session = id ? getSession(id) : undefined
+      if (!id || !session || asleep || startup || engineSwitch || socketGone || sessionWsMap.get(id) !== ws)
+        return false
+      lifecycleLog('session_hibernate', {
+        sessionId: id,
+        idleMs: Date.now() - session.lastActivityAt.getTime(),
+        conversationId: session.cliConversationId ?? undefined,
+      })
+      sessionWsMap.delete(id)
+      const { cols, rows } = session.pty
+      const pendingEnd = captureSleepingSessionEnd(session, () => ws)
+      asleep = { session: sleepingChat(session), done: hibernateSession(id), cols, rows, pendingEnd }
+      unregisterHibernation.refresh()
+      sendHibernationState(id, 'asleep')
+      return true
+    }
     const unregisterHibernation = registerHibernationHandle({
       awakeSessionId: () =>
         !asleep &&
@@ -375,22 +332,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
         sessionWsMap.get(authenticatedSessionId) === ws
           ? authenticatedSessionId
           : null,
-      hibernate: () => {
-        const id = authenticatedSessionId
-        const session = id ? getSession(id) : undefined
-        if (!id || !session || asleep || startup || engineSwitch || socketGone || sessionWsMap.get(id) !== ws)
-          return false
-        lifecycleLog('session_hibernate', {
-          sessionId: id,
-          idleMs: Date.now() - session.lastActivityAt.getTime(),
-          conversationId: session.cliConversationId ?? undefined,
-        })
-        sessionWsMap.delete(id)
-        const { cols, rows } = session.pty
-        asleep = { session: sleepingChat(session), done: hibernateSession(id), cols, rows }
-        sendHibernationState(id, 'asleep')
-        return true
-      },
+      hibernate,
     })
 
     // Hibernation as the client sees it, on the ordinary activity frame: an
@@ -421,67 +363,51 @@ export function attachSessionWebSocket(_server: HttpServer): void {
       // The client shows the chat as waking until the new CLI reports itself.
       sendHibernationState(old.id, 'waking')
       const run = (async (): Promise<boolean> => {
-        const release = await acquireWakeSlot(undefined, ticket)
-        const slotAt = Date.now()
+        let release: (() => void) | undefined
+        let freshSession: PtySession | undefined
+        let created = false
         let spawnedAt: number | undefined
         try {
-          await sleeping.done
+          release = await startupStep(
+            operation.signal,
+            'Waiting for a wake slot',
+            () => acquireWakeSlot(undefined, ticket, operation.signal),
+            (late) => late(),
+          )
+          const slotAt = Date.now()
+          await startupStep(operation.signal, 'Stopping sleeping session', () => sleeping.done)
           if (!ownsStartup(operation)) return false
-          // Another socket may have resumed this chat meanwhile (reconnect on
-          // a new connection): never run two CLIs on one transcript.
-          if (old.cliConversationId && findSessionByConversation(old.tokenId, old.cliConversationId))
-            throw new Error('chat already running elsewhere')
-          const launch = old.launchConfig ?? {}
-          const fresh = await createSession(ws, authenticatedUser!, old.tokenId, {
-            ...launch,
-            cols: sleeping.cols,
-            rows: sleeping.rows,
-            effort: old.effort || undefined,
-            model: old.model || undefined,
-            protocolVersion: old.streamProtocol ?? 0,
-            host: old.host,
-            bearerHash: old.bearerHash,
-            carryRegistrations: old,
-            history: undefined,
-            noSpawnOnNotFound: undefined,
-            segmentStart: undefined,
-            deferTranscript: undefined,
-            // An empty chat had nothing to resume: it starts fresh, same cwd/model.
-            resumeConversationId: old.cliConversationId ?? undefined,
-            reuseSettingsDir: old.cliConversationId ? old.settingsDir : undefined,
-            conversation: old.conversation,
-          })
+          const { session: fresh, reused } = await startupStep(
+            operation.signal,
+            'Waking session',
+            () => wakeConversationSession(ws, authenticatedUser!, old, sleeping.cols, sleeping.rows, operation.signal),
+            (late) => {
+              if (!late.reused) releaseLateSession(late.session, operation)
+            },
+          )
+          freshSession = fresh
+          created = !reused
           if (!ownsStartup(operation)) {
-            releaseLateSession(fresh, operation)
+            if (!reused) releaseLateSession(fresh, operation)
             return false
           }
-          fresh.streamProtocol = old.streamProtocol ?? 0
           spawnedAt = Date.now()
           // The slot is held until the CLI takes input: a CLI boot is CPU-bound
           // well past the spawn, and twenty at once would all finish late.
           // Messages that woke the chat wait until the CLI takes input the normal
           // way; delivered earlier they would fall back to terminal typing.
-          await untilInputReady(fresh, WAKE_INPUT_READY_MS)
+          await untilInputReady(fresh, WAKE_INPUT_READY_MS, operation.signal)
           if (!ownsStartup(operation)) {
-            releaseLateSession(fresh, operation)
+            if (!reused) releaseLateSession(fresh, operation)
             return false
           }
+          sleeping.pendingEnd.cancel()
           asleep = null
           authenticatedSessionId = fresh.id
-          sessionWsMap.set(fresh.id, ws)
           authenticatedTokenId = old.tokenId
-          if (!tokenWsMap.has(old.tokenId)) tokenWsMap.set(old.tokenId, new Set())
-          tokenWsMap.get(old.tokenId)!.add(ws)
-          ws.send(
-            JSON.stringify({
-              type: 'session:restarted',
-              sessionId: fresh.id,
-              mcpTaskOwner: fresh.mcpEndpoint?.id,
-              effort: fresh.effort,
-              model: fresh.model,
-            }),
-          )
+          bindWokenSession(liveAttach, fresh, old, reused)
           sendHibernationState(fresh.id, 'awake')
+          publishAttachedState(fresh)
           const now = Date.now()
           // Phases: pool wait, server-side start (teardown wait, settings,
           // MCP endpoint, spawn), CLI boot until its input channel is up.
@@ -495,23 +421,33 @@ export function attachSessionWebSocket(_server: HttpServer): void {
           })
           return true
         } catch (err) {
+          if (created && freshSession) {
+            operation.abort()
+            releaseLateSession(freshSession, operation)
+          }
           if (!ownsStartup(operation)) return false
           const error = err instanceof Error ? err.message : String(err)
           errorLog('Session wake failed', { sessionId: old.id, error })
+          startLost = `The chat could not wake: ${error}. Retry opening the chat.`
+          returnHeldForStart(startLost)
+          sendActionError(ws, startLost)
           asleep = null
           authenticatedSessionId = null
           // The client's ordinary path for a dead CLI: it resumes the chat.
           sendToClient(ws, { type: 'session:exit', code: -1, sessionId: old.id })
           return false
         } finally {
-          release()
+          release?.()
+          operation.dispose()
           if (startup === operation) startup = undefined
+          unregisterHibernation.refresh()
         }
       })()
       engineSwitch = run
       waking = { ticket, run }
       void run.finally(() => {
         if (engineSwitch === run) engineSwitch = null
+        unregisterHibernation.refresh()
         if (waking?.run === run) waking = null
       })
       return run
@@ -519,11 +455,187 @@ export function attachSessionWebSocket(_server: HttpServer): void {
 
     ws.on('message', async (raw: Buffer | string) => {
       if (socketGone || ws.readyState !== WS.OPEN) return
-      let msg: ClientToServerMsg
+      // A refused submission is answered for its message only; unparseable input ends the binding.
+      const msg = readClientFrame(ws, raw, authenticatedSessionId, sendToClient)
+      if (msg === 'unparseable') return sendError(ws, 'Invalid JSON')
+      if (!msg) return
+      // Never waits behind the start: the start waits for it.
+      if (msg.type === 'session:config-ready') {
+        configMailbox.deliver(
+          {
+            hookSyncFailed: msg.attachId === undefined ? msg.hookSyncFailed === true : msg.hookSyncFailed !== false,
+            codexHookProtocol: msg.codexHookProtocol === 1 ? 1 : undefined,
+          },
+          msg.attachId,
+        )
+        return
+      }
+      if (msg.type === 'session:ping') return void sendFrameNow(ws, { type: 'session:pong' }) // liveness: at once, wakes nothing
+      // In arrival order: an answer for an earlier resume is void; one while this resume awaits its token is kept.
+      if (msg.type === 'session:resume' || msg.type === 'session:create') configMailbox.reset()
+      const waited = holdWhileWaiting(msg)
+      if (waited === false) return
+      deliveries.track(msg)
       try {
-        msg = JSON.parse(typeof raw === 'string' ? raw : raw.toString())
-      } catch {
-        sendError(ws, 'Invalid JSON')
+        await handleMessage(msg)
+      } catch (error) {
+        const warning = `The message could not be delivered: ${error instanceof Error ? error.message : String(error)}. Retry sending it.`
+        deliveries.reject(msg, warning)
+        warnLog('Socket message failed', { type: msg.type, error: warning })
+      } finally {
+        deliveries.finish(msg)
+        waited?.()
+      }
+    })
+
+    // Input waiting for a wake or switch reserves its budget first or goes
+    // back to the client with the reason (false).
+    const holdWhileWaiting = (msg: ClientToServerMsg): (() => void) | false | undefined => {
+      if (msg.type !== 'session:submitText' && msg.type !== 'session:input') return undefined
+      if (!asleep && !engineSwitch) return undefined
+      if (msg.type === 'session:input' && isTerminalResponseInput(msg.data)) return undefined
+      const owner = asleep?.session ?? (authenticatedSessionId ? getSession(authenticatedSessionId) : undefined)
+      if (!owner) return undefined
+      const budget = inputBudget(owner)
+      const text = typeof msg.data === 'string' ? msg.data : ''
+      if (msg.type === 'session:input') {
+        const reserved = budget.reserve(Buffer.byteLength(text))
+        if (typeof reserved !== 'string') return reserved.release
+        sendActionError(ws, reserved)
+        return false
+      }
+      const key = `waiting:${msg.submissionId ?? randomUUID()}`
+      const refused = budget.hold(key, text)
+      if (!refused) return () => budget.settle(key)
+      if (msg.submissionId)
+        sendToClient(ws, {
+          type: 'session:submission',
+          sessionId: owner.id,
+          id: msg.submissionId,
+          text,
+          state: 'cancelled',
+          rejected: true,
+          cancelable: false,
+          warning: refused,
+          createdAt: Date.now(),
+        })
+      else sendActionError(ws, refused)
+      return false
+    }
+
+    const socketContext: SocketContext = {
+      get authenticatedSessionId() {
+        return authenticatedSessionId
+      },
+      set authenticatedSessionId(value) {
+        authenticatedSessionId = value
+      },
+      get authenticatedUser() {
+        return authenticatedUser
+      },
+      set authenticatedUser(value) {
+        authenticatedUser = value
+      },
+      get authenticatedTokenId() {
+        return authenticatedTokenId
+      },
+      set authenticatedTokenId(value) {
+        authenticatedTokenId = value
+      },
+      get socketGone() {
+        return socketGone
+      },
+      set socketGone(value) {
+        socketGone = value
+      },
+      get engineSwitch() {
+        return engineSwitch
+      },
+      set engineSwitch(value) {
+        engineSwitch = value
+        unregisterHibernation.refresh()
+      },
+      get cliPending() {
+        return cliPending
+      },
+      set cliPending(value) {
+        cliPending = value
+      },
+      get startLost() {
+        return startLost
+      },
+      set startLost(value) {
+        startLost = value
+      },
+      get restartLost() {
+        return restartLost
+      },
+      set restartLost(value) {
+        restartLost = value
+      },
+      get startup() {
+        return startup
+      },
+      set startup(value) {
+        startup = value
+        unregisterHibernation.refresh()
+      },
+      ws,
+      beginStartup,
+      cancelStartup,
+      ownsStartup,
+      releaseLateSession,
+      retireBinding,
+      sendError,
+      openingAgent,
+      configMailbox,
+      heldForStart,
+      returnHeldForStart,
+      liveAttach,
+      broadcastTree,
+      sessionWsMap,
+      tokenWsMap,
+      resumeLocks,
+      publishAttachedState,
+      thinkingDisplayChoice,
+      untilInputReady,
+      DOWNLOAD_CHUNK_BYTES,
+      DOWNLOAD_DRAIN,
+      SEGMENT_RESPONSE_MAX_BYTES,
+      WAKE_INPUT_READY_MS,
+      SWITCH_RETURNED_WARNING,
+      SWITCH_SUPERSEDED,
+    }
+    const handleMessage = async (msg: ClientToServerMsg): Promise<void> => {
+      if (msg.type === 'session:change-claude-permission-mode') {
+        const id = authenticatedSessionId
+        if (!id || msg.sessionId !== id) return
+        const session = getSession(id)
+        if (!session || session.ws !== ws || sessionWsMap.get(id) !== ws || asleep || startup || engineSwitch) {
+          sendToClient(ws, {
+            type: 'session:claude-permissions',
+            sessionId: id,
+            available: [],
+            reason: 'The selected chat is not available for a mode change.',
+          })
+          return
+        }
+        await changePermissionMode(session, msg.mode, {
+          isCurrent: () =>
+            session.ws === ws &&
+            sessionWsMap.get(id) === ws &&
+            getSession(id) === session &&
+            !asleep &&
+            !startup &&
+            !engineSwitch,
+          restart: async () => {
+            if (!hibernate()) {
+              publishClaudePermissions(session, 'The chat changed before it could restart.')
+              return
+            }
+            await wake(true)
+          },
+        })
         return
       }
       if (asleep) {
@@ -549,9 +661,31 @@ export function attachSessionWebSocket(_server: HttpServer): void {
           return
         }
       }
-      if (engineSwitch && msg.type !== 'session:end') {
+      if (cliPending && msg.type === 'jsonl:subagent-select') void openingAgent.select(msg.agentId)
+      if (cliPending && msg.type === 'session:submitText' && msg.submissionId) {
+        heldForStart.set(msg.submissionId, msg.data)
+        sendToClient(ws, {
+          type: 'session:submission',
+          sessionId: cliPending,
+          id: msg.submissionId,
+          text: msg.data,
+          state: 'queued',
+          cancelable: false,
+          createdAt: Date.now(),
+        })
+      }
+      // An earlier waiter can start another switch as the previous gate opens.
+      while (engineSwitch && !SWITCH_COMPLETIONS.has(msg.type)) {
         await engineSwitch.catch(() => {})
         if (socketGone || ws.readyState !== WS.OPEN) return
+        if (restartLost && !authenticatedSessionId && !STARTS.has(msg.type)) {
+          deliveries.reject(msg, restartLost)
+          return
+        }
+        if (startLost && !authenticatedSessionId && !STARTS.has(msg.type)) {
+          deliveries.reject(msg, startLost)
+          return
+        }
       }
       if (asleep) {
         const sleeping = asleep
@@ -570,1192 +704,66 @@ export function attachSessionWebSocket(_server: HttpServer): void {
                 ? msg.resourceTemplates
                 : []
               sleeping.session.registeredPrompts = Array.isArray(msg.prompts) ? msg.prompts : []
+            } else if (msg.type === 'session:update-base-prompt' && typeof msg.basePrompt === 'string') {
+              sleeping.session.launchConfig = {
+                ...(sleeping.session.launchConfig ?? {}),
+                basePrompt: msg.basePrompt,
+              }
             }
             return
           case 'pass':
             break
-          case 'release':
-            // A new chat or an explicit end on this socket: the sleeping one is
-            // simply left stopped (its transcript stays resumable).
-            await sleeping.done
+          case 'release': {
+            // A new chat or an explicit end on this socket: the sleeping chat
+            // now actually ends, so its deferred SessionEnd hooks run once.
+            const releaseReason =
+              msg.type === 'session:end'
+                ? 'explicit_end'
+                : msg.type === 'session:create'
+                  ? 'replace_start'
+                  : 'replace_resume'
+            await withSessionStartup(undefined, async (signal) => {
+              await startupStep(signal, 'Finishing sleeping session', () => sleeping.done)
+              await startupStep(signal, 'Running session end hooks', () => sleeping.pendingEnd.run(releaseReason))
+            })
             if (asleep === sleeping) {
               asleep = null
               authenticatedSessionId = null
             }
             if (socketGone || ws.readyState !== WS.OPEN) return
             break
+          }
           case 'wake':
-            if (!(await (engineSwitch ?? wake(URGENT_WAKE.has(msg.type))))) return
+            if (!(await (engineSwitch ?? wake(URGENT_WAKE.has(msg.type))))) {
+              deliveries.reject(msg, startLost ?? 'The chat could not wake. Retry opening the chat.')
+              return
+            }
             if (socketGone || ws.readyState !== WS.OPEN) return
             break
         }
       }
-      switch (msg.type) {
-        case 'session:create': {
-          // INC-2026-0070: a create carries no conversation id by definition —
-          // the journal shows whether a tab asked for a fresh session.
-          lifecycleLog('session_request', { requestKind: 'create', resumeRequested: false })
-          const operation = beginStartup('replace_start')
-          try {
-            // Authenticate token
-            const resolved = await resolveToken(msg.token)
-            if (!ownsStartup(operation)) return
-            if (!resolved) {
-              sendError(ws, 'Invalid token', 4001, 'Invalid token')
-              return
-            }
-
-            retireBinding('replace_start')
-
-            // Admission reservations in createSession cover pending startups too.
-            try {
-              // A new chat on a signed-out engine opens on the signed-in one,
-              // with a notice. Older clients send no engine and keep Claude.
-              const engineChoice = isAgentEngineId(msg.engine)
-                ? await chooseEngineForNewChat(msg.engine, { runtime: codexRuntime() })
-                : null
-              if (!ownsStartup(operation)) return
-              const bearerHash = crypto.createHash('sha256').update(msg.token).digest('hex').slice(0, 16)
-              const session = await createSession(ws, resolved.userName, resolved.tokenId, {
-                // Explicit per chat: clients send the user's main agent (agent:preferences).
-                ...(engineChoice ? { engine: engineChoice.engine } : {}),
-                cwd: msg.cwd,
-                cols: msg.cols,
-                rows: msg.rows,
-                basePrompt: msg.basePrompt,
-                ...thinkingDisplayChoice(msg.thinkingDisplay),
-                transcriptMirrorDir: msg.transcriptMirrorDir,
-                host: normalizeHostDeclaration(msg.host),
-                bearerHash,
-                protocolVersion: msg.protocolVersion ?? 0,
-                history: msg.history,
-                carryRegistrations: Array.isArray(msg.externalTools)
-                  ? { registeredTools: msg.externalTools }
-                  : undefined,
-              })
-
-              if (!ownsStartup(operation)) {
-                releaseLateSession(session, operation)
-                return
-              }
-
-              authenticatedSessionId = session.id
-              authenticatedUser = resolved.userName
-              authenticatedTokenId = resolved.tokenId
-              sessionWsMap.set(session.id, ws)
-
-              // Track WS by tokenId for tree broadcasts
-              if (!tokenWsMap.has(resolved.tokenId)) tokenWsMap.set(resolved.tokenId, new Set())
-              tokenWsMap.get(resolved.tokenId)!.add(ws)
-
-              ws.send(
-                JSON.stringify({
-                  type: 'session:created',
-                  sessionId: session.id,
-                  mcpTaskOwner: session.mcpEndpoint?.id,
-                  effort: session.effort,
-                  model: session.model,
-                  settingsDir: session.settingsDir,
-                  engine: session.engine ?? 'claude',
-                  ...(engineChoice?.notice ? { engineNotice: engineChoice.notice } : {}),
-                }),
-              )
-              void sendAgentPreferences(ws, resolved.tokenId)
-
-              // Send initial tree to this client
-              broadcastTree(resolved.tokenId)
-
-              debugLog('Session WS authenticated', {
-                sessionId: session.id,
-                userName: resolved.userName,
-              })
-            } catch (err) {
-              if (!ownsStartup(operation)) return
-              const errMsg = err instanceof Error ? err.message : String(err)
-              errorLog('Failed to create session', { error: errMsg })
-              sendError(
-                ws,
-                `Failed to create session: ${errMsg}`,
-                err instanceof SessionAdmissionError && err.kind === 'token' ? 4002 : undefined,
-                'Max sessions reached',
-              )
-            }
-            break
-          } catch (error) {
-            if (ownsStartup(operation)) sendError(ws, 'Session authentication failed')
-          } finally {
-            if (startup === operation) startup = undefined
-          }
-          break
-        }
-
-        case 'agent:set-default-engine':
-        case 'codex:models': {
-          await handleAgentWsMessage(ws, msg, authenticatedTokenId)
-          break
-        }
-
-        case 'session:end': {
-          if (msg.handoff && authenticatedSessionId) {
-            const session = getSession(authenticatedSessionId)
-            sendToClient(ws, {
-              type: 'session:handoff',
-              sessionId: authenticatedSessionId,
-              transferable: session ? (sessionCliControl(session)?.handoff() ?? []) : [],
-            })
-          }
-          cancelStartup('ended')
-          const ending =
-            authenticatedSessionId && sessionWsMap.get(authenticatedSessionId) === ws
-              ? getSession(authenticatedSessionId)
-              : undefined
-          retireBinding('explicit_end')
-          if (ending)
-            void cancelEndedSessionTasks(ending).catch((error) =>
-              debugLog('ended session task cancel failed', { error: (error as Error).message }),
-            )
-          break
-        }
-
-        case 'session:input': {
-          if (!authenticatedSessionId) {
-            sendError(ws, 'Not authenticated — send session:create first')
-            return
-          }
-          writeInput(authenticatedSessionId, msg.data)
-          break
-        }
-
-        case 'session:interrupt': {
-          // User pressed Stop. Ctrl+C alone only ends the CLI's NEXT turn — the
-          // upstream SSE it already requested keeps flushing until the CLI drops
-          // the socket, so the streamed message "arrives to completion" first.
-          // Abort the in-flight upstream request directly so the stream stops NOW,
-          // then SIGINT the CLI to end the turn.
-          if (!authenticatedSessionId) return
-          interruptClaudeTurn(authenticatedSessionId, getSession, writeInput)
-          break
-        }
-
-        case 'session:submitText': {
-          if (!authenticatedSessionId) {
-            sendError(ws, 'Not authenticated — send session:create first')
-            return
-          }
-          submitText(authenticatedSessionId, msg.data, msg.submissionId)
-          break
-        }
-
-        case 'session:warm':
-          // The chat is awake already: nothing to warm.
-          break
-
-        case 'session:submission-action': {
-          if (!authenticatedSessionId) return
-          const session = getSession(authenticatedSessionId)
-          if (session && typeof msg.id === 'string') sessionCliControl(session)?.action(msg.id, msg.action)
-          break
-        }
-
-        case 'session:resize': {
-          if (!authenticatedSessionId) return
-          resizeTerminal(authenticatedSessionId, msg.cols, msg.rows)
-          break
-        }
-
-        case 'commands:clear':
-        case 'commands:list':
-        case 'commands:report':
-        case 'commands:stop':
-        case 'commands:output': {
-          if (!authenticatedSessionId || sessionWsMap.get(authenticatedSessionId) !== ws) return
-          const session = getSession(authenticatedSessionId)
-          if (!session) return
-          if (msg.type === 'commands:clear') await clearCompletedCommands(session)
-          if (msg.type === 'commands:report') await acceptCommandReport(session, msg.report)
-          if (msg.type === 'commands:stop' && typeof msg.id === 'string') await stopCommand(session, msg.id)
-          if (msg.type === 'commands:output') {
-            if (typeof msg.id === 'string')
-              sendToClient(ws, { type: 'commands:output', id: msg.id, output: await commandOutput(session, msg.id) })
-            break
-          }
-          sendToClient(ws, { type: 'commands:snapshot', snapshot: await commandSnapshot(session) })
-          break
-        }
-
-        case 'mcp:response':
-        case 'mcp:denied': {
-          if (!authenticatedSessionId || sessionWsMap.get(authenticatedSessionId) !== ws) return
-          if (msg.type === 'mcp:response') traceAnswered(msg.requestId, msg.timing)
-          let accepted: boolean
-          try {
-            const session = getSession(authenticatedSessionId)
-            accepted = msg.taskOwner
-              ? msg.sessionId === authenticatedSessionId && !!session && (await settleMcpTask(session, msg))
-              : settleMcpResult(authenticatedSessionId, msg)
-            if (accepted && session)
-              rememberCommandResult(session, msg.requestId, msg.type === 'mcp:response' ? msg.result : msg.reason)
-          } catch {
-            break
-          } // no ack until durable settlement; outbox retries
-          sendToClient(ws, {
-            type: 'mcp:result-ack',
-            sessionId: authenticatedSessionId,
-            requestId: msg.requestId,
-            accepted,
-          })
-          break
-        }
-
-        case 'hook:response': {
-          // Local hook executor in the client host returned its result.
-          const { handleLocalHookResponse } = await import('../hooks/dispatcher')
-          handleLocalHookResponse(msg.requestId, msg.result)
-          break
-        }
-
-        case 'elicitation:response': {
-          if (!authenticatedSessionId) return
-          handleElicitationResponse(authenticatedSessionId, msg.requestId, msg.action, msg.content)
-          break
-        }
-
-        case 'session:resume': {
-          lifecycleLog('session_request', {
-            requestKind: 'resume',
-            resumeRequested: Boolean(msg.conversationId),
-            resumeConversationId: msg.conversationId,
-          })
-          const operation = beginStartup('replace_resume')
-          let releaseResumeLock: () => void = () => {}
-          try {
-            const resolved = await resolveToken(msg.token)
-            if (!ownsStartup(operation)) return
-            if (!resolved) {
-              sendError(ws, 'Invalid token', 4001, 'Invalid token')
-              return
-            }
-
-            retireBinding('replace_resume')
-            // Canonicalize before the shared lock: compact-chain aliases must
-            // serialize on the same live conversation, with ownership checked
-            // after each await before a waiter can create or reattach a PTY.
-            if (msg.conversationId) {
-              const canonical = followCompactLinks(msg.conversationId)
-              if (canonical !== msg.conversationId) {
-                infoLog('Resume: canonicalized to chain tip before lock', {
-                  requested: msg.conversationId,
-                  tip: canonical,
-                })
-                msg.conversationId = canonical
-              }
-            }
-            const resumeLockKey = msg.conversationId ? `${resolved.tokenId}:${msg.conversationId}` : null
-            if (resumeLockKey) {
-              if (resumeLocks.has(resumeLockKey)) lifecycleLog('resume_wait')
-              while (resumeLocks.has(resumeLockKey)) {
-                await resumeLocks.get(resumeLockKey)!.catch(() => {
-                  /* wait for either outcome */
-                })
-              }
-              if (!ownsStartup(operation)) return
-              let resolveLock!: () => void
-              const lock = new Promise<void>((resolve) => {
-                resolveLock = resolve
-              })
-              resumeLocks.set(resumeLockKey, lock)
-              const safety = setTimeout(() => {
-                releaseResumeLock()
-              }, RESUME_LOCK_SAFETY_MS)
-              releaseResumeLock = () => {
-                clearTimeout(safety)
-                if (resumeLocks.get(resumeLockKey) === lock) resumeLocks.delete(resumeLockKey)
-                resolveLock()
-              }
-            }
-
-            // Reattach path: the conversation's CLI is still alive (client WS
-            // dropped and reconnected within the detach grace window, or the
-            // same conversation is being opened from a fresh app instance).
-            // Binding the new WS to the live session instead of killing +
-            // respawning is what protects the JSONL from double-writer forks.
-            if (!ownsStartup(operation)) return
-            const live = findSessionByConversation(resolved.tokenId, msg.conversationId)
-            if (live) {
-              lifecycleLog('resume_reuse', { sessionId: live.id, resumeConversationId: msg.conversationId })
-              const oldWs = sessionWsMap.get(live.id)
-              sessionWsMap.set(live.id, ws)
-              if (oldWs && oldWs !== ws) {
-                // Steal: a zombie WS is still bound (half-open socket) — close
-                // it; its close handler is a no-op because the map no longer
-                // points at it (stale-ws guard below).
-                try {
-                  oldWs.close(4003, 'Session reattached from another client')
-                } catch {
-                  /* ignore */
-                }
-              }
-
-              reattachSession(live, ws)
-              authenticatedSessionId = live.id
-              authenticatedUser = resolved.userName
-              authenticatedTokenId = resolved.tokenId
-              sessionWsMap.set(live.id, ws)
-              if (!tokenWsMap.has(resolved.tokenId)) tokenWsMap.set(resolved.tokenId, new Set())
-              tokenWsMap.get(resolved.tokenId)!.add(ws)
-
-              // reattach does NOT recreate the session, so refresh the negotiated
-              // stream protocol from THIS client (an old client reattaching a
-              // session first created by a new one, or vice-versa, must get the
-              // mode it actually supports).
-              live.streamProtocol = msg.protocolVersion ?? 0
-
-              // The declaration belongs to the attached client as well: a different
-              // host kind changes which built-in tools the reused CLI may see.
-              const declared = normalizeHostDeclaration(msg.host)
-              const hostChanged = !sameHostDeclaration(live.host, declared)
-              live.host = declared
-
-              if (msg.externalTools && Array.isArray(msg.externalTools)) {
-                // The reused CLI keeps its MCP connection: announce a changed
-                // catalog instead of silently swapping the snapshot.
-                replaceRegisteredTools(live, msg.externalTools, 'reattach')
-              }
-              if (hostChanged && live.mcpInitialized) notifyToolListChanged(live.id)
-
-              ws.send(
-                JSON.stringify({
-                  type: 'session:created',
-                  sessionId: live.id,
-                  mcpTaskOwner: live.mcpEndpoint?.id,
-                  effort: live.effort,
-                  model: live.model,
-                  settingsDir: live.settingsDir,
-                  reattached: true,
-                  engine: live.engine ?? 'claude',
-                }),
-              )
-              if (live.cliConversationId) {
-                lifecycleLog('conversation_id', {
-                  sessionId: live.id,
-                  conversationId: live.cliConversationId,
-                  previousConversationId: msg.conversationId,
-                  idSource: 'reattach',
-                })
-                ws.send(
-                  JSON.stringify({
-                    type: 'session:conversation-id',
-                    sessionId: live.id,
-                    conversationId: live.cliConversationId,
-                  }),
-                )
-              }
-              // Re-emit the full transcript so the fresh client rebuilds its
-              // chat state (same contract as a real resume).
-              live.jsonlWatcher?.replayAll?.(msg.history)
-
-              broadcastTree(resolved.tokenId)
-              debugLog('Session reattached via WS', {
-                sessionId: live.id,
-                conversationId: msg.conversationId,
-              })
-              releaseResumeLock()
-              break
-            }
-
-            try {
-              const bearerHash = crypto.createHash('sha256').update(msg.token).digest('hex').slice(0, 16)
-              const session = await createSession(ws, resolved.userName, resolved.tokenId, {
-                cwd: msg.cwd,
-                cols: msg.cols,
-                rows: msg.rows,
-                resumeConversationId: msg.conversationId,
-                noSpawnOnNotFound: msg.noSpawnOnNotFound === true,
-                ...(isAgentEngineId(msg.engine) ? { engine: msg.engine } : {}),
-                // A resumed session respawns the CLI, so it must carry the
-                // prompt too — otherwise the instructions only ever applied to
-                // brand-new sessions.
-                basePrompt: msg.basePrompt,
-                ...thinkingDisplayChoice(msg.thinkingDisplay),
-                transcriptMirrorDir: msg.transcriptMirrorDir,
-                host: normalizeHostDeclaration(msg.host),
-                bearerHash,
-                protocolVersion: msg.protocolVersion ?? 0,
-                history: msg.history,
-                carryRegistrations: Array.isArray(msg.externalTools)
-                  ? { registeredTools: msg.externalTools }
-                  : undefined,
-              })
-
-              if (!ownsStartup(operation)) {
-                releaseLateSession(session, operation)
-                return
-              }
-
-              authenticatedSessionId = session.id
-              authenticatedUser = resolved.userName
-              authenticatedTokenId = resolved.tokenId
-              sessionWsMap.set(session.id, ws)
-
-              // Track WS by tokenId for tree broadcasts
-              if (!tokenWsMap.has(resolved.tokenId)) tokenWsMap.set(resolved.tokenId, new Set())
-              tokenWsMap.get(resolved.tokenId)!.add(ws)
-
-              ws.send(
-                JSON.stringify({
-                  type: 'session:created',
-                  sessionId: session.id,
-                  mcpTaskOwner: session.mcpEndpoint?.id,
-                  effort: session.effort,
-                  model: session.model,
-                  settingsDir: session.settingsDir,
-                  resumeNotFound: session.resumeNotFound || undefined,
-                  engine: session.engine ?? 'claude',
-                }),
-              )
-
-              // The requested conversation is not on this server — a fresh one
-              // was started. Nothing hits the JSONL until the first message, so
-              // without this the client sits in "Loading conversation…" until
-              // its 20s watchdog. Declare the (empty) replay complete right away.
-              if (session.resumeNotFound || session.resumedOnFreshThread) {
-                ws.send(
-                  JSON.stringify({
-                    type: 'jsonl:status',
-                    status: 'watching',
-                    replayComplete: true,
-                  }),
-                )
-              }
-
-              // Send initial tree to this client
-              broadcastTree(resolved.tokenId)
-
-              // Fire BridgeReconnect bridge-emit event — the client just
-              // re-attached to (or first-attached to) this resumed session.
-              try {
-                const { emitBridgeEvent } = await import('../hooks/bridge-emitter')
-                if (!ownsStartup(operation)) return
-                await emitBridgeEvent('BridgeReconnect', {
-                  sessionId: session.id,
-                  conversationId: msg.conversationId,
-                })
-              } catch {
-                /* ignore */
-              }
-
-              debugLog('Session resumed via WS', {
-                sessionId: session.id,
-                conversationId: msg.conversationId,
-              })
-            } catch (err) {
-              if (!ownsStartup(operation)) return
-              const errMsg = err instanceof Error ? err.message : String(err)
-              if (err instanceof ResumeNotFoundError) {
-                ws.send(JSON.stringify({ type: 'session:resume-not-found' }))
-                return
-              }
-              errorLog('Failed to resume session', { error: errMsg })
-              sendError(
-                ws,
-                `Failed to resume session: ${errMsg}`,
-                err instanceof SessionAdmissionError && err.kind === 'token' ? 4002 : undefined,
-                'Max sessions reached',
-              )
-            } finally {
-              releaseResumeLock()
-            }
-            break
-          } catch (error) {
-            if (ownsStartup(operation)) sendError(ws, 'Session authentication failed')
-          } finally {
-            releaseResumeLock()
-            if (startup === operation) startup = undefined
-          }
-          break
-        }
-
-        case 'session:change-effort': {
-          if (!authenticatedSessionId) {
-            sendError(ws, 'Not authenticated — send session:create first')
-            return
-          }
-
-          const session = getSession(authenticatedSessionId)
-          if (!session) {
-            sendError(ws, 'Session not found')
-            return
-          }
-          const codexEffort = codexBinding(session)
-          if (codexEffort) {
-            // codex takes the effort per turn: it applies from the next turn, no restart.
-            const supported = codexRuntime().knownModel(session.model)?.reasoningEfforts
-            const level = codexReasoningEffort(msg.effort, supported)
-            if (level) {
-              codexEffort.agent.setEffort(level)
-              session.effort = level
-              saveCodexChoice(session, { effort: level })
-            } else {
-              codexEffort.appendSystem('The selected Codex model does not support that reasoning effort.', 'warning')
-            }
-            ws.send(
-              JSON.stringify({
-                type: 'session:model-changed',
-                sessionId: authenticatedSessionId,
-                model: session.model,
-                effort: session.effort,
-                inPlace: true,
-              }),
-            )
-            return
-          }
-          if (!isEffortLevel(msg.effort)) {
-            sendError(ws, `Unsupported effort level: ${String(msg.effort).slice(0, 32)}`)
-            return
-          }
-          // Live path: `/effort <level>` in the running CLI keeps the PTY, the
-          // console and the warm transcript. The CLI's cache-warning dialog for
-          // this level is confirmed by the responder (live-switch.ts) only if
-          // it actually appears. The restart below stays as the fallback for
-          // empty chats (CLI may still be starting) and a dead PTY.
-          if (session.cliConversationId && !session.isRestarting) {
-            if (writeInput(authenticatedSessionId, effortCommand(msg.effort))) {
-              // Armed right after the write: PTY output arrives on a later
-              // tick, so the dialog cannot slip past the responder.
-              armSwitchConfirm(session, 'effort', msg.effort)
-              session.effort = msg.effort
-              noteEffortChanged(session)
-              // The live `/effort` reaches only this process; a respawn reads
-              // the choice back from here (INC-2026-0099).
-              rememberEffortSelection(session.cliConversationId, msg.effort)
-              ws.send(
-                JSON.stringify({
-                  type: 'session:model-changed',
-                  sessionId: authenticatedSessionId,
-                  model: session.model,
-                  effort: msg.effort,
-                  inPlace: true,
-                }),
-              )
-              debugLog('Effort changed in place', { sessionId: authenticatedSessionId, effort: msg.effort })
-              return
-            }
-          }
-          const operation = beginStartup('effort_restart')
-          try {
-            const oldSessionId = authenticatedSessionId
-            // Preserve the negotiated stream protocol across the PTY restart —
-            // the same client is still on this WS, it just won't re-handshake.
-            const preservedProto = session.streamProtocol ?? 0
-
-            // Remove old session from WS map
-            sessionWsMap.delete(oldSessionId)
-            authenticatedSessionId = null
-
-            let newSession: PtySession
-            if (session.cliConversationId) {
-              // Has conversation → restart with resume + new effort
-              newSession = await restartWithEffort(oldSessionId, msg.effort, ws, authenticatedUser!, session.tokenId)
-            } else {
-              // No conversation yet (empty chat) → recreate fresh with effort, preserve model
-              session.isRestarting = true
-              const preservedModel = session.model
-              destroySession(oldSessionId, 'effort_restart')
-              newSession = await createSession(ws, authenticatedUser!, session.tokenId, {
-                cwd: session.cwd,
-                cols: 120,
-                rows: 40,
-                effort: msg.effort,
-                model: preservedModel || undefined,
-                protocolVersion: preservedProto,
-                host: session.host,
-              })
-            }
-            if (!ownsStartup(operation)) {
-              releaseLateSession(newSession, operation)
-              return
-            }
-            newSession.streamProtocol = preservedProto
-
-            // Update tracked session
-            authenticatedSessionId = newSession.id
-            sessionWsMap.set(newSession.id, ws)
-            authenticatedTokenId = session.tokenId
-            if (!tokenWsMap.has(session.tokenId)) tokenWsMap.set(session.tokenId, new Set())
-            tokenWsMap.get(session.tokenId)!.add(ws)
-
-            // Notify client about the restart (include both effort + model for UI sync)
-            ws.send(
-              JSON.stringify({
-                type: 'session:restarted',
-                sessionId: newSession.id,
-                mcpTaskOwner: newSession.mcpEndpoint?.id,
-                effort: newSession.effort || msg.effort,
-                model: newSession.model,
-              }),
-            )
-
-            debugLog('Session restarted with new effort', {
-              oldSessionId,
-              newSessionId: newSession.id,
-              effort: msg.effort,
-            })
-          } catch (err) {
-            if (!ownsStartup(operation)) return
-            const errMsg = err instanceof Error ? err.message : String(err)
-            errorLog('Failed to change effort', { error: errMsg })
-            sendError(ws, `Failed to change effort: ${errMsg}`)
-          } finally {
-            if (startup === operation) startup = undefined
-          }
-          break
-        }
-
-        // A model of the other engine picked in this chat: the conversation
-        // continues on that engine, in this chat (conversation/manifest.ts).
-        case 'session:switch-engine': {
-          if (!authenticatedSessionId || !authenticatedUser) {
-            sendError(ws, 'Not authenticated — send session:create first')
-            return
-          }
-          const session = getSession(authenticatedSessionId)
-          if (!session) {
-            sendError(ws, 'Session not found')
-            return
-          }
-          const refuse = (error: string) => ws.send(JSON.stringify({ type: 'session:engine-switch-failed', error }))
-          const model = typeof msg.model === 'string' && msg.model ? msg.model : null
-          if (!isAgentEngineId(msg.engine) || (model !== null && !isSafeModelId(model))) {
-            refuse('Unsupported engine or model')
-            return
-          }
-          if ((session.engine ?? 'claude') === msg.engine) {
-            refuse('This chat already runs on that engine')
-            return
-          }
-          // The gate goes up before the first await: a prompt sent meanwhile
-          // waits for the joining engine instead of reaching the leaving one,
-          // and a second switch waits, then finds the chat already moved.
-          let switched!: () => void
-          engineSwitch = new Promise<void>((resolve) => (switched = resolve))
-          const oldSessionId = authenticatedSessionId
-          let operation: ReturnType<typeof beginStartup> | undefined
-          try {
-            const refusal = await mainAgentRefusal(msg.engine, { runtime: codexRuntime() })
-            if (refusal) {
-              refuse(refusal)
-              return
-            }
-            operation = beginStartup('engine_switch')
-            sessionWsMap.delete(oldSessionId)
-            authenticatedSessionId = null
-            const {
-              session: next,
-              timings,
-              contextBytes,
-              carried,
-            } = await switchSessionEngine(
-              oldSessionId,
-              { engine: msg.engine, model },
-              ws,
-              authenticatedUser,
-              session.tokenId,
-            )
-            if (!ownsStartup(operation)) {
-              releaseLateSession(next, operation)
-              return
-            }
-            authenticatedSessionId = next.id
-            sessionWsMap.set(next.id, ws)
-            ws.send(
-              JSON.stringify({
-                type: 'session:restarted',
-                sessionId: next.id,
-                mcpTaskOwner: next.mcpEndpoint?.id,
-                effort: next.effort,
-                model: next.model || model,
-                engine: next.engine ?? 'claude',
-                engineSwitch: { ...timings, contextBytes },
-              }),
-            )
-            // The leaving CLI's queue, after the client knows the new session
-            // and before the gate lets later prompts through (their order).
-            for (const item of carried.returned)
-              sendToClient(ws, {
-                type: 'session:submission',
-                sessionId: next.id,
-                id: item.id,
-                text: item.text,
-                state: 'cancelled',
-                rejected: true,
-                cancelable: false,
-                warning: SWITCH_RETURNED_WARNING,
-                createdAt: item.createdAt,
-              })
-            for (const item of carried.moved) submitText(next.id, item.text, item.id)
-            void sendAgentPreferences(ws, session.tokenId)
-            broadcastTree(session.tokenId)
-          } catch (err) {
-            if (!operation || !ownsStartup(operation)) return
-            const errMsg = err instanceof Error ? err.message : String(err)
-            errorLog('Failed to switch engine', { error: errMsg })
-            // The switch commits only once the joining engine runs: on a
-            // failure the leaving one is still there and the tab stays on it.
-            if (getSession(oldSessionId)) {
-              authenticatedSessionId = oldSessionId
-              sessionWsMap.set(oldSessionId, ws)
-            }
-            refuse(`Failed to switch engine: ${errMsg}`)
-          } finally {
-            if (operation && startup === operation) startup = undefined
-            engineSwitch = null
-            switched()
-          }
-          break
-        }
-
-        case 'session:change-model': {
-          if (!authenticatedSessionId) {
-            sendError(ws, 'Not authenticated — send session:create first')
-            return
-          }
-
-          const session = getSession(authenticatedSessionId)
-          if (!session) {
-            sendError(ws, 'Session not found')
-            return
-          }
-          // Горячий путь (CLI умеет менять модель на лету slash-командой):
-          // живой PTY с беседой — шлём `/model <id>` в stdin ВМЕСТО
-          // killPtyAndWait+resume. Ctrl+U чистит строку ввода CLI (чат-ввод
-          // идёт из вебвью целыми строками, так что строка пуста; черновик,
-          // набранный прямо в панели Terminal, при этом потеряется —
-          // осознанный компромисс). Если CLI сейчас стримит — команда встанет
-          // в его очередь и применится после витка. Фоллбэк на рестарт — для
-          // пустых сессий (нет беседы) и умершего PTY.
-          if (!isSafeModelId(msg.model)) {
-            sendError(ws, 'Unsupported model id')
-            return
-          }
-          // Успех объявляется ТОЛЬКО если команда действительно легла в stdin.
-          // На неживом PTY запись молча терялась, а плашка уже показывала новую
-          // модель (INC-2026-0053) — такой случай уходит на честный перезапуск ниже.
-          const codexModel = codexBinding(session)
-          if (codexModel) {
-            // Same thread, next turn: codex applies turn/start.model itself. A chat
-            // keeps its engine, so a Claude id here leaves the model unchanged.
-            const next = toCodexModel(msg.model)
-            if (next) {
-              await codexModel.agent.setModel(next)
-              codexModel.modelChanged(next)
-              session.model = next
-              const level = effectiveEffort(next, session.effort, codexRuntime())
-              codexModel.agent.setEffort(level)
-              session.effort = level ?? null
-              saveCodexChoice(session, { model: next, effort: level })
-              if (session.conversation) noteSegmentModel(session.conversation, next)
-            }
-            ws.send(
-              JSON.stringify({
-                type: 'session:model-changed',
-                sessionId: authenticatedSessionId,
-                model: session.model,
-                effort: session.effort,
-                inPlace: true,
-              }),
-            )
-            return
-          }
-          if (switchClaudeModelInPlace(session, authenticatedSessionId, msg.model, writeInput)) {
-            if (session.conversation) noteSegmentModel(session.conversation, msg.model)
-            ws.send(
-              JSON.stringify({
-                type: 'session:model-changed',
-                sessionId: authenticatedSessionId,
-                model: msg.model,
-                effort: session.effort,
-                // Горячая смена PTY не перезапускает — консоль чистить нечего.
-                inPlace: true,
-              }),
-            )
-            return
-          }
-          const operation = beginStartup('model_restart')
-          try {
-            const oldSessionId = authenticatedSessionId
-            // Preserve the negotiated stream protocol across the PTY restart.
-            const preservedProto = session.streamProtocol ?? 0
-
-            // Remove old session from WS map
-            sessionWsMap.delete(oldSessionId)
-            authenticatedSessionId = null
-
-            let newSession: PtySession
-            if (session.cliConversationId) {
-              // Has conversation → restart with resume + new model
-              newSession = await restartWithModel(oldSessionId, msg.model, ws, authenticatedUser!, session.tokenId)
-            } else {
-              // No conversation yet (empty chat) → recreate fresh with model, preserve effort
-              session.isRestarting = true
-              const preservedEffort = session.effort
-              destroySession(oldSessionId, 'model_restart')
-              newSession = await createSession(ws, authenticatedUser!, session.tokenId, {
-                cwd: session.cwd,
-                cols: 120,
-                rows: 40,
-                model: msg.model,
-                effort: preservedEffort || undefined,
-                protocolVersion: preservedProto,
-                host: session.host,
-              })
-            }
-            if (!ownsStartup(operation)) {
-              releaseLateSession(newSession, operation)
-              return
-            }
-            newSession.streamProtocol = preservedProto
-
-            // Update tracked session
-            authenticatedSessionId = newSession.id
-            sessionWsMap.set(newSession.id, ws)
-            authenticatedTokenId = session.tokenId
-            if (!tokenWsMap.has(session.tokenId)) tokenWsMap.set(session.tokenId, new Set())
-            tokenWsMap.get(session.tokenId)!.add(ws)
-
-            // Notify client about the restart (include both effort + model for UI sync)
-            ws.send(
-              JSON.stringify({
-                type: 'session:restarted',
-                sessionId: newSession.id,
-                mcpTaskOwner: newSession.mcpEndpoint?.id,
-                effort: newSession.effort,
-                model: newSession.model || msg.model,
-              }),
-            )
-
-            debugLog('Session restarted with new model', {
-              oldSessionId,
-              newSessionId: newSession.id,
-              model: msg.model,
-            })
-          } catch (err) {
-            if (!ownsStartup(operation)) return
-            const errMsg = err instanceof Error ? err.message : String(err)
-            errorLog('Failed to change model', { error: errMsg })
-            sendError(ws, `Failed to change model: ${errMsg}`)
-          } finally {
-            if (startup === operation) startup = undefined
-          }
-          break
-        }
-
-        case 'session:delete-data': {
-          if (!authenticatedUser || !authenticatedTokenId) {
-            warnLog('Session data deletion refused: unauthenticated connection')
-            sendError(ws, 'Authentication required to delete session data')
-            break
-          }
-          const convId = msg.conversationId
-          if (convId) {
-            try {
-              await deleteSessionByConversationId(convId, authenticatedUser, authenticatedTokenId)
-              debugLog('Session data deleted', { conversationId: convId })
-            } catch (err) {
-              warnLog('Failed to delete session data', { conversationId: convId, error: String(err) })
-            }
-          }
-          break
-        }
-
-        case 'mcp:register-external-tools': {
-          // Client sends external MCP tool schemas to merge into the session tool list.
-          if (!authenticatedSessionId) return
-          const session = getSession(authenticatedSessionId)
-          if (!session) return
-
-          const externalTools = (msg as any).tools as Array<{
-            name: string
-            description: string
-            inputSchema: Record<string, unknown>
-          }>
-          if (!Array.isArray(externalTools)) return
-
-          // This message is a complete external-tool snapshot. Replacing the
-          // array removes tools from disabled/uninstalled/disconnected servers;
-          // the previous name-based merge kept every disappeared old tool.
-          const catalogChanged = replaceRegisteredTools(session, externalTools, 'register-external-tools')
-
-          debugLog('External MCP tools registered', {
-            catalogChanged,
-            sessionId: authenticatedSessionId,
-            externalCount: externalTools.length,
-            totalCount: session.registeredTools.length,
-            tools: externalTools.map((t) => t.name),
-          })
-          break
-        }
-
-        case 'mcp:register-external-content': {
-          if (!authenticatedSessionId) return
-          const session = getSession(authenticatedSessionId)
-          if (!session) return
-          session.registeredResources = Array.isArray(msg.resources) ? msg.resources : []
-          session.registeredResourceTemplates = Array.isArray(msg.resourceTemplates) ? msg.resourceTemplates : []
-          session.registeredPrompts = Array.isArray(msg.prompts) ? msg.prompts : []
-          debugLog('External MCP content registered', {
-            sessionId: authenticatedSessionId,
-            resourceCount: session.registeredResources.length,
-            resourceTemplateCount: session.registeredResourceTemplates.length,
-            promptCount: session.registeredPrompts.length,
-          })
-          break
-        }
-
-        // Incremental catch-up for a client that mirrors the transcript locally.
-        // It says how much it already holds; we either top it up or tell it to
-        // start over. Never silently: an ambiguous answer would let it splice new
-        // records onto a stale history.
-        case 'jsonl:sync-request': {
-          if (!authenticatedSessionId) {
-            sendError(ws, 'Not authenticated')
-            return
-          }
-          const syncSession = getSession(authenticatedSessionId)
-          const watcher = syncSession?.jsonlWatcher
-          const syncPath = watcher?.getFilePath()
-          // `streamFrom` is optional on the interface (older watcher shapes),
-          // so a watcher without it can only serve a full replay.
-          if (!watcher?.streamFrom || !syncPath) {
-            ws.send(JSON.stringify({ type: 'jsonl:sync-reset', reason: 'no-transcript' }))
-            return
-          }
-          const fp = await fingerprintTranscript(syncPath)
-          const { sinceHead, sincePos, lastPos, lastUuid } = msg as unknown as {
-            sinceHead?: string
-            sincePos?: number
-            lastPos?: number
-            lastUuid?: string
-          }
-          // Two independent gates. The fingerprint catches a rewritten file; the
-          // boundary check catches a repaired one, where the head survives but
-          // every offset after the edit has shifted (see isRecordBoundary).
-          const atBoundary = sincePos === undefined ? false : await isRecordBoundary(syncPath, sincePos)
-          const sameRecord = await recordUuidMatches(syncPath, lastPos, lastUuid)
-          if (!canResume(fp, sinceHead, sincePos) || !atBoundary || !sameRecord) {
-            // Rewritten (compaction), truncated, or the client has nothing —
-            // it must drop its mirror and take a full replay.
-            ws.send(JSON.stringify({ type: 'jsonl:sync-reset', head: fp?.head, size: fp?.size }))
-            return
-          }
-          // Echo the offset we are resuming FROM: without it the client cannot
-          // tell a topped-up stream from one that silently skipped a gap.
-          ws.send(JSON.stringify({ type: 'jsonl:sync-begin', from: sincePos, head: fp?.head, size: fp?.size }))
-          const endPos = await watcher.streamFrom(sincePos!, () => ws.readyState === ws.OPEN)
-          ws.send(JSON.stringify({ type: 'jsonl:sync-end', head: fp?.head, size: endPos }))
-          break
-        }
-
-        case 'jsonl:subagent-select': {
-          if (!authenticatedSessionId) return
-          getSession(authenticatedSessionId)?.jsonlWatcher?.selectSubagent?.(msg.agentId)
-          break
-        }
-
-        case 'jsonl:download-request': {
-          if (!authenticatedSessionId) {
-            sendError(ws, 'Not authenticated')
-            return
-          }
-          const dlSession = getSession(authenticatedSessionId)
-          if (!dlSession?.jsonlWatcher) {
-            ws.send(
-              JSON.stringify({
-                type: 'jsonl:download-response',
-                content: null,
-                fileName: null,
-                error: 'No active JSONL watcher',
-              }),
-            )
-            return
-          }
-          const mainPath = dlSession.jsonlWatcher.getFilePath()
-          const filePath = msg.agentId
-            ? await subagentTranscriptPath(mainPath, msg.agentId, dlSession.conversationAliases)
-            : mainPath
-          if (!filePath) {
-            ws.send(
-              JSON.stringify({
-                type: 'jsonl:download-response',
-                content: null,
-                fileName: null,
-                error: 'JSONL file not yet discovered',
-              }),
-            )
-            return
-          }
-          try {
-            // Streamed: the transcript (often 100+ MiB) is never held whole —
-            // one bounded chunk is read, decoded and sent at a time, under the
-            // same drain gate. `total`/`sent` are BYTES of the file snapshot
-            // taken now (the client only uses them for progress); a UTF-8
-            // character split by a chunk edge is carried by the decoder.
-            const fileName = path.basename(filePath)
-            const total = (await fsp.stat(filePath)).size
-            if (total <= DOWNLOAD_CHUNK_BYTES) {
-              const content = await fsp.readFile(filePath, 'utf-8')
-              ws.send(JSON.stringify({ type: 'jsonl:download-response', content, fileName }))
-            } else {
-              ws.send(JSON.stringify({ type: 'jsonl:download-begin', fileName, total }))
-              // Обратное давление БЕЗ ПОТЕРЬ. Раньше куски уходили подряд, без
-              // ожидания опустошения буфера и без отмены при разрыве: на
-              // медленном соединении выгрузка копилась поверх обычного трафика
-              // сессии (INC-2026-0019). Бросать кусок, как это делает
-              // `sendToClient` за пределом, здесь нельзя — у выгрузки нет
-              // повторной доставки, и брошенный кусок означает молча
-              // испорченный файл.
-              const aborted = await streamFileChunks(ws, filePath, total, DOWNLOAD_CHUNK_BYTES, DOWNLOAD_DRAIN)
-              if (aborted === null) {
-                ws.send(JSON.stringify({ type: 'jsonl:download-end', fileName, total }))
-              } else if (aborted === 'timeout' && ws.readyState === ws.OPEN) {
-                // Молчания быть не должно: клиент обязан узнать, что файл
-                // неполон, а не остаться с оборванной выгрузкой.
-                ws.send(
-                  JSON.stringify({
-                    type: 'jsonl:download-response',
-                    content: null,
-                    fileName: null,
-                    error: 'Download aborted: the connection did not drain',
-                  }),
-                )
-              }
-            }
-          } catch (err) {
-            ws.send(
-              JSON.stringify({
-                type: 'jsonl:download-response',
-                content: null,
-                fileName: null,
-                error: `Failed to read file: ${String(err)}`,
-              }),
-            )
-          }
-          break
-        }
-
-        // Load ONE archived compact segment whole, by timestamp range, from the
-        // authoritative transcript (the client's mirror may not hold it). Mirrors
-        // the retired mirror.readSegmentByTs: boundary dividers + ts-less rows
-        // excluded; empty fromTs = start, empty toTs = to the newest.
-        case 'jsonl:segment-request': {
-          if (!authenticatedSessionId) {
-            sendError(ws, 'Not authenticated')
-            return
-          }
-          const { fromTs, toTs } = msg // WsMsgJsonlSegmentRequest — already narrowed
-          if (msg.paged) {
-            if (msg.beforePos !== undefined && (!Number.isSafeInteger(msg.beforePos) || msg.beforePos < 0)) {
-              sendError(ws, 'Invalid history cursor')
-              break
-            }
-            const sessionId = authenticatedSessionId
-            const watcher = getSession(sessionId)?.jsonlWatcher
-            const file = watcher?.getFilePath()
-            try {
-              const range = fromTs || toTs ? await watcher?.segmentRange?.(fromTs, toTs) : { lower: 0, upper: Infinity }
-              const page =
-                file && range
-                  ? await readHistoryPage(file, Math.min(msg.beforePos ?? Infinity, range.upper), range.lower)
-                  : { records: [], nextPos: 0, bytesRead: 0 }
-              // A switch or rewrite invalidates the positions captured above.
-              if (
-                authenticatedSessionId !== sessionId ||
-                getSession(sessionId)?.jsonlWatcher !== watcher ||
-                watcher?.getFilePath() !== file
-              )
-                break
-              if (ws.readyState === ws.OPEN)
-                ws.send(
-                  JSON.stringify({
-                    type: 'jsonl:segment-response',
-                    fromTs,
-                    toTs,
-                    ...page,
-                    ...(msg.beforePos === undefined ? {} : { beforePos: msg.beforePos }),
-                  }),
-                )
-            } catch {
-              if (ws.readyState === ws.OPEN) sendError(ws, 'History page unavailable')
-            }
-            break
-          }
-          const segPath = getSession(authenticatedSessionId)?.jsonlWatcher?.getFilePath()
-          const records: JsonlEntry[] = []
-          let truncated = false
-          if (segPath) {
-            // Streamed and cancellable: the transcript is never held as one
-            // string or line array, the reader yields to the event loop, and
-            // the read stops when the requesting socket closes. The response
-            // stays one frame by protocol, so its source bytes are capped well
-            // under the per-connection send cap; past it the reply says so.
-            const abort = new AbortController()
-            let bytes = 0
-            try {
-              for await (const line of readJsonlLines(segPath, { signal: abort.signal })) {
-                if (ws.readyState !== ws.OPEN) {
-                  abort.abort()
-                  break
-                }
-                if (line.text.includes(SKIP_LINE_MARKER)) continue
-                let r: JsonlEntry
-                try {
-                  r = JSON.parse(line.text) as JsonlEntry
-                } catch {
-                  continue
-                }
-                const ts = r.timestamp
-                if (!ts) continue // ts-less rows can't be placed on the range axis
-                if ((r as { subtype?: string }).subtype === 'compact_boundary') continue
-                if (fromTs && ts < fromTs) continue
-                if (toTs && ts >= toTs) continue
-                bytes += line.end - line.start
-                if (bytes > SEGMENT_RESPONSE_MAX_BYTES) {
-                  truncated = true
-                  break
-                }
-                records.push(r)
-              }
-            } catch {
-              /* fall through — empty result tells the client to reset the view */
-            }
-          }
-          if (ws.readyState !== ws.OPEN) break
-          ws.send(
-            JSON.stringify({
-              type: 'jsonl:segment-response',
-              fromTs,
-              toTs,
-              records,
-              ...(truncated ? { truncated } : {}),
-            }),
-          )
-          break
-        }
-
-        default: {
-          warnLog('Unknown WS message type', { type: (msg as any).type })
-        }
-      }
-    })
+      await dispatchSocketMessage(socketContext, msg)
+    }
 
     // Shared teardown for close/error. A bare WS drop DETACHES the session
     // (grace window awaiting reattach) instead of killing the CLI — the old
     // instant destroySession here was the root cause of JSONL corruption
     // (mid-write kill + instant-reconnect double writer).
     const handleSocketGone = () => {
-      clearInterval(heartbeat)
+      heartbeat.clear()
       socketGone = true
       cancelStartup('disconnected')
       dropTokenIndex()
+      if (asleep) {
+        const sleeping = asleep
+        asleep = null
+        authenticatedSessionId = null
+        const identity = sleeping.session.cliConversationId ?? sleeping.session.launchConfig?.pristineClaudeId
+        sleeping.pendingEnd.scheduleOnDisconnect(detachGraceMs(), sleeping.done, () =>
+          Boolean(identity && findSessionByConversation(sleeping.session.tokenId, identity)),
+        )
+        return
+      }
       if (!authenticatedSessionId) return
 
       // Stale-ws guard: if another WS already took over this session
@@ -1802,13 +810,7 @@ function broadcastTree(tokenId: string): void {
   if (!clients || clients.size === 0) return
 
   const tree = getSessionTree(tokenId)
-  const msg = JSON.stringify({ type: 'session:tree-update', tree })
-
-  for (const ws of clients) {
-    if (ws.readyState === WS.OPEN) {
-      ws.send(msg)
-    }
-  }
+  for (const ws of clients) sendFrameNow(ws, { type: 'session:tree-update', tree })
 }
 
 // Listen for tree changes and broadcast to affected clients.

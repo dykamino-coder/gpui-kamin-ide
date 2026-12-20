@@ -27,6 +27,7 @@ export function FormSelect({ value, options, onChange }: Props): JSX.Element {
       open={open}
       onToggle={() => setOpen(v => !v)}
       align="left"
+      placement="auto"
       trigger={
         <button
           type="button"

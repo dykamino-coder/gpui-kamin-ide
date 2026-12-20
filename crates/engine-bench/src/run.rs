@@ -14,7 +14,9 @@ pub(super) use samples::{sample, sample_with};
 use serde_json::json;
 use std::time::Instant;
 use waits::wait;
+mod hover_wheel;
 mod measure;
+mod smooth;
 pub(super) use measure::measure;
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -94,7 +96,7 @@ pub(super) fn header(
     } = prepared;
     Ok(
         json!({"schema_version": 3, "work_counters_enabled": cfg!(feature = "work-counters"), "input": args.path, "viewport_css_px": args.viewport,
-        "device_scale_factor": 1, "surface": args.surface.name(), "profile": "release", "wpt_harness": kamin_html::BuildTimings::WPT_HARNESS_ENABLED,
+        "device_scale_factor": kamin_html::host::instrumentation::from_env().scale_factor.unwrap_or(1.), "surface": args.surface.name(), "profile": "release", "wpt_harness": kamin_html::BuildTimings::WPT_HARNESS_ENABLED,
         "os": std::env::consts::OS, "arch": std::env::consts::ARCH, "gpu": gpu,
         "engine_version": env!("CARGO_PKG_VERSION"),
         "runs_per_mode": args.runs,
@@ -125,10 +127,11 @@ pub(super) async fn run(
             report[key] = value.clone();
         }
     }
-    let run = (cx, window, fonts, args, capture, luid);
+    let run = (&mut *cx, window, fonts, args, capture, luid);
     // A failed check (a frame unlike the fresh document) still fails the run,
     // but after the report: the timings and the per-step checks are kept.
     let finished = frames.finish(&mut report, run).await;
+    crate::why::finish(args, cx, window)?;
     // После замера установившейся памяти: запись сборки — куча стенда, не страницы.
     report["build"] = super::build_info::json();
     report["cpu_calibration"] = super::process::calibration();

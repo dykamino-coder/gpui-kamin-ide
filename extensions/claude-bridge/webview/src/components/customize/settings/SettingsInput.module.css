@@ -1,6 +1,6 @@
 .label {
   display: block;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--text-secondary);
   margin-bottom: 2px;
 }
@@ -13,7 +13,7 @@
   border-radius: var(--radius-xs);
   width: 100%;
   margin: 4px 0 10px 0;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   outline: none;
 }
 

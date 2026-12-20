@@ -20,27 +20,39 @@ interface MergedHooks {
   sourceByMatcher: Map<HookMatcher, HookSource>
 }
 
-/** Append matchers from `src` into `acc` keeping order. */
+/** Preserve malformed declarations for the total admission classifier. Losing
+ * one here would silently authorize a tool whose protective hook is broken. */
+function normalizeHooks(value: unknown): HookSettings {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return { PreToolUse: [{ hooks: [null as never] }] }
+  return Object.fromEntries(
+    Object.entries(value).map(([event, groups]) => [
+      event,
+      (Array.isArray(groups) ? groups : [groups]).map((group) =>
+        group && typeof group === 'object' ? group : { hooks: [group] },
+      ),
+    ]),
+  ) as HookSettings
+}
 function pushAll(acc: HookSettings, src: HookSettings | undefined): void {
   if (!src) return
-  for (const [event, matchers] of Object.entries(src)) {
-    if (!Array.isArray(matchers)) continue
-    const e = event as HookEvent
-    if (!acc[e]) acc[e] = []
-    for (const m of matchers) {
-      if (m && Array.isArray(m.hooks)) acc[e]!.push(m)
-    }
-  }
+  for (const [event, groups] of Object.entries(src)) (acc[event as HookEvent] ??= []).push(...groups!)
 }
-
-function readJsonHooks(filePath: string): HookSettings | undefined {
+export function unavailableHooks(reason: string): HookSettings {
+  // An unreadable snapshot may contain a protective policy. Keep the chat
+  // available, but do not infer authorization from missing declarations.
+  return { PreToolUse: [{ hooks: [{ type: 'command', command: '', description: reason } as never] }] }
+}
+function unreadableHooks(filePath: string): HookSettings {
+  return unavailableHooks(`Unreadable hook settings: ${filePath}`)
+}
+function readJsonHooks(filePath: string, _strict = false): HookSettings | undefined {
+  if (!fs.existsSync(filePath)) return undefined
   try {
-    if (!fs.existsSync(filePath)) return undefined
-    const raw = fs.readFileSync(filePath, 'utf-8')
-    const parsed = JSON.parse(raw) as { hooks?: HookSettings }
-    return parsed.hooks
+    const parsed = JSON.parse(fs.readFileSync(filePath, 'utf-8'))
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return unreadableHooks(filePath)
+    return parsed.hooks === undefined ? undefined : normalizeHooks(parsed.hooks)
   } catch {
-    return undefined
+    return unreadableHooks(filePath)
   }
 }
 
@@ -121,21 +133,18 @@ interface SyncedPluginHooks {
   hooks: HookSettings
 }
 
-function loadSyncedPluginHooks(filePath: string | undefined): SyncedPluginHooks[] {
-  if (!filePath) return []
+function loadSyncedPluginHooks(filePath: string | undefined, _strict = false): SyncedPluginHooks[] {
+  if (!filePath || !fs.existsSync(filePath)) return []
   try {
-    const parsed = JSON.parse(fs.readFileSync(filePath, 'utf-8')) as Array<{
-      id?: string
-      sourceRoot?: string
-      hooks?: HookSettings
-    }>
-    if (!Array.isArray(parsed)) return []
-    return parsed.flatMap((entry) => {
-      if (!entry?.id || !entry.sourceRoot || !entry.hooks || typeof entry.hooks !== 'object') return []
-      return [{ id: entry.id, sourceRoot: entry.sourceRoot, hooks: entry.hooks }]
-    })
+    const parsed = JSON.parse(fs.readFileSync(filePath, 'utf-8'))
+    if (!Array.isArray(parsed)) throw new Error('Invalid plugin hook snapshot')
+    return parsed.map((entry, index) => ({
+      id: typeof entry?.id === 'string' ? entry.id : `invalid-plugin-${index}`,
+      sourceRoot: typeof entry?.sourceRoot === 'string' ? entry.sourceRoot : filePath,
+      hooks: normalizeHooks(entry?.hooks),
+    }))
   } catch {
-    return []
+    return [{ id: 'unreadable-plugin-snapshot', sourceRoot: filePath, hooks: unreadableHooks(filePath) }]
   }
 }
 
@@ -168,17 +177,7 @@ export function mergeAllHooks(
     }
   }
 
-  // ── 1b. synced per-token settings (the user's REAL hooks) ──
-  for (const [index, file] of (syncedSettingsFiles ?? []).entries()) {
-    const hooks = readJsonHooks(file)
-    if (!hooks) continue
-    pushAll(merged, hooks)
-    const source: HookSource =
-      index === 0 || !userCwd ? { kind: 'user', client: true } : { kind: 'project', projectPath: userCwd, client: true }
-    for (const matchers of Object.values(hooks)) {
-      if (Array.isArray(matchers)) for (const m of matchers) sourceByMatcher.set(m, source)
-    }
-  }
+  appendClientSettings(merged, sourceByMatcher, userCwd, syncedSettingsFiles)
 
   // ── 2. project (<cwd>/.claude/settings.json) ───────────────
   if (userCwd) {
@@ -210,10 +209,41 @@ export function mergeAllHooks(
     }
   }
 
+  appendClientPlugins(merged, sourceByMatcher, syncedPluginsFile)
+
+  return { hooks: merged, sourceByMatcher }
+}
+
+function appendClientSettings(
+  merged: HookSettings,
+  sourceByMatcher: Map<HookMatcher, HookSource>,
+  userCwd?: string,
+  syncedSettingsFiles?: string[],
+  strict = false,
+): void {
+  // ── 1b. synced per-token settings (the user's REAL hooks) ──
+  for (const [index, file] of (syncedSettingsFiles ?? []).entries()) {
+    const hooks = readJsonHooks(file, strict)
+    if (!hooks) continue
+    pushAll(merged, hooks)
+    const source: HookSource =
+      index === 0 || !userCwd ? { kind: 'user', client: true } : { kind: 'project', projectPath: userCwd, client: true }
+    for (const matchers of Object.values(hooks)) {
+      if (Array.isArray(matchers)) for (const m of matchers) sourceByMatcher.set(m, source)
+    }
+  }
+}
+
+function appendClientPlugins(
+  merged: HookSettings,
+  sourceByMatcher: Map<HookMatcher, HookSource>,
+  syncedPluginsFile?: string,
+  strict = false,
+): void {
   // The bridge container cannot see the client host's plugin cache. The VSIX
   // host therefore uploads approved hook metadata alongside each proxy-plugin
   // snapshot; commands still execute on the client host via the HTTP/WS proxy.
-  for (const plugin of loadSyncedPluginHooks(syncedPluginsFile)) {
+  for (const plugin of loadSyncedPluginHooks(syncedPluginsFile, strict)) {
     pushAll(merged, plugin.hooks)
     for (const matchers of Object.values(plugin.hooks)) {
       if (Array.isArray(matchers))
@@ -226,6 +256,18 @@ export function mergeAllHooks(
         }
     }
   }
+}
 
-  return { hooks: merged, sourceByMatcher }
+/** Only inputs published by this client identity. A path supplied by a remote
+ * project never selects a settings file on the Bridge container. */
+export function mergeClientHooks(userCwd: string | undefined, settings: string[], plugins?: string): MergedHooks {
+  const hooks: HookSettings = {}
+  const sourceByMatcher = new Map<HookMatcher, HookSource>()
+  if (!settings[0] || !hooksDisabled(settings[0])) {
+    // Project preferences may disable their own declarations only.
+    const activeSettings = settings.filter((file, index) => index === 0 || !hooksDisabled(file))
+    appendClientSettings(hooks, sourceByMatcher, userCwd, activeSettings, true)
+    appendClientPlugins(hooks, sourceByMatcher, plugins, true)
+  }
+  return { hooks, sourceByMatcher }
 }

@@ -1,10 +1,10 @@
-//! Ветка probe-эмита: панели, терминал, файловые операции и меню
-//! (`plan/100-refactor-250.md`). Разбор аргументов — как в `probe_emit`.
+//! Ветка probe-эмита: панели, терминал, файловые операции и меню.
+//! Разбор аргументов — как в `probe_emit`.
 
-use crate::host::events::CzEvent;
-use crate::host::events::EdEvent;
-use crate::host::events::TermEvent;
-use crate::host::events::TreeEvent;
+use crate::events::CzEvent;
+use crate::events::EdEvent;
+use crate::events::TermEvent;
+use crate::events::TreeEvent;
 use crate::host_link::ShellEvent;
 use serde_json::Value;
 
@@ -94,6 +94,7 @@ pub(crate) fn emit_tools(kind: &str, req: &Value, sid: String, name: String) -> 
             "file" => "file",
             "fileBottom" => "fileBottom",
             "right" => "right",
+            "rightTop" => "rightTop",
             "rightBottom" => "rightBottom",
             _ => "main",
         }),

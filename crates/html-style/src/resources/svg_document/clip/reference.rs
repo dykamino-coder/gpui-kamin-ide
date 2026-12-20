@@ -25,16 +25,17 @@ pub fn translate_only(t: &str) -> Option<(f32, f32)> {
 /// Половина обводки фигуры — на столько stroke-box шире fill-box
 /// (css-masking-1: «stroke bounding box»). Нет обводки — ноль.
 pub(super) fn stroke_half(e: &Element) -> f32 {
-    let paint = e
-        .attr("stroke")
-        .map(str::to_string)
-        .or_else(|| e.style.used().reset_svg_math.svg_stroke.clone());
+    // The cascade holds the stroke presentation attribute too
+    // (dom::SVG_PRESENTED), below author rules.
+    let paint = e.style.used().reset_svg_math.svg_stroke.clone();
     if paint.as_deref().is_none_or(|s| s.trim() == "none") {
         return 0.0;
     }
-    e.attr("stroke-width")
-        .map(str::to_string)
-        .or_else(|| e.style.used().reset_svg_math.svg_stroke_width.clone())
+    e.style
+        .used()
+        .reset_svg_math
+        .svg_stroke_width
+        .clone()
         .and_then(|w| w.trim().trim_end_matches("px").parse::<f32>().ok())
         .unwrap_or(1.0)
         * 0.5
@@ -171,24 +172,18 @@ pub fn reference_box(e: &Element, stroke: bool) -> Option<(f32, f32, f32, f32)> 
         || e.attrs
             .iter()
             .any(|(k, v)| k == "vector-effect" && v.trim() == "non-scaling-stroke");
-    let paint = e
-        .attrs
-        .iter()
-        .find(|(k, _)| k == "stroke")
-        .map(|(_, v)| v.clone())
-        .or_else(|| e.style.used().reset_svg_math.svg_stroke.clone());
+    let paint = e.style.used().reset_svg_math.svg_stroke.clone();
+
     if !stroke || non_scaling || paint.as_deref().is_none_or(|p| p.trim() == "none") {
         return Some(fill);
     }
-    let sw = num("stroke-width")
-        .or_else(|| {
-            e.style
-                .used()
-                .reset_svg_math
-                .svg_stroke_width
-                .as_deref()
-                .and_then(|v| v.trim().trim_end_matches("px").parse::<f32>().ok())
-        })
+    let sw = e
+        .style
+        .used()
+        .reset_svg_math
+        .svg_stroke_width
+        .as_deref()
+        .and_then(|v| v.trim().trim_end_matches("px").parse::<f32>().ok())
         .unwrap_or(1.0);
     let half = sw * 0.5;
     Some((fill.0 - half, fill.1 - half, fill.2 + sw, fill.3 + sw))

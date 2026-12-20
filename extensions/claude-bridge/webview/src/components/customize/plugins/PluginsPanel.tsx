@@ -2,7 +2,7 @@ import type { JSX } from 'preact'
 import { useState, useEffect, useRef } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
 import { isBrowserHost } from '../../../lib/webview-api'
-import type { MarketplaceInfo, MarketplacePlugin } from '../../../../shared/types'
+import type { MarketplaceInfo, MarketplacePlugin } from '@kamin/bridge-contracts/types'
 import { PluginsTabs } from './PluginsTabs'
 import { MarketplaceRow } from './MarketplaceRow'
 import { MarketplaceCloneForm } from './MarketplaceCloneForm'
@@ -325,7 +325,6 @@ export function PluginsPanel(): JSX.Element {
     <div class={styles.panel}>
       <div class={styles.topSection}>
         <h2 class={styles.title}>Browse plugins</h2>
-        <p class={styles.subtitle}>Extend how Claude performs tasks with ready-to-use workflows.</p>
         <PluginsTabs
           activeTab={tab}
           onTabChange={handleTabChange}

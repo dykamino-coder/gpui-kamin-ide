@@ -1,6 +1,4 @@
 //! Область Customize: панель на всю рабочую зону (колонки скрыты).
-//!
-//! Блок перенесён как есть (`plan/100-refactor-250.md`).
 
 use crate::state::model::RootView;
 use crate::ui::webview_body::gap_wrap;
@@ -15,6 +13,7 @@ impl RootView {
         p: &'static Palette,
         log_filter_focused: bool,
         design_input_focused: bool,
+        viewport: [f32; 2],
     ) -> E
     where
         E: gpui::ParentElement + gpui::Styled + gpui::prelude::Element,
@@ -59,7 +58,7 @@ impl RootView {
                                 .cz
                                 .customize_contrib
                                 .as_deref()
-                                .is_some_and(crate::ui::chat_webview::has_html);
+                                .is_some_and(crate::host::webview_documents::has_html);
                             let contrib_body = if let Some(state) = crate::web::unavailable() {
                                 div()
                                     .relative()
@@ -72,9 +71,8 @@ impl RootView {
                                 // а общий /czShared раздела не содержит — вью
                                 // не поднимался и страница была пустой. Ensure
                                 // идемпотентен (как в webview_body_dyn).
-                                let contrib_id = crate::ui::webview_body::static_view_id(
-                                    self.cz.customize_contrib.as_deref().unwrap_or_default(),
-                                );
+                                let contrib_id =
+                                    self.cz.customize_contrib.as_deref().unwrap_or_default();
                                 #[cfg(windows)]
                                 if crate::web::enabled() {
                                     crate::web::ensure_html_view(contrib_id);
@@ -99,12 +97,14 @@ impl RootView {
                                 // загрузки, что и в панелях: реальные секунды
                                 // и попытки, иначе подписи не появятся вовсе.
                                 let id = self.cz.customize_contrib.clone().unwrap_or_default();
+                                let owner = crate::host::webview_owner::key(&id);
                                 let secs = self
                                     .view_resolve_start
-                                    .get(&id)
+                                    .get(&owner)
                                     .map(|t| t.elapsed().as_secs())
                                     .unwrap_or(0);
-                                let tries = self.view_resolve_tries.get(&id).copied().unwrap_or(0);
+                                let tries =
+                                    self.view_resolve_tries.get(&owner).copied().unwrap_or(0);
                                 div()
                                     .relative()
                                     .size_full()
@@ -139,6 +139,7 @@ impl RootView {
                                 self.theme == kamin_theme::ThemeKind::Light,
                                 &self.tx,
                                 p,
+                                viewport,
                             )
                         },
                     )

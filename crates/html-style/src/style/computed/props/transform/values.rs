@@ -40,7 +40,7 @@ pub(super) fn transform_value_valid(mut raw: &str, vcx: ValueCx<'_>) -> bool {
                 !matches!(
                     l,
                     Len::Auto | Len::MinContent | Len::MaxContent | Len::FitContent
-                ) && (percent || !matches!(l, Len::Pct(_)))
+                ) && (percent || !l.has_percentage(vcx))
             })
         };
         let valid = match name.as_str() {
@@ -77,10 +77,11 @@ pub(super) fn origin_valid(v: &str, vcx: ValueCx<'_>) -> bool {
     super::super::background::values::position_valid(&xy, vcx)
         && (words.len() < 3
             || Len::parse(&words[2], vcx).is_some_and(|l| {
-                !matches!(
-                    l,
-                    Len::Pct(_) | Len::Auto | Len::MinContent | Len::MaxContent | Len::FitContent
-                )
+                !l.has_percentage(vcx)
+                    && !matches!(
+                        l,
+                        Len::Auto | Len::MinContent | Len::MaxContent | Len::FitContent
+                    )
             }))
 }
 

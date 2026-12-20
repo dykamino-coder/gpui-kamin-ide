@@ -99,7 +99,7 @@ mod tests {
     #[test]
     fn lockfile_held_without_write_share_is_busy() {
         use std::os::windows::fs::OpenOptionsExt as _;
-        let dir = std::env::temp_dir().join(format!("kamin-probe-{}", std::process::id()));
+        let dir = crate::test_temp::dir("kamin-probe");
         std::fs::create_dir_all(&dir).unwrap();
         assert!(!busy(&dir), "no lockfile");
         let lock = dir.join("lockfile");

@@ -43,7 +43,8 @@ describe('session plugin launch args', () => {
   })
 
   it('stays connected to the production session spawn path', () => {
-    const sessionCore = fs.readFileSync(new URL('./session-core.ts', import.meta.url), 'utf-8')
+    // The Claude driver spawns the session CLI (engine-drivers.ts).
+    const sessionCore = fs.readFileSync(new URL('./claude-launch.ts', import.meta.url), 'utf-8')
     expect(sessionCore).toMatch(/buildSessionClaudeArgs\(\s*config,\s*settingsDir,\s*cliSettingsFile,?\s*\)/)
   })
 })

@@ -3,6 +3,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { readMatrix } from './capability-matrix.js'
 
 // No CI job builds workspace/Dockerfile, so a new cross-package import from the
 // bundled sources silently breaks the documented image build. Every relative
@@ -31,8 +32,11 @@ function sourceFiles(dir: string): string[] {
 
 test('workspace Dockerfile build stage copies every directory the bundled sources import', () => {
   const sources = buildStageCopySources()
-  const covered = (rel: string) => sources.some((src) => src === rel || (src.endsWith('/') && `${rel}/`.startsWith(src)))
-  const bundled = ['webview/src', 'browser-client/src', 'workspace/src', 'extension/src']
+  const covered = (rel: string) => sources.some((src) => src === rel || src === rel + '.ts' || (src.endsWith('/') && `${rel}/`.startsWith(src)))
+  const bundled = [
+    'webview/src', 'webview/shared', 'workspace/src', 'extension/src',
+    'server/src/shared', 'packages',
+  ]
     .map((dir) => `extensions/claude-bridge/${dir}`)
   for (const dir of bundled) assert.ok(covered(`${dir}/`), `${dir} is copied`)
   const missing = new Set<string>()
@@ -46,4 +50,36 @@ test('workspace Dockerfile build stage copies every directory the bundled source
     }
   }
   assert.deepEqual([...missing], [])
+})
+
+test('bundled sources are included in both Podman context and Linux browser fixtures', () => {
+  const rules = readFileSync(path.join(workspaceDir, 'containerignore'), 'utf8').split(/\r?\n/)
+  const fixtureRoots: string[] = JSON.parse(readFileSync(path.join(workspaceDir, 'acceptance/container-sources.json'), 'utf8'))
+  for (const source of buildStageCopySources()) {
+    if (!source.endsWith('/') && !source.endsWith('.ts')) continue
+    const root = source.replace(/\/$/, '')
+    const rule = source.endsWith('/') ? root + '/**' : root
+    assert.ok(rules.includes('!' + rule), root + ' must be in the build context')
+    assert.ok(fixtureRoots.includes(root), root + ' must reach the browser runner')
+  }
+})
+
+test('Linux fixture includes package metadata, advertised tools and browser capability evidence', () => {
+  const roots: string[] = JSON.parse(readFileSync(path.join(workspaceDir, 'acceptance/container-sources.json'), 'utf8'))
+  const matrix = readMatrix()
+  const files = new Set([
+    'server/package.json',
+    'packages/contracts/mcp-tools.ts',
+    'packages/contracts/mcp-tools-shell.ts',
+    'server/src/shared/shell-limits.ts',
+  ])
+  for (const row of matrix.rows) if (row.evidence) files.add(row.evidence)
+  for (const item of [...Object.values(matrix.providers), ...Object.values(matrix.requirements)]) {
+    if (item.file) files.add(item.file)
+    if (item.test) files.add(item.test)
+  }
+  for (const file of files) {
+    const source = 'extensions/claude-bridge/' + file
+    assert.ok(roots.some(root => source === root || source.startsWith(root + '/')), 'Missing fixture input ' + source)
+  }
 })

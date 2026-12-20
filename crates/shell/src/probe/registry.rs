@@ -1,40 +1,40 @@
-//! Реестр bounds для kamin-probe (plan/96 §2.1): каждый трекаемый регион
+//! Реестр bounds для kamin-probe: каждый трекаемый регион
 //! кладёт свои экранные границы на каждый prepaint через canvas-хук
 //! (приём Zed для снятия bounds). Читается probe-потоком без прыжка в UI.
 
 use std::collections::HashMap;
-use std::sync::{LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use gpui::prelude::*;
 use gpui::{Bounds, Pixels, canvas};
 use serde_json::{Value, json};
 
-static REGISTRY: LazyLock<Mutex<HashMap<&'static str, [f32; 4]>>> =
+static REGISTRY: LazyLock<Mutex<HashMap<String, [f32; 4]>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
 /// Когда регион последний раз ПОКРАСИЛСЯ (paint-фаза, не prepaint).
 /// Диагностика «карта пропала»: prepaint резервирует место и пишет bounds,
 /// а вот пропуск paint-фазы иначе снаружи не виден (жалоба «нижняя карта
 /// пропадает» — на скрине место есть, пикселей нет).
-static PAINTED: LazyLock<Mutex<HashMap<&'static str, std::time::Instant>>> =
+static PAINTED: LazyLock<Mutex<HashMap<String, std::time::Instant>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
 /// Когда регион последний раз проходил prepaint (место в раскладке есть).
-static PREPAINTED: LazyLock<Mutex<HashMap<&'static str, std::time::Instant>>> =
+static PREPAINTED: LazyLock<Mutex<HashMap<String, std::time::Instant>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
-fn record(id: &'static str, bounds: Bounds<Pixels>) {
+fn record(id: &str, bounds: Bounds<Pixels>) {
     let rect = [
         f32::from(bounds.origin.x),
         f32::from(bounds.origin.y),
         f32::from(bounds.size.width),
         f32::from(bounds.size.height),
     ];
-    REGISTRY.lock().unwrap().insert(id, rect);
+    REGISTRY.lock().unwrap().insert(id.to_owned(), rect);
     PREPAINTED
         .lock()
         .unwrap()
-        .insert(id, std::time::Instant::now());
+        .insert(id.to_owned(), std::time::Instant::now());
 }
 
 /// Сторож «место есть — краски нет»: карта прошла prepaint только что, а
@@ -77,9 +77,11 @@ pub fn paint_watchdog() {
 
 /// Невидимый absolute-элемент на всю площадь родителя: пишет bounds
 /// родителя в реестр. Вставлять `.child(probe_area("id"))` в трекаемый div.
-pub fn probe_area(id: &'static str) -> impl IntoElement {
+pub fn probe_area(id: impl Into<String>) -> impl IntoElement {
+    let id = id.into();
+    let prepaint_id = id.clone();
     canvas(
-        move |bounds, _window, _cx| record(id, bounds),
+        move |bounds, _window, _cx| record(&prepaint_id, bounds),
         move |_bounds, _state, _window, _cx| {
             PAINTED
                 .lock()
@@ -115,9 +117,9 @@ pub fn metric(id: &str) -> Option<Value> {
     let map = REGISTRY.lock().unwrap();
     let painted = PAINTED.lock().unwrap();
     map.iter()
-        .find(|(k, _)| **k == id)
+        .find(|(k, _)| k.as_str() == id)
         .map(|(k, [x, y, w, h])| {
-            let age = painted.get(*k).map(|t| t.elapsed().as_millis() as u64);
+            let age = painted.get(k).map(|t| t.elapsed().as_millis() as u64);
             json!({"x": x, "y": y, "w": w, "h": h, "paint_age_ms": age})
         })
 }
@@ -148,7 +150,7 @@ pub fn overlay_states() -> Vec<&'static str> {
 /// Снимок выделения дерева для probe: (выбранные пути, якорь Shift).
 /// Замер ширины строки шейпером: probe кладёт запрос, кадр считает, probe
 /// читает результат. Пиксельный поиск по кадру трижды находил соседнюю
-/// строку — точную ширину даёт только сам шейпер (ц.32).
+/// строку — точную ширину даёт только сам шейпер.
 pub struct ShapeReq {
     pub text: String,
     pub size: f32,
@@ -179,13 +181,19 @@ pub fn shape_result() -> Option<(String, f32)> {
     SHAPE_RES.lock().unwrap().clone()
 }
 
-static TREE_SEL: std::sync::LazyLock<std::sync::Mutex<(Vec<String>, Option<String>)>> =
-    std::sync::LazyLock::new(|| std::sync::Mutex::new((Vec::new(), None)));
+type TreeSelection = (Arc<[String]>, Option<String>);
+static TREE_SEL: LazyLock<Mutex<TreeSelection>> = LazyLock::new(Mutex::default);
 
-pub fn record_tree_selection(sel: Vec<String>, anchor: Option<String>) {
+pub fn record_tree_selection(sel: Arc<[String]>, anchor: Option<String>) {
     *TREE_SEL.lock().unwrap() = (sel, anchor);
 }
 
-pub fn tree_selection() -> (Vec<String>, Option<String>) {
+pub fn tree_selection() -> TreeSelection {
     TREE_SEL.lock().unwrap().clone()
+}
+
+pub(crate) fn forget(id: &str) {
+    REGISTRY.lock().unwrap().remove(id);
+    PAINTED.lock().unwrap().remove(id);
+    PREPAINTED.lock().unwrap().remove(id);
 }

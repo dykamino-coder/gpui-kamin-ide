@@ -22,7 +22,6 @@ impl Element {
             node_id: 0,
             attrs: Vec::new(),
             anim: None,
-            hover: None,
             first_letter: None,
             first_line: None,
         }

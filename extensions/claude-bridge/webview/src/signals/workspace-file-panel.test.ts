@@ -1,16 +1,21 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { batch } from '@preact/signals'
-import type { FilePanelState } from '../../shared/file-panel-state'
+import type { TabInfo } from '@kamin/bridge-contracts/types'
+import type { FilePanelState } from '@kamin/bridge-contracts/file-panel-state'
 
 const host = vi.hoisted(() => ({ receivers: new Set<(frame: unknown) => void>(), postMessage: vi.fn() }))
-vi.mock('@bridge/storage', () => ({ storage: { getItem: () => null, setItem: vi.fn(), removeItem: vi.fn() } }))
-vi.mock('../lib/webview-api', () => ({ vscodeApi: {
+const getItem = vi.hoisted(() => vi.fn((_key: string): string | null => null))
+vi.mock('@bridge/storage', () => ({ storage: { getItem, setItem: vi.fn(), removeItem: vi.fn() } }))
+vi.mock('../lib/webview-api', () => ({
+  sendToWorkspaceHost: (api: { postMessage(message: unknown): void }, channel: string, ...args: unknown[]) => api.postMessage({ kind: 'send', channel, args }),
+  vscodeApi: {
   postMessage: host.postMessage,
   onHostMessage: (fn: (frame: unknown) => void) => { host.receivers.add(fn); return () => host.receivers.delete(fn) },
 } }))
 import { installWorkspaceFilePanel } from './workspace-file-panel'
-import { activeTabId } from './tabs'
-import { activeFileByTab, activeSelectionByTab, attachActiveFile, closeFileInTab, openFileInTab,
+import { activeTabId, tabs } from './tabs'
+import { forgetTabSignals } from './tab-lifetime'
+import { activeSelection, activeFileByTab, activeSelectionByTab, attachActiveFile, closeFileInTab, openFileInTab,
   openFilesByTab, previewModeByPath, setActiveSelection, setPreviewMode } from './file-viewer'
 
 let cleanup = () => {}
@@ -18,9 +23,9 @@ afterEach(() => {
   cleanup(); cleanup = () => {}
   batch(() => {
     openFilesByTab.value = new Map(); activeFileByTab.value = new Map(); activeSelectionByTab.value = new Map()
-    previewModeByPath.value = new Map(); attachActiveFile.value = false; activeTabId.value = null
+    previewModeByPath.value = new Map(); attachActiveFile.value = false; activeTabId.value = null; tabs.value = []
   })
-  vi.restoreAllMocks(); vi.clearAllMocks()
+  getItem.mockReset(); vi.restoreAllMocks(); vi.clearAllMocks()
 })
 const state = (): FilePanelState => ({ version: 1, tabs: {
   one: { files: ['/workspace/b.html', '/workspace/a.txt'], active: '/workspace/a.txt',
@@ -38,7 +43,7 @@ it('restores all control maps before publishing changes, without feeding sync ba
   expect(host.postMessage).not.toHaveBeenCalled()
   snapshot(state())
   expect([...openFilesByTab.value]).toEqual([
-    ['one', [{ path: '/workspace/b.html', mtimeMs: 0, dirty: false }, { path: '/workspace/a.txt', mtimeMs: 0, dirty: false }]], ['two', []],
+    ['one', ['/workspace/b.html', '/workspace/a.txt']], ['two', []],
   ])
   expect(activeFileByTab.value.get('one')).toBe('/workspace/a.txt')
   expect(activeSelectionByTab.value.get('one')).toEqual(state().tabs.one.selection)
@@ -67,11 +72,56 @@ it('restores all control maps before publishing changes, without feeding sync ba
   expect(host.postMessage).toHaveBeenCalledTimes(before)
 })
 
+it.each([null, '/workspace/previous.txt'])('keeps host selection over delayed legacy recovery of %s', previous => {
+  activeTabId.value = 'one'
+  getItem.mockReturnValue(JSON.stringify({ conv: { openFiles: previous ? [previous] : [], activeFile: previous } }))
+  cleanup = installWorkspaceFilePanel()
+  snapshot(state())
+  tabs.value = [{ id: 'one', conversationId: 'conv' } as TabInfo]
+  expect(activeFileByTab.peek().get('one')).toBe('/workspace/a.txt')
+  expect(activeSelection.value).toEqual(state().tabs.one.selection)
+  expect(host.postMessage).not.toHaveBeenCalled()
+  forgetTabSignals('one')
+  expect(activeSelection.value).toBeNull()
+  expect(sent().tabs).toEqual({ two: state().tabs.two })
+})
+
+it('drops the active selection on file close and never attaches it to the next file', () => {
+  activeTabId.value = 'one'
+  cleanup = installWorkspaceFilePanel()
+  snapshot(state())
+  closeFileInTab('one', '/workspace/a.txt')
+  expect(activeSelection.value).toBeNull()
+  expect(host.postMessage).toHaveBeenCalledOnce()
+  expect(sent().tabs.one.active).toBe('/workspace/b.html')
+})
+
+it('skips malformed persisted paths without preventing the next chat from restoring', () => {
+  getItem.mockReturnValue(JSON.stringify({ bad: {}, other: { openFiles: ['/workspace/other.txt'] } }))
+  tabs.value = ['bad', 'other'].map(id => ({ id, conversationId: id } as TabInfo))
+  expect(activeFileByTab.peek().has('bad')).toBe(false)
+  expect(activeFileByTab.peek().get('other')).toBe('/workspace/other.txt')
+  for (const id of ['bad', 'other']) forgetTabSignals(id)
+})
+
+it('reads legacy paths once per lifetime even on frequent tab updates', () => {
+  getItem.mockReturnValue(JSON.stringify({ old: { openFiles: ['/workspace/a.txt'], activeFile: null } }))
+  const tab = { id: 'old-tab', conversationId: 'old' } as TabInfo
+  for (let i = 0; i < 100; i++) tabs.value = [{ ...tab, label: String(i) }]
+  expect(getItem).toHaveBeenCalledTimes(1)
+  expect(activeFileByTab.peek().get(tab.id)).toBe('/workspace/a.txt')
+  tabs.value = []
+  forgetTabSignals(tab.id)
+  tabs.value = [tab]
+  expect(getItem).toHaveBeenCalledTimes(2)
+  forgetTabSignals(tab.id)
+})
+
 it('keeps legacy watch-list recovery but honors an explicitly empty retained panel', () => {
   activeTabId.value = 'one'
   cleanup = installWorkspaceFilePanel()
   snapshot()
-  expect(openFilesByTab.value.get('one')?.map(f => f.path)).toEqual(['/workspace/watched-but-closed'])
+  expect(openFilesByTab.value.get('one')).toEqual(['/workspace/watched-but-closed'])
   const empty = state(); empty.tabs.one = { files: [], active: null, selection: null }
   snapshot(empty)
   expect(openFilesByTab.value.get('one')).toEqual([])

@@ -2,33 +2,18 @@
 // MCP tool call flow (server ↔ client host)
 // ============================================================================
 
-export interface McpToolRequest {
-  requestId: string
-  sessionId: string
-  toolName: string
-  input: Record<string, unknown>
-}
-
-export interface McpToolResponse {
-  requestId: string
-  result: unknown
-  durationMs: number
-}
-
-export interface McpToolDenied {
-  requestId: string
-  reason: string
-}
-
 // ---------------------------------------------------------------------------
 // MCP pending call tracking
 // ---------------------------------------------------------------------------
 
 export interface PendingMcpCall {
+  taskCompletionHook?: boolean
+  taskCreationHook?: boolean
   resolve: (result: unknown) => void
   reject: (error: Error) => void
   timer: ReturnType<typeof setTimeout> | null
-  retryTimer?: ReturnType<typeof setInterval>
+  retryWait?: () => void
+  onProgress?: (step: number) => void
   toolName: string
   createdAt: number
   /** Session that owns this call — lets the reaper skip sessions with
@@ -47,4 +32,6 @@ export interface PendingMcpCall {
    *  socket is redelivered when the currently bound client reports that it
    *  does not hold it (INC-2026-0093). */
   deliveredTo?: unknown
+  /** A read-only call lost with its client process was already sent once to the next one. */
+  rerunLost?: boolean
 }

@@ -1,5 +1,6 @@
+import { resultChars, type ToolResult } from '../../lib/tool-result-cache'
 import type { JSX } from 'preact'
-import { useState } from 'preact/hooks'
+import { useStepExpansion } from './step-expansion'
 import { JsonlToolIcon } from './JsonlToolIcon'
 import { formatTokens } from './utils'
 import { EditToolRender } from './tool-renderers/EditToolRender'
@@ -10,16 +11,15 @@ import { TaskCreateRender, TaskUpdateRender } from './tool-renderers/TaskRender'
 import { AskUserQuestionRender } from './tool-renderers/AskUserQuestionRender'
 import { AgentToolRender } from './tool-renderers/AgentToolRender'
 import { GenericToolInput } from './tool-renderers/GenericToolInput'
+import { ToolResultBlock } from './ToolResultBlock'
 
 function truncate(s: string, max: number): string {
   return s.length > max ? s.slice(0, max) + '...' : s
 }
 
-/** Normalise MCP-prefixed tool names (`mcp__<server>__<tool>`) so the
- *  specialised renderers hit the Bash/Edit/Write/TodoWrite branches
- *  regardless of whether the tool came from CLI's built-ins or from our
- *  own `user-tools` MCP server. Returns both the short name and the
- *  MCP server tag so the header can still show provenance. */
+/** Split canonical MCP-prefixed tool names (`mcp__<server>__<tool>`).
+ *  Engine-specific names (Antigravity `mcp_bridge_*` / `call_mcp_tool`, Codex
+ *  `commandExecution`) are normalized on the server before reaching webview. */
 function parseToolName(raw: string): { short: string; server?: string } {
   const m = raw.match(/^mcp__([^_]+(?:_[^_]+)*)__(.+)$/)
   if (m) return { short: m[2] ?? raw, server: m[1] }
@@ -56,7 +56,7 @@ interface JsonlToolUseProps {
   toolName: string
   toolUseId: string
   input: any
-  result?: { content: string; isError: boolean }
+  result?: ToolResult
 }
 
 /** Pick a tool-specific input renderer. Fallback = pretty JSON. Tools
@@ -102,16 +102,13 @@ function renderToolBody(toolName: string, input: any): JSX.Element {
   }
 }
 
-function renderResultBody(toolName: string, result: { content: string; isError: boolean }): JSX.Element {
-  if (toolName === 'Bash' || toolName === 'PowerShell') {
+function renderResultBody(toolName: string, result: ToolResult): JSX.Element {
+  if (typeof result.content === 'string' && (toolName === 'Bash' || toolName === 'PowerShell')) {
     return <BashResultRender text={result.content} isError={result.isError} />
   }
   return (
     <div class="result-body" style={result.isError ? 'color:var(--accent-red)' : undefined}>
-      {result.content.length > 2000
-        ? result.content.slice(0, 2000) + '\n... (truncated)'
-        : result.content
-      }
+      <ToolResultBlock block={{ type: 'tool_result', content: result.content, is_error: result.isError, _fullLen: result.fullLen }} />
     </div>
   )
 }
@@ -127,8 +124,8 @@ export function JsonlToolUse({ toolName, toolUseId, input, result }: JsonlToolUs
   // Dispatch key = MCP-stripped short name. Falls through to the raw
   // name if there's no MCP prefix, so built-in tools work unchanged.
   const { short: shortName, server } = parseToolName(toolName)
-  const [expanded, setExpanded] = useState(AUTO_EXPAND_TOOLS.has(shortName))
-  const [resultExpanded, setResultExpanded] = useState(false)
+  const [expanded, setExpanded] = useStepExpansion(`tool-${toolUseId}`, AUTO_EXPAND_TOOLS.has(shortName))
+  const [resultExpanded, setResultExpanded] = useStepExpansion(`result-${toolUseId}`)
   // ── Streaming-aware placeholders ─────────────────────────────────────
   // Live MITM-proxy stream: input arrives as `input_json_delta` chunks.
   // Until `content_block_stop` we cannot JSON.parse — so the synthesizer
@@ -185,7 +182,7 @@ export function JsonlToolUse({ toolName, toolUseId, input, result }: JsonlToolUs
         {server && (
           <span
             title={`Provided by MCP server "${server}"`}
-            style="margin-left:6px;padding:1px 6px;border-radius:var(--radius-xs);background:var(--tint-purple-medium);color:var(--accent-purple);font-size:9px;font-weight:600;letter-spacing:0.03em;text-transform:uppercase;flex-shrink:0"
+            style="margin-left:6px;padding:1px 6px;border-radius:var(--radius-xs);background:var(--tint-purple-medium);color:var(--accent-purple);font-size:var(--fs-xs);font-weight:600;letter-spacing:0.03em;text-transform:uppercase;flex-shrink:0"
           >{server}</span>
         )}
         {summary && <span class="tool-summary">{summary}</span>}
@@ -204,8 +201,8 @@ export function JsonlToolUse({ toolName, toolUseId, input, result }: JsonlToolUs
               <i class={result.isError ? 'fas fa-circle-xmark' : 'fas fa-chevron-right'} style={result.isError ? 'color:var(--accent-red)' : undefined} />
             </span>
             {' '}Result{' '}
-            <span style={`color:${result.isError ? 'var(--accent-red)' : 'var(--text-disabled)'};font-size:10px`}>
-              {formatTokens(result.content.length)} chars
+            <span style={`color:${result.isError ? 'var(--accent-red)' : 'var(--text-disabled)'};font-size:var(--fs-xs)`}>
+              {formatTokens(result.fullLen ?? resultChars(result.content))} chars
             </span>
           </div>
           {resultExpanded && renderResultBody(shortName, result)}

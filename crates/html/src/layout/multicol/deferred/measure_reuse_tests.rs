@@ -2,7 +2,7 @@
 //! once per frame: prepaint takes the columns of the final measure.
 //! Counted with `crate::work`; run with `--features work-counters`.
 
-use crate::layout::multicol::work_frame::{frame_work, total};
+use super::super::work_frame::{frame_work, total};
 use crate::work::Counter;
 
 fn page(items: usize) -> String {

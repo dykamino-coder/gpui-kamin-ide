@@ -1,0 +1,12 @@
+{
+  "$schema": "https://unpkg.com/knip@5/schema.json",
+  "entry": ["src/index.ts"],
+  "project": [
+    "src/**/*.{ts,mts}",
+    "!**/*.{test,test-support,difftest}.{ts,mts}"
+  ],
+  "paths": { "@kaminide/host-compat": ["../packages/host/shim/host-compat.ts"] },
+  "ignoreExportsUsedInFile": true,
+  "include": ["files", "exports", "types", "duplicates"],
+  "vitest": false
+}

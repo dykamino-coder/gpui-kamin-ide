@@ -1,0 +1,19 @@
+{
+  "$schema": "https://unpkg.com/knip@5/schema.json",
+  "entry": [
+    "src/chat-root.tsx",
+    "src/customize-root.tsx",
+    "src/tools-root.tsx",
+    "src/browser/browser-entry.ts",
+    "src/browser/terminal-colors.ts",
+    "test/**/*.{ts,tsx,mts}",
+    "src/**/*.test.{ts,tsx}",
+    "src/**/*.difftest.mts"
+  ],
+  "project": ["src/**/*.{ts,tsx,mts}", "shared/**/*.{ts,mts}"],
+  "ignore": ["shared/**"],
+  "ignoreDependencies": ["@rspack/core", "@rspack/dev-server", "@rspack/plugin-react-refresh", "webpack-dev-server"],
+  "ignoreExportsUsedInFile": true,
+  "tags": ["-lintignore"],
+  "include": ["files", "exports", "types", "duplicates", "dependencies", "unlisted"]
+}

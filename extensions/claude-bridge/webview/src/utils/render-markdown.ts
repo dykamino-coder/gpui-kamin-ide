@@ -1,6 +1,8 @@
 import hljs from 'highlight.js/lib/common'
 import '../theme/components/markdown.css'
+import { isBrowserHost } from '../lib/webview-api'
 import { extractBlockquotes } from './render-markdown-quotes'
+import { timedMarkdown } from '../lib/chat-perf'
 
 // Bounded LRU cache so repeatedly re-rendering the same message text
 // (Preact re-renders the JSONL viewer on every scroll/reflow) doesn't keep
@@ -110,7 +112,18 @@ function withTagsMasked(html: string, run: (masked: string) => string): string {
   return run(masked).replace(unmask, (_m, i: string) => tags[Number(i)] ?? '')
 }
 
-function linkify(text: string): string {
+function linkify(text: string, workspaceLinks: boolean): string {
+  const locations: string[] = []
+  if (workspaceLinks) {
+    text = text.replace(
+      /\[([^\]\n]+)\]\((?:&lt;((?:file:\/\/\/|\/)?[a-z]:[\\/][^<>\n]*?)&gt;|((?:file:\/\/\/|\/)?[a-z]:[\\/][^()<>\n]+))\)/gi,
+      (_match, label: string, wrapped: string | undefined, plain: string | undefined) => {
+        const target = escapeAttr((wrapped ?? plain ?? '').trim())
+        locations.push('<a href="#" data-workspace-location="' + target + '" class="workspace-location">' + label + '</a>')
+        return '\x00WORKSPACE' + (locations.length - 1) + '\x00'
+      },
+    )
+  }
   text = text.replace(
     /\[([^\]]+)\]\((https?:\/\/[^)\s]+|mailto:[^)\s]+|www\.[^)\s]+)\)/g,
     (_m, label: string, url: string) => extAnchor(stripUrlTrail(url), label),
@@ -122,15 +135,17 @@ function linkify(text: string): string {
     const clean = stripUrlTrail(url)
     return pre + extAnchor(clean, clean) + url.slice(clean.length)
   })
-  return text
+  return text.replace(/\x00WORKSPACE(\d+)\x00/g, (_match, index: string) => locations[Number(index)] ?? '')
 }
 
 /** Simple markdown to HTML renderer for skill/agent content with syntax highlighting */
-export function renderMarkdown(md: string): string {
+export function renderMarkdown(md: string, options?: { workspaceLinks?: boolean }): string {
   // Limit input size to prevent ReDoS and excessive rendering
   if (md.length > 100000) return '<p>Content too large to render</p>'
 
-  const cached = cacheGet(md)
+  const workspaceLinks = options?.workspaceLinks === true && !isBrowserHost()
+  const key = (workspaceLinks ? 'chat:' : 'text:') + md
+  const cached = cacheGet(key)
   if (cached !== undefined) return cached
 
   // Normalize line endings — mixed CRLF/CR causes the paragraph splitter to
@@ -145,18 +160,18 @@ export function renderMarkdown(md: string): string {
   // Strip YAML frontmatter
   text = text.replace(/^---\s*\n[\s\S]*?\n---\s*\n?/, '')
 
-  const rendered = renderBlocks(text, 0)
-  cacheSet(md, rendered)
+  const rendered = timedMarkdown(() => renderBlocks(text, 0, workspaceLinks))
+  cacheSet(key, rendered)
   return rendered
 }
 
-function renderBlocks(text: string, quoteDepth: number): string {
+function renderBlocks(text: string, quoteDepth: number, workspaceLinks: boolean): string {
   // Цитаты разбираются до inline-разметки и хранятся так же, как блоки кода:
   // последующие замены не должны менять уже отрендеренное содержимое контейнера.
   const codeBlocks: string[] = []
   if (quoteDepth < 64) {
     text = extractBlockquotes(text, (body) => {
-      codeBlocks.push(`<blockquote>${renderBlocks(body, quoteDepth + 1)}</blockquote>`)
+      codeBlocks.push(`<blockquote>${renderBlocks(body, quoteDepth + 1, workspaceLinks)}</blockquote>`)
       return `\x00CODEBLOCK${codeBlocks.length - 1}\x00`
     })
   }
@@ -170,8 +185,8 @@ function renderBlocks(text: string, quoteDepth: number): string {
     // etc. CSS in legacy-global.css owns the fade-in (.hljs-block:hover →
     // opacity:1), inline style only handles layout.
     const copyBtn = `<button type="button" class="hljs-copy-btn" aria-label="Copy code" data-tooltip="Copy" style="width:26px;height:22px;display:inline-flex;align-items:center;justify-content:center;background:var(--bg-surface);color:var(--text-secondary);border:1px solid var(--bg-overlay);border-radius:var(--radius-xs);cursor:pointer;font-size:11px;padding:0;flex:none"><i class="fas fa-copy" style="pointer-events:none"></i></button>`
-    const headerRow = `<div class="hljs-header" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 8px 4px 12px;${lang ? 'border-bottom:1px solid var(--bg-surface);' : ''}min-height:22px"><span style="font-size:10px;color:var(--text-muted);font-family:monospace;text-transform:lowercase">${lang ? escapeHtml(lang) : ''}</span>${copyBtn}</div>`
-    const html = `<pre class="hljs-block" style="position:relative;background:var(--bg-mantle);overflow-x:auto;font-size:12px;margin:8px 0;padding:0 0 10px;border-radius:var(--radius-sm);">${headerRow}<code class="hljs" style="display:block;background:var(--bg-mantle);color:var(--text-primary);font-family:ui-monospace,'Cascadia Code',Menlo,Consolas,monospace;line-height:1.5;padding:8px 16px 0">${highlighted}</code></pre>`
+    const headerRow = `<div class="hljs-header" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 8px 4px 12px;${lang ? 'border-bottom:1px solid var(--bg-surface);' : ''}min-height:22px"><span style="font-size:var(--fs-xs);color:var(--text-muted);font-family:monospace;text-transform:lowercase">${lang ? escapeHtml(lang) : ''}</span>${copyBtn}</div>`
+    const html = `<pre class="hljs-block" style="position:relative;background:var(--bg-mantle);overflow-x:auto;font-size:var(--fs-code);margin:8px 0;padding:0 0 10px;border-radius:var(--radius-sm);">${headerRow}<code class="hljs" style="display:block;background:var(--bg-mantle);color:var(--text-primary);font-family:ui-monospace,'Cascadia Code',Menlo,Consolas,monospace;line-height:1.5;padding:8px 16px 0">${highlighted}</code></pre>`
     codeBlocks.push(html)
     return `\x00CODEBLOCK${codeBlocks.length - 1}\x00`
   })
@@ -180,7 +195,8 @@ function renderBlocks(text: string, quoteDepth: number): string {
   text = escapeHtml(text)
 
   const CODE_STYLE =
-    'font-family:var(--font-mono);font-size:13px;color:var(--markdown-inline-code);background:var(--bg-surface);padding:2px 10px;border-radius:var(--radius-xs);'
+    'font-family:var(--font-mono);font-size:var(--fs-code);color:var(--markdown-inline-code);background:var(--bg-surface);padding:2px 10px;border-radius:var(--radius-xs);'
+  const inlineCode: string[] = []
   text = text.replace(/`([^`]+)`/g, (_m, inner: string) => {
     // A URL sealed in a backtick — `http://localhost:3094/...` — is the ONE code
     // span worth making clickable: the model wraps action URLs this way, and the
@@ -193,17 +209,18 @@ function renderBlocks(text: string, quoteDepth: number): string {
       const href = /^www\./i.test(inner) ? `https://${inner}` : inner
       return `<a data-ext-link href="${href}" title="${href}" style="${CODE_STYLE}text-decoration:underline;cursor:pointer;">${inner}</a>`
     }
-    return `<code style="${CODE_STYLE}">${inner}</code>`
+    inlineCode.push(`<code style="${CODE_STYLE}">${inner}</code>`)
+    return `\x00INLINE${inlineCode.length - 1}\x00`
   })
 
   // Links: markdown [text](url) + bare URLs → external anchors (data-ext-link).
   // Runs after inline-code so a NON-URL code span stays literal; a URL-only span
   // was already turned into an anchor above, and linkify's preceding-char guard
   // keeps it from being re-linked.
-  text = linkify(text)
+  text = linkify(text, workspaceLinks)
 
   // Headers
-  text = text.replace(/^#### (.+)$/gm, '<h4 style="font-size:13px;color:var(--text-primary);margin:8px 0 2px;">$1</h4>')
+  text = text.replace(/^#### (.+)$/gm, '<h4 style="font-size:var(--fs-sm);color:var(--text-primary);margin:8px 0 2px;">$1</h4>')
   text = text.replace(
     /^### (.+)$/gm,
     '<h3 style="font-size: var(--fs-md);color:var(--text-primary);margin:10px 0 4px;">$1</h3>',
@@ -290,7 +307,7 @@ function renderBlocks(text: string, quoteDepth: number): string {
         .map((c) => c.trim())
 
     let html =
-      '<table style="border-collapse:separate;border-spacing:0;width:max-content;margin:8px 0;font-size:12px;background:var(--bg-mantle);border-radius:var(--radius-sm);">'
+      '<table style="border-collapse:separate;border-spacing:0;width:max-content;margin:8px 0;font-size:var(--fs-sm);background:var(--bg-mantle);border-radius:var(--radius-sm);">'
     if (headerRow) {
       html +=
         '<thead><tr>' +
@@ -356,5 +373,5 @@ function renderBlocks(text: string, quoteDepth: number): string {
   // Восстановить контейнеры одним проходом, не разбирая их содержимое повторно.
   text = text.replace(/\x00CODEBLOCK(\d+)\x00/g, (_m, idx) => codeBlocks[Number(idx)] ?? '')
 
-  return text
+  return text.replace(/\x00INLINE(\d+)\x00/g, (_m, i: string) => inlineCode[Number(i)] ?? '')
 }

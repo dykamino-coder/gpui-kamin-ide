@@ -50,33 +50,6 @@ function readToken(token: string, fallback: string): string {
   } catch { return fallback }
 }
 
-/** Live snapshot of the agent palette. Indexed access + `.length` +
- *  `.map` + iteration all read CSS variables fresh AND touch the theme
- *  signal so consumers re-render on theme flip. */
-export const AGENT_PALETTE: readonly string[] = new Proxy([] as string[], {
-  get(_t, prop) {
-    if (prop === 'length') return PALETTE_TOKENS.length
-    // Touch the signal so any JSX using indexed access re-renders.
-    void resolvedTheme.value
-    if (typeof prop === 'string' && /^\d+$/.test(prop)) {
-      const i = Number(prop)
-      return readToken(PALETTE_TOKENS[i] ?? '', FALLBACKS[i] ?? '#888')
-    }
-    if (prop === Symbol.iterator) {
-      return function* () {
-        for (let i = 0; i < PALETTE_TOKENS.length; i++) {
-          yield readToken(PALETTE_TOKENS[i]!, FALLBACKS[i]!)
-        }
-      }
-    }
-    if (prop === 'map') {
-      return (fn: (v: string, i: number) => unknown) =>
-        PALETTE_TOKENS.map((tok, i) => fn(readToken(tok, FALLBACKS[i]!), i))
-    }
-    return undefined
-  },
-})
-
 function hashString(str: string): number {
   let hash = 0
   for (let i = 0; i < str.length; i++) {

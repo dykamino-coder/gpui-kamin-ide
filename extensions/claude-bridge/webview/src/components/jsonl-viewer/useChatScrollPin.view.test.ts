@@ -14,7 +14,10 @@ vi.mock('preact/hooks', () => ({
 }))
 vi.mock('../../signals/tabs', () => ({ activeTabId: { value: 'tab' } }))
 vi.mock('../../signals/ui', () => ({ chatAtBottom: { value: true } }))
-vi.mock('../../signals/scroll-memory', () => ({ tabScrollMemory: new Map() }))
+vi.mock('../../signals/scroll-memory', () => {
+  const tabScrollMemory = new Map()
+  return { tabScrollMemory, rememberScroll: (id: string, place: unknown) => tabScrollMemory.set(id, place) }
+})
 import { useChatScrollPin } from './useChatScrollPin'
 import { chatAtBottom } from '../../signals/ui'
 
@@ -37,7 +40,7 @@ it('follows the end again when another segment of the same tab is opened (INC-20
   const render = (entries: number[], view: string) => {
     harness.slot = 0; harness.fx = 0; harness.effects = []
     const hook = useChatScrollPin('tab', entries, undefined, view)
-    hook.containerRef.current = { closest: () => host } as unknown as HTMLDivElement
+    hook.containerRef.current = { closest: () => host, querySelectorAll: () => [] } as unknown as HTMLDivElement
     for (const effect of harness.effects) effect()
     flush()
   }
@@ -56,4 +59,21 @@ it('follows the end again when another segment of the same tab is opened (INC-20
   host.scrollHeight = 3000
   render([3, 4], '|')
   expect(host.scrollTop).toBe(2500)
+})
+
+it.each([false, true])('releases the scroll callback on unmount (replaced: %s)', (replaced) => {
+  const page: { __scrollChatToBottom?: () => void } = {}
+  vi.stubGlobal('window', page)
+  vi.stubGlobal('requestAnimationFrame', () => 1)
+  harness.slot = 0
+  harness.fx = 0
+  const hook = useChatScrollPin('tab', [1])
+  const host = { closest: () => host, addEventListener() {}, removeEventListener() {} }
+  hook.containerRef.current = host as unknown as HTMLDivElement
+  const cleanups = harness.effects.map(effect => effect())
+  expect(page.__scrollChatToBottom).toBeTypeOf('function')
+  const next = vi.fn()
+  if (replaced) page.__scrollChatToBottom = next
+  for (const cleanup of cleanups) if (typeof cleanup === 'function') cleanup()
+  expect(page.__scrollChatToBottom).toBe(replaced ? next : undefined)
 })

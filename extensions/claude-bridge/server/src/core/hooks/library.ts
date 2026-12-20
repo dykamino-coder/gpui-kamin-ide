@@ -28,7 +28,8 @@ export const HOOK_LIBRARY: HookLibraryTemplate[] = [
     matcher: 'Edit|Write',
     handler: {
       type: 'command',
-      command: 'p=$(cat); f=$(printf "%s" "$p" | jq -r ".tool_input.file_path // empty"); [ -z "$f" ] || prettier --write "$f" 2>/dev/null || true',
+      command:
+        'p=$(cat); f=$(printf "%s" "$p" | jq -r ".tool_input.file_path // empty"); [ -z "$f" ] || prettier --write "$f" 2>/dev/null || true',
       shell: 'bash',
       timeout: 30,
       host: 'local',
@@ -45,7 +46,8 @@ export const HOOK_LIBRARY: HookLibraryTemplate[] = [
     matcher: 'Edit|Write',
     handler: {
       type: 'command',
-      command: 'p=$(cat); f=$(printf "%s" "$p" | jq -r ".tool_input.file_path // empty"); [ -z "$f" ] || eslint --fix "$f" 2>/dev/null || true',
+      command:
+        'p=$(cat); f=$(printf "%s" "$p" | jq -r ".tool_input.file_path // empty"); [ -z "$f" ] || eslint --fix "$f" 2>/dev/null || true',
       shell: 'bash',
       timeout: 30,
       host: 'local',
@@ -76,7 +78,8 @@ export const HOOK_LIBRARY: HookLibraryTemplate[] = [
     event: 'PreCompact',
     handler: {
       type: 'command',
-      command: 'p=$(cat); t=$(printf "%s" "$p" | jq -r ".transcript_path // empty"); [ -z "$t" ] || { mkdir -p ~/.claude/backups && cp "$t" ~/.claude/backups/$(date +%Y%m%d-%H%M%S).jsonl; }',
+      command:
+        'p=$(cat); t=$(printf "%s" "$p" | jq -r ".transcript_path // empty"); [ -z "$t" ] || { mkdir -p ~/.claude/backups && cp "$t" ~/.claude/backups/$(date +%Y%m%d-%H%M%S).jsonl; }',
       shell: 'bash',
       host: 'server',
     },
@@ -110,7 +113,8 @@ export const HOOK_LIBRARY: HookLibraryTemplate[] = [
       prompt: `You are a safety classifier. Examine this Bash command and return JSON {"decision":"block"|"approve","reason":"..."}.\n\nDangerous patterns to block: \`rm -rf /\`, \`rm -rf ~\`, \`sudo rm\`, \`dd of=/dev/\`, fork-bombs, format commands, \`> /dev/sda\`. Approve safe operations.\n\nCommand: $TOOL_INPUT`,
       timeout: 10,
     },
-    rationale: 'Last-line defense before destructive shell commands run. Uses a small fast model for sub-second decision.',
+    rationale:
+      'Last-line defense before destructive shell commands run. Uses a small fast model for sub-second decision.',
     category: 'safety',
     recommendedHost: 'server',
   },
@@ -121,7 +125,8 @@ export const HOOK_LIBRARY: HookLibraryTemplate[] = [
     event: 'PermissionRequest',
     handler: {
       type: 'command',
-      command: 'p=$(cat); n=$(printf "%s" "$p" | jq -r ".tool_name // \"unknown\""); echo "$(date -Iseconds) PERMISSION $n" >> ~/.claude/audit.log',
+      command:
+        'p=$(cat); n=$(printf "%s" "$p" | jq -r ".tool_name // \"unknown\""); echo "$(date -Iseconds) PERMISSION $n" >> ~/.claude/audit.log',
       shell: 'bash',
       host: 'local',
     },
@@ -152,7 +157,8 @@ export const HOOK_LIBRARY: HookLibraryTemplate[] = [
     event: 'SessionStart',
     handler: {
       type: 'command',
-      command: '[ -f ./TODO.md ] && jq -n --arg c "$(cat ./TODO.md)" \'{hookSpecificOutput: {hookEventName: "SessionStart", additionalContext: $c}}\' || true',
+      command:
+        '[ -f ./TODO.md ] && jq -n --arg c "$(cat ./TODO.md)" \'{hookSpecificOutput: {hookEventName: "SessionStart", additionalContext: $c}}\' || true',
       shell: 'bash',
       host: 'local',
     },
@@ -167,7 +173,8 @@ export const HOOK_LIBRARY: HookLibraryTemplate[] = [
     event: 'TaskCompleted',
     handler: {
       type: 'command',
-      command: 'p=$(cat); s=$(printf "%s" "$p" | jq -r ".task_subject // .task_id // empty" 2>/dev/null); echo "$(date -Iseconds) DONE $s" >> ~/.claude/tasks.log',
+      command:
+        'p=$(cat); s=$(printf "%s" "$p" | jq -r ".task_subject // .task_id // empty" 2>/dev/null); echo "$(date -Iseconds) DONE $s" >> ~/.claude/tasks.log',
       shell: 'bash',
       host: 'local',
     },
@@ -176,7 +183,3 @@ export const HOOK_LIBRARY: HookLibraryTemplate[] = [
     recommendedHost: 'local',
   },
 ]
-
-export function findTemplate(id: string): HookLibraryTemplate | undefined {
-  return HOOK_LIBRARY.find(t => t.id === id)
-}

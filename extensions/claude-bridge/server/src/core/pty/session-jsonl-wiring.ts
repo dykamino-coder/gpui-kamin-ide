@@ -3,17 +3,29 @@
 // same slug directory, so both are tailed, replayed, paged and indexed by the
 // one JsonlWatcher. Moved verbatim from createAdmittedSession (session-core).
 import { noteScheduledWakeups } from './scheduled-wakeup'
-import type { AgentEngineId } from '../../shared/agent-events'
+import { notePlanTranscript } from './plan-transcript'
+import { conversationIdentityStamp, declareConversationIdentity } from './session-conversation-identity'
+import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import { debugLog, warnLog } from '../logging'
 import { lifecycleLog } from '../logging/lifecycle'
 import { JsonlWatcher } from './jsonl-watcher'
 import { sessionCliControl } from './session-cli-control'
-import { segmentSubagentsDir, startSegmentPump } from '../conversation/conversation'
+import { startSegmentPump } from '../conversation/conversation'
+import { conversationSubagentsDirs, segmentSubagentsDir } from '../conversation/segment-subagents'
+import { createSingleEngineSwitchMerger } from '../conversation/switch-record'
+import { scheduleConversationSync } from './conversation-sync'
 import { leanEntries } from './jsonl-projection'
-import { sendToClient, socketWritable, trySendToClient } from './session-io'
+import { withBridgeNotices } from './restart-notice'
+import { publishSessionTitle, sendToClient, socketWritable, trySendToClient } from './session-io'
+import { extractTranscriptTitle } from './session-title'
 import { handleJsonlUserEntry } from './session-stats-recorder'
 import { accumulateJsonlStats, resetJsonlStats } from './session-jsonl-stats'
-import type { PtySession, SessionConfig } from './types'
+import { conversationCostPublisher } from './conversation-cost-publisher'
+import type { PtySession, SessionConfig } from '../types/pty'
+import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
+import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
+import { hookNoticeEntries, flushHookNotices } from '../hooks/hook-notices'
+import { noteDisplayedMessages } from '../hooks/message-display'
 
 export interface JsonlWiringHooks {
   /** Persist old→new id when the conversation file changes (auto-compact). */
@@ -21,6 +33,32 @@ export interface JsonlWiringHooks {
   /** Called with every adopted conversation id (proxy usage attribution). */
   onConversationId?(conversationId: string): void
   engine?: AgentEngineId
+  /** A projected thread retains its file across model turns and compaction. */
+  fixedTranscript?: string
+}
+
+/** The client frame for transcript records, one projection for a session's
+ *  watcher and an opening's history preview (session-history-preview.ts).
+ *  `replay: true` marks history/preview batches outside file order: the client
+ *  must not move its mirror cursor by them (records went missing otherwise). */
+export function transcriptFrames(engine: AgentEngineId | undefined, conversation: boolean, sessionId: string) {
+  const switchMerger = createSingleEngineSwitchMerger()
+  return {
+    reset: () => switchMerger.reset(),
+    entries(entries: JsonlEntry[], replay: boolean | undefined, currentFile: string | null) {
+      const merged: JsonlEntry[] =
+        replay && !conversation && capabilitiesOf(engine)?.switchMarkers === 'sidecar' && currentFile
+          ? switchMerger.merge(currentFile, entries)
+          : entries
+      // A turn a server restart cut shows its service row (restart-notice.ts).
+      const withSwitches = replay && currentFile ? withBridgeNotices(currentFile, merged) : merged
+      return {
+        type: 'jsonl:entries' as const,
+        entries: leanEntries(replay ? [...withSwitches, ...hookNoticeEntries(sessionId)] : withSwitches),
+        ...(replay ? { replay: true } : {}),
+      }
+    },
+  }
 }
 
 export function attachSessionJsonlWatcher(
@@ -48,6 +86,20 @@ function startJsonlWatcher(
   hooks: JsonlWiringHooks,
 ): JsonlWatcher {
   const sessionId = session.id
+  // Bind frames to this watcher's file, even while the launcher's next
+  // identity has already been announced and the old tail is being stopped.
+  let identityStamp = conversationIdentityStamp(session)
+  const captureSubagentSender = () => {
+    const owner = identityStamp
+    return (agentName: string, entries: JsonlEntry[], agentId?: string) =>
+      trySendToClient(session.ws, {
+        type: 'jsonl:subagent-entries',
+        ...owner,
+        agentName,
+        agentId,
+        entries: leanEntries(entries),
+      })
+  }
   const { tokenId, userName } = session
   // A multi-engine conversation shows the client its unified log (in the
   // conversation's own directory, already on disk); the engine's native
@@ -56,23 +108,28 @@ function startJsonlWatcher(
   const settingsDir = conversation?.dir ?? session.settingsDir
   if (conversation) {
     startTime = 0
-    session.segmentPump = startSegmentPump(conversation) ?? undefined
+    session.segmentPump = startSegmentPump(conversation, () => scheduleConversationSync(conversation)) ?? undefined
   }
+  const frames = transcriptFrames(hooks.engine, !!conversation, sessionId)
+  // An engine switch hands over the leaving watcher's place in the same file (session-core).
+  const history = session.continuedHistory ?? config.history
+  session.continuedHistory = undefined
   // All watcher callbacks send via session.ws (not the captured ws) so a
   // reattached client keeps receiving entries.
-  const jsonlWatcher = new JsonlWatcher(
+  const jsonlWatcher: JsonlWatcher = new JsonlWatcher(
     startTime,
-    // `replay: true` — батч истории/превью вне файла-порядка: клиент не должен
-    // двигать по нему курсор зеркала (прод-дыра «сообщение не отрисовалось»).
     (entries, replay) => {
       if (!replay) noteScheduledWakeups(session, entries)
-      return trySendToClient(session.ws, {
-        type: 'jsonl:entries',
-        entries: leanEntries(entries),
-        ...(replay ? { replay: true } : {}),
+      if (!replay && capabilitiesOf(hooks.engine)?.planDecisionsInTranscript === true)
+        notePlanTranscript(session, entries)
+      const outcome = trySendToClient(session.ws, {
+        ...frames.entries(entries, replay, jsonlWatcher.getFilePath()),
+        ...identityStamp,
       })
+      if (outcome === 'sent') noteDisplayedMessages(session, entries, replay)
+      return outcome
     },
-    (status) => sendToClient(session.ws, { type: 'jsonl:status', ...status }),
+    (status) => sendToClient(session.ws, { type: 'jsonl:status', ...status, ...identityStamp }),
     (entry) => handleJsonlUserEntry(session, entry),
     settingsDir,
     (conversationId, reason) => {
@@ -82,13 +139,9 @@ function startJsonlWatcher(
       // old→new, чтобы холодный резюм после смерти PTY дошёл до свежего
       // файла, а не воскрешал скомпакченный (инцидент «откат чата»).
       const prev = session.cliConversationId
-      if (prev && prev !== conversationId) {
-        ;(session.conversationAliases ??= []).push(prev)
-        // A resumed conversation is not the successor of the one it replaced:
-        // a compact link would make the old id open the resumed chat.
-        if (reason !== 'resume') hooks.recordCompactLink(prev, conversationId)
-      }
-      session.cliConversationId = conversationId
+      declareConversationIdentity(session, conversationId, reason !== 'resume' ? hooks.recordCompactLink : undefined)
+      identityStamp = conversationIdentityStamp(session)
+      flushHookNotices(session)
       hooks.onConversationId?.(conversationId)
       // INC-2026-0070: every identity the client is told to adopt, old→new.
       // `discovered` with previousRef equal to conversationRef confirms the
@@ -100,7 +153,6 @@ function startJsonlWatcher(
         idSource: reason === 'resume' ? 'resumed' : prev && prev !== conversationId ? 'changed' : 'discovered',
       })
       debugLog('JSONL conversationId discovered', { sessionId, conversationId })
-      sendToClient(session.ws, { type: 'session:conversation-id', sessionId, conversationId })
       // Map JSONL session → PTY token so the JSONL sweeper can attribute
       // jsonl_events rows to the right API token (Stats panel + per-token
       // session list rely on this). DuckDB is async — wrap in a fire-and-
@@ -147,25 +199,37 @@ function startJsonlWatcher(
         }
       })()
     },
-    (agentName, entries, agentId) =>
-      trySendToClient(session.ws, {
-        type: 'jsonl:subagent-entries',
-        agentName,
-        agentId,
-        entries: leanEntries(entries),
-      }),
-    () => resetJsonlStats(session),
-    (entry) => accumulateJsonlStats(session, entry),
+    captureSubagentSender(),
+    () => {
+      frames.reset()
+      resetJsonlStats(session)
+      conversationCostPublisher(session).reset()
+    },
+    (entry, end, file) => {
+      accumulateJsonlStats(session, entry)
+      conversationCostPublisher(session).accept(entry, end, file)
+      const detected = extractTranscriptTitle(entry)
+      if (detected) publishSessionTitle(session, detected.title, detected.source)
+    },
     // Bulk replay only goes out while the CURRENT socket (reattach swaps it)
     // is open and under the replay high-water mark.
     () => socketWritable(session.ws),
-    config.history,
+    history,
+    captureSubagentSender,
   )
-  // Sub-agents of the running engine live under its native session.
-  if (conversation) jsonlWatcher.subagentsDirOf = () => segmentSubagentsDir(conversation)
+  // Sub-agents live under each engine's native session: the reader follows the running one, the index all.
+  if (conversation) {
+    jsonlWatcher.subagentsDirOf = () => segmentSubagentsDir(conversation)
+    jsonlWatcher.childDirsOf = () => conversationSubagentsDirs(conversation)
+  }
+  // A child that started before this engine process ended with its own (INC-2026-0186).
+  jsonlWatcher.processStartedAt = () => session.createdAt?.getTime()
   // Read receipts: the server finds the stored prompt row itself.
   jsonlWatcher.onEntries = (entries) => sessionCliControl(session)?.transcript(entries)
+  jsonlWatcher.onRead = () => sessionCliControl(session)?.output()
   session.jsonlWatcher = jsonlWatcher
-  jsonlWatcher.start()
+  jsonlWatcher.start(conversation ? undefined : hooks.fixedTranscript)
+  // The Agents reader may have opened a subagent before this watcher existed.
+  if (session.subagentSelection) jsonlWatcher.selectSubagent(session.subagentSelection)
   return jsonlWatcher
 }

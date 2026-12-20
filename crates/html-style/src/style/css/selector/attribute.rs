@@ -4,6 +4,8 @@
 #[derive(Clone, Debug, PartialEq)]
 pub struct AttrSel {
     pub name: String,
+    /// None: no namespace; Some("*"): any; otherwise the declared URI.
+    pub namespace: Option<String>,
     /// Операция и значение: `=` 0, `~=` 1, `|=` 2, `^=` 3, `$=` 4, `*=` 5.
     /// Отсутствует — проверяется само наличие атрибута.
     pub op: Option<(u8, String)>,
@@ -12,6 +14,12 @@ pub struct AttrSel {
 }
 
 impl AttrSel {
+    pub fn namespace_matches(&self, uri: &str) -> bool {
+        self.namespace
+            .as_deref()
+            .map_or(uri.is_empty(), |n| n == "*" || n == uri)
+    }
+
     /// Совпадает ли значение атрибута (None = атрибута нет).
     pub fn matches(&self, value: Option<&str>) -> bool {
         let Some(value) = value else { return false };

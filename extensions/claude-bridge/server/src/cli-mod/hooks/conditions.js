@@ -3,6 +3,7 @@
 // handler a module registers is dispatched on each tool call, which costs the
 // CLI time on every call even when the handler only passes it on.
 import { exchange } from './transport.js'
+import { moduleRequest, readModuleAnswer } from './protocol.js'
 
 /** @typedef {import('./transport.js').State} State */
 
@@ -31,19 +32,7 @@ function localConditionSnapshot(settings) {
 }
 
 async function conditionRequest($, state, route, data = {}) {
-  const send = () =>
-    $.http.fetch(`http://bridge/hooks/${route}`, {
-      socketPath: state.socketPath,
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        protocol: 1,
-        session: state.session,
-        instance: state.instance,
-        version: state.version,
-        ...data,
-      }),
-    })
+  const send = () => moduleRequest($, state, `/hooks/${route}`, data)
   let response = await send()
   if (!response.ok) {
     // The server drops this module's lease after three seconds without a
@@ -59,7 +48,7 @@ async function conditionRequest($, state, route, data = {}) {
     response = await send()
   }
   if (!response.ok) throw new Error('Bridge hook conditions unavailable')
-  return JSON.parse(response.text)
+  return readModuleAnswer(response)
 }
 
 async function awaitConditionSettings($, state, generation) {
@@ -75,7 +64,7 @@ async function gateConditions($, state, event, e, next) {
     : [...(state.conditionAgents.get(e.tool_use_id) ?? [])].some((call) => call.agentId?.startsWith('hook-agent-'))
   // Native hook agents have their own empty declaration set. They still emit
   // mod events (including for MCP tools); queuing them behind their parent
-  // would deadlock. The identifier is pinned with CLI 2.1.328 and covered by
+  // would deadlock. The identifier is pinned with CLI 2.1.336 and covered by
   // the real-CLI nested-agent fixture.
   if (!state.active || !state.conditionEnabled || nativeHookAgent) return next(e)
   const generation = `${state.instance}:${++state.conditionSequence}`

@@ -1,6 +1,4 @@
 //! Клавиши probe: коды VK и отправка нажатий.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::probe::input::sleep_ms;
 use windows::Win32::Foundation::{LPARAM, WPARAM};
@@ -11,7 +9,7 @@ use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CHAR};
 /// (wparam=WA_ACTIVE) перед вводом, если окно в фоне.
 /// Ввод в ЗАДАННОЕ окно. Инпуты оверлеев (палитра, quick-open, find-in-files,
 /// prompt-модалка) живут в overlay-окне, и ввод в главное до них не доходил —
-/// поэтому их поведение было непроверяемо кадром (ревью ц.28).
+/// поэтому их поведение было непроверяемо кадром.
 pub fn type_text_to(overlay: bool, text: &str) -> Result<(), String> {
     let hwnd = crate::probe::shot::find_window(overlay).ok_or("window not found")?;
     const WM_ACTIVATE: u32 = 0x0006;
@@ -52,7 +50,7 @@ fn vk_of(name: &str) -> Option<usize> {
 /// (проверено: ни Escape, ни стрелки не доходили), поэтому шлём настоящий
 /// `SendInput`, предварительно подняв окно на передний план.
 /// Клавиша в ЗАДАННОЕ окно. Esc/стрелки в оверлеях обрабатывает overlay-окно,
-/// и `SetForegroundWindow` главного окна уводил фокус ввода мимо (ревью ц.28).
+/// и `SetForegroundWindow` главного окна уводил фокус ввода мимо.
 pub fn press_key_to(overlay: bool, name: &str, repeat: u32) -> Result<(), String> {
     use windows::Win32::UI::Input::KeyboardAndMouse::{
         INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP,

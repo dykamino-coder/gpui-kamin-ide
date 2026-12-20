@@ -1,12 +1,12 @@
 import { signal } from '@preact/signals'
 
-export type Engine = 'claude' | 'codex'
+export type Engine = string
 export type EngineFilterValue = 'all' | Engine
 
 function storedFilter(): EngineFilterValue {
   try {
     const v = localStorage.getItem('dashboard-engine-filter')
-    return v === 'claude' || v === 'codex' ? v : 'all'
+    return v && /^[a-z][a-z0-9-]*$/.test(v) ? v : 'all'
   } catch {
     return 'all'
   }
@@ -24,5 +24,5 @@ export function setEngineFilter(value: EngineFilterValue): void {
 }
 
 export function engineParam(value: EngineFilterValue): string {
-  return value === 'all' ? '' : `&engine=${value}`
+  return value === 'all' ? '' : `&engine=${encodeURIComponent(value)}`
 }

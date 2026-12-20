@@ -23,16 +23,17 @@ import {
 } from './core'
 import type { HealthCheck } from './core'
 import { errorLog } from './core/logging'
-import { getSetting, injectProxyEnv } from './core/config/settings'
+import { getSetting } from './core/config/settings'
+import { engineProcessEnv } from './core/network/process-env'
 import { initializeOutboundTls } from './core/proxy/outbound-tls'
+import { registeredTimers } from './core/utils/registered-timers'
 
+const { setTimeout } = registeredTimers('index')
 // --help
 if (args.help) {
   console.log(`
 ${SERVICE_NAME} v${VERSION}
-
 Usage: open-claude-bridge [options]
-
 Options:
   -p, --port <port>       Server port (default: 3456)
   -H, --host <host>       Server host (default: 127.0.0.1)
@@ -161,7 +162,7 @@ async function startup(): Promise<void> {
   // Install central upgrade handler AFTER all WS routes are registered
   installUpgradeHandler(nodeServer as any)
 
-  // Start the JSONL → SQLite sweeper. Catches up missed entries from
+  // Start the JSONL → DuckDB sweeper. Catches up missed entries from
   // ~/.claude/projects/ on boot and runs every 5 min thereafter.
   try {
     const { startJsonlSweeper } = await import('./core/stats/jsonl-sweeper')
@@ -228,8 +229,7 @@ async function startup(): Promise<void> {
       const { execFile } = await import('child_process')
       const { promisify } = await import('util')
       const execFileAsync = promisify(execFile)
-      const env = { ...process.env, HOME: process.env.HOME || '/home/bridge' } as Record<string, string>
-      injectProxyEnv(env)
+      const env = engineProcessEnv('claude', process.env, { HOME: process.env.HOME || '/home/bridge' })
       const cli = claudeInvocation(['--dangerously-skip-permissions', 'auth', 'status'], 'claude')
       const { stdout } = await execFileAsync(cli.command, cli.args, {
         timeout: 10_000,
@@ -304,8 +304,9 @@ async function shutdown(): Promise<void> {
     stopBackgroundJobs()
   } catch {}
 
-  // Kill all PTY sessions and reject pending MCP calls
-  shutdownAll()
+  // Stop all PTY sessions (each waits for its CLI's exit, bounded by the kill
+  // escalation, before its folder goes) and reject pending MCP calls
+  await shutdownAll()
 
   // The shared codex app-server (one per server) goes with its sessions.
   try {
@@ -314,12 +315,12 @@ async function shutdown(): Promise<void> {
   } catch {}
 
   // Clean up standalone terminal
-  cleanupTerminal()
+  await cleanupTerminal()
 
-  // Close SQLite database
+  // Close the DuckDB connection pool
   try {
-    const { closeDb } = await import('./core/stats/database')
-    closeDb()
+    const { closeDb } = await import('./core/stats/database/lifecycle')
+    await closeDb()
   } catch {}
 
   if (server) {

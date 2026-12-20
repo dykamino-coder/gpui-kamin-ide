@@ -93,11 +93,11 @@ spinner" class is one of these copies diverging from (1) (§10).
   synthetic texts ("No response requested.") do not render.
 - `NON_RENDERING_ENTRY_TYPES` (mode, permission-mode, queue-operation, …) and any
   type outside `RENDERABLE_ENTRY_TYPES` (cost-state, api-request*, …) are hidden
-  were stored and counted by the store cap until #698; since then the store keeps only `CHAT_STORED_ENTRY_TYPES` (`extension/src/shared/chat-stored-entries.ts`).
+  were stored and counted by the store cap until #698; since then the store keeps only `CHAT_STORED_ENTRY_TYPES` (`packages/client/session/chat-stored-entries.ts`).
 - Attachments render only for `queued_command` with a prompt and
   `edited_text_file`. `queue-operation` rows rebuild the pending queue.
 - Pending user bubbles come from submission receipts (`signals/submissions.ts`,
-  host copy in `workspace/src/presentation.ts`) and normally disappear by the
+  host copy in `packages/host/presentation.ts`) and normally disappear by the
   stored UUID of the read receipt. The server takes that UUID from the transcript
   it tails (`CliSubmissions.transcript`): the first main-thread prompt row that
   stores a handed-off text, in hand-off order. The CLI mod registers no
@@ -160,7 +160,7 @@ spinner" class is one of these copies diverging from (1) (§10).
 ## 9. CLI reference behaviour and comparison
 
 Reference: the differential run below used Claude Code **2.1.177**; the image
-now pins **2.1.328** (audit in `server/CLAUDE_CODE_COMPATIBILITY.md`), and the
+now pins **2.1.336** (audit in `server/CLAUDE_CODE_COMPATIBILITY.md`), and the
 run has not been repeated on it. Sources: code.claude.com
 `sessions` and Agent SDK `sessions`/`getSessionMessages` docs; the
 `anthropics/claude-code` CHANGELOG; and a differential run. The run used an
@@ -232,7 +232,7 @@ to one copy's bookkeeping.
 | ID | Defect | Where | Status |
 |---|---|---|---|
 | D1 | `trimJsonlCache` ranked untagged live rows as 0; past the 21 000 cap the cutoff 0 dropped **every** live row at once (a test reproduced 21 700 → 199 rows), so the next renderer replay showed only the first page | host `handle-server-message.ts` | **fixed here** (`shared/jsonl-cache-order.ts`) |
-| D2 | the renderer replay took the newest 4 500 by `_pos ?? _ord ?? 0`, putting the tagged first page in front and cutting the middle of a live session; scroll-up then pages before the first page, so the gap never fills | host `shared/chat-stored-entries.ts` (`chatReplayTail`), `connection-manager.ts` (view snapshot) | **fixed here** (`newestInFileOrder`) |
+| D2 | the renderer replay took the newest 4 500 by `_pos ?? _ord ?? 0`, putting the tagged first page in front and cutting the middle of a live session; scroll-up then pages before the first page, so the gap never fills | host `main/ws/chat-replay-window.ts`, `connection-manager.ts` (view snapshot) | **fixed** (live rows follow tagged rows until replay locates their UUID) |
 | D3 | uuid-less bookkeeping (cost-state, api-request, …) is stored and counted by the store cap; a flood after the last message evicts every real row → empty chat while the console shows everything | webview `jsonl.ts`, host replay tail | fixed by #698; regression test now a plain `it` |
 | D4 | multi-leaf chain union keeps a rewound-away branch visible; the CLI shows one branch | `compute-chain-uuids.ts` (`abandonedBranches`) | fixed: the subtree of every prompt whose sibling prompt is on the newest leaf's chain is hidden; non-prompt forks keep the multi-tip union |
 | D5 | the thinking-only canonical row replaces the stub's blocks, so streamed prose disappears until the text row lands | `jsonl.ts` (`holdStreamedProse`) | fixed: canonical rows without text are held under the stub until the first canonical text takes over |

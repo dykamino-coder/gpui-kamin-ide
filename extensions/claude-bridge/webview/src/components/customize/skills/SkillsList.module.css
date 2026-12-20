@@ -1,6 +1,6 @@
 .empty {
   padding: 16px;
   color: var(--text-disabled);
-  font-size: 12px;
+  font-size: var(--fs-xs);
   text-align: center;
 }

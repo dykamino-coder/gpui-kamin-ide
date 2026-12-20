@@ -8,19 +8,25 @@
 import fs from 'fs'
 import path from 'path'
 import os from 'os'
+import { SESSIONS_BASE } from './session-paths'
 import { config } from '../config'
 import { debugLog, warnLog } from '../logging'
-import { getUserSyncDir, getProjectSyncDir } from '../sync/routes'
-import { mergeAllHooks, rewriteHooksForCli } from '../hooks'
+import { getUserSyncDir, getProjectSyncDir } from '../sync/storage'
+import { mergeAllHooks } from '../hooks/source-merger'
+import { rewriteHooksForCli } from '../hooks/proxy-rewriter'
 import { bridgeStatusHookMatchers } from '../hooks/bridge-status-hooks'
-import type { HookMatcher } from '../hooks/types'
+import type { HookMatcher, HookSource } from '../hooks/types'
 import { bridgeClaudeMd } from './bridge-default-claude-md'
 import type { HostDeclaration } from './host-declaration'
 import { getDisallowedBuiltinTools } from './session-env'
-import { replaceSkillsOverlay } from './skills-snapshot'
+import { userConfigSnapshot } from './user-config-snapshot'
+import { replaceSyncedBlock } from './synced-instruction-blocks'
+import { replaceSkillsOverlay, type ConfigurationRejection } from './skills-snapshot'
 import { preModelSwitchAllowMatcher } from './live-switch'
 import { writeStatusLineScript } from './session-statusline'
-import { autoCompactEnv } from './auto-compact'
+import { declareUserStatusLine, readUserStatusLine, USER_STATUSLINE_EVENT } from './user-statusline'
+import { autoCompactEnv } from '@kamin/bridge-contracts/auto-compact'
+import { MCP_TOOL_TIMEOUT_MS } from './mcp-call-timeout'
 import {
   hasCliHandlerConditions,
   readHookConditionState,
@@ -30,20 +36,10 @@ import {
 
 export { BRIDGE_DEFAULT_CLAUDE_MD } from './bridge-default-claude-md'
 
-export const SESSIONS_BASE = path.join(os.homedir(), '.claude', 'bridge-sessions')
+export { SESSIONS_BASE, sanitizeDirName } from './session-paths'
 
-/**
- * Convert a user path like "C:\Users\alice\Projects\my-app" into a safe dir name suffix.
- * Result: "C_Users_alice_Projects_my-app" (truncated to 80 chars max).
- */
-export function sanitizeDirName(userPath: string): string {
-  return userPath
-    .replace(/^[A-Za-z]:/, (m) => m.charAt(0)) // C: → C
-    .replace(/[\\/:*?"<>|]+/g, '_') // unsafe chars → underscore
-    .replace(/_+/g, '_') // collapse multiple underscores
-    .replace(/^_|_$/g, '') // trim leading/trailing underscores
-    .slice(0, 80)
-}
+/** The session's .mcp.json server that carries the Bridge tools. */
+export const USER_TOOLS_SERVER = 'user-tools'
 
 /**
  * Ensure trust flags are set in ~/.claude.json for the settingsDir.
@@ -109,8 +105,8 @@ export function ensureTrustFlags(settingsDir: string): void {
     projects[normalizedDir]!.mcpServerApprovals = {}
   }
   const approvals = projects[normalizedDir]!.mcpServerApprovals as Record<string, string>
-  if (approvals['user-tools'] !== 'approved') {
-    approvals['user-tools'] = 'approved'
+  if (approvals[USER_TOOLS_SERVER] !== 'approved') {
+    approvals[USER_TOOLS_SERVER] = 'approved'
     changed = true
   }
 
@@ -140,6 +136,7 @@ export function writeSessionSettings(
   userCwd?: string,
   bearerHash?: string,
   mcpEndpoint?: { id: string; token: string },
+  launch?: import('../types/pty').SessionConfig,
 ): string {
   const port = config.port
   const mcpUrl = `http://127.0.0.1:${port}/mcp/${mcpEndpoint?.id ?? sessionId}`
@@ -147,10 +144,17 @@ export function writeSessionSettings(
   // ─── 1. MCP server config → .mcp.json (project root) ───
   const mcpConfig = {
     mcpServers: {
-      'user-tools': {
+      [USER_TOOLS_SERVER]: {
         type: 'http',
         url: mcpUrl,
         headers: { Authorization: `Bearer ${mcpEndpoint?.token ?? mcpToken}` },
+        // The CLI aborts a call that sends "no response or progress" for its
+        // idle limit (300 s for an http server in 2.1.336) and takes the larger
+        // of that limit and this per-server timeout. A question or a plan waits
+        // for the person, silently, for as long as they take; Bridge bounds its
+        // own calls (mcp-call-timeout.ts), so the server gets the same ceiling
+        // as MCP_TOOL_TIMEOUT below.
+        timeout: MCP_TOOL_TIMEOUT_MS,
       },
     },
   }
@@ -190,11 +194,9 @@ export function writeSessionSettings(
   // The relay credential is NOT interpolated here: it reaches the hook child
   // through the CLI's environment (HOOK_RELAY_TOKEN_ENV), so settings.json and
   // every surface that echoes the declaration stay free of the Bearer value.
-  const rewrittenHooks = rewriteHooksForCli(
-    sessionId,
-    merged.hooks,
-    (m) => merged.sourceByMatcher.get(m) ?? { kind: 'user' },
-  )
+  const sourceOf = (m: HookMatcher): HookSource => merged.sourceByMatcher.get(m) ?? { kind: 'user' }
+  const client = launch && { host: launch.host, launchConfig: launch }
+  const rewrittenHooks = rewriteHooksForCli(sessionId, merged.hooks, sourceOf, client)
 
   const settings: Record<string, unknown> = {
     permissions: { deny: settingsDenyRules() },
@@ -211,7 +213,14 @@ export function writeSessionSettings(
   // подменять URL при неизменном Bearer в окружении живого процесса.
   // Перезапись settings.json также удаляет hooks от предыдущих версий Bridge.
   // Live subscription limits / context fill for the chat (session-statusline.ts).
-  settings.statusLine = writeStatusLineScript(claudeDir)
+  // The user's own status line is shown through the same script (user-statusline.ts).
+  const userLine = readUserStatusLine(syncedSettingsFiles)
+  declareUserStatusLine(sessionId, userLine)
+  settings.statusLine = writeStatusLineScript(
+    claudeDir,
+    userLine ? `http://127.0.0.1:${port}/api/hooks/${sessionId}/${USER_STATUSLINE_EVENT}/user` : undefined,
+    userLine?.padding,
+  )
   fs.writeFileSync(path.join(claudeDir, 'settings.json'), JSON.stringify(settings, null, 2))
 
   // ─── 3. Local settings → .claude/settings.local.json ───
@@ -239,7 +248,7 @@ export function writeSessionSettings(
       // mid-size chats; only large ones are worth summarizing ahead of time.
       CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS: '350000',
       // Default CLI value is ~27.8h; pin explicitly so future CLI updates don't shrink it.
-      MCP_TOOL_TIMEOUT: '100000000',
+      MCP_TOOL_TIMEOUT: String(MCP_TOOL_TIMEOUT_MS),
       // The image pins the CLI (the queued-delivery mod needs 2.1.322), and the
       // non-root `bridge` user cannot write the npm prefix, so the auto-updater
       // could only fail with "no write permission to npm prefix".
@@ -263,6 +272,12 @@ export function writeSessionSettings(
   // outranks the process env, so a stale value in a profile cannot win.
   return JSON.stringify({
     hooks: cliHooks,
+    // The CLI asks before connecting a project .mcp.json server and keeps the answer
+    // in settings.local.json, rewritten above: a chat relaunched outside bypass lost
+    // every Bridge tool. Flag settings hold in any folder and every mode.
+    enabledMcpjsonServers: [USER_TOOLS_SERVER],
+    // The account's claude.ai connectors are not Bridge tools (Codex keeps `apps` off).
+    disableClaudeAiConnectors: true,
     env: {
       ...autoCompactEnv(),
       ...(hasCliHandlerConditions(sessionId) ? { [HOOK_CONDITION_SESSION]: sessionId } : {}),
@@ -357,12 +372,14 @@ export function copyDirRecursive(src: string, dest: string): void {
 
 /** Rebuild the exact effective skills tree for one live or new session.
  * User skills form the base and project skills override matching paths. */
-export function refreshSessionSkills(settingsDir: string, tokenId: string, userCwd: string | undefined): void {
+export function refreshSessionSkills(
+  settingsDir: string,
+  tokenId: string,
+  userCwd: string | undefined,
+  reject?: ConfigurationRejection,
+): void {
   const destination = path.join(settingsDir, '.claude', 'skills')
-  const userSource = path.join(getUserSyncDir(tokenId), 'skills')
-  const projectSource = userCwd ? path.join(getProjectSyncDir(tokenId, userCwd), 'skills') : null
-
-  replaceSkillsOverlay(destination, userSource, projectSource)
+  userConfigSnapshot(tokenId, userCwd).overlay(destination, 'skills', reject)
   debugLog('[sync] Rebuilt effective session skills', {
     tokenId,
     project: userCwd,
@@ -393,7 +410,12 @@ export function pickInstructionFile(
  * - Project CLAUDE.md pair, or the AGENTS.md pair when the project has no CLAUDE.md → CLAUDE.md slots
  * - Project files → copied into settingsDir (except .mcp.json and settings.json)
  */
-export function applySyncData(settingsDir: string, tokenId: string, userCwd: string | undefined): void {
+export function applySyncData(
+  settingsDir: string,
+  tokenId: string,
+  userCwd: string | undefined,
+  reject?: ConfigurationRejection,
+): void {
   try {
     const hash = tokenId
     const userDir = getUserSyncDir(hash)
@@ -401,45 +423,22 @@ export function applySyncData(settingsDir: string, tokenId: string, userCwd: str
 
     // Initial spawn and live reload must use identical overlay semantics. A
     // local copy also prevents project files from mutating the user snapshot.
-    refreshSessionSkills(settingsDir, hash, userCwd)
+    refreshSessionSkills(settingsDir, hash, userCwd, reject)
+    const snapshot = userConfigSnapshot(hash, userCwd)
+    for (const component of ['rules', 'agents', 'commands'])
+      snapshot.overlay(path.join(claudeDir, component), component, reject)
 
     // ─── User-level sync ───
+    // User instructions: CLAUDE.md, or AGENTS.md without one (the project's
+    // rule); no such file, or no snapshot, removes the earlier synced block.
+    const user = fs.existsSync(userDir) ? pickInstructionFile(userDir, 'CLAUDE.md', 'AGENTS.md') : null
+    replaceSyncedBlock(settingsDir, 'user', user?.content)
+    // Proxy-plugin roots keep native plugin namespaces and are immutable for
+    // the lifetime of this CLI spawn. Plugin configuration changes require a
+    // session restart (same contract as Claude Code's plugin configuration).
+    // No snapshot (sync turned off) removes the earlier copy.
+    replaceSkillsOverlay(path.join(settingsDir, '.bridge-plugins'), path.join(userDir, 'plugins'), undefined, reject)
     if (fs.existsSync(userDir)) {
-      const replaceFromSync = (src: string, dst: string, label: string) => {
-        fs.rmSync(dst, { recursive: true, force: true })
-        if (!fs.existsSync(src)) return
-        copyDirRecursive(src, dst)
-        debugLog(`[sync] Copied user ${label}`, { tokenId: hash, target: dst })
-      }
-      replaceFromSync(path.join(userDir, 'agents'), path.join(claudeDir, 'agents'), 'agents')
-      replaceFromSync(path.join(userDir, 'commands'), path.join(claudeDir, 'commands'), 'commands')
-
-      // Proxy-plugin roots keep native plugin namespaces and are immutable for
-      // the lifetime of this CLI spawn. Plugin configuration changes require a
-      // session restart (same contract as Claude Code's plugin configuration).
-      const syncedPlugins = path.join(userDir, 'plugins')
-      const sessionPlugins = path.join(settingsDir, '.bridge-plugins')
-      fs.rmSync(sessionPlugins, { recursive: true, force: true })
-      if (fs.existsSync(syncedPlugins)) copyDirRecursive(syncedPlugins, sessionPlugins)
-
-      // Append user instructions (idempotent strip + append): CLAUDE.md, or
-      // AGENTS.md when the user has no CLAUDE.md (same rule as the project).
-      const userInstructions = pickInstructionFile(userDir, 'CLAUDE.md', 'AGENTS.md')
-      if (userInstructions) {
-        const sessionClaudeMd = path.join(settingsDir, 'CLAUDE.md')
-        const userContent = userInstructions.content
-        if (userContent.trim()) {
-          const existingRaw = fs.existsSync(sessionClaudeMd) ? fs.readFileSync(sessionClaudeMd, 'utf-8') : ''
-          const cleaned = stripSyncedBlocks(existingRaw)
-          fs.writeFileSync(
-            sessionClaudeMd,
-            cleaned.trimEnd() + '\n\n# User Instructions (synced)\n\n' + userContent,
-            'utf-8',
-          )
-          debugLog('[sync] Appended user instructions', { tokenId: hash, source: userInstructions.name })
-        }
-      }
-
       // NEVER mirror to global ~/.claude/CLAUDE.md — the bridge container
       // shares HOME across all tokens and a "last-token-wins" mirror leaks
       // one user's instructions (corp proxy whitelists, custom MCP routing,
@@ -455,15 +454,6 @@ export function applySyncData(settingsDir: string, tokenId: string, userCwd: str
     if (userCwd) {
       const projDir = getProjectSyncDir(hash, userCwd)
       if (fs.existsSync(projDir)) {
-        const copyIfPresent = (src: string, dst: string, label: string) => {
-          if (!fs.existsSync(src)) return
-          copyDirRecursive(src, dst)
-          debugLog(`[sync] Copied project ${label}`, { tokenId: hash, project: userCwd })
-        }
-        copyIfPresent(path.join(projDir, 'rules'), path.join(claudeDir, 'rules'), 'rules')
-        copyIfPresent(path.join(projDir, 'agents'), path.join(claudeDir, 'agents'), 'agents')
-        copyIfPresent(path.join(projDir, 'commands'), path.join(claudeDir, 'commands'), 'commands')
-
         // Project instructions follow Claude CLI's AGENTS.md rule (2.1.277,
         // default `claude-md-or-agents-md`): a project with no CLAUDE.md of
         // its own uses AGENTS.md exactly where CLAUDE.md would be. The CLI
@@ -490,23 +480,10 @@ export function applySyncData(settingsDir: string, tokenId: string, userCwd: str
           }
         }
 
-        // Append project instructions to session CLAUDE.md (idempotent —
-        // strips any prior `# Project Instructions (synced)` block first).
+        // Project instructions replace the earlier synced block, or remove it.
         const projRootFile = path.join(projDir, rootName)
-        if (fs.existsSync(projRootFile)) {
-          const sessionClaudeMd = path.join(settingsDir, 'CLAUDE.md')
-          const projContent = fs.readFileSync(projRootFile, 'utf-8')
-          if (projContent.trim()) {
-            const existingRaw = fs.existsSync(sessionClaudeMd) ? fs.readFileSync(sessionClaudeMd, 'utf-8') : ''
-            const cleaned = stripSyncedBlocks(existingRaw, { stripUser: false, stripProject: true })
-            fs.writeFileSync(
-              sessionClaudeMd,
-              cleaned.trimEnd() + '\n\n# Project Instructions (synced)\n\n' + projContent,
-              'utf-8',
-            )
-            debugLog('[sync] Appended project instructions', { tokenId: hash, project: userCwd, source: rootName })
-          }
-        }
+        const projContent = fs.existsSync(projRootFile) ? fs.readFileSync(projRootFile, 'utf-8') : undefined
+        replaceSyncedBlock(settingsDir, 'project', projContent)
 
         // Copy .claude/CLAUDE.md (or, without any project CLAUDE.md,
         // .claude/AGENTS.md) into the session's .claude/CLAUDE.md slot.
@@ -530,7 +507,7 @@ export function applySyncData(settingsDir: string, tokenId: string, userCwd: str
         }
 
         debugLog('[sync] Project sync applied', { tokenId: hash, project: userCwd })
-      }
+      } else replaceSyncedBlock(settingsDir, 'project', undefined)
     }
   } catch (err) {
     // Sync failure should never block session creation

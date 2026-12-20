@@ -1,6 +1,4 @@
 //! Панели кадра: терминал по требованию и вебвью браузера.
-//!
-//! Кусок `render` вынесен как есть (`plan/100-refactor-250.md`): порядок вызовов в кадре прежний.
 
 use crate::state::model::RootView;
 use gpui::prelude::*;
@@ -25,7 +23,7 @@ impl RootView {
                 self.term.spawn_pending = self
                     .tx
                     .try_send(crate::host_link::ShellEvent::Term(
-                        crate::host::events::TermEvent::TermEnsureShell,
+                        crate::events::TermEvent::TermEnsureShell,
                     ))
                     .is_ok();
             }

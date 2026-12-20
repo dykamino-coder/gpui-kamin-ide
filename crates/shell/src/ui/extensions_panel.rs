@@ -6,7 +6,7 @@
 
 pub use crate::ui::ext_row::ExtDesc;
 
-use crate::host::events::CzEvent;
+use crate::events::CzEvent;
 use crate::ui::ext_row::{ext_row, group_header};
 use gpui::prelude::*;
 use gpui::{AnyElement, div, px};
@@ -42,7 +42,7 @@ pub fn extensions_panel(
     };
     let mut sorted: Vec<&ExtDesc> = exts.iter().collect();
     // `localeCompare` регистронезависим — байтовый `cmp` ставил «Zebra»
-    // перед «apple» (ревью ц.13)
+    // перед «apple»
     sorted.sort_by(|a, b| {
         a.display_name
             .to_lowercase()
@@ -108,9 +108,7 @@ pub fn extensions_panel(
         .flex_col()
         .flex_1()
         .min_h(px(0.))
-        .overflow_y_scrollbar()
-        .px(px(m::SPACE_2))
-        .pb(px(m::SPACE_2));
+        .overflow_y_scrollbar();
     if sorted.is_empty() {
         list = list.child(
             div()

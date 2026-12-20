@@ -1,8 +1,64 @@
-import type { TabInfo, PersistedTabState } from '../../shared/types'
+import { signal } from '@preact/signals'
+import type { TabInfo, PersistedTabState } from '@kamin/bridge-contracts/types'
 import { tabs, pinnedTabs, tabOrder, topTabsOrder, ghostPinnedTabs } from '../signals/tabs'
+import { showToast } from '../signals/toasts'
 
 const SAVE_DEBOUNCE_MS = 200
+// A refused save is written again after these delays (the last one repeats)
+// until the host confirms it; a newer change saves at once.
+const SAVE_RETRY_MS = [2_000, 10_000, 30_000, 60_000]
 let saveTimer: ReturnType<typeof setTimeout> | null = null
+let retryTimer: ReturnType<typeof setTimeout> | null = null
+let retries = 0
+
+/** Pins and order on disk versus in this view. `dirty` counts changes, `saved`
+ *  the newest change the host confirmed; while saved < dirty the layout shown
+ *  is not yet durable. The errors are what the user was told. */
+export const tabsPersistState = signal<{ dirty: number; saved: number; saveError: string | null; restoreError: string | null }>({
+  dirty: 0, saved: 0, saveError: null, restoreError: null,
+})
+
+const update = (patch: Partial<typeof tabsPersistState.value>): void => {
+  tabsPersistState.value = { ...tabsPersistState.peek(), ...patch }
+}
+
+/** The saved pins and order could not be read at start-up. */
+export function failTabsRestore(reason: string): void {
+  update({ restoreError: reason })
+  showToast({ type: 'error', title: 'Pinned sessions and order were not restored', message: reason, duration: 0 })
+}
+
+async function saveNow(): Promise<void> {
+  const bridge = (window as any).kaminBridge
+  if (!bridge?.saveTabsState) return
+  const version = tabsPersistState.peek().dirty
+  let error: string | null = null
+  try {
+    const snapshot = buildPersistedSnapshot(tabs.value, pinnedTabs.value, tabOrder.value)
+    const result = await bridge.saveTabsState(snapshot) as { ok?: boolean; error?: string } | undefined
+    if (result && result.ok === false) error = result.error || 'the host did not save it'
+  } catch (e) {
+    error = e instanceof Error ? e.message : String(e)
+  }
+  const state = tabsPersistState.peek()
+  if (error === null) {
+    retries = 0
+    update({ saved: Math.max(state.saved, version), saveError: null })
+    return
+  }
+  // One notice per failure episode; the state carries it until a save succeeds.
+  if (state.saveError === null) {
+    showToast({ type: 'error', title: 'Pinned sessions and order are not saved', message: error, duration: 0 })
+  }
+  update({ saveError: error })
+  if (retryTimer) clearTimeout(retryTimer)
+  const delay = SAVE_RETRY_MS[Math.min(retries++, SAVE_RETRY_MS.length - 1)]!
+  retryTimer = setTimeout(() => {
+    retryTimer = null
+    const now = tabsPersistState.peek()
+    if (now.saved < now.dirty) void saveNow()
+  }, delay)
+}
 
 /** Mirror of `normalizeCwd` in SidebarTree.tsx — keep grouping consistent
  *  between the tree (which groups by this key) and the persisted order map. */
@@ -36,6 +92,7 @@ export function buildPersistedSnapshot(tabList: TabInfo[], pinned: Set<string>, 
   const topIdx = new Map<string, number>(topTabsOrder.value.map((id, i) => [id, i]))
   const liveEntries: PersistedTabState[] = ordered.map((t, i) => ({
     id: t.id,
+    engine: t.engine,
     title: t.sessionTitle || t.label || '',
     cwd: t.cwd || '',
     conversationId: t.conversationId,
@@ -51,22 +108,22 @@ export function buildPersistedSnapshot(tabList: TabInfo[], pinned: Set<string>, 
 }
 
 export function scheduleSaveTabsState(): void {
+  update({ dirty: tabsPersistState.peek().dirty + 1 })
   if (saveTimer) clearTimeout(saveTimer)
-  saveTimer = setTimeout(async () => {
+  saveTimer = setTimeout(() => {
     saveTimer = null
-    const bridge = (window as any).kaminBridge
-    if (!bridge?.saveTabsState) return
-    try {
-      const snapshot = buildPersistedSnapshot(tabs.value, pinnedTabs.value, tabOrder.value)
-      await bridge.saveTabsState(snapshot)
-    } catch { /* best-effort */ }
+    void saveNow()
   }, SAVE_DEBOUNCE_MS)
 }
 
 /** Apply a restored snapshot to the signals. Matches tabs by conversationId
  *  first, then falls back to (cwd + title). Unknown persisted entries are
- *  silently dropped — the tab is gone, its pin goes with it. */
-export function applyRestoredState(persisted: PersistedTabState[], tabList: TabInfo[]): void {
+ *  silently dropped — the tab is gone, its pin goes with it.
+ *  The tab list is the host's (tab-list-sync.ts): the saved state decorates
+ *  the list the page holds when the read finishes, never a copy taken before
+ *  it. Tabs the host restored meanwhile keep their row and get their pin. */
+export function applyRestoredState(persisted: PersistedTabState[]): void {
+  const tabList = tabs.peek()
   const pinned = new Set<string>()
   const byConv = new Map<string, TabInfo>()
   const byFallback = new Map<string, TabInfo>()
@@ -129,6 +186,7 @@ export function ghostifyClosedPinned(tab: TabInfo): void {
   const topIdx = new Map<string, number>(topTabsOrder.value.map((id, i) => [id, i]))
   const snap: PersistedTabState = {
     id: tab.id,
+    engine: tab.engine,
     title: tab.sessionTitle || tab.label || '',
     cwd: tab.cwd || '',
     conversationId: tab.conversationId,
@@ -229,34 +287,5 @@ export function togglePinTab(tabId: string): void {
   else cur.add(tabId)
   pinnedTabs.value = cur
   tabs.value = tabs.value.map(t => t.id === tabId ? { ...t, pinned: cur.has(t.id) } : t)
-  scheduleSaveTabsState()
-}
-
-/** Move `srcId` to be positioned at `dstId`'s spot within their shared folder.
- *  If the two tabs belong to different folders, the move is ignored. */
-export function moveTabTo(srcId: string, dstId: string): void {
-  if (srcId === dstId) return
-  const list = tabs.value
-  const src = list.find(t => t.id === srcId)
-  const dst = list.find(t => t.id === dstId)
-  if (!src || !dst) return
-  const srcFolder = normalizeCwdKey(src.cwd)
-  const dstFolder = normalizeCwdKey(dst.cwd)
-  if (srcFolder !== dstFolder) return
-  const folderTabs = list.filter(t => (normalizeCwdKey(t.cwd)) === srcFolder)
-  const existing = tabOrder.value.get(srcFolder)
-  const current = existing && existing.length > 0
-    ? [...existing.filter(id => folderTabs.some(t => t.id === id)),
-       ...folderTabs.filter(t => !existing.includes(t.id)).sort((a, b) => a.createdAt.localeCompare(b.createdAt)).map(t => t.id)]
-    : [...folderTabs].sort((a, b) => a.createdAt.localeCompare(b.createdAt)).map(t => t.id)
-  const srcIdx = current.indexOf(srcId)
-  const dstIdx = current.indexOf(dstId)
-  if (srcIdx < 0 || dstIdx < 0) return
-  current.splice(srcIdx, 1)
-  const insertAt = current.indexOf(dstId)
-  current.splice(insertAt < 0 ? dstIdx : insertAt, 0, srcId)
-  const next = new Map(tabOrder.value)
-  next.set(srcFolder, current)
-  tabOrder.value = next
   scheduleSaveTabsState()
 }

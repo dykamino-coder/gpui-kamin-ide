@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { combinePlanUsage, emptyPlanUsage, parseStatusline, parseUsageScreen } from './plan-usage'
+import { combinePlanUsage, emptyPlanUsage, parseUsageScreen } from './plan-usage'
+import { parseStatusline } from '@kamin/bridge-contracts/statusline'
 
 const now = new Date().toISOString()
 const future = Math.floor(Date.now() / 1000) + 86400

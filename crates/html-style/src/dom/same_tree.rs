@@ -27,9 +27,11 @@ fn same_shape(a: &Element, b: &Element) -> bool {
 
 /// `same_shape` without the attributes.
 fn same_kind(a: &Element, b: &Element) -> bool {
+    // Each walk plays a running transition or animation into new frames: two
+    // walks of one effect give equal frames in two allocations.
     let anim = match (&a.anim, &b.anim) {
         (None, None) => true,
-        (Some(x), Some(y)) => Rc::ptr_eq(x, y),
+        (Some(x), Some(y)) => Rc::ptr_eq(x, y) || x == y,
         _ => false,
     };
     anim && a.list_item == b.list_item && a.inline == b.inline && a.tag == b.tag
@@ -99,8 +101,8 @@ fn same_styles(a: &Element, b: &Element) -> bool {
     a.marks == b.marks && BoxStyles::same_as(&a.style, layers(a), b)
 }
 
-pub(super) fn layers(e: &Element) -> [Option<&SharedStyle>; 3] {
-    [&e.hover, &e.first_letter, &e.first_line].map(Option::as_ref)
+pub(super) fn layers(e: &Element) -> [Option<&SharedStyle>; 2] {
+    [&e.first_letter, &e.first_line].map(Option::as_ref)
 }
 
 /// Whether two subtrees carry the same values throughout.
@@ -178,7 +180,10 @@ fn same_children<'a>(
 mod box_styles;
 pub use box_styles::BoxStyles;
 mod cascaded;
-pub use cascaded::{CascadedMemo, same_cascaded_box, same_cascaded_tree};
+pub use cascaded::{
+    CascadedMemo, document_order_difference, same_cascaded_box, same_cascaded_tree,
+    same_document_order,
+};
 mod unread_color;
 pub use unread_color::{paints_without_color, same_unread_color_tree_as};
 

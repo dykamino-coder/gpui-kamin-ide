@@ -44,7 +44,6 @@ impl Document {
         records: &[Mutation],
         theme_css: &str,
     ) -> Result<BuildReport, ApplyError> {
-        #[cfg(feature = "engine-bench")]
         let started = crate::work::Clock::now();
         let root = self.source_dom();
         let revision = std::cell::OnceCell::new();
@@ -77,46 +76,28 @@ impl Document {
         let key = applied_key(self.key, records, theme_css);
         // Read from the source DOM before it is taken and the batch written.
         // Child membership can change sibling selectors, inherited values and formatting.
-        let invalidation = if batch.changes_children() {
-            None
-        } else {
-            let invalidation = self.invalidation(&batch, theme_css);
-            if let Some(plan) = self.plan(
-                &mut batch,
-                theme_css,
-                None,
-                invalidation.as_ref(),
-                &revision,
-            ) {
-                batch.write();
-                self.commit(
-                    plan,
-                    key,
-                    &revision,
-                    #[cfg(feature = "engine-bench")]
-                    super::super::BuildTimings {
-                        parse: std::time::Duration::ZERO,
-                        style: started.elapsed(),
-                    },
-                );
-                return Ok(self.report());
-            }
-            invalidation
-        };
-        crate::paint_path::add(&crate::paint_path::REFUSED_REBUILT, 1);
-        self.rebuild(&mut batch, invalidation, theme_css, key, revision)
-            .map_err(ApplyError::Rejected)
+        let planned = !batch.changes_children();
+        let invalidation = planned.then(|| self.invalidation(&batch, theme_css));
+        self.settle(
+            &mut batch,
+            (invalidation.flatten(), planned),
+            theme_css,
+            (key, revision),
+            started,
+        )
     }
 
-    /// Записать пакет в исходный DOM и собрать его заново в свежем состоянии.
+    /// Write the batch into the source DOM and build it anew in a fresh state;
+    /// `why` is the rebuild ledger's reason (`plan_refused`, `children`, `media`).
     pub(super) fn rebuild(
         &mut self,
         batch: &mut Batch,
-        invalidation: Option<crate::dom::invalidation::Changed>,
+        (invalidation, why): (Option<crate::dom::invalidation::Changed>, &'static str),
         theme_css: &str,
         key: u64,
         revision: crate::budget::RevisionBudget,
     ) -> Result<BuildReport, DocumentFailure> {
+        use kamin_style::journal::Work;
         let mut input = self
             .state
             .values
@@ -179,6 +160,13 @@ impl Document {
                     .and_then(crate::dom::invalidation::Invalidation::finish);
                 self.hand_over_reuse(&mut next, restyled);
                 *self = next;
+                // DevTools `why`: every element was styled and built again.
+                if crate::why::enabled() {
+                    let n = self.state.values.traversal.elements().len() as u64;
+                    let detail = || format!("the document ({n} elements)");
+                    kamin_style::journal::rebuild(Work::Style, 0, n, why, detail);
+                    kamin_style::journal::rebuild(Work::Build, 0, n, why, detail);
+                }
                 Ok(self.report())
             }
             Err((failure, source)) => {

@@ -5,8 +5,8 @@
 // type but skipped because they're not real user input.
 
 import { randomUUID } from 'crypto'
-import type { PtySession } from './types'
-import type { JsonlEntry } from '../../shared/jsonl-types'
+import type { PtySession } from '../types/pty'
+import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { insertRequest } from '../stats/database/crud'
 import type { RequestLogEntry } from '../stats/types'
 import { eventBus } from '../events/bus'

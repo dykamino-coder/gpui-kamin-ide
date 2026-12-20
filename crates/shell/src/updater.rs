@@ -4,7 +4,7 @@
 //! придёт с фазой дистрибуции; канал задаётся `KAMIN_GPUI_UPDATE_URL`
 //! (дистрибуции GPUI-бинаря ещё нет — dev-сборка без URL канал не опрашивает).
 
-use crate::host::events::CzEvent;
+use crate::events::CzEvent;
 use serde_json::Value;
 use smol::channel::Sender;
 
@@ -211,7 +211,8 @@ pub fn install(url: String, tx: Sender<ShellEvent>) {
                             // main() до web::shutdown(); инсталлер ждёт
                             // разблокировки файлов до 20с — успеваем.
                             ulog("installer alive/ok — graceful app quit");
-                            let _ = tx.try_send(ShellEvent::Cz(CzEvent::GracefulQuit));
+                            let _ = tx
+                                .try_send(ShellEvent::Cz(CzEvent::GracefulQuit { handoff: true }));
                         }
                     }
                 }

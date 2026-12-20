@@ -76,7 +76,7 @@ impl Selector {
             if local != "*" && !selector_tokens::ident(local) {
                 return None;
             }
-            let name = unescape(raw_name).to_ascii_lowercase();
+            let name = unescape(raw_name);
             // Пространство имён нам чуждо: `*|div` — тот же div, `*|*` —
             // универсал (селекторы-4 §type-nmsp).
             // Пространство имён нам чуждо, но НЕОБЪЯВЛЕННЫЙ префикс делает
@@ -90,12 +90,12 @@ impl Selector {
                     if !cx.ns_declared(ns) {
                         return None;
                     }
-                    t.to_string()
+                    t.to_ascii_lowercase()
                 }
                 None if name == "*" => name,
                 None => {
                     sel.tag_namespace = namespace;
-                    name
+                    name.to_ascii_lowercase()
                 }
             };
             sel.universal = name == "*";
@@ -141,7 +141,26 @@ impl Selector {
                 if end == 0 && !body.starts_with(']') {
                     return None;
                 }
-                sel.attrs.push(selector_tokens::attr(&body[..end])?);
+                let mut attr = selector_tokens::attr(&body[..end])?;
+                if let Some(prefix) = attr.namespace.take() {
+                    attr.namespace = match prefix.as_str() {
+                        "" => None,
+                        "*" => Some(prefix),
+                        _ => {
+                            if !cx.ns_declared(&prefix) {
+                                return None;
+                            }
+                            Some(
+                                cx.prefixes
+                                    .as_ref()
+                                    .and_then(|p| p.get(&prefix))
+                                    .cloned()
+                                    .unwrap_or(prefix),
+                            )
+                        }
+                    };
+                }
+                sel.attrs.push(attr);
                 rest = &body[end + 1..];
                 continue;
             }
@@ -190,7 +209,7 @@ impl Selector {
             }
             rest = &body[end..];
         }
-        sel.prepare_arguments();
+        sel.prepare_arguments(cx);
         Some(sel)
     }
 }
@@ -202,7 +221,18 @@ fn pseudo_name(raw: &str) -> String {
         let head = head.to_ascii_lowercase();
         if matches!(
             head.as_str(),
-            "is" | "where" | "matches" | "any" | "host" | "host-context" | "slotted" | "has"
+            "is" | "where"
+                | "matches"
+                | "any"
+                | "host"
+                | "host-context"
+                | "slotted"
+                | "has"
+                | "not"
+                | "nth-child"
+                | "nth-last-child"
+                | "nth-of-type"
+                | "nth-last-of-type"
         ) {
             return format!("{head}({arg}");
         }

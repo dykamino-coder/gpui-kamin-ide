@@ -54,7 +54,6 @@ impl HeapSize for Element {
         });
         let style = ops.at("style/computed", |ops| {
             self.style.heap_size(ops)
-                + self.hover.heap_size(ops)
                 + self.first_letter.heap_size(ops)
                 + self.first_line.heap_size(ops)
                 + self.anim.heap_size(ops)

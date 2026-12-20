@@ -1,10 +1,29 @@
 # Совместимость Claude Code CLI
 
-Текущий образ закрепляет **2.1.328** в `Dockerfile`. На 2026-11-19 npm
-`dist-tags.latest` возвращал `2.1.328` (`stable` — `2.1.311`). Выбор следует
-поручению владельца использовать npm `latest`, без диапазона или auto-update.
+Текущий образ закрепляет **2.1.336** через `src/cli-mod/hooks/version.js`. На 2026-12-04 npm
+`dist-tags.latest` возвращал `2.1.336` (`stable` — `2.1.332`). Закреплён
+обычный опубликованный выпуск из `latest` (политика образа), без диапазона или auto-update;
+отличие от более консервативного канала `stable` сохранено явно.
 CLI mod (`src/cli-mod`) по-прежнему привязан к одной точной версии:
-`CLI_MOD_VERSION`, проверка в `transport.js` и tests меняются вместе с pin.
+Dockerfile, server gate, `transport.js` и положительные fixtures используют одну
+константу `CLI_MOD_VERSION` из этого модуля; версия меняется в одном месте.
+
+## Переход с 2.1.328 на 2.1.336
+
+Источник: официальный [changelog 2.1.329–2.1.336](https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md).
+
+- В 2.1.336 `context_window.used_percentage` и `remaining_percentage`
+  считаются относительно окна автосжатия. Bridge передаёт долю полного окна
+  и отдельно его порог, поэтому status-line script теперь вычисляет процент
+  из `total_input_tokens / context_window_size`. Невалидный или неполный
+  снимок не даёт процента; version-specific fallback отсутствует.
+- CLI mod остаётся закреплён на точную версию 2.1.336. Новые API модов,
+  hooks и управление плагинами в этом обновлении не включаются.
+- С 2.1.333 `--tools` и `--allowedTools` принимают один список через запятую.
+  Bridge не передаёт несколько позиционных значений этих флагов.
+- Исправления resume, позднего `SessionStart`, Stop и MCP требуют живой
+  приёмки на авторизованном стенде. Предыдущие результаты ниже относятся
+  только к указанным в них версиям и не доказывают эту приёмку.
 
 ## Проверка перехода с 2.1.327 на 2.1.328
 
@@ -31,13 +50,13 @@ KaminIDE): новый чат Opus 5.5 — размышления показан�
 binaries `2.1.322` / `2.1.327` (строки контрактов, env-переменные, типы
 записей transcript).
 
-| Контракт       | Изменения upstream и решение Bridge                                                                                                                                                                                                                                                                                                                                                                              |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| JSONL / resume | Новые служебные записи `derived-from`, `data-flow-records`, `data-flow-incomplete` добавлены в списки не отображаемых типов webview и server segment index. Новые attachment-типы (`agent_ask_notice`, `linked_plugin_tools_note`, `plugin_note`, `tool_results_cut`) уже скрыты allowlist-предикатом. 2.1.326/2.1.327 исправляют потерю хвоста при resume после сбоя; Bridge не опирается на прежнее поведение. |
-| CLI mod        | API `prompt.submit`/`turn.*`/`http.fetch`/`session.version` для Bridge совпадает; `claude plugin test` для `src/cli-mod`: 4/4 на 2.1.327. 2.1.327 пропускает hook `prompt.submit`, вернувший ни `{ text }`, ни `{ drop }` (тестовый мок Bridge так отвечает, результат не меняется).                                                                                                                             |
-| Model / effort | Строки cache-warning диалога, `PreModelSwitch`, `hook-agent-` и model id (`claude-fable-5-2`, `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5`) присутствуют; новых model id нет. 2.1.323 меняет окно контекста неизвестного model id с 200K на 1M — Bridge передаёт только известные id.                                                                                                              |
-| Environment    | Все env-переменные из `session-env.ts`/`session-settings.ts` присутствуют в 2.1.327. `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` и `CLAUDE_CODE_AUTO_COMPACT_WINDOW` читаются как прежде; формула порога `auto-compact.ts` по binary заново не выводилась.                                                                                                                                                                 |
-| Hooks          | 2.1.326 меняет `"decision": "block"` и `updatedInput` при нескольких hooks, HTTP hooks игнорируют `Content-Length`/`Transfer-Encoding` в `headers`. Bridge отвечает одним hook на событие и эти заголовки не задаёт. Сравнение http/command hooks (ниже, для 2.1.322) на 2.1.327 не повторялось.                                                                                                                 |
+| Контракт       | Изменения upstream и решение Bridge                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| JSONL / resume | Новые служебные записи `derived-from`, `data-flow-records`, `data-flow-incomplete` добавлены в списки не отображаемых типов webview и server segment index. Новые attachment-типы (`agent_ask_notice`, `linked_plugin_tools_note`, `plugin_note`, `tool_results_cut`) уже скрыты allowlist-предикатом. 2.1.326/2.1.327 исправляют потерю хвоста при resume после сбоя; Bridge не опирается на прежнее поведение.                                                                      |
+| CLI mod        | API `prompt.submit`/`turn.*`/`http.fetch`/`session.version` для Bridge совпадает; `claude plugin test` для `src/cli-mod`: 4/4 на 2.1.327. 2.1.327 пропускает hook `prompt.submit`, вернувший ни `{ text }`, ни `{ drop }` (тестовый мок Bridge так отвечает, результат не меняется).                                                                                                                                                                                                  |
+| Model / effort | Строки cache-warning диалога, `PreModelSwitch`, `hook-agent-` и model id (`claude-fable-5-2`, `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5`) присутствуют; новых model id нет. 2.1.323 меняет окно контекста неизвестного model id с 200K на 1M — Bridge передаёт только известные id.                                                                                                                                                                                   |
+| Environment    | Все env-переменные из `session-env.ts`/`session-settings.ts` присутствуют в 2.1.327. `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` и `CLAUDE_CODE_AUTO_COMPACT_WINDOW` читаются как прежде; формула порога `auto-compact.ts` заново выведена из binary 2.1.336 (стенд): окно из `CLAUDE_CODE_AUTO_COMPACT_WINDOW` (минимум 100k) ограничено окном модели, резерв min(maxOutputTokens, 20k), процент читается `parseFloat` (дробный принимается, 0 < p ≤ 100), порог min(floor(w·p/100), w − 13k). |
+| Hooks          | 2.1.326 меняет `"decision": "block"` и `updatedInput` при нескольких hooks, HTTP hooks игнорируют `Content-Length`/`Transfer-Encoding` в `headers`. Bridge отвечает одним hook на событие и эти заголовки не задаёт. Сравнение http/command hooks (ниже, для 2.1.322) на 2.1.327 не повторялось.                                                                                                                                                                                      |
 
 Gate 2.1.327 (2026-11-18, кандидат-образ на `kamin-acc-302`, KaminIDE 1.0.115):
 новый чат Opus 5.5 — размышления показаны, ToolSearch и Bash вызваны, ответ

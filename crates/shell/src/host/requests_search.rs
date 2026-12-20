@@ -1,24 +1,22 @@
 //! Запросы поиска и чтения: find-in-files, символы воркспейса, файл, команды.
-//!
-//! Вынесено без изменения поведения (`plan/100-refactor-250.md`).
 
-use crate::host::events::EdEvent;
-pub use crate::host::events::ShellEvent;
+use crate::events::EdEvent;
+pub use crate::events::ShellEvent;
 use crate::host_link::client;
 use serde_json::Value;
 use smol::channel::Sender;
 
 /// Фоновый текстовый поиск (kamin:index:findInFiles) → FindInFilesResults.
-pub fn request_find_in_files(tx: Sender<ShellEvent>, query: String) {
+pub fn request_find_in_files(tx: Sender<ShellEvent>, query: String, generation: u64) {
     std::thread::spawn(move || {
-        let Some(client) = client() else { return };
-        let Ok(v) = client.request("kamin:index:findInFiles", vec![serde_json::json!(query)])
-        else {
-            let _ = tx.try_send(ShellEvent::FindInFilesResults(Vec::new()));
-            return;
-        };
-        let hits = v
-            .as_array()
+        let response = client().and_then(|client| {
+            client
+                .request("kamin:index:findInFiles", vec![serde_json::json!(query)])
+                .ok()
+        });
+        let hits = response
+            .as_ref()
+            .and_then(Value::as_array)
             .map(|arr| {
                 arr.iter()
                     .filter_map(|h| {
@@ -40,7 +38,7 @@ pub fn request_find_in_files(tx: Sender<ShellEvent>, query: String) {
                     .collect()
             })
             .unwrap_or_default();
-        let _ = tx.try_send(ShellEvent::FindInFilesResults(hits));
+        let _ = tx.try_send(ShellEvent::FindInFilesResults(generation, hits));
     });
 }
 
@@ -82,22 +80,12 @@ pub fn request_workspace_symbols(tx: Sender<ShellEvent>, query: String) {
 }
 
 /// Фоновое чтение файла → ShellEvent::Ed(EdEvent::FileOpened). Крупные файлы усечём.
-pub fn request_read_file(tx: Sender<ShellEvent>, path: String, target: Option<u32>) {
+pub fn request_read_file(tx: Sender<ShellEvent>, path: String, target: Option<(u32, u32)>) {
     std::thread::spawn(move || {
         // Напрямую с диска (как listDir): мгновенно, не зависит от готовности
         // WS/хоста и не голодает под индексером.
-        match std::fs::read_to_string(&path) {
-            Ok(mut text) => {
-                // Защита от гигантских файлов
-                const MAX: usize = 2_000_000;
-                if text.len() > MAX {
-                    let mut cut = MAX;
-                    while cut < text.len() && !text.is_char_boundary(cut) {
-                        cut += 1;
-                    }
-                    text.truncate(cut);
-                    text.push_str("\n\n… (truncated)");
-                }
+        match crate::editor_file::read(&path) {
+            Ok(text) => {
                 let _ = tx.try_send(ShellEvent::Ed(EdEvent::FileOpened(path, text, target)));
             }
             Err(e) => {

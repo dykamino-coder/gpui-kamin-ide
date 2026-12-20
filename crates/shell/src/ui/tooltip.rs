@@ -24,7 +24,7 @@ pub struct KaminTooltip {
 impl KaminTooltip {
     fn shadow() -> Vec<gpui::BoxShadow> {
         // `--shadow-mini` из словаря: в светлой теме он ink-tinted, а не
-        // чёрный .3 (ревью ц.11)
+        // чёрный .3
         crate::ui::shadows::mini()
     }
 }
@@ -49,8 +49,8 @@ pub fn tooltip_box_at(
     let half = half_width(text, window);
     // Над элементом (курсор ~центр) + clamp к вьюпорту, как оригинал
     let vw = f32::from(window.viewport_size().width);
-    // `VIEWPORT_GUTTER_PX = 8` (`clamp-popup.ts:18`) — было 4 (ревью ц.14)
-    let left = (x - half).clamp(8.0, (vw - 2.0 * half - 8.0).max(8.0));
+    // `VIEWPORT_GUTTER_PX = 8` (`clamp-popup.ts:18`) — было 4
+    let left = crate::ui::popover::placement::axis(x - half, 2.0 * half, vw, 8.0);
     // Над курсором; если сверху не влезает (титлбар — самый верх окна),
     // ПЕРЕВОРАЧИВАЕМ вниз, а не прижимаем к краю: прижатый тултип ложился
     // прямо на кнопку и закрывал её (баг найден юзером). У оригинала это
@@ -133,7 +133,7 @@ fn half_width(text: &SharedString, window: &mut Window) -> f32 {
 
 impl Render for KaminTooltip {
     fn render(&mut self, window: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
-        // Ф6: окно одно, и страницы CEF живут В кадре — тултип по-прежнему
+        // Окно одно, и страницы CEF живут В кадре — тултип по-прежнему
         // рисует passive-слой стека (поверх всего), сюда лишь публикуем текст.
         let is_overlay = false;
         if !is_overlay {
@@ -223,7 +223,7 @@ pub fn tooltip(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) 
     let text: SharedString = text.into();
     move |_, cx| {
         // Во время драга ручек тултипы молчат (флаг вместо блокера ввода).
-        let text = if crate::state::drag_flag::active() {
+        let text = if crate::drag_flag::active() {
             SharedString::default()
         } else {
             text.clone()

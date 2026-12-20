@@ -18,7 +18,7 @@ use crate::ScrollHandle;
 use crate::scene::{PaintOperation, scroll_marks::SceneSpace};
 
 /// The scenes of the layers `operations` draw (`scene::layer`).
-fn layer_spaces(operations: &[PaintOperation]) -> Vec<SceneSpace> {
+pub(crate) fn layer_spaces(operations: &[PaintOperation]) -> Vec<SceneSpace> {
     operations
         .iter()
         .filter_map(|operation| match operation {
@@ -30,23 +30,23 @@ fn layer_spaces(operations: &[PaintOperation]) -> Vec<SceneSpace> {
 
 /// Identity of a scroll node across frames: the scroll handle's shared state.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct ScrollNodeId(pub(crate) usize);
+pub struct ScrollNodeId(pub(crate) usize, pub(crate) usize);
 
 impl ScrollNodeId {
     /// The node of a scroll handle: stable while any clone of it lives.
     pub fn of(handle: &ScrollHandle) -> Self {
-        Self(handle.node_identity())
+        Self(handle.node_identity(), 0)
     }
 
     /// The node of a host's anchor: stable while 	oken lives.
     pub fn of_token<T>(token: &Rc<T>) -> Self {
-        Self(Rc::as_ptr(token) as *const () as usize)
+        Self(Rc::as_ptr(token) as *const () as usize, 0)
     }
 
     /// A follower node of a scroll handle (its scrollbar thumb on `axis`):
-    /// the handle's state is aligned, so the low bits name the follower.
+    /// the second identity component names a stable part of the handle.
     pub fn follower(handle: &ScrollHandle, axis: usize) -> Self {
-        Self(handle.node_identity() | (1 + (axis & 1)))
+        Self(handle.node_identity(), 1 + axis)
     }
 }
 
@@ -77,6 +77,7 @@ pub(crate) struct ScrollNodeRecord {
     /// Where the node's offset is read when a replay plans: the container's
     /// scroll handle, or the host's function for an anchor.
     pub(crate) source: NodeSource,
+    pub(crate) visible: bool,
     /// Scene commands of the node's children; empty until they paint.
     pub(crate) paint: Option<Range<usize>>,
     /// The scene `paint` counts in: a layer's while one records.
@@ -85,20 +86,44 @@ pub(crate) struct ScrollNodeRecord {
     /// node again (`PaintCtx` replays): more ranges of the same scene.
     pub(crate) more: Vec<Range<usize>>,
     /// Deferred paint of the children landed in another scene than `paint`:
-    /// a scrolled replay cannot move it.
-    pub(crate) torn: bool,
+    /// a scrolled replay cannot move it. The site that first tore it, which
+    /// the DevTools `why` journal names (`tear`).
+    pub(crate) torn: Option<&'static core::panic::Location<'static>>,
+    /// Moved into the scene it paints in by a landing of the record it was
+    /// opened in (`paint_record::landing`): its mask and offsets are the
+    /// copy's, so another copy cannot add ranges to it.
+    pub(crate) landed: bool,
+    /// Marked a primitive drawn through a matrix a shift cannot move exactly,
+    /// without its pivot (`Scene::pivot_of`): replayed only unmoved.
+    pub(crate) unpivoted: bool,
+    /// KaminIDE patch: the curve node of the rounded boxes around the node
+    /// when its paint began (`Window::corner_clip`): what it paints is drawn
+    /// under it; its curves set inside the parent node move with the
+    /// parent's paint, and a scrolled replay steps them (`plan_scrolled_replay`
+    /// plans it, `place_scrolled_prepaint` takes it). Paint state, like
+    /// `paint`: a copy's lands with its main range (`land`).
+    pub(crate) curve: crate::scene::Curve,
     /// Paired with a paint that has not ended yet.
     pub(crate) pending: bool,
 }
 
 impl ScrollNodeRecord {
-    /// Take a landed paint range: the node's `paint` or one of `more`.
-    pub(crate) fn land(&mut self, range: Range<usize>, space: SceneSpace, main: bool) {
+    /// Take a landed paint range: the node's `paint` or one of `more`. With
+    /// the main range its curve lands where its primitives do (`place`, the
+    /// scene's `ScrollBook::place` while they landed; `corner_clip::carried`).
+    pub(crate) fn land(&mut self, range: Range<usize>, space: SceneSpace, main: bool, place: Option<crate::scene::CurveLanding>) {
         if main {
             (self.paint, self.painted_in) = (Some(range), Some(space));
+            self.curve = crate::scene::corner_clip::carried_curve(&self.curve, Point::default(), place);
         } else {
             self.more.push(range);
         }
+    }
+
+    /// Tear it (`torn`), keeping the first site that did.
+    #[track_caller]
+    pub(crate) fn tear(&mut self) {
+        self.torn = self.torn.or(Some(core::panic::Location::caller()));
     }
 
     /// All its paint ranges.
@@ -107,7 +132,10 @@ impl ScrollNodeRecord {
     }
 }
 
+mod anchor_trace;
 mod source;
+mod motion;
+pub use motion::ScrollMotion;
 pub(crate) use source::NodeSource;
 
 /// Pairing of scroll node paints with their prepaints in one frame.
@@ -148,6 +176,16 @@ pub struct ScrollSegment {
 }
 
 impl Window {
+    /// Retain both states of conditional spatial paint; replay selects its clip.
+    pub fn with_scroll_visibility_prepaint<R>(
+        &mut self, id: ScrollNodeId, when: Rc<dyn Fn() -> bool>, f: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        self.open_scroll_node(id, self.content_mask().bounds, Point::default(), NodeSource::Visible(when));
+        let result = f(self);
+        self.end_scroll_node_prepaint(Some(0));
+        result
+    }
+
     /// Prepaint the children of a scroll container as a scroll node: `f` runs
     /// with the node open, so nodes it opens are its children.
     pub fn with_scroll_node_prepaint<R>(
@@ -156,7 +194,7 @@ impl Window {
         clip: Bounds<Pixels>,
         f: impl FnOnce(&mut Self) -> R,
     ) -> R {
-        let open = self.begin_scroll_node_prepaint(Some((handle, clip)), handle.offset());
+        let open = self.begin_scroll_node_prepaint(Some((handle, clip)), handle.painted_offset(self.scale_factor()));
         let result = f(self);
         self.end_scroll_node_prepaint(open);
         result
@@ -216,8 +254,8 @@ impl Window {
 
     /// Open a follower: a node whose children move by `at(change)` as
     /// another node's offset changes by `change` since now — of `on`, a
-    /// scroller's handle (its scrollbar thumb), or else of the innermost open
-    /// node (a sticky box under its scroller). Unlike an anchor its mask
+    /// scroller's handle (its scrollbar thumb), or else of the content frame
+    /// inside the nearest scroller (a sticky box). Unlike an anchor its mask
     /// moves with the enclosing node. The geometry `at` reads is the
     /// host's, recorded now: a scrolled replay moves the children by its
     /// change, as cc's compositor places sticky boxes and scrollbar thumbs
@@ -229,16 +267,38 @@ impl Window {
         at: Rc<dyn Fn(Point<Pixels>) -> Point<Pixels>>,
         f: impl FnOnce(&mut Self) -> R,
     ) -> R {
+        self.scroll_follower_prepaint(id, on, at, false, f)
+    }
+
+    /// A native thumb whose source geometry lies on the device pixel grid.
+    pub fn with_scroll_grid_follower_prepaint<R>(
+        &mut self,
+        id: ScrollNodeId,
+        on: &ScrollHandle,
+        at: Rc<dyn Fn(Point<Pixels>) -> Point<Pixels>>,
+        f: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        self.scroll_follower_prepaint(id, Some(on), at, true, f)
+    }
+
+    fn scroll_follower_prepaint<R>(
+        &mut self,
+        id: ScrollNodeId,
+        on: Option<&ScrollHandle>,
+        at: Rc<dyn Fn(Point<Pixels>) -> Point<Pixels>>,
+        device_grid: bool,
+        f: impl FnOnce(&mut Self) -> R,
+    ) -> R {
         let on = match on {
             Some(handle) => NodeSource::Handle(handle.clone()),
-            None => match self.next_frame.scroll_node_stack.last() {
-                Some(&top) => self.next_frame.scroll_nodes[top as usize].source.clone(),
+            None => match self.scroll_content_source() {
+                Some(source) => source,
                 None => return f(self),
             },
         };
-        let (chain, base) = (self.content_mask().bounds, on.offset());
+        let (chain, base) = (self.content_mask().bounds, on.offset(self.scale_factor()));
         let now = at(Point::default());
-        self.open_scroll_node(id, chain, now, NodeSource::Follow { on: Box::new(on), base, at });
+        self.open_scroll_node(id, chain, now, NodeSource::Follow { on: Box::new(on), base, at, device_grid });
         let result = f(self);
         self.end_scroll_node_prepaint(Some(0));
         result
@@ -292,20 +352,25 @@ impl Window {
         // and outside prepaint the stack is empty, so the base is zero.
         let base = self.element_offset_stack.last().copied().unwrap_or_default();
         let children_offset = base + offset;
+        let visible = source.visible();
         self.next_frame.scroll_nodes.push(ScrollNodeRecord {
             id,
             parent,
             offset,
             children_offset,
-            clip,
+            clip: if visible { clip } else { Bounds::default() },
             chain,
             interest,
             anchored,
             source,
+            visible,
             paint: None,
             painted_in: None,
             more: Vec::new(),
-            torn: false,
+            torn: None,
+            landed: false,
+            unpivoted: false,
+            curve: Default::default(),
             pending: false,
         });
         self.next_frame.scroll_node_stack.push(index);
@@ -342,15 +407,20 @@ impl Window {
             trace_pairing(&self.next_frame, &self.element_id_stack, id, from, found);
         }
         let index = found?;
+        // KaminIDE patch: the curves its paint is drawn within, as its clip.
+        let curve = self.corner_clip.clone().unwrap_or_default();
         let frame = &mut self.next_frame;
+        frame.scroll_nodes[index].curve = curve;
         frame.scroll_paint.cursor = frame.scroll_paint.cursor.max(index + 1);
         let start = frame.scene.paint_operations.len();
         frame.scroll_nodes[index].paint = Some(start..start);
         frame.scroll_nodes[index].painted_in = Some(frame.scene.scroll.space);
-        frame.scroll_nodes[index].pending = true;
+        (frame.scroll_nodes[index].pending, frame.scene.scroll.has_nodes) = (true, true);
         // Inside an open layer or depth context its commands take orders a
         // moved copy cannot give again (`Scene::scrollable` sees only its range).
-        frame.scroll_nodes[index].torn |= !frame.scene.at_root();
+        if !frame.scene.at_root() {
+            frame.scroll_nodes[index].tear();
+        }
         let interest = frame.scroll_nodes[index].interest;
         self.open_interest(interest, true);
         let depth = self.content_mask_stack.len() - 1;
@@ -378,7 +448,9 @@ impl Window {
         if *swapped {
             frame.scroll_paint.open.push(node);
             *reentry = Some((ops, space));
-            frame.scroll_nodes[node.0 as usize].torn |= !frame.scene.at_root();
+            if !frame.scene.at_root() {
+                frame.scroll_nodes[node.0 as usize].tear();
+            }
             return;
         }
         frame.scroll_paint.open.pop();
@@ -390,7 +462,7 @@ impl Window {
         if record.painted_in == Some(space) && began == space {
             record.more.push(start..ops);
         } else if !(frame.scene.in_group && began == space) {
-            record.torn = true;
+            record.tear();
         }
     }
 
@@ -475,17 +547,19 @@ impl Window {
         let inside = |paint: &Range<usize>| paint.start >= scenes.start && paint.end <= scenes.end;
         let map = |at: usize| landed + at - scenes.start;
         let nodes = &mut frame.scroll_nodes;
+        let place = frame.scene.scroll.place;
         frame.scroll_paint.landing.retain(|(index, paint, space, main)| {
             let node = &mut nodes[*index as usize];
+            // A layer the copy draws keeps its commands, curves and all.
             if layers.contains(space) {
-                node.land(paint.clone(), *space, *main);
+                node.land(paint.clone(), *space, *main, None);
                 return false;
             }
             if foreign(*space) || !inside(paint) {
                 return true;
             }
             if exact {
-                node.land(map(paint.start)..map(paint.end), here, *main);
+                node.land(map(paint.start)..map(paint.end), here, *main, place);
             }
             false
         });
@@ -610,26 +684,6 @@ fn trace_pairing(frame: &Frame, elements: &[ElementId], id: ScrollNodeId, cursor
             tail.join(" < ")
         )
     });
-}
-
-impl Window {
-    /// KaminIDE patch (DevTools `why`): anchors of the frame just drawn whose
-    /// children never painted (`paint` none): prepaint opened them, paint did
-    /// not pair them.
-    #[track_caller]
-    pub(crate) fn trace_unpainted_anchors(&self) {
-        if !crate::dirty_sources::trace::enabled() {
-            return;
-        }
-        let site = core::panic::Location::caller();
-        for (at, node) in self.rendered_frame.scroll_nodes.iter().enumerate() {
-            if node.anchored && node.paint.is_none() {
-                crate::dirty_sources::trace::push_with("scroll_node.anchor_unpainted", site, || {
-                    format!("node {at} id {} chain {:?} clip {:?} parent {:?}", node.id.0, node.chain, node.clip, node.parent)
-                });
-            }
-        }
-    }
 }
 
 #[cfg(test)]
@@ -773,19 +827,22 @@ mod tests {
         let window = cx.add_window(|_, _| Nested);
         let trace = trace::Trace::start();
         trace::take();
+        let (token, other) = (Rc::new(()), Rc::new(()));
+        let (id, unknown) = (ScrollNodeId::of_token(&token), ScrollNodeId::of_token(&other));
         window
             .update(cx, |_, window, _| {
-                let token = Rc::new(());
-                let id = ScrollNodeId::of_token(&token);
                 window.invalidator.set_phase(DrawPhase::Prepaint);
                 window.with_scroll_anchor_prepaint(id, Rc::new(|| point(px(0.), px(0.))), |_| {});
                 window.invalidator.set_phase(DrawPhase::Paint);
-                window.with_scroll_node_paint(ScrollNodeId::of_token(&Rc::new(())), |_| {});
+                window.with_scroll_node_paint(unknown, |_| {});
                 window.with_scroll_node_paint(id, |_| {});
             })
             .unwrap();
         let (events, _) = trace::take();
         drop(trace);
+        // The trace is shared by the tests running at once: keep this test's ids.
+        let mine = |detail: &str| [id, unknown].iter().any(|id| detail.contains(&format!("id {} ", id.0)));
+        let events: Vec<_> = events.into_iter().filter(|e| mine(&e.detail)).collect();
         let kinds: Vec<_> = events.iter().map(|e| e.kind).filter(|k| k.starts_with("scroll_node.")).collect();
         assert_eq!(kinds, ["scroll_node.open_anchor", "scroll_node.paint_unpaired", "scroll_node.paint_paired"]);
         let unpaired = events.iter().find(|e| e.kind == "scroll_node.paint_unpaired").unwrap();

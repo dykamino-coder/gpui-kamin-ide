@@ -1,6 +1,4 @@
 //! Кнопки титлбара: системные контролы и действия.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::colors::{rgba, tint};
 use crate::probe::registry::probe_area;
@@ -57,7 +55,7 @@ pub(crate) fn control_button(
             WindowControlArea::Close => {
                 if let Some(tx) = crate::host_link::event_tx() {
                     let _ = tx.try_send(crate::host_link::ShellEvent::Cz(
-                        crate::host::events::CzEvent::GracefulQuit,
+                        crate::events::CzEvent::GracefulQuit { handoff: false },
                     ));
                 } else {
                     window.remove_window();
@@ -87,7 +85,7 @@ pub(crate) fn action_button(
     let mut btn = div()
         .id(id)
         // Группа для `group_hover` детей: у SVG цвет задан аргументом и на
-        // `.hover()` кнопки не реагирует (ревью ц.19)
+        // `.hover()` кнопки не реагирует
         .group(SharedString::from(format!("qa-{id}")))
         .occlude() // не отдаёт клик корневому Drag титлбара
         // relative + probe_area: bounds триггера уходят в реестр, поповеры
@@ -102,7 +100,7 @@ pub(crate) fn action_button(
         .justify_center()
         .rounded(px(radius))
         .cursor_pointer()
-        // quickAction = text-secondary; theme .trigger = text-muted (ревью ц.2)
+        // quickAction = text-secondary; theme .trigger = text-muted
         .text_color(rgba(if muted {
             p.text_muted
         } else {

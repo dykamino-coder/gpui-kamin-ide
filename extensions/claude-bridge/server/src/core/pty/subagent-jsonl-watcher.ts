@@ -10,11 +10,20 @@
 // explicit stub instead of being retried forever.
 
 import fs from 'fs'
+import {
+  replacedTranscript,
+  rewrittenRevision,
+  subagentRevision,
+  transcriptStat,
+  type TranscriptStat,
+} from './subagent-revision'
 import fsp from 'fs/promises'
-import type { JsonlEntry } from '../../shared/jsonl-types'
-import { SKIP_LINE_MARKER } from './jsonl-watcher'
+import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
+import { subagentRecord } from './subagent-record'
 import { readJsonlLines } from './jsonl-lines'
 import { readHistoryPage } from './jsonl-page'
+import path from 'node:path'
+import { watchActivity, type ActivityWatch } from '../utils/file-activity'
 import {
   normalizeOutcome,
   oversizedStub,
@@ -23,85 +32,121 @@ import {
   type SendOutcome,
   type Tagged,
 } from './jsonl-replay'
+import { registeredTimers } from '../utils/registered-timers'
 
-const DISCOVERY_POLL_MS = 1000
-const SUBAGENT_POLL_MS = 1000
+const { clearTimeout, setTimeout } = registeredTimers('core.pty.subagent-jsonl-watcher')
 // Pause between delivered batches of a large backlog, so a subagent replay
 // never floods the client in one burst.
 const BATCH_GAP_MS = 10
 // Re-try after the WS refused a frame (temporary pressure / not attached yet).
 const TAIL_BACKPRESSURE_RETRY_MS = 400
-const WATCH_SAFETY_POLL_MS = 10_000
 const SUBAGENT_DISCOVERY_TIMEOUT_MS = 120_000
-
-async function pathExists(p: string): Promise<boolean> {
-  try {
-    await fsp.access(p)
-    return true
-  } catch {
-    return false
-  }
-}
-
 export class SubagentJsonlWatcher {
-  private agentToolUseId: string
   private filePath: string
   private sendEntries: (entries: JsonlEntry[]) => boolean | void | SendOutcome
   private stopped = false
+  private started = false
+  private discovering = false
+  private discoveryOwed = false
+  /** The wait for the file is over; the check that starts next is the last. */
+  private deadlinePassed = false
+  private tailing = false
   private lastOffset = 0
+  lastStat?: TranscriptStat
+  revision?: string
   private reading = false
+  private readOwed = false
   // Last time this file grew (or was first read). The parent watcher retires
   // watchers idle past a threshold so completed subagents don't accumulate live
   // timers + inotify handles for the whole (possibly hours-long) session.
   private lastActivityAt = Date.now()
-  private discoveryTimer: ReturnType<typeof setInterval> | null = null
+  private discoveryTimer: ActivityWatch | null = null
   private discoveryTimeout: ReturnType<typeof setTimeout> | null = null
-  private tailTimer: ReturnType<typeof setInterval> | null = null
+  private tailTimer: ActivityWatch | null = null
   private tailWatcher: fs.FSWatcher | null = null
   private retryTimer: ReturnType<typeof setTimeout> | null = null
-
+  private debounceTimer: ReturnType<typeof setTimeout> | null = null
+  private gapTimer: ReturnType<typeof setTimeout> | null = null
+  private resumeGap: (() => void) | null = null
   constructor(
     agentToolUseId: string,
     filePath: string,
     sendEntries: (entries: JsonlEntry[]) => boolean | void | SendOutcome,
-    private options: { startOffset?: number; tailOnly?: boolean } = {},
+    private options: {
+      startOffset?: number
+      tailOnly?: boolean
+      prior?: { stat: TranscriptStat; revision?: string }
+    } = {},
   ) {
-    this.agentToolUseId = agentToolUseId
     this.filePath = filePath
     this.sendEntries = sendEntries
     this.lastOffset = options.startOffset ?? 0
+    this.lastStat = options.prior?.stat
+    this.revision = options.prior?.revision
   }
 
   async start(): Promise<void> {
-    if (await pathExists(this.filePath)) {
-      void this.startTailing()
+    if (this.stopped || this.started) return
+    this.started = true
+    await this.probe()
+    this.waitForFile()
+  }
+
+  /** Poll for the file until the deadline. One owner for "the file is not
+   *  readable yet": the first start and a failed first read both wait here. */
+  private waitForFile(): void {
+    if (this.stopped || this.tailing || this.discoveryTimer || this.discoveryTimeout) return
+    this.deadlinePassed = false
+    this.discoveryTimer = watchActivity(
+      path.dirname(this.filePath),
+      () => void this.probe(),
+      () => this.probe(),
+    )
+    this.discoveryTimeout = setTimeout(() => {
+      this.discoveryTimeout = null
+      if (this.discoveryTimer) this.discoveryTimer.clear()
+      this.discoveryTimer = null
+      // The file may have appeared since the last poll: look once more, after
+      // the deadline, before giving up.
+      this.deadlinePassed = true
+      void this.probe()
+    }, SUBAGENT_DISCOVERY_TIMEOUT_MS)
+  }
+
+  private endWaiting(): void {
+    if (this.discoveryTimer) this.discoveryTimer.clear()
+    this.discoveryTimer = null
+    if (this.discoveryTimeout) clearTimeout(this.discoveryTimeout)
+    this.discoveryTimeout = null
+  }
+
+  /** One existence check at a time; a found file ends the wait and is tailed. */
+  private async probe(): Promise<void> {
+    if (this.stopped || this.tailing) return
+    if (this.discovering) {
+      this.discoveryOwed = true
       return
     }
-    this.discoveryTimer = setInterval(() => {
-      if (this.stopped) return
-      void (async () => {
-        if (await pathExists(this.filePath)) {
-          if (this.discoveryTimer) {
-            clearInterval(this.discoveryTimer)
-            this.discoveryTimer = null
-          }
-          if (this.discoveryTimeout) {
-            clearTimeout(this.discoveryTimeout)
-            this.discoveryTimeout = null
-          }
-          void this.startTailing()
-        }
-      })()
-    }, DISCOVERY_POLL_MS)
-
-    this.discoveryTimeout = setTimeout(() => {
-      if (this.stopped || this.tailTimer) return
-      // Give up waiting for file
-      if (this.discoveryTimer) {
-        clearInterval(this.discoveryTimer)
-        this.discoveryTimer = null
-      }
-    }, SUBAGENT_DISCOVERY_TIMEOUT_MS)
+    this.discovering = true
+    this.discoveryOwed = false
+    const final = this.deadlinePassed
+    let exists: boolean
+    try {
+      exists = await fsp.access(this.filePath).then(
+        () => true,
+        () => false,
+      )
+    } finally {
+      this.discovering = false
+    }
+    if (this.stopped) return
+    if (exists) {
+      this.endWaiting()
+      void this.startTailing()
+    } else if (this.discoveryOwed || (!final && this.deadlinePassed)) {
+      // A file event or deadline during IO still owes an existence check.
+      void this.probe()
+    }
   }
 
   /** Epoch ms of the last file growth — used by the parent to retire idle
@@ -116,16 +161,19 @@ export class SubagentJsonlWatcher {
 
   stop(): void {
     this.stopped = true
-    if (this.discoveryTimer) {
-      clearInterval(this.discoveryTimer)
-      this.discoveryTimer = null
+    if (this.debounceTimer) {
+      clearTimeout(this.debounceTimer)
+      this.debounceTimer = null
     }
-    if (this.discoveryTimeout) {
-      clearTimeout(this.discoveryTimeout)
-      this.discoveryTimeout = null
+    if (this.gapTimer) {
+      clearTimeout(this.gapTimer)
+      this.gapTimer = null
+      this.resumeGap?.()
+      this.resumeGap = null
     }
+    this.endWaiting()
     if (this.tailTimer) {
-      clearInterval(this.tailTimer)
+      this.tailTimer.clear()
       this.tailTimer = null
     }
     if (this.retryTimer) {
@@ -141,55 +189,35 @@ export class SubagentJsonlWatcher {
   }
 
   private async startTailing(): Promise<void> {
-    if (this.stopped) return
+    if (this.stopped || this.tailing) return
+    // Claim ownership before tail-only setup yields to stat/history reads.
+    this.tailing = true
     if (this.options.tailOnly && this.options.startOffset === undefined) {
-      const page = await readHistoryPage(this.filePath, (await fsp.stat(this.filePath)).size)
-      if (this.stopped) return
-      this.lastOffset = (page.records[0] as Tagged | undefined)?._pos ?? page.endPos
-    }
-    // Arm every way of continuing FIRST; only then deliver anything.
-    try {
-      let debounceTimer: ReturnType<typeof setTimeout> | null = null
-      const schedule = () => {
-        if (debounceTimer) clearTimeout(debounceTimer)
-        debounceTimer = setTimeout(() => {
-          debounceTimer = null
-          if (this.stopped || this.reading) return
-          void this.checkForNew()
-        }, 20)
-      }
-      this.tailWatcher = fs.watch(this.filePath, { persistent: false }, (eventType) => {
+      try {
+        const stat = await fsp.stat(this.filePath)
+        const { size } = stat
+        this.observe(stat)
         if (this.stopped) return
-        if (eventType === 'rename') {
-          if (this.tailWatcher) {
-            try {
-              this.tailWatcher.close()
-            } catch {}
-            this.tailWatcher = null
-          }
-        }
-        schedule()
-      })
-      // Async FSWatcher 'error' (inotify limits / FS quirks) would otherwise
-      // throw uncaught → crash; close + fall back to the interval poll below.
-      this.tailWatcher.on('error', () => {
-        if (this.tailWatcher) {
-          try {
-            this.tailWatcher.close()
-          } catch {}
-          this.tailWatcher = null
-        }
-      })
-    } catch {
-      this.tailWatcher = null
+        const page = await readHistoryPage(this.filePath, size)
+        if (this.stopped) return
+        this.lastOffset = (page.records[0] as Tagged | undefined)?._pos ?? page.endPos
+      } catch {
+        // The file went away or could not be read before anything was armed:
+        // nothing tails it yet, so wait for it again.
+        this.tailing = false
+        if (!this.stopped) this.waitForFile()
+        return
+      }
     }
-    this.tailTimer = setInterval(
-      () => {
-        if (this.stopped || this.reading) return
-        void this.checkForNew()
-      },
-      this.tailWatcher ? WATCH_SAFETY_POLL_MS : SUBAGENT_POLL_MS,
-    )
+    // Observe before the first delivery; reconciliation repairs missed events.
+    const schedule = () => {
+      if (this.debounceTimer) return
+      this.debounceTimer = setTimeout(() => {
+        this.debounceTimer = null
+        if (!this.stopped) void this.checkForNew()
+      }, 20)
+    }
+    this.tailTimer = watchActivity(path.dirname(this.filePath), schedule, () => this.checkForNew())
     // Initial replay (from 0, or the resumed offset) is the same tail path.
     await this.checkForNew()
   }
@@ -199,7 +227,7 @@ export class SubagentJsonlWatcher {
     if (this.retryTimer) clearTimeout(this.retryTimer)
     this.retryTimer = setTimeout(() => {
       this.retryTimer = null
-      if (!this.stopped && !this.reading) void this.checkForNew()
+      if (!this.stopped) void this.checkForNew()
     }, TAIL_BACKPRESSURE_RETRY_MS)
   }
 
@@ -208,21 +236,16 @@ export class SubagentJsonlWatcher {
   async readEntries(offset: number): Promise<Tagged[]> {
     const out: Tagged[] = []
     for await (const line of readJsonlLines(this.filePath, { start: offset })) {
-      if (line.text.includes(SKIP_LINE_MARKER)) continue
-      try {
-        const e = JSON.parse(line.text) as Tagged
-        e._pos = line.start
-        e._posEnd = line.end
-        out.push(e)
-      } catch {
-        /* torn or malformed */
-      }
+      const entry = subagentRecord(line)
+      if (entry && entry !== 'incomplete') out.push(entry)
     }
     return out
   }
 
   /** Try one batch; true when it was delivered (or explicitly stubbed). */
   private deliver(batch: Tagged[]): boolean {
+    // One stamp per wire batch, including split frames and retries.
+    Object.assign(batch[0]!, { _agentRev: this.revision })
     const r = normalizeOutcome(this.sendEntries(batch))
     if (r === 'sent') return true
     if (r !== 'oversized') return false
@@ -233,16 +256,34 @@ export class SubagentJsonlWatcher {
     }
     const e = batch[0]!
     const stub = oversizedStub(e, (e._posEnd ?? 0) - (e._pos ?? 0))
+    Object.assign(stub, { _agentRev: this.revision })
     const s = normalizeOutcome(this.sendEntries([stub]))
     return s === 'sent' || s === 'oversized'
   }
 
+  private observe(stat: fs.Stats): void {
+    if (stat.size < this.lastOffset || (this.lastStat && replacedTranscript(this.lastStat, stat))) {
+      const revision = subagentRevision(stat)
+      this.revision = this.lastStat && subagentRevision(this.lastStat) === revision ? rewrittenRevision() : revision
+      this.lastOffset = 0
+    }
+    this.revision ??= subagentRevision(stat)
+    this.lastStat = transcriptStat(stat)
+  }
+
   private async checkForNew(): Promise<void> {
-    if (this.stopped || this.reading) return
+    if (this.stopped || this.retryTimer) return
+    if (this.reading) {
+      this.readOwed = true
+      return
+    }
+    this.readOwed = false
     this.reading = true
     try {
-      const size = (await fsp.stat(this.filePath)).size
-      if (size < this.lastOffset) this.lastOffset = 0 // rewritten/truncated: start over
+      const stat = await fsp.stat(this.filePath)
+      if (this.stopped) return
+      const { size } = stat
+      this.observe(stat)
       if (size <= this.lastOffset) return
       this.lastActivityAt = Date.now()
       let batch: Tagged[] = []
@@ -255,7 +296,16 @@ export class SubagentJsonlWatcher {
           // Reader completion (including closing the file) may itself consume
           // the gap. Measure from delivery, not from when EOF becomes visible.
           const remainingGap = nextBatchAt - Date.now()
-          if (remainingGap > 0) await new Promise((r) => setTimeout(r, remainingGap))
+          if (this.stopped) return false
+          if (remainingGap > 0)
+            await new Promise<void>((resolve) => {
+              this.resumeGap = resolve
+              this.gapTimer = setTimeout(() => {
+                this.gapTimer = null
+                this.resumeGap = null
+                resolve()
+              }, remainingGap)
+            })
           if (this.stopped || !this.deliver(batch)) return false
           nextBatchAt = Date.now() + BATCH_GAP_MS
         }
@@ -267,25 +317,10 @@ export class SubagentJsonlWatcher {
       }
       for await (const line of readJsonlLines(this.filePath, { start: this.lastOffset, end: size })) {
         if (this.stopped) return
-        if (!line.terminated) {
-          let complete = true
-          try {
-            JSON.parse(line.text)
-          } catch {
-            complete = false
-          }
-          if (!complete) break // torn write: re-read once complete
-        }
+        const parsed = subagentRecord(line)
+        if (parsed === 'incomplete') break
         batchEnd = line.end
-        if (line.text.includes(SKIP_LINE_MARKER)) continue
-        let parsed: Tagged
-        try {
-          parsed = JSON.parse(line.text) as Tagged
-        } catch {
-          continue
-        }
-        parsed._pos = line.start
-        parsed._posEnd = line.end
+        if (!parsed) continue
         batch.push(parsed)
         batchBytes += line.end - line.start
         if (batch.length >= REPLAY_BATCH_RECORDS || batchBytes >= REPLAY_BATCH_BYTES) {
@@ -300,6 +335,7 @@ export class SubagentJsonlWatcher {
       /* briefly unavailable — the poll/watch try again */
     } finally {
       this.reading = false
+      if (this.readOwed && !this.retryTimer && !this.stopped) void this.checkForNew()
     }
   }
 }

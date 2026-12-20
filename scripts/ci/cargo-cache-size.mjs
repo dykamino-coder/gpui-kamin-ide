@@ -22,6 +22,15 @@ const paths = [
 ];
 const lines = ["### Cargo cache bytes (before compression)", ""];
 for (const [name, path] of paths) lines.push(`- ${name}: ${await size(path)} bytes`);
+// Two levels of the build directory, to see what the archive is made of.
+const target = process.argv[2] ?? "target";
+for (const profile of await readdir(target, { withFileTypes: true }).catch(() => [])) {
+  if (!profile.isDirectory()) continue;
+  for (const child of await readdir(join(target, profile.name))) {
+    const bytes = await size(join(target, profile.name, child));
+    lines.push(`- target/${profile.name}/${child}: ${bytes} bytes`);
+  }
+}
 lines.push("- Incremental and debug symbols disabled, matching the quality jobs.", "");
 console.log(lines.join("\n"));
 if (process.env.GITHUB_STEP_SUMMARY) {

@@ -1,11 +1,10 @@
 //! Обработка событий: Каналы вывода, системный лог, проблемы, экспорт и импорт.
 //!
 //! Вызывается диспетчером `state/events/dispatch.rs` — он и решает,
-//! чьё это событие, по варианту `ShellEvent`. Тела армов перенесены
-//! из `root.rs` дословно.
+//! чьё это событие, по варианту `ShellEvent`.
 
-use crate::host::events::CzEvent;
-use crate::host::events::EdEvent;
+use crate::events::CzEvent;
+use crate::events::EdEvent;
 use crate::host_link::ShellEvent;
 use gpui::Context;
 

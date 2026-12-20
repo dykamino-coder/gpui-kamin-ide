@@ -7,6 +7,9 @@ import { getAllSessions, getSession, getSessionTree, destroySession } from '../.
 import { getProcessTreeStats, startSystemStatsSampler } from '../system-stats'
 import { denyApiToken, denyForeignUser, denyForeignSubject } from '../authz'
 import { persistedContextTokens, ptySessionCounters } from '../pty-session-counters'
+import { dashboardRevision } from '../../server/dashboard-feed'
+import { sessionConversationFields } from '../session-conversations'
+import { toolSchemaCounters } from '../../pty/tool-schema-counters'
 
 export function registerSessionRoutes(api: Hono): void {
   // GET /api/dashboard/sessions — list all active PTY sessions (admin: exposes
@@ -15,14 +18,21 @@ export function registerSessionRoutes(api: Hono): void {
     const denied = denyApiToken(c)
     if (denied) return denied
     startSystemStatsSampler() // lazy-start the per-process sampler
+    const persisted = await persistedContextTokens(getAllSessions())
+    // The list and the dashboard event revision are read together after the
+    // await: the client replaces its membership only with a list at least as
+    // new as the events it has applied (dashboard-feed.ts).
+    const revision = dashboardRevision()
     const all = getAllSessions()
-    const persisted = await persistedContextTokens(all)
     const sessions = all.map((s) => {
       // CPU%/RSS over the session's whole process tree (PTY shell → claude node
       // → MCP children). Null on non-Linux (no /proc) or before the first sample.
       const proc = getProcessTreeStats(s.pty?.pid)
       return {
         id: s.id,
+        ...sessionConversationFields(s, all),
+        sessionTitle: s.sessionTitle ?? null,
+        cliConversationId: s.cliConversationId ?? null,
         userName: s.userName,
         tokenId: s.tokenId,
         engine: s.engine ?? 'claude',
@@ -49,7 +59,7 @@ export function registerSessionRoutes(api: Hono): void {
         detachedForSec: s.detachedAt ? Math.round((Date.now() - s.detachedAt.getTime()) / 1000) : null,
       }
     })
-    return c.json({ sessions })
+    return c.json({ sessions, revision })
   })
 
   // POST /api/dashboard/sessions/:id/kill — kill (terminate) a running PTY
@@ -82,6 +92,7 @@ export function registerSessionRoutes(api: Hono): void {
       mcpInitialized: session.mcpInitialized,
       mcpLastError: session.mcpLastError,
       mcpCallCount: session.mcpCallCount,
+      toolSchemas: toolSchemaCounters(session),
       log: session.mcpLog,
     })
   })

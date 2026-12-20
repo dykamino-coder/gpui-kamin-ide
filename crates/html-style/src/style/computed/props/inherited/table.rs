@@ -14,7 +14,8 @@ fn spacing_length(v: &str, vcx: ValueCx<'_>) -> Option<Len> {
         return None;
     }
     match Len::parse(v, vcx)? {
-        Len::Pct(_) | Len::Auto | Len::MinContent | Len::MaxContent | Len::FitContent => None,
+        l if l.has_percentage(vcx) => None,
+        Len::Auto | Len::MinContent | Len::MaxContent | Len::FitContent => None,
         Len::Px(n) | Len::Em(n) | Len::Ex(n) | Len::Ch(n) if n < 0.0 => None,
         l => Some(l),
     }

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { DuckDBConnection } from '@duckdb/node-api'
-import { OPENAI_LONG_CONTEXT_TOKENS } from '../../../shared/openai-pricing'
+import { OPENAI_LONG_CONTEXT_TOKENS } from '@kamin/bridge-contracts/openai-pricing'
 
 // Oracle = the raw jsonl_accounting_events SQL the endpoints ran before the
 // rollup. Every rollup-derived number must match it on a synthetic corpus.
@@ -69,15 +69,16 @@ async function rawUserTotals() {
 
 async function rawCost() {
   return num(
-    await all(`SELECT st.user_name AS user_name, e.model AS model, e.engine AS engine,
+    await all(`SELECT st.user_name AS user_name, COALESCE(e.model, '') AS model, e.engine AS engine,
       (${TOKEN_SUM} > 100000) AS long_prompt,
       (${TOKEN_SUM} > ${OPENAI_LONG_CONTEXT_TOKENS}) AS long_context,
       SUM(COALESCE(e.input_tokens,0)) AS input_tokens, SUM(COALESCE(e.output_tokens,0)) AS output_tokens,
       SUM(COALESCE(e.cache_read_tokens,0)) AS cache_read_tokens, SUM(COALESCE(e.cache_write_tokens,0)) AS cache_write_tokens,
       SUM(COALESCE(e.cache_write_1h_tokens,0)) AS cache_write_1h_tokens
-      ${RAW} AND st.user_name IS NOT NULL AND st.user_name != '' AND e.type = 'assistant'
-        AND e.model IS NOT NULL AND e.model != ''
-      GROUP BY 1, 2, 3, 4, 5 ORDER BY user_name, model, long_prompt, engine, long_context`),
+      ${RAW} AND st.user_name IS NOT NULL AND st.user_name != '' AND e.type IN ('assistant', 'service')
+      GROUP BY 1, 2, 3, 4, 5
+      HAVING SUM(COALESCE(e.input_tokens,0) + COALESCE(e.output_tokens,0) + COALESCE(e.cache_read_tokens,0) + COALESCE(e.cache_write_tokens,0)) > 0
+      ORDER BY user_name, model, long_prompt, engine, long_context`),
   )
 }
 
@@ -93,7 +94,7 @@ async function rawCtx(userFilter = '') {
 
 async function checkUsers(): Promise<void> {
   const totals = (await q.userTotals(db)).sort((a, b) => a.user_name.localeCompare(b.user_name))
-  expect(totals.map(({ tokens_7d: _a, tokens_30d: _b, ...r }) => r)).toEqual(await rawUserTotals())
+  expect(totals.map(({ tokens_7d: _a, tokens_30d: _b, context_tokens: _c, ...r }) => r)).toEqual(await rawUserTotals())
   const cost = (await q.userCostRows(db)).sort(
     (a, b) =>
       a.user_name.localeCompare(b.user_name) ||
@@ -103,7 +104,7 @@ async function checkUsers(): Promise<void> {
       +a.long_context - +b.long_context,
   )
   expect(cost).toEqual(await rawCost())
-  const ctx = await q.userContextTokens(db)
+  const ctx = new Map(totals.map((r) => [r.user_name, r.context_tokens]))
   for (const r of await rawCtx()) expect(ctx.get(String(r.u))).toBe(r.ctx)
 }
 

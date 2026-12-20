@@ -113,3 +113,15 @@
 .error {
   padding: 8px 16px;
 }
+
+.cancel {
+  padding: 3px 10px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  color: var(--text-secondary);
+  background: transparent;
+  border: 1px solid var(--border-primary);
+  border-radius: 5px;
+  margin-right: 8px;
+}

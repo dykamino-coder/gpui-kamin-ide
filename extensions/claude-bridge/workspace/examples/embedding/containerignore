@@ -13,12 +13,12 @@
 !extensions/claude-bridge/extension/**
 !extensions/claude-bridge/workspace
 !extensions/claude-bridge/workspace/**
-!extensions/claude-bridge/browser-client
-!extensions/claude-bridge/browser-client/**
 !extensions/claude-bridge/webview
 !extensions/claude-bridge/webview/package.json
 !extensions/claude-bridge/webview/shared
 !extensions/claude-bridge/webview/shared/**
+!extensions/claude-bridge/packages
+!extensions/claude-bridge/packages/**
 !extensions/claude-bridge/server
 !extensions/claude-bridge/server/package.json
 **/node_modules

@@ -2,10 +2,10 @@
 // (UsageBars.tsx): percent used and when the window resets. Only windows
 // codex reports are shown; nothing is estimated from token counts.
 
-import { limitWindowLabel, type CodexLimitWindow, type CodexRateLimits } from '../../../../shared/codex-rate-limits'
+import { limitWindowLabel, type EngineLimitWindow, type EngineRateLimits } from '../../../../shared/engine-rate-limits'
 import styles from './UsageBars.module.css'
 
-function LimitBar({ label, window }: { label: string; window: CodexLimitWindow }) {
+function LimitBar({ label, window }: { label: string; window: EngineLimitWindow }) {
   const expired = window.resetsAt !== null && window.resetsAt <= Date.now()
   const color = expired
     ? 'var(--text-muted)'
@@ -33,7 +33,7 @@ function LimitBar({ label, window }: { label: string; window: CodexLimitWindow }
   )
 }
 
-export function CodexLimitBars({ limits }: { limits: CodexRateLimits }) {
+export function CodexLimitBars({ limits }: { limits: EngineRateLimits }) {
   const several = limits.buckets.length > 1
   return (
     <div class={styles.container}>

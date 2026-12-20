@@ -10,6 +10,14 @@ import type { SessionConfig } from '../types/pty'
 const session = (model?: string): SessionConfig => ({ cwd: '/repo', model }) as SessionConfig
 vi.mock('../config/settings', () => ({ injectProxyEnv: vi.fn() }))
 
+it.each([undefined, 'previous'])('routes output requests even after resume (%s)', (resumeConversationId) => {
+  const args = buildClaudeArgs({ ...session(), resumeConversationId })
+  const prompt = args[args.indexOf('--append-system-prompt') + 1]!
+  expect(prompt).toContain('Do not call TaskOutput')
+  expect(prompt).toContain('BashOutput')
+  expect(prompt).toContain('agent_id')
+})
+
 it('trims nonessential traffic and keeps MCP Tasks in the background (CLI 2.1.319+)', () => {
   vi.stubEnv('CLAUDE_CODE_DISABLE_MCP_TASK_BACKGROUND', '1')
   vi.stubEnv('CLAUDE_CODE_DISABLE_MCP_TASKS', '1')
@@ -113,3 +121,43 @@ describe('Claude effort line', () => {
     expect(line).toContain('Bridge note in a user message')
   })
 })
+
+it('starts a retained native permission mode directly and rejects ambiguous launch flags', () => {
+  const retained: SessionConfig = { ...session(), resumeConversationId: 'existing', claudePermissionMode: 'plan' }
+  expect(buildClaudeArgs(session())).toContain('--dangerously-skip-permissions')
+  const args = buildClaudeArgs(retained)
+  expect(args[args.indexOf('--permission-mode') + 1]).toBe('plan')
+  expect(args[args.indexOf('--resume') + 1]).toBe('existing')
+  expect(args).not.toContain('--dangerously-skip-permissions')
+  for (const flag of [
+    '--permission-mode=default',
+    '--permission-mode',
+    '--dangerously-skip-permissions',
+    '--allow-dangerously-skip-permissions',
+  ])
+    expect(() => buildClaudeArgs({ ...retained, extraArgs: [flag] })).toThrow('Conflicting')
+})
+
+// Live 1.0.170 candidate: a Bypass chat relaunched in Plan (`--permission-mode
+// plan` alone) approved its plan with setMode bypassPermissions and the CLI
+// stayed in Default. Live 1.0.182: a saved-mode chat without Bypass in its
+// cycle restarted its CLI to enter Bypass. Every saved mode keeps Bypass
+// available; the saved mode stays the one the CLI starts in.
+it.each(['default', 'acceptEdits', 'plan', 'dontAsk', 'bypassPermissions'] as const)(
+  'a saved %s launch keeps Bypass available without starting in it',
+  (mode) => {
+    const args = buildClaudeArgs({ ...session(), claudePermissionMode: mode })
+    expect(args[args.indexOf('--permission-mode') + 1]).toBe(mode)
+    expect(args).toContain('--allow-dangerously-skip-permissions')
+    expect(args).not.toContain('--dangerously-skip-permissions')
+  },
+)
+
+it.each(['default', 'acceptEdits', 'plan', 'dontAsk', 'bypassPermissions'] as const)(
+  'launches the explicitly retained %s permission mode after resume',
+  (mode) => {
+    const args = buildClaudeArgs({ ...session(), resumeConversationId: 'existing', claudePermissionMode: mode })
+    expect(args[args.indexOf('--permission-mode') + 1]).toBe(mode)
+    expect(args).not.toContain('--dangerously-skip-permissions')
+  },
+)

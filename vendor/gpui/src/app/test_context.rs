@@ -462,6 +462,15 @@ impl TestAppContext {
         self.test_window(window_handle).simulate_resize(size);
     }
 
+    /// Simulates a platform request to draw and present a window frame.
+    pub fn simulate_window_frame_request(
+        &self,
+        window_handle: AnyWindowHandle,
+        options: crate::RequestFrameOptions,
+    ) {
+        self.test_window(window_handle).simulate_frame_request(options);
+    }
+
     /// Simulates a change in whether the platform is presenting the window.
     pub fn simulate_window_visibility_change(
         &self,

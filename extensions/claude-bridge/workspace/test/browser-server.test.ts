@@ -3,7 +3,7 @@ import { createServer } from 'node:http'
 import { createHash } from 'node:crypto'
 import { test } from 'node:test'
 import { withBrowserServer } from '../src/browser-server.js'
-import type { HostFrame } from '../src/protocol.js'
+import type { HostFrame } from '@kamin/bridge-contracts/workspace-protocol'
 
 test('browser settings reuse shared HTTP helpers with a pinned destination and private credentials', async t => {
   const requests: Array<{ route: string; body: string; auth?: string }> = []
@@ -69,4 +69,42 @@ test('browser settings reuse shared HTTP helpers with a pinned destination and p
   assert.equal(disposed, 0)
   view.dispose()
   assert.equal(disposed, 1)
+})
+
+test('release and detach abort only the matching browser HTTP work, including a pending version lookup', { timeout: 5000 }, async t => {
+  const opened: string[] = []
+  const closed: string[] = []
+  const server = createServer((req, res) => {
+    opened.push(req.url!)
+    res.on('close', () => closed.push(req.url!))
+    res.writeHead(200)
+    res.write('pending')
+  })
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => { server.closeAllConnections(); server.close() })
+  const address = server.address() as { port: number }
+  const replies: HostFrame[] = []
+  const backend = withBrowserServer({ attach() { return { async receive() {}, dispose() {} } } },
+    { serverUrl: 'ws://127.0.0.1:' + address.port, token: 'fixture' })
+  const view = backend.attach({ async postMessage(frame) { replies.push(frame); return true } })
+  t.after(() => view.dispose())
+  const version = view.receive({ kind: 'invoke', id: 1, generation: 'old', channel: 'bridge:server-version', args: [] })
+  const request = view.receive({ kind: 'invoke', id: 1, generation: 'new', channel: 'bridge:server-fetch', args: ['', '/other'] })
+  async function waitFor(items: string[], count: number) {
+    const deadline = Date.now() + 1500
+    while (items.length < count) {
+      assert.ok(Date.now() < deadline, 'HTTP request did not change state')
+      await new Promise(resolve => setTimeout(resolve, 10))
+    }
+  }
+  await waitFor(opened, 2)
+  await view.receive({ kind: 'invoke-release', id: 1, generation: 'old' })
+  await version
+  await waitFor(closed, 1)
+  assert.deepEqual(closed, ['/api/bridge-version'])
+  view.dispose()
+  await request
+  await waitFor(closed, 2)
+  assert.deepEqual(closed, ['/api/bridge-version', '/other'])
+  assert.deepEqual(replies, [])
 })

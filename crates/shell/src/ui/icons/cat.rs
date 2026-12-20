@@ -95,7 +95,7 @@ mod tests {
     use super::{file_icon, folder_icon};
 
     /// Составные расширения должны находиться раньше последнего сегмента
-    /// (регрессия ревью ц.13: `rsplit('.')` делал их недостижимыми).
+    /// (`rsplit('.')` делал их недостижимыми).
     #[test]
     fn composite_extensions_resolve() {
         assert_eq!(file_icon("theme.css.ts"), "icons/cat/vanilla-extract.svg");

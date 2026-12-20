@@ -3,7 +3,7 @@ import { register } from '../../cli-mod/hooks/bridge.js'
 import { register as registerWithConditions } from '../../cli-mod/hooks/bridge-conditions.js'
 import { CliSubmissions } from './cli-submissions'
 import type { CliModTransport } from './cli-mod-transport'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 
 // Read receipts come from the stored rows of CLI 2.1.322 transcripts. In
 // particular, abort drains native queued prompts as prompt rows without a
@@ -17,7 +17,7 @@ const input = vi.hoisted(() => ({
 vi.mock('./session-input-coordinator', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./session-input-coordinator')>()),
   getSessionInputSnapshot: () => input,
-  submitCoordinatedText: vi.fn(),
+  submitCoordinatedText: vi.fn((_session, _text, written) => written?.(true)),
 }))
 vi.mock('./session-io', () => ({ sendToClient: (ws: any, frame: any) => ws.send(frame) }))
 

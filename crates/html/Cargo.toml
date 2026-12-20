@@ -20,16 +20,24 @@ default = ["heap-report"]
 # Builds the Windows-only WPT reftest runner (`examples/wptrun.rs`) and its
 # capture dev-dependencies and observational fragmentation probes. The paged-media API the
 # runner calls (`render::render_paged*`, `flow::PageGeom`) is public engine API.
-wpt-harness = []
+wpt-harness = ["kamin-layout/wpt-harness"]
 # Observational document timers for the standalone phase benchmark.
-engine-bench = []
-work-counters = ["kamin-style/work-counters"]
+engine-bench = ["kamin-layout/engine-bench"]
+# DevTools frame journal with GPUI's existing presentation observations.
+why-profiler = ["engine-bench", "gpui/profiler"]
+# Keep the existing viewer build command on the shared journal feature.
+viewer-timing = ["why-profiler"]
+work-counters = ["kamin-style/work-counters", "kamin-layout/work-counters"]
 # Отчёт памяти по владельцам для стенда (docs/memprof.md); обход только по запросу.
-heap-report = ["dep:kamin-heap", "kamin-style/heap-report"]
+heap-report = ["dep:kamin-heap", "kamin-style/heap-report", "kamin-layout/heap-report"]
 
 [[example]]
 name = "wptrun"
 required-features = ["wpt-harness"]
+
+[[example]]
+name = "kamin-browser"
+test = true
 
 [dependencies]
 # The DevTools `why` protocol form (`why::to_json`).
@@ -39,6 +47,9 @@ kamin-font-facts = { path = "../font-facts" }
 # Нижняя фаза: DOM, CSS, каскад, ресурсы и нижние данные документа; реэкспорт
 # корней (`kamin_html::dom`, `css`, `value`…) сохраняет внешние пути.
 kamin-style = { path = "../html-style" }
+# Layout and text (the phase above kamin-style); reexporting the roots `layout`,
+# `text` and `hooks` keeps the internal paths `crate::layout::…`.
+kamin-layout = { path = "../html-layout" }
 kamin-heap = { path = "../heap", optional = true }
 # Продолжения обхода боксов в куче, без роста нативного стека.
 reblessive = "0.4.3"
@@ -46,8 +57,6 @@ url = "2"
 encoding_rs = "0.8.35"
 # XML source ranges preserve SVG markup when resolving URL fragments.
 roxmltree = "0.21.1"
-# Потоковый XML-вход: вложенность хранится в куче, а не в стеке вызовов.
-xml-rs = "0.8.29"
 # SVG fragment parameters use the same grammar as the rasterizer.
 svgtypes = "0.16.1"
 kurbo = "0.13"
@@ -88,6 +97,8 @@ image = { version = "0.25", default-features = false, features = [
 resvg = { version = "0.48.0", default-features = false, features = ["text", "raster-images"] }
 
 [dev-dependencies]
+# Native file notifications keep an unchanged viewer asleep.
+notify = "8.2.0"
 # Ожидание события завершённого GPU-кадра в WPT-стенде.
 futures = "0.3"
 # Настоящие фазы GPUI на тестовой платформе для проверки порядка краски.
@@ -101,9 +112,13 @@ windows = { version = "0.62", features = [
   "Win32_Graphics_Gdi",
   "Win32_Storage_Xps",
   "Win32_Storage_FileSystem",
+  "Win32_System_Performance",
   "Win32_System_ProcessStatus",
+  "Win32_System_SystemInformation",
+  "Win32_System_Com",
   "Win32_System_Threading",
   "Win32_UI_WindowsAndMessaging",
+  "Win32_UI_Controls_Dialogs",
 ] }
 encoding_rs = "0.8"
 # SHA контекста и снимков; та же версия уже используется в workspace lockfile.
@@ -113,6 +128,11 @@ gpui-platform.workspace = true
 # Выгрузка снимков разошедшихся пар (`WPT_DUMP=1`): без картинки причину
 # расхождения приходится угадывать по одному числу.
 png = "0.18.1"
+
+# Layout test helpers for the tests of this crate (`engine-test-support`).
+[dev-dependencies.kamin-layout]
+path = "../html-layout"
+features = ["engine-test-support"]
 
 # Тестовые помощники нижней фазы для тестов этого крейта (`engine-test-support`).
 [dev-dependencies.kamin-style]

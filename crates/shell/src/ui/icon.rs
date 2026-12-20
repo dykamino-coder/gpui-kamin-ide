@@ -17,7 +17,6 @@ pub const SEARCH: &str = "\u{ea6d}";
 // FontAwesome 7 Free (тот же woff2, что шипит kamin-ide);
 // solid = weight 900 внутри WWS-семейства DirectWrite
 pub const FA_FAMILY: &str = "Font Awesome 7 Free";
-pub const FA_GEAR: &str = "\u{f013}";
 pub const FA_TABLE_COLUMNS: &str = "\u{f0db}";
 pub const FA_BUG: &str = "\u{f188}";
 pub const FA_PLUS: &str = "\u{2b}";
@@ -29,7 +28,7 @@ pub fn fa(glyph: &'static str, font_px: f32) -> Div {
         .font_weight(gpui::FontWeight::BLACK)
         // FA7: `.fa { width: var(--fa-width, 1.25em); line-height: 1 }` —
         // бокс пропорционален кеглю; жёсткие 16×16 раздували пилюли с
-        // мелкими глифами (ревью ц.15)
+        // мелкими глифами
         .w(px(font_px * 1.25))
         .h(px(font_px))
         .flex()
@@ -55,7 +54,7 @@ pub fn codicon_str(glyph: &str, font_px: f32) -> Div {
 
 /// Кодикон. Бокс = кегль: в браузере `<i class="codicon">` — инлайн, его
 /// ширина равна advance глифа, а у codicon-шрифта advance ровно 1em. Жёсткие
-/// 16×16 добавляли лишние 4px к слоту при шрифте 12 (замер ц.8: пилюля search
+/// 16×16 добавляли лишние 4px к слоту при шрифте 12 (пилюля search
 /// 163.2 против 157.6, зазор иконка→текст 19.2 против 16.8).
 pub fn codicon(glyph: &'static str, font_px: f32) -> Div {
     div()
@@ -71,7 +70,7 @@ pub fn codicon(glyph: &'static str, font_px: f32) -> Div {
 
 /// Спиннер загрузки (`codicon-loading` оригинала): глиф-спиннер с общего
 /// такта (`glyph_spinner`) вместо вращающейся иконки — вращение на редких
-/// кадрах дёргалось, а на частых перерисовывало всё окно (INC-2026-0001).
+/// кадрах дёргалось, а на частых перерисовывало всё окно.
 pub fn spinner(
     id: impl Into<gpui::ElementId>,
     size_px: f32,

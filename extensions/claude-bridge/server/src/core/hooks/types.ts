@@ -1,57 +1,15 @@
-// Type definitions for the bridge hook system.
-// Mirror the current Claude Code hook schema (5 handler types) and add the
-// bridge-emit custom events. Keep this list in sync with the official hooks
-// reference and the webview editor.
+import type { HookProcessResult } from '@kamin/bridge-host/hook-process'
+import type { HookEvent } from '@kamin/bridge-contracts/hook-events'
 
-export const CLI_HOOK_EVENTS = [
-  'PreToolUse',
-  'PostToolUse',
-  'PostToolUseFailure',
-  'PostToolBatch',
-  'Notification',
-  'UserPromptSubmit',
-  'UserPromptExpansion',
-  'SessionStart',
-  'SessionEnd',
-  'Stop',
-  'StopFailure',
-  'SubagentStart',
-  'SubagentStop',
-  'PreCompact',
-  'PostCompact',
-  'PermissionRequest',
-  'PermissionDenied',
-  'MessageDisplay',
-  'Elicitation',
-  'ElicitationResult',
-  'TaskCreated',
-  'TaskCompleted',
-  'TeammateIdle',
-  'Setup',
-  'DirectoryAdded',
-  'InstructionsLoaded',
-  'ConfigChange',
-  'CwdChanged',
-  'FileChanged',
-  'WorktreeCreate',
-  'WorktreeRemove',
-] as const
-export type CliHookEvent = (typeof CLI_HOOK_EVENTS)[number]
-
-export const BRIDGE_HOOK_EVENTS = [
-  'BridgeReconnect',
-  'MicAudioDetected',
-  'ConnectorStatusChanged',
-  'AutoUpdateAvailable',
-  'PluginInstalled',
-  'PluginUninstalled',
-  'MarketplaceUpdated',
-] as const
-export type BridgeHookEvent = (typeof BRIDGE_HOOK_EVENTS)[number]
-export type HookEvent = CliHookEvent | BridgeHookEvent
+export {
+  CLI_HOOK_EVENTS,
+  BRIDGE_HOOK_EVENTS,
+  type CliHookEvent,
+  type BridgeHookEvent,
+  type HookEvent,
+} from '@kamin/bridge-contracts/hook-events'
 
 export type HookHost = 'auto' | 'local' | 'server' | 'http'
-export type HookType = 'command' | 'prompt' | 'agent' | 'http' | 'mcp_tool'
 
 /** Single hook handler config. Subset of Claude Code's HookCommandSchema +
  *  our `host:` annotation. */
@@ -121,6 +79,13 @@ export type HookSettings = Partial<Record<HookEvent, HookMatcher[]>>
  *  inserted into the proxy URL so an incoming webhook can be matched back to
  *  its original handler. */
 export interface RegisteredHook {
+  /** Trusted admission result; never taken from user JSON. */
+  blockedReason?: string
+  /** Executed at an observed Bridge lifecycle boundary, not by the CLI. */
+  bridgeHook?: true
+  antigravityHook?: true
+  /** The host verifies this scoped declaration before executing it for Codex. */
+  codexToolHook?: true
   id: string // uuid, unique per (session, event, handler) tuple
   sessionId: string
   event: HookEvent
@@ -166,7 +131,7 @@ export type HookSource =
  *   - PermissionRequest:      tool_name, tool_input, permission_suggestions?
  *   - InstructionsLoaded:     loaded_instructions[]
  *   - ConfigChange:           changed_paths[]
- *   - TeammateIdle:           agent_id, idle_seconds
+ *   - TeammateIdle:           teammate_name, team_name, agent_id and agent_type for Bridge observations
  */
 export interface HookInputPayload {
   hook_event_name: HookEvent | string
@@ -182,16 +147,9 @@ export interface HookInputPayload {
 
 /** Hook execution outcome — bridge → CLI shape (mirrors what a real script
  *  would print to stdout/stderr + exit code). */
-export interface HookExecutionResult {
-  stdout: string
-  stderr: string
-  exitCode: number
-  outcome: 'success' | 'error' | 'timeout' | 'cancelled'
-  /** Optional structured output a `command` hook can return as JSON on
-   *  stdout — picked up by CLI for `permissionDecision`, `updatedToolOutput`,
-   *  `additionalContext`, etc. Bridge passes it through verbatim. */
-  jsonOutput?: Record<string, unknown>
-  durationMs: number
+export interface HookExecutionResult extends HookProcessResult {
+  /** Set by the transport, independently of the command's stderr. */
+  receipt?: 'acknowledged' | 'unacknowledged'
   /** Preserve an original HTTP hook's response when it needs server filtering. */
   httpStatus?: number
 }

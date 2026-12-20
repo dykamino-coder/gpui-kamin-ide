@@ -1,11 +1,10 @@
 import './linux-browser-only.mjs'
 import assert from 'node:assert/strict'
-import { createServer } from 'node:http'
-import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { test } from 'node:test'
 import { chromium } from 'playwright'
+import { serveShippedPage } from './shipped-page.mjs'
 import { WorkspaceAuth, startWorkspaceServer, createAppAssetHandler, withWorkspaceShell } from '../dist/index.js'
 
 // The CLI's compaction request streams as a contentless `__compaction` marker
@@ -26,10 +25,11 @@ test('a compaction stream shows the Compacting indicator and no answer in IDE ch
     message: { id: 'compact-1', role: 'assistant', model: 'claude-opus-5-5', content: [] } })
   const replies = {
     'get-version': 'fixture', 'get-config': { serverUrl: 'ws://fixture.invalid', token: '[fixture]', cwd: '/workspace' },
-    'tab:list': [tab], 'tab:get-active': tab.id, 'tabs:restore-state': [], 'session:get-saved': [],
+    'tab:list': [tab], 'tab:list-snapshot': { revision: 1, tabs: [tab] }, 'tab:get-active': tab.id, 'tabs:restore-state': [], 'session:get-saved': [],
     'layout:get': {}, 'skills:list': [], 'vscode:is-available': false, 'mcp:status': [],
     'get-editor-selection': null, 'bridge:server-version': null, 'get-machine-id': 'compact-fixture',
     'hooks:list-pending-plugin-approvals': [], 'base-prompt:get': '', 'notifications:get': {}, 'terminal:get-prefs': {},
+    'view:start': { config: { serverUrl: 'ws://fixture.invalid', token: '[fixture]', cwd: '/workspace' }, tabs: [tab], persisted: [], activeTabId: tab.id },
     'bridge:server-fetch': { ok: false, status: 404, data: null },
   }
   const replay = { kind: 'event', channel: 'jsonl-entries', args: [tab.id, rows] }
@@ -51,9 +51,7 @@ test('a compaction stream shows the Compacting indicator and no answer in IDE ch
     } }), serveApp: await createAppAssetHandler(assets),
   })
   t.after(() => server.close())
-  const nativeHtml = await readFile(new URL('../../../../builtin-extensions/claude-bridge/chat.html', import.meta.url), 'utf8')
-  const native = createServer((req, res) => { res.setHeader('Content-Type', 'text/html'); res.end(nativeHtml) })
-  await new Promise(resolve => native.listen(0, '127.0.0.1', resolve))
+  const native = await serveShippedPage()
   t.after(() => new Promise(resolve => native.close(resolve)))
   const browser = await chromium.launch({ headless: true })
   t.after(() => browser.close())

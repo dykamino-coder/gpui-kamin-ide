@@ -3,6 +3,7 @@
 import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
+import { CONTINUATION_FALLBACKS } from '../conversation/continuation'
 
 export const LIFECYCLE_FILE_BYTES = 1024 * 1024
 export const LIFECYCLE_BACKUPS = 4
@@ -14,6 +15,7 @@ let lastWarning = -Infinity
 const EVENTS = new Set([
   'server_start',
   'server_shutdown',
+  'db_requests_dedupe',
   'session_create',
   'session_detach',
   'session_reattach',
@@ -24,14 +26,63 @@ const EVENTS = new Set([
   'resume_wait',
   // INC-2026-0070: what the client asked for and which identity it received.
   'session_request',
+  // How a request ended when it did not start or reuse a session (or did).
+  'session_request_end',
   'conversation_id',
   // INC-2026-0072: a session read another conversation of its project.
   'project_session_access',
   // Idle hibernation: the CLI process stops, the chat stays; a message wakes it.
   'session_hibernate',
   'session_wake',
+  // An engine switch: how the joining engine got the conversation; and the
+  // background sync of the conversation's other engines (continuation.ts).
+  'engine_continue',
+  'native_sync',
+  // A CLI slash command Bridge typed on its own, with its cause (no argument).
+  'bridge_command',
 ])
+const BRIDGE_COMMANDS = new Set(['model', 'effort', 'mcp', 'other'])
+const BRIDGE_CAUSES = new Set([
+  'session:change-model',
+  'session:change-effort',
+  'agent-switch-model',
+  'pending-effort',
+  'mcp-check',
+])
+const CONTINUATIONS = new Set(['resume', 'fresh'])
+const DELIVERIES = new Set(['native', 'block', 'none'])
+const FALLBACKS = CONTINUATION_FALLBACKS
+/** An engine registry id (engine/engines.ts): a short lowercase name. */
+const ENGINE_ID = /^[a-z][a-z0-9-]{0,31}$/
 const REQUEST_KINDS = new Set(['create', 'resume'])
+/** How a session:resume request ended: a session started or
+eused, or why
+ *  it ended without one. superseded = a newer start of this socket took over. */
+export type ResumeEnd =
+  | 'started'
+  | 'reused'
+  | 'superseded'
+  | 'invalid_token'
+  | 'attach_refused'
+  | 'reattach_failed'
+  | 'configuration_error'
+  | 'not_found'
+  | 'engine_disabled'
+  | 'failed'
+  | 'auth_failed'
+const REQUEST_ENDS = new Set<string>([
+  'started',
+  'reused',
+  'superseded',
+  'invalid_token',
+  'attach_refused',
+  'reattach_failed',
+  'configuration_error',
+  'not_found',
+  'engine_disabled',
+  'failed',
+  'auth_failed',
+] satisfies ResumeEnd[])
 // How createSession chose the settings directory: `found` = lookup located the
 // requested transcript, `fresh` = no resume requested, `fresh_not_found` =
 // resume requested but the transcript exists nowhere, `reuse` = restart.
@@ -49,7 +100,17 @@ const ACCESS_TOOLS = new Set([
   'project_session_subagents',
   'project_session_brief',
 ])
-const ACCESS_OUTCOMES = new Set(['ok', 'not_found', 'invalid', 'error'])
+const ACCESS_OUTCOMES = new Set(['ok', 'not_found', 'invalid', 'error', 'cancelled'])
+const DEDUPE_STATUSES = new Set([
+  'backup-started',
+  'delete-started',
+  'done',
+  'already-done',
+  'skipped-no-space',
+  'blocked-backup',
+  'attempt-limit',
+  'failed',
+])
 const REASONS = new Set([
   'unspecified',
   'explicit_end',
@@ -60,6 +121,8 @@ const REASONS = new Set([
   'model_restart',
   'engine_switch',
   'startup_failed',
+  'startup_unclaimed',
+  'unattached_reclaim',
   'detach_not_running',
   'detach_grace',
   'startup_timeout',
@@ -81,6 +144,8 @@ export type DestroyReason =
   | 'model_restart'
   | 'engine_switch'
   | 'startup_failed'
+  | 'startup_unclaimed'
+  | 'unattached_reclaim'
   | 'detach_not_running'
   | 'detach_grace'
   | 'startup_timeout'
@@ -139,6 +204,7 @@ export function lifecycleLog(event: string, fields: Record<string, unknown> = {}
     'settingsDirFound',
     'self',
     'urgent',
+    'written',
   ]) {
     if (typeof fields[name] === 'boolean') record[name] = fields[name]
   }
@@ -155,12 +221,26 @@ export function lifecycleLog(event: string, fields: Record<string, unknown> = {}
   if (typeof fields.requestKind === 'string' && REQUEST_KINDS.has(fields.requestKind)) {
     record.requestKind = fields.requestKind
   }
+  if (typeof fields.requestEnd === 'string' && REQUEST_ENDS.has(fields.requestEnd))
+    record.requestEnd = fields.requestEnd
   if (typeof fields.settingsDirSource === 'string' && SETTINGS_DIR_SOURCES.has(fields.settingsDirSource)) {
     record.settingsDirSource = fields.settingsDirSource
   }
   if (typeof fields.idSource === 'string' && ID_SOURCES.has(fields.idSource)) record.idSource = fields.idSource
   if (typeof fields.tool === 'string' && ACCESS_TOOLS.has(fields.tool)) record.tool = fields.tool
   if (typeof fields.outcome === 'string' && ACCESS_OUTCOMES.has(fields.outcome)) record.outcome = fields.outcome
+  if (event === 'db_requests_dedupe' && typeof fields.status === 'string' && DEDUPE_STATUSES.has(fields.status)) {
+    record.status = fields.status
+  }
+  if (typeof fields.engine === 'string' && ENGINE_ID.test(fields.engine)) record.engine = fields.engine
+  if (typeof fields.continuation === 'string' && CONTINUATIONS.has(fields.continuation))
+    record.continuation = fields.continuation
+  if (typeof fields.delivery === 'string' && DELIVERIES.has(fields.delivery)) record.delivery = fields.delivery
+  if (typeof fields.fallback === 'string' && FALLBACKS.has(fields.fallback)) record.fallback = fields.fallback
+  if (event === 'bridge_command') {
+    if (typeof fields.command === 'string' && BRIDGE_COMMANDS.has(fields.command)) record.command = fields.command
+    if (typeof fields.cause === 'string' && BRIDGE_CAUSES.has(fields.cause)) record.cause = fields.cause
+  }
   // No queue, handles or timer survive a write. Low-frequency lifecycle writes
   // are synchronous so a normal process exit cannot lose a queued termination.
   try {

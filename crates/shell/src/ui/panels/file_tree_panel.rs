@@ -1,4 +1,4 @@
-//! Панель дерева файлов как ОТДЕЛЬНЫЙ компонент (`plan/102-components.md`).
+//! Панель дерева файлов как ОТДЕЛЬНЫЙ компонент.
 //!
 //! Зачем сущность, а не функция: gpui умеет переигрывать раскладку и рисование
 //! вью, который не звал `notify` — но только вью, не функции. Пока весь
@@ -11,7 +11,7 @@
 //!   изменений;
 //! * подписка на стор ставится один раз в конструкторе.
 
-use crate::host::events::{EdEvent, TreeEvent};
+use crate::events::{EdEvent, TreeEvent};
 use crate::host_link::ShellEvent;
 use crate::ui::file_list::TreeState;
 use gpui::{Context, Entity, IntoElement, Render, Window};

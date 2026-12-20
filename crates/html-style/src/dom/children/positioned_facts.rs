@@ -16,6 +16,10 @@ pub enum PositionedQuery {
     StaysUnderCb = 1,
     /// Any relative, sticky or absolute element.
     Positioned = 2,
+    /// Content that may draw or register outside its box's layout overflow:
+    /// out-of-flow or sticky boxes, anchors, transforms, snap areas,
+    /// animations.
+    PaintsOutside = 3,
 }
 
 /// Known answers: bit `q` of `known` marks that bit `q` of `value` is set.

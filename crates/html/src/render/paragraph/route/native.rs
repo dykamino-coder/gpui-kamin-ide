@@ -81,7 +81,9 @@ pub(crate) fn native_paragraph(
     )
     .measure_context(&opts.cx)
     .ruby_context(&opts.cx);
-    let para = paragraph_spans(para, inherited, opts, &pieces, &edges, biggest, line)
+    // Only a paragraph a record will keep keeps its decoration source.
+    let decor = keep.as_ref().and_then(|k| k.decor_base(&opts.text));
+    let para = paragraph_spans(para, inherited, opts, &pieces, &edges, biggest, line, decor)
         .edge_spans(edges)
         .line_boxes(
             boxes.as_ref().map(|b| b.0.clone()).unwrap_or_default(),
@@ -102,8 +104,8 @@ pub(crate) fn native_paragraph(
         .rel_spans(rotate_rel_spans(inline::rel_spans(&pieces), inherited))
         .ruby_justify(
             inherited.inh.text_flow.ruby_justify == Some(true),
-            inherited.reset_text_box.ruby_unit,
-            inherited.wm().turned(),
+            inherited.tree.ruby_unit,
+            inherited.turned_line(),
             line_atoms.iter().any(|atom| !atom.3.is_empty()),
         )
         .justify_chars(inherited.inh.text_flow.justify_chars.unwrap_or(1))
@@ -126,6 +128,9 @@ pub(crate) fn native_paragraph(
         .spacer_edges(inline::spacer_edges(&pieces))
         .box_extents(inline::box_extents(&pieces))
         .fragments_to(crate::layout::reuse::fragment_target(opts, flow))
+        .pointer_targets(Some(crate::text::paragraph::PointerTargets {
+            spans: inline::pointer_spans(&pieces, |style| super::super::cursor::of_text(style)),
+        }))
         .flow_shapes(
             inherited
                 .reset_shapes
@@ -139,7 +144,11 @@ pub(crate) fn native_paragraph(
             (opts.cx.clamp.input.is_none()
                 && !crate::text::clamp::clamp_context(&opts.cx).is_some_and(|(_, skip)| skip)
                 && opts.cx.clamp.atom_depth == 0)
-                .then(|| inherited.clamp_lines().map(|n| n as usize))
+                .then(|| {
+                    inherited
+                        .clamp_applies(inherited.tree.line_clamp)
+                        .map(|n| n as usize)
+                })
                 .flatten()
         }))
         .clamp_marked(clamp_budget.is_some())

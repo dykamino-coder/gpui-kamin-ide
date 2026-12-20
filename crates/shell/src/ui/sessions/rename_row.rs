@@ -1,6 +1,4 @@
 //! Строка сессии в режиме переименования: инпут вместо имени.
-//!
-//! Блок перенесён как есть (`plan/100-refactor-250.md`).
 
 use crate::colors::rgba;
 use crate::host_link::ShellEvent;
@@ -50,7 +48,7 @@ pub(crate) fn rename_row(
                 // Высота коробки НЕ фиксируется: у оригинала 18.4
                 // (padding 1/1 + рамка 1/1 + строка 14.4), у нас 20 —
                 // вендорный `Input` рисует строку со своим вертикальным
-                // сдвигом, и жёсткие 18.4 срезали нижние выносные (ц.35)
+                // сдвигом, и жёсткие 18.4 срезали нижние выносные
                 .rounded(px(m::RADIUS_XS))
                 .bg(rgba(p.bg_base))
                 .border_1()
@@ -71,12 +69,12 @@ pub(crate) fn rename_row(
                         .appearance(false)
                         // `font-size: var(--fs-sm)`; Input берёт кегль из
                         // своего Size (×0.875)
-                        .with_size(gpui_component::Size::Size(px(m::FS_SM / 0.875)))
+                        .with_size(gpui_component::Size::Size(px(m::SIDEBAR_FONT_SIZE / 0.875)))
                         // Свои паддинги (px 8) и высоту (h 24) Input
                         // ставит ДО `refine_style`, поэтому гасим их:
                         // отступ и рамку даёт обёртка `.renameInput`
                         // (padding 1/4), а поле высотой 24 срезало
-                        // горизонтальные кромки строки 24 (ревью ц.20)
+                        // горизонтальные кромки строки 24
                         .px_0()
                         .py_0()
                         .h(px(16.0)),

@@ -21,6 +21,7 @@
 // excluded from the walk so their `parentUuid: null` doesn't make them
 // the newest leaf and break everything else.
 
+import { isMainChatUserEntry } from '../../lib/transcript-roles'
 import type { JsonlEntryData } from '../../types/jsonl'
 
 export function computeChainUuids(entries: JsonlEntryData[]): Set<string> | null {
@@ -94,13 +95,6 @@ export function computeChainUuids(entries: JsonlEntryData[]): Set<string> | null
 
 let lastDiagAt = 0
 
-/** A prompt the user typed: not meta, not a tool result, not a compact summary. */
-function isRealPrompt(e: JsonlEntryData): boolean {
-  if (e.type !== 'user' || e.isMeta || e.isCompactSummary || e.isSidechain) return false
-  const c = e.message?.content
-  return !(Array.isArray(c) && c.length > 0 && c.every((b) => b?.type === 'tool_result'))
-}
-
 /** uuids of rewound-away branches: the subtree under every real prompt whose
  *  sibling prompt (same parent) is on the newest conversation's chain. Its file
  *  position does not matter: a later rewind can abandon a newer branch too. Only prompt
@@ -111,19 +105,32 @@ function abandonedBranches(
   byUuid: Map<string, JsonlEntryData>,
 ): Set<string> {
   const out = new Set<string>()
-  const children = new Map<string, string[]>()
+  function add(map: Map<string, string[]>, key: string, id: string): void {
+    const bucket = map.get(key)
+    if (bucket) bucket.push(id)
+    else map.set(key, [id])
+  }
   const promptsByParent = new Map<string, string[]>()
   let leaf: JsonlEntryData | undefined
   entries.forEach((e) => {
     if (e.__streaming !== undefined || typeof e.uuid !== 'string' || !byUuid.has(e.uuid)) return
     const p = e.parentUuid ?? ''
-    if (e.parentUuid) children.set(p, [...(children.get(p) ?? []), e.uuid])
-    if (isRealPrompt(e)) promptsByParent.set(p, [...(promptsByParent.get(p) ?? []), e.uuid])
+    if (isMainChatUserEntry(e)) add(promptsByParent, p, e.uuid)
     if (!e.isSidechain && (e.type === 'user' || e.type === 'assistant')) leaf = e
   })
   if (!leaf) return out
+  // Most chats have no rewinds. Build descendant lists only for an actual fork.
+  let forked = false
+  for (const prompts of promptsByParent.values()) {
+    if (prompts.length > 1) { forked = true; break }
+  }
+  if (!forked) return out
+  const children = new Map<string, string[]>()
+  for (const e of entries) {
+    if (e.__streaming === undefined && typeof e.uuid === 'string' && e.parentUuid) add(children, e.parentUuid, e.uuid)
+  }
   for (let cur: JsonlEntryData | undefined = leaf, n = 0; cur && n <= entries.length; n++) {
-    if (isRealPrompt(cur)) {
+    if (isMainChatUserEntry(cur)) {
       for (const sib of promptsByParent.get(cur.parentUuid ?? '') ?? []) {
         if (sib === cur.uuid) continue
         const stack = [sib]
@@ -131,7 +138,8 @@ function abandonedBranches(
           const u = stack.pop()!
           if (out.has(u) || u === cur.uuid) continue
           out.add(u)
-          stack.push(...(children.get(u) ?? []))
+          const descendants = children.get(u)
+          if (descendants) for (const child of descendants) stack.push(child)
         }
       }
     }

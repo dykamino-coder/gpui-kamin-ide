@@ -31,7 +31,7 @@ pub(crate) fn file_name_error(name: &str) -> Option<&'static str> {
     // `nameError` оригинала (`file-context-menu.ts:57-63`) — РОВНО три
     // проверки. Запрещённые символы и Windows-reserved он не отбивает: имя
     // уходит в fs, а зарезервированное потом удаляется «навсегда»
-    // (см. `is_reserved_name`). Наш лишний гейт резал ввод строже (ревью ц.23)
+    // (см. `is_reserved_name`). Наш лишний гейт резал ввод строже
     None
 }
 
@@ -41,12 +41,37 @@ pub(crate) fn norm_path(s: &str) -> String {
     s.replace('/', "\\").replace("\\.\\", "\\").to_lowercase()
 }
 
+/// Только потомки каталога. Сохранённый путь с выходом через '..' пропускаем.
+pub(crate) fn is_workspace_child(path: &str, root: &str) -> bool {
+    use std::path::{Component, Path};
+
+    Path::new(path).strip_prefix(root).is_ok_and(|rest| {
+        !rest.as_os_str().is_empty() && rest.components().all(|c| matches!(c, Component::Normal(_)))
+    })
+}
+
 /// Имя файла из пути (для тостов undo).
 pub(crate) fn basename_of(p: &str) -> String {
     std::path::Path::new(p)
         .file_name()
         .map(|n| n.to_string_lossy().to_string())
         .unwrap_or_else(|| p.to_string())
+}
+
+/// Имя для интерфейса: пути принимают оба разделителя.
+pub fn base_name(path: &str) -> String {
+    path.replace('\\', "/")
+        .rsplit('/')
+        .next()
+        .unwrap_or(path)
+        .to_string()
+}
+
+pub(crate) fn dir_name(path: &str) -> String {
+    let normalized = path.replace('\\', "/");
+    normalized
+        .rsplit_once('/')
+        .map_or_else(String::new, |(dir, _)| dir.to_string())
 }
 
 /// Язык подсветки редактора по расширению файла (реестр gpui-component).
@@ -62,5 +87,33 @@ pub(crate) fn editor_lang(path: &str) -> &'static str {
         "html" | "htm" => "html",
         "zig" => "zig",
         _ => "text",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn displayed_paths_accept_both_separators() {
+        for (path, name, dir) in [
+            ("a/b.txt", "b.txt", "a"),
+            (r"C:\a\b.txt", "b.txt", "C:/a"),
+            ("b.txt", "b.txt", ""),
+            ("a/", "", "a"),
+            ("", "", ""),
+        ] {
+            assert_eq!(super::base_name(path), name);
+            assert_eq!(super::dir_name(path), dir);
+        }
+    }
+
+    #[test]
+    fn workspace_children_match_whole_path_components() {
+        let root = "/ws/project";
+        for path in ["/ws/project/src", "/ws/project/src/lib.rs"] {
+            assert!(super::is_workspace_child(path, root));
+        }
+        for path in [root, "/ws/project-old/src", "/ws/project/../other"] {
+            assert!(!super::is_workspace_child(path, root));
+        }
     }
 }

@@ -49,10 +49,6 @@ impl Text {
         self.source = None;
     }
 
-    pub fn into_string(self) -> String {
-        self.text
-    }
-
     pub fn as_str(&self) -> &str {
         &self.text
     }

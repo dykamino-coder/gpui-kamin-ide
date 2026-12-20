@@ -1,21 +1,27 @@
 import { useEffect, useCallback, useState } from 'preact/hooks'
-import type { SavedSession } from '../../shared/types'
+import type { SavedSession } from '@kamin/bridge-contracts/types'
 import { savedSessionsSignal } from '../signals/saved-sessions'
-import { serverFetch } from '../lib/server-fetch'
+import { showToast } from '../signals/toasts'
 
-/** Mirror a sidebar session removal to the server: soft-delete the
- *  session_tokens row + unlink the JSONL on disk so the bridge dashboard
- *  Stats grid drops it from every aggregate (matches client sidebar). Routed
- *  through the ext-host (Node) — the webview CSP blocks direct http. */
-async function softDeleteServerSession(bridge: any, conversationId: string): Promise<void> {
+/** Deletes a conversation on the server first; the saved entry goes only once
+ *  the server confirms (the host's library deletion also drops the server's
+ *  statistics of it). A failed deletion (an engine could not drop its own
+ *  copy) keeps the conversation: the entry comes back and the user is told. */
+export async function deleteConversation(bridge: any, conversationId: string, reload: () => Promise<void>): Promise<boolean> {
+  let result: { ok: boolean; error?: string } | undefined
   try {
-    const cfg = await bridge.getConfig?.()
-    if (!cfg?.serverUrl) return
-    const httpUrl = String(cfg.serverUrl).replace(/^ws/, 'http').replace(/\/ws\/session$/, '')
-    await serverFetch(bridge, httpUrl, `/api/dashboard/sessions/${encodeURIComponent(conversationId)}?rmFile=1`, {
-      method: 'DELETE',
-    })
-  } catch { /* ignore — server is best-effort here */ }
+    result = bridge.deleteSessionData ? await bridge.deleteSessionData(conversationId) : { ok: true }
+  } catch (error) {
+    result = { ok: false, error: error instanceof Error ? error.message : 'The conversation was not deleted.' }
+  }
+  // A host that predates the reply resolves with nothing: as before, local removal.
+  if (result && !result.ok) {
+    showToast({ type: 'error', title: 'Conversation not deleted', message: result.error ?? 'The conversation was not deleted.' })
+    await reload()
+    return false
+  }
+  await bridge.removeSavedSession(conversationId)
+  return true
 }
 
 interface UseSavedSessionsResult {
@@ -53,17 +59,12 @@ export function useSavedSessions(): UseSavedSessionsResult {
     const bridge = (window as any).kaminBridge
     if (!bridge) return
     // Optimistic update — drop from the signal immediately so the UI
-    // reacts before the IPC round-trip completes.
+    // reacts before the server answers.
     savedSessionsSignal.value = savedSessionsSignal.value.filter(
       s => s.conversationId !== conversationId,
     )
-    bridge.removeSavedSession(conversationId)
-    bridge.deleteSessionData?.(conversationId)
-    // Mirror the deletion to the server's session_tokens (soft-delete +
-    // unlink the JSONL file) so its Stats grid, Sessions counter, and
-    // per-token sessions list stay in lockstep with the client sidebar.
-    void softDeleteServerSession(bridge, conversationId)
-  }, [])
+    void deleteConversation(bridge, conversationId, load)
+  }, [load])
 
   const removeSavedBatch = useCallback((conversationIds: string[]) => {
     const bridge = (window as any).kaminBridge
@@ -72,12 +73,8 @@ export function useSavedSessions(): UseSavedSessionsResult {
     savedSessionsSignal.value = savedSessionsSignal.value.filter(
       s => !set.has(s.conversationId),
     )
-    for (const id of conversationIds) {
-      bridge.removeSavedSession(id)
-      bridge.deleteSessionData?.(id)
-      void softDeleteServerSession(bridge, id)
-    }
-  }, [])
+    for (const id of conversationIds) void deleteConversation(bridge, id, load)
+  }, [load])
 
   useEffect(() => { load() }, [load])
 

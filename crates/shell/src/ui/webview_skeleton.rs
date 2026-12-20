@@ -7,7 +7,7 @@
 //! от старого остались только подпись ожидания (после трёх секунд — какой
 //! ретрай идёт) и карточка ошибки с Retry.
 
-use crate::host::events::TermEvent;
+use crate::events::TermEvent;
 use gpui::prelude::*;
 use gpui::{AnyElement, div, px};
 use kamin_metrics as m;
@@ -20,12 +20,8 @@ use crate::host_link::ShellEvent;
 /// `EXPLAIN_AFTER_S` — до трёх секунд подпись не показывается.
 const EXPLAIN_AFTER_S: u64 = 3;
 
-/// Отступы и радиус как у ГОТОВОГО вью (webview_body: p(8) + RADIUS_MD) —
-/// лоадер выглядит той же карточкой, что и загруженная панель.
 fn card(p: &Palette) -> gpui::Div {
-    div()
-        .absolute()
-        .inset(px(8.0))
+    super::webview_body::panel_overlay()
         .rounded(px(m::RADIUS_MD))
         .overflow_hidden()
         .bg(rgba(p.editor_bg))
@@ -61,8 +57,24 @@ pub fn skeleton(seconds: u64, attempts: u32, p: &Palette) -> AnyElement {
 
 /// Терминальное состояние: бюджет resolve исчерпан.
 pub fn load_error(view_id: &str, tx: &Sender<ShellEvent>, p: &Palette) -> AnyElement {
+    error_card(
+        "This panel didn't load",
+        "The extension host may still be starting up.",
+        ShellEvent::Term(TermEvent::RetryView(view_id.to_string())),
+        tx,
+        p,
+    )
+}
+
+/// Ошибка загрузки с повтором — один вид для всех состояний загрузки оболочки.
+pub fn error_card(
+    title: &'static str,
+    hint: &'static str,
+    retry: ShellEvent,
+    tx: &Sender<ShellEvent>,
+    p: &Palette,
+) -> AnyElement {
     let tx = tx.clone();
-    let id = view_id.to_string();
     let hover_bg = tint(rgba(p.text_primary), 0.12);
     card(p)
         .flex()
@@ -88,7 +100,7 @@ pub fn load_error(view_id: &str, tx: &Sender<ShellEvent>, p: &Palette) -> AnyEle
                 .text_size(px(m::FS_MD))
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .text_color(rgba(p.text_primary))
-                .child("This panel didn't load"),
+                .child(title),
         )
         .child(
             div()
@@ -97,7 +109,7 @@ pub fn load_error(view_id: &str, tx: &Sender<ShellEvent>, p: &Palette) -> AnyEle
                 // `.errHint { line-height: 1.4 }`
                 .line_height(px(m::FS_SM * 1.4))
                 .text_color(rgba(p.text_muted))
-                .child("The extension host may still be starting up."),
+                .child(hint),
         )
         .child(
             div()
@@ -110,7 +122,7 @@ pub fn load_error(view_id: &str, tx: &Sender<ShellEvent>, p: &Palette) -> AnyEle
                 .rounded(px(m::RADIUS_SM))
                 .border_1()
                 // `--divider-soft` = text-primary 6 %; 14 % — CSS-fallback
-                // `.retry`, который никогда не срабатывает (ревью ц.13)
+                // `.retry`, который никогда не срабатывает
                 .border_color(tint(rgba(p.text_primary), 0.06))
                 .bg(tint(rgba(p.text_primary), 0.06))
                 .text_size(px(m::FS_SM))
@@ -119,7 +131,7 @@ pub fn load_error(view_id: &str, tx: &Sender<ShellEvent>, p: &Palette) -> AnyEle
                 .hover(move |s| s.bg(hover_bg))
                 .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
                     cx.stop_propagation();
-                    let _ = tx.try_send(ShellEvent::Term(TermEvent::RetryView(id.clone())));
+                    let _ = tx.try_send(retry.clone());
                 })
                 .child(
                     // fa-rotate; кегль наследуется от кнопки (fs-sm)

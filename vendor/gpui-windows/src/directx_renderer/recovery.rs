@@ -69,6 +69,7 @@ impl DirectXRenderer {
         self.clear_effect_resources();
         // KaminIDE patch: the kept frame and its device objects die with the device.
         self.reset_retained();
+        self.release_path_target();
         unsafe {
             #[cfg(debug_assertions)]
             if let Some(devices) = &self.devices {
@@ -112,6 +113,8 @@ impl DirectXRenderer {
         self.resources = Some(resources);
         self.globals = globals;
         self.pipelines = pipelines;
+        // KaminIDE patch: the curve table's buffer was the lost device's.
+        self.corner_clips = None;
         self.direct_composition = direct_composition;
         Ok(())
     }

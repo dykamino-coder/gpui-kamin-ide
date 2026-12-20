@@ -7,8 +7,19 @@
     "noEmit": true,
     "esModuleInterop": true,
     "skipLibCheck": true,
-    "types": ["node"]
+    "types": ["node"],
+    "paths": {
+      "@kamin/bridge-contracts/*": ["../packages/contracts/*.ts"],
+      "@kamin/bridge-browser-client/*": ["../packages/browser-client/src/*.ts"],
+      "@kamin/bridge-host/*": ["../packages/host/*.ts"],
+      "@kamin/bridge-elicitation": ["../packages/elicitation-contract/index.ts"],
+      "@kamin/bridge-submissions/navigation": ["../packages/submission-contract/navigation.ts"],
+      "@kamin/bridge-submissions": ["../packages/submission-contract/index.ts"],
+      "@kamin/bridge-submissions/fixtures": ["../packages/submission-contract/fixtures.ts"],
+      "@kamin/bridge-client": ["../packages/client/index.ts"],
+      "@kamin/bridge-client/*": ["../packages/client/*.ts"]
+    }
   },
-  "include": ["src/**/*.ts", "test/**/*.ts"],
+  "include": ["src/**/*.ts", "test/**/*.ts", "../packages/host/test/workspace/**/*.ts"],
   "exclude": ["src/runtime.ts", "src/cli.ts", "src/headless.ts"]
 }

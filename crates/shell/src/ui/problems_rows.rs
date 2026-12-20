@@ -1,10 +1,7 @@
 //! Строки панели Problems: заголовок файла и одна диагностика.
-//!
-//! Вынесено из `problems.rs` без изменения поведения
-//! (`plan/100-refactor-250.md`).
 
-use crate::host::events::CzEvent;
-use crate::host::events::EdEvent;
+use crate::events::CzEvent;
+use crate::events::EdEvent;
 use gpui::prelude::*;
 use gpui::{SharedString, div, px};
 use kamin_metrics as m;
@@ -14,8 +11,8 @@ use smol::channel::Sender;
 use crate::colors::{rgba, tint};
 use crate::host_link::ShellEvent;
 use crate::ui::icon::codicon;
+use crate::ui::problem_filters::dir_name;
 use crate::ui::problems_diag::Diag;
-use crate::ui::problems_parts::dir_name;
 
 /// `.fileRow`: h24 gap6 px8, chevron 13/w16, TreeIcon 16, имя primary,
 /// dirname flex1 muted fs-xs (+tooltip uri), пилюля-счётчик.
@@ -60,7 +57,6 @@ pub(crate) fn file_row(
                 .text_color(rgba(p.text_muted))
                 // `.chevron{font-size:13px}` стоит на самом
                 // `<i class="codicon …">` → проигрывает вендорной базе
-                // (ревью ц.14)
                 .child(codicon(
                     if is_collapsed { "\u{eab6}" } else { "\u{eab4}" },
                     16.0,
@@ -150,7 +146,7 @@ pub(crate) fn diag_row(
             )));
         })
         // `.sevIcon { font-size: 14px }` (0,1,0) проигрывает базе
-        // codicon (0,2,0) → 16 (ревью ц.13)
+        // codicon (0,2,0) → 16
         .child(codicon(glyph, 16.0).flex_shrink_0().text_color(color))
         .child(
             div()

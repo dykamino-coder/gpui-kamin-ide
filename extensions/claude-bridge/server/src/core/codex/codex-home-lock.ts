@@ -24,6 +24,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { periodic } from '../utils/periodic-timers'
 
 export const CODEX_HOME_LOCK_FILE = 'bridge-app-server.lock'
 export const LOCK_HEARTBEAT_MS = 5_000
@@ -63,6 +64,8 @@ export interface LockOptions {
   isAlive?: (pid: number) => boolean
   heartbeatMs?: number
   staleMs?: number
+  /** Lock file name inside the home; other engines' server homes (antigravity-home.ts) name their own. */
+  file?: string
 }
 
 function pidAlive(pid: number): boolean {
@@ -115,7 +118,7 @@ export function ownerMayRun(owner: CodexHomeLockOwner, heartbeatAt: number, me: 
   return true
 }
 export function acquireCodexHomeLock(home: string, options: LockOptions = {}): CodexHomeLock {
-  const file = path.join(home, CODEX_HOME_LOCK_FILE)
+  const file = path.join(home, options.file ?? CODEX_HOME_LOCK_FILE)
   const pid = options.pid ?? process.pid
   const host = options.host ?? os.hostname()
   const now = options.now ?? Date.now
@@ -161,21 +164,17 @@ export function acquireCodexHomeLock(home: string, options: LockOptions = {}): C
 }
 
 function heldLock(file: string, pid: number, host: string, heartbeatMs: number): CodexHomeLock {
-  const beat = setInterval(() => {
-    try {
-      const t = new Date()
-      fs.utimesSync(file, t, t)
-    } catch {
-      // A removed lock is re-taken by the next start; nothing to do here.
-    }
-  }, heartbeatMs)
-  beat.unref?.()
+  const beat = periodic('codex-home.lock-heartbeat', heartbeatMs, () => {
+    const t = new Date()
+    // A removed lock is re-taken by the next start; nothing to do here.
+    void fs.promises.utimes(file, t, t).catch(() => undefined)
+  })
   let released = false
   return {
     release() {
       if (released) return
       released = true
-      clearInterval(beat)
+      beat.clear()
       try {
         const owner = JSON.parse(fs.readFileSync(file, 'utf8')) as CodexHomeLockOwner
         if (owner.pid === pid && owner.host === host) fs.rmSync(file, { force: true })

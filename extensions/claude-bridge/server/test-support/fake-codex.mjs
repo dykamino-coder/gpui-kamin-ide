@@ -25,6 +25,10 @@
 // FAKE_CODEX_LOGIN_FAIL=<error>, FAKE_CODEX_INIT_FAIL=<error> (stderr + exit 2),
 // FAKE_CODEX_START_DELAY_MS (app-server answers nothing for that long),
 // FAKE_CODEX_THREAD_START_FAIL=<error> (thread/start answers with that error),
+// FAKE_CODEX_THREAD_WRITER_BUSY=1 (thread/resume of a stored thread answers
+// codex's "already has an active writer", as while the Codex terminal has it),
+// FAKE_CODEX_RESUME_FAIL=<error> (thread/resume of a stored thread fails with it),
+// FAKE_CODEX_NO_INJECT=1 (no thread/inject_items, like an app-server before 0.170),
 // FAKE_CODEX_CONFIG_EFFORT=<level> (the effort its config sets, like
 // model_reasoning_effort; unset: the model's default `medium`). The model and
 // FAKE_CODEX_UNREPORTED_EFFORT=<level> (like a real app-server: thread/start and\n// thread/resume answer reasoningEffort: null, and a turn without effort runs on\n// this hidden level). The model and\n// effort fields of every thread/turn request go to $CODEX_HOME/fake-state/rpc.jsonl,
@@ -33,6 +37,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import readline from 'node:readline'
 import { randomUUID } from 'node:crypto'
+import { commandHandlers } from './fake-codex-commands.mjs'
+import { forkHandlers } from './fake-codex-fork.mjs'
 
 const args = process.argv.slice(2)
 // `codex --version` (the server's availability probe) needs no CODEX_HOME.
@@ -100,6 +106,7 @@ const readAccount = () => {
   }
 }
 const threadFile = (id) => path.join(threadsDir, `${id}.json`)
+const rolloutFile = (id) => path.join(threadsDir, `${id}.jsonl`)
 const loadThread = (id) => {
   try {
     return JSON.parse(fs.readFileSync(threadFile(id), 'utf8'))
@@ -125,6 +132,9 @@ class RpcError extends Error {
 
 const handlers = {
   initialize: () => ({ userAgent: 'fake-codex/0.160.1', codexHome: home, platformFamily: 'unix', platformOs: 'linux' }),
+  'account/rateLimits/read': () => ({
+    rateLimits: { limitId: 'codex', secondary: { usedPercent: 17, windowDurationMins: 10080, resetsAt: null } },
+  }),
   'account/read': () => {
     const a = readAccount()
     return {
@@ -167,6 +177,7 @@ const handlers = {
     notify('account/updated', { authMode: null, planType: null })
     return {}
   },
+  'collaborationMode/list': () => ({ data: [{ mode: 'default' }, { mode: 'plan' }] }),
   'model/list': () => ({
     data: MODELS.map((m) => ({
       id: m.slug,
@@ -182,7 +193,7 @@ const handlers = {
         { reasoningEffort: 'low', description: 'low' },
         { reasoningEffort: 'medium', description: 'medium' },
         { reasoningEffort: 'high', description: 'high' },
-        ...(m.is_default
+        ...(m.is_default && !process.env.FAKE_CODEX_EXTENDED_DEFAULT_EFFORTS
           ? []
           : ['xhigh', 'max', 'ultra'].map((reasoningEffort) => ({ reasoningEffort, description: reasoningEffort }))),
       ],
@@ -226,7 +237,13 @@ const handlers = {
   'thread/resume': async (p) => {
     const loaded = threads.get(p?.threadId)
     const t = loaded ?? loadThread(p?.threadId)
-    if (!t) throw new RpcError(-32600, `thread not found: ${p?.threadId}`)
+    // codex 0.170.0 app-server thread_store_resume_read_error.
+    if (!t) throw new RpcError(-32600, `no rollout found for thread id ${p?.threadId}`)
+    // Test option: any other resume failure (sign-in, a transient app-server error).
+    if (process.env.FAKE_CODEX_RESUME_FAIL) throw new RpcError(-32603, process.env.FAKE_CODEX_RESUME_FAIL)
+    // codex 0.170.0 writer lock: another process (the Codex terminal) writes it.
+    if (process.env.FAKE_CODEX_THREAD_WRITER_BUSY)
+      throw new RpcError(-32600, `thread ${t.id} already has an active writer`)
     // A turn of a previous (dead) process is gone with it.
     if (!loaded) t.active = null
     // The Bearer is per Bridge session: a resume brings a new one.
@@ -244,6 +261,40 @@ const handlers = {
       reasoningEffort: reportedEffort(t),
     }
   },
+  'thread/read': (p) => {
+    const t = threads.get(p?.threadId) ?? loadThread(p?.threadId)
+    if (!t) throw new RpcError(-32600, `no rollout found for thread id ${p?.threadId}`)
+    return { thread: { id: t.id, path: fs.existsSync(rolloutFile(t.id)) ? rolloutFile(t.id) : null } }
+  },
+  // Like codex rust-v0.170.0: history items recorded into a loaded thread
+  // without a turn; they persist with it. FAKE_CODEX_NO_INJECT=1: an older
+  // app-server without the method.
+  ...(process.env.FAKE_CODEX_NO_INJECT
+    ? {}
+    : {
+        'thread/inject_items': (p) => {
+          const t = threads.get(p?.threadId)
+          if (!t) throw new RpcError(-32600, 'thread not loaded')
+          const told = (p.items ?? []).map((i) =>
+            i.type === 'message'
+              ? (i.content ?? []).map((c) => c.text ?? '').join('\n')
+              : i.type === 'function_call'
+                ? `[${i.namespace ? `${i.namespace}__` : ''}${i.name}] ${i.arguments}`
+                : i.type === 'function_call_output'
+                  ? Array.isArray(i.output)
+                    ? i.output.map((o) => o.text ?? `[image]`).join('\n')
+                    : String(i.output ?? '')
+                  : '',
+          )
+          ;(t.inputs ??= []).push(...told)
+          ;(t.injected ??= []).push(...(p.items ?? []))
+          for (const item of p.items ?? []) {
+            fs.appendFileSync(rolloutFile(t.id), JSON.stringify({ type: 'response_item', payload: item }) + '\n')
+          }
+          saveThread(t)
+          return {}
+        },
+      }),
   'thread/unsubscribe': (p) => {
     threads.delete(p?.threadId)
     return { status: 'unsubscribed' }
@@ -258,7 +309,14 @@ const handlers = {
     // Real codex turn ids are UUIDs, unique across threads (usage rows key on them).
     t.turns++
     const turnId = randomUUID()
-    t.active = { id: turnId, interrupted: false, effort: t.effort ?? DEFAULT_EFFORT, model: t.model }
+    t.active = {
+      id: turnId,
+      interrupted: false,
+      effort: t.effort ?? DEFAULT_EFFORT,
+      model: t.model,
+      // Like codex in Plan mode: the turn proposes its plan as a `plan` item.
+      plan: p.collaborationMode?.mode === 'plan',
+    }
     saveThread(t)
     // Bridge's session context travels as its own input item in front of the message.
     const parts = (p.input ?? []).map((i) => i.text ?? '')
@@ -272,7 +330,17 @@ const handlers = {
   },
   'turn/steer': (p) => {
     const t = threads.get(p?.threadId)
-    if (!t?.active || t.active.id !== p.expectedTurnId) throw new RpcError(-32600, 'no active turn')
+    // codex's own answers (app-server turn_processor). A test writes
+    // fake-state/steer-refusal to have the next steer refused with that text.
+    const refusal = path.join(stateDir, 'steer-refusal')
+    if (fs.existsSync(refusal)) {
+      const message = fs.readFileSync(refusal, 'utf8')
+      fs.rmSync(refusal)
+      throw new RpcError(-32600, message)
+    }
+    if (!t?.active) throw new RpcError(-32600, 'no active turn to steer')
+    if (t.active.id !== p.expectedTurnId)
+      throw new RpcError(-32600, `expected active turn id \`${p.expectedTurnId}\` but found \`${t.active.id}\``)
     const text = (p.input ?? []).map((i) => i.text ?? '').join('\n')
     userMessage(t, t.active.id, text)
     return { turnId: t.active.id }
@@ -308,6 +376,9 @@ const handlers = {
   },
 }
 
+Object.assign(handlers, commandHandlers({ threads, notify, item, saveThread, RpcError, stateDir }))
+Object.assign(handlers, forkHandlers({ threads, loadThread, saveThread, RpcError }))
+
 function item(t, turnId, it, started = true) {
   if (started) notify('item/started', { threadId: t.id, turnId, item: it, startedAtMs: Date.now() })
   notify('item/completed', { threadId: t.id, turnId, item: it, completedAtMs: Date.now() })
@@ -321,7 +392,6 @@ function userMessage(t, turnId, text, context = []) {
 function agentMessage(t, turnId, text) {
   const id = randomUUID()
   notify('item/started', { threadId: t.id, turnId, item: { type: 'agentMessage', id, text: '' } })
-  // Small deltas like the real stream; a bulk text in a few big ones.
   for (const chunk of text.match(text.length > 2_000 ? /.{1,4096}/gs : /.{1,6}/gs) ?? []) {
     notify('item/agentMessage/delta', { threadId: t.id, turnId, itemId: id, delta: chunk })
   }
@@ -400,6 +470,16 @@ async function runTurn(t, turnId, text, context = []) {
   const started = Date.now()
   notify('turn/started', { threadId: t.id, turn: { id: turnId, status: 'inProgress', error: null, items: [] } })
   userMessage(t, turnId, text, context)
+  if (text === 'fixture child idle') {
+    const threadId = t.id + '-child'
+    notify('thread/started', {
+      thread: { id: threadId, parentThreadId: t.id, agentRole: 'reader', agentNickname: 'Ada' },
+    })
+    for (const type of ['idle', 'active', 'idle', 'idle']) {
+      notify('thread/status/changed', { threadId, status: { type, ...(type === 'active' ? { activeFlags: [] } : {}) } })
+    }
+    notify('thread/closed', { threadId })
+  }
   let status = 'completed'
   let error = null
   try {
@@ -445,9 +525,9 @@ async function runTurn(t, turnId, text, context = []) {
         additionalDetails: null,
       }
       notify('error', { threadId: t.id, turnId, error, willRetry: false })
-    } else if (text.startsWith('/fake-recall ')) {
+    } else if (text.startsWith('/fake-recall ') || text.startsWith('recall ')) {
       const [command, ...rest] = text.split('\n')
-      const word = command.slice('/fake-recall '.length).trim()
+      const word = command.slice(command.startsWith('/') ? '/fake-recall '.length : 'recall '.length).trim()
       // Its session context, everything the thread was told, its own answers.
       const known = [t.instructions ?? '', ...(t.inputs ?? []).slice(0, -1), rest.join('\n'), ...(t.said ?? [])]
       const lines = known
@@ -455,16 +535,13 @@ async function runTurn(t, turnId, text, context = []) {
         .split('\n')
         .filter((l) => word && l.includes(word))
       agentMessage(t, turnId, lines.length ? `recall: ${lines.join(' | ')}` : `recall: nothing about ${word}`)
+    } else if (text === '/fake-image') {
+      ;(await import('./fake-image.mjs')).codexImage(notify, t.id, turnId)
     } else {
       if (text.startsWith('/fake-reroute ')) {
         const to = text.split(' ')[1]
-        notify('model/rerouted', {
-          threadId: t.id,
-          turnId,
-          fromModel: t.model,
-          toModel: to,
-          reason: 'highRiskCyberActivity',
-        })
+        const change = { fromModel: t.model, toModel: to, reason: 'highRiskCyberActivity' }
+        notify('model/rerouted', { threadId: t.id, turnId, ...change })
         t.model = to
       }
       agentMessage(
@@ -472,6 +549,7 @@ async function runTurn(t, turnId, text, context = []) {
         turnId,
         `echo: ${text} [model=${t.active?.model ?? t.model} effort=${t.active?.effort ?? 'default'}]`,
       )
+      if (t.active?.plan) item(t, turnId, { type: 'plan', id: randomUUID(), text: `# Plan\n1. ${text}` })
     }
   } catch (e) {
     status = 'failed'
@@ -509,6 +587,10 @@ rl.on('line', (line) => {
   if (msg.method.startsWith('thread/') || msg.method.startsWith('turn/')) {
     const { model = null, effort = null, developerInstructions = null } = msg.params ?? {}
     const record = { method: msg.method, model, effort, instructions: developerInstructions }
+    for (const key of ['sandbox', 'sandboxPolicy', 'approvalPolicy']) {
+      if (msg.params?.[key] !== undefined) record[key] = msg.params[key]
+    }
+    if (msg.params?.collaborationMode) record.collaborationMode = msg.params.collaborationMode
     fs.appendFileSync(path.join(stateDir, 'rpc.jsonl'), JSON.stringify(record) + '\n')
   }
   if (!handler) {

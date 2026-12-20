@@ -2,7 +2,7 @@
 //!
 //! Каналов много, поэтому они разложены по темам; каждая тема отвечает
 //! `true`, если канал её. Порядок опроса неважен — имена каналов не
-//! пересекаются (`plan/100-refactor-250.md`).
+//! пересекаются.
 
 mod shell;
 mod status;
@@ -15,7 +15,8 @@ use smol::channel::Sender;
 use crate::host_link::ShellEvent;
 
 pub(crate) fn dispatch(on_event_tx: &Sender<ShellEvent>, channel: &str, payload: &Value) {
-    if status::handle(on_event_tx, channel, payload)
+    if crate::host::webview_html::handle(on_event_tx, channel, payload)
+        || status::handle(on_event_tx, channel, payload)
         || tree::handle(on_event_tx, channel, payload)
         || views::handle(on_event_tx, channel, payload)
         || shell::handle(on_event_tx, channel, payload)

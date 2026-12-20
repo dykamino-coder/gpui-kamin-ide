@@ -1,8 +1,9 @@
-import type { TreeNode } from '../../shared/types'
+import { agentReceipt, agentNotices, isAgentTerminal } from '../lib/transcript-roles'
 import type { JsonlEntryData } from '../types/jsonl'
-import { tabAgentTrees, tabJsonlLive, recordAgentHistory, findAgentByName, type AgentInfo, type AgentTreeState } from '../signals/agents'
-import { sessionTree } from '../signals/tabs'
-import { findTeammate, inheritTeammateCycle, recordTeammateIdle, rememberFollowUp, acknowledgeFollowUp, applyFollowUps } from './teammate-follow-up'
+import { tabAgentTrees, recordAgentHistory, type AgentInfo, type AgentTreeState } from '../signals/agents'
+import { findTeammate, inheritTeammateCycle, rememberFollowUp, acknowledgeFollowUp, applyFollowUps } from './teammate-follow-up'
+import { applyTeammateNotices } from './teammate-notices'
+import { endAgentsWithSession } from './agent-session-end'
 
 /** A fresh, unpublished agent tree (replay staging builds into one of these
  *  and publishes it whole — see signals/agent-replay.ts). */
@@ -40,8 +41,7 @@ export function parseAgentEntries(tabId: string, entries: any[]): boolean {
   const tree = getOrCreateTree(tabId)
   const changed = parseAgentEntriesInto(tree, entries)
   if (changed) {
-    // Trigger signal update
-    tabAgentTrees.value = new Map(tabAgentTrees.value)
+    tabAgentTrees.value = new Map(tabAgentTrees.value) // trigger signal update
   }
   return changed
 }
@@ -53,6 +53,7 @@ export function parseAgentEntriesInto(tree: AgentTreeState, entries: any[]): boo
   let changed = false
 
   for (const entry of entries) {
+    changed = endAgentsWithSession(tree, entry) || changed
     if (entry.type === 'assistant') {
       const content = entry.message?.content
       if (!Array.isArray(content)) continue
@@ -86,9 +87,8 @@ export function parseAgentEntriesInto(tree: AgentTreeState, entries: any[]): boo
         }
 
         if (block.name === 'Agent') {
-          const existing = [...tree.agentIdToAgent.values(), ...tree.standaloneAgents.values(), ...[...tree.teams.values()].flatMap(t => [...t.agents.values()])].find(a => a.id === block.id)
-          if (existing) { tree.pendingAgentCalls.set(block.id, existing); continue }
-          const agentName = block.input?.name || block.input?.description || 'agent'
+          if (tree.pendingAgentCalls.has(block.id)) continue
+          const inputName = block.input?.name || block.input?.description || 'agent'
           const rawTeamName = block.input?.team_name
           let teamName: string | undefined = rawTeamName
 
@@ -102,10 +102,14 @@ export function parseAgentEntriesInto(tree: AgentTreeState, entries: any[]): boo
             }
           }
 
+          const members = teamName ? tree.teams.get(teamName)!.agents : tree.standaloneAgents
+          const prior = tree.standaloneAgents.get(inputName)
+          const synthetic = prior?.id.startsWith('synthetic-') ? prior : undefined
+          const agentName = availableName(members, inputName, synthetic)
           const agent: AgentInfo = {
             id: block.id,
             name: agentName,
-            inputName: agentName,
+            inputName,
             description: block.input?.description || '',
             teamName,
             status: 'running',
@@ -118,21 +122,16 @@ export function parseAgentEntriesInto(tree: AgentTreeState, entries: any[]): boo
           // standalone record (see the `<teammate-message>` branch). Fold that
           // record in instead of overwriting it with a fresh `running` — the
           // terminal status and messages are the newer facts (INC-2026-0002).
-          const prior = tree.standaloneAgents.get(agentName)
-          if (prior && prior.id.startsWith('synthetic-')) {
-            if (prior.status !== 'running') agent.status = prior.status
-            agent.messages = prior.messages
-            inheritTeammateCycle(prior, agent)
-            if (prior.agentId) agent.agentId = prior.agentId
-            if (prior.lastSeenAt && (!agent.lastSeenAt || prior.lastSeenAt > agent.lastSeenAt)) agent.lastSeenAt = prior.lastSeenAt
+          if (synthetic) {
+            agent.status = synthetic.status
+            agent.messages = synthetic.messages
+            inheritTeammateCycle(synthetic, agent)
+            if (synthetic.agentId) agent.agentId = synthetic.agentId
+            if (synthetic.lastSeenAt && (!agent.lastSeenAt || synthetic.lastSeenAt > agent.lastSeenAt)) agent.lastSeenAt = synthetic.lastSeenAt
+            tree.standaloneAgents.delete(inputName)
           }
           tree.pendingAgentCalls.set(block.id, agent)
-          if (teamName && tree.teams.has(teamName)) {
-            tree.teams.get(teamName)!.agents.set(agentName, agent)
-            tree.standaloneAgents.delete(agentName)
-          } else {
-            tree.standaloneAgents.set(agentName, agent)
-          }
+          members.set(agentName, agent)
           changed = true
         }
 
@@ -186,66 +185,48 @@ export function parseAgentEntriesInto(tree: AgentTreeState, entries: any[]): boo
           const pending = tree.pendingAgentCalls.get(block.tool_use_id)
           if (pending) {
             pending.lastSeenAt = entry.timestamp || pending.lastSeenAt
-            // Structured result (sibling of `message` on the entry) — richer and
-            // more reliable than scraping the text below. Additive: it fills the
-            // completion stats + a definitive status; the regex still handles the
-            // name/agent_id the text carries. Typed via JsonlEntryData so a field
-            // rename is caught by the compiler, not silently dropped.
-            const resultText = typeof block.content === 'string' ? block.content
-              : Array.isArray(block.content) ? block.content.map((b: any) => b.text || '').join('\n') : ''
-            // BACKGROUND-спавн: «Async agent launched … agentId: X» — эхо запуска,
-            // не финал. Детект ДО структурной ветки: CLI кладёт в toolUseResult
-            // спавн-эха status 'completed', и агент гас в done мгновенно
-            // (прод: работающие be2/fe2 в Completed при Active 0; воспроизведено
-            // стендом LongWorker).
-            const asyncLaunch = /Async agent launched/i.test(resultText)
+            if (!block.is_error && typeof block.asyncAgentId === 'string' && block.asyncAgentId) {
+              pending.agentId = pending.taskId = block.asyncAgentId
+              tree.agentIdToAgent.set(block.asyncAgentId, pending)
+              tree.taskIdToAgent.set(block.asyncAgentId, pending)
+              changed = true
+              continue
+            }
+            const receipt = agentReceipt(block.content)
+            const asyncLaunch = receipt.background
             const tur = (entry as JsonlEntryData).toolUseResult
             if (tur) {
               if (typeof tur.agentType === 'string' && !pending.agentType) pending.agentType = tur.agentType
               if (typeof tur.totalTokens === 'number') pending.totalTokens = tur.totalTokens
               if (typeof tur.totalToolUseCount === 'number') pending.totalToolUseCount = tur.totalToolUseCount
               if (typeof tur.totalDurationMs === 'number') pending.durationMs = tur.totalDurationMs
+              if (typeof tur.resolvedModel === 'string' && tur.resolvedModel) pending.model = tur.resolvedModel
               if (!asyncLaunch) {
                 if (tur.status === 'completed' && pending.status === 'running') { pending.status = 'done'; changed = true }
                 else if ((tur.status === 'error' || tur.status === 'failed') && pending.status === 'running') { pending.status = 'error'; changed = true }
               }
             }
-            const nameMatch = resultText.match(/\bname:\s*(\S+)/)
-            const agentIdMatch = resultText.match(/\bagent_id:\s*(\S+)/)
-
-            if (nameMatch && nameMatch[1] !== pending.name) {
-              const oldName = pending.name
-              const newName = nameMatch[1]
-              pending.name = newName
-              if (pending.teamName && tree.teams.has(pending.teamName)) {
-                const team = tree.teams.get(pending.teamName)!
-                team.agents.delete(oldName)
-                team.agents.set(newName, pending)
-              } else {
-                tree.standaloneAgents.delete(oldName)
-                tree.standaloneAgents.set(newName, pending)
+            const newName = receipt.name
+            if (newName && newName !== pending.name) {
+              const members = (pending.teamName && tree.teams.get(pending.teamName)?.agents) || tree.standaloneAgents
+              const label = availableName(members, newName, pending)
+              if (label !== pending.name && members.get(pending.name) === pending) {
+                members.delete(pending.name)
+                pending.name = label
+                members.set(label, pending)
+                changed = true
               }
+            }
+            const fileId = receipt.teammateId || (typeof tur?.agentId === 'string' ? tur.agentId : receipt.fileId)
+            if (fileId && !pending.agentId) {
+              pending.agentId = fileId
+              tree.agentIdToAgent.set(fileId, pending)
               changed = true
-            }
-            if (agentIdMatch) {
-              pending.agentId = agentIdMatch[1]
-              tree.agentIdToAgent.set(agentIdMatch[1], pending)
-            }
-            // BACKGROUND-агент: agentId из спавн-эха вяжем для
-            // task-notification-финала ниже (asyncLaunch объявлен выше).
-            if (asyncLaunch) {
-              const bgId = resultText.match(/\bagentId:\s*([A-Za-z0-9_-]+)/)
-              if (bgId) { pending.agentId = bgId[1]; tree.agentIdToAgent.set(bgId[1], pending) }
             }
             if (pending.status === 'running') {
               if (block.is_error) { pending.status = 'error'; changed = true }
-              // `teammate_spawned` = the Agent tool RETURNED (the teammate is now
-              // running ASYNC) — NOT completion. Marking done here flipped a
-              // just-spawned teammate to DONE while it was still generating (its
-              // status showed "done" the instant the panel opened). A blocking
-              // subagent's tool_result carries no such status, so it still
-              // completes here; a teammate finishes via its idle_notification below.
-              else if (!pending.teamName && !asyncLaunch && tur?.status !== 'teammate_spawned' && !(agentIdMatch && /receive instructions via mailbox/i.test(resultText))) { pending.status = 'done'; changed = true }
+              // Teammates finish via idle_notification. Only blocking calls finish here.
+              else if (!pending.teamName && !asyncLaunch && tur?.status !== 'teammate_spawned' && !receipt.teammate) { pending.status = 'done'; changed = true }
             }
           }
         }
@@ -275,62 +256,16 @@ export function parseAgentEntriesInto(tree: AgentTreeState, entries: any[]): boo
       // терминальным статусом. Это ЕДИНСТВЕННЫЙ сигнал завершения асинхронного
       // Agent-вызова — tool_result у него был мгновенным спавн-эхом.
       if (text.includes('<task-notification>')) {
-        const ntfRegex = /<task-notification>[\s\S]*?<task-id>([A-Za-z0-9_-]+)<\/task-id>[\s\S]*?<status>(\w+)<\/status>[\s\S]*?<\/task-notification>/g
-        let ntf: RegExpExecArray | null
-        while ((ntf = ntfRegex.exec(text)) !== null) {
-          const agent = tree.agentIdToAgent.get(ntf[1])
+        for (const { child, status } of agentNotices(text)) {
+          const agent = tree.agentIdToAgent.get(child)
           if (agent && agent.status === 'running') {
-            agent.status = ntf[2] === 'completed' ? 'done' : 'error'
+            agent.status = status === 'completed' ? 'done' : status === 'stopped' ? 'stopped' : 'error'
             agent.lastSeenAt = entry.timestamp || agent.lastSeenAt
             changed = true
           }
         }
       }
-      const tmRegex = /<teammate-message\s+teammate_id="([^"]+)"[^>]*>([\s\S]*?)<\/teammate-message>/g
-      let tmMatch: RegExpExecArray | null
-      while ((tmMatch = tmRegex.exec(text)) !== null) {
-        const senderId = tmMatch[1]
-        const msgBody = tmMatch[2].trim()
-        let msgText = msgBody
-        let msgType = ''
-        let emittedAt: string | undefined
-        try {
-          const parsed = JSON.parse(msgBody)
-          if (parsed && typeof parsed === 'object') { msgType = parsed.type || ''; emittedAt = typeof parsed.timestamp === 'string' ? parsed.timestamp : undefined; msgText = parsed.summary || parsed.message || parsed.type || msgBody }
-        } catch { /* not json */ }
-
-        let foundAgent = findTeammate(tree, senderId)
-        // Proof-of-life for an agent whose TeamCreate/Agent tool_use got
-        // wiped on replay→live — materialize a standalone entry so the
-        // sidebar reflects the agent that CLI is actively talking with.
-        if (!foundAgent) {
-          foundAgent = {
-            id: `synthetic-${senderId}-${Date.now()}`,
-            name: senderId,
-            inputName: senderId,
-            description: '',
-            status: 'running',
-            messages: [],
-            lastSeenAt: entry.timestamp,
-          }
-          tree.standaloneAgents.set(senderId, foundAgent)
-          changed = true
-        }
-        if (foundAgent) {
-          foundAgent.messages.push({ from: senderId, text: msgText.substring(0, 500), ts: Date.now() })
-          foundAgent.lastSeenAt = entry.timestamp || foundAgent.lastSeenAt
-          changed = true
-          // Two distinct ends: a teammate FINISHED its task (idle_notification,
-          // idleReason "available") → done; the lead KICKED it (shutdown/terminated)
-          // → terminated. Splitting them is what the "was it disbanded / kicked?"
-          // status needs. Without idle_notification a teammate never left "running"
-          // once the premature spawn-time done was removed above.
-          const isKicked = msgType === 'shutdown_approved' || msgType === 'shutdown_response'
-            || msgType === 'teammate_terminated' || msgBody.includes('shutdown_approved')
-          if (isKicked) foundAgent.status = 'terminated'
-          else if (msgType === 'idle_notification') recordTeammateIdle(foundAgent, emittedAt, entry.timestamp)
-        }
-      }
+      changed = applyTeammateNotices(tree, text, entry.timestamp) || changed
     }
 
     if (entry.type === 'system') {
@@ -360,10 +295,10 @@ export function parseAgentEntriesInto(tree: AgentTreeState, entries: any[]): boo
       if (subtype === 'task_notification') {
         const taskId = entry.task_id
         const status = entry.status
-        if (taskId && status) {
+        if (taskId && isAgentTerminal(status)) {
           const agent = tree.taskIdToAgent.get(taskId)
           if (agent && agent.status === 'running') {
-            agent.status = (status === 'failed' || status === 'stopped') ? 'error' : 'done'
+            agent.status = status === 'stopped' ? 'stopped' : status === 'failed' ? 'error' : 'done'
             changed = true
           }
         }
@@ -374,109 +309,62 @@ export function parseAgentEntriesInto(tree: AgentTreeState, entries: any[]): boo
   return applyFollowUps(tree) || changed
 }
 
-/** Build TreeNode children from agent tree for a given tab.
- *  Only agents confirmed running are returned. During JSONL replay
- *  (tabJsonlLive does not yet contain the tabId) nothing is shown —
- *  we wait for replay to finish, then we only keep agents with positive
- *  proof-of-life (no terminal signal yet). */
-export function buildAgentTreeNodes(tabId: string): TreeNode[] {
-  if (!tabJsonlLive.value.has(tabId)) return []
-  const tree = tabAgentTrees.value.get(tabId)
-  if (!tree) return []
-
-  const children: TreeNode[] = []
-  for (const [teamName, team] of tree.teams) {
-    const liveAgents = [...team.agents.entries()].filter(([, a]) => a.status === 'running')
-    if (liveAgents.length === 0) continue
-    const teamNode: TreeNode = {
-      id: `team-${teamName}`,
-      type: 'team',
-      label: teamName,
-      status: 'busy',
-      children: [],
-    }
-    for (const [agentName, agent] of liveAgents) {
-      teamNode.children.push({
-        id: `agent-${teamName}-${agentName}`,
-        type: 'teammate',
-        label: agentName,
-        status: 'busy',
-        children: [],
-      })
-    }
-    children.push(teamNode)
-  }
-  for (const [name, agent] of tree.standaloneAgents) {
-    if (agent.status !== 'running') continue
-    children.push({
-      id: `agent-${name}`,
-      type: 'agent',
-      label: name,
-      status: 'busy',
-      children: [],
-    })
-  }
-  return children
+/** The label keys a panel row. A repeated receipt must keep its own row. */
+function availableName(members: Map<string, AgentInfo>, base: string, self?: AgentInfo): string {
+  let label = base
+  for (let n = 2; members.has(label) && members.get(label) !== self; n++) label = `${base} (${n})`
+  return label
 }
 
-/** Merge JSONL-derived agent nodes into the server tree */
-export function mergeAgentTree(serverTree: TreeNode[]): TreeNode[] {
-  return serverTree.map(node => {
-    const agentChildren = buildAgentTreeNodes(node.id)
-    if (agentChildren.length > 0) {
-      return { ...node, children: [...node.children, ...agentChildren] }
+/** Keep running calls addressable across replay and publish one history update. */
+function archiveFinished(tabId: string, tree: AgentTreeState): boolean {
+  const finished: AgentInfo[] = []
+  const prune = (agents: Map<string, AgentInfo>) => {
+    for (const [name, agent] of agents) {
+      if (agent.status === 'running') continue
+      finished.push(agent)
+      agents.delete(name)
+      // An indexed transcript still receives follow-ups and repeated spawn rows.
+      if (!agent.agentId || tree.agentIdToAgent.get(agent.agentId) !== agent)
+        tree.pendingAgentCalls.delete(agent.id)
     }
-    return node
-  })
+  }
+  let changed = false
+  for (const [name, team] of tree.teams) {
+    if (team.status === 'disbanded') continue
+    prune(team.agents)
+    if (!team.agents.size) { tree.teams.delete(name); changed = true }
+  }
+  prune(tree.standaloneAgents)
+  if (finished.length) recordAgentHistory(tabId, finished)
+  return changed || finished.length > 0
 }
 
-const cleanupTimers = new Map<string, ReturnType<typeof setTimeout>>()
-
-/** Wipe the agent tree entirely when JSONL transitions replay→live.
- *  Historical TeamCreate/Agent tool_use entries carry no liveness signal,
- *  so we drop everything and let genuine post-replay entries
- *  (teammate-message, new TeamCreate, task_started) re-populate
- *  only the agents that are actually alive right now. */
 export function markAllAgentsExited(tabId: string): boolean {
-  // БЫЛО: полный clear — вместе с давно мёртвыми выбрасывал ЖИВЫХ (агенты
-  // переживают рестарт клиента в PTY; инцидент «работают, а Active 0»).
-  // ТЕПЕРЬ: реплей уже довёл завершённых до done (пары закрыты) — отправляем
-  // их в history немедленно, running оставляем; ложный running при мёртвом
-  // PTY снимет staleness-прунер ниже.
   const tree = tabAgentTrees.value.get(tabId)
   if (!tree) return false
-  let changed = false
-  for (const [teamName, team] of tree.teams) {
-    if (team.status === 'disbanded') continue
-    for (const [agentName, agent] of team.agents) {
-      if (agent.status !== 'running') {
-        recordAgentHistory(tabId, agent)
-        team.agents.delete(agentName)
-        changed = true
-      }
-    }
-    if (team.agents.size === 0) { tree.teams.delete(teamName); changed = true }
-  }
-  for (const [name, agent] of tree.standaloneAgents) {
-    if (agent.status !== 'running') {
-      recordAgentHistory(tabId, agent)
-      tree.standaloneAgents.delete(name)
-      changed = true
-    }
-  }
-  tree.pendingAgentCalls.clear()
-  scheduleStalePrune(tabId)
+  const changed = archiveFinished(tabId, tree)
+  if (tree.teams.size || tree.standaloneAgents.size) scheduleStalePrune(tabId, tree)
   if (changed) tabAgentTrees.value = new Map(tabAgentTrees.value)
   return changed
 }
 
-/** Обновить lastSeenAt агента по имени (пульс от потока subagent-записей). */
-export function touchAgentAlive(tabId: string, agentName: string): void {
+/** Prefer the transcript and call IDs. Only unbound children and mailboxes need name fallback. */
+export function touchAgentAlive(tabId: string, agentName: string, agentId?: string, callId?: string): void {
   const tree = tabAgentTrees.value.get(tabId)
-  if (!tree) return
+  const agent = tree && agentOfTranscript(tree, agentName, agentId, callId)
+  if (agent) agent.lastSeenAt = new Date().toISOString()
+}
+
+/** The agent a child transcript belongs to: by its file, by the call that
+ *  spawned it, then by name for a teammate whose id is its mailbox address. */
+export function agentOfTranscript(tree: AgentTreeState, agentName: string, agentId?: string, callId?: string): AgentInfo | undefined {
   const base = agentName.split('@')[0].replace(/-\d+$/, '')
-  const a = findAgentByName(tree, agentName) ?? findAgentByName(tree, base)
-  if (a) a.lastSeenAt = new Date().toISOString()
+  const exact = agentId && (tree.agentIdToAgent.get(agentId) ?? tree.agentIdToAgent.get(agentId.replace(/^agent-/, '')))
+  const bound = exact || (callId && tree.pendingAgentCalls.get(callId))
+  const agent = bound || findTeammate(tree, agentName) || (base !== agentName && findTeammate(tree, base))
+  if (!agent || (!bound && agentId && agent.agentId && !agent.agentId.includes('@'))) return undefined
+  return agent
 }
 
 /** Running-агент без единой новой записи столько времени считается умершим
@@ -484,15 +372,13 @@ export function touchAgentAlive(tabId: string, agentName: string): void {
 // 15 мин: длинные background-агенты думают дольше 3 минут между записями
 // своего файла — прежний потолок ложно гасил живых (прод-репорт).
 const STALE_RUNNING_MS = 900_000
-const stalePruneTimers = new Map<string, ReturnType<typeof setTimeout>>()
 
-function scheduleStalePrune(tabId: string): void {
-  if (stalePruneTimers.has(tabId)) return
+function scheduleStalePrune(tabId: string, tree: AgentTreeState): void {
+  if (tree.staleTimer !== undefined) return
   const startedAt = Date.now()
-  const timer = setTimeout(() => {
-    stalePruneTimers.delete(tabId)
-    const tree = tabAgentTrees.value.get(tabId)
-    if (!tree) return
+  tree.staleTimer = setTimeout(() => {
+    delete tree.staleTimer
+    if (tabAgentTrees.peek().get(tabId) !== tree) return
     let changed = false
     const stale = (a: AgentInfo): boolean => {
       if (a.status !== 'running') return false
@@ -514,44 +400,18 @@ function scheduleStalePrune(tabId: string): void {
       scheduleCleanup(tabId) // унесёт свежепомеченных done в history
     }
   }, STALE_RUNNING_MS)
-  stalePruneTimers.set(tabId, timer)
 }
 
 /** Schedule removal of done/error agents from tree after 5s */
 export function scheduleCleanup(tabId: string): void {
-  if (cleanupTimers.has(tabId)) return
-  const timer = setTimeout(() => {
-    cleanupTimers.delete(tabId)
-    const tree = tabAgentTrees.value.get(tabId)
-    if (!tree) return
-    let changed = false
-    for (const [teamName, team] of tree.teams) {
-      // A DISBANDED team is kept whole (members + statuses) so the panel can show
-      // the dissolved team as a tree — don't prune it.
-      if (team.status === 'disbanded') continue
-      for (const [agentName, agent] of team.agents) {
-        if (agent.status !== 'running') { // done | error | terminated
-          recordAgentHistory(tabId, agent) // keep it for the Agents panel's history
-          team.agents.delete(agentName)
-          changed = true
-        }
-      }
-      if (team.agents.size === 0) { tree.teams.delete(teamName); changed = true }
-    }
-    for (const [name, agent] of tree.standaloneAgents) {
-      if (agent.status !== 'running') {
-        recordAgentHistory(tabId, agent)
-        tree.standaloneAgents.delete(name)
-        changed = true
-      }
-    }
+  const tree = tabAgentTrees.peek().get(tabId)
+  if (!tree || tree.cleanupTimer !== undefined) return
+  tree.cleanupTimer = setTimeout(() => {
+    delete tree.cleanupTimer
+    if (tabAgentTrees.peek().get(tabId) !== tree) return
+    const changed = archiveFinished(tabId, tree)
     if (changed) {
       tabAgentTrees.value = new Map(tabAgentTrees.value)
-      // Re-merge into session tree
-      if (sessionTree.value) {
-        sessionTree.value = mergeAgentTree(sessionTree.value)
-      }
     }
   }, 5000)
-  cleanupTimers.set(tabId, timer)
 }

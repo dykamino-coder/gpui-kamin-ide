@@ -1,6 +1,4 @@
 //! Карты icon-темы: разбор JSON в соответствия.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use serde_json::Value;
 use std::collections::HashMap;

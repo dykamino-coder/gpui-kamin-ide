@@ -3,7 +3,6 @@
 // ============================================================================
 
 import { Hono, type Context } from 'hono'
-import { cors } from 'hono/cors'
 import { serveStatic } from '@hono/node-server/serve-static'
 import fs from 'fs'
 import path from 'path'
@@ -12,12 +11,15 @@ import { handleMcpRequest, handleMcpGet, handleMcpDelete } from '../pty/mcp-http
 import { createDashboardRoutes } from '../dashboard/routes'
 import { createOtelRoutes } from '../telemetry/otlp-receiver'
 import { createTestRoutes } from '../test-api/routes'
-import { createSyncRoutes } from '../sync/routes'
+import { createSyncApi } from '../sync/snapshot-removal'
 import { createHooksRoutes } from '../hooks/routes'
-import { requestContextMiddleware, errorHandlerMiddleware } from '../middleware'
+import { createConversationRoutes } from '../pty/conversation-routes'
+import { requestContextMiddleware } from '../middleware/request-context'
+import { errorHandlerMiddleware } from '../middleware/error-handler'
 import { VERSION } from '../config'
 import { contractMiddleware } from '../api/registry'
 import { registerDocumentation } from '../api/docs'
+import { useHttpEdge } from './http-wire'
 
 /** Find latest desktop-app installer in ./installer/ (semver-aware sort).
  *  Matches both the KaminIDE NSIS setup (`KaminIDE_X.Y.Z_x64-setup.exe`,
@@ -55,21 +57,7 @@ function findInstaller(): { path: string; name: string } | null {
 export function createApp() {
   const app = new Hono()
 
-  // CORS — restricted to localhost origins
-  app.use(
-    '*',
-    cors({
-      origin: ['http://localhost:3456', 'http://localhost:5173', 'http://127.0.0.1:3456'],
-      credentials: true,
-    }),
-  )
-
-  // Security headers
-  app.use('*', async (c, next) => {
-    await next()
-    c.header('X-Content-Type-Options', 'nosniff')
-    c.header('X-Frame-Options', 'DENY')
-  })
+  useHttpEdge(app)
 
   // Request context — attaches reqCtx to every request (includes token auth)
   app.use('*', requestContextMiddleware)
@@ -97,11 +85,14 @@ export function createApp() {
   }
 
   // Per-token sync API (user-level and project-level file sync)
-  app.route('/', createSyncRoutes())
+  app.route('/', createSyncApi())
 
   // Hook proxy — CLI POSTs here when a rewritten hook fires; bridge
   // dispatches to the client host / server / external HTTP per resolved host.
   app.route('/', createHooksRoutes())
+
+  // Conversation deletion by the owner's API token, with or without an open chat
+  app.route('/', createConversationRoutes())
 
   // Dashboard REST API
   app.route('/', createDashboardRoutes())

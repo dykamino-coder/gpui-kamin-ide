@@ -1,0 +1,119 @@
+// A Claude chat's permission mode changes in the running CLI, the way the
+// person changes it in the Console: Shift+Tab steps the CLI's own mode cycle
+// and the mode its screen then shows confirms each step (native-mode-control.ts).
+// No restart: the turn, the queue and the conversation stay as they are, and
+// the prompt cache with them. What the cycle can reach is the engine's
+// capability (shared/engine-capabilities.ts modeSwitchInPlace); any other pick
+// restarts the CLI on its conversation (session-ws.ts).
+import type { PtySession } from '../types/pty'
+import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
+import { NativeModeControl } from './native-mode-control'
+import type { TerminalInputScreen } from './terminal-input-screen'
+import {
+  bypassBeforePlan,
+  claudeBypassLaunched,
+  noteClaudeScreenMode,
+  pristineClaudeChatId,
+  publishClaudePermissions,
+  retainClaudeMode,
+  type ClaudeMode,
+} from './claude-permissions'
+import { modeChangeIdle } from './permission-modes'
+import { claudeScreenMode } from './claude-mode-indicator'
+import { modeRequiresRestart } from './mode-restart'
+
+export { claudeScreenMode }
+
+/** Steps a Claude mode cycle has at most: its five modes and the step out of Don't Ask. */
+const CYCLE_PRESSES = 6
+const controls = new WeakMap<PtySession, NativeModeControl>()
+const switching = new WeakSet<PtySession>()
+
+/** Follows the mode the CLI's screen shows and lets the chat change it in
+ *  place, for as long as the process lives. */
+export function attachClaudeModeControl(
+  session: PtySession,
+  screen: TerminalInputScreen,
+  pty: { write(data: string): void; onExit(listener: () => void): unknown },
+): void {
+  const ended = new AbortController()
+  const control = new NativeModeControl((key) => pty.write(key), ended.signal)
+  controls.set(session, control)
+  const stop = screen.subscribe((facts) => {
+    if (!facts.complete || (facts.kind !== 'composer' && facts.kind !== 'busy')) return
+    const mode = claudeScreenMode(screen.lines)
+    if (!mode) return
+    control.observe(mode)
+    // The steps of a change pass other modes; only where it ends is the chat's.
+    if (!switching.has(session)) noteClaudeScreenMode(session, mode)
+  })
+  pty.onExit(() => {
+    stop()
+    ended.abort()
+    if (controls.get(session) === control) controls.delete(session)
+  })
+}
+
+/** Whether `mode` is on this process's cycle and the chat can take a step now. */
+function claudeModeInPlace(session: PtySession, mode: string): boolean {
+  const facts = capabilitiesOf(session.engine)?.modeSwitchInPlace
+  const control = controls.get(session)
+  if (!facts || !control) return modeRequiresRestart(session, mode, 'native mode control is unavailable')
+  const reachable = facts.always.includes(mode) || (facts.bypassLaunch.includes(mode) && claudeBypassLaunched(session))
+  if (!reachable) return modeRequiresRestart(session, mode, 'mode is outside the running cycle')
+  if (!modeChangeIdle(session, true)) return modeRequiresRestart(session, mode, 'native mode control is not idle')
+  // Reachable and idle, yet the screen never named a mode: say why it restarts.
+  if (!control.current) modeRequiresRestart(session, mode, 'no mode on screen')
+  return !!control.current
+}
+
+/** The chat's pick, applied in the running CLI and kept for its later launches
+ *  and cold resume as a restart would keep it. False: not changed in place. */
+export async function changeClaudeModeInPlace(session: PtySession, mode: ClaudeMode): Promise<boolean> {
+  // One change at a time: a second pick never restarts the CLI under the first.
+  if (switching.has(session)) {
+    publishClaudePermissions(session, 'The previous mode change is still being applied.')
+    return true
+  }
+  if (!claudeModeInPlace(session, mode)) return false
+  // Read before the steps: they pass other modes on the way.
+  const bypassBefore = bypassBeforePlan(session, mode)
+  const pristineId = pristineClaudeChatId(session)
+  if (!(await switchClaudeModeInPlace(session, mode))) return false
+  session.launchConfig = {
+    ...session.launchConfig,
+    claudePermissionMode: mode,
+    claudeBypassBeforePlan: bypassBefore,
+    ...(pristineId ? { pristineClaudeId: pristineId } : {}),
+  }
+  try {
+    retainClaudeMode(session, mode)
+  } catch {
+    // No conversation yet: its first transcript retains the launch config's mode.
+  }
+  publishClaudePermissions(session)
+  return true
+}
+
+/** Changes the running CLI's mode; false when its screen did not confirm it. */
+async function switchClaudeModeInPlace(session: PtySession, mode: string): Promise<boolean> {
+  const control = controls.get(session)
+  if (!control) return false
+  switching.add(session)
+  const from = control.current
+  try {
+    await control.change(mode, AbortSignal.timeout(8_000), CYCLE_PRESSES)
+    return true
+  } catch (error) {
+    // The one restart that follows is the fallback; its cause stays in the log.
+    modeRequiresRestart(
+      session,
+      mode,
+      `${from ?? 'unknown'} -> ${control.current ?? 'unknown'}: ${error instanceof Error ? error.message : String(error)}`,
+    )
+    return false
+  } finally {
+    switching.delete(session)
+    if (control.current) noteClaudeScreenMode(session, control.current)
+  }
+}

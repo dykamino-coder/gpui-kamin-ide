@@ -44,6 +44,28 @@ export interface ReadJsonlLinesOptions {
 const DEFAULT_CHUNK = 1024 * 1024
 const DEFAULT_YIELD = 256 * 1024
 
+/** A line spanning reusable read buffers. Copy each fragment once, then join
+ * only at the line boundary, even for multi-megabyte image payloads. */
+export class JsonlCarry {
+  private parts: Buffer[] = []
+  length = 0
+
+  append(bytes: Buffer): void {
+    if (!bytes.length) return
+    this.parts.push(Buffer.from(bytes))
+    this.length += bytes.length
+  }
+
+  finish(tail: Buffer): string {
+    if (!this.length) return decodeLine(tail)
+    this.parts.push(tail)
+    const bytes = Buffer.concat(this.parts, this.length + tail.length)
+    this.parts = []
+    this.length = 0
+    return decodeLine(bytes)
+  }
+}
+
 export function yieldToEventLoop(): Promise<void> {
   return new Promise((resolve) => setImmediate(resolve))
 }
@@ -61,8 +83,7 @@ export async function* readJsonlLines(filePath: string, opts: ReadJsonlLinesOpti
     const end = opts.end ?? (await fd.stat()).size
     let pos = opts.start ?? 0
     // Bytes of the line currently being assembled (from a previous chunk).
-    let carry: Buffer[] = []
-    let carryLen = 0
+    const carry = new JsonlCarry()
     let lineStart = pos
     let sinceYield = 0
     // Sized to the range: the live tail reads a few hundred bytes per pass,
@@ -78,21 +99,10 @@ export async function* readJsonlLines(filePath: string, opts: ReadJsonlLinesOpti
       while (from < bytesRead) {
         const nl = buf.indexOf(0x0a, from)
         if (nl === -1 || nl >= bytesRead) {
-          // Copy: `buf` is reused by the next read.
-          const part = Buffer.from(buf.subarray(from, bytesRead))
-          carry.push(part)
-          carryLen += part.length
+          carry.append(buf.subarray(from, bytesRead))
           break
         }
-        let text: string
-        if (carryLen > 0) {
-          carry.push(buf.subarray(from, nl))
-          text = decodeLine(Buffer.concat(carry, carryLen + (nl - from)))
-          carry = []
-          carryLen = 0
-        } else {
-          text = decodeLine(buf.subarray(from, nl))
-        }
+        const text = carry.finish(buf.subarray(from, nl))
         const lineEnd = pos + nl + 1
         const ls = lineStart
         lineStart = lineEnd
@@ -109,10 +119,10 @@ export async function* readJsonlLines(filePath: string, opts: ReadJsonlLinesOpti
         await yieldToEventLoop()
       }
     }
-    if (carryLen > 0) {
+    if (carry.length) {
       signal?.throwIfAborted()
-      const text = decodeLine(Buffer.concat(carry, carryLen))
-      if (text.trim().length > 0) yield { text, start: lineStart, end: lineStart + carryLen, terminated: false }
+      const text = carry.finish(Buffer.alloc(0))
+      if (text.trim().length > 0) yield { text, start: lineStart, end: pos, terminated: false }
     }
   } finally {
     await fd.close()

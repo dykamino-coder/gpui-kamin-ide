@@ -64,16 +64,4 @@ impl SharedStyle {
         let cascaded = self.cascaded_mut();
         *cascaded = cascaded.with_paint_of(new);
     }
-
-    /// Replace the groups of the cascaded stage that a layout restyle
-    /// changes from `old` to `new` (`Computed::with_layout_of`); `false`,
-    /// with nothing written, when the box's stage holds another value of
-    /// such a group than `old`.
-    pub fn set_cascaded_layout(&mut self, old: &Computed, new: &Computed) -> bool {
-        let Some(next) = self.cascaded().with_layout_of(old, new) else {
-            return false;
-        };
-        *self.cascaded_mut() = next;
-        true
-    }
 }

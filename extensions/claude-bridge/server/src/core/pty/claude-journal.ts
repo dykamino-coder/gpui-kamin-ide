@@ -1,0 +1,264 @@
+// The Claude driver's continuation (conversation/continuation.ts): Claude Code
+// has no import of another engine's history, so Bridge writes it into the
+// CLI's own transcript — the JSONL file `--resume` reads — while no CLI
+// process runs on it.
+//
+// Turns of the other engines (conversation/portable-turns.ts) become ordinary records of
+// that file: user messages, assistant text, images, and gateway tool calls with full
+// results as `tool_use` / `tool_result`; Claude's own earlier calls stay its own.
+//
+// The records take the shape of the CLI's own lines (fixtures/claude-cli-lines.jsonl)
+// and carry the envelope (version, cwd, git branch, entry point) of the session's
+// last real record. Assistant records are finished Messages API turns (`msg_` id,
+// a stop reason); the resume repair keeps the CLI's explicitly aborted responses
+// as they are. Usage is the context size by the CLI's own estimate
+// (claude-tokens.ts), so the CLI compacts on its own threshold.
+//
+// A write is idempotent: records already in the file (by uuid) are skipped, a
+// torn last line is cut first, and the rest chain onto the file's last record.
+
+import { createHash, randomUUID } from 'node:crypto'
+import fs from 'node:fs'
+import { nativeMedia } from '../conversation/media'
+import path from 'node:path'
+import type { ContentBlock, JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
+import * as accounting from '@kamin/bridge-contracts/engine-accounting'
+import { isTurnEntry, type ContinuationContext, type ConversationContinuation } from '../conversation/continuation'
+import { CLAUDE_DELIVERY_BUDGET, estimateTokens } from './claude-tokens'
+import { nativeTranscriptPath } from '../conversation/native-paths'
+import { portableTurns } from '../conversation/portable-turns'
+import { cutTornTail, type LogItem } from '../conversation/unified-log'
+import { DEFAULT_SESSION_MODEL } from '../config'
+import { checkpointJournal, readJournalCursor } from './claude-journal-cursor'
+
+const ENGINE = 'claude' as const
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+const digest = (text: string) => createHash('sha256').update(text).digest('hex')
+
+/** The record's uuid: the log entry's own when it is one, else a stable one
+ *  derived from it (a projected codex id such as `call_1:tool_use`). */
+export function recordUuid(logUuid: string): string {
+  if (UUID_RE.test(logUuid)) return logUuid
+  const h = digest(`bridge-claude-record:${logUuid}`)
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`
+}
+
+/** A tool_use id the Messages API takes (`^[a-zA-Z0-9_-]+$`). */
+export function toolUseId(id: string): string {
+  return /^[a-zA-Z0-9_-]{1,128}$/.test(id) ? id : `toolu_bridge_${digest(id).slice(0, 24)}`
+}
+
+/** The envelope of the session's records (the CLI's own fields). */
+export interface JournalEnvelope {
+  sessionId: string
+  cwd: string
+  /** CLI version, git branch and entry point of the session's last real
+   *  record; omitted when it has none. */
+  version?: string
+  gitBranch?: string
+  entrypoint?: string
+  /** The Claude model this session continues on (the assistant records'). */
+  model: string
+}
+
+export interface JournalContext extends JournalEnvelope {
+  /** The record the first written one chains onto. */
+  parent: string | null
+  /** Tokens of the context the session holds before the first record. */
+  context?: number
+  /** Digest of the older part (ContinuationContext.earlier). */
+  earlier?: string
+}
+
+/** One record to write: its uuid, role and content. */
+interface Turn {
+  uuid: string
+  timestamp: string
+  role: 'user' | 'assistant'
+  meta?: boolean
+  content: string | ContentBlock[]
+}
+
+const DATA_URL = /^data:([\w+.-]+\/[\w+.-]+);base64,(.*)$/s
+
+/** An image as the CLI writes it: a base64 source with its media type. A
+ *  data URL (codex's form) becomes one; another URL is told as text. */
+function claudeImage(block: ContentBlock): ContentBlock {
+  const source = (block as { source?: { type?: string; url?: string } }).source
+  if (source?.type !== 'url' || typeof source.url !== 'string') return block
+  const m = DATA_URL.exec(source.url)
+  if (!m) return { type: 'text', text: `[image: ${source.url}]` }
+  return { type: 'image', source: { type: 'base64', media_type: m[1]!, data: m[2]! } } as unknown as ContentBlock
+}
+
+/** Content in the CLI's form: images (a tool result's too) as it writes them. */
+function claudeContent(content: string | ContentBlock[]): string | ContentBlock[] {
+  if (typeof content === 'string') return content
+  return content.map((b) =>
+    (b.type as string) === 'image'
+      ? claudeImage(b)
+      : b.type === 'tool_result'
+        ? { ...b, content: claudeContent(b.content) }
+        : b,
+  )
+}
+
+/** The turns of the log items for Claude, each with its record's uuid
+ *  (derived from the turn's key, portable-turns.ts). */
+function claudeTurns(items: readonly LogItem[], earlier: string | undefined): Turn[] {
+  return portableTurns(items, ENGINE, { callId: toolUseId, ...(earlier ? { earlier } : {}) }).map((t) => ({
+    uuid: recordUuid(t.key),
+    timestamp: t.entry?.timestamp ?? new Date().toISOString(),
+    role: t.role,
+    ...(t.meta ? { meta: true } : {}),
+    content: claudeContent(t.content),
+  }))
+}
+
+/** Chain the turns into records of the session: each onto the one before,
+ *  assistant records with the context size at them as their usage. */
+function records(turns: readonly Turn[], ctx: JournalContext): JsonlEntry[] {
+  const out: JsonlEntry[] = []
+  let parent = ctx.parent
+  let context = ctx.context ?? 0
+  for (const turn of turns) {
+    const own = estimateTokens(turn.content)
+    out.push({
+      parentUuid: parent,
+      isSidechain: false,
+      userType: 'external',
+      ...(ctx.entrypoint ? { entrypoint: ctx.entrypoint } : {}),
+      cwd: ctx.cwd,
+      sessionId: ctx.sessionId,
+      ...(ctx.version ? { version: ctx.version } : {}),
+      ...(ctx.gitBranch !== undefined ? { gitBranch: ctx.gitBranch } : {}),
+      type: turn.role,
+      // Real transferred user prompts omit `isMeta` so Claude CLI shows them in
+      // its console; synthetic switch/attribution/boundary notes set `isMeta: true`
+      // so the model sees them without rendering user bubbles in CLI or chat.
+      ...(turn.role === 'user'
+        ? {
+            ...(turn.meta ? { isMeta: true } : {}),
+            promptId: `${accounting.BRIDGE_PROMPT_ID_PREFIX}${digest(turn.uuid).slice(0, 24)}`,
+          }
+        : {}),
+      uuid: turn.uuid,
+      timestamp: turn.timestamp,
+      message:
+        turn.role === 'user'
+          ? { role: 'user', content: turn.content }
+          : {
+              id: `${accounting.BRIDGE_MESSAGE_ID_PREFIX}${digest(turn.uuid).slice(0, 24)}`,
+              type: 'message',
+              role: 'assistant',
+              model: ctx.model,
+              content: turn.content as ContentBlock[],
+              // As the API ends a turn: on a tool call, `tool_use`.
+              stop_reason:
+                Array.isArray(turn.content) && turn.content.some((b) => b.type === 'tool_use')
+                  ? 'tool_use'
+                  : 'end_turn',
+              stop_sequence: null,
+              usage: {
+                input_tokens: context,
+                cache_creation_input_tokens: 0,
+                cache_read_input_tokens: 0,
+                output_tokens: own,
+              },
+            },
+    } as JsonlEntry)
+    parent = turn.uuid
+    context += own
+  }
+  return out
+}
+
+/** Claude transcript records for the log items (see the file's header). */
+export function claudeRecords(items: readonly LogItem[], ctx: JournalContext): JsonlEntry[] {
+  return records(claudeTurns(items, ctx.earlier), ctx)
+}
+
+type Facts = Partial<Pick<JournalEnvelope, 'version' | 'cwd' | 'gitBranch' | 'entrypoint'>>
+
+function factsOf(e: JsonlEntry & { gitBranch?: unknown; entrypoint?: unknown }, out: Facts): void {
+  if (out.version === undefined && typeof e.version === 'string') out.version = e.version
+  if (out.cwd === undefined && typeof e.cwd === 'string') out.cwd = e.cwd
+  if (out.gitBranch === undefined && typeof e.gitBranch === 'string') out.gitBranch = e.gitBranch
+  if (out.entrypoint === undefined && typeof e.entrypoint === 'string') out.entrypoint = e.entrypoint
+}
+
+/** The envelope of the conversation's Claude records, when any are in it. */
+function factsIn(items: readonly LogItem[]): Facts {
+  const facts: Facts = {}
+  for (let i = items.length - 1; i >= 0; i--) {
+    const e = items[i]!.entry
+    if (isTurnEntry(e) && accounting.lineEngine(e) === ENGINE) factsOf(e, facts)
+  }
+  return facts
+}
+
+function append(file: string, lines: readonly JsonlEntry[]): void {
+  if (lines.length === 0) return
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  // A write cut by a crash leaves a line without its newline: never glue onto it.
+  cutTornTail(file)
+  fs.appendFileSync(file, lines.map((r) => JSON.stringify(r)).join('\n') + '\n', { mode: 0o600 })
+}
+
+export const claudeContinuation: ConversationContinuation = {
+  openWrite: 'restart',
+  budget: CLAUDE_DELIVERY_BUDGET,
+  async sync(target, items, context: ContinuationContext) {
+    const file = nativeTranscriptPath(target)!
+    if (!fs.existsSync(file)) return { kind: 'fallback', reason: 'native_sync_failed', detail: 'transcript missing' }
+    // The tail is made whole first, as for a resume: the records chain onto
+    // the last real entry.
+    const state = await readJournalCursor(file)
+    const turns = claudeTurns(await nativeMedia(items, context), context.earlier)
+    const present = new Set(state.uuids)
+    const fresh = turns.filter((t) => !present.has(t.uuid))
+    if (fresh.length === 0) return { kind: 'delivered' }
+    const seen = factsIn(items)
+    const lines = records(fresh, {
+      sessionId: target.nativeId,
+      cwd: state.facts.cwd ?? target.settingsDir,
+      version: state.facts.version ?? seen.version,
+      gitBranch: state.facts.gitBranch ?? seen.gitBranch,
+      entrypoint: state.facts.entrypoint ?? seen.entrypoint,
+      model: target.model ?? DEFAULT_SESSION_MODEL,
+      parent: state.parent,
+      context: state.context,
+    })
+    fs.appendFileSync(file, lines.map((r) => JSON.stringify(r)).join('\n') + '\n', { mode: 0o600 })
+    checkpointJournal(file, state, lines)
+    return { kind: 'delivered' }
+  },
+  async seed(target, items, context: ContinuationContext) {
+    const nativeId = randomUUID()
+    const seen = factsIn(items)
+    const lines = claudeRecords(await nativeMedia(items, context), {
+      sessionId: nativeId,
+      cwd: target.settingsDir,
+      version: seen.version,
+      gitBranch: seen.gitBranch,
+      entrypoint: seen.entrypoint,
+      model: target.model ?? DEFAULT_SESSION_MODEL,
+      parent: null,
+      ...(context.earlier ? { earlier: context.earlier } : {}),
+    })
+    if (lines.length === 0) return { kind: 'fallback', reason: 'native_seed_failed', detail: 'no turns to write' }
+    append(nativeTranscriptPath({ settingsDir: target.settingsDir, nativeId })!, lines)
+    return { kind: 'seeded', nativeId }
+  },
+  async discard(target) {
+    const file = nativeTranscriptPath(target)!
+    fs.rmSync(file, { force: true })
+    fs.rmSync(`${file}.bridge-sync.json`, { force: true })
+    try {
+      fs.rmdirSync(path.dirname(file)) // only when nothing else is in it
+    } catch {
+      /* not empty, or gone */
+    }
+  },
+}

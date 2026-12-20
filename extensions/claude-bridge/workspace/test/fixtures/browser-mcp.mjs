@@ -5,7 +5,7 @@ import path from 'node:path'
 
 // Owned loopback MCP peer. Its disk journal is independent of host replies and
 // lets the browser test detect lost, duplicated or misrouted calls.
-export async function browserMcp(t, root, label) {
+export async function browserMcp(resourcesToClose, root, label, intercept) {
   const journal = path.join(root, `mcp-${label}.jsonl`)
   const resource = path.join(root, 'mcp-resource.txt')
   const requests = []
@@ -24,11 +24,24 @@ export async function browserMcp(t, root, label) {
       for await (const chunk of req) raw += chunk
       const message = JSON.parse(raw)
       requests.push(message)
+      if (intercept?.(message, res)) return
       if (message.id === undefined) { res.writeHead(202); res.end(); return }
+      // A 2024-11-05 server knows no server/discover: it answers the host's
+      // stateless probe as it answers any unknown method, HTTP 500 with a text
+      // body, and the host falls back to initialize. The probe is expected, so
+      // it is not one of the fixture's assertion failures.
+      if (message.method === 'server/discover') {
+        res.writeHead(500)
+        res.end('Synthetic MCP fixture assertion failed')
+        return
+      }
       let result
       if (message.method === 'initialize') result = { protocolVersion: '2024-11-05',
         capabilities: { tools: {}, resources: {}, prompts: {} }, serverInfo: { name: `fixture-${label}`, version: '1' } }
-      else if (lists[message.method]) {
+      else if (message.method === 'ping') {
+        assert.deepEqual(message.params, {})
+        result = {}
+      } else if (lists[message.method]) {
         const [key, items] = lists[message.method]
         assert.ok(message.params?.cursor === undefined || message.params.cursor === 'second')
         const second = message.params?.cursor === 'second'
@@ -63,7 +76,7 @@ export async function browserMcp(t, root, label) {
     })
   })
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
-  t.after(async () => {
+  resourcesToClose.defer(async () => {
     await new Promise(resolve => server.close(resolve))
     assert.deepEqual(errors, [], 'Every received MCP request must satisfy the independent fixture assertions')
   })

@@ -45,7 +45,7 @@ pub fn system_theme(cx: &gpui::App) -> ThemeKind {
 
 impl RootView {
     /// Тот же слой, но `deferred`: CSS-outline красится ПОСЛЕ потомков, а
-    /// обычный первый ребёнок уходил под тело карты (ревью ц.14).
+    /// обычный первый ребёнок уходил под тело карты.
     pub(crate) fn card_drop_hint_top(
         &self,
         slot: crate::activity::PanelSlot,
@@ -82,7 +82,7 @@ mod tests {
         assert!(file_name_error("a/b").is_some());
         assert!(file_name_error("..").is_some());
         // `nameError` оригинала запрещённые символы и device-имена НЕ
-        // отбивает — они проходят в fs (ревью ц.23)
+        // отбивает — они проходят в fs
         assert!(file_name_error("CON").is_none());
         assert!(file_name_error("what?").is_none());
         // …но при удалении такое имя идёт мимо корзины

@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { submitTextToSession } from './session-io'
 import { setSessionPromptReady } from './session-input-coordinator'
 import { forgetEffortChange, noteEffortChanged } from './effort-note'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 
 function fakeSession(effort: string) {
   const writes: string[] = []
@@ -44,6 +44,25 @@ beforeEach(() => vi.useFakeTimers())
 afterEach(() => vi.useRealTimers())
 
 describe('Claude effort changed during the chat', () => {
+  it('rev59-4: a failed Enter preserves the effort note for the next accepted message', () => {
+    const f = fakeSession('high')
+    noteEffortChanged(f.session)
+    const write = f.session.pty.write.bind(f.session.pty)
+    let failed = false
+    f.session.pty.write = (data) => {
+      if (data === '\r' && !failed) {
+        failed = true
+        throw new Error('closed')
+      }
+      write(data)
+    }
+    send(f.session, 'declined')
+    send(f.session, 'accepted')
+    expect(f.pasted()).toContain('Reasoning effort is now `high`')
+    send(f.session, 'after')
+    expect(f.pasted()).toBe('after')
+  })
+
   it('tells the model the new level with the next message, once', () => {
     const f = fakeSession('high')
     send(f.session, 'first')
@@ -93,13 +112,22 @@ describe('Claude effort changed during the chat', () => {
     expect(f.pasted()).toBe('hello')
   })
 
-  it('a /effort typed in the chat is the same live change: chat, model and respawn learn it', () => {
+  it('a /effort typed in the chat is the same live change: chat, model and respawn learn it', async () => {
+    // The engine drivers load on use, off the input path; loaded here on real timers.
+    vi.useRealTimers()
+    await Promise.all([import('./engine-drivers'), import('../engine/engines')])
+    vi.useFakeTimers()
+    const recorded = async () => {
+      await vi.dynamicImportSettled()
+      for (let i = 0; i < 10; i++) await Promise.resolve()
+    }
     const f = fakeSession('high')
     const sent: Array<Record<string, unknown>> = []
     ;(f.session as unknown as { ws: unknown }).ws = { readyState: 1, send: (raw: string) => sent.push(JSON.parse(raw)) }
     send(f.session, '/effort low')
     // The command itself goes to the CLI unchanged.
     expect(f.pasted()).toBe('/effort low')
+    await recorded()
     expect(f.session.effort).toBe('low')
     expect(sent).toContainEqual(
       expect.objectContaining({ type: 'session:model-changed', effort: 'low', inPlace: true }),
@@ -109,6 +137,7 @@ describe('Claude effort changed during the chat', () => {
     // Not a level, or another command: nothing changes.
     send(f.session, '/effort turbo')
     send(f.session, '/effortless high')
+    await recorded()
     expect(f.session.effort).toBe('low')
   })
 })

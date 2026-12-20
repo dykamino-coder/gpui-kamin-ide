@@ -1,10 +1,15 @@
-import { applyCodexNetworkEnv, defaultCodexHome } from '../codex/codex-home'
+import { defaultCodexHome } from '../codex/codex-home'
+import { engineNetworkEnvironment, type NetworkEngine } from '../network/environment'
+import { ENGINE_CAPABILITIES } from '@kamin/bridge-contracts/engine-capabilities'
 import { injectProxyEnv } from '../config/settings'
+import { ANTIGRAVITY_HOME_ENV, defaultAntigravityHome } from '../pty/antigravity-home'
 
 /**
  * Keep the login shell's HOME, but always use Bridge's shared Codex account.
- * `codex login` runs here, so the shell gets the same proxy bypass and CA as
- * the Bridge codex child (`injectProxy` is replaceable only for unit tests).
+ * Every engine's CLI runs here (`codex login`, `agy login`), so the shell gets
+ * each engine's network environment from the one function Bridge's own
+ * processes use: the proxy bypass and the dashboard CA under each engine's own
+ * trust variable (`injectProxy` is replaceable only for unit tests).
  */
 export function terminalEnv(
   base: NodeJS.ProcessEnv = process.env,
@@ -17,7 +22,10 @@ export function terminalEnv(
   delete env.CLAUDECODE
   delete env.CLAUDE_CODE_SESSION
   injectProxy(env)
-  applyCodexNetworkEnv(env)
+  for (const engine of Object.keys(ENGINE_CAPABILITIES) as NetworkEngine[]) engineNetworkEnvironment(engine, env)
   env.CODEX_HOME = home
+  // The Antigravity login command (engines.ts loginCommand) signs in inside
+  // this shared server home, never the shell's own HOME.
+  env[ANTIGRAVITY_HOME_ENV] = defaultAntigravityHome(base)
   return env
 }

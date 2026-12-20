@@ -13,14 +13,14 @@
 //     bearer header. Verified with 0.160.1: threads reach their own endpoints,
 //     and the header is not written to CODEX_HOME (rollouts, sqlite, config).
 //
-// The lockdown is exactly the configuration verified offline in the codexbr
-// research (codex-cli 0.160.1): built-in shell/exec/patch/image/agent
-// tools are off and the model sees only Bridge MCP tools, provider-side web
-// search, and codex's MCP-resource and request_user_input helpers. apply_patch has no feature flag;
-// it is removed per model through the patched catalog (model-catalog.ts).
+// Provider image generation and web search are available alongside Bridge MCP.
+// Local view_image, shell and exec stay off. Subagents follow each model's
+// catalog capability. The patched model catalog removes apply_patch (model-catalog.ts).
 // ============================================================================
 
 import { INTERACTIVE_TOOLS } from '../pty/interactive-tools'
+import { AUTO_COMPACT_TARGET_TOKENS } from '@kamin/bridge-contracts/auto-compact'
+import { codexBridgeDeferral, type ToolSchemaMode } from '../config/tool-schemas'
 
 export type TomlScalar = string | number | boolean
 export type TomlValue = TomlScalar | TomlValue[] | TomlTable
@@ -38,17 +38,24 @@ export const CODEX_DISABLED_FEATURES = [
   'plugins',
   'browser_use',
   'computer_use',
-  'image_generation',
-  // Subagent tools are off through `agents.enabled` (codexLockdownConfig).
-  // `multi_agent` itself is deprecated since 0.168: setting it in config.toml
-  // makes every thread start with a deprecation warning. An enabled
-  // `multi_agent_v2` would override `agents.enabled`, so it is pinned off.
+  // Subagents are on through `agents.enabled` (codexLockdownConfig); each
+  // model's catalog `multi_agent_version` picks its runtime. An enabled
+  // `multi_agent_v2` would force v2 onto every model, so it is pinned off.
+  // `multi_agent` itself is deprecated since 0.168 and left at its default.
   'multi_agent_v2',
   'memories',
   'hooks',
   'tool_suggest',
   'skill_search',
 ] as const
+
+/** Features Bridge turns on. `mcp_tool_list_changed` (0.177.3: "under
+ *  development", off by default) makes a thread re-read an MCP server's tools
+ *  when the server sends `notifications/tools/list_changed` on its event
+ *  stream, as Bridge does when a session's catalog changes (mcp-tool-notify.ts);
+ *  without it the thread keeps the list it read at start
+ *  (tool-list-change.codex.test.ts). */
+export const CODEX_ENABLED_FEATURES = ['image_generation', 'mcp_tool_list_changed'] as const
 
 /** MCP server names; codex exposes their tools as `mcp__<server>` namespaces. */
 export const BRIDGE_MCP_SERVER = 'bridge'
@@ -81,8 +88,15 @@ export function codexLockdownConfig(options: CodexLockdownOptions): TomlTable {
   return {
     web_search: options.webSearch ?? 'live',
     model_catalog_json: options.catalogPath,
-    features: Object.fromEntries(CODEX_DISABLED_FEATURES.map((name) => [name, false])),
-    agents: { enabled: false },
+    // Bridge's compaction policy (auto-compact.ts); codex caps it at 90 % of a smaller window.
+    model_auto_compact_token_limit: AUTO_COMPACT_TARGET_TOKENS,
+    // The under-development features below are Bridge's choice: Codex's warning about them is not the person's.
+    suppress_unstable_features_warning: true,
+    features: {
+      ...Object.fromEntries(CODEX_DISABLED_FEATURES.map((name) => [name, false])),
+      ...Object.fromEntries(CODEX_ENABLED_FEATURES.map((name) => [name, true])),
+    },
+    agents: { enabled: true },
   }
 }
 
@@ -98,16 +112,19 @@ export interface BridgeMcpOptions {
   token: string
   toolTimeoutSec?: number
   interactiveTools?: Iterable<string>
+  /** Whether the `bridge` server's tools may be deferred (config/tool-schemas.ts). */
+  schemas?: ToolSchemaMode
 }
 
 /** `config` for thread/start|resume: the session's Bridge MCP endpoint. */
 export function bridgeMcpThreadConfig(options: BridgeMcpOptions): TomlTable {
   const interactive = [...(options.interactiveTools ?? INTERACTIVE_TOOLS)]
-  const server = (timeout: number): TomlTable => ({
-    url: options.url,
+  // Both servers reach the same endpoint; the second names itself so each
+  // keeps its own tools/list_changed stream (mcp-tool-notify.ts).
+  const interactiveUrl = `${options.url}${options.url.includes('?') ? '&' : '?'}client=interactive`
+  const server = (timeout: number, url = options.url): TomlTable => ({
+    url,
     http_headers: { Authorization: `Bearer ${options.token}` },
-    // Bridge tools must be directly visible, not hidden behind tool_search.
-    omit_tools_from: ['deferred'],
     // Bridge already asks the user on the client host; a codex approval would
     // hit approval_policy=never and fail every call.
     default_tools_approval_mode: 'approve',
@@ -119,9 +136,13 @@ export function bridgeMcpThreadConfig(options: BridgeMcpOptions): TomlTable {
       [BRIDGE_MCP_SERVER]: {
         ...server(options.toolTimeoutSec ?? BRIDGE_MCP_TOOL_TIMEOUT_SEC),
         disabled_tools: interactive,
+        ...codexBridgeDeferral(options.schemas),
       },
       [BRIDGE_INTERACTIVE_MCP_SERVER]: {
-        ...server(BRIDGE_INTERACTIVE_TOOL_TIMEOUT_SEC),
+        ...server(BRIDGE_INTERACTIVE_TOOL_TIMEOUT_SEC, interactiveUrl),
+        // Questions and plan transitions must be immediately available. For
+        // ordinary tools let Codex use tool_search or code mode's ALL_TOOLS.
+        omit_tools_from: ['deferred'],
         enabled_tools: interactive,
         // The endpoint may not offer any interactive tool (e.g. a host without UI).
         required: false,

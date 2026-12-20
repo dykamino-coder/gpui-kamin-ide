@@ -1,16 +1,29 @@
-interface PermissionInputSummaryProps {
-  input: any
-}
+import { useId, useMemo, useState } from 'preact/hooks'
+import styles from './PermissionWidget.module.css'
 
-export function PermissionInputSummary({ input }: PermissionInputSummaryProps) {
-  const inputStr = JSON.stringify(input, null, 2)
-  if (inputStr.length <= 2) return null // empty object
+const previewLength = 200
 
-  const shortInput = inputStr.length > 200 ? inputStr.substring(0, 200) + '...' : inputStr
+export function PermissionInputSummary({ input }: { input: unknown }) {
+  const [expanded, setExpanded] = useState(false)
+  const id = useId()
+  const text = useMemo(() => JSON.stringify(input, null, 2), [input])
+  if (!text || text === '{}' || text === '[]') return null
+
+  const long = text.length > previewLength
+  const preview = long && !expanded
+    ? text.slice(0, previewLength).replace(/[\uD800-\uDBFF]$/, '') + '…'
+    : text
 
   return (
-    <div style="font-size:11px;color:var(--text-secondary);background:var(--bg-mantle);padding:6px 8px;border-radius:var(--radius-sm);margin-top:6px;max-height:120px;overflow:auto;white-space:pre-wrap;word-break:break-all;font-family:monospace;">
-      {shortInput}
+    <div class={styles.input}>
+      {long && (
+        <button type="button" class={styles.toggle} aria-expanded={expanded} aria-controls={id}
+          onClick={() => setExpanded(!expanded)}>
+          {expanded ? 'Show less' : 'Show full input'}
+          <i class={expanded ? 'fas fa-chevron-up' : 'fas fa-chevron-down'} aria-hidden="true" />
+        </button>
+      )}
+      <pre id={id} tabIndex={0}>{preview}</pre>
     </div>
   )
 }

@@ -24,15 +24,18 @@
 //! Событие идёт по кругу: клик в `ui` → канал → `state/events/dispatch.rs` →
 //! обработчик правит `RootView` → следующий кадр собирается заново.
 //!
-//! Глобальный mimalloc настраивает `kamin-alloc`.
-
 mod actions;
 mod activity;
 mod assets;
+mod atomic_file;
+mod bounded_cache;
 mod colors;
 #[cfg(windows)]
 mod contrib_keys;
+mod drag_flag;
+mod editor_file;
 mod editor_lsp;
+mod events;
 mod file_names;
 mod fs_watch;
 mod host;
@@ -42,7 +45,9 @@ mod icon_raster;
 mod icon_theme;
 mod job;
 mod layout_store;
+mod layout_visibility;
 mod legacy_bridge;
+mod list_cursor;
 #[cfg(any(debug_assertions, test))]
 mod native_acceptance;
 mod os_clipboard;
@@ -50,19 +55,24 @@ mod output_log;
 mod overlay;
 mod probe;
 mod root;
+mod slot_toggle;
 mod startup;
 mod state;
 mod term;
+#[cfg(test)]
+mod test_temp;
+mod text_filter;
 mod theme;
 mod theme_sync;
 mod toast;
 mod ui;
+mod update_check;
 mod updater;
 mod web;
 mod when;
 mod win_integration;
 
-use crate::host::events::EdEvent;
+use crate::events::EdEvent;
 use gpui::{AppContext as _, Bounds, TitlebarOptions, WindowBounds, WindowOptions, px, size};
 use gpui_component::Root;
 use kamin_metrics as m;
@@ -187,6 +197,7 @@ fn main() {
                 #[cfg(feature = "probe")]
                 probe::file_drop::start(window.window_handle(), cx);
                 let view = cx.new(|cx| RootView::new(view_tx, cx));
+                RootView::guard_window_close(&view, window, cx);
                 let fh = view.read(cx).focus_handle.clone();
                 window.focus(&fh, cx);
                 view_slot = Some(view.clone());
@@ -201,7 +212,7 @@ fn main() {
                 })
             })?;
 
-            // Ф6: отдельного overlay-окна больше нет — весь стек оверлеев
+            // Отдельного overlay-окна нет — весь стек оверлеев
             // рисует слой главного окна (`state/overlay_stack.rs`). HWND
             // главного всё же публикуем: его ждут подложка web и тосты.
             if view_slot.is_some() {
@@ -244,9 +255,9 @@ fn main() {
         .detach();
     });
 
-    // Окно закрыто — доносим отложенный layout-патч (дебаунс терял хвост
-    // изменений: «лейаут открылся не таким, каким оставил») и гасим CEF:
-    // иначе дочерние процессы переживут выход.
+    // Окно закрыто: доносим layout и HTML перед завершением.
+    // Затем гасим CEF, чтобы дочерние процессы не пережили выход.
     crate::layout_store::flush_now();
+    host::webview_html::shutdown();
     web::shutdown();
 }

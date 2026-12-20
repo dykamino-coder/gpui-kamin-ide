@@ -1,6 +1,4 @@
 //! Рейка правой колонки: плитки тулов.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::activity::{PanelSlot, PanelState, lookup_any};
 use crate::colors::rgba;
@@ -32,7 +30,7 @@ fn rail_tile(
     tx: &Sender<ShellEvent>,
 ) -> AnyElement {
     // Неизвестный id оригинал ПРОПУСКАЕТ (`ActivityBar.tsx:79`), а не рисует
-    // фантом `gear`/`Tool` (ревью ц.23)
+    // фантом `gear`/`Tool`
     let Some((label, icon)) = lookup_any(id) else {
         return div().into_any_element();
     };
@@ -53,7 +51,7 @@ fn rail_tile(
     });
     // Единый резолв иконки тула (`ToolIcon` оригинала); плитка рейла — 18.
     // Ховер плитки красит и глиф — тот же `.btn:hover { color: text-primary }`,
-    // что у бара (ревью ц.23)
+    // что у бара
     let rail_group = SharedString::from(format!("rail-g-{}-{id}", slot.as_str()));
     let icon_el: AnyElement = crate::ui::activity_bar::tool_glyph_group_hover(
         &icon,

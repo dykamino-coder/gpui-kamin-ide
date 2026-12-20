@@ -1,12 +1,12 @@
-import { switchTabLocal, tabs, ghostPinnedTabs, pinnedTabs } from '../../signals/tabs'
+import { selectChatTab, tabs, ghostPinnedTabs, pinnedTabs } from '../../signals/tabs'
 import { activeCustomizePanel, sidebarMode } from '../../signals/ui'
 import { showToast } from '../../signals/toasts'
-import type { PersistedTabState } from '../../../shared/types'
+import type { PersistedTabState } from '@kamin/bridge-contracts/types'
 import { scheduleSaveTabsState, togglePinTab } from '../../lib/tabs-persist'
 
 export function activateSession(id: string): void {
   sidebarMode.value = 'sessions'; activeCustomizePanel.value = null
-  switchTabLocal(id); window.kaminBridge.switchTab(id)
+  selectChatTab(window.kaminBridge, id)
 }
 export async function newSession(folder: boolean): Promise<void> {
   try {

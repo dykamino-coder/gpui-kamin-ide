@@ -89,6 +89,23 @@ impl FontRegistrySnapshot {
         matching::select(faces, &request)
     }
 
+    /// Every face of `family`'s composite for `request` as (backend family,
+    /// `unicode-range`), the leading face first (`coverage::composite`).
+    pub fn composite_for(
+        &self,
+        family: &str,
+        request: FontRequest<'_>,
+    ) -> Vec<(String, Vec<(u32, u32)>)> {
+        key::with(family, |family| self.registry.faces.get(family))
+            .map(|faces| {
+                super::coverage::composite(faces, &request)
+                    .into_iter()
+                    .map(|face| (face.family.clone(), face.ranges.clone()))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
     pub fn alias_for(&self, family: &str, request: FontRequest<'_>) -> Option<String> {
         self.matching_face(family, request)
             .map(|f| f.family)
@@ -106,18 +123,5 @@ impl FontRegistrySnapshot {
 
     pub fn alternates(&self) -> Arc<FeatureDefinitions> {
         self.registry.alternates.clone()
-    }
-}
-
-/// Семейство за родовое `sans-serif`; оно же — умолчание документа.
-pub const GENERIC_SANS: &str = "Segoe UI";
-
-pub fn generic_family(lower: &str) -> Option<&'static str> {
-    match lower {
-        "system-ui" | "sans-serif" | "ui-sans-serif" | "ui-rounded" => Some(GENERIC_SANS),
-        "serif" | "ui-serif" => Some("Times New Roman"),
-        "cursive" => Some("Comic Sans MS"),
-        "fantasy" => Some("Impact"),
-        _ => None,
     }
 }

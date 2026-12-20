@@ -27,7 +27,7 @@ auth/statistics signals and direct fetch/WebSocket callers.
 | Server version, mode, address, database and process/system health (`StatusCard`, header)                                                      | `GET /status`; root `/health`; `GET /api/bridge-version`                                                                                                                              |
 | Connection/configuration values (`CompactConfig`, connection guide)                                                                           | `GET /config`, `GET /proxy-settings`                                                                                                                                                  |
 | Edit log level, DB request limit, HTTP/HTTPS proxy, bypass list, CA path (`CompactConfig`)                                                    | `PUT /proxy-settings` with a partial JSON object; `maxRequests` now persists                                                                                                          |
-| Upload CA file, clear CA override, reset defaults (`CompactConfig`)                                                                           | `POST /proxy-settings/cert` multipart `cert`; `PUT /proxy-settings` with `caCert:null`; `DELETE /proxy-settings`                                                                      |
+| Upload or paste a CA, read it, clear CA override, reset defaults (`CompactConfig`)                                                            | `POST /proxy-settings/cert` multipart `cert` or `pem` text; `GET /proxy-settings/cert`; `PUT /proxy-settings` with `caCert:null`; `DELETE /proxy-settings`                            |
 | Read-only legacy settings returned alongside editable values                                                                                  | `GET /config`, `GET /proxy-settings`; only the six documented editable fields are written                                                                                             |
 | Claude account email, plan, organization, expiry, authentication status (`StatusCard`)                                                        | `GET /account`, `GET /auth-status`; `force=true` refreshes                                                                                                                            |
 | Explicit health refresh and displayed result (`SingleDashboard`)                                                                              | `POST /health/refresh`; existing legacy `prompt` query accepted; no paid prompt is sent                                                                                               |
@@ -77,6 +77,7 @@ login returns the short-lived user code shown by the dashboard.
 `service-contracts.ts` also covers health (`/`, `/health`), MCP Streamable HTTP
 (`/mcp/{sessionId}` GET/POST/DELETE), OTLP JSON (`/otel/v1/{logs,metrics}`),
 customization sync (`/api/sync/{tokenId}/{user,project,status,tree,file,reload-diagnostics}`),
+conversation deletion by the owner's API token (`DELETE /api/conversations/{conversationId}`),
 hook dispatch/library/log/test/merged/active routes (`/api/hooks/...`), development
 fixtures (`/api/test/...`), dashboard/static/legacy redirects (`/ui`, `/ui/*`,
 `/dashboard`, `/dashboard/*`), installer distribution (`/download...`,
@@ -90,11 +91,17 @@ responses rather than buffered JSON arrays.
 
 ## WebSocket contracts
 
-- `/ws/dashboard` immediately sends `{type:"init",data,timestamp}`, then live
-  `{type,data,timestamp}` events. Its existing event transport has no authentication
-  handshake. Command control messages `commands:subscribe`, `commands:output` and
+- `/ws/dashboard` immediately sends `{type:"init",seq,data,timestamp}`, then live
+  `{type,seq,data,timestamp}` events. `seq` numbers every event; `init` carries the
+  `seq` its snapshot reflects, and `GET /api/dashboard/sessions` returns the same
+  `revision`. A client that sees a gap sends `{type:"dashboard:resync"}` and gets a
+  new `init`. Its existing event transport has no authentication handshake.
+  Command control messages `commands:subscribe`, `commands:output` and
   `commands:stop` carry an administrator session `token` when authentication is
-  enabled; output/stop also carry `sessionId` and command `id`.
+  enabled; output/stop also carry `sessionId` and command `id`. Every stop gets
+  `commands:stop-result` `{sessionId,id,ok,outcome?,error?}`; an output that could
+  not be read comes back with `error`.
+- `/ws/terminal?engine=&command=shell` opens a plain shell in the server's console environment (proxy, CA, engine homes) with no engine command.
 - `/ws/terminal?engine=claude|codex`: client messages are `{type:"input",data}`,
   `{type:"resize",cols,rows}` and `{type:"refresh"}`; server messages are
   `{type:"output",data}`, `{type:"exit",code}` and `{type:"error",data}`. Codex

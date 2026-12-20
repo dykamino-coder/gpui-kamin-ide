@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { operation as op, type Contract } from './contract'
 import * as s from './schemas'
+import { conversationContracts } from './conversation-contracts'
 
 const health = z.object({
   status: s.str,
@@ -9,6 +10,7 @@ const health = z.object({
   mode: s.str,
   sessions: s.sessionCounts,
   statsWrite: z.object({ depth: s.num, oldestWaitMs: s.num, headRunningMs: s.num }),
+  taskDelivery: z.object({ failingTasks: s.num, scanFailures: s.num }),
   codexNetwork: z
     .object({
       checkedAt: s.num,
@@ -45,6 +47,7 @@ const syncBody = z.looseObject({
 })
 
 export const serviceContracts: Contract[] = [
+  ...conversationContracts,
   op('GET', '/', 'Bridge health', health, { ...publicRoute, tag: 'Health' }),
   op('GET', '/health', 'Bridge health', health, {
     ...publicRoute,
@@ -95,7 +98,15 @@ export const serviceContracts: Contract[] = [
     z.object({ user: s.object.nullable(), projects: z.array(s.object) }),
     sync,
   ),
+  op('DELETE', '/api/sync/:tokenId', 'Remove synced snapshots', z.object({ ok: s.bool, removed: s.num }), sync),
   op('GET', '/api/sync/:tokenId/tree', 'Synced file tree', z.looseObject({ projects: z.array(s.object) }), sync),
+  op(
+    'GET',
+    '/api/sync/:tokenId/compatibility',
+    'What each synced plugin gives each engine',
+    z.looseObject({ plugins: z.array(s.object), versions: s.object }),
+    { ...sync, query: z.object({ cwd: s.str.optional() }) },
+  ),
   op(
     'GET',
     '/api/sync/:tokenId/file',

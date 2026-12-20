@@ -1,12 +1,14 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 // The waiters read live signals through `snapshot()`; drive that directly.
-const state = {
-  activeTabId: 't1' as string | null, boundTabId: 't1' as string | null,
+const initial: import('./command-model').BridgeState = {
+  connectionStatus: 'connected',
+  activeTabId: 't1', boundTabId: 't1',
   mcpLoading: false, promptReady: true, working: false,
-  replayPct: null as number | null, entryCount: 10, segmentCount: 1,
-  activeSegment: 0, archived: false, settling: false, busy: false, queued: 0,
+  replayPct: null, entryCount: 10, segmentCount: 1,
+  activeSegment: 0, archived: false, settling: false, compacting: false, busy: false, queued: 0,
 }
+const state = { ...initial }
 // Replace the module WITHOUT loading the real one: it reads live signals, whose
 // tree pulls `@bridge/storage` — unaliased in the repo-wide vitest config, so
 // importing it here would fail to resolve there.
@@ -15,16 +17,57 @@ vi.mock('./command-state', () => ({ snapshot: () => ({ ...state }) }))
 const { waitFor, waitForIdle, waitForChange } = await import('./command-wait')
 
 function reset(): void {
-  Object.assign(state, {
-    activeTabId: 't1', boundTabId: 't1', mcpLoading: false, promptReady: true,
-    working: false, replayPct: null, entryCount: 10, segmentCount: 1,
-    activeSegment: 0, archived: false, settling: false, busy: false, queued: 0,
-  })
+  Object.assign(state, initial)
 }
 
 describe('command-wait', () => {
   beforeEach(reset)
   afterEach(() => vi.useRealTimers())
+
+  it('finishes a tab switch on transcript binding and releases the fallback timer', async () => {
+    vi.useFakeTimers()
+    const { boundTabId } = await import('../signals/session-binding')
+    state.boundTabId = null
+    const done = vi.fn()
+    void waitForIdle({ stableMs: 0 }, 't1').then(done)
+    await vi.advanceTimersByTimeAsync(35)
+    expect(done).not.toHaveBeenCalled()
+    boundTabId.value = 't1'
+    boundTabId.value = null
+    boundTabId.value = 't1'
+    state.boundTabId = 't1'
+    await vi.advanceTimersByTimeAsync(0)
+    boundTabId.value = null
+    expect(done).toHaveBeenCalledTimes(1)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('fails on a missing chat by default and can explicitly wait through manual recovery', async () => {
+    vi.useFakeTimers()
+    const read = vi.spyOn(await import('./command-state'), 'snapshot')
+    try {
+      read.mockReturnValue({ ...state, resumeNotFound: true, busy: true })
+      await expect(waitForIdle()).rejects.toMatchObject({ code: 'RESUME_NOT_FOUND' })
+      expect(vi.getTimerCount()).toBe(0)
+      const waiting = waitForIdle({ stableMs: 0, failOnRefusal: false })
+      read.mockReturnValue({ ...state, resumeNotFound: false, busy: false })
+      await vi.advanceTimersByTimeAsync(100)
+      await expect(waiting).resolves.toMatchObject({ busy: false })
+      expect(vi.getTimerCount()).toBe(0)
+    } finally { read.mockRestore() }
+  })
+
+  it('allows ordinary waits to continue through automatic reconnection', async () => {
+    vi.useFakeTimers()
+    const snapshot = await import('./command-state')
+    const read = vi.spyOn(snapshot, 'snapshot')
+    try {
+      read.mockReturnValueOnce({ ...state, busy: true, refusal: 'session-limit' })
+      const waiting = waitForIdle({ stableMs: 0 })
+      await vi.advanceTimersByTimeAsync(100)
+      await expect(waiting).resolves.toMatchObject({ busy: false })
+    } finally { read.mockRestore() }
+  })
 
   it('resolves once the predicate holds', async () => {
     state.entryCount = 42
@@ -56,6 +99,19 @@ describe('command-wait', () => {
     expect(resolved).toBe(false)
     const s = await p
     expect(s.entryCount).toBe(14)
+  })
+
+  it('starts the quiet interval only after delivery stops being busy', async () => {
+    vi.useFakeTimers()
+    state.busy = true
+    let resolved = false
+    const wait = waitForIdle({ stableMs: 300 }).then(() => { resolved = true })
+    await vi.advanceTimersByTimeAsync(500)
+    state.busy = false
+    await vi.advanceTimersByTimeAsync(200)
+    expect(resolved).toBe(false)
+    await vi.advanceTimersByTimeAsync(200)
+    await wait
   })
 
   it('does not settle while busy even if nothing is changing', async () => {

@@ -1,7 +1,10 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+vi.mock('./engine-enablement', () => ({ engineEnabled: vi.fn(() => true) }))
+import { engineEnabled } from './engine-enablement'
+afterEach(() => vi.mocked(engineEnabled).mockReturnValue(true))
 import type { CodexRuntime } from '../codex/codex-runtime'
 import {
   chooseEngineForNewChat,
@@ -43,6 +46,25 @@ function codex(
 }
 
 describe('Claude sign-in monitor', () => {
+  it('keeps full auth metadata through health events without renewing its TTL', async () => {
+    let clock = 0
+    const full = { loggedIn: true, account: { email: 'owner@example.test', plan: 'max', loginExpiresAt: '2027-01-01' } }
+    const probe = vi.fn(async () => full)
+    const monitor = new ClaudeAuthMonitor({ probe, now: () => clock, ttlMs: 1000 })
+    await monitor.status()
+    const observedAt = monitor.observedAt()
+    clock = 900
+    monitor.record({ loggedIn: true })
+    expect(await monitor.status()).toMatchObject(full)
+    expect(monitor.observedAt()).toBe(observedAt)
+    clock = 1100
+    await monitor.status()
+    expect(probe).toHaveBeenCalledTimes(2)
+    expect(Date.parse(monitor.observedAt()!)).toBeGreaterThan(Date.parse(observedAt!))
+    monitor.record({ loggedIn: false })
+    monitor.record({ loggedIn: true })
+    expect(await monitor.status()).toMatchObject(full)
+  })
   it('caches the CLI answer and announces only changes', async () => {
     let loggedIn = true
     let clock = 0
@@ -180,6 +202,18 @@ describe('ChatGPT unreachable (proxy 407, untrusted CA)', () => {
 
   it('keeps a new GPT chat on ChatGPT instead of moving it to Claude', async () => {
     expect(await chooseEngineForNewChat('codex', unreachable())).toEqual({ engine: 'codex', notice: null })
+  })
+})
+
+it('excludes a disabled signed-in engine from fallback and main-agent selection', async () => {
+  const { monitor } = claude(false)
+  const deps = { claude: monitor, runtime: codex({ loggedIn: true }) }
+  vi.mocked(engineEnabled).mockImplementation((id) => id !== 'codex')
+  expect(await chooseEngineForNewChat('claude', deps)).toEqual({ engine: 'claude', notice: null })
+  expect(await mainAgentRefusal('codex', deps)).toBe('ChatGPT is disabled by the administrator.')
+  expect((await engineAuthState(deps, true)).codex).toEqual({
+    loggedIn: false,
+    reason: 'ChatGPT is disabled by the administrator.',
   })
 })
 

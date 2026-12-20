@@ -18,7 +18,7 @@ vi.mock('os', async (importOriginal) => {
   return { ...mocked, default: mocked }
 })
 
-vi.mock('../sync/routes', () => ({
+vi.mock('../sync/storage', () => ({
   getUserSyncDir: () => syncRoots.user,
   getProjectSyncDir: () => syncRoots.project,
 }))

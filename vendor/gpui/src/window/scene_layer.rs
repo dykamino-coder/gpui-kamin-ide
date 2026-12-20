@@ -17,7 +17,7 @@ pub(crate) struct LayerRecording {
     pub(crate) boxes: Vec<BoxRange>,
     /// Owners whose paint reached the layer outside their runs
     /// (`scene::layer::placed`): the layer holds none of their runs.
-    pub(crate) unheld: Vec<u32>,
+    pub(crate) unheld: Vec<crate::scene::Unheld>,
     pub(crate) source: Option<Rc<SceneLayer>>,
 }
 

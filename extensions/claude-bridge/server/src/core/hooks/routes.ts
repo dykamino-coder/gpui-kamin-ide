@@ -14,11 +14,14 @@
 // the same effect as the command's exit code (see http-hook-answer.ts).
 // Legacy HTTP sessions are still translated below until they are restarted.
 
+import { observeClaudePermission } from '../pty/claude-permissions'
 import { Hono } from 'hono'
 import { dispatchHook } from './dispatcher'
+import { reportMissingStartupFile } from './bridge-lifecycle'
 import { commandLabel, HTTP_HOOK_RELAY, httpHookAnswer } from './http-hook-answer'
 import { getSession } from '../pty/session-manager'
-import { finalizeSessionTeardown, isSessionTearingDown } from '../pty/session-core'
+import { getAllSessions, isSessionTearingDown } from '../pty/session-core'
+import { isProcessContinuityStop, nativeSessionEnd, observeSessionEndFired } from './session-end'
 import { settleTerminalCommand } from '../pty/terminal-command-receipts'
 import type { HookInputPayload } from './types'
 import { warnLog } from '../logging'
@@ -27,11 +30,14 @@ import { getHook, listSession } from './registry'
 import { HOOK_LIBRARY } from './library'
 import { emitBridgeEvent } from './bridge-emitter'
 import { applyDeterministicStatus, isBridgeStatusEvent } from './bridge-status-hooks'
+import { runUserStatusLine, USER_STATUSLINE_EVENT } from '../pty/user-statusline'
+import { peekInstructionUpdate } from '../pty/instruction-note'
 import { BRIDGE_HOOK_EVENTS, type BridgeHookEvent } from './types'
-import { resolveToken } from '../auth/tokens'
-import type { ResolvedToken } from '../auth/tokens'
-import { getAllSessions } from '../pty/session-core'
+import { resolveToken, type ResolvedToken } from '../auth/tokens'
+import { ranOnClient } from './client-post-hooks'
 import { BASH_HOME_HEADER } from './hook-environment'
+import { endNativePlanApproval } from '../pty/claude-plan-approval'
+import { answerNativePermission, endNativePermissions } from '../pty/claude-tool-permission'
 
 async function resolveCaller(c: import('hono').Context): Promise<ResolvedToken | null> {
   const auth = c.req.header('Authorization') || ''
@@ -99,12 +105,46 @@ export function createHooksRoutes(): Hono {
     } catch {
       return c.json({ error: 'Invalid JSON' }, 400)
     }
+    // The user's status line: the same route and credential, nothing of a hook.
+    if (c.req.param('event') === USER_STATUSLINE_EVENT) {
+      const snapshot = payload && typeof payload === 'object' && !Array.isArray(payload) ? payload : {}
+      const stdout = await runUserStatusLine(session, snapshot as Record<string, unknown>)
+      return c.json({ result: { stdout, stderr: '', exitCode: 0, outcome: 'success', durationMs: 0 } }, 200)
+    }
     // The CLI writes its transcript around every lifecycle hook: look now
     // rather than on the next discovery poll (new chats) or a missed fs event.
     session.jsonlWatcher?.poke?.()
+    // An engine with its own hook protocol (driver-set adapter): same route,
+    // same session credential, same command-relay envelope; its driver owns
+    // the event semantics. Claude's registry, status and dispatch below stay
+    // Claude Code's.
+    if (session.nativeHooks) {
+      if (!payload || typeof payload !== 'object' || Array.isArray(payload))
+        return c.json({ error: 'Invalid hook payload' }, 400)
+      let answer: object | undefined
+      try {
+        answer = await session.nativeHooks(requestedEvent, payload as Record<string, unknown>)
+      } catch {
+        return c.json({ error: 'Hook rejected' }, 500)
+      }
+      const stdout = answer ? JSON.stringify(answer) : ''
+      return c.json({ result: { stdout, stderr: '', exitCode: 0, outcome: 'success', durationMs: 0 } }, 200)
+    }
     const relayKind = c.req.header('X-Bridge-Hook-Relay')
     const commandRelay = relayKind === 'command'
     const httpRelay = relayKind === HTTP_HOOK_RELAY
+
+    // Hibernation and in-conversation restarts stop the CLI process, not the
+    // user's session: acknowledge Claude's SIGHUP SessionEnd relay immediately
+    // without running user hooks or clobbering prompt state. Engine switches
+    // are NOT continuity stops and still run SessionEnd for the leaving engine.
+    if (requestedEvent === 'SessionEnd' && isProcessContinuityStop(session)) {
+      if (commandRelay) {
+        return c.json({ result: { stdout: '', stderr: '', exitCode: 0, outcome: 'success', durationMs: 0 } }, 200)
+      }
+      if (httpRelay) return c.json({}, 200)
+      return c.json({ continue: true, suppressOutput: true }, 200)
+    }
 
     // Deterministic session status: the FIRING of these CLI lifecycle events is
     // the authoritative signal (vs scraping OSC spinner glyphs). Emit before any
@@ -116,18 +156,65 @@ export function createHooksRoutes(): Hono {
     if (event === 'SessionStart' && payload.source === 'resume' && !session.conversation)
       session.jsonlWatcher?.adoptResumedTranscript?.(String(payload.session_id ?? ''))
     // The same report completes the /resume, /clear or /compact that caused it.
-    if (event === 'SessionStart') settleTerminalCommand(session, payload.source, payload.session_id)
+    if (event === 'SessionStart') {
+      // Arrival time cannot distinguish a buffered hook of an earlier command
+      // from a second request for the same native conversation.
+      const emittedAt = Number(c.req.header('X-Bridge-Hook-Emitted-At'))
+      if (commandRelay && Number.isFinite(emittedAt) && emittedAt > 0 && emittedAt <= Date.now())
+        settleTerminalCommand(session, payload.source, payload.session_id, emittedAt)
+    }
+    // Bridge's own permission hook: the permission or plan card in the chat
+    // answers Claude's native permission request (claude-tool-permission.ts).
+    if (
+      event === 'PermissionRequest' &&
+      commandRelay &&
+      listSession(sessionId).find((h) => h.id === hookId)?.source.kind === 'bridge'
+    ) {
+      const answer = await answerNativePermission(session, payload, c.req.raw.signal)
+      return c.json(
+        {
+          result: {
+            stdout: answer ? JSON.stringify(answer) : '',
+            stderr: '',
+            exitCode: 0,
+            outcome: 'success',
+            durationMs: 0,
+          },
+        },
+        200,
+      )
+    }
     if (isBridgeStatusEvent(event)) {
       applyDeterministicStatus(session, event, payload)
       // Our own no-op status hook has nothing to run — skip the dispatch (and
       // its shell spawn). A user's real hook for the same event still dispatches.
       const reg = listSession(sessionId).find((h) => h.id === hookId)
       if (reg?.source.kind === 'bridge') {
+        // The CLI runs every SessionEnd matcher together: this call proves the
+        // user's SessionEnd hooks were started (session-end.ts).
+        if (event === 'SessionEnd') observeSessionEndFired(session, payload.reason)
+        // A finished turn waits for no plan approval or tool permission any more.
+        if (event === 'Stop' && reg.event === event && !payload.agent_id) {
+          endNativePlanApproval(session)
+          endNativePermissions(session)
+        }
+        if (reg.event === event && payload.hook_event_name === event && (commandRelay || httpRelay))
+          observeClaudePermission(session, payload)
+        // Bridge's own prompt hook carries what this turn owes the model from
+        // Bridge: the CLI adds it as hook context, its channel for system text.
+        const update =
+          event === 'UserPromptSubmit' && reg.event === event
+            ? peekInstructionUpdate(session, typeof payload.prompt === 'string' ? payload.prompt : '')
+            : null
+        const output = update
+          ? { hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: update.text } }
+          : undefined
+        update?.accepted()
         if (commandRelay) {
           return c.json(
             {
               result: {
-                stdout: '',
+                stdout: output ? JSON.stringify(output) : '',
                 stderr: '',
                 exitCode: 0,
                 outcome: 'success',
@@ -137,8 +224,8 @@ export function createHooksRoutes(): Hono {
             200,
           )
         }
-        if (httpRelay) return c.json({}, 200)
-        return c.json({ continue: true, suppressOutput: true }, 200)
+        if (httpRelay) return c.json(output ?? {}, 200)
+        return c.json({ continue: true, suppressOutput: true, ...output }, 200)
       }
     }
 
@@ -151,23 +238,18 @@ export function createHooksRoutes(): Hono {
     // A running session passes a reader, so a hook that arrives while the
     // client reconnects waits for the new socket. A session that is shutting
     // down has no client to wait for.
-    const clientWs = isSessionTearingDown(sessionId) ? (session.ws ?? null) : () => session.ws ?? null
-    const result = await dispatchHook(sessionId, hookId, payload, clientWs, session.tokenId, {
-      // Relative file arguments execute in the client home when the tab has
-      // no folder. The CLI's synthetic cwd is not their resolution root.
-      cwd: session.cwd || session.host?.home,
-      home: session.host?.home,
-      bashHome: c.req.header(BASH_HOME_HEADER),
-    })
+    const run = async () =>
+      ranOnClient(sessionId, hookId, payload) ??
+      dispatchHook(sessionId, hookId, payload, () => session.ws ?? null, session.tokenId, {
+        // Relative file arguments execute in the client home when the tab has
+        // no folder. The CLI's synthetic cwd is not their resolution root.
+        cwd: session.cwd || session.host?.home,
+        home: session.host?.home,
+        bashHome: c.req.header(BASH_HOME_HEADER),
+      })
+    const result = await (event === 'SessionEnd' ? nativeSessionEnd(session, hookId, run, payload.reason) : run())
+    if (event === 'SessionStart') reportMissingStartupFile(session, getHook(sessionId, hookId), result)
     c.header('X-Bridge-Hook-Exit-Code', String(result.exitCode))
-
-    // The SessionEnd this window was held open for has been served, so close it
-    // instead of waiting out the timeout. Idempotent: a duplicate callback finds
-    // the window already finalized and the session already gone. A SessionEnd
-    // from a running CLI (`/clear`, `/resume`) opens no window and ends nothing.
-    if (event === 'SessionEnd' && isSessionTearingDown(sessionId)) {
-      finalizeSessionTeardown(sessionId, 'session-end', -1)
-    }
 
     if (commandRelay) {
       return c.json({ result }, 200)
@@ -286,7 +368,6 @@ export function createHooksRoutes(): Hono {
     }
     if (!draft?.handler || !draft.event) return c.json({ ok: false, error: 'event and handler required' }, 400)
 
-    const { resolveHost } = await import('./host-resolver')
     const { dispatchHook: _ } = await import('./dispatcher')
     void _
     const { registerSessionHooks, clearSession } = await import('./registry')
@@ -298,8 +379,11 @@ export function createHooksRoutes(): Hono {
       const fakeHooks = {
         [draft.event]: [{ matcher: draft.matcher, hooks: [draft.handler] }],
       } as import('./types').HookSettings
-      const reg = registerSessionHooks(fakeSessionId, fakeHooks, { kind: 'user' })
-      const hookId = Array.from(reg.values())[0]?.id
+      // A draft comes from the client's hook editor and is saved into the
+      // client's settings: it is a client hook, run where it will run later.
+      const reg = registerSessionHooks(fakeSessionId, fakeHooks, { kind: 'user', client: true })
+      const registered = Array.from(reg.values())[0]
+      const hookId = registered?.id
       if (!hookId) return c.json({ ok: false, error: 'Failed to register draft' }, 500)
 
       const payload: import('./types').HookInputPayload = {
@@ -307,8 +391,8 @@ export function createHooksRoutes(): Hono {
         session_id: fakeSessionId,
         ...(draft.mockPayload ?? {}),
       }
-      // Resolve host explicitly so we route via the right path
-      const effective = resolveHost(draft.event as import('./types').HookEvent, draft.handler, draft.matcher)
+      // The host the dispatcher uses for this registration.
+      const effective = registered.effectiveHost
       // Local hooks need an active session WS — for tests we fall back to
       // server-side dispatch when no session is around.
       let ws: import('ws').WebSocket | null = null

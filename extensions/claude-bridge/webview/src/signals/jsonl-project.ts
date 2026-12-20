@@ -1,69 +1,72 @@
-// Projection filter for the NON-chat panels.
-//
-// Every Bridge panel (chat / plan / todos / agents / console / the 10 customize
-// sections) runs the same listener and used to accumulate the FULL jsonl store —
-// ~1GB on a large session, PER PANEL. A freeze report caught three panels each
-// holding ~1.17GB (console/chat/plan); that duplication is the root of the OOM
-// crashes and the memory-pressure "Not Responding" on the slow work machine.
-//
-// Only the CHAT panel renders the jsonl viewer. The tools panels derive plan +
-// todos from the stream — but activePlan/activeTodos read only a tiny slice of
-// it: assistant `TaskCreate`/`TaskUpdate`/`TodoWrite` tool calls, plus the user
-// `tool_result` that carries the real task id ("Task #N created successfully").
-// The agent tree is built incrementally (parseAgentEntries), not from the store,
-// so it doesn't need this. Keeping only that slice makes the tools store a
-// handful of small entries instead of the whole conversation.
-//
-// The filter MUST be a superset of what plan.ts / todos.ts read — dropping a
-// relevant entry silently empties the panel. The difftest asserts filtered vs
-// full produce identical activePlan/activeTodos.
-
-import type { JsonlEntryData } from '../types/jsonl'
-// Shared with plan.ts / todos.ts — matching on the BARE tool name via one
-// source keeps this projection from ever drifting out of sync with what they
-// read (a drift would silently empty the Plan/Todos panels).
+import type { ContentBlock, JsonlEntryData } from '../types/jsonl'
 import { stripMcpPrefix } from '../lib/mcp-tool-name'
 
 const PLAN_TODO_TOOLS = new Set(['TaskCreate', 'TaskUpdate', 'TodoWrite'])
+const CREATED = /Task #(\S+?) created successfully/
 
-/** True when this entry can contribute to activePlan / activeTodos. Everything
- *  else — assistant prose, thinking, Read/Bash/Edit tool calls, and their
- *  (often huge) tool_results — is dropped from the non-chat store. */
-export function isPlanTodoEntry(entry: JsonlEntryData): boolean {
-  const e = entry as { type?: string; message?: { content?: unknown } }
-  const content = e.message?.content
-  if (!Array.isArray(content)) return false
-
-  if (e.type === 'assistant') {
-    for (const b of content as { type?: string; name?: unknown }[]) {
-      if (b?.type === 'tool_use' && PLAN_TODO_TOOLS.has(stripMcpPrefix(String(b.name ?? '')))) return true
+/** The CLI can put a notice before the confirmation or media after it.
+ * Match one block at a time so we never join a whole tool response. */
+export function taskCreation(content: ContentBlock['content']): RegExpExecArray | null {
+  if (typeof content === 'string') return CREATED.exec(content)
+  if (Array.isArray(content)) {
+    for (const block of content) {
+      if (typeof block?.text !== 'string') continue
+      const match = CREATED.exec(block.text)
+      if (match) return match
     }
-    return false
   }
-
-  if (e.type === 'user') {
-    // The task-id mapping in plan.ts reads the "Task #<id> created successfully"
-    // tool_result. Keep any user entry whose tool_result text mentions a task id;
-    // a cheap superset of the exact regex, and these results are tiny.
-    for (const b of content as { type?: string; content?: unknown }[]) {
-      if (b?.type !== 'tool_result') continue
-      const c = b.content
-      let text = ''
-      if (typeof c === 'string') text = c
-      else if (Array.isArray(c)) {
-        for (const inner of c as { type?: string; text?: unknown }[]) {
-          if (inner?.type === 'text' && typeof inner.text === 'string') { text = inner.text; break }
-        }
-      }
-      if (text.includes('Task #')) return true
-    }
-    return false
-  }
-
-  return false
+  return null
 }
 
-/** Keep only the plan/todo-relevant entries from a batch. */
-export function projectPlanTodoEntries(entries: JsonlEntryData[]): JsonlEntryData[] {
-  return entries.filter(isPlanTodoEntry)
+// A later batch may correct a failed call. Keep only outstanding failure
+// IDs across batches, with the same lifetime as the projected transcript.
+const failuresByTab = new Map<string, Set<string>>()
+
+export function clearTaskProjection(tabId: string): void {
+  failuresByTab.delete(tabId)
+}
+
+export function projectTabTasks(tabId: string, entries: JsonlEntryData[]): JsonlEntryData[] {
+  const failures = failuresByTab.get(tabId) ?? new Set<string>()
+  const projected = projectPlanTodoEntries(entries, failures)
+  if (failures.size) failuresByTab.set(tabId, failures)
+  else clearTaskProjection(tabId)
+  return projected
+}
+
+/** The plan and todos store only their calls, task confirmations and
+ * rejected call ids. A single row can also carry unrelated agents, file
+ * contents and images that would otherwise stay alive in every panel. */
+export function projectPlanTodoEntries(entries: JsonlEntryData[], failures = new Set<string>()): JsonlEntryData[] {
+  const kept: JsonlEntryData[] = []
+  for (const entry of entries) {
+    const blocks = entry.message?.content
+    if (!entry.message || !Array.isArray(blocks)) continue
+    const content: ContentBlock[] = []
+    for (const block of blocks) {
+      if (entry.type === 'assistant' && block?.type === 'tool_use' &&
+          PLAN_TODO_TOOLS.has(stripMcpPrefix(String(block.name ?? '')))) {
+        content.push(block)
+      } else if (entry.type === 'user' && block?.type === 'tool_result' && block.tool_use_id) {
+        const tool_use_id = block.tool_use_id
+        if (block.is_error === true) {
+          failures.add(tool_use_id)
+          content.push({ type: 'tool_result', tool_use_id, is_error: true })
+        } else {
+          const match = taskCreation(block.content)
+          // Copy the short match so a sliced string cannot pin a large source.
+          const correction = failures.delete(tool_use_id)
+          if (!match) {
+            if (correction) content.push({ type: 'tool_result', tool_use_id })
+            continue
+          }
+          const text = match[0]
+          const copy = text.length < 256 && match.input.length > 4096 ? Array.from(text).join('') : text
+          content.push({ type: 'tool_result', tool_use_id, content: copy })
+        }
+      }
+    }
+    if (content.length) kept.push({ ...entry, toolUseResult: undefined, message: { ...entry.message, content } })
+  }
+  return kept
 }

@@ -2,6 +2,8 @@ import type { JSX } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { activeTabId, tabs } from '../../signals/tabs'
 import { usageByTab, usageForEngine } from '../../signals/session-usage'
+import { engineInfo } from '../../signals/agent'
+import { LEGACY_ENGINE } from '@kamin/bridge-contracts/types'
 import { formatPercent, usageItems } from '../../lib/usage-format'
 import type { UsageLevel } from '../../lib/usage-format'
 import { SessionStats } from '../chat-header/SessionStats'
@@ -35,7 +37,7 @@ const VALUE: Record<UsageLevel, string> = {
  *  show only the session pills. */
 export function UsageLimitsRow(): JSX.Element | null {
   const tabId = activeTabId.value
-  const engine = tabId ? (tabs.value.find(t => t.id === tabId)?.engine ?? 'claude') : 'claude'
+  const engine = tabId ? (tabs.value.find(t => t.id === tabId)?.engine ?? LEGACY_ENGINE) : LEGACY_ENGINE
   // Only the snapshot of the agent the chat runs now: after a switch to
   // ChatGPT the Claude plan windows are not this chat's limits.
   const usage = tabId ? usageForEngine(usageByTab.value.get(tabId), engine) : undefined
@@ -55,8 +57,9 @@ export function UsageLimitsRow(): JSX.Element | null {
     const row = rowRef.current
     if (!row) return
     if (meters) {
-      fullWidth.current = row.scrollWidth
-      if (row.scrollWidth > row.clientWidth) setMeters(false)
+      fullWidth.current = [...row.children].reduce((sum, child) => sum + child.getBoundingClientRect().width, 0)
+        + Math.max(0, row.children.length - 1) * 6 + 20
+      if (fullWidth.current > row.clientWidth) setMeters(false)
     } else if (row.clientWidth >= fullWidth.current) {
       setMeters(true)
     }
@@ -75,9 +78,10 @@ export function UsageLimitsRow(): JSX.Element | null {
   // Context comes from SessionStats (tokens + compact action); the CLI's own
   // context percentage would only duplicate it.
   const items = usageItems(usage, now).filter(item => item.key !== 'context')
-  // A ChatGPT chat without plan windows from the server says so instead of
-  // leaving the slot to look like "no limits" (or to another agent's numbers).
-  const noPlanData = engine === 'codex' && items.length === 0
+  // An engine whose plan windows come from the server (registry
+  // `saysNoPlanLimits`) says when there are none instead of leaving the slot
+  // to look like "no limits" (or to another agent's numbers).
+  const noPlanData = engineInfo(engine).saysNoPlanLimits && items.length === 0
 
   return (
     <div
@@ -85,13 +89,13 @@ export function UsageLimitsRow(): JSX.Element | null {
       class="usage-limits-row"
       data-testid="usage-limits-row"
       style={`
-        display:flex;align-items:center;gap:6px;
+        display:flex;flex-wrap:wrap;align-items:center;gap:5px 6px;
         padding:5px 10px 0;min-height:${ROW_HEIGHT}px;
         max-width:800px;width:100%;margin:0 auto;box-sizing:border-box;
-        font-size:10px;line-height:1;color:var(--text-muted);
+        font-size:var(--fs-xs);line-height:1;color:var(--text-muted);
         font-family:ui-monospace, 'Cascadia Code', Menlo, Consolas, monospace;
         font-variant-numeric:tabular-nums;
-        white-space:nowrap;overflow:hidden;
+        white-space:nowrap;
       `}
     >
       {items.map(item => (

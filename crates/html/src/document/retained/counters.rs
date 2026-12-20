@@ -80,6 +80,12 @@ impl Document {
         self.reuse.stats.get().far
     }
 
+    /// The kid work of the band hosts (`layout::float::BandWork`).
+    #[cfg(test)]
+    pub(crate) fn band_work(&self) -> &crate::layout::float::BandWork {
+        &self.reuse.band_plans.work
+    }
+
     /// Far records kept for the next build.
     #[cfg(test)]
     pub(crate) fn far_records(&self) -> usize {

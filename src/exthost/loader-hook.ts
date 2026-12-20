@@ -18,12 +18,12 @@ interface NodeModulePrivate {
 export function installVscodeRequireHook(
   requireFn: (id: string) => unknown,
   resolveApi: (parentPath: string) => VscodeApi,
-  /** `require('kaminide')` resolver (Phase 3) — additive; a single shared api
-   *  (session events are global), so no per-extension parent path is needed.
+  /** `require('kaminide')` resolver (Phase 3) — additive. Per extension, like
+   *  `vscode`: the toasts its `window` owns belong to the calling extension.
    *  NOTE: `kaminide` is a RESERVED module name (like `vscode`) — the hook
    *  hijacks it unconditionally, so a third-party npm dep named `kaminide`
    *  would be shadowed. Acceptable while only builtin extensions load. */
-  resolveKaminide?: () => unknown,
+  resolveKaminide?: (parentPath: string) => unknown,
 ): void {
   const Module = requireFn("module") as NodeModulePrivate
   const originalResolve = Module._resolveFilename
@@ -39,7 +39,8 @@ export function installVscodeRequireHook(
       return resolveApi(parentPath)
     }
     if (resolveKaminide && (request === "kaminide" || request === VIRTUAL_KAMINIDE_ID)) {
-      return resolveKaminide()
+      const parentPath: string = (parent as { filename?: string } | null)?.filename ?? VIRTUAL_KAMINIDE_ID
+      return resolveKaminide(parentPath)
     }
     return originalLoad(request, parent, ...rest)
   }

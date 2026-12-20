@@ -1,0 +1,153 @@
+import { JournalCursor } from './journal-cursor'
+import { performance } from 'node:perf_hooks'
+
+const UUID = '[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}'
+const created = new RegExp(`Created conversation (${UUID}) \\(backend=`, 'i')
+const streaming = new RegExp(`Starting conversation update stream for (${UUID})(?:\\s|$)`, 'i')
+const active = new RegExp(`Streaming conversation (${UUID})(?:\\s|$)`, 'i')
+const rewinding = new RegExp(`Rewinding conversation (${UUID}) to step (\\d+) \\(conversationOnly=false\\)`, 'i')
+const exited = new RegExp(`Stream goroutine exited for (${UUID}), sending completion signal`, 'i')
+const reverted = new RegExp(`Reverted conversation (${UUID}) to step (\\d+), reverted URIs:`, 'i')
+const sent = new RegExp(`Sending user message to conversation (${UUID}) \\(items=`, 'i')
+
+// glog timestamps are assigned when the CLI emits a record, before its file
+// writer can flush it. An offset alone cannot exclude a late flush belonging
+// to an earlier request for the very same conversation and target.
+function emittedAt(line: string, now: number): number | undefined {
+  const match = /^[IWEF](\d{2})(\d{2}) (\d{2}):(\d{2}):(\d{2})\.(\d{6})\s/.exec(line)
+  if (!match) return
+  const date = new Date(now)
+  date.setMonth(Number(match[1]) - 1, Number(match[2]))
+  date.setHours(Number(match[3]), Number(match[4]), Number(match[5]), 0)
+  // A request around New Year can still receive a buffered December record.
+  if (date.getTime() - now > 183 * 86400_000) date.setFullYear(date.getFullYear() - 1)
+  return date.getTime() + Number(match[6]) / 1000
+}
+
+/** One CLI process owns this file. A confirmed rewind may replace its root
+ * conversation; hooks alone cannot distinguish that root from a child agent.
+ * Only the process's stop, new root, created and matching stream prove it.
+ * Same-root history changes are confirmed by transcript Reverted steps, not
+ * item labels or input. Log checkpoints also bound journal quiescence. */
+export class AntigravityRewindLog {
+  private readonly cursor: JournalCursor
+  private from: string | undefined
+  private owner: string | undefined
+  private armedAt = 0
+  private stopped = false
+  private exited = false
+  private streamed = false
+  private resumeTarget: string | null | undefined
+  private starting = false
+  private candidate: string | undefined
+  private step: string | undefined
+  private reverted = false
+  private result: { requestId: string; from: string; to: string } | undefined
+
+  constructor(
+    file: string,
+    private readonly now: () => number = () => performance.timeOrigin + performance.now(),
+  ) {
+    this.cursor = new JournalCursor(file)
+  }
+
+  arm(from: string, owner = from, resumeTarget?: string | null): void {
+    this.cancel()
+    this.owner = owner
+    this.armedAt = this.now()
+    this.cursor.arm()
+    this.from = from.toLowerCase()
+    this.resumeTarget = resumeTarget
+  }
+
+  cancel(owner?: string): void {
+    if (owner !== undefined && owner !== this.owner) return
+    this.owner = undefined
+    this.from = undefined
+    this.cursor.cancel()
+    this.stopped = false
+    this.exited = false
+    this.streamed = false
+    this.resumeTarget = undefined
+    this.starting = false
+    this.candidate = undefined
+    this.step = undefined
+    this.reverted = false
+    this.result = undefined
+  }
+
+  get rootExited(): boolean {
+    return this.stopped && this.exited && this.step === undefined
+  }
+
+  get checkpoint(): string {
+    return this.cursor.checkpoint
+  }
+  get caughtUp(): boolean {
+    return this.owner === undefined || this.cursor.caughtUp
+  }
+
+  async poll(): Promise<{ requestId: string; from: string; to: string } | undefined> {
+    const owner = this.owner
+    if (owner === undefined || this.from === undefined) return
+    const lines = await this.cursor.read()
+    if (owner !== this.owner || !lines) return
+    for (const line of lines) {
+      const time = emittedAt(line, this.armedAt)
+      if (time === undefined || time < this.armedAt) continue
+      const stream = streaming.exec(line)
+      if (this.resumeTarget !== undefined) {
+        // The conversation manager selects the root. Server update streams
+        // also include child agents and cannot identify the selection alone.
+        const selected = active.exec(line)?.[1]?.toLowerCase()
+        if (selected) this.candidate = selected
+        const to = stream?.[1]?.toLowerCase()
+        if (to && to === this.candidate && (this.resumeTarget ? to === this.resumeTarget : to !== this.from))
+          this.result ??= { requestId: this.owner!, from: this.from, to }
+        continue
+      }
+      const exit = exited.exec(line)
+      if (exit?.[1]?.toLowerCase() === this.from) this.exited = true
+      const rewind = rewinding.exec(line)
+      const complete = reverted.exec(line)
+      if (rewind) {
+        this.step = rewind[1]!.toLowerCase() === this.from ? rewind[2] : undefined
+        this.reverted = false
+      } else if (complete) {
+        this.reverted = complete[1]!.toLowerCase() === this.from && complete[2] === this.step
+      } else if (this.reverted && streaming.test(line)) {
+        if (streaming.exec(line)![1]!.toLowerCase() === this.from) {
+          this.result = { requestId: this.owner!, from: this.from, to: this.from }
+        }
+        this.reverted = false
+      } else if (line.includes('Stopping conversation stream')) {
+        this.stopped = true
+        this.starting = false
+        this.candidate = undefined
+        this.step = undefined
+        this.reverted = false
+      } else if (this.rootExited && line.includes('Starting new conversation (agent=false)')) {
+        this.starting = true
+        this.candidate = undefined
+        this.streamed = false
+      } else if (line.includes('Starting new conversation (agent=true)')) {
+        this.starting = false
+        this.candidate = undefined
+      } else if (this.starting && created.test(line)) {
+        this.candidate = created.exec(line)![1]!.toLowerCase()
+        this.starting = false
+      } else if (this.candidate && streaming.test(line)) {
+        const to = streaming.exec(line)![1]!.toLowerCase()
+        if (to === this.candidate && to !== this.from) {
+          this.streamed = true
+        } else {
+          // A different stream does not identify the selected root.
+          this.candidate = undefined
+        }
+      } else if (this.streamed && this.candidate && sent.exec(line)?.[1]?.toLowerCase() === this.candidate) {
+        this.result = { requestId: this.owner!, from: this.from, to: this.candidate }
+      }
+    }
+    return this.result
+  }
+}

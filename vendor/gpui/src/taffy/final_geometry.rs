@@ -50,11 +50,23 @@ pub(super) struct FinalGeometry {
     roots: FxHashMap<LayoutId, LayoutSpace>,
 }
 
+impl LayoutTreeId {
+    /// KaminIDE patch: a tree identity no engine had (an engine, or the stubs of
+    /// a serving window's frame, `crate::solved`).
+    pub(crate) fn fresh() -> Self {
+        static NEXT_TREE: AtomicU64 = AtomicU64::new(1);
+        LayoutTreeId(NEXT_TREE.fetch_add(1, Ordering::Relaxed))
+    }
+
+    pub(crate) fn raw(self) -> u64 {
+        self.0
+    }
+}
+
 impl Default for FinalGeometry {
     fn default() -> Self {
-        static NEXT_TREE: AtomicU64 = AtomicU64::new(1);
         Self {
-            tree: LayoutTreeId(NEXT_TREE.fetch_add(1, Ordering::Relaxed)),
+            tree: LayoutTreeId::fresh(),
             revision: 0,
             roots: FxHashMap::default(),
         }

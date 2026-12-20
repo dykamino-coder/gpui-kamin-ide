@@ -1,6 +1,4 @@
 //! Части панели логов: поле фильтра, кнопки, отбор строк.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::colors::rgba;
 use crate::ui::icon::codicon;
@@ -20,14 +18,14 @@ pub fn filter_input(input: &Entity<InputState>, focused: bool, p: &Palette) -> A
         .min_w(px(0.))
         // `.search { padding: 4px 8px }` → инсет текста 9 (8 + рамка 1).
         // `Input` добавляет СВОИ 8 px (`input_px`), поэтому обёртке остаётся
-        // 1: 1 + 8 = 9. Раньше стояло 8 и суммарно выходило 17 (ревью ц.26)
+        // 1: 1 + 8 = 9. Раньше стояло 8 и суммарно выходило 17
         .pl(px(1.0))
         .pr(px(m::SPACE_2))
         .py(px(4.0))
         .rounded(px(m::RADIUS_SM))
         .bg(rgba(p.bg_base))
         .border_1()
-        // `:focus-within → accent-primary` (ревью ц.23)
+        // `:focus-within → accent-primary`
         .border_color(if focused {
             rgba(p.accent_primary)
         } else {
@@ -73,7 +71,6 @@ pub fn tool_btn(
     } else {
         // `.toolBtn[disabled] { opacity: .4; cursor: not-allowed }`
         // (`LogsPanel.module.css:97`) — курсор был обычной стрелкой
-        // (ревью ц.26)
         b = b
             .opacity(0.4)
             .cursor(gpui::CursorStyle::OperationNotAllowed);
@@ -88,7 +85,7 @@ pub fn tool_btn(
 }
 /// Матч строки фильтру (case-insensitive; пустой фильтр = всё).
 pub fn matches(line: &str, filter: &str) -> bool {
-    filter.is_empty() || line.to_lowercase().contains(&filter.to_lowercase())
+    crate::text_filter::Query::new(filter).matches([line])
 }
 /// «all» → «All» (аналог `text-transform: capitalize`).
 pub fn capitalize(s: &str) -> String {

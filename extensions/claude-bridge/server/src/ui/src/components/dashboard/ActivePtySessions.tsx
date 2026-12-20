@@ -1,6 +1,6 @@
 import { Fragment } from 'preact'
 import { useState } from 'preact/compat'
-import { Card, SectionHeader } from '../shared'
+import { Card, Modal, SectionHeader } from '../shared'
 import { api } from '../../services/api-client'
 import type { PtySessionInfo } from '../../signals/server'
 import { EngineBadge, asEngine } from './engine'
@@ -50,8 +50,10 @@ export function ActivePtySessions({ sessions }: { sessions: PtySessionInfo[] }) 
       ...prefs,
       expanded: prefs.expanded.includes(name) ? prefs.expanded.filter((n) => n !== name) : [...prefs.expanded, name],
     })
+  // Asked in the page's own dialog: a native confirm() froze the whole tab.
+  const [confirming, setConfirming] = useState<PtySessionInfo | null>(null)
   const kill = async (s: PtySessionInfo) => {
-    if (!confirm(`Kill session "${s.sessionTitle || s.id}"?\nThis terminates its CLI process on the server.`)) return
+    setConfirming(null)
     setError(null)
     try {
       await api.killSession(s.id)
@@ -99,6 +101,7 @@ export function ActivePtySessions({ sessions }: { sessions: PtySessionInfo[] }) 
                 <th>MCP</th>
                 <th title="Sum of current context windows">Context</th>
                 <th title="Cumulative token throughput">Total</th>
+                <th title="Cost reported by each CLI; ≈ means the CLI marks it as estimated">CLI cost</th>
                 <th>CPU</th>
                 <th>Mem</th>
                 <th>Duration</th>
@@ -126,6 +129,7 @@ export function ActivePtySessions({ sessions }: { sessions: PtySessionInfo[] }) 
                     <td>{g.mcpCallCount}</td>
                     <td>{compact(g.contextTokens)}</td>
                     <td>{compact(g.totalTokens)}</td>
+                    <td>—</td>
                     <td>{cpu(g.cpuPercent)}</td>
                     <td>{memory(g.memBytes)}</td>
                     <td>—</td>
@@ -140,6 +144,14 @@ export function ActivePtySessions({ sessions }: { sessions: PtySessionInfo[] }) 
                           <small>
                             {s.id.slice(0, 8)} <EngineBadge engine={asEngine(s.engine)} />
                           </small>
+                          {s.conversationId && (
+                            <small title={s.conversationId}>Conversation: {s.conversationId.slice(0, 8)}</small>
+                          )}
+                          {!!s.duplicateSessionIds?.length && (
+                            <small class={styles.detached} title={s.duplicateSessionIds.join(', ')}>
+                              ⚠ Duplicate conversation
+                            </small>
+                          )}
                         </td>
                         <td class={styles.folder} title={s.cwd}>
                           {s.cwd?.split(/[/\\]/).pop() || '—'}
@@ -158,6 +170,16 @@ export function ActivePtySessions({ sessions }: { sessions: PtySessionInfo[] }) 
                         <td>{s.mcpCallCount}</td>
                         <td>{compact(s.contextTokens ?? 0)}</td>
                         <td>{compact(s.totalTokens ?? 0)}</td>
+                        <td>
+                          {s.engineCosts && Object.keys(s.engineCosts).length
+                            ? Object.entries(s.engineCosts).map(([engine, cost]) => (
+                                <div key={engine} title="Reported by CLI">
+                                  <EngineBadge engine={asEngine(engine)} /> {cost.estimated ? '≈' : ''}$
+                                  {cost.usd.toFixed(4)}
+                                </div>
+                              ))
+                            : '—'}
+                        </td>
                         <td>{cpu(s.cpuPercent)}</td>
                         <td>{memory(s.memBytes)}</td>
                         <td>{elapsed(s.createdAt)}</td>
@@ -166,7 +188,7 @@ export function ActivePtySessions({ sessions }: { sessions: PtySessionInfo[] }) 
                           <button
                             type="button"
                             class={styles.kill}
-                            onClick={() => void kill(s)}
+                            onClick={() => setConfirming(s)}
                             aria-label={`Kill session ${s.sessionTitle || s.id}`}
                           >
                             Kill
@@ -180,6 +202,27 @@ export function ActivePtySessions({ sessions }: { sessions: PtySessionInfo[] }) 
           </table>
         </div>
       )}
+      <Modal
+        isOpen={confirming !== null}
+        onClose={() => setConfirming(null)}
+        title="Kill session?"
+        size="sm"
+        footer={
+          <>
+            <button type="button" class={styles.cancel} onClick={() => setConfirming(null)}>
+              Cancel
+            </button>
+            <button type="button" class={styles.kill} onClick={() => confirming && kill(confirming)}>
+              Kill
+            </button>
+          </>
+        }
+      >
+        <p>
+          Kill session “{confirming?.sessionTitle || confirming?.id.slice(0, 8)}”? This terminates its CLI process on
+          the server.
+        </p>
+      </Modal>
     </Card>
   )
 }

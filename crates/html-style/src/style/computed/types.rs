@@ -36,6 +36,18 @@ pub use text::{
     TextFit, TextTransform, UserSelect,
 };
 
+/// The timing of the first item of `transition` (css-transitions-1 §2):
+/// a change of one of `properties` animates over `seconds` after `delay`
+/// with `easing`.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct TransitionTiming {
+    pub seconds: f32,
+    pub delay: f32,
+    pub easing: crate::style::animation::easing::Easing,
+    /// `transition-property`: the properties of every item.
+    pub properties: crate::style::animation::transition_properties::TransitionProperties,
+}
+
 /// `animation`: имя набора кадров и как его проигрывать.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AnimSpec {
@@ -56,6 +68,9 @@ pub struct AnimSpec {
     pub fill: u8,
     pub iterations: f64,
     pub reverse: bool,
+    /// Its times count on the document timeline from its origin (a CSS
+    /// transition, `dom::walk::transition`), not from the element's first frame.
+    pub timeline: bool,
 }
 
 impl AnimSpec {

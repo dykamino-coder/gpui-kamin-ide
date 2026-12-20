@@ -75,7 +75,7 @@ pub(super) fn build(
             outer_space.clone(),
         )
     });
-    ClampHost::new(key, style, geometry, build, border_box, paint, children)
+    ClampHost::new(key, style, geometry, build, border_box, paint, *children)
         .fragment_flow(fragment)
         .hooked()
 }

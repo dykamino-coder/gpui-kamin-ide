@@ -1,6 +1,4 @@
 //! Осмотр: дерево регионов, метрики, кадры, дети окна, состояния.
-//!
-//! Ветки probe-обработчика вынесены как есть (`plan/100-refactor-250.md`).
 
 use crate::probe::registry;
 
@@ -19,6 +17,7 @@ pub(crate) fn handle_inspect(cmd: &str, req: &Value) -> Option<Value> {
             | "overlay"
             | "ping"
             | "resize"
+            | "resources"
             | "rpc"
             | "screen"
             | "screenshot"
@@ -29,8 +28,7 @@ pub(crate) fn handle_inspect(cmd: &str, req: &Value) -> Option<Value> {
     ) {
         return None;
     }
-    // Тела веток перенесены дословно: ранние `return json!(…)`
-    // внутри них должны выходить из ВЕТКИ, а не из этой функции.
+    // Ранние `return json!(…)` в телах веток должны выходить из ВЕТКИ, а не из этой функции.
     Some((|| -> Value {
         match cmd {
             "ping" => json!({
@@ -39,6 +37,7 @@ pub(crate) fn handle_inspect(cmd: &str, req: &Value) -> Option<Value> {
                 "version": env!("CARGO_PKG_VERSION"),
             }),
             "tree" => json!({"ok": true, "regions": registry::snapshot()}),
+            "resources" => crate::probe::resources::snapshot(),
             "metric" => {
                 let Some(id) = req.get("id").and_then(Value::as_str) else {
                     return json!({"ok": false, "err": "missing id"});
@@ -147,16 +146,20 @@ pub(crate) fn handle_inspect(cmd: &str, req: &Value) -> Option<Value> {
             // {"cmd":"focus"} — состояние `:focus-visible`
             "focus" => {
                 let (visible, id, ids) = crate::ui::focus_ring::debug_state();
-                json!({"ok": true, "keyboard": visible, "focused": id, "stops": ids})
+                // retained — живые фокус-хэндлы колец (нарисованные элементы + ≤1),
+                // visited — записи, осмотренные последним begin_frame.
+                let (retained, visited) = crate::ui::focus_ring::debug_counts();
+                json!({"ok": true, "keyboard": visible, "focused": id, "stops": ids,
+                       "retained": retained, "visited": visited})
             }
             // {"cmd":"treesel"} — выделение файлового дерева и якорь Shift
             "treesel" => {
                 let (sel, anchor) = crate::probe::registry::tree_selection();
-                json!({"ok": true, "selected": sel, "anchor": anchor})
+                json!({"ok": true, "selected": sel.as_ref(), "anchor": anchor})
             }
             // {"cmd":"shape","text":"…","size":11,"weight":600,"spacing":0.66}
             // → кладёт запрос; следующий вызов без "text" вернёт ширину.
-            // Меряет ТЕМ ЖЕ шейпером, что и рендер (ц.32)
+            // Меряет ТЕМ ЖЕ шейпером, что и рендер
             "shape" => {
                 if let Some(text) = req.get("text").and_then(Value::as_str) {
                     crate::probe::registry::request_shape(crate::probe::registry::ShapeReq {
@@ -193,8 +196,8 @@ pub(crate) fn handle_inspect(cmd: &str, req: &Value) -> Option<Value> {
                     json!({"ok": false, "err": "windows only"})
                 }
             }
-            // {"cmd":"hits"} — hit-регионы прежнего overlay-окна. Окна нет
-            // (Ф6), ввод решает hit-test главного окна: список всегда пуст,
+            // {"cmd":"hits"} — hit-регионы прежнего overlay-окна. Окна нет,
+            // ввод решает hit-test главного окна: список всегда пуст,
             // команда оставлена для старых стендов.
             "hits" => json!({"ok": true, "rects": []}),
             "emit" => crate::probe::host::emit(req),

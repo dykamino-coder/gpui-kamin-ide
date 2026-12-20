@@ -14,7 +14,7 @@ export interface SideloadOps {
   readonly known: Map<string, KnownEntry>
   registerDefaults(values: Record<string, unknown>): void
   prepare(manifest: Record<string, unknown>, path: string, builtin: boolean): void
-  unload(id: string): void
+  unload(id: string): Promise<void>
   clearDisabled(id: string): void
   activate(): Promise<void>
 }
@@ -25,7 +25,7 @@ export async function installFromDir(ops: SideloadOps, extDir: string): Promise<
   const manifest = readManifest(extDir)
   if (!manifest) throw new Error(`no valid package.json in ${extDir}`)
   const id = manifestId(manifest)
-  if (ops.loaded.has(id)) ops.unload(id) // reinstall over a loaded copy
+  if (ops.loaded.has(id)) await ops.unload(id) // reinstall over a loaded copy
   ops.clearDisabled(id)
   ops.known.set(id, { manifest, path: extDir, builtin: false })
   const defaults = parseConfigDefaults(manifest)
@@ -38,12 +38,12 @@ export async function installFromDir(ops: SideloadOps, extDir: string): Promise<
 }
 
 /** Unload a sideloaded extension + forget it; returns its dir to delete. Refuses
- *  built-ins. */
-export function uninstallSideloaded(ops: SideloadOps, id: string): string {
+ *  built-ins. Resolves once the extension is released. */
+export async function uninstallSideloaded(ops: SideloadOps, id: string): Promise<string> {
   const entry = ops.known.get(id)
   if (!entry) throw new Error(`unknown extension ${id}`)
   if (entry.builtin) throw new Error(`cannot uninstall built-in extension ${id}`)
-  ops.unload(id)
+  await ops.unload(id)
   ops.known.delete(id)
   ops.clearDisabled(id)
   return entry.path

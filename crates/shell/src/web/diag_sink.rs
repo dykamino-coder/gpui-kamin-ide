@@ -1,6 +1,6 @@
 //! Корреляция native-записей по UTC epoch, PID и времени запуска без private paths.
 //!
-//! BR-31: запись в файл идёт на отдельном потоке. `emit_line` зовут с UI-потока
+//! Запись в файл идёт на отдельном потоке. `emit_line` зовут с UI-потока
 //! (секундная сводка, насос), а открытие, запись и закрытие `diag.log` на этой
 //! машине ждали диска до 11 с: всё это время UI-поток не крутил насос, страницы
 //! не получали pull, окно не рисовалось. Теперь вызывающий только ставит строку
@@ -161,7 +161,7 @@ mod tests {
 
     #[test]
     fn a_blocked_writer_does_not_block_the_caller() {
-        // The writer is stuck as on the BR-31 machine (disk or on-access scan).
+        // The writer is stuck, as with a stalled disk or an on-access scan.
         let (release, gate) = channel::<()>();
         let (seen_tx, seen) = channel::<String>();
         let gate = Mutex::new(gate);

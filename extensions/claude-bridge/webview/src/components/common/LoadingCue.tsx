@@ -52,7 +52,7 @@ export function LoadingCue({ title, sub, pct, compact, children }: {
         )}
       </div>
       {sub && (
-        <span style="color:var(--text-disabled);font-size:12px;text-align:center;max-width:240px;line-height:1.5">{sub}</span>
+        <span style="color:var(--text-disabled);font-size:var(--fs-xs);text-align:center;max-width:240px;line-height:1.5">{sub}</span>
       )}
       {children}
     </>

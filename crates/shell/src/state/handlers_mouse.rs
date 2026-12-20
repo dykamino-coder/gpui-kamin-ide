@@ -1,6 +1,4 @@
 //! Мышь окна: драг сплиттеров, плиток и чипов.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::host_link::ShellEvent;
 use crate::state::drag::move_item;
@@ -136,8 +134,7 @@ impl RootView {
                             // делает САМА модель (`move_activity`
                             // вычитает 1 при `dst_index > from`) — второй
                             // раз здесь её делать нельзя: reorder внутри
-                            // слота промахивался на одну позицию
-                            // (ревью ц.14).
+                            // слота промахивался на одну позицию.
                             let idx = td.over_index.unwrap_or(usize::MAX);
                             // Дроп «на своё место» (перед собой или сразу
                             // после) — не перемещение: подсветку мы уже
@@ -158,12 +155,20 @@ impl RootView {
                         // ВАЖНО: у сайдбара тело читает `sidebar_activity`
                         // и выход из Customize делает `ActivityClicked` —
                         // одного `set_active` мало (плитка переставала
-                        // переключать сайдбар, ревью ц.13).
+                        // переключать сайдбар).
                         if td.src == crate::activity::PanelSlot::Sidebar {
                             let id = crate::activity::static_id(&td.id);
                             let _ = this.tx.try_send(ShellEvent::ActivityClicked(id));
                         } else {
-                            this.activity.set_active(td.src, &td.id);
+                            // A rail stays on screen while its panel is hidden;
+                            // clicking a tool there shows the panel with it.
+                            let patch = crate::layout_visibility::activate_from_rail(
+                                &mut this.activity,
+                                &mut this.layout,
+                                td.src,
+                                &td.id,
+                            );
+                            this.persist_layout_patch(patch);
                         }
                     }
                     this.save_activity();
@@ -186,6 +191,7 @@ impl RootView {
                 if this.session_menu.is_some()
                     || this.file_menu.is_some()
                     || this.tool_picker.is_some()
+                    || this.file_panel_menu.is_some()
                     || this.ed.editor_tab_menu.is_some()
                     || this.layout_popover
                     || this.appearance_popover
@@ -197,6 +203,7 @@ impl RootView {
                     this.session_menu = None;
                     this.file_menu = None;
                     this.tool_picker = None;
+                    this.file_panel_menu = None;
                     this.ed.editor_tab_menu = None;
                     this.layout_popover = false;
                     this.appearance_popover = false;

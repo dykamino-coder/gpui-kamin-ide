@@ -87,7 +87,7 @@ impl Window {
         scene.end_record_runs();
         // A copy under a scroll node is marked under it (`with_copies_marked`).
         self.with_copies_marked(|window| {
-            if !window.replay_placed_carrying(&scene, scaled, Some(clip)) {
+            if !window.replay_placed_landing(&scene, scaled, Some(clip)) {
                 // A record with groups: their runs follow the copy (`placed_groups`).
                 window.place_record_copy(&scene, scaled, clip);
             }
@@ -111,6 +111,10 @@ impl Window {
         }, |window| {
             // Source/destination clips are already in explicit window coordinates.
             window.content_mask_stack = vec![ContentMask { bounds: clip }];
+            // KaminIDE patch: as with the mask, a record holds the rounded
+            // clips of its own boxes only; the curve of the boxes around
+            // where it lands is the place's (`ScrollBook::place`).
+            window.corner_clip = None;
             if explicit_coordinates {
                 window.transformation_stack.clear();
                 window.mask_map = None;

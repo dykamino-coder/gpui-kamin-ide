@@ -1,6 +1,4 @@
 //! Секция Components дизайн-панели: кнопки, списки, меню, тосты, плейсхолдеры.
-//!
-//! Блок перенесён как есть (`plan/100-refactor-250.md`).
 
 use gpui::Entity;
 use gpui_component::input::InputState;
@@ -30,6 +28,7 @@ pub(crate) fn components_section(
     light: bool,
     tx: &Sender<ShellEvent>,
     p: &Palette,
+    viewport: [f32; 2],
 ) -> AnyElement {
     // ── Components: кнопки — общий рецепт в design_samples::ds_btn
     // .chip / .chipMuted / .chipDanger: pad 1×8, r-xs, тон 14% + рамка 30%
@@ -129,7 +128,7 @@ pub(crate) fn components_section(
             .child(block("Input", sample_input(design_input, design_input_focused, p), p))
             .child(block(
                 "Dropdown menu",
-                ds::sample_dropdown(design.dropdown_open, &design.picked, light, tx, p),
+                ds::sample_dropdown(design.dropdown_open, &design.picked, light, tx, p, viewport),
                 p,
             ))
             .child(block(

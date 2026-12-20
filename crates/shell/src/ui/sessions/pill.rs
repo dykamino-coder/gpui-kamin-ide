@@ -1,6 +1,4 @@
 //! Fly-out пилюля строки: якорь, кнопки, обёртка.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::colors::rgba;
 use crate::colors::tint;
@@ -15,7 +13,7 @@ use kamin_theme::Palette;
 use serde_json::json;
 use smol::channel::Sender;
 
-// Якорь пилюли вынесен в `anchor.rs` (BR-29); пути через `pill::` сохранены.
+// Якорь пилюли вынесен в `anchor.rs`; пути через `pill::` сохранены.
 pub(crate) use super::anchor::anchor_probe;
 pub use super::anchor::{anchor_for, clear_pill_anchor};
 
@@ -54,12 +52,7 @@ pub(crate) fn pin_btn(
             move |_, _, cx| {
                 cx.stop_propagation();
                 let id = id.clone();
-                std::thread::spawn(move || {
-                    if let Some(c) = host_link::client() {
-                        let _ =
-                            c.request("kamin:sessions:setPinned", vec![json!(id), json!(!pinned)]);
-                    }
-                });
+                host_link::send_rpc("kamin:sessions:setPinned", vec![json!(id), json!(!pinned)]);
             }
         })
         .child(
@@ -71,7 +64,7 @@ pub(crate) fn pin_btn(
     if !pinned {
         // `.action { display: none }` — скрытая кнопка НЕ занимает места
         // (`invisible()` в gpui оставляет бокс, и лейбл был на 28px уже:
-        // 20 бокса + 8 гэпа — ревью ц.13). Схлопываем ширину и гасим гэп
+        // 20 бокса + 8 гэпа). Схлопываем ширину и гасим гэп
         // отрицательным отступом, на ховере строки — возвращаем.
         // `.row:hover .action { opacity: 0.7 }`, свой ховер → 1.
         btn = btn
@@ -92,7 +85,7 @@ pub(crate) fn pill_btn(
     hover_fg: Option<gpui::Rgba>,
     red_bg: bool,
     // Кегль глифа: у сессии 13 (`SessionItem.module.css:168`), у пилюли
-    // проекта 14 (`ProjectGroup.module.css:96`) — раньше обе рисовались 13
+    // проекта 14 (`ProjectGroup.module.css:96`)
     glyph_px: f32,
     p: &Palette,
     on_click: impl Fn() + 'static,
@@ -183,9 +176,12 @@ pub fn overlay_pill(
             (vw - pill_w - GUTTER).max(GUTTER)
         };
     }
-    let top = (anchor[1] + anchor[3] / 2.0 - PILL_H / 2.0)
-        .min(vh - PILL_H - GUTTER)
-        .max(GUTTER);
+    let top = crate::ui::popover::placement::axis(
+        anchor[1] + anchor[3] / 2.0 - PILL_H / 2.0,
+        PILL_H,
+        vh,
+        GUTTER,
+    );
     // При flip мост справа; inner остаётся на прежнем panel_left.
     let hover_left = if on_right {
         panel_left - HOVER_BRIDGE

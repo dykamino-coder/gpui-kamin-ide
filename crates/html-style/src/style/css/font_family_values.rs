@@ -32,28 +32,12 @@ fn serialize(value: &str) -> Option<String> {
         // control character remains valid inside that identifier token.
         // Preserve keyword tokens so escaped generic and CSS-wide names
         // retain their keyword meaning rather than becoming quoted families.
+        let lower = name.to_ascii_lowercase();
         let keyword = names.len() == 1
-            && matches!(
-                name.to_ascii_lowercase().as_str(),
-                "inherit"
-                    | "initial"
-                    | "unset"
-                    | "revert"
-                    | "revert-layer"
-                    | "serif"
-                    | "sans-serif"
-                    | "monospace"
-                    | "cursive"
-                    | "fantasy"
-                    | "system-ui"
-                    | "ui-serif"
-                    | "ui-sans-serif"
-                    | "ui-monospace"
-                    | "ui-rounded"
-                    | "emoji"
-                    | "math"
-                    | "fangsong"
-            );
+            && (matches!(
+                lower.as_str(),
+                "inherit" | "initial" | "unset" | "revert" | "revert-layer"
+            ) || kamin_font_facts::font_facts::is_generic_family(&lower));
         families.push(if keyword { name } else { string(&name) });
     }
     let mut result = families.join(", ");

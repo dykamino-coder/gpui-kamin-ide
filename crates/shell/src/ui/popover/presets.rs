@@ -1,6 +1,4 @@
 //! Секция пресетов раскладки.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::colors::{rgba, tint};
 use crate::host_link::ShellEvent;
@@ -19,6 +17,7 @@ use smol::channel::Sender;
 pub(crate) fn presets_section(tx: &Sender<ShellEvent>, p: &Palette) -> gpui::Div {
     let presets = crate::layout_store::load_presets();
     let mut col = div()
+        .flex_shrink_0()
         .flex()
         .flex_col()
         .gap(px(1.0))
@@ -91,7 +90,7 @@ pub(crate) fn presets_section(tx: &Sender<ShellEvent>, p: &Palette) -> gpui::Div
                 })
                 .child(
                     // `.presetIconBtn > i {13px}` (0,1,1) проигрывает вендорному
-                    // `.codicon[class*=codicon-]` (0,2,0) — фактический кегль 16 (ревью ц.13)
+                    // `.codicon[class*=codicon-]` (0,2,0) — фактический кегль 16
                     codicon(glyph, 16.0),
                 )
         };

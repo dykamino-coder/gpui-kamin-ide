@@ -1,95 +1,132 @@
-import { createProxyUsageRecorder } from '../stats/proxy-usage'
-// ============================================================================
-// PTY Session Manager core — spawns and manages Claude CLI sessions
-// ============================================================================
-
-import { devCli, waitForDevCliStartup } from './dev-cli'
-import { mcpIdentity, startMcpTaskDelivery } from './mcp-tasks'
+import type { SessionOpening } from './session-opening'
+export type { SessionOpening, SessionPlacement } from './session-opening'
+import { repaintReattachedPty } from './reconnect-repaint'
+import { loadCompactLinks, recordCompactLink, followCompactLinks } from './compact-links'
+export { recordCompactLink, followCompactLinks } from './compact-links'
+import { disposePtyWork } from './pty-work'
+import { endAbandonedSession, replayReattachedSession } from './session-reattach-replay'
+// Session manager core registers and tears down sessions started by engine drivers.
+import { startupStep, withSessionStartup } from './session-startup'
+import { registerStartingSession } from './session-registration'
 import { randomUUID } from 'crypto'
 import fs from 'fs'
 import { ResumeNotFoundError } from './session-resume-not-found'
 import os from 'os'
 import path from 'path'
 import type { WebSocket as WS } from 'ws'
-import type { PtySession, SessionConfig } from './types'
-import { DEFAULT_SESSION_MODEL } from '../config'
+import type { PtySession, SessionConfig } from '../types/pty'
 import { eventBus } from '../events/bus'
 import { makeRoomForOneMore } from './session-hibernation'
 import { debugLog, warnLog, infoLog } from '../logging'
+import { KILL_ESCALATE_MS, killPtyAndWait } from './session-stop'
+export { hardKillSignal } from './session-stop'
 import { forgetDigest } from '../engine/transcript-digest'
+import { slugDirOf, transcriptPathOf } from '../conversation/native-paths'
+import { purgePromptHistory, removeNativeTraces } from './conversation-traces'
+import { forgetModelSwitchNotes } from './model-switch-note'
+import { ConversationDeletionError } from './deletion-error'
 import { lifecycleLog, type DestroyReason } from '../logging/lifecycle'
-import { attachSessionJsonlWatcher } from './session-jsonl-wiring'
-import { codexTranscriptPath, createCodexSession, transcriptEngine } from './session-codex'
-import { codexRuntime } from '../codex/codex-runtime'
-import { activeSegment, loadManifest, saveManifest } from '../conversation/manifest'
+import { transcriptEngine } from './transcript-engine'
+import { engineDriver, engineDrivers } from './engine-drivers'
+import { preparationWorkspaceAttachments, withWorkspaceAttachments } from './conversation-media'
+import { EngineResumeUnsupportedError } from './engine-driver'
+import {
+  activeSegment,
+  loadManifest,
+  manifestLayout,
+  saveManifest,
+  type ConversationManifest,
+} from '../conversation/manifest'
+import { nativeSerialized, type NativeDeliveryTimings } from '../conversation/continuation'
 import {
   archiveConversation,
   commitSwitch,
   deleteConversationFiles,
-  ensureSegmentTranscript,
+  discardSeeded,
+  engineEffortIn,
+  nativeTranscriptPath,
   planSwitch,
   restartSegmentFresh,
+  resumeLostInPlan,
+  deliverOpened,
+  deliverSwitchTail,
+  refreshSwitchContext,
+  publishHistoryBoundary,
+  retryNativeDelivery,
+  switchTailHasTurns,
+  startSegmentPump,
+  unifiedLogPath,
 } from '../conversation/conversation'
-import type { AgentEngineId } from '../../shared/agent-events'
+import { holdConversationSync, nativeStoreFree, noteRetiring } from './conversation-sync'
+import { continueFrom } from './session-history-preview'
+import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
+import { engineOrLegacy, UnknownEngineError } from '../engine/engines'
+import { engineEnabled, EngineDisabledError } from '../engine/engine-enablement'
 import {
   sendToClient,
+  publishSessionTitle,
   writeInputToSession,
   submitTextToSession,
   resizeSessionTerminal,
-  attachStartupAutoResponder,
-  attachOutputDebounce,
   clearInputThrottle,
+  closeTerminalQueue,
 } from './session-io'
+import { closeTerminalCommands } from './terminal-command-receipts'
 import { clearSessionInputState, notifySessionAttachmentChanged } from './session-input-coordinator'
-import { clearSession as clearHookSession, cancelSessionLocalExecs, HOOK_RELAY_TOKEN_ENV } from '../hooks'
-import { buildSessionEnv as buildEnv, modelForResume } from './session-env'
-import { resendSessionUsage, watchSessionStatusLine } from './session-statusline'
-import { buildSessionClaudeArgs } from './session-plugin-args'
+import { carrySessionTitle } from './session-title'
+import { deriveSessionTitleAsync } from './session-rename'
+import { clearSession as clearHookSession } from '../hooks/registry'
+import { cancelSessionLocalExecs } from '../hooks/dispatcher'
 import { forgetEffortChange } from './effort-note'
-import {
-  SESSIONS_BASE,
-  sanitizeDirName,
-  writeSessionSettings,
-  writeSessionClaudeMd,
-  applySyncData,
-} from './session-settings'
+import { forgetInstructionsUpdate } from './instruction-note'
+import { forgetUserStatusLine } from './user-statusline'
+import { forgetLiveModelSwitch, recordRestartModelSwitch } from './model-switch-record'
+import { SESSIONS_BASE, sanitizeDirName } from './session-settings'
 import { archiveTranscriptForSession, dropArchivedTranscript, readArchiveMeta } from './transcript-archive'
-import { forgetModelSelection, modelForResumeWithSelection } from './model-selection'
-import { effortForResume, forgetEffortSelection, rememberEffortSelection } from './effort-selection'
-import {
-  findOrRecreateSettingsDir,
-  xbasename,
-  repairTranscriptForResume,
-  resolveNewestInChain,
-  lastModelEntryForResume,
-} from './session-resume-helpers'
-import {
-  pendingMcpCalls,
-  sendMcpCall as sendMcpCallToSession,
-  rejectAllPending,
-  rejectPendingForSession,
-  resendUndeliveredMcpCalls,
-} from './session-mcp-call'
-import { startNativeMitm } from '../proxy/native-mitm'
-import { buildCliCaBundle } from '../proxy/outbound-tls'
-import { getStreamingSettings } from '../proxy/streaming-settings'
+import { forgetModelSelection, rememberModelSelection } from './model-selection'
+import { forgetEffortSelection, rememberEffortSelection } from './effort-selection'
+import { findOrRecreateSettingsDir, xbasename, resolveNewestInChain } from './session-resume-helpers'
+import { sendMcpCall as sendMcpCallToSession, rejectAllPending, rejectPendingForSession } from './session-mcp-call'
 import { SessionAdmission } from './session-admission'
-import { withSyncSnapshotLock } from '../sync/lock'
+import { isDisposableUnattached } from './session-disposable'
+import { RestartFailedError } from './session-restart-error'
 import { closeToolNotificationStream } from './mcp-tool-notify'
-import { createCliModTransport, CLI_MOD_PLUGIN } from './cli-mod-transport'
-import { CliHandlerConditions, hasCliHandlerConditions } from '../hooks/cli-handler-conditions'
-import { BASH_HOME_ENV } from '../hooks/hook-environment'
-import { SessionCliControl, sessionCliControl } from './session-cli-control'
+import { sessionCliControl } from './session-cli-control'
+import { interruptedTurn } from './restart-notice'
 import type { CarriedSubmission } from './cli-submissions'
+import {
+  closeConversationIdentity,
+  conversationIdentityStamp,
+  holdConversationIdentity,
+} from './session-conversation-identity'
+import { forgetSwitchTurn, settleSwitchTurn } from './switch-turn'
+import { UnifiedLog } from '../conversation/unified-log'
+import { holdSessionPublication } from './session-publication'
+import { settleSwitchNotices } from './switch-notices'
+import { abandonHookSummary, clearHookNotices, continueHookNotices, flushHookNotices } from '../hooks/hook-notices'
+import { holdHookSummary } from '../hooks/hook-notices'
+import {
+  startBridgeSessionEnd,
+  sessionClosing,
+  completeSessionEnd,
+  isProcessContinuityStop,
+  rememberSessionHooks,
+  keepSessionHooks,
+  forgetSessionHooks,
+} from '../hooks/session-end'
+import { registeredTimers } from '../utils/registered-timers'
+import {
+  assertConversationAvailable,
+  sessionConversationIds,
+  withConversationOwner,
+} from './session-conversation-owner'
 
+const { clearTimeout, setTimeout } = registeredTimers('core.pty.session-core')
 // Re-export the per-session MCP-call helpers so callers that historically
 // imported them from session-core/session-manager keep working.
 export { handleMcpResponse, handleMcpDenied } from './session-mcp-call'
-
-// Re-export `sendToClient` for other modules in this package that pulled it
-// from session-manager historically.
+// Re-export `sendToClient` for other modules in this package that pulled it from session-manager historically.
 export { sendToClient }
-
 // ---------------------------------------------------------------------------
 // State (shared across this package)
 // ---------------------------------------------------------------------------
@@ -102,47 +139,100 @@ export const sessions = new Map<string, PtySession>()
 // box ran out of PIDs / file descriptors. Generous so it only trips under
 // genuine overload, never in normal single-user desktop use. Overridable.
 const GLOBAL_MAX_SESSIONS = Number(process.env.BRIDGE_MAX_SESSIONS) || 200
-let nodePtyModule: Promise<typeof import('node-pty')> | undefined
-const admission = new SessionAdmission(() => sessions.size, countUserSessions, GLOBAL_MAX_SESSIONS)
+const admission = new SessionAdmission(
+  () => sessions.size,
+  countUserSessions,
+  GLOBAL_MAX_SESSIONS,
+  undefined,
+  reclaimUnattachedSessions,
+)
+
+/** Ends the token's detached sessions that carry no conversation (see
+ *  SessionAdmission, isDisposableUnattached); destroySession leaves
+ *  `running` synchronously. */
+function reclaimUnattachedSessions(tokenId: string): number {
+  let reclaimed = 0
+  for (const s of [...sessions.values()]) {
+    if (s.tokenId !== tokenId || s.state !== 'running' || !s.detachGraceTimer || !isDisposableUnattached(s)) continue
+    destroySession(s.id, 'unattached_reclaim')
+    reclaimed++
+  }
+  return reclaimed
+}
 
 // ---------------------------------------------------------------------------
 // Public API
 // ---------------------------------------------------------------------------
 
-/**
- * Create a new PTY session bound to a WebSocket client.
- * Spawns `claude` CLI with per-session settings.json containing MCP config.
- */
 export async function createSession(
   ws: WS,
   userName: string,
   tokenId: string,
   config: SessionConfig = {},
   signal?: AbortSignal,
+  shown?: SessionOpening,
 ): Promise<PtySession> {
-  // Over the running-CLI bound: the least recently used idle chat sleeps first.
-  if (!config.isSubAgent) makeRoomForOneMore()
-  const release = admission.reserve(tokenId)
+  // Opening and deleting one conversation exclude each other for their whole
+  // duration (deleteSessionByConversationId awaits engines' native cleanup).
+  const opening = config.resumeConversationId ? conversationKey(tokenId, config.resumeConversationId) : undefined
+  if (opening && deletingConversations.has(opening)) throw new Error(CONVERSATION_BEING_DELETED)
+  if (opening) openingConversations.set(opening, (openingConversations.get(opening) ?? 0) + 1)
+  // An engine switch starts the chat's next session beside the one it replaces:
+  // the chat keeps its place instead of asking for a second one.
+  const predecessor = config.replaces
+  const replacing = !!predecessor && predecessor.tokenId === tokenId && sessions.get(predecessor.id) === predecessor
+  let release: (() => void) | undefined
   let registered: PtySession | undefined
+  // The opening mark is held from here: a refused admission takes it back too.
   try {
-    signal?.throwIfAborted()
-    return await createAdmittedSession(
-      ws,
-      userName,
+    assertConversationAvailable(
+      sessions.values(),
       tokenId,
-      config,
-      (session) => {
-        registered = session
-        release()
-      },
-      signal,
+      [config.resumeConversationId, config.conversation?.id].filter((id): id is string => !!id),
+      replacing ? predecessor : undefined,
+    )
+    signal?.throwIfAborted()
+    return await withSessionStartup(signal, (scoped) =>
+      createAdmittedSession(
+        ws,
+        userName,
+        tokenId,
+        config,
+        () => {
+          release = admission.reserve(tokenId, replacing)
+          // Only the conversation's owner reserves capacity or evicts an idle CLI.
+          if (!config.isSubAgent) makeRoomForOneMore()
+        },
+        (session) => {
+          registered = session
+          release?.()
+        },
+        scoped,
+        shown,
+      ),
     )
   } catch (error) {
     if (registered) destroySession(registered.id, 'startup_failed')
     throw error
   } finally {
-    release()
+    release?.()
+    if (opening) {
+      const left = (openingConversations.get(opening) ?? 1) - 1
+      if (left > 0) openingConversations.set(opening, left)
+      else openingConversations.delete(opening)
+    }
   }
+}
+
+const CONVERSATION_BEING_DELETED = 'This conversation is being deleted.'
+const conversationKey = (tokenId: string, id: string) => `${tokenId}\0${id}`
+/** Conversations whose deletion runs, by token and id (logical and native). */
+const deletingConversations = new Set<string>()
+/** Conversations a createSession is opening (until it returns), with a count. */
+const openingConversations = new Map<string, number>()
+/** Whether a createSession is opening this conversation right now. */
+export function isConversationOpening(tokenId: string, conversationId: string): boolean {
+  return openingConversations.has(conversationKey(tokenId, conversationId))
 }
 
 async function createAdmittedSession(
@@ -150,13 +240,16 @@ async function createAdmittedSession(
   userName: string,
   tokenId: string,
   config: SessionConfig,
+  admit: () => void,
   registered: (session: PtySession) => void,
   signal?: AbortSignal,
+  opening?: SessionOpening,
 ): Promise<PtySession> {
-  const developmentCli = devCli()
-  if (developmentCli?.startupDelay) await waitForDevCliStartup(developmentCli, signal)
+  await startupStep(signal, 'Loading conversation links', loadCompactLinks)
+  signal?.throwIfAborted()
   const sessionId = randomUUID()
-  const mcpToken = randomUUID() // per-session secret for MCP endpoint auth
+  // The joining engine's start set waits with the chat's held summary.
+  if (config.replaces) continueHookNotices(sessionId, config.replaces.id)
   // INC-2026-0070: the identity the client asked for, before chain-following
   // or a not-found fallback rewrites config.resumeConversationId.
   const requestedResumeId = config.resumeConversationId
@@ -181,15 +274,12 @@ async function createAdmittedSession(
   if (config.reuseSettingsDir) {
     settingsDir = config.reuseSettingsDir
     settingsDirSource = 'reuse'
-    // Same repair as the find-path below — the restart path used to skip it,
-    // so a transcript corrupted mid-turn kept 400-ing after model/effort change.
-    if (config.resumeConversationId) {
-      await repairTranscriptForResume(settingsDir, config.resumeConversationId)
-    }
   } else if (config.resumeConversationId) {
     // Resume from UI: find or recreate the settingsDir whose slug matches
     // the one in ~/.claude/projects/ containing <conversationId>.jsonl.
-    const found = await findOrRecreateSettingsDir(config.resumeConversationId, tokenId)
+    const found = await startupStep(signal, 'Finding conversation settings', () =>
+      findOrRecreateSettingsDir(config.resumeConversationId!, tokenId),
+    )
     if (found) {
       settingsDir = found
       settingsDirSource = 'found'
@@ -229,12 +319,13 @@ async function createAdmittedSession(
   // старой точки — «после перезагрузки пропал кусок чата и консоли». Резюмим
   // самый свежий файл цепочки — ровно тот, что будет тейлить watcher.
   if (config.resumeConversationId) {
-    const newest = await resolveNewestInChain(settingsDir, config.resumeConversationId)
+    const newest = await startupStep(signal, 'Finding latest conversation', () =>
+      resolveNewestInChain(settingsDir, config.resumeConversationId!),
+    )
     if (newest && newest !== config.resumeConversationId) {
       infoLog('Resume: newer file in chain — resuming tip', { requested: config.resumeConversationId, tip: newest })
       recordCompactLink(config.resumeConversationId, newest) // самолечение карты
       config.resumeConversationId = newest
-      await repairTranscriptForResume(settingsDir, newest) // ремонт по ФИНАЛЬНОМУ id
     }
   }
 
@@ -253,530 +344,169 @@ async function createAdmittedSession(
   if (config.segmentStart) {
     settingsDir = config.segmentStart.settingsDir
     fs.mkdirSync(settingsDir, { recursive: true })
-    config.resumeConversationId = undefined
+    config.resumeConversationId = config.segmentStart.resume
     resumeNotFound = false
-    settingsDirSource = 'fresh'
+    settingsDirSource = config.segmentStart.resume ? 'reuse' : 'fresh'
   }
-  if (manifest) {
-    let segment = activeSegment(manifest)
-    config.conversation = { id: manifest.id, dir: manifest.dir }
-    // A swept Claude transcript comes back from the archive; without one the
-    // segment continues in a new session that gets the whole conversation.
-    if (segment.nativeId && segment.engine === 'claude' && !(await ensureSegmentTranscript(segment)))
-      segment = await restartSegmentFresh(manifest)
-    settingsDir = segment.settingsDir
-    fs.mkdirSync(settingsDir, { recursive: true })
-    config.resumeConversationId = segment.nativeId ?? undefined
-    config.engine = segment.engine
-    if (!segment.nativeId && !config.model && segment.model) config.model = segment.model
-    if (segment.nativeId && segment.engine === 'claude') await repairTranscriptForResume(settingsDir, segment.nativeId)
-    resumeNotFound = false
-    settingsDirSource = 'reuse'
+  // An internal switch already selected a native segment. A legacy row in
+  // its transcript can look like Claude even when the target is Codex or
+  // Antigravity. Only infer the engine for an ordinary standalone resume.
+  const current = manifest && activeSegment(manifest)
+  const resumeId = config.resumeConversationId
+  const selected = config.segmentStart ? config.engine : current?.engine
+  const engine = selected ?? (resumeId ? resumedEngine(settingsDir, resumeId) : null) ?? engineOrLegacy(config.engine)
+  if (config.engine && config.engine !== engine) {
+    config.model = undefined
+    config.effort = undefined
   }
-
-  // A chat keeps its engine for life: an existing transcript decides, the
-  // client's hint only applies to a conversation this server does not have.
-  // A multi-engine conversation runs the engine of its active segment.
-  const engine =
-    (manifest ? activeSegment(manifest).engine : null) ??
-    (config.resumeConversationId ? resumedEngine(settingsDir, config.resumeConversationId) : null) ??
-    config.engine ??
-    'claude'
-  if (engine === 'codex') {
-    // A conversation's codex segment never ends in "not found": its history
-    // is in the unified log, so a lost thread continues in a new one.
-    if (manifest) config.noSpawnOnNotFound = false
-    const codex = await createCodexSession(
-      ws,
-      userName,
-      tokenId,
-      config,
-      { settingsDir, resumeThreadId: config.resumeConversationId, resumeNotFound },
-      {
-        runtime: codexRuntime(),
-        register: (session) => {
-          sessions.set(session.id, session)
-          startMcpTaskDelivery(() => [...sessions.values()])
-          registered(session)
-        },
-        finalizeExit: (id, exitCode) => finalizeSessionTeardown(id, 'pty-exit', exitCode),
-        recordCompactLink,
-      },
-      signal,
-    )
-    if (manifest && (codex.resumedOnFreshThread || codex.resumeNotFound)) {
-      // The new thread has none of the segment's context: it gets the whole
-      // conversation with its first turn, and the client keeps the chat.
-      await restartSegmentFresh(manifest)
-      codex.resumeNotFound = false
-      codex.resumedOnFreshThread = false
-    }
-    return codex
-  }
-
-  // --model wins over the model saved in a Claude Code transcript. Preserve a
-  // resumed conversation's last model before updating the default for fresh
-  // sessions; an explicit model change from the client still wins.
-  if (config.resumeConversationId && !config.model) {
-    // Выбор пользователя сильнее расшифровки, пока он СВЕЖЕЕ последнего
-    // ответа: горячая смена модели до первого ответа в JSONL не записывается,
-    // и без этого респаун молча возвращал прежнюю модель (INC-2026-0053).
-    const previousModel = modelForResumeWithSelection(
-      config.resumeConversationId,
-      lastModelEntryForResume(settingsDir, config.resumeConversationId),
-    )
-    if (previousModel) {
-      config.model = modelForResume(previousModel)
-    }
-  }
-  // INC-2026-0099: `--effort` always outranks the level the CLI would restore,
-  // so a respawn must carry the conversation's level instead of the default.
-  if (config.resumeConversationId && !config.effort) {
-    config.effort = effortForResume(settingsDir, config.resumeConversationId) ?? undefined
-  }
-
-  // Create session directory + settings (overwrites existing on restart)
-  fs.mkdirSync(settingsDir, { recursive: true })
-  const mcpEndpoint = await mcpIdentity(tokenId, settingsDir)
-  const cliSettings = writeSessionSettings(sessionId, settingsDir, mcpToken, config.cwd, config.bearerHash, mcpEndpoint)
-
-  // Правила нужны и сессии без выбранной папки; cwd передаётся в динамическом промпте.
-  const userCwd = config.cwd
-  writeSessionClaudeMd(settingsDir, config.host)
-
-  // Apply per-token synced data (skills, agents, CLAUDE.md, project files)
-  if (config.bearerHash) {
-    await withSyncSnapshotLock(config.bearerHash, () => {
-      signal?.throwIfAborted()
-      applySyncData(settingsDir, config.bearerHash!, userCwd)
-    })
-  }
-
-  signal?.throwIfAborted()
-  debugLog('Creating PTY session', { sessionId, userName, cwd: config.cwd })
-
-  // Dynamic import — node-pty is a native module
-  const nodePty = await (nodePtyModule ??= import('node-pty'))
-  signal?.throwIfAborted()
-
-  const env = buildEnv(sessionId, userName)
-  // Hook relay credential travels in the process environment, never in the
-  // rewritten hook command — see HOOK_RELAY_TOKEN_ENV.
-  env[HOOK_RELAY_TOKEN_ENV] = mcpToken
-
-  let streamThrottle: Map<string, { timer: NodeJS.Timeout; latest: any }> | null = null
-  // ── Live streaming MITM proxy (per-token toggle).
-  // When enabled, we spawn a per-session proxy on an ephemeral port and
-  // point the CLI's HTTPS_PROXY at it. Anthropic SSE responses are tee'd
-  // into our entry-synthesizer → fanned out via WS as `streaming:entry`
-  // messages. JsonlViewer renders the live entry until JSONL watcher
-  // delivers the final one with the same message.id.
-  let streamingProxy: { port: number; caCertPath: string; stop: () => Promise<void>; interrupt: () => void } | undefined
-  const usageRecorder = createProxyUsageRecorder({ tokenId, userName }, (err) =>
-    warnLog('Proxy usage accounting failed', { error: String(err) }),
-  )
-  if (config.resumeConversationId) usageRecorder.bind(config.resumeConversationId)
-  try {
-    const settings = await getStreamingSettings(tokenId)
-    if (settings.enabled && !developmentCli) {
-      // Chain through any pre-existing corporate proxy. Priority:
-      //   1. Bridge's own dashboard settings (DuckDB) — set via the UI's
-      //      Network/Proxy panel. These are the values users actually
-      //      configure on prod ("сохранил в Settings").
-      //   2. Process env (HTTPS_PROXY etc) — for docker-compose-style setups.
-      // Without this look-up, MITM tls.connect goes direct to api.anthropic.com
-      // from inside a corp network → ECONNRESET / TLS RST.
-      const { getSetting } = await import('../config/settings')
-      const upstream =
-        getSetting('httpsProxy') ||
-        getSetting('httpProxy') ||
-        process.env.https_proxy ||
-        process.env.HTTPS_PROXY ||
-        process.env.http_proxy ||
-        process.env.HTTP_PROXY
-      // Per-user visibility filters, shared by the old-client (onEntryUpdate)
-      // and new-client (onSnapshot) paths so both honor showSideQuests /
-      // showThinkingStream identically.
-      const suppressStreamEntry = (entry: any): boolean => {
-        if (entry.isSidechain && !settings.showSideQuests) return true
-        if (!settings.showThinkingStream) {
-          const onlyThinking =
-            entry.message.content.length > 0 &&
-            entry.message.content.every((b: any) => b.type === 'thinking' || b.type === 'redacted_thinking')
-          if (onlyThinking && entry.__streaming) return true
-        }
-        return false
+  config.engine = engine
+  return withConversationOwner(
+    () => sessions.values(),
+    tokenId,
+    [
+      resumeNotFound ? undefined : requestedResumeId,
+      resumeId,
+      manifest?.id,
+      current?.nativeId ?? undefined,
+      config.conversation?.id,
+    ],
+    config.replaces,
+    signal,
+    async () => {
+      admit()
+      // The opening shows the chat now: its history comes from the file the
+      // session's watcher will tail, while preparation and the engine start go on.
+      if (opening && !config.segmentStart) {
+        opening.placed({
+          sessionId,
+          conversationId: manifest?.id ?? resumeId,
+          engine,
+          nativeTranscript: current ? nativeTranscriptPath(current) : null,
+          transcript: manifest
+            ? unifiedLogPath({ id: manifest.id, dir: manifest.dir })
+            : resumeId
+              ? transcriptPathOf(settingsDir, resumeId)
+              : null,
+          conversation: !!manifest,
+          resumeNotFound,
+        })
       }
-      const proxy = await startNativeMitm({
-        ptySessionId: sessionId,
-        onUsage: usageRecorder.record,
-        cliConversationId: config.resumeConversationId ?? undefined,
-        upstreamProxyUrl: upstream && !upstream.startsWith('http://127.0.0.1') ? upstream : undefined,
-        // Without the user's chosen model, the side-quest heuristic classifies
-        // every Haiku main-thread turn as a side-quest and filters it out →
-        // Haiku users saw no streaming at all.
-        mainModel: config.model,
-        onStatus: (info) => sendToClient(session.ws, { type: 'streaming:status', sessionId, ...info }),
-        // NEW-client incremental path (protocolVersion>=1): a full entry only at
-        // structural boundaries + tiny text/thinking appends between them. Sent
-        // IMMEDIATELY (no throttle) so a delta never overtakes the boundary
-        // snapshot that opened its block. Old clients (streamProtocol 0) get
-        // nothing here and fall back to the throttled onEntryUpdate below.
-        onSnapshot: (entry) => {
-          if ((session.streamProtocol ?? 0) < 1) return
-          if (suppressStreamEntry(entry)) return
-          sendToClient(session.ws, { type: 'streaming:entry', sessionId, entry })
-        },
-        onDelta: (d) => {
-          if ((session.streamProtocol ?? 0) < 1) return
-          sendToClient(session.ws, { type: 'streaming:delta', sessionId, ...d })
-        },
-        onEntryUpdate: (entry, _isSideQuestFlag) => {
-          // New clients drive the chat off onSnapshot+onDelta; skip the
-          // per-tick full snapshot entirely for them.
-          if ((session.streamProtocol ?? 0) >= 1) return
-          if (suppressStreamEntry(entry)) return
-          const isSideQuest = !!entry.isSidechain
-          // Throttle streaming pushes: 100ms between sends per message-id.
-          // Without this, ~30 sends/sec for a single turn collide in one
-          // microtask flush of the bridge↔Electron WS, and the client
-          // observably sees only 2 of 37 frames (start + finalize). The
-          // coalescer keeps "latest entry" buffered and emits at most
-          // 10 fps — visually smooth, well within ws buffer limits.
-          // Final (`!__streaming`) bypasses the throttle and flushes any
-          // pending buffered entry first.
-          ;(session as any)._wsPushCount = ((session as any)._wsPushCount ?? 0) + 1
-          const c = (session as any)._wsPushCount as number
-          if (entry.message.content.length === 0 || !entry.__streaming || c % 25 === 0) {
-            infoLog('[streaming] WS push', {
-              sessionId,
-              seq: c,
-              messageId: entry.message.id,
-              streaming: entry.__streaming,
-              contentLen: entry.message.content.length,
-              sidechain: isSideQuest,
-              firstTextLen: (entry.message.content.find((b: any) => b.type === 'text') as any)?.text?.length ?? 0,
-            })
-          }
+      if (manifest && current) {
+        let segment = current
+        if (!engineEnabled(segment.engine)) throw new EngineDisabledError(segment.engine)
+        config.conversation = { id: manifest.id, dir: manifest.dir }
+        // The segment's engine readies its native transcript; one that is gone
+        // continues in a new session that gets the whole conversation.
+        // Through the session's write queue: a write into it never meets the repair.
+        const continuationDriver = withWorkspaceAttachments(
+          engineDriver(segment.engine),
+          preparationWorkspaceAttachments(ws),
+        )
+        const prepare = continuationDriver.prepareSegmentResume
+        const ready = (nativeId: string) =>
+          startupStep(signal, 'Preparing conversation segment', () =>
+            nativeSerialized({ engine: segment.engine, nativeId }, () => {
+              signal?.throwIfAborted()
+              return prepare!(segment, config)
+            }),
+          )
+        if (segment.nativeId && prepare && !(await ready(segment.nativeId)))
+          segment = await startupStep(signal, 'Restarting conversation segment', () => restartSegmentFresh(manifest))
+        await startupStep(signal, 'Restoring conversation delivery', () =>
+          retryNativeDelivery(manifest, continuationDriver.continuation),
+        )
+        settingsDir = segment.settingsDir
+        fs.mkdirSync(settingsDir, { recursive: true })
+        config.resumeConversationId = segment.nativeId ?? undefined
+        if (!segment.nativeId && !config.model && segment.model) config.model = segment.model
+        resumeNotFound = false
+        settingsDirSource = 'reuse'
+      }
 
-          if (!streamThrottle) streamThrottle = new Map()
-          const msgId = entry.message.id
-          // NB: send via session.ws (not the captured ws) — the client may have
-          // reattached on a fresh WebSocket after a network blip.
-          if (!entry.__streaming) {
-            // Final entry — clear timer and emit synchronously.
-            const slot = streamThrottle.get(msgId)
-            if (slot?.timer) clearTimeout(slot.timer)
-            streamThrottle.delete(msgId)
-            sendToClient(session.ws, { type: 'streaming:entry', sessionId, entry })
-            return
-          }
-          const slot = streamThrottle.get(msgId)
-          if (slot) {
-            // Already pending — overwrite buffered entry; don't reset timer.
-            slot.latest = entry
-            return
-          }
-          // First update for this messageId — send IMMEDIATELY (so the bubble
-          // appears right away), then start a 100ms throttle window.
-          sendToClient(session.ws, { type: 'streaming:entry', sessionId, entry })
-          const timer = setTimeout(() => {
-            const cur = streamThrottle!.get(msgId)
-            streamThrottle!.delete(msgId)
-            // Flush the FRESHEST buffered entry. (Bug fix: the old code called a
-            // sendNow() closure that re-read streamThrottle.get(msgId) AFTER the
-            // delete above — always undefined — and fell back to the first-of-
-            // window `entry`, so every window re-sent a stale duplicate and the
-            // buffered deltas were dropped.)
-            if (cur?.latest) sendToClient(session.ws, { type: 'streaming:entry', sessionId, entry: cur.latest })
-          }, 100)
-          streamThrottle.set(msgId, { timer, latest: entry })
-        },
-      })
-      streamingProxy = proxy
-      env.HTTPS_PROXY = `http://127.0.0.1:${proxy.port}`
-      env.HTTP_PROXY = `http://127.0.0.1:${proxy.port}`
-      env.https_proxy = env.HTTPS_PROXY
-      env.http_proxy = env.HTTP_PROXY
-      env.NODE_EXTRA_CA_CERTS = buildCliCaBundle(proxy.caCertPath, env.NODE_EXTRA_CA_CERTS)
-      env.CLAUDE_CODE_PROXY_RESOLVES_HOSTS = '1'
-      // KEEP NO_PROXY=127.0.0.1,localhost,::1 (set by injectProxyEnv) so the
-      // CLI's MCP / OTLP calls to our bridge HTTP server don't loop through
-      // the streaming proxy. api.anthropic.com is NOT in NO_PROXY so it
-      // still routes through us.
-      const lo = '127.0.0.1,localhost,::1'
-      const parts = [env.NO_PROXY, env.no_proxy, lo].filter(Boolean)
-      const merged = [
-        ...new Set(
-          parts
-            .join(',')
-            .split(',')
-            .map((s) => s.trim())
-            .filter(Boolean),
-        ),
-      ].join(',')
-      env.NO_PROXY = merged
-      env.no_proxy = merged
-      infoLog('[streaming] proxy started', { sessionId, port: proxy.port, upstream: upstream || 'direct' })
-    } else {
-      infoLog('[streaming] disabled for token (skipping proxy)', { sessionId, tokenId })
-    }
-  } catch (err) {
-    warnLog('[streaming] proxy failed to start (CLI continues without live capture)', { sessionId, error: String(err) })
-  }
-
-  if (signal?.aborted) {
-    if (streamingProxy) await streamingProxy.stop().catch(() => {})
-    signal.throwIfAborted()
-  }
-
-  // ALWAYS use settingsDir as cwd on the server.
-  // User's real path (config.cwd) is written to CLAUDE.md for context only.
-  // Actual file operations go through MCP → Electron → user's machine.
-  const cwd = settingsDir
-
-  // On Windows, node-pty needs .cmd extension for npm global binaries
-  const claudeCmd = developmentCli?.command ?? (process.platform === 'win32' ? 'claude.cmd' : 'claude')
-
-  // У каждого CLI свой неизменяемый файл: общий settingsDir может получить
-  // другой resume, пока этот процесс ещё читает настройки. Файл вместо JSON
-  // в argv также позволяет передавать большие пользовательские hooks.
-  const cliSettingsFile = path.join(settingsDir, `.bridge-hooks-${sessionId}.json`)
-  const removeCliSettings = () => {
-    try {
-      fs.unlinkSync(cliSettingsFile)
-    } catch {
-      // Каталог уже мог быть удалён при cleanup сессии.
-    }
-  }
-  let pty: ReturnType<typeof import('node-pty').spawn>
-  const cliMod = await createCliModTransport(sessionId, {
-    command: claudeCmd,
-    prefix: developmentCli?.prefix ?? [],
-    env,
-  })
-  if (cliMod) {
-    env.BRIDGE_CLI_MOD_SOCKET = cliMod.socketPath
-    env.BRIDGE_CLI_MOD_SESSION = sessionId
-    if (hasCliHandlerConditions(sessionId)) {
-      cliMod.hookConditions = new CliHandlerConditions(
-        sessionId,
-        path.join(settingsDir, '.claude', 'settings.local.json'),
-        { cwd: config.cwd || config.host?.home, home: config.host?.home, bashHome: env[BASH_HOME_ENV] },
+      if (!engineEnabled(engine)) throw new EngineDisabledError(engine)
+      const driver = engineDriver(engine)
+      // An engine without native resume is never handed a native id to continue:
+      // an empty chat under the old id would look like a lost conversation.
+      if (config.resumeConversationId && driver.resume === 'unsupported') throw new EngineResumeUnsupportedError(engine)
+      if (config.resumeConversationId && !manifest)
+        await startupStep(signal, 'Preparing native resume', () =>
+          driver.prepareNativeResume?.(settingsDir, config.resumeConversationId!),
+        )
+      // The id the chain led to may be one a deletion is removing.
+      if (
+        config.resumeConversationId &&
+        deletingConversations.has(conversationKey(tokenId, config.resumeConversationId))
       )
-      env.BRIDGE_CLI_MOD_HOOK_CONDITIONS = '1'
-    }
-  }
-  try {
-    fs.writeFileSync(cliSettingsFile, cliSettings, { mode: 0o600, flag: 'wx' })
-    const args = buildSessionClaudeArgs(config, settingsDir, cliSettingsFile)
-    if (cliMod) args.push('--plugin-dir', cliMod.hookConditions ? cliMod.conditionsPlugin() : CLI_MOD_PLUGIN)
-    pty = nodePty.spawn(claudeCmd, [...(developmentCli?.prefix ?? []), ...args], {
-      name: 'xterm-256color',
-      cols: config.cols ?? 120,
-      rows: config.rows ?? 40,
-      cwd,
-      env,
-    })
-    pty.onExit(removeCliSettings)
-    pty.onExit(() => cliMod?.dispose())
-  } catch (err) {
-    cliMod?.dispose()
-    removeCliSettings()
-    // Spawn failed (claude binary missing, cwd gone, EAGAIN). The streaming
-    // proxy was started above and would otherwise leak its listening socket +
-    // dispatcher; a freshly-created settingsDir would leak too. Clean both up
-    // before propagating so a spawn failure can't accrete zombie proxies/dirs.
-    if (streamingProxy) {
-      void streamingProxy.stop().catch(() => {
-        /* swallow */
-      })
-    }
-    if (!config.reuseSettingsDir) cleanupSessionDir(settingsDir)
-    throw err
-  }
+        throw new Error(CONVERSATION_BEING_DELETED)
+      // A Codex/Antigravity CLI reads its hooks at start: they are on the server
+      // only once the client's upload finished.
+      if (opening) await startupStep(signal, 'Waiting for client configuration', () => opening.ready())
+      signal?.throwIfAborted()
 
-  const session: PtySession = {
-    id: sessionId,
-    pty,
-    ws,
-    userName,
-    tokenId,
-    settingsDir,
-    cwd: config.cwd || '',
-    state: 'running',
-    createdAt: new Date(),
-    lastActivityAt: new Date(),
-    mcpCallCount: 0,
-    inputCount: 0,
-    userMessages: 0,
-    assistantMessages: 0,
-    contextTokens: 0,
-    totalTokens: 0,
-    mcpLog: [],
-    mcpInitialized: false,
-    mcpLastError: null,
-    mcpToken,
-    mcpEndpoint,
-    outputBuffer: [],
-    outputBufferBytes: 0,
-    lastResizeAt: Date.now(),
-    consoleShrunk: false,
-    host: config.host,
-    registeredTools: config.carryRegistrations?.registeredTools ?? [],
-    registeredResources: config.carryRegistrations?.registeredResources ?? [],
-    registeredResourceTemplates: config.carryRegistrations?.registeredResourceTemplates ?? [],
-    registeredPrompts: config.carryRegistrations?.registeredPrompts ?? [],
-    cliConversationId: config.resumeConversationId || null,
-    isSubAgent: config.isSubAgent || false,
-    parentSessionId: config.parentSessionId || null,
-    childSessions: [],
-    pendingElicitations: new Map(),
-    sessionTitle: null,
-    isRestarting: false,
-    effort: config.effort || 'high',
-    model: config.model || DEFAULT_SESSION_MODEL,
-    streamingProxy,
-    bearerHash: config.bearerHash,
-    streamProtocol: config.protocolVersion ?? 0,
-    resumeNotFound,
-    ...(config.conversation ? { conversation: config.conversation } : {}),
-    launchConfig: { ...config, carryRegistrations: undefined },
-  }
-
-  sessions.set(sessionId, session)
-  new SessionCliControl(session, cliMod)
-  startMcpTaskDelivery(() => [...sessions.values()])
-  registered(session)
-
-  // Auto-answer interactive startup prompts:
-  // 1. "Yes, I trust this folder" (Enter to confirm — option 1 is default)
-  // 2. Effort level selection (legacy startup prompt; IS_DEMO=1 skips it)
-  attachStartupAutoResponder(session)
-
-  // Wire PTY output → WS with debounce (same pattern as terminal.ts)
-  attachOutputDebounce(session)
-
-  // Start JSONL watcher for real-time session log streaming + input counting
-  // Pass settingsDir so the watcher only looks in the correct slug directory,
-  // not in the entire ~/.claude/projects/ (which would pick up unrelated conversations)
-  // When resuming, use epoch 0 so watcher finds the existing JSONL file (its mtime is in the past)
-  const watcherStartTime = config.resumeConversationId ? 0 : Date.now()
-  attachSessionJsonlWatcher(session, config, watcherStartTime, {
-    recordCompactLink,
-    onConversationId: (conversationId) => usageRecorder.bind(conversationId),
-  })
-
-  // Live subscription limits + context fill pushed to the chat (statusLine).
-  session.statusLineWatcher = watchSessionStatusLine(session, path.join(settingsDir, '.claude'))
-
-  // PTY exit handler
-  pty.onExit(({ exitCode }: { exitCode: number }) => {
-    // Skip exit handling during effort-change restart
-    if (session.isRestarting) {
-      lifecycleLog('pty_exit', { sessionId, exitCode, suppressed: true })
-      debugLog('PTY exited during restart (suppressed)', { sessionId, exitCode })
-      return
-    }
-    lifecycleLog('pty_exit', { sessionId, exitCode, suppressed: false })
-    debugLog('PTY exited', { sessionId, exitCode })
-    session.state = 'exited'
-    // A hibernating chat stays open in the client: it is woken, not ended.
-    if (!session.hibernating) sendToClient(session.ws, { type: 'session:exit', code: exitCode, sessionId })
-    // Also closes an open teardown window: once the CLI is gone its SessionEnd
-    // can no longer arrive, so there is nothing left to keep the relay alive.
-    finalizeSessionTeardown(sessionId, 'pty-exit', exitCode)
-  })
-
-  eventBus.emit('session:created', {
-    sessionId,
-    tokenId,
-    userName,
-    cwd: config.cwd || '',
-    state: 'running' as const,
-    createdAt: session.createdAt.toISOString(),
-    lastActivityAt: session.lastActivityAt.toISOString(),
-    mcpCallCount: 0,
-    inputCount: 0,
-  })
-  lifecycleLog('session_create', {
-    sessionId,
-    isSubAgent: Boolean(session.isSubAgent),
-    resumeRequested: Boolean(requestedResumeId),
-    resumeConversationId: requestedResumeId,
-    // Chain tip actually passed to --resume when it differs from the request.
-    resolvedConversationId:
-      config.resumeConversationId && config.resumeConversationId !== requestedResumeId
-        ? config.resumeConversationId
-        : undefined,
-    resumeNotFound,
-    settingsDirFound: settingsDirSource === 'found' || settingsDirSource === 'reuse',
-    settingsDirSource,
-  })
-  debugLog('PTY session created', { sessionId, pid: pty.pid })
-
-  return session
+      return startupStep(signal, 'Starting session engine', () =>
+        driver.launch({
+          ws,
+          userName,
+          tokenId,
+          config,
+          sessionId,
+          settingsDir,
+          settingsDirSource,
+          // Every branch above that adopts an existing folder (found, reused, a
+          // segment's) has it on disk by now; a new session's folder does not exist yet.
+          ownsSettingsDir: !fs.existsSync(settingsDir),
+          requestedResumeId,
+          resumeNotFound,
+          manifest,
+          signal,
+          host: {
+            register: (session) => {
+              registerStartingSession(
+                sessions,
+                session,
+                config,
+                driver.id,
+                requestedResumeId,
+                resumeNotFound,
+                registered,
+                signal,
+              )
+            },
+            finalizeExit: (id, exitCode) => finalizeSessionTeardown(id, 'pty-exit', exitCode),
+            recordCompactLink,
+            followCompactLinks,
+            cleanupSessionDir,
+          },
+        }),
+      )
+    },
+  )
 }
 
-function resumedEngine(settingsDir: string, conversationId: string): 'claude' | 'codex' | null {
+/** Engine of the transcript a resume continues; null when there is none. A
+ *  transcript of an engine this server does not run is refused: continuing it
+ *  on Claude would hand the chat to the wrong engine. */
+function resumedEngine(settingsDir: string, conversationId: string): AgentEngineId | null {
+  let engine: ReturnType<typeof transcriptEngine>
   try {
-    return transcriptEngine(codexTranscriptPath(settingsDir, conversationId))
+    engine = transcriptEngine(nativeTranscriptPath({ settingsDir, nativeId: conversationId })!)
   } catch {
     return null
   }
+  if (engine !== null && typeof engine === 'object') throw new UnknownEngineError(engine.unknown)
+  return engine
 }
 
 // How long a session survives after its client WS drops without an explicit
 // session:end. Killing the CLI the instant the socket closed is what used to
-// corrupt conversation JSONL (mid-write kill + instant-reconnect double
-// writer) — see task #44.
-const DETACH_GRACE_MS = Number(process.env.OCB_DETACH_GRACE_MS || 10 * 60 * 1000)
-// After a polite kill signal, how long we give the CLI to flush + exit
-// before escalating to SIGKILL.
-const KILL_ESCALATE_MS = 3000
+// corrupt conversation JSONL (mid-write kill + instant-reconnect double writer) — see task #44.
+export function detachGraceMs(): number {
+  return Number(process.env.OCB_DETACH_GRACE_MS || 10 * 60 * 1000)
+}
 /** How long an exiting session stays resolvable for its own SessionEnd relay.
  *  Deliberately short: it only has to outlive the CLI's own exit dispatch, and
  *  SIGKILL escalation plus the PTY exit event normally close it sooner. */
 const TEARDOWN_GRACE_MS = 5000
-
-/**
- * Wait for the session's PTY to exit, escalating to SIGKILL after
- * KILL_ESCALATE_MS. Resolves once the process is gone (or after the
- * post-SIGKILL grace) — callers use this to guarantee the old CLI stopped
- * writing its JSONL before a new `--resume` CLI starts on the same file.
- */
-function killPtyAndWait(session: PtySession): Promise<void> {
-  return new Promise<void>((resolve) => {
-    let settled = false
-    const finish = () => {
-      if (!settled) {
-        settled = true
-        clearTimeout(escalate)
-        clearTimeout(hardStop)
-        resolve()
-      }
-    }
-    const sub = session.pty.onExit(() => {
-      sub.dispose()
-      finish()
-    })
-    const escalate = setTimeout(() => {
-      try {
-        session.pty.kill('SIGKILL')
-      } catch {
-        /* already gone */
-      }
-    }, KILL_ESCALATE_MS)
-    // SIGKILL cannot be ignored — if onExit still hasn't fired shortly after,
-    // the process is gone and node-pty just lost the event; don't hang forever.
-    const hardStop = setTimeout(finish, KILL_ESCALATE_MS + 1000)
-    try {
-      session.pty.kill()
-    } catch {
-      finish()
-    }
-  })
-}
 
 /**
  * Client WS dropped without an explicit session:end — keep the CLI alive for
@@ -792,25 +522,24 @@ export function detachSession(sessionId: string): void {
   }
   if (session.detachGraceTimer) return // already detached
 
-  lifecycleLog('session_detach', { sessionId, graceMs: DETACH_GRACE_MS })
+  const graceMs = detachGraceMs()
+  lifecycleLog('session_detach', { sessionId, graceMs })
   session.outputDebounce?.reset()
   session.detachedAt = new Date()
   notifySessionAttachmentChanged(session)
   session.detachGraceTimer = setTimeout(() => {
-    debugLog('Detach grace expired — destroying session', { sessionId })
-    destroySession(sessionId, 'detach_grace')
-  }, DETACH_GRACE_MS)
+    debugLog('Detach grace expired — settling its client calls, then destroying the session', { sessionId })
+    endAbandonedSession(session, graceMs, () => destroySession(sessionId, 'detach_grace'))
+  }, graceMs)
   debugLog('Session detached (client WS closed), awaiting reattach', {
     sessionId,
-    graceMs: DETACH_GRACE_MS,
+    graceMs,
   })
 }
 
-/**
- * Bind a fresh client WS to a live session (reattach after a network blip).
- * All send paths read session.ws dynamically, so swapping it is enough for
- * output/jsonl/streaming to follow. Pending elicitation widgets are re-sent,
- * and the CLI gets a resize nudge so its TUI repaints for the new client.
+/** Bind a fresh client WS to a live session after a network blip.
+ * Send paths read session.ws dynamically. Replay outstanding state and
+ * nudge the CLI to repaint the terminal for the new client.
  */
 export function reattachSession(session: PtySession, ws: WS): void {
   lifecycleLog('session_reattach', { sessionId: session.id })
@@ -821,22 +550,7 @@ export function reattachSession(session: PtySession, ws: WS): void {
   session.outputDebounce?.reset()
   session.detachedAt = null
   session.ws = ws
-  sessionCliControl(session)?.replay()
-  session.agentInput?.replay?.()
-  session.lastActivityAt = new Date()
-  notifySessionAttachmentChanged(session)
-  resendSessionUsage(session)
-
-  for (const [requestId, pe] of session.pendingElicitations) {
-    sendToClient(ws, {
-      type: 'elicitation:request',
-      requestId,
-      toolName: pe.toolName,
-      message: pe.message,
-      requestedSchema: pe.requestedSchema,
-    })
-  }
-  resendUndeliveredMcpCalls(session)
+  replayReattachedSession(session)
 
   // Instant console restore: replay the buffered raw PTY output so the new
   // client's xterm reconstructs the CURRENT screen immediately (it parses the
@@ -849,21 +563,7 @@ export function reattachSession(session: PtySession, ws: WS): void {
     sendToClient(ws, { type: 'session:output', data: session.outputBuffer.join('\n') })
   }
 
-  try {
-    const { cols, rows } = session.pty
-    if (cols > 2) {
-      session.pty.resize(cols - 1, rows)
-      setTimeout(() => {
-        try {
-          session.pty.resize(cols, rows)
-        } catch {
-          /* exited */
-        }
-      }, 150)
-    }
-  } catch {
-    /* exited */
-  }
+  repaintReattachedPty(session)
 
   debugLog('Session reattached to new client WS', { sessionId: session.id })
 }
@@ -878,58 +578,9 @@ export function findSessionByConversation(tokenId: string, conversationId: strin
     // Матч и по ПРЕЖНИМ id (авто-compact сменил файл, клиент мог перезапуститься
     // со старым id из metadata — живую сессию нельзя терять: холодный резюм
     // старого id воскрешал скомпакченный файл, «откат чата»).
-    if (s.cliConversationId === conversationId || s.conversationAliases?.includes(conversationId)) return s
+    if (sessionConversationIds(s).includes(conversationId)) return s
   }
   return undefined
-}
-
-// ── Персист цепочки компактов: old conversationId → new ─────────────────
-// Живёт дольше PTY: после смерти сессии холодный резюм по старому id обязан
-// дойти до新ейшего файла цепочки.
-const COMPACT_LINKS_PATH = path.join(os.homedir(), '.claude', 'open-claude-bridge', 'compact-links.json')
-const COMPACT_LINKS_CAP = 500
-
-export function recordCompactLink(oldId: string, newId: string): void {
-  try {
-    let links: Record<string, string> = {}
-    try {
-      links = JSON.parse(fs.readFileSync(COMPACT_LINKS_PATH, 'utf-8')) as Record<string, string>
-    } catch {
-      /* first write */
-    }
-    links[oldId] = newId
-    const keys = Object.keys(links)
-    if (keys.length > COMPACT_LINKS_CAP) {
-      for (const k of keys.slice(0, keys.length - COMPACT_LINKS_CAP)) delete links[k]
-    }
-    fs.mkdirSync(path.dirname(COMPACT_LINKS_PATH), { recursive: true })
-    // tmp+rename: рестарт приложения резюмит пачку вкладок разом, параллельные
-    // read→modify→write затирали рёбра друг друга (потерянное ребро = резюм
-    // устаревшего id = дыра в чате). rename атомарен в пределах каталога.
-    const tmp = `${COMPACT_LINKS_PATH}.tmp-${process.pid}-${Date.now()}`
-    fs.writeFileSync(tmp, JSON.stringify(links))
-    fs.renameSync(tmp, COMPACT_LINKS_PATH)
-  } catch (err) {
-    warnLog('recordCompactLink failed', { err: String(err) })
-  }
-}
-
-/** Пройти цепочку компактов до свежайшего id (≤10 прыжков, гард циклов). */
-export function followCompactLinks(conversationId: string): string {
-  try {
-    const links = JSON.parse(fs.readFileSync(COMPACT_LINKS_PATH, 'utf-8')) as Record<string, string>
-    let current = conversationId
-    const seen = new Set<string>([current])
-    for (let hop = 0; hop < 10; hop++) {
-      const next = links[current]
-      if (!next || seen.has(next)) break
-      seen.add(next)
-      current = next
-    }
-    return current
-  } catch {
-    return conversationId
-  }
 }
 
 /**
@@ -953,34 +604,30 @@ export function destroySession(sessionId: string, reason: DestroyReason = 'unspe
   }
   // The CLI fires SessionEnd on its way out, so the hook registry and the
   // session lookup have to survive the kill: clearing them here is what made
-  // that relay call answer `Unknown session`. Instead open a bounded teardown
-  // window — normal MCP and hook traffic is already refused (see
+  // that relay call answer `Unknown session`. Keep the instance until its
+  // delivery settles — normal MCP and hook traffic is already refused (see
   // isSessionTearingDown), only the exiting session's own SessionEnd still
   // resolves, and every path funnels into the single idempotent finalizer.
   session.state = 'exiting'
   session.outputDebounce?.dispose()
   session.teardown = { startedAt: Date.now(), timer: null, finalized: false }
+  sessionClosing(session, reason)
+  if (!isProcessContinuityStop(session) && !session.isRestarting)
+    sendToClient(session.ws, { type: 'session:closing', sessionId })
   session.jsonlWatcher?.stop()
   // The exiting CLI must not keep a server→client MCP stream (or a pending
   // tools/list_changed) alive past its session.
   closeToolNotificationStream(sessionId)
   session.statusLineWatcher?.stop()
 
-  // Polite kill first; escalate to SIGKILL if the CLI hasn't exited in time
-  // (it flushes its JSONL on the way out — a hard kill here is what used to
-  // tear transcripts).
-  try {
-    session.pty.kill()
-  } catch {}
-  setTimeout(() => {
-    if (session.state !== 'exited') {
-      try {
-        session.pty.kill('SIGKILL')
-      } catch {
-        /* already gone */
-      }
-    }
-  }, KILL_ESCALATE_MS)
+  // Failed registration can precede driver exit wiring; restart suppresses it. Finalize this instance.
+  session.teardown.timer = setTimeout(() => finalizeTeardownFor(session, 'timeout', -1), TEARDOWN_GRACE_MS)
+  void killPtyAndWait(session, {
+    onExit:
+      session.isRestarting || reason === 'startup_failed'
+        ? (code) => finalizeTeardownFor(session, 'pty-exit', code)
+        : undefined,
+  })
   // Watcher уже остановлен, а CLI на выходе мог финализировать НОВЫЙ файл
   // цепочки — без этого скана ребро терялось навсегда и следующий резюм шёл
   // по устаревшему id (дыра в чате). Отложенный скан ловит файл после смерти.
@@ -1000,15 +647,7 @@ export function destroySession(sessionId: string, reason: DestroyReason = 'unspe
         })
     }, KILL_ESCALATE_MS + 2000)
   }
-  // Backstop: a CLI that never fires SessionEnd (no hook, or it died first)
-  // must not leave the registration alive.
-  session.teardown.timer = setTimeout(() => finalizeTeardownFor(session, 'timeout', -1), TEARDOWN_GRACE_MS)
 }
-
-/** A closed stand-in for the client socket of a hibernating session: late
- *  sends from the exiting CLI (activity, receipts, MCP rejections) carry the
- *  old session id and must not reach the chat that is about to be woken. */
-const HIBERNATED_WS = { readyState: 3, bufferedAmount: 0, send() {}, close() {}, terminate() {} } as unknown as WS
 
 /**
  * Stop an idle session's CLI on purpose. The teardown is the ordinary one
@@ -1019,17 +658,10 @@ const HIBERNATED_WS = { readyState: 3, bufferedAmount: 0, send() {}, close() {},
  */
 export function hibernateSession(sessionId: string): Promise<void> {
   const session = sessions.get(sessionId)
-  if (!session || session.teardown) return Promise.resolve()
+  if (!session) return Promise.resolve()
+  if (session.teardown) return sessionClosing(session).done.then(() => {})
   session.hibernating = true
-  session.ws = HIBERNATED_WS
-  const done = new Promise<void>((resolve) => {
-    const off = eventBus.on('session:destroyed', (event) => {
-      const data = (event?.data ?? event) as { sessionId?: string }
-      if (data?.sessionId !== sessionId) return
-      off()
-      resolve()
-    })
-  })
+  const done = sessionClosing(session).done.then(() => {})
   destroySession(sessionId, 'hibernate')
   return done
 }
@@ -1054,13 +686,14 @@ export function finalizeSessionTeardown(
   // fires SessionEnd while it keeps running (`/clear`, in-session `/resume`);
   // finalizing on that rejected the live CLI's in-flight tools with
   // `Session destroyed` and unregistered its MCP endpoint (INC-2026-0093).
-  if (reason !== 'pty-exit' && !session.teardown) return
+  if (reason === 'session-end' || (reason !== 'pty-exit' && !session.teardown)) return
   finalizeTeardownFor(session, reason, exitCode)
 }
 
 /** Instance-bound half of the finalizer. Everything scheduled ahead of time
  *  goes through here: a timer armed for one session must never tear down a
  *  later session that happens to carry the same id. */
+const finalizingHooks = new WeakSet<PtySession>()
 function finalizeTeardownFor(
   session: PtySession,
   reason: 'session-end' | 'pty-exit' | 'timeout',
@@ -1068,6 +701,9 @@ function finalizeTeardownFor(
 ): void {
   const sessionId = session.id
   if (sessions.get(sessionId) !== session) return
+  if (finalizingHooks.has(session)) return
+  finalizingHooks.add(session)
+  sessionClosing(session)
   const teardown = session.teardown
   if (teardown) {
     if (teardown.finalized) return
@@ -1092,22 +728,144 @@ function finalizeTeardownFor(
   } else if (session.cliConversationId) {
     void archiveTranscriptForSession(session.settingsDir, session.cliConversationId)
   }
-  cancelSessionLocalExecs(sessionId)
-  clearHookSession(sessionId)
-  cleanupSession(sessionId)
-  eventBus.emit('session:destroyed', {
-    sessionId,
-    tokenId: session.tokenId,
-    userName: session.userName,
-    exitCode,
-  })
+  const complete = () => {
+    // Recording the outcome may fail (a full disk): the release below must not.
+    let outcome: ReturnType<typeof completeSessionEnd> = 'error'
+    try {
+      flushHookNotices(session)
+      outcome = completeSessionEnd(session)
+    } catch (error) {
+      console.warn('Could not record the SessionEnd outcome', sessionId, error)
+    }
+    if (!isProcessContinuityStop(session) && !session.isRestarting) {
+      sendToClient(session.ws, { type: 'session:closed', sessionId, outcome })
+      sendToClient(session.ws, { type: 'session:exit', sessionId, code: exitCode })
+    }
+    if (sessions.get(sessionId) !== session) return
+    cancelSessionLocalExecs(sessionId)
+    clearHookSession(sessionId)
+    clearHookNotices(sessionId)
+    forgetUserStatusLine(sessionId)
+    cleanupSession(sessionId)
+    eventBus.emit('session:destroyed', {
+      sessionId,
+      parentSessionId: session.parentSessionId,
+      tokenId: session.tokenId,
+      userName: session.userName,
+      exitCode,
+    })
+  }
+  const delivery = startBridgeSessionEnd(session, reason)
+  if (delivery) void delivery.then(complete)
+  else complete()
+}
+
+/** The model and effort a restart launches with (an engine driver's
+ *  `changeSettings` outcome); null: the engine's own default. */
+export interface RestartSettings {
+  model: string | null
+  effort: string | null
+  reason?: 'model' | 'effort'
+}
+
+const retiredSubmissions = new WeakMap<PtySession, { moved: CarriedSubmission[]; returned: CarriedSubmission[] }>()
+
+/** Submissions retired from a session right before settings-restart teardown. */
+export function takeRetiredSubmissions(session: PtySession): {
+  moved: CarriedSubmission[]
+  returned: CarriedSubmission[]
+} {
+  const carried = retiredSubmissions.get(session)
+  retiredSubmissions.delete(session)
+  return carried ?? { moved: [], returned: [] }
 }
 
 /**
- * Restart a session with a new effort level.
- * Kills the current PTY (suppressing exit events) and creates a new session
- * that resumes the same conversation with --resume + --effort.
+ * Restart a session with new launch settings. A chat whose native
+ * conversation exists resumes it (restartResumed); an empty chat — no
+ * conversation yet, or one its engine never wrote — starts afresh on the same
+ * engine with the new settings.
  */
+export async function restartWithSettings(
+  sessionId: string,
+  settings: RestartSettings,
+  ws: WS,
+  userName: string,
+  tokenId: string,
+): Promise<PtySession> {
+  const session = sessions.get(sessionId)
+  if (!session) throw new Error('Session not found')
+  const driver = engineDriver(engineOrLegacy(session.engine))
+  const id = session.cliConversationId
+  if (id && (session.conversation || driver.hasNativeConversation?.(session.settingsDir, id) !== false))
+    return restartResumed(sessionId, settings, ws, userName, tokenId)
+  // The client registered its tools and sent the chat's context once, at
+  // create: the fresh start keeps them (a copy, the old session is torn down).
+  const carried = {
+    registeredTools: [...session.registeredTools],
+    registeredResources: [...session.registeredResources],
+    registeredResourceTemplates: [...session.registeredResourceTemplates],
+    registeredPrompts: [...session.registeredPrompts],
+  }
+  retiredSubmissions.set(session, sessionCliControl(session)?.retire() ?? { moved: [], returned: [] })
+  session.isRestarting = true
+  destroySession(sessionId, settings.model !== session.model ? 'model_restart' : 'effort_restart')
+  await sessionClosing(session).done
+  const start = (chosen: RestartSettings) =>
+    createSession(ws, userName, tokenId, {
+      ...engineSwitchLaunchContext(session.launchConfig),
+      ...(session.launchConfig?.permissionMode ? { permissionMode: session.launchConfig.permissionMode } : {}),
+      ...(session.launchConfig?.claudePermissionMode
+        ? {
+            claudePermissionMode: session.launchConfig.claudePermissionMode,
+            claudeBypassBeforePlan: session.launchConfig.claudeBypassBeforePlan,
+          }
+        : {}),
+      engine: session.engine,
+      cwd: session.cwd,
+      cols: 120,
+      rows: 40,
+      model: chosen.model || undefined,
+      effort: chosen.effort || undefined,
+      protocolVersion: session.streamProtocol ?? 0,
+      host: session.host,
+      bearerHash: session.bearerHash,
+      carryRegistrations: carried,
+    })
+  return startOrRestore(start, settings, { model: session.model ?? null, effort: session.effort ?? null })
+}
+
+async function startOrRestore(
+  start: (settings: RestartSettings) => Promise<PtySession>,
+  settings: RestartSettings,
+  previous: RestartSettings,
+  undo: () => void = () => {},
+): Promise<PtySession> {
+  try {
+    return await start(settings)
+  } catch (error) {
+    undo()
+    // The old CLI is already gone (one writer per transcript): the chat must
+    // not stay without one. The last working settings are retried, spaced out,
+    // before the failure is reported with no live session.
+    let restored: PtySession | null = null
+    for (let attempt = 0; attempt < RESTORE_ATTEMPTS && !restored; attempt++) {
+      if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, RESTORE_RETRY_MS * attempt))
+      restored = await start(previous).catch((restoreError: unknown) => {
+        warnLog('Restart: restoring the previous settings failed', {
+          attempt: attempt + 1,
+          error: restoreError instanceof Error ? restoreError.message : String(restoreError),
+        })
+        return null
+      })
+    }
+    throw new RestartFailedError(error instanceof Error ? error.message : String(error), restored)
+  }
+}
+const RESTORE_ATTEMPTS = 3
+const RESTORE_RETRY_MS = 250
+
+/** Restart a session with a new effort level, resuming its conversation. */
 export async function restartWithEffort(
   sessionId: string,
   effort: string,
@@ -1115,24 +873,62 @@ export async function restartWithEffort(
   userName: string,
   tokenId: string,
 ): Promise<PtySession> {
+  const model = sessions.get(sessionId)?.model ?? null
+  return restartResumed(sessionId, { model, effort, reason: 'effort' }, ws, userName, tokenId)
+}
+
+/** Restart a session with a new model, resuming its conversation. */
+export async function restartWithModel(
+  sessionId: string,
+  model: string,
+  ws: WS,
+  userName: string,
+  tokenId: string,
+): Promise<PtySession> {
+  const effort = sessions.get(sessionId)?.effort ?? null
+  return restartResumed(sessionId, { model, effort, reason: 'model' }, ws, userName, tokenId)
+}
+
+/**
+ * Kills the current PTY (suppressing exit events) and creates a new session
+ * that resumes the same conversation with the new model and effort flags.
+ */
+async function restartResumed(
+  sessionId: string,
+  settings: RestartSettings,
+  ws: WS,
+  userName: string,
+  tokenId: string,
+): Promise<PtySession> {
   const session = sessions.get(sessionId)
   if (!session) throw new Error('Session not found')
   if (!session.cliConversationId) throw new Error('No conversationId — cannot resume')
+  if (engineDriver(engineOrLegacy(session.engine)).resume === 'unsupported')
+    throw new EngineResumeUnsupportedError(engineOrLegacy(session.engine))
 
   const conversationId = session.cliConversationId
   const cwd = session.cwd
-  const preservedModel = session.model
   const oldSettingsDir = session.settingsDir
+  const { model, effort } = settings
+  const modelChanged = !!model && model !== session.model
 
-  debugLog('Restarting session with new effort', { sessionId, effort, conversationId })
-  // Later respawns would otherwise fall back to the older transcript level.
-  rememberEffortSelection(conversationId, effort)
+  debugLog('Restarting session with new settings', { sessionId, model, effort, conversationId })
+  // Later respawns would otherwise fall back to the older transcript level or model (a wake, a server restart).
+  if (effort && effort !== session.effort) rememberEffortSelection(conversationId, effort)
+  if (modelChanged && model) rememberModelSelection(conversationId, model)
 
   // Mark as restarting so onExit handler doesn't send session:exit
+  retiredSubmissions.set(session, sessionCliControl(session)?.retire() ?? { moved: [], returned: [] })
   session.isRestarting = true
-  // The respawned CLI's system prompt names the current effort.
+  // The respawned CLI's system prompt names the current effort and instructions.
   forgetEffortChange(session)
+  forgetInstructionsUpdate(session)
+  // Keep queued /model notices across effort-only restarts (the model did not
+  // change again, so recordRestartModelSwitch will not recreate them).
+  if (modelChanged && settings.reason !== 'effort') forgetLiveModelSwitch(session)
   session.outputDebounce?.dispose()
+  closeTerminalQueue(session)
+  sessionCliControl(session)?.close()
 
   // Stop JSONL watcher before killing PTY
   session.jsonlWatcher?.stop()
@@ -1147,7 +943,9 @@ export async function restartWithEffort(
   // Kill current PTY and WAIT for it to exit — spawning the new --resume CLI
   // while the old one is still flushing used to interleave two writers on
   // the same conversation JSONL (chain forks / torn lines).
+  sessionClosing(session, 'restart')
   await killPtyAndWait(session)
+  finishRetiredSessionHooks(session, 'restart')
   // The CLI flushed its transcript on the way out: copy the rest (conversations).
   session.segmentPump?.stop()
 
@@ -1161,111 +959,79 @@ export async function restartWithEffort(
   closeToolNotificationStream(sessionId)
   // Remove from sessions map (without broadcasting exit events)
   sessions.delete(sessionId)
-
-  // Create new session with resume + effort, reusing settingsDir so CLI finds JSONL
-  return createSession(ws, userName, tokenId, {
-    cwd,
-    cols: 120,
-    rows: 40,
-    resumeConversationId: conversationId,
-    effort,
-    model: preservedModel || undefined,
-    reuseSettingsDir: oldSettingsDir,
-    // A conversation's segment restarts as itself (resolved from the manifest).
-    ...(session.conversation ? { conversation: session.conversation } : {}),
-    bearerHash: session.bearerHash,
-    host: session.host,
-    // The client registered its MCP tools once, at create; a respawn keeps them.
-    carryRegistrations: session,
-  })
-}
-
-/**
- * Restart a session with a new model.
- * Same pattern as restartWithEffort: kills PTY, creates new session with --resume + --model.
- */
-export async function restartWithModel(
-  sessionId: string,
-  model: string,
-  ws: WS,
-  userName: string,
-  tokenId: string,
-): Promise<PtySession> {
-  const session = sessions.get(sessionId)
-  if (!session) throw new Error('Session not found')
-  if (!session.cliConversationId) throw new Error('No conversationId — cannot resume')
-
-  const conversationId = session.cliConversationId
-  const cwd = session.cwd
-  const preservedEffort = session.effort
-  const oldSettingsDir = session.settingsDir
-
-  debugLog('Restarting session with new model', { sessionId, model, conversationId })
-
-  // Mark as restarting so onExit handler doesn't send session:exit
-  session.isRestarting = true
-  // The respawned CLI's system prompt names the current effort.
-  forgetEffortChange(session)
-  session.outputDebounce?.dispose()
-
-  // Stop JSONL watcher before killing PTY
-  session.jsonlWatcher?.stop()
-  session.statusLineWatcher?.stop()
-
-  // Tear down streaming proxy before respawn — new session will start its own.
-  if (session.streamingProxy) {
-    void session.streamingProxy.stop().catch(() => {})
-    session.streamingProxy = undefined
-  }
-
-  // Kill current PTY and WAIT for it to exit — same double-writer guard as
-  // restartWithEffort.
-  await killPtyAndWait(session)
-  // The CLI flushed its transcript on the way out: copy the rest (conversations).
-  session.segmentPump?.stop()
-
-  // Reject the OLD session's in-flight MCP calls before we drop it — the restart
-  // path skips cleanupSession() (isRestarting suppresses onExit), so without this
-  // an interactive tool call pending at model/effort-change time would leak in the
-  // shared pendingMcpCalls map forever.
-  rejectPendingForSession(sessionId, 'Session restarting')
-  // Same as restartWithEffort: the old id's MCP stream and pending flag end here.
-  closeToolNotificationStream(sessionId)
-  // Remove from sessions map (without broadcasting exit events)
-  sessions.delete(sessionId)
   // The segment runs the new model from now on (resume and later switches).
-  const manifest = session.conversation ? loadManifest(session.conversation.dir) : null
-  if (manifest) {
+  const manifest = modelChanged && session.conversation ? loadManifest(session.conversation.dir) : null
+  if (manifest && model) {
     activeSegment(manifest).model = model
     saveManifest(manifest)
   }
+  const previous = {
+    model: session.model ?? session.launchConfig?.model ?? null,
+    effort: session.effort ?? session.launchConfig?.effort ?? null,
+  }
+  const undoSwitch =
+    modelChanged && model && settings.reason !== 'effort'
+      ? await recordRestartModelSwitch(session, previous.model, model)
+      : () => {}
 
-  // Create new session with resume + model, reusing settingsDir so CLI finds JSONL
-  return createSession(ws, userName, tokenId, {
-    cwd,
-    cols: 120,
-    rows: 40,
-    resumeConversationId: conversationId,
-    model,
-    effort: preservedEffort || undefined,
-    reuseSettingsDir: oldSettingsDir,
-    // A conversation's segment restarts as itself (resolved from the manifest).
-    ...(session.conversation ? { conversation: session.conversation } : {}),
-    bearerHash: session.bearerHash,
-    host: session.host,
-    // The client registered its MCP tools once, at create; a respawn keeps them.
-    carryRegistrations: session,
-  })
+  // Create new session with resume + settings, reusing settingsDir so CLI finds JSONL
+  const start = (chosen: RestartSettings) =>
+    createSession(ws, userName, tokenId, {
+      ...session.launchConfig,
+      engine: session.engine,
+      cwd,
+      cols: 120,
+      rows: 40,
+      resumeConversationId: conversationId,
+      model: chosen.model || undefined,
+      effort: chosen.effort || undefined,
+      reuseSettingsDir: oldSettingsDir,
+      // A session an engine switch opened carries that switch's one-shot launch
+      // (a transcript attached only by the switch commit, the segment it started):
+      // a restart has no commit, so without this its transcript never reached the
+      // chat (T4: the turn after an Antigravity model change lost its user row
+      // and its receipt stayed unconfirmed).
+      deferTranscript: undefined,
+      segmentStart: undefined,
+      // A conversation's segment restarts as itself (resolved from the manifest).
+      ...(session.conversation ? { conversation: session.conversation } : {}),
+      bearerHash: session.bearerHash,
+      host: session.host,
+      // The client registered its MCP tools once, at create; a respawn keeps them.
+      carryRegistrations: session,
+    })
+  // The choice was recorded for later respawns; a failed start takes it back.
+  const undo = () => {
+    undoSwitch()
+    if (effort && effort !== previous.effort && previous.effort)
+      rememberEffortSelection(conversationId, previous.effort)
+    if (modelChanged && previous.model) rememberModelSelection(conversationId, previous.model)
+    if (manifest && previous.model) {
+      activeSegment(manifest).model = previous.model
+      saveManifest(manifest)
+    }
+  }
+  return startOrRestore(start, settings, previous, undo)
 }
 
 export interface EngineSwitchResult {
   session: PtySession
-  /** Milliseconds: preparing the conversation (files only, no model call),
-   *  starting the joining engine, and stopping the leaving one (in parallel
-   *  with the next turn, after the switch is reported). */
-  timings: { prepareMs: number; startMs: number }
+  /** Non-overlapping wall times up to publication of the replacement session. */
+  timings: NativeDeliveryTimings & {
+    prepareMs: number
+    startMs: number
+    deliveryMs: number
+    settleMs: number
+    retireMs: number
+    tailMs: number
+    finishMs: number
+    totalMs: number
+  }
   /** History the joining engine gets with its first turn (UTF-8 bytes). */
   contextBytes: number
+  /** The joining watcher went on from the records the client shows (session:restarted.historyKept). */
+  historyKept: boolean
+  engineNotice?: string
   /** The leaving CLI's queue: `moved` goes to the joining engine, `returned`
    *  back to the user (CliSubmissions.retire). */
   carried: { moved: CarriedSubmission[]; returned: CarriedSubmission[] }
@@ -1274,10 +1040,16 @@ export interface EngineSwitchResult {
 /** Stop a session the engine switch replaced. Its transcript is copied up to
  *  the end first; what the dying CLI still writes reaches the unified log
  *  through the pump's last copy (the log skips entries it already has). */
-async function retireSwitchedSession(old: PtySession): Promise<void> {
+async function retireSwitchedSession(old: PtySession, options?: { immediate?: boolean }): Promise<void> {
   const t0 = performance.now()
+  retiring.add(old)
   try {
-    await killPtyAndWait(old)
+    sessionClosing(old, 'engine_switch')
+    await killPtyAndWait(old, options)
+    finishRetiredSessionHooks(old, 'engine_switch')
+  } catch (error) {
+    settleSwitchNotices(old.id, sessions.get(old.id) ?? old)
+    throw error
   } finally {
     old.segmentPump?.stop()
     if (old.conversation) void archiveConversation(old.conversation).catch(() => {})
@@ -1286,16 +1058,32 @@ async function retireSwitchedSession(old: PtySession): Promise<void> {
   }
 }
 
-/** The chat's effort as the joining engine takes it. Both engines read the
- *  selector's levels (codex maps `max` to `xhigh`); a codex-only level such as
- *  `minimal` has no Claude `--effort`, so Claude starts on its default then. */
-export function switchedEffort(effort: string | null | undefined, engine: AgentEngineId): string | undefined {
-  if (!effort) return undefined
-  if (engine === 'codex') return effort === 'max' ? 'xhigh' : effort
-  return CLAUDE_EFFORTS.has(effort) ? effort : undefined
+/** The retiring instance owns its receipt. Starting its replacement must not
+ * wait for user code; keep the old relay registration alive until settlement. */
+function finishRetiredSessionHooks(session: PtySession, reason: string): void {
+  const finish = (): void => {
+    completeSessionEnd(session)
+    forgetSessionHooks(session)
+    // One summary for the switch: the joining engine's set and the leaving
+    // engine's SessionEnd outcome, after the switch marker.
+    settleSwitchNotices(session.id, sessions.get(session.id) ?? session)
+    // A replacement registered under the same ID owns that registry now.
+    const current = sessions.get(session.id)
+    if (current && current !== session) return
+    cancelSessionLocalExecs(session.id)
+    clearHookSession(session.id)
+    clearHookNotices(session.id)
+  }
+  const delivery = startBridgeSessionEnd(session, reason)
+  if (delivery) void delivery.then(finish, finish)
+  else finish()
 }
-/** Claude Code's `--effort` scale (live-switch.ts EFFORT_LEVELS). */
-const CLAUDE_EFFORTS: ReadonlySet<string> = new Set(['low', 'medium', 'high', 'xhigh', 'max'])
+
+/** The chat's effort as the joining engine takes it (its driver's scale);
+ *  undefined: the engine starts on its own default. */
+export function switchedEffort(effort: string | null | undefined, engine: AgentEngineId): string | undefined {
+  return effort ? engineDriver(engine).switchEffort(effort) : undefined
+}
 
 /** What an engine switch keeps from the chat's launch: the client-supplied
  *  context of the chat. Not the engine's own choices (model, effort), the
@@ -1304,12 +1092,15 @@ const CLAUDE_EFFORTS: ReadonlySet<string> = new Set(['low', 'medium', 'high', 'x
 export function engineSwitchLaunchContext(launch: SessionConfig | undefined): SessionConfig {
   if (!launch) return {}
   const keep: SessionConfig = {}
+  if (launch.hookSyncFailed) keep.hookSyncFailed = true
+  if (launch.codexHookProtocol) keep.codexHookProtocol = launch.codexHookProtocol
   if (launch.basePrompt !== undefined) keep.basePrompt = launch.basePrompt
   if (launch.thinkingDisplay !== undefined) keep.thinkingDisplay = launch.thinkingDisplay
   if (launch.transcriptMirrorDir !== undefined) keep.transcriptMirrorDir = launch.transcriptMirrorDir
   if (launch.extraArgs !== undefined) keep.extraArgs = launch.extraArgs
   if (launch.isSubAgent !== undefined) keep.isSubAgent = launch.isSubAgent
   if (launch.parentSessionId !== undefined) keep.parentSessionId = launch.parentSessionId
+  if (launch.history?.mode === 'paged') keep.history = { mode: 'paged' } // its end is the next switch's start
   return keep
 }
 
@@ -1327,19 +1118,104 @@ export async function switchSessionEngine(
   ws: WS,
   userName: string,
   tokenId: string,
+  shownTurn?: unknown,
+  keepHistory = false,
 ): Promise<EngineSwitchResult> {
   const old = sessions.get(sessionId)
   if (!old) throw new Error('Session not found')
   const t0 = performance.now()
-  const fromEngine = old.engine ?? 'claude'
+  const fromEngine = old.engine
+  if (!fromEngine) throw new Error('Session has no engine')
+  if (engineDriver(fromEngine).navigationBusy?.(old))
+    throw new Error('History navigation must be reconciled before switching engines')
   const known = old.conversation ? loadManifest(old.conversation.dir) : null
   debugLog('Switching engine', { sessionId, from: fromEngine, to: target.engine, model: target.model })
 
-  // Everything the leaving engine wrote so far is in the log before the
-  // history for the joining one is read.
-  old.segmentPump?.flush()
   const folderSuffix = old.cwd ? '-' + sanitizeDirName(old.cwd) : ''
   const sessionsDir = path.join(SESSIONS_BASE, tokenId + folderSuffix)
+  // First hold, before any await: no engine's identity is published; a concurrent switch stops here.
+  const identity = holdConversationIdentity(old)
+  // Until the switch commits, the background sync stays off this conversation.
+  const releaseSync = known ? holdConversationSync({ id: known.id, dir: known.dir }) : () => {}
+  let stagedDir: string | undefined
+  // The leaving instance's hook declarations; the switch's hook summary waits for its SessionEnd.
+  rememberSessionHooks(old)
+  holdHookSummary(sessionId)
+  try {
+    old.segmentPump?.flush()
+    const nativeId = known ? activeSegment(known).nativeId : old.cliConversationId
+    const native = nativeTranscriptPath({ settingsDir: old.settingsDir, nativeId })
+    const settle = async (interrupt: boolean) => {
+      const stopped = await settleSwitchTurn(old, engineDriver(fromEngine), native, shownTurn, interrupt)
+      if (stopped.timedOut) warnLog('Engine switch: native turn end timed out', { sessionId, engine: fromEngine })
+      // Flush only after the native writer has had its interruption grace period.
+      old.segmentPump?.flush()
+      let transcript: { file: string; nativeEnd: number } | undefined
+      if (!interrupt && stopped.entries.length && known) {
+        UnifiedLog.of(unifiedLogPath(known)).append(stopped.entries)
+      } else if (!interrupt && stopped.entries.length && native) {
+        // The leaving CLI still writes its native file: stage missing text until the switch commits.
+        stagedDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-switch-'))
+        const file = path.join(stagedDir, 'interrupted.jsonl')
+        if (fs.existsSync(native)) fs.copyFileSync(native, file)
+        else fs.writeFileSync(file, '')
+        const nativeEnd = fs.statSync(file).size
+        new UnifiedLog(file).append(stopped.entries)
+        transcript = { file, nativeEnd }
+      }
+      return transcript
+    }
+    return await switchEngineHeld({
+      old,
+      sessionId,
+      known,
+      fromEngine,
+      sessionsDir,
+      target,
+      ws,
+      userName,
+      tokenId,
+      t0,
+      settle,
+      identity,
+      keepHistory,
+    })
+  } finally {
+    identity.finish(null)
+    if (stagedDir) fs.rmSync(stagedDir, { recursive: true, force: true })
+    releaseSync()
+    if (!retiring.has(old)) {
+      // Abandoned before the leaving engine stopped: it keeps the chat and its declarations.
+      keepSessionHooks(old)
+      abandonHookSummary(old.id)
+    }
+  }
+}
+
+/** Instances an engine switch is stopping; they release the held summary. */
+const retiring = new WeakSet<PtySession>()
+
+interface EngineSwitchStep {
+  /** The chat's identity is published by the switch's outcome only. */
+  identity: ReturnType<typeof holdConversationIdentity>
+  settle(interrupt: boolean): Promise<{ file: string; nativeEnd: number } | undefined>
+  old: PtySession
+  sessionId: string
+  known: ConversationManifest | null
+  fromEngine: AgentEngineId
+  sessionsDir: string
+  target: { engine: AgentEngineId; model: string | null }
+  ws: WS
+  userName: string
+  tokenId: string
+  t0: number
+  /** The client keeps the chat it shows across the switch. */
+  keepHistory: boolean
+}
+
+async function switchEngineHeld(step: EngineSwitchStep): Promise<EngineSwitchResult> {
+  const { old, sessionId, known, fromEngine, sessionsDir, target, ws, userName, tokenId, t0 } = step
+  const driver = withWorkspaceAttachments(engineDriver(target.engine), old)
   const plan = await planSwitch({
     manifest: known,
     sessionsDir,
@@ -1348,50 +1224,259 @@ export async function switchSessionEngine(
       nativeId: known ? activeSegment(known).nativeId : old.cliConversationId,
       settingsDir: old.settingsDir,
       model: old.model ?? null,
+      effort: old.effort ?? null,
+      cwd: old.cwd,
     },
     target,
+    driver,
+    // The joining engine's own earlier session may still be stopping (a quick switch back): one writer at a time.
+    storeFree: nativeStoreFree,
   })
-  const t1 = performance.now()
-
-  const effort = switchedEffort(old.effort, target.engine)
-  const session = await createSession(ws, userName, tokenId, {
-    // The chat's launch context (the user's standing instructions, thinking
-    // display, transcript mirror, sub-agent placement) belongs to the chat, not
-    // to the engine: the joining engine starts with it, like a wake or restart.
-    ...engineSwitchLaunchContext(old.launchConfig),
-    carryRegistrations: old,
-    cwd: old.cwd,
-    cols: 120,
-    rows: 40,
-    engine: target.engine,
-    ...(target.model ? { model: target.model } : {}),
-    // The chat keeps the effort the user sees: the joining engine runs on it.
-    ...(effort ? { effort } : {}),
-    ...(plan
-      ? { conversation: plan.ref, segmentStart: { settingsDir: plan.segment.settingsDir }, deferTranscript: true }
-      : {}),
-    bearerHash: old.bearerHash,
-    protocolVersion: old.streamProtocol ?? 0,
-    host: old.host,
-  })
-  const t2 = performance.now()
-
-  // Commit: the conversation moves to the new segment; should that fail, the
-  // new session goes and the leaving engine keeps the chat.
-  old.segmentPump?.flush()
-  let committed: ReturnType<typeof commitSwitch> | null
-  try {
-    committed = plan ? commitSwitch(plan) : null
-  } catch (err) {
-    destroySession(session.id, 'engine_switch')
+  // Round boundaries relative to a single origin so short phases still sum to totalMs.
+  let elapsed = 0
+  const lap = () => {
+    const previous = elapsed
+    elapsed = Math.round(performance.now() - t0)
+    return elapsed - previous
+  }
+  const prepareMs = lap()
+  // An engine that ran in this chat starts on its own last level (an Antigravity level must not become
+  // Claude's); an engine new to the chat takes the level the chat shows.
+  const effort = engineEffortIn(known, target.engine) ?? switchedEffort(old.effort, target.engine)
+  const continuation = driver.continuation
+  // A native session made for this switch goes with it when the switch fails.
+  const unused = async (err: unknown) => {
+    if (plan) await discardSeeded(plan, continuation)
     throw err
   }
-  // The leaving engine stops talking to the client; the client replays the
-  // unified log. Its queue goes with it: what it never got moves on, what it
-  // got unconfirmed goes back to the user (session-ws reports both).
+  const requireDelivery = () => {
+    if (
+      plan?.continuation.reason === 'native_sync_failed' ||
+      plan?.continuation.reason === 'native_seed_failed' ||
+      plan?.continuation.reason === 'no_native_sync'
+    )
+      throw new Error('The target engine could not accept the conversation. The current engine is still running.')
+  }
+  try {
+    requireDelivery()
+  } catch (err) {
+    return unused(err)
+  }
+  const openTarget = () =>
+    createSession(ws, userName, tokenId, {
+      // The chat's launch context (instructions, thinking display, mirror, sub-agent placement) belongs to the
+      // chat: the joining engine starts with it, like a wake or restart.
+      ...engineSwitchLaunchContext(old.launchConfig),
+      carryRegistrations: old,
+      replaces: old,
+      cwd: old.cwd,
+      cols: 120,
+      rows: 40,
+      engine: target.engine,
+      ...(target.model ? { model: target.model } : {}),
+      // The chat keeps the effort the user sees: the joining engine runs on it.
+      ...(effort ? { effort } : {}),
+      ...(plan
+        ? {
+            conversation: plan.ref,
+            segmentStart: {
+              settingsDir: plan.segment.settingsDir,
+              ...(plan.segment.nativeId ? { resume: plan.segment.nativeId } : {}),
+            },
+            deferTranscript: true,
+          }
+        : {}),
+      bearerHash: old.bearerHash,
+      protocolVersion: old.streamProtocol ?? 0,
+      host: old.host,
+    }).catch(unused)
+  let session = await openTarget()
+  const startMs = lap()
+  sendToClient(ws, { type: 'session:engine-switch-progress', step: 'handover' })
+  let publication: ReturnType<typeof holdSessionPublication> | undefined
+  let committed: ReturnType<typeof commitSwitch> | null = null
+  let engineNotice: string | undefined
+  let sourceStopped = false
+  let targetClosed = false
+  const closeTarget = async () => {
+    const immediate = driver.switchTurn?.working(session) === false
+    session.isRestarting = true
+    sessionClosing(session, 'restart')
+    session.outputDebounce?.dispose()
+    session.jsonlWatcher?.stop()
+    session.statusLineWatcher?.stop()
+    if (session.streamingProxy) await session.streamingProxy.stop()
+    await killPtyAndWait(session, { immediate })
+    session.segmentPump?.stop()
+    rejectPendingForSession(session.id, 'Preparing native continuation')
+    closeToolNotificationStream(session.id)
+    sessions.delete(session.id)
+    targetClosed = true
+  }
+  const reopenTarget = async () => {
+    const prepared = session
+    const nativeId = engineDriver(target.engine).openedNativeId?.(prepared)
+    if (!nativeId) throw new Error('The target engine did not identify its native session')
+    session = await createSession(ws, userName, tokenId, {
+      ...prepared.launchConfig,
+      carryRegistrations: prepared,
+      replaces: old, // Владелец нужен только на время открытия, а не в сохранённой конфигурации.
+      segmentStart: { settingsDir: prepared.settingsDir, resume: nativeId },
+      resumeConversationId: nativeId,
+      reuseSettingsDir: prepared.settingsDir,
+      deferTranscript: true,
+    })
+    if (session.resumeNotFound || session.resumedOnFreshThread)
+      throw new Error('The target engine could not reopen its prepared native session')
+    targetClosed = false
+  }
+  const refreshTarget = async () => {
+    if (!plan) return false
+    const previous = await refreshSwitchContext(plan, driver)
+    if (!previous) return false
+    if (!targetClosed) await closeTarget()
+    await discardSeeded(previous, continuation)
+    session = await openTarget()
+    targetClosed = false
+    if (continuation?.openWrite === 'restart') await closeTarget()
+    await deliverOpened(plan, continuation, engineDriver(target.engine).openedNativeId?.(session) ?? null)
+    requireDelivery()
+    if (committed) {
+      plan.segment.logStart = committed.segments[committed.active]!.logStart
+      committed.segments[committed.active] = plan.segment
+      publishHistoryBoundary(plan)
+      saveManifest(committed)
+    }
+    return true
+  }
+  const deliveryTimings: NativeDeliveryTimings = {}
+  if (plan) plan.deliveryTimings = deliveryTimings
+  let deliveryMs = 0
+  let settleMs = 0
+  let retireMs = 0
+  let tailMs = 0
+  // What the client has shown: from the hold on, the leaving engine's frames never reach it.
+  const shownEnd = old.jsonlWatcher?.historyEnd?.()
+  try {
+    publication = holdSessionPublication(old.id)
+    // The engine started a new session instead of its earlier one: that one gets the whole conversation.
+    if (plan?.segment.nativeId && (session.resumeNotFound || session.resumedOnFreshThread)) {
+      await discardSeeded(plan, continuation)
+      await resumeLostInPlan(plan, 'native_session_lost', continuation)
+      session.resumeNotFound = false
+      session.resumedOnFreshThread = false
+    }
+    // One writer per journal: close the prepared target to append, reopen it after both deliveries.
+    const transcript = await step.settle(false)
+    if (plan && transcript) plan.from.transcript = transcript
+    const restartTarget = !!plan && continuation?.openWrite === 'restart' && switchTailHasTurns(plan)
+    if (restartTarget) await closeTarget()
+    if (plan) await deliverOpened(plan, continuation, engineDriver(target.engine).openedNativeId?.(session) ?? null)
+    requireDelivery()
+    if (!restartTarget && (sessions.get(session.id) !== session || session.state !== 'running'))
+      throw new Error(
+        'The target engine exited before accepting the conversation. The current engine is still running.',
+      )
+    // Freeze publication, not generation: a failed late delivery leaves the source's turn intact.
+    if (plan) {
+      if (transcript) plan.from.transcript = transcript
+      await refreshTarget()
+      await deliverSwitchTail(plan, continuation, engineDriver(target.engine).openedNativeId?.(session) ?? null)
+    }
+    requireDelivery()
+    if (targetClosed) {
+      await reopenTarget()
+    }
+    if (sessions.get(session.id) !== session || session.state !== 'running')
+      throw new Error(
+        'The target engine exited before accepting the conversation. The current engine is still running.',
+      )
+    deliveryMs = lap()
+    if (plan) delete plan.deliveryTimings
+    publication.seal()
+    // Persist the accepted target before interrupting a working source (a failed replace rolls back).
+    committed = plan ? commitSwitch(plan) : null
+    if (plan && committed) {
+      if (!known) {
+        old.conversation = plan.ref
+        old.segmentPump = startSegmentPump(plan.ref, undefined, committed.active - 1) ?? undefined
+      }
+      plan.existing = true
+    }
+    const wasWorking = Boolean(engineDriver(fromEngine).switchTurn?.working(old))
+    sendToClient(ws, { type: 'session:engine-switch-progress', step: 'stopping' })
+    await step.settle(true)
+    old.segmentPump?.flush()
+    old.isRestarting = true
+    // Always wait for the leaving CLI to exit and complete its final segment
+    // pump flush BEFORE deliverSwitchTail / attachTranscript so late native
+    // writes can never land in the new engine's segment. With no turn in flight
+    // (idle, or its interruption settled) it ends at once after the flush, not
+    // after KILL_ESCALATE_MS (3 s) of a polite exit the switch would wait for.
+    settleMs = lap()
+    await retireSwitchedSession(old, { immediate: !wasWorking || !engineDriver(fromEngine).switchTurn?.working(old) })
+    retireMs = lap()
+    sourceStopped = true
+    sendToClient(ws, { type: 'session:engine-switch-progress', step: 'finishing' })
+    if (plan) {
+      await refreshTarget()
+      const reopen = continuation?.openWrite === 'restart' && switchTailHasTurns(plan, true)
+      if (reopen && !targetClosed) await closeTarget()
+      await deliverSwitchTail(
+        plan,
+        continuation,
+        engineDriver(target.engine).openedNativeId?.(session) ?? null,
+        true,
+        true,
+      )
+      if (targetClosed) await reopenTarget()
+      tailMs = lap()
+    }
+    if (plan && !known) engineDriver(fromEngine).conversationAssigned?.(old, plan.ref.id)
+    publication.finish(true)
+  } catch (err) {
+    if (!committed) {
+      // No session:closed / exit on the shared socket: the leaving engine still owns it, untouched.
+      session.isRestarting = true
+      destroySession(session.id, 'engine_switch')
+      publication?.finish(false)
+      return unused(err)
+    }
+    // The target owns its durable segment: never replace a failed final append with a hidden user turn.
+    engineNotice = `Native continuation is pending; sending is paused: ${String(err)}`
+    warnLog('Engine switch: final native delivery pending', { sessionId, error: String(err) })
+    if (plan) {
+      plan.segment.nativeDelivery ??= {
+        from: plan.segment.syncedTo ?? 0,
+      }
+      try {
+        committed.segments[committed.active] = plan.segment
+        saveManifest(committed)
+      } catch (error) {
+        warnLog('Engine switch: pending delivery could not be persisted', { sessionId, error: String(error) })
+      }
+    }
+    if (sessions.get(session.id) !== session) {
+      try {
+        await reopenTarget()
+      } catch (error) {
+        session.state = 'exited'
+        engineNotice += ` Reopening the native session failed: ${String(error)}`
+      }
+    }
+    publication?.finish(true)
+  }
+  // The leaving engine stops talking to the client. Its queue goes with it: what it never got moves on,
+  // what it got unconfirmed goes back to the user (session-ws reports both).
   const carried = sessionCliControl(old)?.retire() ?? { moved: [], returned: [] }
   old.isRestarting = true
   old.outputDebounce?.dispose()
+  // A client that keeps its chat gets the joining watcher where the leaving one stopped in the same
+  // unified log: no reload of what it shows. Otherwise (a first switch changes the file) it replays.
+  const kept =
+    step.keepHistory && known && old.jsonlWatcher?.getFilePath() === unifiedLogPath(known)
+      ? continueFrom(shownEnd)
+      : undefined
   old.jsonlWatcher?.stop()
   old.statusLineWatcher?.stop()
   if (old.streamingProxy) {
@@ -1401,27 +1486,65 @@ export async function switchSessionEngine(
   rejectPendingForSession(sessionId, 'Engine switch')
   closeToolNotificationStream(sessionId)
   sessions.delete(sessionId)
+  forgetSwitchTurn(sessionId)
   lifecycleLog('session_destroy', { sessionId, reason: 'engine_switch', ageMs: Date.now() - old.createdAt.getTime() })
-  if (plan && committed) {
+  if (plan && committed && !kept) {
     // Clients and dashboards that still hold the chat's first id land here.
-    if (!plan.existing && plan.from.nativeId) recordCompactLink(plan.from.nativeId, committed.id)
-    sendToClient(ws, { type: 'jsonl:status', status: 'watching', compacted: true })
+    if (!known && plan.from.nativeId) recordCompactLink(plan.from.nativeId, committed.id)
+    sendToClient(ws, {
+      type: 'jsonl:status',
+      ...conversationIdentityStamp(session),
+      status: 'watching',
+      compacted: true,
+    })
   }
+  session.continuedHistory = kept
   session.attachTranscript?.()
-  void retireSwitchedSession(old).catch((err) =>
-    warnLog('Switched-away engine did not stop cleanly', { sessionId, error: String(err) }),
-  )
+  carrySessionTitle(old, session, publishSessionTitle)
+  if (!session.sessionTitle && plan) {
+    // Non-blocking fallback (rank 0): yields at once to the engine's own title (e.g. agy summary DB).
+    void deriveSessionTitleAsync(session).then((initial) => {
+      if (initial && session.state === 'running' && !session.sessionTitle) {
+        publishSessionTitle(session, initial, 'fallback')
+      }
+    })
+  }
+  const stopped = sourceStopped ? Promise.resolve() : retireSwitchedSession(old)
+  // Its native store is not synced until the process is gone.
+  noteRetiring(old.settingsDir, stopped)
+  void stopped.catch((err) => warnLog('Switched-away engine did not stop cleanly', { sessionId, error: String(err) }))
 
-  const timings = { prepareMs: Math.round(t1 - t0), startMs: Math.round(t2 - t1) }
+  const timings = {
+    ...deliveryTimings,
+    prepareMs,
+    startMs,
+    deliveryMs,
+    settleMs,
+    retireMs,
+    tailMs,
+    finishMs: lap(),
+    totalMs: elapsed,
+  }
   const contextBytes = plan?.segment.contextBytes ?? 0
   infoLog('Engine switched', {
     from: fromEngine,
     to: target.engine,
     conversation: plan?.ref.id ?? null,
     contextBytes,
+    ...(plan ? { continuation: plan.continuation } : {}),
     ...timings,
   })
-  return { session, timings, contextBytes, carried }
+  if (plan)
+    lifecycleLog('engine_continue', {
+      conversationId: plan.ref.id,
+      engine: target.engine,
+      continuation: plan.continuation.session,
+      delivery: plan.continuation.delivery,
+      ...(plan.continuation.reason ? { fallback: plan.continuation.reason } : {}),
+      bytes: contextBytes,
+    })
+  step.identity.finish(session)
+  return { session, timings, contextBytes, carried, ...(engineNotice ? { engineNotice } : {}), historyKept: !!kept }
 }
 /**
  * Get a session by ID (for MCP routing).
@@ -1437,9 +1560,7 @@ export function getAllSessions(): PtySession[] {
   return [...sessions.values()]
 }
 
-/**
- * Count active sessions for a specific user (by tokenId).
- */
+/** Count active sessions for a specific user (by tokenId). */
 export function countUserSessions(tokenId: string): number {
   let count = 0
   for (const s of sessions.values()) {
@@ -1449,31 +1570,60 @@ export function countUserSessions(tokenId: string): number {
 }
 
 /**
- * Graceful shutdown: kill all PTY sessions.
+ * Graceful shutdown: stop every CLI and wait for its exit (bounded by the kill
+ * escalation), copy its last native lines into the conversation log, archive
+ * its transcript. Its settings folder is kept exactly as a normal exit keeps
+ * it, so every engine's chat resumes after a restart. The per-session exit
+ * path (client notices, hooks) is not run: the server is going away; a turn it cuts gets its notice.
  */
-export function shutdownAll(): void {
+export async function shutdownAll(): Promise<void> {
   debugLog('Shutting down all PTY sessions', { count: sessions.size })
-  for (const [id, session] of sessions) {
-    lifecycleLog('session_destroy', { sessionId: id, reason: 'shutdown' })
-    session.outputDebounce?.dispose()
-    try {
-      session.pty.kill()
-    } catch {}
-    try {
-      session.ws.close()
-    } catch {}
-    clearSessionInputState(session)
-    closeToolNotificationStream(id)
-    cleanupSessionDir(session.settingsDir)
-  }
+  const all = [...sessions]
   sessions.clear()
+  await Promise.all(
+    all.map(async ([id, session]) => {
+      lifecycleLog('session_destroy', { sessionId: id, reason: 'shutdown' })
+      const interrupted = interruptedTurn(session)
+      session.outputDebounce?.dispose()
+      closeTerminalQueue(session)
+      sessionCliControl(session)?.close()
+      clearSessionInputState(session)
+      closeTerminalCommands(session)
+      await killPtyAndWait(session)
+      try {
+        session.jsonlWatcher?.stop()
+        session.statusLineWatcher?.stop()
+        session.segmentPump?.stop()
+      } catch (error) {
+        warnLog('Shutdown: last conversation copy failed', { sessionId: id, error: String(error) })
+      }
+      interrupted?.()
+      try {
+        if (session.conversation) await archiveConversation(session.conversation)
+        else if (session.cliConversationId)
+          await archiveTranscriptForSession(session.settingsDir, session.cliConversationId)
+      } catch (error) {
+        warnLog('Shutdown: transcript archive failed', { sessionId: id, error: String(error) })
+      }
+      try {
+        session.ws.close()
+      } catch {}
+      closeToolNotificationStream(id)
+      if (session.streamingProxy) {
+        void session.streamingProxy.stop().catch(() => {
+          /* swallow */
+        })
+        session.streamingProxy = undefined
+      }
+      // The settings folder stays, as on a normal exit (cleanupSession): engines resume from it.
+    }),
+  )
 
   rejectAllPending('Server shutting down')
 }
 
 // ---------------------------------------------------------------------------
-// I/O wrappers — preserve the (sessionId: string) public API by delegating
-// to session-io's PtySession-taking helpers.
+// I/O wrappers — preserve the (sessionId: string) public API by delegating to session-io's PtySession-taking helpers.
 // ---------------------------------------------------------------------------
 
 /**
@@ -1488,10 +1638,10 @@ export function writeInput(sessionId: string, data: string): boolean {
 /**
  * Submit a full user message (bracketed paste + quiet-window gated CR).
  */
-export function submitText(sessionId: string, text: string, submissionId?: string): void {
+export function submitText(sessionId: string, text: string, submissionId?: string, context?: unknown): void {
   const session = sessions.get(sessionId)
   if (!session) return
-  submitTextToSession(session, text, submissionId)
+  submitTextToSession(session, text, submissionId, context)
 }
 
 /**
@@ -1508,8 +1658,7 @@ export function resizeTerminal(sessionId: string, cols: number, rows: number): v
 // ---------------------------------------------------------------------------
 
 /**
- * Send an MCP tool call to the client host via WebSocket. Resolves when it
- * responds (or rejects on timeout/denial).
+ * Route a tool call and its optional progress channel to the owning session.
  */
 export function sendMcpCall(
   sessionId: string,
@@ -1517,10 +1666,11 @@ export function sendMcpCall(
   input: Record<string, unknown>,
   signal?: AbortSignal,
   requestId?: string,
+  onProgress?: (step: number) => void,
 ): Promise<unknown> {
   const session = sessions.get(sessionId)
   if (!session) return Promise.reject(new Error(`Session ${sessionId} not found`))
-  return sendMcpCallToSession(session, toolName, input, signal, requestId)
+  return sendMcpCallToSession(session, toolName, input, signal, requestId, onProgress)
 }
 
 // ---------------------------------------------------------------------------
@@ -1531,6 +1681,8 @@ function cleanupSession(sessionId: string): void {
   const session = sessions.get(sessionId)
   if (!session) return
 
+  closeConversationIdentity(session)
+  disposePtyWork(session.pty)
   session.outputDebounce?.dispose()
   session.jsonlWatcher?.stop()
   session.segmentPump?.stop()
@@ -1551,7 +1703,11 @@ function cleanupSession(sessionId: string): void {
   }
   sessions.delete(sessionId)
   clearInputThrottle(sessionId)
+  forgetSwitchTurn(sessionId)
+  closeTerminalQueue(session)
+  sessionCliControl(session)?.close()
   clearSessionInputState(session)
+  closeTerminalCommands(session)
   // Don't delete settingsDir — keep it so --continue can find conversation history.
   // The dir is in /tmp and gets cleaned on reboot anyway.
   broadcastSessionCount()
@@ -1586,6 +1742,8 @@ export function handleElicitationResponse(
   const session = sessions.get(sessionId)
   if (!session) return
 
+  // The answer belongs to the request waiting for it. A late or repeated one
+  // finds none and is dropped: it never becomes a user message of its own.
   const pending = session.pendingElicitations.get(requestId)
   if (!pending) {
     warnLog('Elicitation response for unknown requestId', { sessionId, requestId })
@@ -1593,37 +1751,6 @@ export function handleElicitationResponse(
   }
 
   session.pendingElicitations.delete(requestId)
-
-  if (pending.deferred) {
-    // HTTP already answered; inject the user's real reply as a normal follow-up
-    // through the same serialized clear/paste/Enter path as every other submit.
-    if (session.pty) {
-      let text: string
-      if (action === 'accept' && content) {
-        const parts = Object.values(content).filter((v) => typeof v === 'string' && v.trim().length > 0) as string[]
-        text = parts.length > 0 ? parts.join(' ') : JSON.stringify(content)
-      } else if (action === 'dismiss' || action === 'deny') {
-        text = `[User dismissed the question]`
-      } else {
-        text = '(User accepted without details)'
-      }
-      // The PTY may have exited between the guard and here (session died while
-      // the user was answering) — a write to a dead pty can throw synchronously.
-      try {
-        submitTextToSession(session, text)
-      } catch (err) {
-        warnLog('Elicitation PTY write failed (session likely exited)', {
-          sessionId,
-          requestId,
-          error: err instanceof Error ? err.message : String(err),
-        })
-      }
-    }
-    eventBus.emit('elicitation:resolved', { sessionId, requestId, action })
-    debugLog('Elicitation deferred→PTY delivery', { sessionId, requestId, action })
-    return
-  }
-
   pending.resolve({ action, content })
   eventBus.emit('elicitation:resolved', { sessionId, requestId, action })
   debugLog('Elicitation resolved', { sessionId, requestId, action })
@@ -1633,17 +1760,6 @@ export function handleElicitationResponse(
 // Agent tree management
 // ---------------------------------------------------------------------------
 
-/**
- * Register a child session under a parent (agent/teammate spawn).
- */
-export function registerChildSession(parentSessionId: string, childSessionId: string): void {
-  const parent = sessions.get(parentSessionId)
-  if (parent) {
-    parent.childSessions.push(childSessionId)
-    eventBus.emit('session:tree-updated', { parentSessionId, childSessionId })
-  }
-}
-
 /** Delete only data resolved inside the authenticated caller's token namespace. */
 export async function deleteSessionByConversationId(
   conversationId: string,
@@ -1652,7 +1768,7 @@ export async function deleteSessionByConversationId(
 ): Promise<void> {
   function refuse(): never {
     warnLog('Session data deletion refused: conversation not owned by caller', { conversationId, user })
-    throw new Error('Conversation not found in caller token namespace')
+    throw new ConversationDeletionError('not-found', 'Conversation not found in caller token namespace')
   }
   // Token IDs come from randomUUID(). A fixed-length ID makes the project
   // separator unambiguous; accepting a shortened ID could match another token.
@@ -1686,7 +1802,6 @@ export async function deleteSessionByConversationId(
     return isPlainDirectory(tokenPath) ? [tokenPath] : []
   })
   const meta = readArchiveMeta(conversationId)
-  const projectsDir = path.join(os.homedir(), '.claude', 'projects')
   let target: { settingsDir: string; jsonlPath: string } | undefined
   // Root names may be inspected, but only caller-owned directories are entered.
   for (const tokenPath of tokenPaths) {
@@ -1694,13 +1809,16 @@ export async function deleteSessionByConversationId(
       if (!entry.isDirectory()) continue
       const settingsDir = path.join(tokenPath, entry.name)
       if (!isPlainDirectory(settingsDir)) continue
-      const slug = path.resolve(settingsDir).replace(/[^a-zA-Z0-9]/g, '-')
-      const projectDir = path.join(projectsDir, slug)
+      // The CLI's own folder: a long path is cut and hashed (native-paths).
+      const projectDir = slugDirOf(settingsDir)
+      const slug = path.basename(projectDir)
       const jsonlPath = path.join(projectDir, `${conversationId}.jsonl`)
       // The server-written archive slug preserves legitimate deletion after CLI
       // expiry. An absent namespace or conflicting archive ownership fails closed.
       if (meta && meta.slug !== slug) continue
-      if (meta?.slug === slug || (isPlainDirectory(projectDir) && fs.existsSync(jsonlPath))) {
+      // A deletion that failed part-way left its mark: the repeat finishes it.
+      const marked = fs.existsSync(path.join(settingsDir, deletionMark(conversationId)))
+      if (meta?.slug === slug || marked || (isPlainDirectory(projectDir) && fs.existsSync(jsonlPath))) {
         target = { settingsDir, jsonlPath }
         break
       }
@@ -1708,46 +1826,116 @@ export async function deleteSessionByConversationId(
     if (target) break
   }
   if (!target) refuse()
-  for (const session of sessions.values()) {
-    if (
-      session.tokenId === tokenId &&
-      (session.cliConversationId === conversationId || session.conversationAliases?.includes(conversationId))
-    ) {
-      throw new Error('Cannot delete an active session — close it first')
-    }
-  }
-  for (const session of sessions.values()) {
-    if (session.tokenId === tokenId && session.conversation?.id === conversationId) {
-      throw new Error('Cannot delete an active session — close it first')
-    }
-  }
+  await waitForEndingSessions(tokenId, conversationId)
   debugLog('Deleting session data', { conversationId, settingsDir: target.settingsDir, user })
   // A multi-engine conversation: every segment's directory, native transcript
   // and archive go too (only directories under this token's session root).
-  const tokenRoots = tokenPaths.map((p) => path.resolve(p) + path.sep)
-  deleteConversationFiles(target.settingsDir, (dir) => {
-    const resolved = path.resolve(dir)
-    return tokenRoots.some((root) => resolved.startsWith(root)) && isPlainDirectory(resolved)
-  })
-  dropArchivedTranscript(conversationId)
-  forgetModelSelection(conversationId)
-  forgetEffortSelection(conversationId)
-  fs.rmSync(target.settingsDir, { recursive: true, force: true })
-  // Do not follow a project-directory link even when an archive identified ownership.
-  if (isPlainDirectory(path.dirname(target.jsonlPath))) {
-    fs.rmSync(target.jsonlPath, { force: true })
-    forgetDigest(target.jsonlPath)
+  const tokenRoots = tokenPaths.map((p) => path.resolve(p))
+  const owned = (dir: string) => tokenRoots.some((root) => isWithin(root, dir))
+  // What an engine keeps of these native conversations outside the session
+  // directories, while each directory still holds the driver's own record.
+  const natives = [
+    { dir: target.settingsDir, id: conversationId },
+    ...(manifestLayout(target.settingsDir)?.segments ?? []).flatMap((segment) =>
+      segment.nativeId ? [{ dir: segment.settingsDir, id: segment.nativeId }] : [],
+    ),
+  ].filter(({ dir }) => owned(dir))
+  // From here until the files are gone no session may open this conversation
+  // (createSession checks the mark), and one being opened stops the deletion.
+  const keys = [...new Set([conversationId, ...natives.map(({ id }) => id)])].map((id) => conversationKey(tokenId, id))
+  if (keys.some((key) => openingConversations.has(key) || deletingConversations.has(key)))
+    throw new ConversationDeletionError('active', 'This conversation is being opened or deleted; try again shortly.')
+  for (const key of keys) deletingConversations.add(key)
+  try {
+    // Every step can be repeated, and what lets a repeat find the
+    // conversation goes last: the session directory with its deletion mark
+    // (written first), the manifest naming the segments, the transcript and
+    // the archive. A deletion that fails at any step leaves the conversation
+    // findable, and its repeat removes the rest.
+    const mark = path.join(target.settingsDir, deletionMark(conversationId))
+    fs.writeFileSync(mark, '')
+    // Engines first: a driver acts only while its own record is still in the session directory.
+    for (const driver of engineDrivers()) for (const { dir, id } of natives) await driver.forgetNative?.(dir, id)
+    const ids = new Set([conversationId, ...natives.map(({ id }) => id)])
+    await purgePromptHistory(ids)
+    // Repair backups, subagent transcripts, the CLI's session-env and team.
+    for (const { dir, id } of natives) await removeNativeTraces(dir, id)
+    // Selections and notices are kept by the logical id or by a native one.
+    for (const id of ids) forgetModelSelection(id)
+    for (const id of ids) forgetEffortSelection(id)
+    forgetModelSwitchNotes(ids)
+    for (const driver of engineDrivers()) driver.forgetConversation?.(tokenId, conversationId)
+    // Segments, unified log and, last of them, the manifest.
+    deleteConversationFiles(target.settingsDir, (dir) => owned(dir) && isPlainDirectory(path.resolve(dir)))
+    // Do not follow a project-directory link even when an archive identified ownership.
+    const projectDir = path.dirname(target.jsonlPath)
+    if (isPlainDirectory(projectDir)) {
+      fs.rmSync(target.jsonlPath, { force: true })
+      forgetDigest(target.jsonlPath)
+      if (fs.readdirSync(projectDir).length === 0) fs.rmdirSync(projectDir)
+    }
+    dropArchivedTranscript(conversationId)
+    for (const entry of fs.readdirSync(target.settingsDir)) {
+      const file = path.join(target.settingsDir, entry)
+      if (file !== mark) fs.rmSync(file, { recursive: true, force: true })
+    }
+    fs.rmSync(mark, { force: true })
+    fs.rmdirSync(target.settingsDir)
+  } finally {
+    for (const key of keys) deletingConversations.delete(key)
+  }
+}
+
+/** Marks a session directory whose conversation is being deleted. */
+function deletionMark(conversationId: string): string {
+  return `.bridge-deleting-${conversationId}`
+}
+
+/** Case-insensitive where the file system is (path.relative on Windows). */
+function isWithin(root: string, dir: string): boolean {
+  const relative = path.relative(root, path.resolve(dir))
+  return relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative)
+}
+
+/** How long a deletion waits for the chat's own session to end: the client
+ *  ends it right before deleting, and the CLI flushes its transcript on exit. */
+export const ENDING_SESSION_WAIT_MS = 20_000
+/** An open chat whose end was asked for over its socket may not have been
+ *  seen yet when the deletion request arrives on another connection. */
+export const END_REQUEST_GRACE_MS = 3_000
+
+async function waitForEndingSessions(tokenId: string, conversationId: string): Promise<void> {
+  const matching = () =>
+    [...sessions.values()].filter(
+      (session) =>
+        session.tokenId === tokenId &&
+        (session.cliConversationId === conversationId ||
+          session.conversationAliases?.includes(conversationId) ||
+          session.conversation?.id === conversationId),
+    )
+  const started = Date.now()
+  for (;;) {
+    const live = matching()
+    if (live.length === 0) return
+    const elapsed = Date.now() - started
+    const ending = live.every((session) => session.teardown)
+    if (elapsed >= ENDING_SESSION_WAIT_MS || (!ending && elapsed >= END_REQUEST_GRACE_MS))
+      throw new ConversationDeletionError(
+        'active',
+        'This conversation is open in a chat; close the chat and try again.',
+      )
+    await new Promise((resolve) => setTimeout(resolve, 100))
   }
 }
 
 /**
  * Build the session tree for a token ID (for sidebar display).
  */
-export function getSessionTree(tokenId: string): import('./types').TreeNode[] {
+export function getSessionTree(tokenId: string): import('../types/pty').TreeNode[] {
   const userSessions = [...sessions.values()].filter((s) => s.tokenId === tokenId)
   const roots = userSessions.filter((s) => !s.parentSessionId)
 
-  function buildNode(session: PtySession): import('./types').TreeNode {
+  function buildNode(session: PtySession): import('../types/pty').TreeNode {
     const children = session.childSessions
       .map((id) => sessions.get(id))
       .filter((s): s is PtySession => !!s)

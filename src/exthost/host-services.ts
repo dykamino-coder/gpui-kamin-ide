@@ -30,7 +30,7 @@ export interface SessionsHost {
   /** Make `id` the active session (re-roots the tree to its project). */
   setActiveSession(id: string): void
   /** Shallow-merge name/metadata; resolves the updated session or null if absent. */
-  updateSession(id: string, patch: { name?: string; metadata?: Record<string, unknown> }): Promise<KaminSession | null>
+  updateSession(id: string, patch: { name?: string; pinned?: boolean; metadata?: Record<string, unknown> }): Promise<KaminSession | null>
   /** Remove a session. */
   deleteSession(id: string): void
 }

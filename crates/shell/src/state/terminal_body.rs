@@ -1,7 +1,5 @@
 //! Тело тула «Терминал»: тулбар профилей, грид xterm-подобного вывода,
 //! ресайз по фактическим размерам области и колесо прокрутки.
-//!
-//! Вынесено из `state/tools.rs` без изменения поведения.
 
 use gpui::prelude::*;
 use gpui::{AnyElement, Context, div, px};
@@ -49,14 +47,9 @@ impl RootView {
                 &self.tx,
             );
             return Some(
-                // `.root { margin: 0 6 6 }` — отступы даёт ОБЁРТКА
-                // (padding), иначе `size_full` + margin выносит карту
-                // за правый край панели
                 div()
                     .size_full()
                     .min_h(px(0.))
-                    .px(px(6.0))
-                    .pb(px(6.0))
                     .child(
                         div()
                             .flex()
@@ -106,13 +99,8 @@ impl RootView {
         );
         Some(
             div()
-                // `.root { margin: 0 6 6 }` — отступы даёт обёртка через
-                // padding: `size_full` + margin выносил карту за правый
-                // край панели (замер: +31.2 px)
                 .size_full()
                 .min_h(px(0.))
-                .px(px(6.0))
-                .pb(px(6.0))
                 .child(
                     div()
                         .id("terminal-body")
@@ -158,7 +146,7 @@ impl RootView {
                                     this.term.terminals.get_mut(this.term.term_active)
                                 {
                                     // Мультивыбор: все пути через пробел
-                                    // (`dragPaths`, ревью ц.24)
+                                    // (`dragPaths`)
                                     let line = f
                                         .paths
                                         .iter()

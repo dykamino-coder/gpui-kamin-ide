@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import {
   approvalSelectionKey,
+  eventHint,
   formatHookDeclaration,
   formatReviewText,
+  handlerSummary,
+  handlerTimeout,
   handlerTypeLabel,
   initiallySelectedHookHashes,
   isReviewableHandler,
@@ -84,5 +87,28 @@ describe('hook approval display', () => {
     expect(declaration).toContain('node[U+202E]evil.mjs')
     expect(declaration).toContain('literal-value')
     expect(formatReviewText('Bash\u202E|Read')).toBe('Bash[U+202E]|Read')
+  })
+})
+
+describe('hook approval row summary', () => {
+  it('names the moment an event fires and stays empty for unknown events', () => {
+    expect(eventHint('SessionStart')).toBe('when a session starts')
+    expect(eventHint('PreToolUse')).toBe('before a tool runs')
+    expect(eventHint('SomethingNew')).toBe('')
+  })
+
+  it('summarises each handler type on one redacted line', () => {
+    expect(handlerSummary({ type: 'command', command: 'node\n  hook.mjs', args: ['Stop'] })).toBe('node hook.mjs Stop')
+    expect(handlerSummary({ type: 'http', url: 'https://user:pw@example.test/h?token=abc' }))
+      .toBe('HTTP https://***:***@example.test/h?token=***')
+    expect(handlerSummary({ type: 'prompt', prompt: 'Check it' })).toBe('Prompt: Check it')
+    expect(handlerSummary({ type: 'mcp_tool', server: 's', tool: 't' })).toBe('MCP s → t')
+    expect(handlerSummary({ type: 'command' })).toBe('Invalid declaration')
+  })
+
+  it('reads a positive numeric timeout only', () => {
+    expect(handlerTimeout({ type: 'command', command: 'x', timeout: 900 })).toBe(900)
+    expect(handlerTimeout({ type: 'command', command: 'x', timeout: '5' })).toBeNull()
+    expect(handlerTimeout(null)).toBeNull()
   })
 })

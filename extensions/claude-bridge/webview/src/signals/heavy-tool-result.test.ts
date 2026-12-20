@@ -68,3 +68,12 @@ describe('trimHeavyToolResults', () => {
     expect(firstBlock(e).text!.length).toBe(400_000) // assistant/text bodies not our target
   })
 })
+
+it('keeps a formatted JSON image intact and copies a Unicode prefix exactly', () => {
+  const json = JSON.stringify([{ type: 'image', source: { data: big(50000) } }], null, 2)
+  const body = '🚀я\n'.repeat(20000)
+  const e = entry([{ type: 'tool_result', tool_use_id: 't', content: json }])
+  const t = entry([{ type: 'tool_result', tool_use_id: 'u', content: body }])
+  expect(firstBlock(trimHeavyToolResults(e)).content).toBe(json)
+  expect(firstBlock(trimHeavyToolResults(t)).content).toBe(body.slice(0, PREFIX))
+})

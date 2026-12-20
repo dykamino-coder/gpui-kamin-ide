@@ -2,19 +2,16 @@
 // Codex app-server protocol — the subset Bridge speaks.
 //
 // Hand-copied from `codex app-server generate-ts --experimental` of
-// codex-cli 0.170.0 (the version the Bridge image pins). Only the shapes Bridge
+// codex-cli 0.174.0, checked against 0.177.3. Only the shapes Bridge
 // reads or sends are mirrored; unknown fields are tolerated everywhere because
 // the API is experimental and grows between releases. When the pinned version
 // changes, regenerate the types and re-check these definitions and the
 // recorded fixtures under ./fixtures.
-// 0.167.2 → 0.170.0 is additive for this subset: no notification or server
-// request was added, removed or renamed; `item/completed` gains
-// `contentTokenCount`, `agentMessage` gains `moderation`, `model/list` gains
-// an optional `modelProvider` param, and `inferenceHookDenied` joins
-// CodexErrorInfo (all ignored or passed through as before).
+// 0.170.0 → 0.174.0 preserves the request/response fields Bridge uses.
+// `currentTime/read` was removed (Bridge already rejected it). New thread search,
+// realtime and provider methods are unused; MCP environment identifiers and
+// account update reasons are ignored by the existing tolerant readers.
 // ============================================================================
-
-export const CODEX_PROTOCOL_VERSION = '0.170.0'
 
 export type RequestId = string | number
 
@@ -43,45 +40,32 @@ export interface InitializeResponse {
 }
 
 export type TextElement = Record<string, unknown>
-export type UserInput = { type: 'text'; text: string; text_elements: TextElement[] }
+export type UserInput = { type: 'text'; text: string; text_elements: TextElement[] } | { type: 'image'; url: string }
+
+export const textInput = (text: string): UserInput[] => [{ type: 'text', text, text_elements: [] }]
 
 export type AskForApproval = 'untrusted' | 'on-request' | 'never'
 export type SandboxMode = 'read-only' | 'workspace-write' | 'danger-full-access'
+export type SandboxPolicy =
+  | { type: 'readOnly'; networkAccess: boolean }
+  | { type: 'dangerFullAccess' }
+  | { type: 'externalSandbox'; networkAccess: 'enabled' | 'restricted' }
+  | {
+      type: 'workspaceWrite'
+      writableRoots: string[]
+      networkAccess: boolean
+      excludeTmpdirEnvVar: boolean
+      excludeSlashTmp: boolean
+    }
 /** Open string: the catalog decides which efforts a model accepts. */
 export type ReasoningEffort = string
-
-export interface DynamicToolSpec {
-  type: 'function'
-  name: string
-  description: string
-  inputSchema: unknown
-}
-
-export interface ThreadStartParams {
-  model?: string | null
-  cwd?: string | null
-  approvalPolicy?: AskForApproval | null
-  sandbox?: SandboxMode | null
-  baseInstructions?: string | null
-  developerInstructions?: string | null
-  dynamicTools?: DynamicToolSpec[] | null
-  config?: Record<string, unknown> | null
-}
-
-export interface ThreadResumeParams {
-  threadId: string
-  model?: string | null
-  cwd?: string | null
-  approvalPolicy?: AskForApproval | null
-  sandbox?: SandboxMode | null
-  excludeTurns?: boolean
-}
 
 export interface Thread {
   id: string
   model: string | null
   cwd: string
   path: string | null
+  name?: string | null
   [key: string]: unknown
 }
 
@@ -91,28 +75,6 @@ export interface ThreadStartResponse {
   modelProvider: string
   reasoningEffort: ReasoningEffort | null
   [key: string]: unknown
-}
-
-export type ThreadResumeResponse = ThreadStartResponse
-
-export interface TurnStartParams {
-  threadId: string
-  input: UserInput[]
-  clientUserMessageId?: string | null
-  model?: string | null
-  effort?: ReasoningEffort | null
-}
-
-export interface TurnSteerParams {
-  threadId: string
-  input: UserInput[]
-  expectedTurnId: string
-  clientUserMessageId?: string | null
-}
-
-export interface TurnInterruptParams {
-  threadId: string
-  turnId: string
 }
 
 export type TurnStatus = 'completed' | 'interrupted' | 'failed' | 'inProgress'
@@ -148,18 +110,17 @@ export interface TokenUsageBreakdown {
   reasoningOutputTokens: number
 }
 
-export interface ThreadTokenUsage {
-  total: TokenUsageBreakdown
-  last: TokenUsageBreakdown
-  modelContextWindow: number | null
-}
-
 export type McpToolCallStatus = 'inProgress' | 'completed' | 'failed'
 export type DynamicToolCallStatus = 'inProgress' | 'completed' | 'failed'
 
 /** Items Bridge renders; any other `type` is surfaced as unsupported. */
 export type ThreadItem =
-  | { type: 'userMessage'; id: string; clientId: string | null; content: Array<{ type: string; text?: string }> }
+  | {
+      type: 'userMessage'
+      id: string
+      clientId: string | null
+      content: Array<{ type: string; text?: string; url?: string; path?: string; name?: string }>
+    }
   | { type: 'agentMessage'; id: string; text: string; phase: string | null }
   | { type: 'reasoning'; id: string; summary: string[]; content: string[] }
   | {
@@ -204,42 +165,3 @@ export interface ItemNotification {
   startedAtMs?: number
   completedAtMs?: number
 }
-
-/** Server→client notifications Bridge consumes, keyed by method. */
-export interface CodexNotificationMap {
-  'thread/started': { thread: Thread }
-  'turn/started': { threadId: string; turn: Turn }
-  'turn/completed': { threadId: string; turn: Turn }
-  'item/started': ItemNotification
-  'item/completed': ItemNotification
-  'item/agentMessage/delta': { threadId: string; turnId: string; itemId: string; delta: string }
-  'item/reasoning/summaryTextDelta': {
-    threadId: string
-    turnId: string
-    itemId: string
-    delta: string
-    summaryIndex: number
-  }
-  'item/reasoning/textDelta': { threadId: string; turnId: string; itemId: string; delta: string; contentIndex: number }
-  'thread/tokenUsage/updated': { threadId: string; turnId: string; tokenUsage: ThreadTokenUsage }
-  'thread/compacted': { threadId: string; turnId: string }
-  'model/rerouted': { threadId: string; turnId: string; fromModel: string; toModel: string; reason: string }
-  error: { error: TurnError; willRetry: boolean; threadId: string; turnId: string }
-  warning: { threadId: string | null; message: string }
-}
-
-export type CodexNotificationMethod = keyof CodexNotificationMap
-
-/** Server→client requests that must be answered (approval, dynamic tools…). */
-export type CodexServerRequestMethod =
-  | 'item/commandExecution/requestApproval'
-  | 'item/fileChange/requestApproval'
-  | 'item/permissions/requestApproval'
-  | 'item/tool/requestUserInput'
-  | 'item/tool/call'
-  | 'mcpServer/elicitation/request'
-  | 'account/chatgptAuthTokens/refresh'
-  | 'attestation/generate'
-  | 'currentTime/read'
-  | 'applyPatchApproval'
-  | 'execCommandApproval'

@@ -7,6 +7,7 @@ param(
     [Parameter(Mandatory)][string]$EvidenceDir,
     [int]$Port = 9357,
     [switch]$Warp,
+    [switch]$CpuOnly,
     [switch]$DeviceLoss,
     [switch]$ReducedAnimations,
     [switch]$SoftwareCef,
@@ -14,10 +15,31 @@ param(
     [switch]$Wait
 )
 $ErrorActionPreference = 'Stop'
+$launchOptions = @{}
+if ($CpuOnly) {
+    $Warp = $true
+    $SoftwareCef = $true
+    # The software CEF transport alone can still rasterize pages on a GPU.
+    $launchOptions.ArgumentList = @('--disable-gpu', '--disable-gpu-rasterization', '--use-angle=swiftshader')
+}
 if ($Warp -and $DeviceLoss) { throw '-Warp and -DeviceLoss select different GPUI devices; run them separately.' }
 $candidate = (Resolve-Path -LiteralPath $Exe).Path
-$bytes = [IO.File]::ReadAllBytes($candidate)
-if (![Text.Encoding]::UTF8.GetString($bytes).Contains('debug-native-acceptance-v1')) {
+function Test-DebugCandidate([string]$Path) {
+    # Keep a boundary overlap instead of decoding the whole executable.
+    $marker = 'debug-native-acceptance-v1'
+    $buffer = [byte[]]::new(256KB)
+    $stream = [IO.File]::OpenRead($Path)
+    try {
+        $tail = ''
+        while (($count = $stream.Read($buffer, 0, $buffer.Length)) -gt 0) {
+            $text = $tail + [Text.Encoding]::ASCII.GetString($buffer, 0, $count)
+            if ($text.Contains($marker)) { return $true }
+            $tail = $text.Substring([Math]::Max(0, $text.Length - $marker.Length + 1))
+        }
+        return $false
+    } finally { $stream.Dispose() }
+}
+if (!(Test-DebugCandidate $candidate)) {
     throw 'A debug native-acceptance candidate is required; release was not launched.'
 }
 $repo = Split-Path -Parent $PSScriptRoot
@@ -66,17 +88,22 @@ try {
     Set-AppEnvironment 'KAMIN_DEBUG_NO_ACTIVATE' '1'
     Set-AppEnvironment 'KAMIN_DEBUG_REDUCED_ANIMATIONS' $(if ($ReducedAnimations) { '1' } else { '0' })
     Set-AppEnvironment 'KAMIN_DEBUG_SOFTWARE_POLICY' $(if ($Warp) { '1' } else { '0' })
+    if ($device) {
+        # The product defaults to minimum-power. GPUI requires the default adapter
+        # policy for the explicit WARP and D3D11On12 debug instrumentation.
+        Set-AppEnvironment 'KAMIN_GPU_ADAPTER' 'default'
+    }
     Set-AppEnvironment 'KAMIN_DEBUG_D3D_DEVICE' $device
     Set-AppEnvironment 'KAMIN_CEF_FORCE_SW' $(if ($SoftwareCef) { '1' } else { $null })
     Set-AppEnvironment 'KAMIN_DEV_REPO' $repo
     $manifest = [ordered]@{ candidate_sha = (git -C $repo rev-parse HEAD); source_exe_sha256 = (Get-FileHash -LiteralPath $candidate).Hash;
        port = $Port; d3d_device = $(if ($device) { $device } else { 'default' }); reduced_animations = [bool]$ReducedAnimations;
-       software_cef = [bool]$SoftwareCef; with_host = [bool]$WithHost; no_activate = $true;
+       cpu_only_requested = [bool]$CpuOnly; software_cef = [bool]$SoftwareCef; with_host = [bool]$WithHost; no_activate = $true;
        started_utc = [DateTime]::UtcNow.ToString('o') }
     # This is the interactive acceptance GUI, not a background helper: Hidden
     # also hides GPUI's first window. KAMIN_DEBUG_NO_ACTIVATE shows it without
     # taking the foreground from the operator's current application.
-    $process = Start-Process -FilePath $candidate -WorkingDirectory $repo -PassThru -WindowStyle Normal `
+    $process = Start-Process @launchOptions -FilePath $candidate -WorkingDirectory $repo -PassThru -WindowStyle Normal `
         -RedirectStandardOutput (Join-Path $evidence 'stdout.log') -RedirectStandardError (Join-Path $evidence 'stderr.log')
     $manifest['pid'] = $process.Id
     $manifest | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $evidence 'manifest.json')

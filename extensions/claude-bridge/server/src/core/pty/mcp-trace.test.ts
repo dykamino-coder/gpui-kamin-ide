@@ -19,6 +19,29 @@ describe('MCP call trace', () => {
     expect(traceEnd('r')).toBeUndefined()
   })
 
+  it('separates permissions and task checks without counting either twice', () => {
+    traceStart('task', 0)
+    traceSent('task', 5)
+    traceAnswered(
+      'task',
+      { queuedMs: 1002, permissionWaitMs: 1000, toolMs: 2001, taskHookMs: 2000, totalMs: 3004 },
+      3012,
+    )
+    const phases = traceEnd('task', 3014)!
+    expect(phases).toMatchObject({ permissionWaitMs: 1000, clientQueuedMs: 2, taskHookMs: 2000, toolMs: 1 })
+    expect(Object.values(phases).reduce((sum, duration) => sum + duration, 0)).toBe(3014)
+  })
+
+  it('ignores invalid optional waits without losing valid totals', () => {
+    traceStart('bad-waits', 0)
+    traceSent('bad-waits', 1)
+    traceAnswered('bad-waits', { queuedMs: 3, permissionWaitMs: 4, toolMs: 5, taskHookMs: -1, totalMs: 9 }, 10)
+    const phases = traceEnd('bad-waits', 11)!
+    expect(phases).toMatchObject({ clientQueuedMs: 3, toolMs: 5 })
+    expect(phases).not.toHaveProperty('permissionWaitMs')
+    expect(phases).not.toHaveProperty('taskHookMs')
+  })
+
   it('reports nothing for a client host without timing or a malformed one', () => {
     traceStart('old', 0)
     traceSent('old', 1)

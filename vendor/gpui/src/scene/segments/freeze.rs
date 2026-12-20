@@ -17,8 +17,9 @@ impl Scene {
                 // scope получает отдельный эффект для каждого ordinal.
                 let ordinal = (entries.len() > 1).then_some(entry.ordinal);
                 let clips = group.scene.common_segment_clips(id, ordinal, &mapping);
-                let (scene, route) = group.scene.segment_commands(id, ordinal, scale, &mapping, extent, clips.as_ref());
+                let (mut scene, route) = group.scene.segment_commands(id, ordinal, scale, &mapping, extent, clips.as_ref());
                 let Some(route) = route else { continue; };
+                let hits = scene.hits.take();
                 let offset = (route.destination - route.source).scale(scale);
                 let index = groups.len() as u32 + 1;
                 let mut copy = Self::copy_group(group, scene, offset);
@@ -36,7 +37,7 @@ impl Scene {
                 let bounds = copy.bounds;
                 groups.push(copy);
                 copies.push(Group { index, route, bounds, clips: clips.clone(),
-                    atomic: group.scene.segment_capture.as_ref().is_some_and(|capture| capture.atomic) });
+                    atomic: group.scene.segment_capture.as_ref().is_some_and(|capture| capture.atomic), hits });
             }
             mapping.push(copies);
         }

@@ -114,11 +114,8 @@ mod tests {
             source: AnimationTimeSource::DocumentSnapshot,
             elapsed: std::time::Duration::ZERO,
             keyframe_samples: 0,
-            transition_samples: 10,
             time_dependent: false,
             keyframe_requested: false,
-            transition_requested: false,
-            hover_target_changed: false,
         };
         assert!(
             !samples_time(Some(frame)),

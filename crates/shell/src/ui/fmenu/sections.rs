@@ -1,9 +1,7 @@
 //! Секции файлового меню: встроенные пункты и вклады расширений.
-//!
-//! Тела секций перенесены из `file_menu` дословно (`plan/100-refactor-250.md`).
 
-use crate::host::events::EdEvent;
-use crate::host::events::ShellEvent;
+use crate::events::EdEvent;
+use crate::events::ShellEvent;
 pub(crate) use crate::ui::fmenu::contrib::contributed_items;
 use crate::ui::fmenu::items::{
     FA_COPY, FA_CUT, FA_LINK, FA_NEW_FILE, FA_NEW_FOLDER, FA_PASTE, FA_PEN, FA_ROUTE, FA_TRASH,

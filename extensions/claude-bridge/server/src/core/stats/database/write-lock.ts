@@ -23,6 +23,9 @@ import { warnLog } from '../../logging'
 //    сразу — вложенный вызов не может заблокировать сам себя.
 
 import { AsyncLocalStorage } from 'node:async_hooks'
+import { registeredTimers } from '../../utils/registered-timers'
+
+const { clearInterval, clearTimeout, setInterval, setTimeout } = registeredTimers('core.stats.database.write-lock')
 
 export class WriteQueueFullError extends Error {
   constructor(limit: number) {
@@ -78,6 +81,7 @@ let head: Job | null = null
 let headWatch: ReturnType<typeof setInterval> | null = null
 
 /** Test/ops hook: adjust the queue limits. */
+/** @lintignore Used only through a dynamic import, which knip does not follow. */
 export function configureStatsWriteQueue(next: Partial<typeof limits>): void {
   Object.assign(limits, next)
 }

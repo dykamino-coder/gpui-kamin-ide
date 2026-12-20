@@ -4,8 +4,8 @@
 //! Кого сюда зовут — решает `state/events/dispatch.rs`; связку
 //! «вариант события → модуль» проверяет `scripts/check_event_routing.py`.
 
-use crate::host::events::EdEvent;
-use crate::host::events::TreeEvent;
+use crate::events::EdEvent;
+use crate::events::TreeEvent;
 use crate::host_link::{self, ShellEvent};
 use gpui::Context;
 
@@ -161,24 +161,28 @@ impl RootView {
             }
             ShellEvent::Ed(EdEvent::OpenFileAt(path, line)) => {
                 self.reveal_file_panel();
-                host_link::request_read_file(self.tx.clone(), path, Some(line));
+                host_link::request_read_file(self.tx.clone(), path, Some((line, 1)));
             }
-            ShellEvent::Ed(EdEvent::FileOpened(path, text, target)) => {
+            ShellEvent::Ed(EdEvent::OpenTextLocation(path, line, column)) => {
+                self.reveal_file_panel();
+                host_link::request_read_file(self.tx.clone(), path, Some((line, column)));
+            }
+            ShellEvent::Ed(EdEvent::FileOpened(path, document, target)) => {
                 // Успешное чтение снимает прежнюю карточку ошибки
-                if !text.is_empty() {
+                if document.base.is_some() || !document.text.is_empty() {
                     self.ed.editor_errors.remove(&path);
                 }
                 // Уже открыт → просто активировать таб (как оригинал);
                 // иначе создать в render (нужен window). target = строка
                 // из поиска → goto в render (scroll-to-line).
-                if let Some(line) = target {
-                    self.ed.pending_goto = Some((path.clone(), line));
+                if let Some((line, column)) = target {
+                    self.ed.pending_goto = Some((path.clone(), line, column));
                 }
                 if let Some(i) = self.ed.editor_tabs.iter().position(|t| t.path == path) {
                     self.ed.editor_active = i;
                     self.ed.tabs_reveal_active = true;
                 } else {
-                    self.ed.pending_editor = Some((path, text));
+                    self.ed.pending_editor = Some((path, document));
                 }
             }
             ShellEvent::Ed(EdEvent::ToggleFileTabsOverflow) => {

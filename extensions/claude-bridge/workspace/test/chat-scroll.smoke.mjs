@@ -1,10 +1,9 @@
 import './linux-browser-only.mjs'
 import assert from 'node:assert/strict'
-import { createServer } from 'node:http'
-import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { test } from 'node:test'
 import { chromium } from 'playwright'
+import { serveShippedPage } from './shipped-page.mjs'
 import { WorkspaceAuth, startWorkspaceServer, createAppAssetHandler, withWorkspaceShell } from '../dist/index.js'
 
 // Synthetic prose only. Both production bundles run in Linux Chromium; the
@@ -23,10 +22,11 @@ test('long assistant prose stays complete and readable across streaming and cano
   const replay = { kind: 'event', channel: 'jsonl-entries', args: [tab.id, [user]] }
   const replies = {
     'get-version': 'fixture', 'get-config': { serverUrl: 'ws://fixture.invalid', token: '[fixture]', cwd: '/workspace' },
-    'tab:list': [tab], 'tab:get-active': tab.id, 'tabs:restore-state': [], 'session:get-saved': [],
+    'tab:list': [tab], 'tab:list-snapshot': { revision: 1, tabs: [tab] }, 'tab:get-active': tab.id, 'tabs:restore-state': [], 'session:get-saved': [],
     'layout:get': {}, 'skills:list': [], 'vscode:is-available': false, 'mcp:status': [],
     'get-editor-selection': null, 'bridge:server-version': null, 'get-machine-id': 'scroll-fixture',
     'hooks:list-pending-plugin-approvals': [], 'base-prompt:get': '', 'notifications:get': {}, 'terminal:get-prefs': {},
+    'view:start': { config: { serverUrl: 'ws://fixture.invalid', token: '[fixture]', cwd: '/workspace' }, tabs: [tab], persisted: [], activeTabId: tab.id },
   }
   let webView
   const server = await startWorkspaceServer({ port: 0,
@@ -42,9 +42,7 @@ test('long assistant prose stays complete and readable across streaming and cano
     } } }), serveApp: await createAppAssetHandler(fileURLToPath(new URL('../../webview/dist/browser/', import.meta.url))),
   })
   t.after(() => server.close())
-  const html = await readFile(new URL('../../../../builtin-extensions/claude-bridge/chat.html', import.meta.url), 'utf8')
-  const native = createServer((req, res) => { res.setHeader('Content-Type', 'text/html'); res.end(html) })
-  await new Promise(resolve => native.listen(0, '127.0.0.1', resolve))
+  const native = await serveShippedPage()
   t.after(() => new Promise(resolve => native.close(resolve)))
   const browser = await chromium.launch({ headless: true })
   t.after(() => browser.close())
@@ -97,13 +95,40 @@ test('long assistant prose stays complete and readable across streaming and cano
         const entry = window.__jsonlEntries?.['scroll-tab']?.find(e => e.message?.id === 'scroll-message')
         return entry?.__streaming === undefined && JSON.stringify(entry.message.content) === JSON.stringify(expected)
       }, blocks)
-      // Thinking is readable text too, marked by a lightbulb; the answer is the direct children.
+      // Prose stays outside the steps. Opening the steps also opens their thoughts.
       const prose = page.locator('.jsonl-entry-assistant > .block-text')
-      const thinking = page.locator('.jsonl-entry-assistant .block-thinking')
+      const steps = page.locator('.turn-steps-summary')
+      const thinking = page.locator('.turn-steps-body .block-thinking')
+      assert.equal(await thinking.count(), 0, 'collapsed steps hide thinking')
+      assert.equal(await prose.count(), 3, 'collapsed steps keep every prose block visible')
+      await steps.click()
+      await thinking.scrollIntoViewIfNeeded()
+      await page.waitForFunction(
+        text => document.querySelector('.turn-steps-body .block-thinking .block-text')?.innerText === text,
+        blocks[0].thinking,
+      )
+      assert.equal(await thinking.locator('.fa-brain').count(), 1)
+      assert.equal(await thinking.locator('.block-text').isVisible(), true, 'opening steps reveals thinking without another click')
       assert.equal(await thinking.locator('.block-text').innerText(), blocks[0].thinking)
-      assert.equal(await thinking.locator('.fa-lightbulb').count(), 1)
-      assert.equal((await thinking.innerText()).trim(), blocks[0].thinking, 'no label, no collapsed teaser')
-      await page.waitForFunction(markers => markers.every(marker => document.querySelector('#content-area').innerText.includes(marker)), markers)
+      await thinking.locator('summary').click()
+      assert.equal(await thinking.locator('.block-text').isVisible(), false, 'individual thoughts can still be folded')
+      await steps.click()
+      assert.equal(await prose.count(), 3, 'folding steps keeps prose visible')
+      // Offscreen entries use content-visibility:auto, so the whole feed's
+      // innerText deliberately excludes prose that has not been laid out.
+      // Read each paragraph in view rather than requiring all pages at once.
+      // Release bottom-follow with real reader input first: toggling the
+      // thoughts schedules a bottom snap, which can otherwise race a test's
+      // programmatic scroll. Target the opening paragraph, not a multi-screen
+      // prose block whose centre need not contain its opening marker.
+      await page.locator('.chat-panel').hover()
+      await page.mouse.wheel(0, -450)
+      for (let i = 0; i < markers.length; i++) {
+        await prose.nth(i).locator('p').first().scrollIntoViewIfNeeded()
+        await page.waitForFunction(({ index, marker }) =>
+          document.querySelectorAll('.jsonl-entry-assistant > .block-text')[index]?.innerText.includes(marker),
+        { index: i, marker: markers[i] })
+      }
       const texts = await prose.allTextContents()
       assert.equal(texts.length, 3)
       for (const marker of markers) assert.equal(texts.join('\n').split(marker).length - 1, 1)

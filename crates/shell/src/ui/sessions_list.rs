@@ -8,7 +8,7 @@
 //! Hover-поповеры (deferred pill): сессия=rename/disconnect/delete (+ pin инлайн),
 //! группа=add/delete. RMB=полное контекст-меню. time/drag — след. итерация.
 
-pub use crate::ui::sessions::actions::{activate_session, menu_data};
+pub use crate::ui::sessions::actions::menu_data;
 pub use crate::ui::sessions::pill::{anchor_for, overlay_pill};
 pub use crate::ui::sessions::pill_menu::{
     project_actions_pill, project_actions_pill_width, session_actions_pill,
@@ -58,7 +58,7 @@ pub fn sessions_sidebar(
         .flex()
         .flex_col()
         .pt(px(m::SPACE_2))
-        .text_size(px(m::FS_SM));
+        .text_size(px(m::SIDEBAR_FONT_SIZE));
 
     // actions
     root = root.child(
@@ -67,7 +67,7 @@ pub fn sessions_sidebar(
             .flex_col()
             .px(px(m::SPACE_2))
             .pb(px(m::SPACE_2))
-            .pt(px(4.0))
+            .pt(px(m::SPACE_1))
             // Порядок, подписи и иконки — как в меню «+» титлбара
             // (`overlay/layers/menus_session.rs`): сессия В ПАПКЕ (нативный
             // пикер) первой, без папки — второй
@@ -89,12 +89,12 @@ pub fn sessions_sidebar(
         div()
             // `.header { flex-shrink: 0 }`
             .flex_shrink_0()
-            .pl(px(12.0))
-            .pr(px(8.0))
-            .py(px(8.0))
+            .pl(px(m::SPACE_3))
+            .pr(px(m::SPACE_2))
+            .py(px(m::SPACE_2))
             .text_size(px(m::FS_XS))
             // `letter-spacing: 0.08em` (`SessionsMode.module.css:49`) —
-            // трекинг появился вендорным патчем ц.31
+            // трекинг даёт вендорный патч
             .letter_spacing(px(m::FS_XS * 0.08))
             .font(crate::ui::typo::ss01(gpui::FontWeight::MEDIUM))
             .text_color(rgba(p.text_muted))
@@ -104,16 +104,16 @@ pub fn sessions_sidebar(
     let Some(snap) = snap else {
         // Пока снапшот не пришёл, рисуем ТО ЖЕ пустое состояние, что и при
         // нулевом списке: отдельного «Loading sessions…» у оригинала нет
-        // (`SessionsMode.tsx:23-25`) — ревью ц.13
+        // (`SessionsMode.tsx:23-25`)
         return root
             .child(
                 // `.empty` — ребёнок `.list` (`SessionsMode.tsx:22-24`):
-                // его левый инсет 4 (`.list`) + 12 = 16 (ревью ц.16)
+                // его левый инсет 4 (`.list`) + 12 = 16
                 div().pl(px(m::SPACE_1)).pr(px(m::SPACE_1)).child(
                     div()
                         .px(px(m::SPACE_3))
                         .py(px(m::SPACE_3))
-                        .text_size(px(m::FS_SM))
+                        .text_size(px(m::SIDEBAR_FONT_SIZE))
                         .text_color(rgba(p.text_muted))
                         .child("No projects yet. Open a folder or start a session."),
                 ),
@@ -123,7 +123,6 @@ pub fn sessions_sidebar(
     let active = snap.active_session_id.clone().unwrap_or_default();
     crate::ui::sessions::status_dot::retain_known(snap.sessions.iter().map(|s| s.id.as_str()));
 
-    // list: `padding: 0 var(--space-1) var(--space-2)` (оригинал)
     let mut list = div()
         .flex_1()
         .min_h(px(0.))
@@ -135,12 +134,7 @@ pub fn sessions_sidebar(
         .min_w(px(0.))
         .flex()
         .flex_col()
-        .pl(px(m::SPACE_1))
-        // Шире справа: скроллбар лежит поверх контента и прилипал к
-        // бейджам-кружочкам счётчиков — отделяем зазором (юзер).
-        .pr(px(m::SPACE_3))
-        .pb(px(m::SPACE_2))
-        // Внешний хэндл: Tab-фокус прокручивает список к строке (BR-29B)
+        // Внешний хэндл: Tab-фокус прокручивает список к строке
         .overflow_y_scrollbar_with(scroll);
     crate::ui::focus_ring::reveal_in(scroll, "srow:");
 
@@ -181,8 +175,8 @@ pub fn sessions_sidebar(
         let project_empty = act.is_empty() && inact.is_empty();
         any = true;
         // Активные — в порядке СОЗДАНИЯ (`sessions.ts:65`: «selecting a
-        // session must NOT reorder the list»); алфавит был нашей отсебятиной
-        // (ревью ц.16). Неактивные — по дате, свежие сверху.
+        // session must NOT reorder the list»); алфавит был нашей отсебятиной.
+        // Неактивные — по дате, свежие сверху.
         act.sort_by(|a, b| a.created_at.total_cmp(&b.created_at));
         inact.sort_by(|a, b| b.last_opened.total_cmp(&a.last_opened));
         let is_collapsed = !expanded.contains(&project.id);

@@ -56,7 +56,7 @@ test('documented Rspack HMR path preserves refresh state and resets changed hook
     assert.equal(await page.evaluate(() => window.kaminBridge.getVersion()), 'fixture')
     await fixture.tool('preview_unmount', {})
     await page.getByRole('region', { name: 'Preview', exact: true }).waitFor({ state: 'hidden' })
-    assert.deepEqual(errors.filter(error => error !== 'Unsupported workspace invoke: get-editor-selection'), [])
+    assert.deepEqual(errors, [])
   } catch (error) {
     t.diagnostic(JSON.stringify({ errors, diagnostics, sockets, preview: await page.locator('.workspace-preview').innerText() }))
     throw error

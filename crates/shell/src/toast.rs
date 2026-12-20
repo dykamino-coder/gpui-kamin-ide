@@ -17,7 +17,7 @@ use stack::{ensure_ticker, publish_overflow, pump_queue, relayout, room_for, slo
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use win32::move_window;
 
 use gpui::prelude::*;
@@ -108,7 +108,7 @@ pub(crate) fn fallback_area(cx: &App) -> (f32, f32, f32, f32) {
 }
 
 /// Выход начался: gpui уже закрыл свои окна, а новое окно тоста никто не закроет,
-/// и выход ждал бы его до предела платформы (INC-2026-0122).
+/// и выход ждал бы его до предела платформы.
 static QUITTING: AtomicBool = AtomicBool::new(false);
 
 /// Выход: новые тосты не открываются, очередь и стопка забыты — окна закрывает gpui.
@@ -215,7 +215,7 @@ pub fn close(id: u64, cx: &mut App) {
 
 /// Главное окно закрыто, остались только тосты — закрыть и их. gpui выходит
 /// из цикла лишь без окон, и открытый тост держал процесс до своего
-/// авто-закрытия (до 8 с, INC-2026-0122).
+/// авто-закрытия (до 8 с).
 pub fn close_all_if_alone(cx: &mut App) {
     let handles: Vec<AnyWindowHandle> = {
         let Ok(mut inner) = STATE.lock() else { return };
@@ -239,9 +239,4 @@ pub(crate) static TICKER: LazyLock<Mutex<bool>> = LazyLock::new(|| Mutex::new(fa
 /// Сколько прошло с учётом пауз — доля 1.0 значит «пора закрывать».
 pub fn progress(elapsed: Duration) -> f32 {
     (elapsed.as_secs_f32() / AUTO_DISMISS.as_secs_f32()).clamp(0.0, 1.0)
-}
-
-/// Момент старта — вынесен, чтобы `ToastView` не тянул `Instant` в API.
-pub fn now() -> Instant {
-    Instant::now()
 }

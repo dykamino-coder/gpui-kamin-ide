@@ -17,13 +17,13 @@ pub(super) fn fit_local_image(
     src: &str,
     e: &Element,
     local: Option<&str>,
-    d: gpui::Div,
+    mut d: gpui::Div,
     image: gpui::Img,
     vectorize: impl Fn(gpui::Img, f32, f32) -> gpui::Img,
     sizing: &PictureSizing<'_>,
     vcx: ValueCx<'_>,
 ) -> AnyElement {
-    let (picture, узкая) = sizing.picture();
+    let (picture, constrained_box) = sizing.picture();
     let mut image = draw(image, picture, vectorize);
     image = match e.style.used().reset_shapes.object_fit.as_deref() {
         Some("cover") => image.object_fit(gpui::ObjectFit::Cover),
@@ -33,7 +33,21 @@ pub(super) fn fit_local_image(
         _ => image.object_fit(gpui::ObjectFit::Fill),
     };
     let (sub_w, sub_h) = sizing.sub;
-    let mut d = match узкая {
+    let mut d = match constrained_box {
+        Some((w, h))
+            if matches!(
+                e.style.used().reset_box_layout.width,
+                None | Some(Len::Auto)
+            ) && matches!(
+                e.style.used().reset_box_layout.height,
+                None | Some(Len::Auto)
+            ) =>
+        {
+            // `size` is the replaced content box; padding and borders remain
+            // outside it, including when a percentage bound was resolved here.
+            d.style().content_box = Some(true);
+            d.w(px(w)).h(px(h))
+        }
         Some((w, h)) => d.w(px(w + sub_w)).h(px(h + sub_h)),
         None => d,
     };
@@ -41,7 +55,7 @@ pub(super) fn fit_local_image(
         &mut d,
         &BoxStyle::shared(e.style.used()),
         sizing.ratio(),
-        узкая.is_some(),
+        constrained_box.is_some(),
         vcx,
     );
     if fills_holder {
@@ -205,10 +219,15 @@ fn position(
     vcx: ValueCx<'_>,
 ) -> gpui::Img {
     if let Some(position) = style.reset_shapes.object_position {
-        image = image.object_position(gpui::point(
-            crate::paint::apply::len_to_gpui(position.x.unwrap_or(Len::Pct(0.5)), vcx),
-            crate::paint::apply::len_to_gpui(position.y.unwrap_or(Len::Pct(0.5)), vcx),
-        ));
+        // The image's style keeps the math function lengths of its position.
+        let (at, leases) = gpui::MathLength::collect_leases(|| {
+            gpui::point(
+                crate::paint::apply::len_to_gpui(position.x.unwrap_or(Len::Pct(0.5)), vcx),
+                crate::paint::apply::len_to_gpui(position.y.unwrap_or(Len::Pct(0.5)), vcx),
+            )
+        });
+        image = image.object_position(at);
+        crate::paint::apply::keep_math_leases(&mut image, leases);
     }
     image
 }

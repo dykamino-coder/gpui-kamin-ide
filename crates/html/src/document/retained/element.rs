@@ -34,6 +34,10 @@ pub(super) struct Retained {
     laid_out: Option<gpui::ElementPlace>,
     checked: Option<super::prepared::CheckedRoot>,
     layout_inputs: gpui::RetainedLayoutInputs,
+    /// No replay candidate: the tree is built at `request_layout`, where the
+    /// hover the window shows is known (`Builder::build`).
+    unbuilt: bool,
+    deferred: Option<std::ops::Range<usize>>,
 }
 
 impl Retained {
@@ -62,22 +66,16 @@ impl Retained {
                 laid_out: Some(prepared.parent),
                 checked: Some(prepared.checked),
                 layout_inputs: prepared.layout_inputs,
+                unbuilt: false,
+                deferred: None,
             };
         }
-        let (tree, flow) = if candidate {
-            (None, None)
-        } else {
-            slot.builds.set(slot.builds.get() + 1);
-            slot.inside_draw.set(slot.inside_draw.get() + 1);
-            let (tree, flow) = builder.build(true, false);
-            (Some(tree), flow)
-        };
         Self {
             slot,
             key,
             builder,
-            tree,
-            flow,
+            tree: None,
+            flow: None,
             scheduled: 0,
             replay: false,
             same_prepaint: false,
@@ -86,6 +84,8 @@ impl Retained {
             laid_out: None,
             checked: None,
             layout_inputs: Default::default(),
+            unbuilt: !candidate,
+            deferred: None,
         }
     }
 }
@@ -117,7 +117,21 @@ impl Element for Retained {
         window: &mut Window,
         cx: &mut App,
     ) -> (LayoutId, ()) {
-        (self.request_viewport_layout(window, cx), ())
+        self.builder
+            .work
+            .called(crate::why::root::Work::RequestLayout);
+        if crate::why::enabled() {
+            self.builder.work.layout_call(window.paint_pass_id());
+        }
+        let id = {
+            let _phase = self
+                .builder
+                .phases
+                .enter(crate::why::root::Phase::RequestLayout);
+            self.request_viewport_layout(window, cx)
+        };
+        self.builder.phases.requested(window.scale_factor());
+        (id, ())
     }
 
     fn prepaint(
@@ -129,6 +143,8 @@ impl Element for Retained {
         window: &mut Window,
         cx: &mut App,
     ) {
+        self.builder.work.called(crate::why::root::Work::Prepaint);
+        let _phase = self.builder.phases.prepaint();
         let Some(id) = id else { return };
         if let Some(root) = &self.builder.state.root_scroll {
             root.hosted.set(true);
@@ -157,11 +173,21 @@ impl Element for Retained {
         window: &mut Window,
         cx: &mut App,
     ) {
+        self.builder.work.called(crate::why::root::Work::Paint);
+        let _phase = self.builder.phases.enter(crate::why::root::Phase::Paint);
         let Some(id) = id else { return };
         self.paint_record(id, window, cx);
-        if let Some((bars, hits)) = self.root_bars.take() {
-            bars.paint(&hits, window);
+        // A built frame's scroller prepaint recorded the root already.
+        if let Some(root) = (self.builder.state.root_scroll.as_ref()).filter(|_| self.replay) {
+            crate::why::rebuilds::root_scroll(&root.handle);
         }
+        let phases = self.builder.phases.exclusive_now();
+        kamin_style::journal::window_frame(!self.replay, phases);
+        self.builder.state.scrolling.painted(!self.replay);
+        if let Some((bars, hits)) = self.root_bars.take() {
+            bars.paint(&hits, window, cx);
+        }
+        self.builder.phases.painted();
     }
 }
 

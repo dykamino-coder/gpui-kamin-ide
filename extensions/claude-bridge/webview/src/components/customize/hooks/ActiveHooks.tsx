@@ -144,11 +144,7 @@ function SessionHooks({ sessionId }: { sessionId?: string }): JSX.Element {
         )}
         {!loading && !loadError && filtered.length === 0 && (
           <EmptyState
-            icon="fa-link"
-            title={!sessionId ? 'No connected chat' : flatHooks.length === 0 ? 'No active hooks.' : 'No hooks match the filter.'}
-            hint={!sessionId ? 'Connect a chat to see its active hooks.' : flatHooks.length === 0
-              ? <>Click <b>+ New hook</b>, install a template from the <b>Library</b> tab, or edit <code>~/.claude/settings.json</code> directly.</>
-              : 'Adjust the search query.'}
+            title={!sessionId ? 'No connected chat.' : flatHooks.length === 0 ? 'No active hooks.' : 'No hooks match the filter.'}
           />
         )}
         {sortedGroups.map(([gkey, g]) => (
@@ -200,8 +196,13 @@ function SessionHooks({ sessionId }: { sessionId?: string }): JSX.Element {
                   { confirmLabel: 'Delete', isDanger: true },
                 )
                 if (!ok) return
-                await bridge.hooksDelete(selected.event, idx.matcherIdx, idx.handlerIdx)
-                setSelectedKey(null)
+                try {
+                  const result = await bridge.hooksDelete(selected.event, idx.matcherIdx, idx.handlerIdx)
+                  if (!result.ok) throw new Error(result.error ?? 'Hook not found')
+                  setSelectedKey(current => current === selectedKey ? null : current)
+                } catch (error) {
+                  showToast({ type: 'error', title: 'Delete failed', message: String(error), duration: 5000 })
+                }
                 refresh()
               }}
             />

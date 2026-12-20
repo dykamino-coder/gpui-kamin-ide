@@ -1,10 +1,8 @@
 //! Шапка панели Problems: счётчики ошибок и предупреждений, фильтры.
-//!
-//! Блок перенесён как есть (`plan/100-refactor-250.md`).
 
 use crate::colors::rgba;
 use crate::host_link::ShellEvent;
-use crate::ui::problems_parts::count_btn;
+use crate::ui::problem_filters::count_btn;
 use gpui::prelude::*;
 use gpui::{div, px};
 use kamin_metrics as m;

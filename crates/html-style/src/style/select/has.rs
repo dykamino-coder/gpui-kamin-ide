@@ -6,6 +6,8 @@
 //! Вложенный `:has()` запрещён, поэтому циклов нет; `shadow_marks` — то же для
 //! хоста по его дереву теней.
 
+mod prepared;
+use prepared::prepared_arg;
 mod candidates;
 mod collect;
 mod index;
@@ -110,6 +112,7 @@ pub(super) fn has_id(arg: &str) -> u64 {
 
 /// Разобранный аргумент `:has()`: части списка, каждая с ведущим
 /// комбинатором, уже пришитым якорем-стражем к самому левому компаунду.
+#[derive(Clone)]
 pub struct HasArg {
     pub id: u64,
     /// (свой ли уровень: `+`/`~` - братья, иначе поддерево; селектор).
@@ -138,6 +141,7 @@ fn attach_anchor(mut sel: &mut Selector, lead: char) {
         id: None,
         classes: vec![],
         attrs: vec![crate::style::css::AttrSel {
+            namespace: None,
             name: HAS_SENTINEL.to_string(),
             op: None,
             ci: false,

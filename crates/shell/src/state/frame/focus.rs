@@ -1,6 +1,4 @@
 //! Фокус кадра: шаг табуляции, замер строки для probe, кольца фокуса.
-//!
-//! Кусок `render` вынесен как есть (`plan/100-refactor-250.md`): порядок вызовов в кадре прежний.
 
 use crate::state::consts::UI_FONT;
 use crate::state::model::RootView;
@@ -8,18 +6,20 @@ use gpui::{Context, Window, px};
 
 impl RootView {
     pub(crate) fn frame_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(view) = self.pending_keyboard_view.take() {
+            #[cfg(windows)]
+            crate::web::focus_mounted_view(&view, window, cx);
+            #[cfg(not(windows))]
+            let _ = view;
+        }
         // Апдейт готов к установке: закрываем окно ШТАТНО — main() после
         // цикла сделает web::shutdown(), CEF-кэш останется чистым.
         if self.pending_quit {
             self.pending_quit = false;
-            // Последний лейаут активной сессии — синхронно, до убийства хоста
-            // Job'ом (иначе «лейаут не тот, каким оставил» после перезагрузки).
-            self.persist_active_session_layout_sync();
             window.remove_window();
             return;
         }
-        // `:focus-visible`: снимок фокуса на кадр + чеканка новых хэндлов
-        // (рисующие функции не получают ни `cx`, ни `window`)
+        // Выполнить отложенный шаг до кадрового снимка `:focus-visible`.
         if let Some(forward) = self.pending_focus_step.take() {
             if forward {
                 window.focus_next(cx);
@@ -71,9 +71,6 @@ impl RootView {
             );
             crate::probe::registry::record_shape(req.text, w);
         }
-        crate::ui::focus_ring::begin_frame(window);
-        if crate::ui::focus_ring::flush(cx) {
-            cx.notify();
-        }
+        crate::ui::focus_ring::begin_frame(window, cx);
     }
 }

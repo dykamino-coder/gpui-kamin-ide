@@ -2,44 +2,45 @@
 // Per-token Sync API — stores user-level and project-level files for sessions
 // ============================================================================
 
+import { tokenHash } from '@kamin/bridge-host/sync-namespace'
 import { Hono } from 'hono'
 import crypto from 'crypto'
 import fs from 'fs'
 import fsp from 'fs/promises'
 import path from 'path'
 import { debugLog, warnLog } from '../logging'
-import type { SyncUserData, SyncProjectData } from '../pty/types'
+import type { SyncUserData, SyncProjectData } from '../types/pty'
 import { getAllSessions } from '../pty/session-core'
-import { requestMaintenanceSubmission } from '../pty/session-input-coordinator'
-import { refreshSessionSkills } from '../pty/session-settings'
 import { resolveToken } from '../auth/tokens'
 import { withProjectSyncLock, withUserSyncLock } from './lock'
-import { getProjectSyncDir, getUserSyncDir, prepareSyncStorage, resolveSyncBase } from './storage'
+import { getUserSyncDir, publishedProjects, publishedFileRoot, prepareSyncStorage } from './storage'
 
+export { tokenHash }
 export { getProjectSyncDir, getUserSyncDir } from './storage'
 import { writePluginModuleTree } from './plugin-modules'
 import { readSkillsReloadTelemetry, recordSkillsSnapshot } from './skills-reload-telemetry'
-import type { SkillsReloadContext } from './skills-reload-telemetry'
+import { fileMapEqual, readFileMap } from './read-file-map'
+import { writeFileMap } from './write-file-map'
+import { configurationTransaction } from './configuration-transaction'
+import { refreshUserConfigurations } from './refresh-configurations'
+import { SYNC_MAX_BODY_BYTES, SYNC_MAX_NODES } from '@kamin/bridge-contracts/component-limits'
+import { sendToClient } from '../pty/session-io'
 
 // ---------------------------------------------------------------------------
 // Constants
 // ---------------------------------------------------------------------------
 
 const TOKEN_HASH_RE = /^[a-f0-9]{16}$/
-const MAX_SYNC_BODY_BYTES = 10 * 1024 * 1024
+// Shared with the publishing client, which keeps every body within them.
+const MAX_SYNC_BODY_BYTES = SYNC_MAX_BODY_BYTES
 const MAX_SYNC_STRING_BYTES = 1024 * 1024
-const MAX_SYNC_NODES = 25_000
+const MAX_SYNC_NODES = SYNC_MAX_NODES
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
 
-/** First 16 chars of sha256(token) — deterministic, safe for dir names */
-export function tokenHash(token: string): string {
-  return crypto.createHash('sha256').update(token).digest('hex').slice(0, 16)
-}
-
-async function requireOwnedToken(c: import('hono').Context): Promise<Response | null> {
+export async function requireOwnedToken(c: import('hono').Context): Promise<Response | null> {
   const hash = c.req.param('tokenId')
   if (!hash || !TOKEN_HASH_RE.test(hash)) return c.json({ error: 'Invalid tokenId' }, 400)
   const auth = c.req.header('Authorization') || ''
@@ -131,24 +132,6 @@ function validateSnapshotShape(root: unknown): void {
   }
 }
 
-/** Write a Record<relativePath, content> into a directory. Async so the sync
- *  upload handler (fires on every client poll) doesn't block the event loop on
- *  a recursive mkdir+write over the whole skills/agents/commands tree. */
-async function writeFileMap(baseDir: string, files: Record<string, string>): Promise<void> {
-  // A sync payload is a complete snapshot, not an additive patch. Removing the
-  // old tree first is what makes disable/uninstall/delete visible instead of
-  // leaving stale components discoverable forever.
-  await fsp.rm(baseDir, { recursive: true, force: true })
-  for (const [relPath, content] of Object.entries(files)) {
-    if (typeof content !== 'string' || !relPath || relPath.includes('\\')) continue
-    const fullPath = path.resolve(baseDir, relPath)
-    const relative = path.relative(path.resolve(baseDir), fullPath)
-    if (!relative || relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) continue
-    await fsp.mkdir(path.dirname(fullPath), { recursive: true })
-    await fsp.writeFile(fullPath, content, 'utf-8')
-  }
-}
-
 function safePluginDirName(pluginId: string): string {
   const slug = pluginId.replace(/[^a-zA-Z0-9_.-]/g, '-') || 'plugin'
   return `${slug}-${crypto.createHash('sha256').update(pluginId).digest('hex').slice(0, 8)}`
@@ -173,8 +156,14 @@ async function writePluginSnapshots(userDir: string, plugins: SyncUserData['plug
     const modules = await writePluginModuleTree(root, plugin)
     if (modules.length > 0) debugLog('[sync] Plugin hooks modules synced', { plugin: pluginId, modules })
     await writeFileMap(path.join(root, 'skills'), plugin.skills ?? {})
+    await writeFileMap(path.join(root, 'rules'), plugin.rules ?? {})
     await writeFileMap(path.join(root, 'agents'), plugin.agents ?? {})
     await writeFileMap(path.join(root, 'commands'), plugin.commands ?? {})
+    await fsp.writeFile(
+      path.join(root, '.bridge-component-sources.json'),
+      JSON.stringify(plugin.componentSources ?? {}),
+      'utf-8',
+    )
     await writeFileMap(path.join(root, 'workflows'), plugin.workflows ?? {})
     await writeFileMap(path.join(root, 'output-styles'), plugin.outputStyles ?? {})
     await writeFileMap(path.join(root, 'themes'), plugin.themes ?? {})
@@ -182,24 +171,6 @@ async function writePluginSnapshots(userDir: string, plugins: SyncUserData['plug
     index.push({ id: pluginId, dirName, sourceRoot: plugin.sourceRoot, hooks: plugin.hooks ?? {} })
   }
   await fsp.writeFile(path.join(userDir, 'plugins.json'), JSON.stringify(index, null, 2), 'utf-8')
-}
-
-/**
- * After a live skills upload, make the freshly-synced skills visible in
- * already-running sessions for this token WITHOUT a restart. Rebuild the exact
- * session-local user + project overlay, then leave `/reload-skills` pending in
- * the PTY coordinator. It runs only at an attached, clean, prompt-ready boundary.
- */
-/** Compare an incoming {relPath: content} map against what's already on disk —
- *  used to skip the /reload-skills injection when a sync upload didn't actually
- *  change anything (the client re-uploads on a poll, so most uploads are no-ops). */
-async function fileMapEqual(dir: string, incoming: Record<string, string>): Promise<boolean> {
-  const current = await readFileMap(dir)
-  const ck = Object.keys(current),
-    ik = Object.keys(incoming)
-  if (ck.length !== ik.length) return false
-  for (const k of ik) if (current[k] !== incoming[k]) return false
-  return true
 }
 
 export interface SkillsSnapshotUpdate {
@@ -213,55 +184,32 @@ export interface SkillsSnapshotUpdate {
 export async function syncSkillsSnapshot(
   skillsDir: string,
   incoming: Record<string, string> | undefined,
+  previous = skillsDir,
 ): Promise<SkillsSnapshotUpdate> {
   if (incoming === undefined) return { present: false, changed: false, count: 0 }
-  const changed = !(await fileMapEqual(skillsDir, incoming))
-  if (changed) await writeFileMap(skillsDir, incoming)
+  const changed = !(await fileMapEqual(previous, incoming))
+  if (changed || previous !== skillsDir) await writeFileMap(skillsDir, incoming)
   return { present: true, changed, count: Object.keys(incoming).length }
 }
 
-function reloadSkillsForRunningSessions(tokenId: string, telemetry: SkillsReloadContext, projectPath?: string): void {
-  for (const s of getAllSessions()) {
-    if (s.bearerHash !== tokenId || s.state !== 'running') continue
-    if (projectPath && s.cwd !== projectPath) continue
-    let overlayRefreshed = true
-    try {
-      refreshSessionSkills(s.settingsDir, tokenId, s.cwd || undefined)
-    } catch {
-      overlayRefreshed = false /* pending reload still refreshes any intact tree */
-    }
-    requestMaintenanceSubmission(s, 'reload-skills', '/reload-skills', telemetry, overlayRefreshed)
-  }
+/** Identity of an upload's content: the same body onto the tree it built is not written again. */
+function uploadDigest(body: unknown): string {
+  return crypto.createHash('sha256').update(JSON.stringify(body)).digest('hex')
 }
 
-/** Read all files recursively from a directory into a Record<relativePath,
- *  content>. Async: this recursive walk runs on every upload (via fileMapEqual)
- *  and on every GET /status — a sync readdir+readFile over the whole tree stalled
- *  the event loop. A missing dir just yields an empty map (readdir throws). */
-async function readFileMap(baseDir: string): Promise<Record<string, string>> {
-  const result: Record<string, string> = {}
-  const walk = async (dir: string, prefix: string): Promise<void> => {
-    let entries
-    try {
-      entries = await fsp.readdir(dir, { withFileTypes: true })
-    } catch {
-      return
-    }
-    for (const entry of entries) {
-      const rel = prefix ? `${prefix}/${entry.name}` : entry.name
-      if (entry.isDirectory()) {
-        await walk(path.join(dir, entry.name), rel)
-      } else if (entry.isFile()) {
-        try {
-          result[rel] = await fsp.readFile(path.join(dir, entry.name), 'utf-8')
-        } catch {
-          /* unreadable file — skip */
-        }
-      }
-    }
-  }
-  await walk(baseDir, '')
-  return result
+/** The skills of an upload that is not written again: present as sent, unchanged. */
+function unchangedSkills(incoming: Record<string, string> | undefined): SkillsSnapshotUpdate {
+  return { present: incoming !== undefined, changed: false, count: Object.keys(incoming ?? {}).length }
+}
+
+function reportConfigurationError(tokenHash: string, reason: string, projectPath?: string): void {
+  for (const session of getAllSessions())
+    if (session.bearerHash === tokenHash && (!projectPath || session.cwd === projectPath) && session.ws)
+      sendToClient(session.ws, {
+        type: 'session:error',
+        error: `Configuration rejected; previous snapshot retained: ${reason}`,
+        fatal: false,
+      })
 }
 
 // ---------------------------------------------------------------------------
@@ -295,52 +243,77 @@ export function createSyncRoutes(): Hono {
     }
 
     const hash = tokenId // tokenId is already the hash from the client host
-    const userDir = getUserSyncDir(hash)
 
     return withUserSyncLock(hash, async () => {
+      const transaction = await configurationTransaction(hash, undefined, uploadDigest(body), body)
+      const userDir = transaction.directory
       try {
-        const skillsUpdate = await syncSkillsSnapshot(path.join(userDir, 'skills'), body.skills)
-        if (skillsUpdate.present) {
-          const telemetry = recordSkillsSnapshot(hash, 'user', undefined, body.skills!, skillsUpdate.changed)
-          if (skillsUpdate.changed) reloadSkillsForRunningSessions(hash, telemetry)
+        let skillsUpdate = unchangedSkills(body.skills)
+        if (!transaction.unchanged) {
+          if (body.toolHookPlugins !== undefined) {
+            await fsp.mkdir(userDir, { recursive: true })
+            await fsp.writeFile(
+              path.join(userDir, 'codex-tool-hooks.json'),
+              JSON.stringify(body.toolHookPlugins),
+              'utf8',
+            )
+          }
+          skillsUpdate = await syncSkillsSnapshot(path.join(userDir, 'skills'), body.skills, transaction.previousSkills)
+          if (body.rules !== undefined) await writeFileMap(path.join(userDir, 'rules'), body.rules)
+
+          // Write agents
+          await writeFileMap(path.join(userDir, 'agents'), body.agents ?? {})
+          debugLog('[sync] User agents synced', { tokenId: hash, count: Object.keys(body.agents ?? {}).length })
+
+          // Write commands (custom slash commands)
+          await writeFileMap(path.join(userDir, 'commands'), body.commands ?? {})
+          debugLog('[sync] User commands synced', { tokenId: hash, count: Object.keys(body.commands ?? {}).length })
+
+          // Namespaced plugin proxy roots + hook metadata. Executables are not
+          // materialised here; the host-side harness owns their processes.
+          await writePluginSnapshots(userDir, body.plugins ?? {})
+          debugLog('[sync] User plugins synced', { tokenId: hash, count: Object.keys(body.plugins ?? {}).length })
+
+          // Write settings.json
+          await fsp.mkdir(userDir, { recursive: true })
+          if (body.settings !== undefined)
+            await fsp.writeFile(path.join(userDir, 'settings.json'), body.settings, 'utf-8')
+          else await fsp.rm(path.join(userDir, 'settings.json'), { force: true })
+          debugLog('[sync] User settings.json synced', { tokenId: hash, present: body.settings !== undefined })
+
+          // Write CLAUDE.md
+          if (body.claudeMd !== undefined) await fsp.writeFile(path.join(userDir, 'CLAUDE.md'), body.claudeMd, 'utf-8')
+          else await fsp.rm(path.join(userDir, 'CLAUDE.md'), { force: true })
+          debugLog('[sync] User CLAUDE.md synced', { tokenId: hash, present: body.claudeMd !== undefined })
+
+          // Write AGENTS.md — same present/absent mirroring as CLAUDE.md. Both
+          // files are kept; session apply decides which one feeds instructions.
+          if (body.agentsMd !== undefined) await fsp.writeFile(path.join(userDir, 'AGENTS.md'), body.agentsMd, 'utf-8')
+          else await fsp.rm(path.join(userDir, 'AGENTS.md'), { force: true })
+          debugLog('[sync] User AGENTS.md synced', { tokenId: hash, present: body.agentsMd !== undefined })
+
+          await fsp.writeFile(
+            path.join(userDir, '.bridge-component-sources.json'),
+            JSON.stringify(body.componentSources ?? {}),
+            'utf-8',
+          )
         }
-
-        // Write agents
-        await writeFileMap(path.join(userDir, 'agents'), body.agents ?? {})
-        debugLog('[sync] User agents synced', { tokenId: hash, count: Object.keys(body.agents ?? {}).length })
-
-        // Write commands (custom slash commands)
-        await writeFileMap(path.join(userDir, 'commands'), body.commands ?? {})
-        debugLog('[sync] User commands synced', { tokenId: hash, count: Object.keys(body.commands ?? {}).length })
-
-        // Namespaced plugin proxy roots + hook metadata. Executables are not
-        // materialised here; the host-side harness owns their processes.
-        await writePluginSnapshots(userDir, body.plugins ?? {})
-        debugLog('[sync] User plugins synced', { tokenId: hash, count: Object.keys(body.plugins ?? {}).length })
-
-        // Write settings.json
-        await fsp.mkdir(userDir, { recursive: true })
-        if (body.settings !== undefined)
-          await fsp.writeFile(path.join(userDir, 'settings.json'), body.settings, 'utf-8')
-        else await fsp.rm(path.join(userDir, 'settings.json'), { force: true })
-        debugLog('[sync] User settings.json synced', { tokenId: hash, present: body.settings !== undefined })
-
-        // Write CLAUDE.md
-        if (body.claudeMd !== undefined) await fsp.writeFile(path.join(userDir, 'CLAUDE.md'), body.claudeMd, 'utf-8')
-        else await fsp.rm(path.join(userDir, 'CLAUDE.md'), { force: true })
-        debugLog('[sync] User CLAUDE.md synced', { tokenId: hash, present: body.claudeMd !== undefined })
-
-        // Write AGENTS.md — same present/absent mirroring as CLAUDE.md. Both
-        // files are kept; session apply decides which one feeds instructions.
-        if (body.agentsMd !== undefined) await fsp.writeFile(path.join(userDir, 'AGENTS.md'), body.agentsMd, 'utf-8')
-        else await fsp.rm(path.join(userDir, 'AGENTS.md'), { force: true })
-        debugLog('[sync] User AGENTS.md synced', { tokenId: hash, present: body.agentsMd !== undefined })
-
-        return c.json({ ok: true })
+        await transaction.commit()
+        const telemetry = skillsUpdate.present
+          ? recordSkillsSnapshot(hash, 'user', undefined, body.skills!, skillsUpdate.changed)
+          : undefined
+        refreshUserConfigurations(hash, undefined, telemetry, transaction.validation)
+        return c.json({
+          ok: true,
+          ...(transaction.configurationErrors.length ? { configurationErrors: transaction.configurationErrors } : {}),
+        })
       } catch (err) {
         const errMsg = err instanceof Error ? err.message : String(err)
         warnLog('[sync] Failed to sync user data', { tokenId: hash, error: errMsg })
+        reportConfigurationError(hash, errMsg)
         return c.json({ error: 'Sync failed', details: errMsg }, 500)
+      } finally {
+        transaction.dispose()
       }
     })
   })
@@ -364,100 +337,125 @@ export function createSyncRoutes(): Hono {
     }
 
     const hash = tokenId
-    const projDir = getProjectSyncDir(hash, body.projectPath)
 
     return withProjectSyncLock(hash, body.projectPath, async () => {
+      const transaction = await configurationTransaction(hash, body.projectPath, uploadDigest(body), body)
+      const projDir = transaction.directory
       try {
-        await fsp.mkdir(projDir, { recursive: true })
+        let skillsUpdate = unchangedSkills(body.skills)
+        if (!transaction.unchanged) {
+          await fsp.mkdir(projDir, { recursive: true })
 
-        const skillsUpdate = await syncSkillsSnapshot(path.join(projDir, 'skills'), body.skills)
-        if (skillsUpdate.present) {
-          const telemetry = recordSkillsSnapshot(hash, 'project', body.projectPath, body.skills!, skillsUpdate.changed)
-          if (skillsUpdate.changed) reloadSkillsForRunningSessions(hash, telemetry, body.projectPath)
+          if (body.toolHookPlugins !== undefined) {
+            await fsp.mkdir(projDir, { recursive: true })
+            await fsp.writeFile(
+              path.join(projDir, 'codex-tool-hooks.json'),
+              JSON.stringify(body.toolHookPlugins),
+              'utf8',
+            )
+          }
+          await writePluginSnapshots(projDir, body.plugins ?? {})
+          skillsUpdate = await syncSkillsSnapshot(path.join(projDir, 'skills'), body.skills, transaction.previousSkills)
+
+          // Write rules
+          await writeFileMap(path.join(projDir, 'rules'), body.rules ?? {})
+          debugLog('[sync] Project rules synced', {
+            tokenId: hash,
+            project: body.projectPath,
+            count: Object.keys(body.rules ?? {}).length,
+          })
+
+          // Write agents
+          await writeFileMap(path.join(projDir, 'agents'), body.agents ?? {})
+          debugLog('[sync] Project agents synced', {
+            tokenId: hash,
+            project: body.projectPath,
+            count: Object.keys(body.agents ?? {}).length,
+          })
+
+          // Write commands
+          await writeFileMap(path.join(projDir, 'commands'), body.commands ?? {})
+          debugLog('[sync] Project commands synced', {
+            tokenId: hash,
+            project: body.projectPath,
+            count: Object.keys(body.commands ?? {}).length,
+          })
+
+          if (body.settings !== undefined)
+            await fsp.writeFile(path.join(projDir, 'settings.json'), body.settings, 'utf-8')
+          else await fsp.rm(path.join(projDir, 'settings.json'), { force: true })
+          debugLog('[sync] Project settings.json synced', {
+            tokenId: hash,
+            project: body.projectPath,
+            present: body.settings !== undefined,
+          })
+
+          // Write root CLAUDE.md
+          if (body.claudeMd !== undefined) await fsp.writeFile(path.join(projDir, 'CLAUDE.md'), body.claudeMd, 'utf-8')
+          else await fsp.rm(path.join(projDir, 'CLAUDE.md'), { force: true })
+          debugLog('[sync] Project CLAUDE.md synced', {
+            tokenId: hash,
+            project: body.projectPath,
+            present: body.claudeMd !== undefined,
+          })
+
+          // Write .claude/CLAUDE.md
+          if (body.dotClaudeMd !== undefined) {
+            const dotClaudeDir = path.join(projDir, '.claude')
+            await fsp.mkdir(dotClaudeDir, { recursive: true })
+            await fsp.writeFile(path.join(dotClaudeDir, 'CLAUDE.md'), body.dotClaudeMd, 'utf-8')
+            debugLog('[sync] Project .claude/CLAUDE.md synced', { tokenId: hash, project: body.projectPath })
+          } else await fsp.rm(path.join(projDir, '.claude', 'CLAUDE.md'), { force: true })
+
+          // Write root AGENTS.md and .claude/AGENTS.md beside the CLAUDE.md pair.
+          if (body.agentsMd !== undefined) await fsp.writeFile(path.join(projDir, 'AGENTS.md'), body.agentsMd, 'utf-8')
+          else await fsp.rm(path.join(projDir, 'AGENTS.md'), { force: true })
+          if (body.dotAgentsMd !== undefined) {
+            await fsp.mkdir(path.join(projDir, '.claude'), { recursive: true })
+            await fsp.writeFile(path.join(projDir, '.claude', 'AGENTS.md'), body.dotAgentsMd, 'utf-8')
+          } else await fsp.rm(path.join(projDir, '.claude', 'AGENTS.md'), { force: true })
+          debugLog('[sync] Project AGENTS.md synced', {
+            tokenId: hash,
+            project: body.projectPath,
+            present: body.agentsMd !== undefined,
+            dotPresent: body.dotAgentsMd !== undefined,
+          })
+
+          // Write .claude.json
+          if (body.claudeJson !== undefined)
+            await fsp.writeFile(path.join(projDir, '.claude.json'), body.claudeJson, 'utf-8')
+          else await fsp.rm(path.join(projDir, '.claude.json'), { force: true })
+          debugLog('[sync] Project .claude.json synced', {
+            tokenId: hash,
+            project: body.projectPath,
+            present: body.claudeJson !== undefined,
+          })
+
+          // Store the projectPath for later lookup
+          await fsp.writeFile(path.join(projDir, '_projectPath.txt'), body.projectPath, 'utf-8')
+
+          await fsp.writeFile(
+            path.join(projDir, '.bridge-component-sources.json'),
+            JSON.stringify(body.componentSources ?? {}),
+            'utf-8',
+          )
         }
-
-        // Write rules
-        await writeFileMap(path.join(projDir, 'rules'), body.rules ?? {})
-        debugLog('[sync] Project rules synced', {
-          tokenId: hash,
-          project: body.projectPath,
-          count: Object.keys(body.rules ?? {}).length,
+        await transaction.commit()
+        const telemetry = skillsUpdate.present
+          ? recordSkillsSnapshot(hash, 'project', body.projectPath, body.skills!, skillsUpdate.changed)
+          : undefined
+        refreshUserConfigurations(hash, body.projectPath, telemetry, transaction.validation)
+        return c.json({
+          ok: true,
+          ...(transaction.configurationErrors.length ? { configurationErrors: transaction.configurationErrors } : {}),
         })
-
-        // Write agents
-        await writeFileMap(path.join(projDir, 'agents'), body.agents ?? {})
-        debugLog('[sync] Project agents synced', {
-          tokenId: hash,
-          project: body.projectPath,
-          count: Object.keys(body.agents ?? {}).length,
-        })
-
-        // Write commands
-        await writeFileMap(path.join(projDir, 'commands'), body.commands ?? {})
-        debugLog('[sync] Project commands synced', {
-          tokenId: hash,
-          project: body.projectPath,
-          count: Object.keys(body.commands ?? {}).length,
-        })
-
-        if (body.settings !== undefined)
-          await fsp.writeFile(path.join(projDir, 'settings.json'), body.settings, 'utf-8')
-        else await fsp.rm(path.join(projDir, 'settings.json'), { force: true })
-        debugLog('[sync] Project settings.json synced', {
-          tokenId: hash,
-          project: body.projectPath,
-          present: body.settings !== undefined,
-        })
-
-        // Write root CLAUDE.md
-        if (body.claudeMd !== undefined) await fsp.writeFile(path.join(projDir, 'CLAUDE.md'), body.claudeMd, 'utf-8')
-        else await fsp.rm(path.join(projDir, 'CLAUDE.md'), { force: true })
-        debugLog('[sync] Project CLAUDE.md synced', {
-          tokenId: hash,
-          project: body.projectPath,
-          present: body.claudeMd !== undefined,
-        })
-
-        // Write .claude/CLAUDE.md
-        if (body.dotClaudeMd !== undefined) {
-          const dotClaudeDir = path.join(projDir, '.claude')
-          await fsp.mkdir(dotClaudeDir, { recursive: true })
-          await fsp.writeFile(path.join(dotClaudeDir, 'CLAUDE.md'), body.dotClaudeMd, 'utf-8')
-          debugLog('[sync] Project .claude/CLAUDE.md synced', { tokenId: hash, project: body.projectPath })
-        } else await fsp.rm(path.join(projDir, '.claude', 'CLAUDE.md'), { force: true })
-
-        // Write root AGENTS.md and .claude/AGENTS.md beside the CLAUDE.md pair.
-        if (body.agentsMd !== undefined) await fsp.writeFile(path.join(projDir, 'AGENTS.md'), body.agentsMd, 'utf-8')
-        else await fsp.rm(path.join(projDir, 'AGENTS.md'), { force: true })
-        if (body.dotAgentsMd !== undefined) {
-          await fsp.mkdir(path.join(projDir, '.claude'), { recursive: true })
-          await fsp.writeFile(path.join(projDir, '.claude', 'AGENTS.md'), body.dotAgentsMd, 'utf-8')
-        } else await fsp.rm(path.join(projDir, '.claude', 'AGENTS.md'), { force: true })
-        debugLog('[sync] Project AGENTS.md synced', {
-          tokenId: hash,
-          project: body.projectPath,
-          present: body.agentsMd !== undefined,
-          dotPresent: body.dotAgentsMd !== undefined,
-        })
-
-        // Write .claude.json
-        if (body.claudeJson !== undefined)
-          await fsp.writeFile(path.join(projDir, '.claude.json'), body.claudeJson, 'utf-8')
-        else await fsp.rm(path.join(projDir, '.claude.json'), { force: true })
-        debugLog('[sync] Project .claude.json synced', {
-          tokenId: hash,
-          project: body.projectPath,
-          present: body.claudeJson !== undefined,
-        })
-
-        // Store the projectPath for later lookup
-        await fsp.writeFile(path.join(projDir, '_projectPath.txt'), body.projectPath, 'utf-8')
-
-        return c.json({ ok: true })
       } catch (err) {
         const errMsg = err instanceof Error ? err.message : String(err)
         warnLog('[sync] Failed to sync project data', { tokenId: hash, error: errMsg })
+        reportConfigurationError(hash, errMsg, body.projectPath)
         return c.json({ error: 'Sync failed', details: errMsg }, 500)
+      } finally {
+        transaction.dispose()
       }
     })
   })
@@ -470,7 +468,6 @@ export function createSyncRoutes(): Hono {
 
     const hash = tokenId
     const userDir = getUserSyncDir(hash)
-    const projectsBase = path.join(syncBase, 'projects', hash)
 
     const status: {
       user: {
@@ -514,33 +511,24 @@ export function createSyncRoutes(): Hono {
     }
 
     // Project data status
-    if (fs.existsSync(projectsBase)) {
-      try {
-        for (const entry of fs.readdirSync(projectsBase, { withFileTypes: true })) {
-          if (!entry.isDirectory()) continue
-          const projDir = path.join(projectsBase, entry.name)
-          const projectPathFile = path.join(projDir, '_projectPath.txt')
-          const projectPath = fs.existsSync(projectPathFile) ? fs.readFileSync(projectPathFile, 'utf-8') : entry.name
+    for (const { directory: projDir, projectPath } of publishedProjects(hash)) {
+      const skills = await readFileMap(path.join(projDir, 'skills'))
+      const rules = await readFileMap(path.join(projDir, 'rules'))
+      const agents = await readFileMap(path.join(projDir, 'agents'))
+      const commands = await readFileMap(path.join(projDir, 'commands'))
 
-          const skills = await readFileMap(path.join(projDir, 'skills'))
-          const rules = await readFileMap(path.join(projDir, 'rules'))
-          const agents = await readFileMap(path.join(projDir, 'agents'))
-          const commands = await readFileMap(path.join(projDir, 'commands'))
-
-          status.projects.push({
-            projectPath,
-            skills: Object.keys(skills).length,
-            rules: Object.keys(rules).length,
-            agents: Object.keys(agents).length,
-            commands: Object.keys(commands).length,
-            hasClaudeMd: fs.existsSync(path.join(projDir, 'CLAUDE.md')),
-            hasDotClaudeMd: fs.existsSync(path.join(projDir, '.claude', 'CLAUDE.md')),
-            hasAgentsMd: fs.existsSync(path.join(projDir, 'AGENTS.md')),
-            hasDotAgentsMd: fs.existsSync(path.join(projDir, '.claude', 'AGENTS.md')),
-            hasClaudeJson: fs.existsSync(path.join(projDir, '.claude.json')),
-          })
-        }
-      } catch {}
+      status.projects.push({
+        projectPath,
+        skills: Object.keys(skills).length,
+        rules: Object.keys(rules).length,
+        agents: Object.keys(agents).length,
+        commands: Object.keys(commands).length,
+        hasClaudeMd: fs.existsSync(path.join(projDir, 'CLAUDE.md')),
+        hasDotClaudeMd: fs.existsSync(path.join(projDir, '.claude', 'CLAUDE.md')),
+        hasAgentsMd: fs.existsSync(path.join(projDir, 'AGENTS.md')),
+        hasDotAgentsMd: fs.existsSync(path.join(projDir, '.claude', 'AGENTS.md')),
+        hasClaudeJson: fs.existsSync(path.join(projDir, '.claude.json')),
+      })
     }
 
     return c.json(status)
@@ -554,7 +542,6 @@ export function createSyncRoutes(): Hono {
     if (authError) return authError
     const hash = tokenId
     const userDir = getUserSyncDir(hash)
-    const projectsBase = path.join(syncBase, 'projects', hash)
 
     interface Node {
       name: string
@@ -594,16 +581,8 @@ export function createSyncRoutes(): Hono {
       projects: [] as Array<{ projectPath: string; path: string; tree: Node[] }>,
     }
 
-    if (fs.existsSync(projectsBase)) {
-      try {
-        for (const entry of fs.readdirSync(projectsBase, { withFileTypes: true })) {
-          if (!entry.isDirectory()) continue
-          const projDir = path.join(projectsBase, entry.name)
-          const projectPathFile = path.join(projDir, '_projectPath.txt')
-          const projectPath = fs.existsSync(projectPathFile) ? fs.readFileSync(projectPathFile, 'utf-8') : entry.name
-          payload.projects.push({ projectPath, path: projDir, tree: buildTree(projDir) })
-        }
-      } catch {}
+    for (const { directory: projDir, projectPath } of publishedProjects(hash)) {
+      payload.projects.push({ projectPath, path: projDir, tree: buildTree(projDir) })
     }
 
     return c.json(payload)
@@ -621,20 +600,12 @@ export function createSyncRoutes(): Hono {
 
     const abs = path.resolve(q)
     // Sandbox: must be inside syncBase and tied to this tokenId
-    const sandboxA = getUserSyncDir(tokenId) + path.sep
-    const sandboxB = path.resolve(syncBase, 'projects', tokenId) + path.sep
-    if (!(abs.startsWith(sandboxA) || abs.startsWith(sandboxB))) {
-      return c.json({ error: 'Path outside sync sandbox' }, 403)
-    }
     try {
+      const root = publishedFileRoot(tokenId, abs)
+      if (!root) return c.json({ error: 'Path outside sync sandbox' }, 403)
       const real = fs.realpathSync(abs)
-      const allowedRoots = [getUserSyncDir(tokenId), path.resolve(syncBase, 'projects', tokenId)]
-        .filter((root) => fs.existsSync(root))
-        .map((root) => fs.realpathSync(root))
-      const insideRealRoot = allowedRoots.some((root) => {
-        const relative = path.relative(root, real)
-        return relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative)
-      })
+      const relative = path.relative(fs.realpathSync(root), real)
+      const insideRealRoot = relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative)
       if (!insideRealRoot) return c.json({ error: 'Path outside sync sandbox' }, 403)
       const stat = fs.statSync(real)
       if (stat.isDirectory()) return c.json({ error: 'Is a directory' }, 400)

@@ -93,6 +93,17 @@ afterEach(async () => {
   for (const res of responses.splice(0)) res.destroy()
   await tick()
 })
+it.each(['manual', undefined] as const)(
+  'uses diagnostic redirect policy %s while preserving the CLI default',
+  async (redirect) => {
+    const { startNativeMitm } = await import('./native-mitm')
+    mocks.fetch.mockResolvedValue(new Response('refused', { status: 401 }))
+    await startNativeMitm({ ptySessionId: 'redirect-policy', onEntryUpdate: vi.fn(), redirect })
+    const res = request()
+    await waitFor(() => expect(res.writableFinished).toBe(true))
+    expect(mocks.fetch.mock.calls[0]?.[1]).toMatchObject({ redirect: redirect || 'follow' })
+  },
+)
 
 it('late-old-generation-error cannot close the replacement shared pool', async () => {
   const { startNativeMitm } = await import('./native-mitm')
@@ -204,6 +215,45 @@ function streamResponse(body: ReadableStream<Uint8Array>, contentType = 'text/ev
   return { status: 200, headers: new Headers({ 'content-type': contentType }), body }
 }
 
+it('decodes SSE text independently of arbitrary network byte partitions', async () => {
+  const { startNativeMitm } = await import('./native-mitm')
+  const updates = vi.fn()
+  await startNativeMitm({ ptySessionId: 'unicode', onEntryUpdate: updates })
+  const text = 'Ответ 日本語 🙂 café'
+  const events = [
+    { type: 'message_start', message: { id: 'unicode', role: 'assistant', model: 'test', content: [], usage: {} } },
+    { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+    { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } },
+    { type: 'content_block_stop', index: 0 },
+    { type: 'message_stop' },
+  ]
+  const bytes = Buffer.from(events.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(''))
+  let seed = 173
+  for (const maxChunk of [1, 3, 11, 97]) {
+    updates.mockClear()
+    mocks.fetch.mockResolvedValue(
+      streamResponse(
+        new ReadableStream({
+          start(controller) {
+            for (let pos = 0; pos < bytes.length;) {
+              seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+              const end = Math.min(bytes.length, pos + 1 + (seed % maxChunk))
+              controller.enqueue(bytes.subarray(pos, end))
+              pos = end
+            }
+            controller.close()
+          },
+        }),
+      ),
+    )
+    const res = request()
+    await waitFor(() => expect(res.writableFinished).toBe(true))
+    expect(Buffer.concat(res.chunks)).toEqual(bytes)
+    const last = updates.mock.calls.at(-1)![0]
+    expect(last.message.content).toEqual([{ type: 'text', text }])
+  }
+})
+
 it.each(['text/event-stream', 'application/json'])(
   'accounts usage independently of UI visibility for %s',
   async (contentType) => {
@@ -304,6 +354,31 @@ it.each(['text/event-stream', 'application/json'])(
     expect(mocks.build).toHaveBeenCalledTimes(2)
   },
 )
+
+it('sends nothing upstream for a client that left while a connection was being chosen', async () => {
+  const { startNativeMitm } = await import('./native-mitm')
+  mocks.fetch.mockResolvedValue(new Response('late', { status: 200 }))
+  await startNativeMitm({ ptySessionId: 'left-early', onEntryUpdate: vi.fn() })
+  const res = request()
+  res.destroy()
+  for (let i = 0; i < 20; i++) await tick()
+  expect(mocks.fetch).not.toHaveBeenCalled()
+})
+
+it('a Stop that arrives while a connection is being chosen reaches the request', async () => {
+  const { startNativeMitm } = await import('./native-mitm')
+  // Read at the call: the finished response aborts the signal later anyway.
+  let stoppedAtCall: boolean | undefined
+  mocks.fetch.mockImplementation(async (_url: string, init: { signal: AbortSignal }) => {
+    stoppedAtCall = init.signal.aborted
+    return new Response('late', { status: 200 })
+  })
+  const handle = await startNativeMitm({ ptySessionId: 'stop-early', onEntryUpdate: vi.fn() })
+  request()
+  handle.interrupt()
+  await waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(1))
+  expect(stoppedAtCall).toBe(true)
+})
 
 it('interrupts a queued request and retires its pool without aborting a neighbor', async () => {
   const { startNativeMitm } = await import('./native-mitm')

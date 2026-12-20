@@ -36,10 +36,10 @@ impl Job {
     }
 
     /// The command has finished by itself: whatever it left running stays.
-    pub fn keep_survivors(&self) {
-        // A failure leaves kill-on-close in force. That only ends leftover
-        // processes of a finished command, so there is nothing to report.
-        let _ = self.set_limits(JOB_OBJECT_LIMIT::default());
+    /// An error leaves kill-on-close in force, so those processes end with the
+    /// runner; the caller reports it.
+    pub fn keep_survivors(&self) -> windows::core::Result<()> {
+        self.set_limits(JOB_OBJECT_LIMIT::default())
     }
 
     fn set_limits(&self, flags: JOB_OBJECT_LIMIT) -> windows::core::Result<()> {

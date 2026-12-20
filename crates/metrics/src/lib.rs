@@ -14,7 +14,6 @@ pub const WINDOW_MIN_HEIGHT: f32 = 600.0;
 pub const TITLEBAR_HEIGHT: f32 = 42.0;
 pub const ACTIVITY_BAR_WIDTH: f32 = 48.0; // --layout-activity-bar-width (ревью ц.1: было 44)
 pub const PRIMARY_SIDEBAR_WIDTH: f32 = 280.0;
-pub const PRIMARY_SIDEBAR_MIN_WIDTH: f32 = 200.0;
 /// Пол вьюпорта адаптера (`layout-autosave.ts:170-171`): свёрнутое окно
 /// рапортует крошечные размеры, и такой кадр обрабатывать нельзя.
 pub const VIEWPORT_MIN_FLOOR_W: f32 = 500.0;
@@ -24,18 +23,9 @@ pub const SIDEBAR_MIN_WIDTH: f32 = 100.0;
 /// `RESIZE_SETTLE_MS` — адаптер реагирует на УСТОЯВШИЙСЯ размер окна.
 pub const RESIZE_SETTLE: std::time::Duration = std::time::Duration::from_millis(80);
 
-pub const AUXILIARY_BAR_WIDTH: f32 = 280.0;
-pub const PANEL_HEIGHT: f32 = 220.0;
 pub const STATUS_BAR_HEIGHT: f32 = 24.0;
-pub const SECTION_HEADER_HEIGHT: f32 = 36.0;
-pub const PANEL_TABS_HEIGHT: f32 = 32.0;
-pub const PALETTE_WIDTH: f32 = 640.0;
-pub const PALETTE_TOP_OFFSET: f32 = 84.0;
 pub const ICON_BUTTON_ROUND: f32 = 28.0;
-pub const ICON_BUTTON_SQUARE: f32 = 22.0;
 pub const ICON_BUTTON_TITLEBAR: f32 = 36.0;
-pub const EDITOR_TABS_HEIGHT: f32 = 35.0;
-pub const EDITOR_TAB_HEIGHT: f32 = 30.0;
 
 // ── Меж-панельная геометрия (.body, plan/20 §6) ─────────────────
 pub const BODY_GAP: f32 = 8.0;
@@ -47,12 +37,18 @@ pub const RADIUS_SM: f32 = 8.0;
 pub const RADIUS_MD: f32 = 12.0;
 pub const RADIUS_LG: f32 = 16.0;
 
-// ── Шрифтовая шкала (plan/20 §4) ────────────────────────────────
-pub const FS_XS: f32 = 11.0;
-pub const FS_SM: f32 = 12.0;
-pub const FS_MD: f32 = 13.0;
+// ── Шрифтовая шкала (едина с Bridge webview, Claude & Codex) ────
+// Шкала Claude desktop, общая для оболочки и Bridge webview (`--fs-*` в
+// `webview/src/theme/variables.css`): 14 px — подписи, строки, вкладки,
+// меню, кнопки; 12 px — вторичный текст (бейджи, время, счётчики,
+// подсказки, статус-бар). Мельче 12 px текста интерфейса нет.
+pub const FS_LABEL: f32 = 14.0;
+pub const FS_SECONDARY: f32 = 12.0;
+pub const FS_XS: f32 = FS_SECONDARY;
+pub const FS_SM: f32 = FS_LABEL;
+pub const FS_MD: f32 = FS_LABEL;
 pub const FS_LG: f32 = 16.0;
-pub const FS_XL: f32 = 22.0;
+pub const FS_XL: f32 = 20.0;
 pub const EDITOR_FONT_SIZE: f32 = 13.0;
 
 // ── Spacing-шкала ───────────────────────────────────────────────
@@ -64,12 +60,18 @@ pub const SPACE_5: f32 = 20.0;
 pub const SPACE_6: f32 = 24.0;
 pub const SPACE_7: f32 = 28.0;
 
+// ── Сайдбар (единая плотность с браузерным Bridge) ──────────────
+pub const SIDEBAR_ROW_HEIGHT: f32 = 34.0;
+pub const SIDEBAR_HEADER_HEIGHT: f32 = 34.0;
+pub const SIDEBAR_ACTION_HEIGHT: f32 = 34.0;
+/// Text of sidebar rows, headers and actions: 14 px, as in the Claude desktop sidebar.
+pub const SIDEBAR_FONT_SIZE: f32 = FS_MD;
+pub const SIDEBAR_ROW_PAD_X: f32 = SPACE_2;
+pub const SIDEBAR_ROW_INDENT: f32 = SPACE_4;
+pub const SIDEBAR_ROW_RADIUS: f32 = RADIUS_SM;
+
 // ── Сплиты/клампы (constants.ts, plan/30) ───────────────────────
 pub const PANEL_MIN_SIZE: f32 = 100.0;
-pub const SIDEBAR_DEFAULT: f32 = 270.0;
-pub const FILE_PANEL_DEFAULT: f32 = 360.0;
-pub const FILE_BOTTOM_DEFAULT: f32 = 180.0;
-pub const RIGHT_PANEL_DEFAULT: f32 = 280.0;
 pub const MAIN_SPLIT_DEFAULT: f32 = 0.7;
 pub const MAIN_SPLIT_MIN: f32 = 0.2;
 pub const MAIN_SPLIT_MAX: f32 = 0.85;
@@ -100,5 +102,21 @@ mod tests {
         assert_eq!(BODY_GUTTER_X, 4.0);
         assert_eq!(MAIN_SPLIT_DEFAULT, 0.7);
         assert_eq!(RIGHT_SPLIT_DEFAULT, 0.55);
+    }
+
+    #[test]
+    fn typography_and_sidebar_tokens() {
+        assert_eq!(FS_LABEL, 14.0);
+        assert_eq!(FS_SECONDARY, 12.0);
+        assert_eq!(FS_XS, FS_SECONDARY);
+        assert_eq!(FS_SM, FS_LABEL);
+        assert_eq!(FS_MD, 14.0);
+        assert_eq!(FS_LG, 16.0);
+        assert_eq!(FS_XL, 20.0);
+        assert_eq!(SIDEBAR_ROW_HEIGHT, 34.0);
+        assert_eq!(SIDEBAR_HEADER_HEIGHT, 34.0);
+        assert_eq!(SIDEBAR_ACTION_HEIGHT, 34.0);
+        assert_eq!(SIDEBAR_FONT_SIZE, 14.0);
+        assert_eq!(SIDEBAR_ROW_RADIUS, RADIUS_SM);
     }
 }

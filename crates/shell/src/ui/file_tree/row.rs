@@ -1,12 +1,10 @@
 //! Одна строка дерева файлов: иконка, метка, состояния, перетаскивание.
-//!
-//! Тело цикла вынесено из `rows` дословно (`plan/100-refactor-250.md`).
 
 use crate::colors::rgba;
 use crate::probe::registry::probe_area;
 use crate::ui::file_tree::drag::{DraggedFile, FileDragGhost};
 use crate::ui::file_tree::model::{DirEntry, TreeState, same_path};
-use crate::ui::file_tree::row_parts as parts;
+use crate::ui::file_tree::row_content as content;
 
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
@@ -21,6 +19,7 @@ pub(crate) fn row_of(
     e: &DirEntry,
     path: &str,
     tree: &TreeState,
+    selected_paths: &std::sync::Arc<[String]>,
     depth: f32,
     panel_w: f32,
     dir_marked: bool,
@@ -49,7 +48,7 @@ pub(crate) fn row_of(
         // Поэлементный кроп: регион у ПЕРВОЙ строки корневого уровня
         .when(out.is_empty(), |r| r.child(probe_area("file-tree-row")))
         // Досье 94 и 95 — РАЗНЫЕ элементы (папка и файл), и общий регион
-        // строки давал им один кроп на двоих (ревью ц.26). Метим ПЕРВУЮ
+        // строки давал им один кроп на двоих. Метим ПЕРВУЮ
         // папку и ПЕРВЫЙ файл уровня отдельно
         .when(e.is_dir && !dir_marked, |r| {
             r.child(probe_area("file-tree-folder-row"))
@@ -60,14 +59,14 @@ pub(crate) fn row_of(
         .flex()
         .items_center()
         .gap(px(6.0)) // .row gap 6 (css:65)
-        // FileTreeView: indent = depth*12 + 8 (plan/23)
+        // FileTreeView: indent = depth*12 + 8
         .pl(px(depth * 12.0 + 8.0))
         .pr(px(m::SPACE_2))
         // .row height 22 + `border: 1px solid transparent` — резерв, чтобы
         // accent-бордер выделения не сдвигал лейаут
         .h(px(22.0))
         // `.row { white-space: nowrap; overflow: hidden }` — было только у
-        // лейбла, длинный бейдж/описание вылезали за строку (ревью ц.13)
+        // лейбла, длинный бейдж/описание вылезали за строку
         .whitespace_nowrap()
         .overflow_hidden()
         .border_1()
@@ -83,7 +82,7 @@ pub(crate) fn row_of(
         });
     // `.dropTarget` (`FileTreeView.module.css:97-102`): папка под
     // перетаскиваемым файлом — accent 22 % + рамка accent (offset −1,
-    // у нас рамка строки уже зарезервирована). Раньше состояния не было.
+    // у нас рамка строки уже зарезервирована).
     if e.is_dir {
         let accent = rgba(p.accent_primary);
         row = row.drag_over::<DraggedFile>(move |st, _, _, _| {
@@ -91,7 +90,7 @@ pub(crate) fn row_of(
             fill.a = 0.22;
             st.bg(fill).border_color(accent)
         });
-        // Drop внутреннего драга на папку = MOVE набора (plan/99 п.34);
+        // Drop внутреннего драга на папку = MOVE набора;
         // guard от «в саму себя» и no-op в свой каталог — в обработчике.
         // tx в row_of не пробрасывается (только колбэки) — глобальный
         // event_tx, как у probe.
@@ -99,9 +98,9 @@ pub(crate) fn row_of(
         row = row.on_drop(move |df: &DraggedFile, _, _| {
             if let Some(tx) = crate::host_link::event_tx() {
                 let _ = tx.try_send(crate::host_link::ShellEvent::Ed(
-                    crate::host::events::EdEvent::FsDropMove {
+                    crate::events::EdEvent::FsDropMove {
                         dest: dest.clone(),
-                        paths: df.paths.clone(),
+                        paths: df.paths.to_vec(),
                         copy: false,
                     },
                 ));
@@ -123,7 +122,7 @@ pub(crate) fn row_of(
                     .map(|p| p.display().to_string())
                     .collect();
                 let _ = tx.try_send(crate::host_link::ShellEvent::Ed(
-                    crate::host::events::EdEvent::FsDropMove {
+                    crate::events::EdEvent::FsDropMove {
                         dest: dest_ext.clone(),
                         paths,
                         copy: true,
@@ -151,7 +150,7 @@ pub(crate) fn row_of(
     }
     // `onClick` оригинала, а не mouse-down: начало драга не должно
     // раскрывать папку и открывать файл — в браузере после драга `click`
-    // не приходит, gpui гасит pending-click так же (ревью ц.23)
+    // не приходит, gpui гасит pending-click так же
     {
         let cb_dir = on_toggle.clone();
         let cb_file = on_open_file.clone();
@@ -177,14 +176,9 @@ pub(crate) fn row_of(
     {
         let name = e.name.clone();
         // `dragPaths(path)`: строка внутри мультивыбора тащит весь набор
-        let paths: Vec<String> =
-            if tree.selected.iter().any(|x| same_path(x, &path)) && tree.selected.len() > 1 {
-                tree.selected.iter().cloned().collect()
-            } else {
-                vec![path.clone()]
-            };
-        let ghost_extra = paths.len().saturating_sub(1);
-        row = row.on_drag(DraggedFile { paths }, move |_, _, _, cx| {
+        let drag = DraggedFile::for_row(&path, is_selected, selected_paths);
+        let ghost_extra = drag.paths.len().saturating_sub(1);
+        row = row.on_drag(drag, move |_, _, _, cx| {
             let name = if ghost_extra > 0 {
                 format!("{name} +{ghost_extra}")
             } else {
@@ -197,7 +191,7 @@ pub(crate) fn row_of(
     row = crate::ui::file_tree::row_menu::with_menu(row, &path, e.is_dir, on_menu);
     let loading = e.is_dir && tree.loading.contains(&path);
     row = row
-        .child(parts::chevron(
+        .child(content::chevron(
             e,
             &path,
             expanded,
@@ -206,8 +200,8 @@ pub(crate) fn row_of(
             panel_key,
             p,
         ))
-        .child(parts::glyph(e, expanded))
-        .child(parts::label(
+        .child(content::glyph(e, expanded))
+        .child(content::label(
             e,
             &path,
             tree,
@@ -218,7 +212,9 @@ pub(crate) fn row_of(
             hover_fg,
             p,
         ))
-        .children(parts::badge(tree, &path, panel_key, row_group, hover_fg, p));
+        .children(content::badge(
+            tree, &path, panel_key, row_group, hover_fg, p,
+        ));
     // `.flash` — `treeFlash 0.9s ease-out 1`: accent 40 % → transparent
     let row = match &tree.flash {
         Some((fp, seq)) if *fp == path => {

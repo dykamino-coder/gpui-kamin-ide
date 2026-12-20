@@ -1,11 +1,10 @@
 //! Обработка событий: События, не попавшие в остальные домены.
 //!
 //! Вызывается диспетчером `state/events/dispatch.rs` — он и решает,
-//! чьё это событие, по варианту `ShellEvent`. Тела армов перенесены
-//! из `root.rs` дословно.
+//! чьё это событие, по варианту `ShellEvent`.
 
-use crate::host::events::CzEvent;
-use crate::host::events::EdEvent;
+use crate::events::CzEvent;
+use crate::events::EdEvent;
 use crate::host_link::{self, ShellEvent};
 use crate::ui::file_list::TreeState;
 use gpui::Context;
@@ -50,8 +49,8 @@ impl RootView {
                         tree.expanded.insert(root.clone());
                         let mut requests = Vec::new();
                         for p in saved {
-                            if p.starts_with(&root) {
-                                if !tree.cache.contains_key(&p) && p != root {
+                            if crate::file_names::is_workspace_child(&p, &root) {
+                                if !tree.cache.contains_key(&p) {
                                     requests.push(p.clone());
                                 }
                                 tree.expanded.insert(p);
@@ -67,7 +66,7 @@ impl RootView {
             }
             ShellEvent::TitlebarDevtools => {
                 // Инструменты разработчика для страницы чата.
-                crate::web::open_devtools(crate::ui::chat_webview::CHAT_VIEW_ID);
+                crate::web::open_devtools(crate::host::webview_documents::CHAT_VIEW_ID);
                 if !self.cz.customize_open {
                     let _ = self.tx.try_send(ShellEvent::Cz(CzEvent::ToggleCustomize));
                     let _ = self
@@ -80,7 +79,7 @@ impl RootView {
                 }
             }
             ShellEvent::Ed(EdEvent::GotoLine(path, line)) => {
-                self.ed.pending_goto = Some((path, line));
+                self.ed.pending_goto = Some((path, line, 1));
             }
             ShellEvent::MoveToolTo(src, id, dst) => {
                 self.tool_tab_menu = None;

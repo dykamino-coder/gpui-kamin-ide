@@ -1,6 +1,4 @@
 //! Строка корня дерева файлов: имя воркспейса, раскрытие, меню.
-//!
-//! Блок перенесён как есть (`plan/100-refactor-250.md`).
 
 use crate::colors::rgba;
 use crate::ui::file_tree::drag::DraggedFile;
@@ -38,7 +36,7 @@ pub(crate) fn root_row(
         let root_selected = tree.selected.iter().any(|x| same_path(x, root));
         let root_loading = tree.loading.contains(root);
         // Декорация корня: у оригинала корень — обычный `FolderNode`, поэтому
-        // цвет лейбла, подсказка и бейдж у него ровно те же (ревью ц.24)
+        // цвет лейбла, подсказка и бейдж у него ровно те же
         let root_deco = tree.deco.get(root).and_then(|d| d.as_ref());
         let root_deco_color = root_deco
             .and_then(|d| d.color.as_deref())
@@ -47,7 +45,7 @@ pub(crate) fn root_row(
             .and_then(|d| d.tooltip.clone())
             .unwrap_or_else(|| root.to_string());
         let root_badge = root_deco.and_then(|d| d.badge.clone());
-        // Ховер строки красит лейбл — как у узлов (ревью ц.23)
+        // Ховер строки красит лейбл — как у узлов
         let root_group = SharedString::from(format!("{panel_key}:rootgrp"));
         let accent = rgba(p.accent_primary);
         let row = div()
@@ -60,7 +58,7 @@ pub(crate) fn root_row(
             .pr(px(m::SPACE_2))
             .h(px(22.0))
             // Корень в оригинале — обычный `.row`: `white-space: nowrap` +
-            // `overflow: hidden` (ревью ц.14)
+            // `overflow: hidden`
             .whitespace_nowrap()
             .overflow_hidden()
             .border_1()
@@ -89,7 +87,6 @@ pub(crate) fn root_row(
             })
             // `onClick`, а не mouse-down: корень — тот же `FolderNode`
             // (`FileTreeView.tsx:184`), и начало драга не должно его сворачивать.
-            // Узлы починили в ц.23, корень тогда выпал (ревью ц.25)
             .on_click(move |ev: &gpui::ClickEvent, _, _| {
                 let m = ev.modifiers();
                 // `applyClickSelection` вернул true (был Ctrl) → раскрытие
@@ -119,12 +116,12 @@ pub(crate) fn root_row(
                     .flex()
                     .justify_center()
                     // `.rowSelected .chevron { color: inherit }` — у выделенного
-                    // корня шеврон наследует цвет строки (ревью ц.13)
+                    // корня шеврон наследует цвет строки
                     .when(!root_selected, |d| d.text_color(rgba(p.text_muted)))
                     .map(|d| {
                         // Корень в оригинале — тот же `FolderNode` (depth 0),
                         // значит и `codicon-loading codicon-modifier-spin`
-                        // у него есть (ревью ц.24)
+                        // у него есть
                         if root_loading {
                             d.child(crate::ui::icon::spinner(
                                 SharedString::from(format!("spin:{panel_key}:root")),
@@ -170,7 +167,7 @@ pub(crate) fn root_row(
                     .when_some(root_deco_color, |d, c| d.text_color(c))
                     // Тот же `fit_approx`, что у узлов: движок «…» не рисует
                     // Бюджет тот же, что у узлов: минус индент depth 0 (=8),
-                    // шеврон 16, иконка 16, два гэпа 6 и pr 8 (ревью ц.25)
+                    // шеврон 16, иконка 16, два гэпа 6 и pr 8
                     .child(crate::ui::text_fit::fit_approx(
                         title,
                         panel_w - 8.0 - 52.0,
@@ -201,7 +198,7 @@ pub(crate) fn root_row(
             st.bg(fill).border_color(accent)
         });
         // `.flash` у корня: он такой же `FolderNode`, Locate по нему тоже
-        // подсвечивает строку (ревью ц.24)
+        // подсвечивает строку
         let row = match &tree.flash {
             Some((fp, seq)) if same_path(fp, root) => {
                 use gpui::AnimationExt as _;

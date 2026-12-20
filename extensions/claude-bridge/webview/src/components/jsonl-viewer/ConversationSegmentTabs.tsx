@@ -4,8 +4,15 @@ import { displaySegments, activeSegmentTsByTab, type DisplaySegment } from '../.
 import { archivedViewTs } from '../../signals/jsonl'
 import { activeTabId } from '../../signals/tabs'
 import { replayProgressByTab } from '../../signals/replay-progress'
+import { clearTabLoad, STALLED_REASON, tabLoadFailures } from '../../signals/tab-load'
+import { jsonlEntriesByTab } from '../../signals/jsonl'
 import { useBridge } from '../../hooks/useBridge'
-import { openDisplaySegment } from '../../lib/open-segment'
+import { openDisplaySegment, retrySegmentNav } from '../../lib/open-segment'
+import { segmentNavByTab } from '../../signals/segment-nav'
+import { Button } from '../ui/Button'
+import { escapePriority, useEscapeLayer } from '../../lib/escape-router'
+
+const STRIP_GAP = 6
 
 /** Tab strip for compact-boundary-delimited conversation segments.
  *  Mounted between ChatHeader and the scrollable chat panel so it stays
@@ -33,40 +40,59 @@ export function ConversationSegmentTabs(): JSX.Element | null {
   const overflowRef = useRef<HTMLDivElement | null>(null)
   const [overflow, setOverflow] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
+  useEscapeLayer(menuOpen, escapePriority.menu, () => {
+    setMenuOpen(false)
+    overflowRef.current?.querySelector('button')?.focus()
+  }, () => overflowRef.current)
 
-  // Do the tabs still fit at full width? Measured after every render (the strip
-  // reflows as segments arrive) and on resize.
-  useLayoutEffect(() => {
+  const replaying = tabId ? replayProgressByTab.value.get(tabId) != null : false
+  const visible = !replaying && segs.length > 1
+  function measure(): void {
     const el = stripRef.current
-    const has = !!el && el.scrollWidth > el.clientWidth + 1
-    setOverflow((prev) => (prev !== has ? has : prev))
-  })
+    // Compare with the space available without the menu button and its flex gap.
+    const extra = overflowRef.current ? overflowRef.current.offsetWidth + STRIP_GAP : 0
+    const needed = !!el && el.scrollWidth > el.clientWidth + extra + 1
+    setOverflow(needed)
+    if (!needed) setMenuOpen(false)
+  }
+  useLayoutEffect(measure, [visible, segs])
   useEffect(() => {
+    // The first render normally has no strip. Replay also replaces its node.
     const el = stripRef.current
-    if (!el) return undefined
-    const ro = new ResizeObserver(() => { setOverflow(el.scrollWidth > el.clientWidth + 1) })
+    if (!el) return
+    const ro = new ResizeObserver(measure)
     ro.observe(el)
-    return () => { ro.disconnect() }
-  }, [])
+    return () => ro.disconnect()
+  }, [visible])
   useEffect(() => {
     if (!menuOpen) return undefined
     const onDown = (e: MouseEvent): void => { if (!overflowRef.current?.contains(e.target as Node)) setMenuOpen(false) }
-    const onKey = (e: KeyboardEvent): void => { if (e.key === 'Escape') setMenuOpen(false) }
     document.addEventListener('mousedown', onDown, true)
-    document.addEventListener('keydown', onKey)
-    return () => { document.removeEventListener('mousedown', onDown, true); document.removeEventListener('keydown', onKey) }
+    return () => { document.removeEventListener('mousedown', onDown, true) }
   }, [menuOpen])
 
   // While the transcript is still replaying, the compact set + counts are in flux
   // (the mirror-resident strip shows only the in-window compacts until the
   // server's full index lands at replay-complete). Show a loader in the strip's
   // place instead of a wrong/partial set — matches the chat's load-cover.
-  const replaying = tabId ? replayProgressByTab.value.get(tabId) != null : false
   if (replaying) {
     return (
-      <div style="z-index:5;padding:6px 12px;display:flex;align-items:center;gap:8px;flex-shrink:0;background:var(--bg-base);font-size:11px;color:var(--text-disabled)">
+      <div style="z-index:5;padding:6px 12px;display:flex;align-items:center;gap:8px;flex-shrink:0;background:var(--bg-base);font-size:var(--fs-xs);color:var(--text-disabled)">
         <i class="fas fa-spinner fa-spin" style="font-size:11px" />
         <span>Loading conversations…</span>
+      </div>
+    )
+  }
+
+  // A replay that stalled over a chat already drawn: said in the loader's place,
+  // with the act that fetches the rest (an empty chat shows it in the viewer).
+  if (tabId && tabLoadFailures.value.get(tabId) === STALLED_REASON && jsonlEntriesByTab.value.get(tabId)?.length) {
+    return (
+      <div role="status" style="z-index:5;padding:6px 12px;display:flex;align-items:center;gap:8px;flex-shrink:0;background:var(--bg-base);font-size:var(--fs-xs);color:var(--text-secondary)">
+        <span>{STALLED_REASON}</span>
+        <Button variant="secondary" icon="fa-rotate-right" onClick={() => { clearTabLoad(tabId); bridge.reconnectTab(tabId) }}>
+          Reconnect
+        </Button>
       </div>
     )
   }
@@ -86,9 +112,14 @@ export function ConversationSegmentTabs(): JSX.Element | null {
   // Newest-first: Current segment leftmost, then older segments in descending
   // date order. Reversing only the *render* order keeps the chronological list.
   const ordered = segs.slice().reverse()
+  // A transition that failed keeps the view the reader had; its reason and the
+  // same transition again are shown under the strip (signals/segment-nav).
+  const nav = tabId ? segmentNavByTab.value.get(tabId) : undefined
+  const failure = nav?.status === 'failed' ? nav : undefined
 
   return (
-    <div style="z-index:5;padding:6px 12px;display:flex;align-items:center;gap:6px;flex-shrink:0;background:var(--bg-base)">
+    <>
+    <div style={`z-index:5;padding:6px 12px;display:flex;align-items:center;gap:${STRIP_GAP}px;flex-shrink:0;background:var(--bg-base)`}>
       <div
         ref={stripRef}
         style="display:flex;align-items:center;gap:6px;flex:1;min-width:0;overflow-x:auto;scrollbar-width:none"
@@ -130,14 +161,14 @@ export function ConversationSegmentTabs(): JSX.Element | null {
                     type="button"
                     role="menuitem"
                     onClick={() => { pick(seg) }}
-                    style={`display:flex;align-items:center;gap:8px;width:100%;padding:5px 8px;border:none;border-radius:var(--radius-xs);cursor:pointer;text-align:left;font-size:11px;font-weight:600;background:${act ? 'color-mix(in srgb, var(--accent-primary) 12%, transparent)' : 'transparent'};color:${act ? 'var(--accent-primary)' : 'var(--text-secondary)'}`}
+                    style={`display:flex;align-items:center;gap:8px;width:100%;padding:5px 8px;border:none;border-radius:var(--radius-xs);cursor:pointer;text-align:left;font-size:var(--fs-sm);font-weight:600;background:${act ? 'color-mix(in srgb, var(--accent-primary) 12%, transparent)' : 'transparent'};color:${act ? 'var(--accent-primary)' : 'var(--text-secondary)'}`}
                     onMouseEnter={(e) => { if (!act) (e.currentTarget).style.background = 'color-mix(in srgb, var(--text-primary) 10%, transparent)' }}
                     onMouseLeave={(e) => { if (!act) (e.currentTarget).style.background = 'transparent' }}
                   >
                     <span style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
                       {segLabel(seg, segs.length - 1 - ri, segs.length)}
                     </span>
-                    <span style="flex-shrink:0;font-size:9px;color:var(--text-muted);font-weight:700">{seg.count ?? '·'}</span>
+                    <span title={seg.count != null ? `${seg.count} messages` : undefined} style="flex-shrink:0;font-size:var(--fs-xs);color:var(--text-muted);font-weight:700">{seg.count ?? '·'}</span>
                   </button>
                 )
               })}
@@ -146,6 +177,19 @@ export function ConversationSegmentTabs(): JSX.Element | null {
         </div>
       )}
     </div>
+    {failure && tabId && (
+      <div
+        role="alert"
+        style="z-index:5;padding:0 12px 6px;display:flex;align-items:center;gap:8px;flex-shrink:0;background:var(--bg-base);font-size:var(--fs-xs);color:var(--text-muted)"
+      >
+        <i class="fas fa-triangle-exclamation" aria-hidden="true" />
+        <span style="flex:1;min-width:0">{failure.reason}</span>
+        <Button variant="secondary" icon="fa-rotate" onClick={() => { retrySegmentNav(bridge, tabId) }}>
+          Retry
+        </Button>
+      </div>
+    )}
+    </>
   )
 }
 
@@ -180,19 +224,19 @@ function SegButton({
       type="button"
       data-seg-key={segKey}
       onClick={onClick}
-      title={count != null ? `${count} entries in this segment` : 'Load this conversation'}
+      title={count != null ? `${count} messages` : 'Load this conversation'}
       style={`
         display:inline-flex;align-items:center;gap:6px;
         padding:4px 10px;border-radius:var(--radius-md);cursor:pointer;
         background:${active ? 'color-mix(in srgb, var(--accent-primary) 12%, transparent)' : 'transparent'};
         border:none;
         color:${active ? 'var(--accent-primary)' : 'var(--text-secondary)'};
-        font-size:11px;font-weight:600;letter-spacing:0.02em;
+        font-size:var(--fs-sm);font-weight:600;letter-spacing:0.02em;
         height:26px;flex-shrink:0;white-space:nowrap;
       `}
     >
       <span>{label}</span>
-      <span style={`flex-shrink:0;font-size:9px;padding:1px 6px;border-radius:var(--radius-md);background:${active ? 'color-mix(in srgb, var(--accent-primary) 24%, transparent)' : 'var(--tint-muted-medium)'};color:${active ? 'var(--accent-primary)' : 'var(--text-muted)'};font-weight:700`}>
+      <span style={`flex-shrink:0;font-size:var(--fs-xs);padding:1px 6px;border-radius:var(--radius-md);background:${active ? 'color-mix(in srgb, var(--accent-primary) 24%, transparent)' : 'var(--tint-muted-medium)'};color:${active ? 'var(--accent-primary)' : 'var(--text-muted)'};font-weight:700`}>
         {count ?? '·'}
       </span>
     </button>

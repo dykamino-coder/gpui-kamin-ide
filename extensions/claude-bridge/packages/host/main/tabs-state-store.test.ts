@@ -1,0 +1,52 @@
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+const handlers = vi.hoisted(() => new Map<string, (...args: any[]) => any>())
+vi.mock('@kaminide/host-compat', () => ({ ipcMain: { handle: (name: string, handler: (...args: any[]) => any) => handlers.set(name, handler) } }))
+
+import { initBridgeState } from './bridge-state'
+import { loadTabsState, saveTabsState, type PersistedTab } from './tabs-state-store'
+import { registerTabsIPC } from './ipc/tabs'
+
+let root = ''
+const tab = (id: string): PersistedTab => ({ id, title: id, cwd: '/work', pinned: false, order: 0 })
+const file = () => path.join(root, 'tabs-state.json')
+
+beforeEach(() => {
+  root = fs.mkdtempSync(path.join(os.tmpdir(), 'tabs-state-'))
+  initBridgeState(root)
+  handlers.clear()
+  registerTabsIPC({ configStore: { get: () => ({ token: 'synthetic-token' }) } as never })
+})
+afterEach(() => { fs.rmSync(root, { recursive: true, force: true }) })
+
+describe('saved tabs', () => {
+  it('a save that did not reach disk is reported, and the last saved list stays readable', async () => {
+    expect(await handlers.get('tabs:save-state')!({}, [tab('first')])).toEqual({ ok: true })
+    const before = fs.readFileSync(file(), 'utf8')
+    vi.spyOn(fs, 'renameSync').mockImplementationOnce(() => { throw Object.assign(new Error('EPERM'), { code: 'EPERM' }) })
+    const reply = await handlers.get('tabs:save-state')!({}, [tab('second')])
+    expect(reply.ok).toBe(false)
+    expect(reply.error).toMatch(/EPERM/)
+    expect(fs.readFileSync(file(), 'utf8')).toBe(before)
+    expect(fs.readdirSync(root).filter(name => name.includes('.tmp'))).toEqual([])
+    expect(loadTabsState('synthetic-token')!.map(item => item.id)).toEqual(['first'])
+  })
+
+  it('an unreadable file is not taken for an empty list: it is kept aside and the restore fails visibly', async () => {
+    saveTabsState([tab('first')], 'synthetic-token')
+    fs.writeFileSync(file(), '{ broken')
+    await expect(async () => handlers.get('tabs:restore-state')!({})).rejects.toThrow(/could not be read/)
+    const kept = fs.readdirSync(root).filter(name => name.startsWith('tabs-state.json.unreadable-'))
+    expect(kept).toHaveLength(1)
+    expect(fs.readFileSync(path.join(root, kept[0]), 'utf8')).toBe('{ broken')
+  })
+
+  it('a file of another token or none at all restores nothing', () => {
+    expect(loadTabsState('synthetic-token')).toBeNull()
+    saveTabsState([tab('first')], 'other-token')
+    expect(loadTabsState('synthetic-token')).toBeNull()
+  })
+})

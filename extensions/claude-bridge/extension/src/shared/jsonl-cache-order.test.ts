@@ -2,9 +2,9 @@
 // untagged live-tail rows. Ranking untagged rows as 0 made the cap drop the
 // whole live session and the renderer replay cut out the middle of it.
 import { describe, it, expect } from "vitest"
-import { trimJsonlCache } from "../main/ws/handle-server-message"
-import { newestInFileOrder } from "./jsonl-cache-order"
-import { chatReplayTail } from "./chat-stored-entries"
+import { trimJsonlCache } from "@kamin/bridge-client/host"
+import { cacheFileOrder } from "@kamin/bridge-client/host"
+import { ChatReplayWindow } from "@kamin/bridge-client/host"
 
 type Row = { _pos?: number; _ord?: number; uuid?: string }
 
@@ -30,7 +30,7 @@ describe("host cache file order with untagged live rows", () => {
 
   it("replays the newest rows to the renderer as one contiguous tail", () => {
     const cached = pagedThenLive(5_000)
-    const tail = newestInFileOrder(cached, 4_500)
+    const tail = cacheFileOrder(cached).slice(-4_500).map(i => cached[i]!)
     expect(tail).toHaveLength(4_500)
     expect(tail[0]?.uuid).toBe("live-500")
     expect(tail.at(-1)?.uuid).toBe("live-4999")
@@ -38,9 +38,11 @@ describe("host cache file order with untagged live rows", () => {
     expect(tail.some((r) => r.uuid?.startsWith("page-"))).toBe(false)
   })
 
-  it("the renderer replay tail (chatReplayTail) keeps the live session contiguous", () => {
+  it("the renderer replay tail keeps the live session contiguous", () => {
     const cached = pagedThenLive(5_000).map((r) => ({ ...r, type: "user" }))
-    const tail = chatReplayTail(cached, 4_500)
+    const view = new ChatReplayWindow()
+    view.append(cached)
+    const tail = view.tail(4_500)
     expect(tail[0]?.uuid).toBe("live-500")
     expect(tail.at(-1)?.uuid).toBe("live-4999")
     expect(tail.some((r) => r.uuid?.startsWith("page-"))).toBe(false)
@@ -49,6 +51,6 @@ describe("host cache file order with untagged live rows", () => {
   it("keeps file order for fully tagged caches (legacy reverse replay arrival)", () => {
     const cached: Row[] = []
     for (let end = 1000; end > 0; end -= 200) for (let i = end - 200; i < end; i++) cached.push({ _ord: i })
-    expect(newestInFileOrder(cached, 3).map((r) => r._ord)).toEqual([997, 998, 999])
+    expect(cacheFileOrder(cached).slice(-3).map(i => cached[i]!._ord)).toEqual([997, 998, 999])
   })
 })

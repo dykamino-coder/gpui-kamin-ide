@@ -1,5 +1,6 @@
 // Real browser/host/shared handlers; synthetic upstream and stdio language peer.
 import './linux-browser-only.mjs'
+import { writeFixture } from '../acceptance/fixture-evidence.mjs'
 import assert from 'node:assert/strict'
 import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -51,12 +52,7 @@ test('plugin LSP browser discovery, zero-page tools, restart and project process
     ? route.continue() : route.abort())
   async function open() {
     const page = await context.newPage()
-    await page.goto(fixture.origin)
-    if (await page.locator('#workspace-token').isVisible()) {
-      await page.locator('#workspace-token').fill('synthetic-preview-token')
-      await page.getByRole('button', { name: 'Sign in', exact: true }).click()
-    }
-    await page.getByRole('tablist', { name: 'Open sessions', exact: true }).waitFor()
+    await fixture.openPage(page)
     return page
   }
   let page = await open()
@@ -169,12 +165,5 @@ test('plugin LSP browser discovery, zero-page tools, restart and project process
   await stopped(restartedOther)
   assert.equal((await initializes()).length, 4)
   assert.equal(fixture.receivedFrames().filter(frame => ['session:create', 'session:resume'].includes(frame.type)).length, 3)
-  const report = { kind: 'partial-plugin-lsp-execution', upstream: 'synthetic', languageServer: 'synthetic-stdio',
-    candidateImageTested: false, source: process.env.BRIDGEWEB_ACC_SOURCE,
-    sourceDirty: process.env.BRIDGEWEB_ACC_SOURCE_DIRTY !== '0', platform: process.platform,
-    browserVersion: browser.version(), checks: evidence.finish() }
-  t.diagnostic(JSON.stringify(report))
-  if (process.env.BRIDGEWEB_ACC_CONTAINER === '1') {
-    await writeFile('/reports/lsp-checks.json', JSON.stringify(report, null, 2) + '\n', { mode: 0o600 })
-  }
+  await writeFixture(t, browser, 'lsp', { kind: 'partial-plugin-lsp-execution', languageServer: 'synthetic-stdio', checks: evidence.finish() })
 })

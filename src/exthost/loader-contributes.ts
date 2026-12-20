@@ -85,6 +85,14 @@ function asRecord(v: unknown): Record<string, unknown> | null {
   return v && typeof v === "object" ? (v as Record<string, unknown>) : null
 }
 
+export function contributedWebviewIds(manifest: Record<string, unknown> | undefined): string[] {
+  const views = asRecord(asRecord(manifest?.contributes)?.views)
+  if (!views) return []
+  return Object.values(views).flatMap(entries => Array.isArray(entries)
+    ? entries.filter((view: unknown): view is { type: string; id: string } => !!view && typeof view === "object"
+      && "type" in view && view.type === "webview" && "id" in view && typeof view.id === "string").map(view => view.id) : [])
+}
+
 /** Keep only the string members of an untrusted array field (manifest values
  *  cross the extension boundary — a non-string entry is dropped, never cast). */
 function strArray(v: unknown): string[] | undefined {

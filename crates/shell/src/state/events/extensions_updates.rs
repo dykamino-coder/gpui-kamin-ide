@@ -4,7 +4,7 @@
 //! Кого сюда зовут — решает `state/events/dispatch.rs`; связку
 //! «вариант события → модуль» проверяет `scripts/check_event_routing.py`.
 
-use crate::host::events::CzEvent;
+use crate::events::CzEvent;
 use crate::host_link::{self, ShellEvent};
 use crate::state::fs_ops::request_extensions_blocking;
 use gpui::Context;
@@ -37,8 +37,11 @@ impl RootView {
                 let tx = self.tx.clone();
                 std::thread::spawn(move || {
                     if let Some(c) = host_link::client() {
-                        let _ =
-                            c.request("kamin:extensions:uninstall", vec![serde_json::json!(id)]);
+                        crate::host::rpc::request_on(
+                            &c,
+                            "kamin:extensions:uninstall",
+                            vec![serde_json::json!(id)],
+                        );
                     }
                     request_extensions_blocking(&tx);
                 });
@@ -56,7 +59,7 @@ impl RootView {
             ShellEvent::Cz(CzEvent::UpdateProgress(done, total)) => {
                 self.update_progress = Some((done, total));
             }
-            ShellEvent::Cz(CzEvent::GracefulQuit) => self.request_quit(cx),
+            ShellEvent::Cz(CzEvent::GracefulQuit { handoff }) => self.request_quit(handoff, cx),
             ShellEvent::Cz(CzEvent::UpdateInstallFailed(err)) => {
                 self.update_progress = None;
                 let _ = self
@@ -119,129 +122,15 @@ impl RootView {
                 self.palette_open = false;
                 self.palette_input = None;
                 self.palette_sub = None;
-                std::thread::spawn(move || {
-                    if let Some(client) = host_link::client() {
-                        let _ =
-                            client.request("kamin:command:execute", vec![serde_json::json!(id)]);
-                    }
-                });
+                crate::host::rpc::fire("kamin:command:execute", vec![serde_json::json!(id)]);
             }
             ShellEvent::Cz(CzEvent::CheckForUpdates) => {
-                // Как updater_check у Tauri-оригинала: база — Bridge server из
-                // конфига хоста (kamin:bridge:serverUrl), эндпоинт Tauri-протокола
-                // /updates/kaminide/{target}/{arch}/{current}. Хостового метода
-                // kamin:updater:check НЕ существует (тост-жалоба юзера).
-                let tx = self.tx.clone();
-                std::thread::spawn(move || {
-                    let toast = |sev: &str, msg: String| crate::ui::toasts::Toast {
-                        id: "updater-check".into(),
-                        severity: sev.into(),
-                        title: None,
-                        message: msg,
-                        actions: Vec::new(),
-                        duration_ms: None,
-                        sticky: false,
-                    };
-                    let base = crate::host_link::client()
-                        .and_then(|c| c.request("kamin:bridge:serverUrl", vec![]).ok())
-                        .and_then(|v| v.as_str().map(|s| s.trim_end_matches('/').to_string()))
-                        // Конфиг хранит WS-адрес сервера (ws://host:3456) —
-                        // updater ходит тем же хостом по HTTP (жалоба юзера:
-                        // «bad uri: unknown scheme: ws»).
-                        .map(|s| {
-                            if let Some(r) = s.strip_prefix("ws://") {
-                                format!("http://{r}")
-                            } else if let Some(r) = s.strip_prefix("wss://") {
-                                format!("https://{r}")
-                            } else {
-                                s
-                            }
-                        });
-                    let Some(base) = base else {
-                        let _ = tx.try_send(ShellEvent::Toast(toast(
-                            "warning",
-                            "Update check failed: Bridge server URL is not configured".into(),
-                        )));
-                        return;
-                    };
-                    let url = format!(
-                        "{base}/updates/kaminide/windows/x86_64/{}",
-                        env!("CARGO_PKG_VERSION")
-                    );
-                    match ureq::get(&url).call() {
-                        Ok(mut resp) => {
-                            // 204/битый JSON = новее нет (протокол Tauri).
-                            let text = resp.body_mut().read_to_string().unwrap_or_default();
-                            let newer = serde_json::from_str::<serde_json::Value>(&text)
-                                .ok()
-                                .and_then(|b| {
-                                    crate::updater::parse_latest(&b, env!("CARGO_PKG_VERSION"))
-                                });
-                            match newer {
-                                Some(info) => {
-                                    let _ = tx.try_send(ShellEvent::Toast(toast(
-                                        "info",
-                                        format!("Update available: KaminIDE {}", info.version),
-                                    )));
-                                    let _ = tx.try_send(ShellEvent::Cz(CzEvent::UpdateAvailable(
-                                        info.version,
-                                        info.url,
-                                    )));
-                                }
-                                None => {
-                                    let _ = tx.try_send(ShellEvent::Toast(toast(
-                                        "info",
-                                        "You are up to date".into(),
-                                    )));
-                                }
-                            }
-                        }
-                        Err(e) => {
-                            let _ = tx.try_send(ShellEvent::Toast(toast(
-                                "warning",
-                                format!("Update check failed ({url}): {e}"),
-                            )));
-                        }
-                    }
-                });
+                // Host request and HTTP run on a worker (update_check.rs);
+                // the status bar shows "Checking for updates…" meanwhile.
+                crate::update_check::start(self.tx.clone());
             }
             // Сюда диспетчер чужого не пришлёт
             _ => {}
         }
-    }
-}
-
-/// Сколько штатный выход ждёт кадра, прежде чем закрыть окно без него.
-const QUIT_FRAME_WAIT: std::time::Duration = std::time::Duration::from_millis(500);
-
-impl RootView {
-    /// Закрыть окно штатно: раскладку сохраняет и окно закрывает ближайший
-    /// кадр (`frame/focus.rs`). Кадра может не быть — окно свёрнуто перед
-    /// установкой обновления или не рисуется, — и выход ждал его секундами
-    /// (INC-2026-0122). Тогда то же делается без кадра.
-    pub(crate) fn request_quit(&mut self, cx: &mut Context<Self>) {
-        self.pending_quit = true;
-        cx.notify();
-        cx.spawn(async move |this, cx| {
-            smol::Timer::after(QUIT_FRAME_WAIT).await;
-            let unframed = this.update(cx, |this, _| {
-                let unframed = std::mem::take(&mut this.pending_quit);
-                if unframed {
-                    this.persist_active_session_layout_sync();
-                }
-                unframed
-            });
-            if unframed.unwrap_or(false) {
-                // Главное окно — то, чей корень `Root`; у тостов корень свой.
-                cx.update(|cx| {
-                    for handle in cx.windows() {
-                        if handle.downcast::<gpui_component::Root>().is_some() {
-                            let _ = handle.update(cx, |_, window, _| window.remove_window());
-                        }
-                    }
-                });
-            }
-        })
-        .detach();
     }
 }

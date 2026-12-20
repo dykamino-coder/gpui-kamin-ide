@@ -8,6 +8,7 @@ mod vertical;
 pub(super) use vertical::vertical_paragraph;
 
 mod alignment;
+mod cursor;
 
 mod first_line_box;
 mod metrics;

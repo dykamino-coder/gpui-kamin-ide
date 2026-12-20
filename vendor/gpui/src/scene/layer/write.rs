@@ -70,7 +70,7 @@ impl LayerHandle {
 
     pub(crate) fn accepts(&self, owner: u32, painter: crate::LayerPainter) -> bool {
         let content = self.0.content.borrow();
-        let mut runs = content.runs_of(owner).peekable();
+        let mut runs = content.runs_for(owner, painter).peekable();
         runs.peek().is_some() && runs.all(|at| content.boxes[at].accepts(painter))
     }
 

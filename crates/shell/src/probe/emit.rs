@@ -1,11 +1,9 @@
 //! Инъекция UI-события probe: разбор kind → ShellEvent.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
-use crate::host::events::CzEvent;
-use crate::host::events::EdEvent;
-use crate::host::events::TermEvent;
-use crate::host::events::TreeEvent;
+use crate::events::CzEvent;
+use crate::events::EdEvent;
+use crate::events::TermEvent;
+use crate::events::TreeEvent;
 use serde_json::{Value, json};
 
 /// Инъекция оверлей-события в UI-канал (dev-верификация без клик-инъекции).
@@ -27,7 +25,7 @@ pub(crate) fn emit(req: &Value) -> Value {
         .unwrap_or("Probe session")
         .to_string();
     // Ветки сессий/оверлеев и файлов/вида живут по соседству; здесь —
-    // остальное (`plan/100-refactor-250.md`).
+    // остальное.
     if let Some(ev) = crate::probe::emit_ui::emit_session(kind, req, sid.clone(), name.clone())
         .or_else(|| crate::probe::emit_view::emit_view(kind, req, sid.clone(), name.clone()))
         .or_else(|| crate::probe::emit_tools::emit_tools(kind, req, sid.clone(), name.clone()))

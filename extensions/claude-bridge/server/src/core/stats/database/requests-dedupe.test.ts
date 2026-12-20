@@ -1,10 +1,10 @@
 // Тянет logging → потоковый прокси → @peculiar/x509 → tsyringe (нужен reflect).
 import 'reflect-metadata'
 
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 /**
  * INC-2026-0078: replay used to re-insert one request row per historical user
@@ -18,7 +18,7 @@ let lc: typeof import('./lifecycle')
 let crud: typeof import('./crud')
 let dd: typeof import('./requests-dedupe')
 
-beforeAll(async () => {
+beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), 'inc-0078-dedupe-'))
   vi.spyOn(process, 'cwd').mockReturnValue(dir)
   vi.resetModules()
@@ -28,13 +28,18 @@ beforeAll(async () => {
   await lc.initStatsDb()
 })
 
-afterAll(async () => {
+afterEach(async () => {
   await lc.closeDb()
   vi.restoreAllMocks()
   rmSync(dir, { recursive: true, force: true })
 })
 
 let k = 0
+const enoughSpace = { free: async () => Number.MAX_SAFE_INTEGER }
+const backupFiles = () =>
+  readdirSync(join(dir, 'data'))
+    .filter((name) => name.startsWith('proxy.pre-dedupe-'))
+    .sort()
 async function input(user: string, session: string, ts: string, text: string): Promise<void> {
   await crud.insertRequest({
     id: `r-${++k}`,
@@ -88,9 +93,9 @@ describe('one-time cleanup of replay-duplicated user inputs', () => {
     }
     expect((await rows()).length).toBe(12)
 
-    const r = await dd.dedupeReplayedRequests({ backup: true, free: async () => Number.MAX_SAFE_INTEGER })
+    const r = await dd.dedupeReplayedRequests(enoughSpace)
     expect(r).toMatchObject({ status: 'done', deleted: 9 })
-    expect(readdirSync(join(dir, 'data')).some((f) => f.startsWith('proxy.pre-dedupe-'))).toBe(true)
+    expect(backupFiles()).toEqual(['proxy.pre-dedupe-v1.duckdb'])
     const left = await rows()
     expect(left.map((x) => [x.user_name, x.session_key, x.user_message])).toEqual([
       ['alice', 's1', 'hello'],
@@ -99,16 +104,69 @@ describe('one-time cleanup of replay-duplicated user inputs', () => {
     ])
 
     expect(await dd.dedupeReplayedRequests()).toMatchObject({ status: 'already-done', deleted: 0 })
+    await dd.pruneRequestsDedupeBackup()
+    expect(backupFiles()).toEqual(['proxy.pre-dedupe-v1.duckdb'])
+    const db = await lc.getDb()
+    await db.run('UPDATE settings SET value = ? WHERE key = ?', ['2020-01-01T00:00:00.000Z', dd.REQUESTS_DEDUPE_FLAG])
+    writeFileSync(join(dir, 'data', 'proxy.pre-dedupe-123.duckdb'), 'old operator snapshot')
+    await dd.pruneRequestsDedupeBackup()
+    expect(backupFiles()).toEqual(['proxy.pre-dedupe-123.duckdb'])
   })
 
   it('skips (and retries later) when the disk cannot hold the backup', async () => {
     const db = await lc.getDb()
-    await db.run(`DELETE FROM settings WHERE key = ?`, [dd.REQUESTS_DEDUPE_FLAG])
     const r = await dd.dedupeReplayedRequests({ free: async () => 0 })
     expect(r.status).toBe('skipped-no-space')
+    expect(backupFiles()).toEqual([])
     const flag = (
       await db.runAndReadAll(`SELECT * FROM settings WHERE key = ?`, [dd.REQUESTS_DEDUPE_FLAG])
     ).getRowObjects()
     expect(flag).toEqual([])
+  })
+
+  it('clears incomplete copies after a copy error and enforces a durable attempt limit', async () => {
+    const conn = await lc.getDbForMaintenance()
+    const run = conn.run.bind(conn)
+    const spy = vi.spyOn(conn, 'run').mockImplementation(async (sql, ...args) => {
+      if (sql.startsWith('COPY FROM DATABASE')) throw new Error('IO Error: synthetic copy failure')
+      return run(sql, ...args)
+    })
+    for (let n = 0; n < 3; n++) {
+      expect(await dd.dedupeReplayedRequests(enoughSpace)).toMatchObject({ status: 'failed' })
+      expect(backupFiles()).toEqual([])
+    }
+    expect(spy.mock.calls.filter(([sql]) => sql.startsWith('COPY FROM DATABASE'))).toHaveLength(3)
+    spy.mockRestore()
+    await lc.closeDb()
+    await lc.initStatsDb()
+    expect(await dd.dedupeReplayedRequests(enoughSpace)).toMatchObject({ status: 'attempt-limit' })
+    expect(backupFiles()).toEqual([])
+  })
+
+  it('rolls back a failed delete and keeps exactly one recovery copy across attempts', async () => {
+    const ts = '2026-10-01T10:00:00.000Z'
+    await input('alice', 's1', ts, 'hello')
+    await input('alice', 's2', ts, 'hello')
+    const conn = await lc.getDbForMaintenance()
+    const run = conn.run.bind(conn)
+    const spy = vi.spyOn(conn, 'run').mockImplementation(async (sql, ...args) => {
+      if (sql.startsWith('INSERT INTO settings') && Array.isArray(args[0]) && args[0][0] === dd.REQUESTS_DEDUPE_FLAG) {
+        throw new Error('IO Error: synthetic failure after delete')
+      }
+      return run(sql, ...args)
+    })
+    expect(await dd.dedupeReplayedRequests(enoughSpace)).toMatchObject({ status: 'failed' })
+    spy.mockRestore()
+    expect(await rows()).toHaveLength(2)
+    await dd.pruneRequestsDedupeBackup()
+    expect(await dd.dedupeReplayedRequests(enoughSpace)).toMatchObject({ status: 'blocked-backup' })
+    expect(backupFiles()).toEqual(['proxy.pre-dedupe-v1.duckdb'])
+  })
+
+  it('blocks if a crash left a partial snapshot and touches neither that file nor legacy copies', async () => {
+    writeFileSync(join(dir, 'data', 'proxy.pre-dedupe-123.duckdb'), 'legacy')
+    writeFileSync(join(dir, 'data', 'proxy.pre-dedupe-v1.partial.duckdb'), 'interrupted')
+    expect(await dd.dedupeReplayedRequests(enoughSpace)).toMatchObject({ status: 'blocked-backup' })
+    expect(backupFiles()).toEqual(['proxy.pre-dedupe-123.duckdb', 'proxy.pre-dedupe-v1.partial.duckdb'])
   })
 })

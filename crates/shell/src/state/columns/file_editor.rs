@@ -1,6 +1,4 @@
 //! Верх файловой колонки: редактор с табами.
-//!
-//! Ветка `top_content` вынесена как есть (`plan/100-refactor-250.md`).
 
 use crate::colors::rgba;
 use crate::state::model::RootView;
@@ -43,22 +41,11 @@ impl RootView {
         div()
             .flex()
             .flex_col()
-            // `.viewer { flex: 1 }` — карта ДЕЛИТ место колонки, а не
-            // берёт её ширину целиком: при `size_full` поля `mx(6)`
-            // прибавлялись СНАРУЖИ 100 %, и карта вылезала на 12 px
-            // вправо, в правую панель (баг найден юзером; ревью ц.25
-            // отметило `flex: 1` против `size_full` отдельно)
             .flex_1()
             .min_w(px(0.))
             .min_h(px(0.))
-            // `.viewer { margin: 0 6px 6px; background: bg-mantle;
-            // border-radius: radius-md; overflow: hidden }` — карта
-            // держит И таб-стрип, И тело; раньше инсеты висели на
-            // теле, и стрип оказывался ВНЕ рамки (ревью ц.23)
-            .mx(px(6.0))
-            .mb(px(6.0))
             // Досье 108 — КАРТА целиком; `file-tabs` это её полоса
-            // табов (досье 110), общий регион давал один кроп
+            // табов, общий регион давал один кроп
             .child(crate::probe::registry::probe_area("file-viewer-wrapper"))
             .bg(rgba(p.bg_mantle))
             .rounded(px(m::RADIUS_MD))
@@ -91,6 +78,7 @@ impl RootView {
                                 crate::probe::registry::bounds_of("file-tabs")
                                     .map(|[_, _, w, _]| w - 16.0)
                                     .unwrap_or(f32::MAX),
+                                f32::from(window.viewport_size().width),
                                 viewport_h,
                                 self.ed.file_tabs_overflow_open,
                                 &self.ed.tabs_scroll,
@@ -127,7 +115,14 @@ impl RootView {
             .child({
                 let apath = self.ed.editor_tabs[active].path.clone();
                 let input = input.clone();
-                self.file_editor_body(&input, apath, cx, p)
+                self.file_editor_body(
+                    &input,
+                    apath,
+                    self.ed.editor_tabs[active].base.is_none(),
+                    self.ed.editor_tabs[active].revision(),
+                    cx,
+                    p,
+                )
             })
             .into_any_element()
     }

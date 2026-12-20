@@ -42,10 +42,12 @@ export async function createDashboardSession(): Promise<DashboardSession> {
   const createdAt = now.toISOString()
   const expiresAt = new Date(now.getTime() + SESSION_TTL_MS).toISOString()
 
-  await d.run(
-    'INSERT INTO dashboard_sessions (id, token, created_at, expires_at) VALUES (?, ?, ?, ?)',
-    [id, token, createdAt, expiresAt]
-  )
+  await d.run('INSERT INTO dashboard_sessions (id, token, created_at, expires_at) VALUES (?, ?, ?, ?)', [
+    id,
+    token,
+    createdAt,
+    expiresAt,
+  ])
 
   return { id, token, createdAt, expiresAt }
 }
@@ -54,11 +56,10 @@ export async function validateDashboardSession(token: string): Promise<Dashboard
   const d = await getDb()
   const reader = await d.runAndReadAll(
     'SELECT id, token, created_at, expires_at FROM dashboard_sessions WHERE token = ?',
-    [token]
+    [token],
   )
   const row = reader.getRowObjects()[0] as
-    | { id: string; token: string; created_at: string; expires_at: string }
-    | undefined
+    { id: string; token: string; created_at: string; expires_at: string } | undefined
 
   if (!row) return null
 
@@ -79,27 +80,11 @@ export async function validateDashboardSession(token: string): Promise<Dashboard
 export async function deleteDashboardSession(token: string): Promise<boolean> {
   const d = await getDb()
   // DuckDB run() doesn't return row counts — count first.
-  const countReader = await d.runAndReadAll(
-    'SELECT COUNT(*) AS n FROM dashboard_sessions WHERE token = ?',
-    [token]
-  )
+  const countReader = await d.runAndReadAll('SELECT COUNT(*) AS n FROM dashboard_sessions WHERE token = ?', [token])
   const n = Number((countReader.getRowObjects()[0] as { n: bigint | number }).n)
   if (n === 0) return false
   await d.run('DELETE FROM dashboard_sessions WHERE token = ?', [token])
   return true
-}
-
-export async function cleanExpiredSessions(): Promise<number> {
-  const d = await getDb()
-  const nowIso = new Date().toISOString()
-  const countReader = await d.runAndReadAll(
-    'SELECT COUNT(*) AS n FROM dashboard_sessions WHERE expires_at < ?',
-    [nowIso]
-  )
-  const n = Number((countReader.getRowObjects()[0] as { n: bigint | number }).n)
-  if (n === 0) return 0
-  await d.run('DELETE FROM dashboard_sessions WHERE expires_at < ?', [nowIso])
-  return n
 }
 
 /** Validate username/password against env vars */

@@ -10,7 +10,7 @@ interface RegenerateTitleButtonProps {
 export function RegenerateTitleButton({ onClick }: RegenerateTitleButtonProps): JSX.Element {
   return (
     <button class="header-btn" data-tooltip="Auto-rename from chat" type="button" onClick={onClick}>
-      <i class="fas fa-wand-magic-sparkles" />
+      <i class="fas fa-wand-magic-sparkles" />Auto-rename from chat
     </button>
   )
 }

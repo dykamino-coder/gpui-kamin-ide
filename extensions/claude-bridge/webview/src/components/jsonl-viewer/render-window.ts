@@ -15,6 +15,9 @@
 // occupy a slot, so a non-empty projection with at least one drawable row always
 // mounts its last drawable rows, whatever any predicate upstream decides.
 
+// Mount a short tail first. Scroll and viewport fill expand it on demand.
+export const INITIAL_RENDER_CAP = 12
+
 export interface DrawableWindow<T> {
   /** Index in the projected list of the first row inside the window; every row
    *  before it is behind the "earlier messages" pill. */

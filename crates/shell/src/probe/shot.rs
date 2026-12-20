@@ -34,7 +34,7 @@ pub fn find_window(want_toolwindow: bool) -> Option<HWND> {
         found: Option<HWND>,
         // Площадь найденного: у процесса бывают И другие видимые окна
         // (всплывающий тултип gpui — 181×24), и «первое подходящее» давало
-        // кадр тултипа вместо окна приложения (ревью ц.12)
+        // кадр тултипа вместо окна приложения
         best_area: i64,
     }
     unsafe extern "system" fn enum_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {

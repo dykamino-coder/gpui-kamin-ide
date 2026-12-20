@@ -30,10 +30,18 @@ impl Window {
     /// holds none of its runs and bindings (`SceneLayer::finish`).
     pub(crate) fn unhold_owner(&mut self, owner: u32) {
         crate::scene::no_run::note(owner, "its paint left its runs (a split or unshown band piece, paint placed apart)");
+        self.unhold(crate::scene::Unheld::Owner(owner));
+    }
+
+    pub(crate) fn unhold_run(&mut self, owner: u32, painter: RunPainter) {
+        self.unhold(crate::scene::Unheld::run(owner, painter));
+    }
+
+    fn unhold(&mut self, refused: crate::scene::Unheld) {
         if let Some(runs) = self.next_frame.scene.book.record_runs.as_mut() {
-            runs.unheld.push(owner);
+            runs.unheld.push(refused);
         } else if let Some(recording) = self.layer_recording.as_mut() {
-            recording.unheld.push(owner);
+            recording.unheld.push(refused);
         }
     }
 

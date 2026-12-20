@@ -1,4 +1,4 @@
-//! Карточка веб-панели, когда CEF в этом процессе не поднялся (INC-2026-0076).
+//! Карточка веб-панели, когда CEF в этом процессе не поднялся.
 //!
 //! Раньше такие панели вечно показывали скелет загрузки: «нет CEF» не
 //! отличалось от «вью ещё грузится». Визуал — та же карточка, что у ошибки
@@ -12,7 +12,7 @@ use kamin_theme::Palette;
 use smol::channel::Sender;
 
 use crate::colors::{rgba, tint};
-use crate::host::events::TermEvent;
+use crate::events::TermEvent;
 use crate::host_link::ShellEvent;
 use crate::web::{Outcome, Unavailable};
 
@@ -39,9 +39,7 @@ pub fn card(state: Unavailable, tx: &Sender<ShellEvent>, p: &Palette) -> AnyElem
     let tx = tx.clone();
     let (title, hint) = texts(state);
     let hover_bg = tint(rgba(p.text_primary), 0.12);
-    div()
-        .absolute()
-        .inset(px(8.0))
+    super::webview_body::panel_overlay()
         .rounded(px(m::RADIUS_MD))
         .overflow_hidden()
         .bg(rgba(p.editor_bg))

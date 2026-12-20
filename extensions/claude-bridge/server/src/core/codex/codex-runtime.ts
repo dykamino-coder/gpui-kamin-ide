@@ -10,12 +10,15 @@
 // ============================================================================
 
 import { execFile } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import fs from 'node:fs'
 import os from 'node:os'
+import path from 'node:path'
 import { injectProxyEnv } from '../config/settings'
 import { debugLog, infoLog, warnLog } from '../logging'
 import { resolveCodexCommand, type CodexCommand } from './binary'
 import { CodexHost, CodexHostRegistry, type RestartPolicy } from './codex-host'
-import { acquireCodexHomeLock } from './codex-home-lock'
+import { acquireCodexHomeLock, type CodexHomeLock } from './codex-home-lock'
 import {
   assertBridgeOwnedHome,
   buildCodexEnv,
@@ -27,10 +30,15 @@ import { classifyCodexError, type CodexErrorInfo } from './codex-errors'
 import { codexLockdownConfig, toConfigOverrides } from './config-toml'
 import { buildPatchedCatalog, type ModelCatalog } from './model-catalog'
 import { probeCodexNetwork, type CodexNetworkReport } from './network-probe'
-import { currentModels } from './model-list-filter'
-import { parseCodexRateLimits, type CodexRateLimits } from '../../shared/codex-rate-limits'
+import { fetchModelList, type CodexModelOption, type ModelObservation } from './model-list'
+import { parseCodexRateLimits } from './codex-rate-limits'
+import { observationTime } from '../engine/observation'
+import type { EngineRateLimits } from '../../shared/engine-rate-limits'
+import { registeredTimers } from '../utils/registered-timers'
 
+const { clearTimeout, setTimeout } = registeredTimers('core.codex.codex-runtime')
 export interface CodexAccountStatus {
+  observedAt?: string
   loggedIn: boolean
   email: string | null
   planType: string | null
@@ -44,16 +52,15 @@ export interface CodexAccountStatus {
    *  unknown, not a sign-out, and `error` says why. */
   checkFailed?: boolean
 }
-
 export interface CodexDeviceLogin {
   loginId: string
   verificationUrl: string
   userCode: string
   startedAt: number
 }
-
 /** Whether this server can run codex at all (the image ships a pinned binary). */
 export interface CodexAvailability {
+  observedAt?: string
   available: boolean
   /** `codex --version` of the binary Bridge launches, e.g. `0.160.1`. */
   version: string | null
@@ -83,15 +90,7 @@ export function codexUnavailableReason(error: unknown): string {
   return `codex does not start on this Bridge server: ${first.slice(0, 200)}`
 }
 
-export interface CodexModelOption {
-  id: string
-  model: string
-  displayName: string
-  description: string
-  isDefault: boolean
-  defaultReasoningEffort: string | null
-  reasoningEfforts: string[]
-}
+export type { CodexModelOption } from './model-list'
 
 export interface CodexRuntimeOptions {
   env?: NodeJS.ProcessEnv
@@ -109,6 +108,31 @@ export interface CodexRuntimeOptions {
   accountTtlMs?: number
   /** Replaces the network probe behind a failed account read or login (tests). */
   probeNetwork?: (env: NodeJS.ProcessEnv) => Promise<CodexNetworkReport>
+  /** How often auth.json is checked while a Codex terminal is open. */
+  authWatchMs?: number
+  /** A replaced app-server without threads closes after this (tests shorten it). */
+  retireGraceMs?: number
+}
+
+/** Which sign-in auth.json holds — the auth mode, the ChatGPT account id and a
+ *  short digest of an API key, never a token or the key — to tell whether a
+ *  terminal session changed the account. codex does not reread an API key
+ *  from disk (login/src/auth/manager.rs), so a new key needs a new app-server. */
+export function codexAuthIdentity(home: string): string {
+  try {
+    const auth = JSON.parse(fs.readFileSync(path.join(home, 'auth.json'), 'utf8')) as {
+      auth_mode?: unknown
+      OPENAI_API_KEY?: unknown
+      tokens?: { account_id?: unknown } | null
+    }
+    const key =
+      typeof auth.OPENAI_API_KEY === 'string' && auth.OPENAI_API_KEY
+        ? createHash('sha256').update(auth.OPENAI_API_KEY).digest('hex').slice(0, 16)
+        : null
+    return JSON.stringify([auth.auth_mode ?? null, key, auth.tokens?.account_id ?? null])
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'signed-out' : 'unreadable'
+  }
 }
 
 const ACCOUNT_TTL_MS = 60_000
@@ -135,13 +159,21 @@ export class CodexRuntime {
   private readonly registry: CodexHostRegistry
   private catalog: Promise<ModelCatalog> | undefined
   private account: { value: CodexAccountStatus; at: number } | undefined
-  private limits: CodexRateLimits | undefined
+  private limits: EngineRateLimits | undefined
+  private readingLimits: Promise<EngineRateLimits> | undefined
   private pending: CodexDeviceLogin | null = null
   private lastError: CodexErrorInfo | null = null
   private readonly listening = new WeakSet<CodexHost>()
   private readonly accountListeners = new Set<(status: CodexAccountStatus) => void>()
   private probe: { value: Promise<CodexAvailability>; at: number; ok: boolean } | undefined
   private network: { value: Promise<CodexNetworkReport>; at: number } | undefined
+  /** Interactive Codex CLIs open on this home. */
+  private consoles = 0
+  /** The sign-in the app-server for new threads was started on (while a console is open). */
+  private identity: string | undefined
+  /** One lock per Bridge process on the home, shared by its app-servers
+   *  (a replaced one serves its threads next to its successor). */
+  private homeLock: { lock: CodexHomeLock; holders: number } | undefined
 
   constructor(private readonly options: CodexRuntimeOptions = {}) {
     this.env = options.env ?? process.env
@@ -173,8 +205,7 @@ export class CodexRuntime {
       throw error
     })
     const prepared = prepareCodexHome(home, await this.catalog)
-    // Never two app-servers on one thread store, even from two Bridge processes.
-    const lock = acquireCodexHomeLock(home)
+    const lock = this.holdHomeLock(home)
     infoLog('codex app-server starting', { home })
     try {
       const host = await CodexHost.start(
@@ -195,6 +226,22 @@ export class CodexRuntime {
     } catch (error) {
       lock.release()
       throw error
+    }
+  }
+
+  private holdHomeLock(home: string): CodexHomeLock {
+    this.homeLock ??= { lock: acquireCodexHomeLock(home), holders: 0 }
+    const held = this.homeLock
+    held.holders++
+    let released = false
+    return {
+      release: () => {
+        if (released) return
+        released = true
+        if (--held.holders > 0) return
+        held.lock.release()
+        if (this.homeLock === held) this.homeLock = undefined
+      },
     }
   }
 
@@ -222,16 +269,16 @@ export class CodexRuntime {
     const probe = this.options.probeVersion
     // A test runtime with an injected app-server and no binary is available.
     if (!probe && this.options.startHost && !this.options.command)
-      return { available: true, version: null, reason: null }
+      return { available: true, version: null, reason: null, observedAt: observationTime() }
     try {
       const output = probe
         ? await probe()
         : await run(this.options.command ?? resolveCodexCommand({ env: this.env }), ['--version'], this.env)
-      return { available: true, version: parseCodexVersion(output), reason: null }
+      return { available: true, version: parseCodexVersion(output), reason: null, observedAt: observationTime() }
     } catch (error) {
       const reason = codexUnavailableReason(error)
       warnLog('codex unavailable', { reason })
-      return { available: false, version: null, reason }
+      return { available: false, version: null, reason, observedAt: observationTime() }
     }
   }
 
@@ -251,6 +298,7 @@ export class CodexRuntime {
     } else if (method !== 'account/updated') {
       return
     }
+    this.invalidateAccountData()
     this.account = undefined
     // A failed login ("device code request failed with status 403") names no
     // cause; the probe tells the proxy from OpenAI before the card refreshes.
@@ -281,6 +329,7 @@ export class CodexRuntime {
       }
       const a = res.account
       const value: CodexAccountStatus = {
+        observedAt: observationTime(),
         loggedIn: a?.type === 'chatgpt',
         email: a?.email ?? null,
         planType: a?.planType ?? null,
@@ -292,6 +341,7 @@ export class CodexRuntime {
       return value
     } catch (error) {
       return {
+        observedAt: observationTime(),
         loggedIn: false,
         email: null,
         planType: null,
@@ -304,12 +354,24 @@ export class CodexRuntime {
   }
 
   /** ChatGPT plan windows of the signed-in account (cached for the account TTL). */
-  async rateLimits(options: { fresh?: boolean } = {}): Promise<CodexRateLimits> {
+  async rateLimits(options: { fresh?: boolean } = {}): Promise<EngineRateLimits> {
     const ttl = this.options.accountTtlMs ?? ACCOUNT_TTL_MS
     if (!options.fresh && this.limits && Date.now() - this.limits.readAt < ttl) return this.limits
-    const host = await this.host()
-    this.limits = parseCodexRateLimits(await host.rpc.request('account/rateLimits/read'))
-    return this.limits
+    if (this.readingLimits) return this.readingLimits
+    // Simultaneously restored tabs share one request. An account change
+    // invalidates the in-flight read as well as the previous snapshot.
+    const read = this.host()
+      .then((host) => host.rpc.request('account/rateLimits/read'))
+      .then((parse) => parseCodexRateLimits(parse))
+    this.readingLimits = read
+    try {
+      const limits = await read
+      if (this.readingLimits !== read) throw new Error('Codex account changed during the limits read')
+      this.limits = limits
+      return limits
+    } finally {
+      if (this.readingLimits === read) this.readingLimits = undefined
+    }
   }
 
   /** Probe of every host codex needs, through the codex env; asks within
@@ -339,6 +401,9 @@ export class CodexRuntime {
 
   /** Starts the ChatGPT device-code login; the admin opens the URL and enters the code. */
   async startDeviceLogin(): Promise<CodexDeviceLogin> {
+    // Allowed while a console is open (its own Login button is this action):
+    // the app-server's sign-in reaches auth.json, which the console lease
+    // watches, so new chats and the card follow it (signInChanged).
     const host = await this.host()
     if (this.pending) {
       await host.rpc.request('account/login/cancel', { loginId: this.pending.loginId }).catch(() => undefined)
@@ -370,106 +435,175 @@ export class CodexRuntime {
   }
 
   async logout(): Promise<void> {
+    // A running console keeps the tokens it loaded and would write them back
+    // at its next refresh: sign out only with no console open.
+    this.refuseWhileConsoleOpen('sign out')
     const host = await this.host()
     await host.rpc.request('account/logout')
     this.account = {
-      value: { loggedIn: false, email: null, planType: null, accountType: null, pendingLogin: null, error: null },
+      value: {
+        observedAt: observationTime(),
+        loggedIn: false,
+        email: null,
+        planType: null,
+        accountType: null,
+        pendingLogin: null,
+        error: null,
+      },
       at: Date.now(),
     }
     this.pending = null
     this.lastError = null
-    this.limits = undefined
+    this.invalidateAccountData()
     await this.accountStatus({ fresh: true })
   }
 
-  /** The interactive CLI is another auth/store writer. Lease the same lock,
-   *  pause app-server acquisition, and refresh the shared account on exit. */
+  /** The interactive CLI runs next to the shared app-server and its chats.
+   *  codex 0.170.0 itself keeps the two apart where they would collide: one
+   *  writer per thread (rollout/src/writer_lock.rs, "already has an active
+   *  writer") and an auth reload only for the same account id
+   *  (login/src/auth/manager.rs). A sign-in changed in the console is seen
+   *  while it is open (auth.json is watched): new chats and the account card
+   *  move to a new app-server at once, chats already running stay on the old
+   *  one until their turn ends and move at their next message
+   *  (CodexHostRegistry.replace, CodexSessionBinding.leaveReplacedHost). */
   async acquireTerminal(): Promise<() => Promise<void>> {
     if (this.pending) throw new Error('Finish or cancel Codex login before opening the terminal')
     // Use the normal home migration/preparation path even before the dashboard
-    // has opened the account card. suspend() then waits for this writer to exit.
+    // has opened the account card.
     await this.host()
-    const resume = await this.registry.suspend(this.home)
-    let lock: ReturnType<typeof acquireCodexHomeLock>
-    try {
-      assertBridgeOwnedHome(this.home, os.homedir(), this.env)
-      lock = acquireCodexHomeLock(this.home)
-    } catch (error) {
-      resume()
-      throw error
+    assertBridgeOwnedHome(this.home, os.homedir(), this.env)
+    if (this.consoles++ === 0) {
+      // Still watching for the read a closed console was left without.
+      if (this.unwatchWhenRead) this.unwatchWhenRead = false
+      else {
+        this.identity = codexAuthIdentity(this.home)
+        fs.watchFile(this.authFile(), { interval: this.options.authWatchMs ?? 1_000 }, this.onAuthFile)
+      }
     }
     let released = false
     return async () => {
       if (released) return
       released = true
-      lock.release()
-      resume()
+      const identity = codexAuthIdentity(this.home)
+      this.signInChanged(identity)
+      if (--this.consoles === 0) {
+        this.stopWatchingAuth(identity)
+        // A same-size rewrite can finish before watchFile takes its first stat.
+        // Recheck once even if there is no filesystem notification.
+        if (this.unwatchWhenRead) {
+          clearTimeout(this.authRecheck)
+          this.authRecheck = setTimeout(this.onAuthFile, this.options.authWatchMs ?? 1_000)
+          this.authRecheck.unref()
+        }
+      }
       this.account = undefined
-      this.limits = undefined
+      this.invalidateAccountData()
       const status = await this.accountStatus({ fresh: true })
       for (const listener of this.accountListeners) listener(status)
     }
   }
 
+  private authFile(): string {
+    return path.join(this.home, 'auth.json')
+  }
+
+  /** The last console closed: stop watching auth.json once it reads whole. A
+   *  read mid-write would otherwise end the watch on a sign-in not yet seen. */
+  private unwatchWhenRead = false
+  private authRecheck?: NodeJS.Timeout
+  private stopWatchingAuth(identity: string): void {
+    if (identity === 'unreadable') {
+      this.unwatchWhenRead = true
+      return
+    }
+    this.unwatchWhenRead = false
+    clearTimeout(this.authRecheck)
+    fs.unwatchFile(this.authFile(), this.onAuthFile)
+    this.identity = undefined
+  }
+
+  private readonly onAuthFile = (): void => {
+    const identity = codexAuthIdentity(this.home)
+    const changed = this.signInChanged(identity)
+    if (this.unwatchWhenRead && this.consoles === 0) this.stopWatchingAuth(identity)
+    if (!changed) return
+    void this.accountStatus({ fresh: true })
+      .then((status) => {
+        for (const listener of this.accountListeners) listener(status)
+      })
+      .catch(() => undefined)
+  }
+
+  /** auth.json names another sign-in than the app-server for new threads was
+   *  started on: replace that app-server. */
+  private signInChanged(now: string): boolean {
+    if (this.identity === undefined) return false
+    // Read while codex rewrites the file: the next check reads it whole.
+    if (now === this.identity || now === 'unreadable') return false
+    // Opened while the file was being rewritten: the first whole read is the
+    // sign-in the console started with, not a change.
+    if (this.identity === 'unreadable') {
+      this.identity = now
+      return false
+    }
+    this.identity = now
+    infoLog('codex sign-in changed in the terminal; new chats get a new app-server', { home: this.home })
+    this.registry.replace(
+      this.home,
+      this.options.retireGraceMs,
+      now === 'signed-out' ? 'signed-out' : 'account-changed',
+    )
+    this.account = undefined
+    this.invalidateAccountData()
+    return true
+  }
+
+  private refuseWhileConsoleOpen(action: string): void {
+    if (this.consoles > 0) throw new Error(`Exit the Codex terminal before you ${action}`)
+  }
+
   // ── Models ─────────────────────────────────────────────────────────────
 
   async models(): Promise<CodexModelOption[]> {
-    const host = await this.host()
-    const out: Array<
-      CodexModelOption & { hidden: boolean; upgrade: string | null; upgradeInfo: { model?: string | null } | null }
-    > = []
-    let cursor: string | null = null
-    for (let page = 0; page < 20; page++) {
-      const res = (await host.rpc.request('model/list', { cursor, includeHidden: false })) as {
-        data: Array<{
-          id: string
-          model: string
-          displayName: string
-          description: string
-          hidden: boolean
-          upgrade?: string | null
-          upgradeInfo?: { model?: string | null } | null
-          isDefault: boolean
-          defaultReasoningEffort?: string | null
-          supportedReasoningEfforts?: Array<{ reasoningEffort?: string } | string>
-        }>
-        nextCursor: string | null
-      }
-      for (const m of res.data) {
-        out.push({
-          hidden: m.hidden,
-          upgrade: m.upgrade ?? null,
-          upgradeInfo: m.upgradeInfo ?? null,
-          id: m.id,
-          model: m.model,
-          displayName: m.displayName,
-          description: m.description,
-          isDefault: m.isDefault,
-          defaultReasoningEffort: m.defaultReasoningEffort ?? null,
-          reasoningEfforts: (m.supportedReasoningEfforts ?? [])
-            .map((e) => (typeof e === 'string' ? e : e.reasoningEffort))
-            .filter((e): e is string => typeof e === 'string'),
-        })
-      }
-      cursor = res.nextCursor
-      if (!cursor) break
-    }
-    // Current generation only (model-list-filter); the selector and model
-    // changes all read this list.
-    const list = currentModels(out).map(
-      ({ hidden: _hidden, upgrade: _upgrade, upgradeInfo: _info, ...option }) => option,
-    )
-    this.modelList = { at: Date.now(), list }
-    return list
+    return (await this.readModels()).list
   }
 
-  private modelList: { at: number; list: CodexModelOption[] } | undefined
+  private modelList?: ModelObservation
+  private readingModels?: Promise<ModelObservation>
+
+  private async readModels(): Promise<ModelObservation> {
+    if (this.readingModels) return this.readingModels
+    const read = this.host().then(async (host) => {
+      const list = await fetchModelList(host, await this.catalog)
+      // A reply from an earlier sign-in must not repopulate the selector.
+      if (this.readingModels !== read) throw new Error('Codex account changed while loading models')
+      return (this.modelList = { at: Date.now(), observedAt: observationTime(), list })
+    })
+    this.readingModels = read
+    try {
+      return await read
+    } finally {
+      if (this.readingModels === read) this.readingModels = undefined
+    }
+  }
+
+  private invalidateAccountData(): void {
+    this.limits = undefined
+    this.readingLimits = undefined
+    this.modelList = undefined
+    this.readingModels = undefined
+  }
+
+  async recentModelObservation(maxAgeMs = 10 * 60_000): Promise<ModelObservation> {
+    if (this.modelList && Date.now() - this.modelList.at < maxAgeMs) return this.modelList
+    return this.readModels()
+  }
 
   /** The catalog for a chat's model line: the last list when it is recent
    *  (the selector usually just read it), else one `model/list`. */
   async recentModels(maxAgeMs = 10 * 60_000): Promise<readonly CodexModelOption[]> {
-    if (this.modelList && Date.now() - this.modelList.at < maxAgeMs) return this.modelList.list
-    return this.models()
+    return (await this.recentModelObservation(maxAgeMs)).list
   }
 
   /** The catalog entry of `model` from the last list read, if any. */
@@ -478,8 +612,10 @@ export class CodexRuntime {
     return this.modelList?.list.find((m) => m.model === model || m.id === model)
   }
 
-  async close(): Promise<void> {
-    await this.registry.closeAll()
+  async close(options?: { shutdown: boolean }): Promise<void> {
+    clearTimeout(this.authRecheck)
+    fs.unwatchFile(this.authFile(), this.onAuthFile)
+    await this.registry.closeAll(options)
   }
 }
 
@@ -490,6 +626,7 @@ export function codexRuntime(): CodexRuntime {
 }
 
 /** Tests install their own runtime (fake codex, temp home). */
+/** @lintignore Used only through a dynamic import, which knip does not follow. */
 export function setCodexRuntimeForTests(runtime: CodexRuntime | undefined): void {
   shared = runtime
 }
@@ -497,7 +634,7 @@ export function setCodexRuntimeForTests(runtime: CodexRuntime | undefined): void
 /** Server shutdown: closes the shared app-server if it was ever started. */
 export async function shutdownCodexRuntime(): Promise<void> {
   const runtime = shared
-  if (runtime) await runtime.close().catch(() => undefined)
+  if (runtime) await runtime.close({ shutdown: true }).catch(() => undefined)
 }
 
 /** codex in this image: the version Bridge launches and the image pin. Never

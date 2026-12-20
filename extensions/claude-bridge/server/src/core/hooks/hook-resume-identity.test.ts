@@ -4,6 +4,7 @@ import { sessions } from '../pty/session-core'
 import type { PtySession } from '../types/pty'
 import { clearSession, registerSessionHooks } from './registry'
 import { createHooksRoutes } from './routes'
+import { refuseTerminalCommand, trackTerminalCommand } from '../pty/terminal-command-receipts'
 
 /** INC-2026-0102: the SessionStart hook of an inline /resume is the CLI's only
  *  report of the resumed identity; the route hands it to the session's watcher. */
@@ -30,12 +31,13 @@ function seed(extra: Partial<PtySession> = {}) {
   return { hookId: [...registered.values()][0]!.id, adoptResumedTranscript }
 }
 
-function post(hookId: string, body: Record<string, unknown>) {
+function post(hookId: string, body: Record<string, unknown>, emittedAt = Date.now()) {
   return app.request(`/api/hooks/${id}/SessionStart/${hookId}`, {
     method: 'POST',
     headers: {
       Authorization: 'Bearer synthetic',
       'X-Bridge-Hook-Relay': 'command',
+      'X-Bridge-Hook-Emitted-At': String(emittedAt),
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({ hook_event_name: 'SessionStart', session_id: RESUMED, ...body }),
@@ -48,6 +50,25 @@ afterEach(() => {
 })
 
 describe('SessionStart resume hands the identity to the watcher', () => {
+  it('does not complete a second same-target request with a delayed first hook', async () => {
+    const { hookId } = seed()
+    const s = sessions.get(id)!
+    const first = vi.fn()
+    const second = vi.fn()
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(1000)
+    try {
+      trackTerminalCommand(s, 'first', `/resume ${RESUMED}`, 1, first)
+      refuseTerminalCommand(s, 'resume', 'cancelled', 'first')
+      clock.mockReturnValue(2000)
+      trackTerminalCommand(s, 'second', `/resume ${RESUMED}`, 2, second)
+      await post(hookId, { source: 'resume' }, 1000)
+      expect(second).not.toHaveBeenCalled()
+      await post(hookId, { source: 'resume' }, 2000)
+      expect(second).toHaveBeenCalledExactlyOnceWith({ committed: true })
+    } finally {
+      clock.mockRestore()
+    }
+  })
   it('adopts the resumed conversation even without an attached client', async () => {
     const { hookId, adoptResumedTranscript } = seed()
     const res = await post(hookId, { source: 'resume' })

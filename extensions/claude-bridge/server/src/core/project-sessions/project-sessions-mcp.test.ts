@@ -7,8 +7,10 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { computeProjectSlug } from '../conversation/native-paths'
 import { Hono } from 'hono'
-import type { PtySession } from '../pty/types'
+import { checkEngineNeighbours, checkProjectCalls } from './project-calls.test-support'
+import type { PtySession } from '../types/pty'
 
 const mocks = vi.hoisted(() => ({ sessions: new Map<string, unknown>(), sendMcpCall: vi.fn() }))
 vi.mock('../pty/session-manager', () => ({
@@ -37,7 +39,7 @@ function seed(tokenId: string, sessionId: string, conversationId: string, prompt
   const base = path.join(home, '.claude', 'bridge-sessions')
   const settingsDir = path.join(base, `${tokenId}-C_Users_alice_Projects_app`, sessionId)
   fs.mkdirSync(settingsDir, { recursive: true })
-  const slug = path.resolve(settingsDir).replace(/[^a-zA-Z0-9]/g, '-')
+  const slug = computeProjectSlug(settingsDir)
   const dir = path.join(home, '.claude', 'projects', slug)
   fs.mkdirSync(dir, { recursive: true })
   const entry = { type: 'user', timestamp: '2026-10-20T10:00:00.000Z', message: { role: 'user', content: prompt } }
@@ -92,7 +94,7 @@ beforeAll(async () => {
   const { handleMcpRequest } = await import('../pty/mcp-http-handler')
   app = new Hono().post('/mcp/:sessionId', handleMcpRequest)
   session('s-mine', TOKEN, seed(TOKEN, 'sess-1', MINE, 'my current chat'), MINE)
-  seed(TOKEN, 'sess-2', NEIGHBOUR, 'neighbour history to restore')
+  seed(TOKEN, `sess-2-${'x'.repeat(110)}`, NEIGHBOUR, 'neighbour history to restore')
   session('s-other', OTHER, seed(OTHER, 'sess-3', FOREIGN, 'other user private text'), FOREIGN)
 })
 
@@ -105,21 +107,6 @@ afterAll(() => {
 })
 
 describe('project session tools over MCP', () => {
-  it('advertises all seven tools', async () => {
-    const names = (await rpc('s-mine', 'tools/list')).result.tools!.map((t) => t.name)
-    expect(names).toEqual(
-      expect.arrayContaining([
-        'project_sessions_list',
-        'project_session_read',
-        'project_session_raw',
-        'project_session_search',
-        'project_session_outline',
-        'project_session_subagents',
-        'project_session_brief',
-      ]),
-    )
-  })
-
   it('lists and reads the neighbour on the server and refuses the other token', async () => {
     const list = await rpc('s-mine', 'tools/call', { name: 'project_sessions_list', arguments: {} })
     const out = JSON.parse(list.result.content![0]!.text)
@@ -142,6 +129,30 @@ describe('project session tools over MCP', () => {
     expect(mocks.sendMcpCall).not.toHaveBeenCalled()
   })
 
+  it('cancels a running search by request id without returning the transcript', async () => {
+    const reader = await import('./line-reader')
+    const open = reader.openTranscript
+    const spy = vi.spyOn(reader, 'openTranscript').mockImplementationOnce(async (file) => {
+      const response = await app.request('/mcp/s-mine', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer mcp-s-mine' },
+        body: JSON.stringify({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 1 } }),
+      })
+      expect(response.status).toBe(202)
+      return open(file)
+    })
+    try {
+      const args = { name: 'project_session_search', arguments: { query: 'history', session_ids: [NEIGHBOUR] } }
+      const cancelled = await rpc('s-mine', 'tools/call', args)
+      expect(cancelled.result.isError).toBe(true)
+      expect(cancelled.result.content![0]!.text).toMatch(/cancelled/)
+      expect(spy).toHaveBeenCalledTimes(1)
+      expect((await rpc('s-mine', 'tools/call', args)).result.content![0]!.text).toContain('neighbour history')
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
   it('journals access metadata without content', async () => {
     const journal = fs.readFileSync(path.join(lifecycleDir, 'lifecycle.jsonl'), 'utf8')
     const records = journal
@@ -153,6 +164,8 @@ describe('project session tools over MCP', () => {
       ['project_sessions_list', 'ok'],
       ['project_session_read', 'ok'],
       ['project_session_read', 'not_found'],
+      ['project_session_search', 'cancelled'],
+      ['project_session_search', 'ok'],
     ])
     expect(records[1]).toMatchObject({ self: false, conversationRef: expect.stringMatching(/^[0-9a-f]{12}$/) })
     expect(records[1]!.bytes).toBeGreaterThan(0)
@@ -160,6 +173,13 @@ describe('project session tools over MCP', () => {
     expect(journal).not.toContain('neighbour history')
     expect(journal).not.toContain(NEIGHBOUR)
     expect(journal).not.toContain(TOKEN)
+  })
+
+  it('serves all seven tools locally and isolates foreign history', async () => {
+    const current = mocks.sessions.get('s-mine') as PtySession
+    const dir = path.join(home, '.claude', 'projects', computeProjectSlug(current.settingsDir), MINE, 'subagents')
+    await checkProjectCalls(rpc, dir, MINE, FOREIGN)
+    expect(mocks.sendMcpCall).not.toHaveBeenCalled()
   })
 
   it('names a misspelled or missing argument instead of reporting not found', async () => {
@@ -188,4 +208,95 @@ describe('project session tools over MCP', () => {
       delete process.env.KAMIN_PROJECT_SESSION_TOOLS
     }
   })
+
+  it('tells a caller of an undeclared tool to use only tools/list, without naming one engine', async () => {
+    const call = JSON.stringify(await rpc('s-mine', 'tools/call', { name: 'ListAgents', arguments: {} }))
+    expect(call).toContain('Unknown tool: ListAgents')
+    expect(call).toContain('Call only tools declared by tools/list')
+    expect(call).not.toContain('user-tools')
+  })
+
+  it('lists, finds and reads separate conversations across all six engine pairs', async () => {
+    await checkEngineNeighbours(rpc, seed, session, path.join(home, '.claude', 'projects'))
+    expect(mocks.sendMcpCall).not.toHaveBeenCalled()
+  })
+
+  it.each(['claude', 'codex', 'antigravity'] as const)(
+    '%s reads omitted early text and tool results through the actual MCP route without a source turn',
+    async (engine) => {
+      const { planSwitch, commitSwitch, nativeTranscriptPath } = await import('../conversation/conversation')
+      const nativeId = `11111111-2222-4333-8444-${String(['claude', 'codex', 'antigravity'].indexOf(engine)).padStart(12, '0')}`
+      const settingsDir = seed(TOKEN, `bounded-source-${engine}`, nativeId, '')
+      const early = `EARLY-SECRET-${engine}`
+      const result = `EARLY-TOOL-RESULT-${engine}`
+      const entries = [
+        { type: 'user', uuid: 'early', message: { role: 'user', content: early.padEnd(2_000, '.') } },
+        {
+          type: 'assistant',
+          uuid: 'call',
+          message: {
+            role: 'assistant',
+            content: [{ type: 'tool_use', id: 'read-early', name: 'Read', input: { file_path: '/early' } }],
+          },
+        },
+        {
+          type: 'user',
+          uuid: 'result',
+          message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'read-early', content: result }] },
+        },
+        {
+          type: 'assistant',
+          uuid: 'latest',
+          message: { role: 'assistant', content: 'Latest verbatim answer'.padEnd(2_000, '.') },
+        },
+      ]
+      fs.writeFileSync(
+        nativeTranscriptPath({ settingsDir, nativeId })!,
+        entries.map((e) => JSON.stringify(e)).join('\n') + '\n',
+      )
+      let boundary = ''
+      let delivered = ''
+      const plan = (await planSwitch({
+        manifest: null,
+        sessionsDir: path.dirname(settingsDir),
+        from: { engine: 'claude', nativeId, settingsDir, model: null },
+        target: { engine, model: null },
+        driver: {
+          nativeCapacity: async () => ({
+            windowTokens: 4_000,
+            reserveTokens: 0,
+            requestInputLimitTokens: null,
+            compact: 'unsupported',
+            automaticCompaction: 'unproven',
+            source: 'unavailable',
+          }),
+          continuation: {
+            budget: { tokens: 4_000, estimate: (content) => (typeof content === 'string' ? content.length : 1_000) },
+            seed: async (target, items, context) => {
+              fs.mkdirSync(target.settingsDir, { recursive: true })
+              boundary = context.earlier ?? ''
+              delivered = JSON.stringify(items)
+              return { kind: 'seeded', nativeId: '22222222-3333-4444-8555-666666666666' }
+            },
+          },
+        },
+      }))!
+      commitSwitch(plan)
+      expect(boundary).toContain('3 earlier messages')
+      expect(boundary).toContain(`session_id: "${plan.ref.id}"`)
+      expect(delivered).not.toContain(early)
+      expect(delivered).not.toContain(result)
+      const target = session(`bounded-${engine}`, TOKEN, plan.segment.settingsDir, plan.segment.nativeId!)
+      target.engine = engine
+      target.conversation = plan.ref
+      const read = await rpc(target.id, 'tools/call', {
+        name: 'project_session_read',
+        arguments: { session_id: plan.ref.id, from_index: 0, detail: 'full' },
+      })
+      expect(read.result.isError).not.toBe(true)
+      expect(read.result.content![0]!.text).toContain(early)
+      expect(read.result.content![0]!.text).toContain(result)
+      expect(mocks.sendMcpCall).not.toHaveBeenCalled()
+    },
+  )
 })

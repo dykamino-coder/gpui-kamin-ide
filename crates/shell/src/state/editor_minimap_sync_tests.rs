@@ -1,4 +1,4 @@
-//! Регрессия INC-2026-0059: зеркало минимапы принадлежит табу и догоняет его
+//! Регрессия: зеркало минимапы принадлежит табу и догоняет его
 //! буфер, а не остаётся текстом последнего открытого файла.
 
 use super::{new_mirror, sync_mirror};
@@ -22,6 +22,8 @@ fn tab(path: &str, text: &str, cx: &mut VisualTestContext) -> EditorTab {
         minimap,
         minimap_stale: false,
         dirty: false,
+        base: None,
+        edit_revision: 0,
         eol: "LF",
         last_used: std::time::Instant::now(),
         pinned: false,
@@ -76,4 +78,23 @@ fn stale_mirror_catches_up_with_edits(cx: &mut TestAppContext) {
     cx.update(|window, cx| sync_mirror(&mut t, window, cx));
     assert_eq!(text(&t.minimap, cx), "one\ntwo\n");
     assert!(!t.minimap_stale);
+}
+
+#[gpui::test]
+fn editor_close_tracks_exact_buffers_across_reorder_and_new_edits(cx: &mut TestAppContext) {
+    use crate::state::editor_close::close_request;
+    let cx = window(cx);
+    let mut tabs = [tab("a.rs", "one", cx), tab("b.rs", "two", cx)];
+    tabs[0].dirty = true;
+    let (clean, body) = close_request(&tabs, |index| index > 0);
+    assert!(body.is_none());
+    assert_eq!(clean, [tabs[1].revision()]);
+    let (closing, body) = close_request(&tabs, |_| true);
+    assert!(body.unwrap().contains("a.rs"));
+    tabs.swap(0, 1);
+    assert!(closing.contains(&tabs[1].revision()));
+    tabs[1].edit_revision += 1;
+    assert!(!closing.contains(&tabs[1].revision()));
+    tabs[0] = tab("b.rs", "two", cx);
+    assert!(!closing.contains(&tabs[0].revision()));
 }

@@ -18,6 +18,7 @@ import { installExternalLinkHandler } from '../lib/external-links'
 import { installCommandApi } from '../lib/command-api'
 import { connectDrafts } from './drafts'
 
+/** @lintignore Called through the `import('./browser-renderer')` namespace in browser-entry.ts. */
 export function mount(root: HTMLElement): void {
   connectDrafts()
   applyInitialTheme()

@@ -100,3 +100,45 @@ fn surface_defaults_to_offscreen_and_rejects_unknown_values() {
     assert!(parse(&["--surface", "hidden"]).is_err());
     std::fs::remove_file(&page).unwrap();
 }
+
+#[test]
+fn pointer_takes_one_css_point() {
+    let page = std::env::temp_dir().join("engine-bench-pointer-test.html");
+    std::fs::write(&page, "<p>x</p>").unwrap();
+    let parse = |extra: &[&str]| {
+        Args::parse(
+            std::iter::once(page.to_str().unwrap())
+                .chain(extra.iter().copied())
+                .map(str::to_owned),
+        )
+    };
+    // Hover-scroll turns the wheel under a still pointer: it needs one.
+    assert!(parse(&["--mode", "hover-scroll"]).is_err());
+    let wheel = parse(&[
+        "--mode",
+        "hover-scroll",
+        "--pointer",
+        "1,2",
+        "--wheel-interval-ms",
+        "33",
+    ]);
+    let wheel = wheel.unwrap().unwrap();
+    assert_eq!(wheel.wheel_interval, std::time::Duration::from_millis(33));
+    assert!(
+        parse(&[
+            "--mode",
+            "hover-scroll",
+            "--pointer",
+            "1,2",
+            "--wheel-interval-ms",
+            "0"
+        ])
+        .is_err()
+    );
+    let args = parse(&["--pointer", "264,300.5"]).unwrap().unwrap();
+    assert_eq!(args.pointer, Some((264.0, 300.5)));
+    assert!(parse(&[]).unwrap().unwrap().pointer.is_none());
+    assert!(parse(&["--pointer", "264"]).is_err());
+    assert!(parse(&["--pointer", "x,1"]).is_err());
+    std::fs::remove_file(page).unwrap();
+}

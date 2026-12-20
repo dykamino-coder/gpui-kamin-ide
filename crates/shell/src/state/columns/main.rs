@@ -1,8 +1,5 @@
 //! Колонка чата и её нижняя карта.
-//!
-//! Блок `render` вынесен как есть (`plan/100-refactor-250.md`).
 
-use crate::host_link::{self};
 use crate::probe::registry::probe_area;
 use crate::root::DragKind;
 use crate::state::model::RootView;
@@ -30,9 +27,9 @@ impl RootView {
                 .min_w(px(0.))
                 .child(
                     div()
-                        .h(gpui::relative(main_split)) // без min-h (ревью ц.1)
+                        .h(gpui::relative(main_split)) // без min-h
                         // `.main { flex-shrink: 0 }` — секция не сжимается
-                        // соседями (ревью ц.14)
+                        // соседями
                         .flex_shrink_0()
                         .w_full()
                         .child(gap_wrap(chat_content)),
@@ -162,14 +159,10 @@ impl RootView {
                             && let Some(path) = paths.first()
                         {
                             let path = path.to_string_lossy().to_string();
-                            std::thread::spawn(move || {
-                                if let Some(c) = host_link::client() {
-                                    let _ = c.request(
-                                        "kamin:sessions:newSessionInFolder",
-                                        vec![serde_json::json!(path)],
-                                    );
-                                }
-                            });
+                            crate::host::rpc::fire(
+                                "kamin:sessions:newSessionInFolder",
+                                vec![serde_json::json!(path)],
+                            );
                         }
                     })
                     .detach();

@@ -1,9 +1,8 @@
 //! Переполнение стрипа: спрятанные чипы, меню и кнопка.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::colors::{parse_hex, rgba};
 use crate::host_link::ShellEvent;
+use crate::ui::popover::placement::{Side, fit};
 use crate::ui::session_tabs::Tx;
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
@@ -25,18 +24,21 @@ pub fn tabs_overflow_menu(
     x: f32,
     y: f32,
     viewport_w: f32,
+    viewport_h: f32,
     tx: &Tx,
     p: &Palette,
 ) -> gpui::AnyElement {
-    let left = (x - 210.0).clamp(8.0, viewport_w - 248.0);
+    let frame = fit(
+        [x - 90.0, y + 14.0, 0.0, 0.0],
+        [240.0, (items.len() as f32 * 34.0 + 10.0).min(400.0)],
+        [viewport_w, viewport_h],
+        Side::Below,
+        0.0,
+    );
     let mut menu = div()
         .id("tabs-overflow-menu")
         .occlude()
-        .absolute()
-        .left(px(left))
-        .top(px(y + 14.0))
-        .w(px(240.0))
-        .max_h(px(400.0))
+        .map(|d| frame.apply(d, [0.0; 2]))
         .rounded(px(m::RADIUS_MD))
         .bg(rgba(p.bg_surface))
         .border_1()
@@ -48,8 +50,7 @@ pub fn tabs_overflow_menu(
         .p(px(m::SPACE_1))
         .flex()
         .flex_col()
-        .gap(px(1.0))
-        .overflow_hidden();
+        .gap(px(1.0));
     for s in items {
         let (id, name) = (&s.id, &s.name);
         let dot = parse_hex(s.color.as_deref().unwrap_or("#89b4fa"), rgba(p.accent_blue));
@@ -62,6 +63,7 @@ pub fn tabs_overflow_menu(
         };
         let mut row = div()
             .id(SharedString::from(format!("ovm-{id}")))
+            .flex_shrink_0()
             .group(group.clone())
             .flex()
             .items_center()
@@ -131,12 +133,11 @@ pub fn tabs_overflow_menu(
                 move || {
                     let _ = tx.try_send(ShellEvent::LocalSessionClosed(id.clone()));
                     let id = id.clone();
-                    std::thread::spawn(move || {
-                        if let Some(c) = crate::host_link::client() {
-                            let _ =
-                                c.request("kamin:sessions:deactivate", vec![serde_json::json!(id)]);
-                        }
-                    });
+                    let _ = tx.try_send(ShellEvent::HostRpc(
+                        "kamin:sessions:deactivate",
+                        vec![serde_json::json!(id)],
+                        None,
+                    ));
                 },
                 false,
             ));
@@ -166,7 +167,7 @@ pub fn overflow_button(
         .px(px(6.0))
         .ml(px(2.0))
         .rounded(px(m::RADIUS_MD))
-        .text_size(px(12.0))
+        .text_size(px(m::FS_SECONDARY))
         .text_color(rgba(p.text_secondary))
         .cursor_pointer()
         .hover(move |s| s.bg(hover_bg).text_color(rgba(p.text_primary)))

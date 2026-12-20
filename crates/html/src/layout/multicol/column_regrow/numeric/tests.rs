@@ -68,7 +68,7 @@ fn verify(cx: &mut gpui::TestAppContext, variant: usize) {
             text: Default::default(),
             viewport: (800., 600.),
             normal_line_height: 1.2,
-            cx: Default::default(),
+            cx: crate::document::bound_cx(),
             frag: Default::default(),
         };
         let recipe = Recipe::new(

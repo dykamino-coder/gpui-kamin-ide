@@ -3,27 +3,46 @@ import { Card } from '../shared'
 import styles from './StatusCard.module.css'
 
 interface StatusCardProps {
-  icon: string
+  icon: ComponentChildren
   iconColor?: string
   title: string
-  items: { label: string; value: string; color?: string; truncate?: boolean; onClick?: () => void }[]
+  /** Rendered right after the title, e.g. the card's own switch. */
+  titleExtra?: ComponentChildren
+  items: { label: string; value: string; color?: string; hint?: string; truncate?: boolean; onClick?: () => void }[]
   status?: 'ok' | 'warning' | 'error'
-  action?: { icon: string; label: string; onClick: () => void; loading?: boolean; hint?: string }
+  action?: { icon: string; label: string; onClick: () => void; loading?: boolean; disabled?: boolean; hint?: string }
   children?: ComponentChildren
 }
 
-export function StatusCard({ icon, iconColor, title, items, status = 'ok', action, children }: StatusCardProps) {
+export function StatusCard({
+  icon,
+  iconColor,
+  title,
+  titleExtra,
+  items,
+  status = 'ok',
+  action,
+  children,
+}: StatusCardProps) {
   return (
     <Card className={styles.statusCard}>
       <div class={styles.cardHeader}>
         <div class={styles.iconWrap} style={iconColor ? { color: iconColor } : undefined}>
-          <i class={icon} />
+          {typeof icon === 'string' ? <i class={icon} aria-hidden="true" /> : icon}
         </div>
         <span class={styles.cardTitle}>{title}</span>
+        {titleExtra}
+        <span class={styles.headerGap} />
         {action && (
           <>
             {action.hint && <span class={styles.actionHint}>{action.hint}</span>}
-            <button class={styles.actionBtn} onClick={action.onClick} title={action.label} disabled={action.loading}>
+            <button
+              class={styles.actionBtn}
+              onClick={action.onClick}
+              title={action.label}
+              aria-label={action.label}
+              disabled={action.loading || action.disabled}
+            >
               <i class={action.loading ? 'fa-solid fa-spinner fa-spin' : action.icon} />
             </button>
           </>
@@ -38,7 +57,7 @@ export function StatusCard({ icon, iconColor, title, items, status = 'ok', actio
               class={`${styles.itemValue} ${item.truncate ? styles.truncated : ''} ${item.onClick ? styles.clickable : ''}`}
               style={item.color ? { color: item.color } : undefined}
               onClick={item.onClick}
-              title={item.truncate ? item.value : undefined}
+              title={item.hint ?? (item.truncate ? item.value : undefined)}
             >
               {item.value}
             </span>

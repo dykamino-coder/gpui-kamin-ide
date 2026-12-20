@@ -1,5 +1,6 @@
 import type { JSX } from 'preact'
-import { useState } from 'preact/hooks'
+import { useEffect, useState } from 'preact/hooks'
+import { showToast } from '../../signals/toasts'
 import { useBridge } from '../../hooks/useBridge'
 import { compactSegments, activeSegmentIdx } from '../../signals/compact-segments'
 import { collectSessionDiag, jsonlEntriesByTab, getJsonlStructureVersion } from '../../signals/jsonl'
@@ -68,7 +69,13 @@ function collectRenderDiag(tabId: string): unknown {
 // lost the moment anything else is copied. A file attaches to a report as-is.
 export function DiagnosticButton({ tabId }: DiagnosticButtonProps): JSX.Element {
   const bridge = useBridge()
-  const [saved, setSaved] = useState(false)
+  const [savedTab, setSavedTab] = useState<string | null>(null)
+  const saved = savedTab === tabId
+  useEffect(() => {
+    if (!savedTab) return
+    const timer = setTimeout(() => setSavedTab(null), 1500)
+    return () => clearTimeout(timer)
+  }, [savedTab])
   const dump = async (): Promise<void> => {
     const json = JSON.stringify({
       ...(collectSessionDiag(tabId) as Record<string, unknown>),
@@ -79,18 +86,23 @@ export function DiagnosticButton({ tabId }: DiagnosticButtonProps): JSX.Element 
     }, null, 2)
     const name = `session-diag-${tabId}-${new Date().toISOString().replace(/[:.]/g, '-')}.json`
     const res = await bridge.saveSessionDiag(name, json)
-    if (!res.success) return // cancelled or failed — don't claim success
-    setSaved(true)
-    setTimeout(() => { setSaved(false) }, 1500)
+    if (!res.success) throw new Error(res.error || 'Diagnostic save failed')
+    setSavedTab(tabId)
+  }
+  function failed(error: unknown) {
+    const message = error instanceof Error ? error.message : String(error)
+    if (message === 'Cancelled' || message === 'Browser action cancelled') return
+    showToast({ type: 'error', title: 'Could not save session diagnostic' })
   }
   return (
     <button
       class="header-btn"
       data-tooltip={saved ? 'Diagnostic saved' : 'Save session diagnostic (#78)'}
       type="button"
-      onClick={() => { void dump() }}
+      onClick={() => { void dump().catch(failed) }}
     >
       <i class={saved ? 'fas fa-check' : 'fas fa-stethoscope'} />
+      {saved ? 'Diagnostic saved' : 'Save session diagnostic'}
     </button>
   )
 }

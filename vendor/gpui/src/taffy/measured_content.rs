@@ -13,6 +13,15 @@ pub struct MeasuredStaticPosition {
     pub line: Bounds<Pixels>,
 }
 
+/// KaminIDE patch: how the lines of a measured paragraph fit it in its last layout.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum LineFit {
+    /// One horizontal line of this extent, indent included.
+    One(Pixels),
+    /// More lines than one, or vertical ones.
+    Many,
+}
+
 /// Measured content geometry in logical pixels; baseline order follows content order.
 #[derive(Clone, Debug)]
 pub struct MeasuredContent {
@@ -37,6 +46,9 @@ pub struct MeasuredContent {
     /// KaminIDE patch: the content's extent from the content start where it overflows
     /// `size` (lines or floated descendants), for the scrollable overflow only.
     pub overflow: Option<Size<Pixels>>,
+    /// KaminIDE patch: the line fit of a paragraph, kept with the performed
+    /// layout (`TaffyLayoutEngine::subtree_line_fits`).
+    pub line_fit: Option<LineFit>,
 }
 
 impl MeasuredContent {
@@ -44,7 +56,7 @@ impl MeasuredContent {
     pub fn new(size: Size<Pixels>) -> Self {
         Self {
             static_positions: Vec::new(), size, first_y: None, last_y: None, first_x: None, last_x: None,
-            x_from_right: false, lines_y: None, lines_x: None, overflow: None,
+            x_from_right: false, lines_y: None, lines_x: None, overflow: None, line_fit: None,
         }
     }
 

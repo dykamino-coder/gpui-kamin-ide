@@ -23,6 +23,8 @@ mod box_edges;
 mod retained;
 // KaminIDE patch: equal node styles of a tree share one allocation.
 mod style_share;
+// KaminIDE patch: boxes laid out with the inputs of the last pass (layout journal).
+mod layout_inputs;
 mod final_geometry;
 // KaminIDE patch: the descendants carrying a box's scrollable overflow (DevTools `why`).
 mod overflow_reach;
@@ -30,7 +32,7 @@ mod overflow_contribution;
 mod subtree_bounds;
 pub use final_geometry::{FinalLayout, LayoutEpoch, LayoutSpace, LayoutTreeId};
 pub use measured_box::MeasuredBox;
-pub use measured_content::{MeasuredContent, MeasuredStaticPosition};
+pub use measured_content::{LineFit, MeasuredContent, MeasuredStaticPosition};
 pub use measurement::LayoutMeasurement;
 
 impl TaffyLayoutEngine {
@@ -116,6 +118,16 @@ pub trait Measure: 'static {
     /// A kept leaf is claimed for a new pass (`Window::prepare_retained_measures`):
     /// make at request time what its measures of that pass will read.
     fn prepare(&mut self) {}
+
+    /// The measure the leaf's performed layout took (`measured`): what it
+    /// keeps of it is the leaf's until the next one (`line_fit`).
+    fn performed(&mut self, _measured: &MeasuredContent) {}
+
+    /// The paragraph's line fit in its last performed layout
+    /// (`TaffyLayoutEngine::subtree_line_fits`).
+    fn line_fit(&self) -> Option<LineFit> {
+        None
+    }
 }
 
 /// KaminIDE patch: a host measure that may give a smaller form of itself
@@ -227,6 +239,9 @@ pub struct TaffyLayoutEngine {
     retained: retained::Retained,
     /// KaminIDE patch: recent node styles that equal new ones share (`style_share`).
     styles: style_share::StyleShare,
+    /// KaminIDE patch: the journal's sink and the inputs of the last pass,
+    /// only while the layout journal is on (`layout_inputs`).
+    noted: Option<(std::sync::Arc<crate::LayoutInputs>, Box<layout_inputs::Noted>)>,
 }
 
 const EXPECT_MESSAGE: &str = "we should avoid taffy layout errors by construction if possible";
@@ -268,6 +283,7 @@ impl TaffyLayoutEngine {
             frame_tree: false,
             retained: retained::Retained::default(),
             styles: Default::default(),
+            noted: None,
         }
     }
 
@@ -287,7 +303,16 @@ impl TaffyLayoutEngine {
         }
     }
 
+    /// KaminIDE patch: the calculations the tree's registry holds (`retire` bounds them).
+    #[cfg(any(test, feature = "test-support"))]
+    pub(crate) fn calc_entries(&self) -> usize {
+        self.taffy.calc_entries()
+    }
+
     pub fn clear(&mut self) {
+        if let Some((sink, noted)) = &mut self.noted {
+            sink.add(noted.pass(&self.taffy));
+        }
         self.final_geometry = final_geometry::FinalGeometry::default();
         if self.frame_tree {
             // The kept tree keeps its calc registry, so the sharing candidates stay valid.
@@ -498,6 +523,10 @@ impl TaffyLayoutEngine {
         size: Size<Pixels>,
         scale_factor: f32,
     ) {
+        // KaminIDE patch: a served root (`crate::solved`) has its geometry.
+        if id.stub_index().is_some() {
+            return;
+        }
         let style = self.taffy.style(id.0).expect(EXPECT_MESSAGE);
         let stretch_width = style.size.width.is_auto();
         let stretch_height = style.size.height.is_auto();
@@ -595,18 +624,16 @@ impl TaffyLayoutEngine {
         window: &mut Window,
         cx: &mut App,
     ) {
-        // Leaving this here until we have a better instrumentation approach.
-        // println!("Laying out {} children", self.count_all_children(id)?);
-        // println!("Max layout depth: {}", self.max_depth(0, id)?);
-
-        // Output the edges (branches) of the tree in Mermaid format for visualization.
-        // println!("Edges:");
-        // for (a, b) in self.get_edges(id)? {
-        //     println!("N{} --> N{}", u64::from(a), u64::from(b));
-        // }
-        //
-
         crate::frame_perf::LAYOUT_RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        crate::solved::count(|work| work.layouts += 1);
+        if self.frame_tree && !self.computed_layouts.contains(&id) {
+            let sink = &cx.instrumentation().layout_inputs;
+            if sink.enabled() {
+                let sink = sink.clone();
+                let (_, noted) = self.noted.get_or_insert_with(|| (sink, Box::default()));
+                noted.roots.push(id.into());
+            }
+        }
         if !self.computed_layouts.insert(id) {
             let stack = &mut self.layout_bounds_scratch_space;
             stack.push(id);
@@ -640,6 +667,9 @@ impl TaffyLayoutEngine {
         );
 
         let _taffy_started = std::time::Instant::now();
+        self.taffy.set_layout_observer(crate::dirty_sources::trace::enabled().then_some(|event| {
+            crate::dirty_sources::trace::push_with(event.kind, std::panic::Location::caller(), || format!("{event:?}"));
+        }));
         self.taffy
             .compute_layout_with_measure(
                 id.into(),
@@ -908,16 +938,24 @@ impl TaffyLayoutEngine {
             .unwrap_or((parent_x + layout.location.x, parent_y + layout.location.y));
         self.absolute_unrounded.insert(id, (ax, ay));
 
-        let (rx, ry) = (ax.round(), ay.round());
-        let bounds = Bounds {
-            origin: point(Pixels(rx / scale_factor), Pixels(ry / scale_factor)),
-            size: size(
-                Pixels(((ax + layout.size.width).round() - rx) / scale_factor),
-                Pixels(((ay + layout.size.height).round() - ry) / scale_factor),
-            ),
-        };
+        let bounds = rounded_bounds(ax, ay, layout.size.width, layout.size.height, scale_factor);
         self.absolute_layout_bounds.insert(id, bounds);
         bounds
+    }
+
+    /// KaminIDE patch: every node of the subtree `root` with its solved
+    /// geometry, for a recording window (`crate::solved`).
+    pub(crate) fn solved_subtree(&self, root: LayoutId, f: &mut dyn FnMut(LayoutId, crate::solved::SolvedNode)) {
+        let mut stack = vec![root];
+        while let Some(id) = stack.pop() {
+            let layout = self.taffy.layout(id.into()).expect(EXPECT_MESSAGE);
+            f(id, crate::solved::SolvedNode {
+                location: [layout.location.x, layout.location.y],
+                size: [layout.size.width, layout.size.height],
+                shift: self.taffy.content_shift(id.into()),
+            });
+            stack.extend(self.taffy.children_slice(id.into()).iter().map(|&c| LayoutId::from(c)));
+        }
     }
 }
 
@@ -930,6 +968,37 @@ impl LayoutId {
     fn to_taffy_slice(node_ids: &[Self]) -> &[taffy::NodeId] {
         // SAFETY: LayoutId is repr(transparent) to taffy::tree::NodeId.
         unsafe { std::mem::transmute::<&[LayoutId], &[taffy::NodeId]>(node_ids) }
+    }
+
+    /// KaminIDE patch: the high word of a serving window's stub (`crate::solved`).
+    /// As a Taffy key its version never matches a node, so a stub that reached a
+    /// Taffy tree would panic there instead of naming another node.
+    const STUB: u64 = 0xffff_fff0 << 32;
+
+    /// KaminIDE patch: the stub `index` of a serving window.
+    pub(crate) fn stub(index: u32) -> Self {
+        LayoutId(NodeId::from(Self::STUB | u64::from(index)))
+    }
+
+    /// KaminIDE patch: the stub index, if this is a serving window's stub.
+    pub(crate) fn stub_index(self) -> Option<u32> {
+        let raw = u64::from(self.0);
+        (raw & !0xffff_ffff == Self::STUB).then_some(raw as u32)
+    }
+}
+
+/// KaminIDE patch: the window bounds of a box at unrounded absolute place
+/// (`ax`, `ay`) of size (`w`, `h`), physical pixels: edges rounded on the
+/// absolute coordinate, the size the difference of the rounded edges (see
+/// `TaffyLayoutEngine::layout_bounds`; a serving window rounds the same way).
+pub(crate) fn rounded_bounds(ax: f32, ay: f32, w: f32, h: f32, scale_factor: f32) -> Bounds<Pixels> {
+    let (rx, ry) = (ax.round(), ay.round());
+    Bounds {
+        origin: point(Pixels(rx / scale_factor), Pixels(ry / scale_factor)),
+        size: size(
+            Pixels(((ax + w).round() - rx) / scale_factor),
+            Pixels(((ay + h).round() - ry) / scale_factor),
+        ),
     }
 }
 
@@ -1018,11 +1087,17 @@ impl ToTaffy<taffy::style::Style> for Style {
             // Масштаб дисплея обязателен: остальные длины проходят через
             // `to_taffy` и умножаются там, а дорожки шли мимо — колонки
             // расходились с браузером на дробном DPI.
+            // KaminIDE patch: a calc or math track size, through the tree's
+            // calc registry like any other `<length-percentage>`.
+            let lp = move |l: &DefiniteLength| -> taffy::style::LengthPercentage {
+                l.to_taffy(Pixels::ZERO, scale_factor)
+            };
             let side = move |t: &G| -> taffy::MinTrackSizingFunction {
                 match t {
                     G::Pixels(px) => length(f32::from(*px) * scale_factor),
                     // KaminIDE patch: процент от ширины сетки.
                     G::Percent(p) => taffy::style_helpers::percent(*p),
+                    G::Length(l) => lp(l).into(),
                     G::Fraction(_) | G::Auto | G::FitContentPx(_) | G::FitContentPercent(_) => {
                         auto()
                     }
@@ -1031,6 +1106,8 @@ impl ToTaffy<taffy::style::Style> for Style {
                     // Вложенный `minmax` сводится к своим граням по отдельности.
                     G::MinMax(pair) => match &pair.0 {
                         G::Pixels(px) => length(f32::from(*px) * scale_factor),
+                        G::Percent(p) => taffy::style_helpers::percent(*p),
+                        G::Length(l) => lp(l).into(),
                         G::MinContent => min_content(),
                         G::MaxContent => max_content(),
                         _ => auto(),
@@ -1044,6 +1121,7 @@ impl ToTaffy<taffy::style::Style> for Style {
                     G::Pixels(px) => length(f32::from(*px) * scale_factor),
                     // KaminIDE patch: процент от ширины сетки.
                     G::Percent(p) => taffy::style_helpers::percent(*p),
+                    G::Length(l) => lp(l).into(),
                     G::Fraction(f) => fr(*f),
                     G::Auto => auto(),
                     G::MinContent => min_content(),
@@ -1054,6 +1132,8 @@ impl ToTaffy<taffy::style::Style> for Style {
                     G::FitContentPercent(p) => taffy::MaxTrackSizingFunction::fit_content_percent(*p),
                     G::MinMax(pair) => match &pair.1 {
                         G::Pixels(px) => length(f32::from(*px) * scale_factor),
+                        G::Percent(p) => taffy::style_helpers::percent(*p),
+                        G::Length(l) => lp(l).into(),
                         G::FitContentPx(px) => taffy::MaxTrackSizingFunction::fit_content_px(
                             f32::from(*px) * scale_factor,
                         ),
@@ -1190,6 +1270,7 @@ impl ToTaffy<taffy::style::Style> for Style {
             // KaminIDE patch: обратная поперечная ось однострочного контейнера.
             flex_cross_reverse: self.flex_cross_reverse,
             block_baselines: self.block_baselines,
+            block_container: self.block_container,
             // KaminIDE patch: `box-sizing: content-box` силами раскладки.
             box_sizing: if self.content_box {
                 taffy::style::BoxSizing::ContentBox
@@ -1255,6 +1336,7 @@ impl ToTaffy<taffy::style::Style> for Style {
             flex_basis: self.flex_basis.to_taffy(rem_size, scale_factor),
             // KaminIDE patch: пол GRIDMIN у таблицы-элемента.
             item_is_table: self.item_is_table,
+            item_fit_content_inline: self.fit_content_inline,
             flex_grow: self.flex_grow,
             flex_shrink: self.flex_shrink,
             // KaminIDE patch: явный список дорожек имеет приоритет — он
@@ -1515,6 +1597,9 @@ impl ToTaffy<taffy::style::LengthPercentage> for DefiniteLength {
             DefiniteLength::Calc(add, fraction) => taffy::style::LengthPercentage::calc(
                 taffy::tree::calc_handle(add * scale_factor, *fraction),
             ),
+            DefiniteLength::Math(math) => {
+                taffy::style::LengthPercentage::calc(math_handle(*math, scale_factor))
+            }
         }
     }
 }
@@ -1529,6 +1614,9 @@ impl ToTaffy<taffy::style::LengthPercentageAuto> for DefiniteLength {
             DefiniteLength::Calc(add, fraction) => taffy::style::LengthPercentageAuto::calc(
                 taffy::tree::calc_handle(add * scale_factor, *fraction),
             ),
+            DefiniteLength::Math(math) => {
+                taffy::style::LengthPercentageAuto::calc(math_handle(*math, scale_factor))
+            }
         }
     }
 }
@@ -1541,8 +1629,20 @@ impl ToTaffy<taffy::style::Dimension> for DefiniteLength {
             DefiniteLength::Calc(add, fraction) => taffy::style::Dimension::calc(
                 taffy::tree::calc_handle(add * scale_factor, *fraction),
             ),
+            DefiniteLength::Math(math) => {
+                taffy::style::Dimension::calc(math_handle(*math, scale_factor))
+            }
         }
     }
+}
+
+/// KaminIDE patch: the calc handle of a math function length. Taffy works in
+/// device pixels: the term takes the basis back to logical pixels and scales
+/// the length again. A freed slot (a style used without its leases) is the
+/// null handle, 0.
+fn math_handle(math: crate::MathLength, scale_factor: f32) -> *const () {
+    math.term(scale_factor)
+        .map_or(std::ptr::null(), taffy::tree::calc_term_handle)
 }
 
 impl ToTaffy<taffy::style::LengthPercentage> for AbsoluteLength {

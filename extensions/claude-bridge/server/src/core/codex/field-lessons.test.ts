@@ -19,7 +19,7 @@ import {
 import { CodexAgentSession } from './codex-session'
 import { FakeCodexProcess, flush } from './fixtures/fake-process'
 
-const sink = (): ThreadSink => ({ onNotification: () => undefined, onExit: () => undefined })
+const sink = (): ThreadSink => ({ onNotification: () => undefined, onGap: () => undefined, onExit: () => undefined })
 const thread = (id: string) => ({ thread: { id, model: 'gpt-5.5', cwd: '/w', path: null }, model: 'gpt-5.5' })
 
 afterEach(() => vi.useRealTimers())

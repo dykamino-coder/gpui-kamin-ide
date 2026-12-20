@@ -97,6 +97,36 @@ describe('repairJsonlTail', () => {
     expect(readFileSync(file, 'utf8')).toBe(head)
   })
 
+  it('preserves the CLI-marked aborted response on every return without inventing a stop reason', async () => {
+    const { file } = setup(prefix(10))
+    for (let cycle = 0; cycle < 8; cycle++) {
+      const uuid = `partial-${cycle}`
+      const partial = {
+        ...JSON.parse(interrupted(uuid, `user-${cycle}`)),
+        isAbortedMidStream: true,
+        message: {
+          id: `msg_${uuid}`,
+          model: 'claude-sonnet-4-6',
+          stop_reason: null,
+          content: [{ type: 'text', text: `Shown response ${cycle}: ${'x'.repeat(4430)}` }],
+        },
+      }
+      const before = readFileSync(file, 'utf8') + user(`user-${cycle}`, `partial-${cycle - 1}`) + line(partial)
+      writeFileSync(file, before)
+      expect((await repairJsonlTail(file)).repaired).toBe(false)
+      expect((await repairJsonlTail(file)).repaired).toBe(false)
+      expect(readFileSync(file, 'utf8')).toBe(before)
+    }
+  })
+
+  it('does not let an aborted flag bless a synthetic response', async () => {
+    const head = prefix(10)
+    const fake = { ...JSON.parse(synthetic('fake', 'u1')), isAbortedMidStream: true }
+    const { file } = setup(head + line(fake))
+    expect((await repairJsonlTail(file)).droppedSynthetic).toBe(1)
+    expect(readFileSync(file, 'utf8')).toBe(head)
+  })
+
   it('never truncates across a compaction checkpoint', async () => {
     const head = prefix(10)
     const boundary = line({ type: 'system', subtype: 'compact_boundary', uuid: 'b', parentUuid: null })

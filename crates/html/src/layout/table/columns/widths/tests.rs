@@ -27,7 +27,6 @@ fn col(node_id: u64) -> Element {
             ..Default::default()
         }
         .into(),
-        hover: None,
         first_letter: None,
         first_line: None,
         children: (Vec::new()).into(),
@@ -38,7 +37,7 @@ fn col(node_id: u64) -> Element {
 
 #[test]
 fn one_buffer_per_col_element_and_per_build() {
-    let cx = crate::layout::cx::LayoutCx::default();
+    let cx = crate::document::bound_cx();
     let (a, b) = (col(7), col(8));
     let els = [Some(&a), Some(&a), Some(&b)];
     let build = || {

@@ -111,9 +111,9 @@ export async function runHost(endpoint: RpcEndpoint): Promise<void> {
   const freezeWatchdog = createFreezeWatchdog(dataDir)
 
   let ws: WsRpcServer | null = null
-  const broadcast = (channel: string, payload: unknown): void => {
+  const broadcast = (channel: string, payload: unknown): boolean => {
     freezeWatchdog.noteSend(channel)
-    ws?.broadcast(channel, payload)
+    return ws?.broadcast(channel, payload) ?? false
   }
   const request = <T,>(method: string, ...params: unknown[]): Promise<T> =>
     ws ? ws.request<T>(method, ...params) : Promise.reject(new Error("kamin-host: renderer not ready"))

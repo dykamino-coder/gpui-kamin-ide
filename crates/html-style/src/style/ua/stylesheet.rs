@@ -10,6 +10,8 @@
 pub fn user_agent_css() -> &'static str {
     r#"
 head, title, meta, link, template { display: none }
+    [hidden]:not([hidden="until-found" i]) { display: none }
+    [hidden="until-found" i] { content-visibility: hidden }
     slot { display: contents }
     h1 { font-size: 24px; font-weight: 700; margin: 12px 0 6px }
     h2 { font-size: 20px; font-weight: 700; margin: 10px 0 5px }
@@ -33,6 +35,7 @@ head, title, meta, link, template { display: none }
     s, del { text-decoration: line-through }
     small { font-size: 11px }
     a[href] { color: #8ab4f8; text-decoration: underline }
+    a[href], area[href] { cursor: pointer }
     *::scroll-marker { color: #8ab4f8; text-decoration: underline }
     code, kbd, samp { font-family: monospace; font-size: 12px }
     pre { font-family: monospace; margin: 6px 0; padding: 8px; overflow-x: auto }

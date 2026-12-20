@@ -3,8 +3,8 @@
 // Full telemetry will come from OTel in a later phase.
 // ============================================================================
 
-import type { Stats } from "../types"
-import type { RequestLogEntry, ExtendedStats, RequestFilter } from "./types"
+import type { Stats } from '../types/core'
+import type { RequestLogEntry, ExtendedStats, RequestFilter } from './types'
 
 export type { RequestLogEntry, ExtendedStats, RequestFilter }
 

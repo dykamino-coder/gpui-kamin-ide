@@ -1,7 +1,7 @@
 // In-memory HTTP routing only: no Bridge listener or Claude process is started.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { Hono } from 'hono'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 
 const mocks = vi.hoisted(() => ({ getSession: vi.fn(), emit: vi.fn() }))
 vi.mock('./session-manager', () => ({ getSession: mocks.getSession, sendMcpCall: vi.fn() }))

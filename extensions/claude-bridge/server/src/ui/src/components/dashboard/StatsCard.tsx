@@ -10,11 +10,12 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'preact/compat'
 import { createJsonlDownloader } from '../../utils/jsonl-download'
 import { Card } from '../shared'
+import { callJson } from '../../services/http'
 import { cards, cardsError, fetchCard, statsBuilding, subscribeUserStats, users } from '../../signals/users-stats'
 import type { CardData, StatsRange } from '../../signals/users-stats'
 
 type Range = StatsRange
-import { ENGINE_LABEL, EngineBadge, EngineFilterTabs, asEngine, engineFilter, engineParam, type Engine } from './engine'
+import { engineLabel, EngineBadge, EngineFilterTabs, asEngine, engineFilter, engineParam, type Engine } from './engine'
 
 interface SessionRow {
   sessionId: string
@@ -267,7 +268,7 @@ const StatsCardView = memo(function StatsCardView({ data, range, onRange, loadin
                         }}
                       >
                         {shortModel(m.name)}
-                        {m.engine === 'codex' && <EngineBadge engine="codex" />}
+                        <EngineBadge engine={asEngine(m.engine)} />
                       </span>
                       <span style={{ color: 'var(--text-muted)' }}>
                         {fmtNum(m.in)} in · {fmtNum(m.out)} out
@@ -287,17 +288,17 @@ const StatsCardView = memo(function StatsCardView({ data, range, onRange, loadin
   )
 })
 
-/** Claude vs ChatGPT share of the same counters; hidden while one engine has
+/** Registered engines' share of the same counters; hidden while one engine has
  *  all the activity (nothing to split). */
 function EngineSplit({ engines }: { engines: CardData['engines'] }) {
-  const rows = (['claude', 'codex'] as Engine[]).flatMap((e) => (engines?.[e] ? [{ engine: e, v: engines[e]! }] : []))
+  const rows = Object.entries(engines ?? {}).flatMap(([engine, v]) => (v ? [{ engine, v }] : []))
   if (rows.length < 2) return null
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 14 }}>
       {rows.map(({ engine, v }) => (
         <div
           key={engine}
-          title={`${ENGINE_LABEL[engine]}: a chat continued on the other engine counts under both`}
+          title={`${engineLabel(engine)}: a chat continued on the other engine counts under both`}
           style={{ display: 'grid', gridTemplateColumns: '70px 1fr', gap: 8, alignItems: 'center', fontSize: 12 }}
         >
           <EngineBadge engine={engine} />
@@ -465,7 +466,7 @@ export function TokensStatsGrid() {
       </Card>
     )
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(420px, 1fr))', gap: 14 }}>
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(420px, 100%), 1fr))', gap: 14 }}>
       <div style={{ minWidth: 0 }}>
         <div
           style={{
@@ -531,14 +532,14 @@ export function TokenSessionsList({ tokenId, onCountChange }: TokenSessionsListP
     pageAbort.current?.abort()
     const ctl = new AbortController()
     pageAbort.current = ctl
-    const sessTok2 = localStorage.getItem('dashboard_session_token')
-    const q = `limit=${SESSIONS_PAGE}${engineParam(engine)}${cursor ? `&before=${encodeURIComponent(cursor)}` : ''}`
-    return fetch(`/api/dashboard/tokens/${encodeURIComponent(tokenId)}/sessions?${q}`, {
-      signal: AbortSignal.any ? AbortSignal.any([ctl.signal, AbortSignal.timeout(15_000)]) : ctl.signal,
-      headers: sessTok2 ? { Authorization: `Bearer ${sessTok2}` } : {},
-    })
-      .then((r) => (r.ok ? r.json() : Promise.reject(`HTTP ${r.status}`)))
-      .then((d: { sessions: SessionRow[]; total?: number; next?: string | null; building?: { pct: number } }) => {
+    const query = {
+      ...Object.fromEntries(new URLSearchParams(engineParam(engine))),
+      limit: SESSIONS_PAGE,
+      before: cursor ?? undefined,
+    }
+    return callJson('token.sessions', { params: { id: tokenId }, query, signal: ctl.signal, timeoutMs: 15_000 }).then(
+      (page) => {
+        const d = page as { sessions: SessionRow[]; total?: number; next?: string | null; building?: { pct: number } }
         if (ctl.signal.aborted) return
         setBuilding(d.building ? d.building.pct : null)
         if (d.building) {
@@ -552,7 +553,8 @@ export function TokenSessionsList({ tokenId, onCountChange }: TokenSessionsListP
         setNext(d.next ?? null)
         setLoading(false)
         onCountChange?.(d.total ?? d.sessions.length)
-      })
+      },
+    )
   }
   useEffect(() => {
     setLoading(true)
@@ -590,12 +592,7 @@ export function TokenSessionsList({ tokenId, onCountChange }: TokenSessionsListP
     )
       return
     try {
-      const sessTok3 = localStorage.getItem('dashboard_session_token')
-      const res = await fetch(`/api/dashboard/sessions/${encodeURIComponent(sessionId)}?rmFile=1`, {
-        method: 'DELETE',
-        headers: sessTok3 ? { Authorization: `Bearer ${sessTok3}` } : {},
-      })
-      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      await callJson('dashboard.session.delete', { params: { id: sessionId }, query: { rmFile: 1 } })
       setSessions((prev) => (prev ? prev.filter((s) => s.sessionId !== sessionId) : prev))
     } catch (e) {
       alert(`Delete failed: ${e instanceof Error ? e.message : String(e)}`)
@@ -629,7 +626,7 @@ export function TokenSessionsList({ tokenId, onCountChange }: TokenSessionsListP
       {error && !loading && <div style={{ padding: 12, color: 'var(--accent-red)', fontSize: 12 }}>{error}</div>}
       {sorted && !loading && sorted.length === 0 && (
         <div style={{ padding: 16, textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>
-          {engine === 'all' ? 'No sessions for this token yet.' : `No ${ENGINE_LABEL[engine]} sessions for this token.`}
+          {engine === 'all' ? 'No sessions for this token yet.' : `No ${engineLabel(engine)} sessions for this token.`}
         </div>
       )}
       {sorted && sorted.length > 0 && (

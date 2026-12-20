@@ -1,0 +1,1 @@
+Empty scroll nodes: carry scene ownership and exact landing positions even when a record paints no commands; nested record/segment copies preserve fixed anchors across moved replay.

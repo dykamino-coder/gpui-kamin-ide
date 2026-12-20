@@ -1,9 +1,7 @@
 //! Строка расширения и заголовок группы.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::colors::{rgba, tint};
-use crate::host::events::CzEvent;
+use crate::events::CzEvent;
 use crate::host_link::ShellEvent;
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};

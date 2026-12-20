@@ -77,8 +77,19 @@ pub fn serialize_viewport(
     // при запасе влево/вверх — сдвигается на него.
     let (w0, h0) = viewport;
     let grown = w > w0 + 0.5 || h > h0 + 0.5 || shifted;
+    // The root's presented properties come from the cascade (`export_presented`).
+    let exported = super::export_presented(e);
     for (k, v) in &e.attrs {
-        if k == "width" || k == "height" {
+        if k == "width" || k == "height" || super::is_presented(k) {
+            continue;
+        }
+        if k == "style" {
+            let style = super::style_value(v, |_| false, exported.as_deref());
+            if !style.is_empty() {
+                out.push_str(" style=\"");
+                escape_attr(&style, &mut out);
+                out.push('"');
+            }
             continue;
         }
         out.push(' ');
@@ -106,6 +117,7 @@ pub fn serialize_viewport(
         escape_attr(v, &mut out);
         out.push('"');
     }
+    super::write_presented_style(e, exported.as_deref(), &mut out);
     out.push('>');
     // Опорная коробка `view-box` для CSS-обрезки детей (`synth_clip`): корень
     // пишется здесь, а не в `write_element`.

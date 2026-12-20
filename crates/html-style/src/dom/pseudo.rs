@@ -158,7 +158,6 @@ pub(super) fn pseudo_box_named(
                         ..vcx.doc.initial_style()
                     }
                     .into(),
-                    hover: None,
                     first_letter: None,
                     first_line: None,
                     children: (vec![]).into(),
@@ -194,7 +193,6 @@ pub(super) fn pseudo_box_named(
         inline: !anchor_positioned(&style),
         tag: format!("::{tag}"),
         style: style.into(),
-        hover: None,
         first_letter: None,
         first_line: None,
         children: children.into(),

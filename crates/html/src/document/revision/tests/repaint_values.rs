@@ -25,23 +25,19 @@ fn a_from_font_size_adjust_restyles_in_place() {
 }
 
 #[test]
-fn a_hover_layer_inheriting_another_reset_value_restyles_in_place() {
-    // aaronfrancis D: `a{text-decoration:inherit}` with a `:hover` layer under
-    // a box whose background changes: the layer reads no changed value.
+fn a_hover_rule_inheriting_another_reset_value_restyles_in_place() {
+    // aaronfrancis D: `a{text-decoration:inherit}` with a `:hover` rule under
+    // a box whose background changes: the rule reads no changed value.
     let extra = "a{text-decoration:inherit}a:hover{color:red}";
     assert!(update(&page("", extra), &page(" class=\"alt\"", extra), ""));
 }
 
 #[test]
-fn a_hover_layer_inheriting_the_changed_background_is_built() {
-    // The layer's `background-color: inherit` reads the new background of its
-    // parent: the frame is built (and equal to a fresh build).
+fn a_hover_rule_of_an_unhovered_link_reads_no_changed_background() {
+    // `a:hover{background-color:inherit}` holds on no element while nothing
+    // is hovered: the restyle stays in place (and equals a fresh build).
     let extra = "a:hover{background-color:inherit}";
-    assert!(!update(
-        &page("", extra),
-        &page(" class=\"alt\"", extra),
-        ""
-    ));
+    assert!(update(&page("", extra), &page(" class=\"alt\"", extra), ""));
 }
 
 #[test]

@@ -12,7 +12,7 @@ fn independent_oof_root_records_only_its_own_lines(cx: &mut gpui::TestAppContext
         let tree = crate::document::parsed::parse("<section style='position:absolute;width:100px;font-size:10px;line-height:20px'>a<br>b<br>c<div style='position:absolute;top:100px;width:50px'>x<br>y</div></section>", "");
         let mut opts = RenderOpts {
             viewport: (400., 400.), normal_line_height: 1.2,
-            text: Default::default(), cx: Default::default(), frag: Default::default(),
+            text: Default::default(), cx: crate::render::child_builder::bound_cx(), frag: Default::default(),
         };
         opts.cx.values.doc = crate::layout::cx::BuildDoc::of(tree.doc.clone());
         opts.cx.values.viewport = opts.viewport;

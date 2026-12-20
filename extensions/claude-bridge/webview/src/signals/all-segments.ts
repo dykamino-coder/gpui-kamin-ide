@@ -1,4 +1,6 @@
 import { signal } from '@preact/signals'
+import { removeTabValue } from './tab-value'
+import type { ChildAgentRecord } from './agent-tree-types'
 
 // The FULL compact-segment index for a tab, read from the disk mirror (the
 // complete transcript) — every segment INCLUDING ones the renderer trimmed out
@@ -7,22 +9,68 @@ import { signal } from '@preact/signals'
 // what lets the strip show them all with counts and load an out-of-window one.
 // `counts` has one more entry than `boundaries`: counts[0] = the original
 // pre-compaction conversation, counts[j] = the segment starting at boundaries[j-1].
+//
+// `turnStart`: the prompt time of the turn a boundary cut (the server's index),
+// so the steps of that turn in the next segment are timed from its prompt.
 export interface SegmentIndex {
-  boundaries: { ts: string }[]
+  boundaries: { ts: string; turnStart?: string }[]
   counts: number[]
+  agentRows?: unknown[]
+  /** Every child agent of the session (server child index); see hooks/child-agents.ts. */
+  childAgents?: ChildAgentRecord[]
 }
 
 export const segmentIndexByTab = signal<Map<string, SegmentIndex>>(new Map())
 
+const same = (a: unknown, b: unknown): boolean => a === b || JSON.stringify(a) === JSON.stringify(b)
+
+/** Agent metadata is sent only when it changed: an index without it keeps the last.
+ *  The server resends the whole index on every announcement; a field equal to the
+ *  one held keeps its reference, and an index equal in every field publishes
+ *  nothing, so the panels that read it do not re-render on an unchanged index. */
 export function setSegmentIndex(tabId: string, index: SegmentIndex): void {
-  const next = new Map(segmentIndexByTab.value)
-  next.set(tabId, index)
-  segmentIndexByTab.value = next
+  const prev = segmentIndexByTab.value.get(tabId)
+  const incoming: SegmentIndex = {
+    ...index,
+    ...(!index.agentRows && prev?.agentRows && { agentRows: prev.agentRows }),
+    ...(!index.childAgents && prev?.childAgents && { childAgents: prev.childAgents }),
+  }
+  const keys = Object.keys(incoming) as (keyof SegmentIndex)[]
+  const merged = Object.fromEntries(keys.map((key) => [key, prev && same(incoming[key], prev[key]) ? prev[key] : incoming[key]])) as unknown as SegmentIndex
+  if (prev && keys.length === Object.keys(prev).length && keys.every((key) => merged[key] === prev[key])) return
+  segmentIndexByTab.value = new Map(segmentIndexByTab.value).set(tabId, merged)
 }
 
 export function dropSegmentIndex(tabId: string): void {
-  if (!segmentIndexByTab.value.has(tabId)) return
-  const next = new Map(segmentIndexByTab.value)
-  next.delete(tabId)
-  segmentIndexByTab.value = next
+  removeTabValue(segmentIndexByTab, tabId)
+}
+
+export interface CompactSegment {
+  from: number
+  to: number
+  ts?: string
+  /** Count of entries that actually render in the chat panel — excludes
+   *  meta/caveat/snapshot/attachment/tool-result rows that the viewer
+   *  hides. The raw `to - from` overcounts by ~10× because most JSONL
+   *  rows are protocol noise. Used by the segment-tab pill so the
+   *  badge matches what the user sees.*/
+  visibleCount: number
+}
+
+// Keep indices and counts only. Holding the original boundary entries here
+// retained closed chats' first messages and their attachments until eviction.
+interface SegCacheEntry {
+  version: number
+  length: number
+  segs: CompactSegment[]
+}
+export const segCache = new Map<string, SegCacheEntry>()
+
+// A timestamp follows the same segment as older history is prepended.
+// An absent choice follows the latest segment.
+export const activeSegmentTsByTab = signal<Map<string, string>>(new Map())
+
+export function forgetCompactSegments(tabId: string): void {
+  segCache.delete(tabId)
+  removeTabValue(activeSegmentTsByTab, tabId)
 }

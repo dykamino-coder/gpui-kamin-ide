@@ -46,7 +46,174 @@ merge Diagnostic PR. Отсутствие PR реализации или стр�
 - `observation` — только заранее определённая полевая проверка;
 - `none` — новых PR по задаче сейчас не требуется.
 
+## Пачка 1.0.188 — сверка после релиза, 2026-12-20
+
+Published in [kaminide-v1.0.188](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.188) and Bridge server 6.3.265 (release commit `21efc0c30`, [#1939](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1939)). Every PR below is an ancestor of the tag:
+[#1919](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1919), [#1922](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1922), [#1924](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1924), [#1926](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1926), [#1927](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1927), [#1928](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1928), [#1929](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1929), [#1931](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1931), [#1932](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1932), [#1933](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1933), [#1934](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1934), [#1935](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1935).
+
+Live acceptance by opsdk on a candidate of main `b0625fd41`, on Claude only (ChatGPT is at its limit until 22.12; Antigravity is signed out). The first round on main `26e2cf95a` failed and its causes were fixed by [#1932](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1932), [#1933](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1933), [#1934](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1934) and [#1935](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1935) before the release. The published image 6.3.265 has not been put on the stand yet: the stand still runs the candidate.
+
+| Card | In kaminide-v1.0.188 | Status | Remaining gate | Owner | Next artifact |
+| --- | --- | --- | --- | --- | --- |
+| 0186 | [#1924](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1924), [#1932](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1932) | done | live gate passed: with two children on a shell command the app was killed and relaunched, both calls were answered with the stated reason, no child stayed running and each command ran once; a read-only search was sent once to the new instance and answered. The app that does not come back within the hold passed in the first round | — | — |
+| 0176 | — | verify | a real folder drop is not run; a queued row with an image showed its local path | lead | a fix PR for the queue row, then the live drop |
+| — (plugin MCP start report) | [#1919](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1919), [#1933](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1933), [#1934](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1934) | delivered | live: a working server gets no false failure line, a server with no tools is named once, a missing program is named with its stage. Open: the working server was seen disconnected until the plugin's hooks were approved; the cause is not established | lead | an investigation result |
+| — (plugin hook approval) | [#1935](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1935) | delivered | not checked live in the view. After an approval the hook runs in a new chat, which the approval notice says; the notice itself was not seen in the round | lead | a live check of the notice and the view |
+| — (compatibility view) | [#1927](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1927), [#1929](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1929) | delivered | not opened in the installed app | lead | a live check with screenshots |
+| — (plugin formats, role tool limit, hook operations) | [#1928](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1928), [#1926](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1926), [#1922](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1922) | delivered | tests only; the ChatGPT rows wait for the stand's account | lead | live rows after 22.12 |
+| — (attachment without text) | [#1931](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1931) | delivered | live: an image with no text was delivered into a running turn. Other entry paths are not checked live | lead | live rows for a document and a folder |
+
+Notes:
+- The release PR's Windows Rust tests failed once on a random seed of the search differential test (seed `962195201`: an explicit file that holds a NUL byte, ripgrep prints "binary file matches" and exits 0, kamin-search prints nothing and exits 1) and passed on a re-run. The cause is not established.
+## Пачка 1.0.187 — сверка после релиза, 2026-12-19
+
+Published in [kaminide-v1.0.187](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.187) and Bridge server 6.3.264 (release commit `42fd5c989`, [#1923](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1923)). Every PR below is an ancestor of the tag:
+
+- [#1911](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1911): ends an agent with the engine process that spawned it.
+- [#1912](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1912): keeps an Antigravity child's model.
+- [#1915](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1915): one hook decision for every engine.
+- [#1917](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1917): post hooks of Bridge tools run on the client.
+- [#1918](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1918): the Agents panel stays still on an unchanged index.
+- [#1920](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1920): the compact web view keeps its panel per tab.
+- [#1921](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1921): post hooks also run on the client for background task calls and for `once` hooks.
+
+Live acceptance by opsdk, on Claude only (ChatGPT is at its limit until 22.12; Antigravity is signed out):
+
+- **Candidate image of main `d7f5ebeb9`:**
+  - every row passed except one;
+  - two rows were not run as written: a required hook that is withheld (on Claude a user hook is optional; only plugin hooks are required) and the 320 px web check (the web image was older).
+- **The one FAIL:** the app was restarted while children ran. Both children stay RUNNING without a result. The same steps on published 6.3.263 with the 1.0.186 client give the same result, so this is not a regression of this release.
+- **Published image `docker.io/dykamino/open-claude-bridge:6.3.264` with the 1.0.187 client:** passed version, one turn, a masking PostToolUse hook on Read (0 marker hits in the session's server journal), Disconnect/Reconnect with one child (STOPPED with the reason) and the admin pages.
+
+| Card | In kaminide-v1.0.187 | Status | Remaining gate | Owner | Next artifact |
+| --- | --- | --- | --- | --- | --- |
+| 0186 | [#1911](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1911) | the card is updated by [#1924](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1924) | live gate passed: Reconnect with running children ends them with a reason, and a real 8 s network cut keeps the in-flight call (candidate `d7f5ebeb9`; Reconnect also on 6.3.264) | lead | merge of [#1924](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1924) |
+| — (new, unregistered) | — | not a regression (same on 6.3.263) | an app restart leaves the children RUNNING: their client-side tool calls never get a result | lead (registration) | an INC card |
+
+Notes:
+- PP-1 ([#1917](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1917), [#1921](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1921)) was accepted live on Claude for Read, Bash, background Bash with its output read, and a `once` hook:
+  - the model saw only the masked text;
+  - the marker had 0 hits in the server journals, `/app/logs` and `/app/data`;
+  - each hook ran exactly once per call.
+- The regression rows of PP-2 ([#1915](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1915)) passed: a PreToolUse deny with its reason, and a PostToolUse `additionalContext`.
+- [#1918](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1918) passed: a child selected in the panel stayed selected for 30 s while two children ran.
+## Пачка 1.0.186 — сверка после релиза, 2026-12-19
+
+Published in [kaminide-v1.0.186](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.186) and Bridge server 6.3.263 (release commit `659067cec`, [#1910](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1910)). Every merge commit below is an ancestor of the tag.
+
+Live acceptance by lead acceptor opsdk, on Claude only (ChatGPT is at its limit until 22.12; Antigravity is signed out):
+- 2026-12-19: the candidate image of main `7f572cdb8`, following the 1.0.186 checklist.
+- 2026-12-19: the published image `docker.io/dykamino/open-claude-bridge:6.3.263` with the 1.0.186 client. Passed: one turn; a shell turn with its first tool at 2.8 s and no ToolSearch step; cut-in; two agents stopped with the reason on a switch to ChatGPT; "no data" on a new chat; the admin pages.
+
+| Card | In kaminide-v1.0.186 | Status | Remaining gate | Owner | Next artifact |
+| --- | --- | --- | --- | --- | --- |
+| 0186 (new) | diagnostic [#1909](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1909) only | investigation; fix in review | live: Reconnect with running children, and a real network cut; children continue or end with a stated reason, and the panel and chat state agree | lead (review of [#1911](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1911)), then opsdk (live gate) | merge of #1911, then the live check on its release |
+
+Notes:
+- The other changes in 1.0.186 have no card. Of these, the following were accepted live on the candidate:
+  - the child-agent tree for nested calls and for several children from one call ([#1901](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1901), [#1902](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1902)): the compare tool ([#1907](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1907)) matched 4/4 children;
+  - lazy + core tool schemas by default ([#1893](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1893), [#1896](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1896)): 8 tools up front, first request about 16.8K tokens, as in [#1898](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1898);
+  - the catalog counters ([#1895](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1895), [#1903](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1903)): no announce on a reattach with an unchanged catalog;
+  - "no data" in place of $0.00 ([#1906](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1906));
+  - two identical sends, a child with the same text, and a cut during a send. The cut keeps an Unconfirmed row with Retry and Cancel, which the lead accepted.
+- Per session, at 1, 5 and 10 sessions on the candidate: client +1 TCP connection and about +2.6 MB; server +6.6 sockets. Everything returned to the baseline after the sessions closed.
+- Not live: stopping one child mid-run (Claude in Bridge has no per-child stop); the same session in a second web client; the eager re-runs.
+## Пачка 1.0.185 — сверка после релиза, 2026-12-19
+
+Published in [kaminide-v1.0.185](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.185) and Bridge server 6.3.262 (release commit `2a4329bb1`, [#1891](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1891)). Every merge commit below is an ancestor of the tag.
+
+Live acceptance by lead acceptor opsdk, on Claude only (ChatGPT is at its limit until 22.12; Antigravity is signed out):
+- 2026-12-19: a regression round on a candidate image of the release tree, main `a7cc6a2f1`.
+- 2026-12-19: the published image `docker.io/dykamino/open-claude-bridge:6.3.262`. Passed: one Claude turn, a message into the running turn, two background agents ending on a switch to ChatGPT and back, `/cost` with Close panel, and the admin pages.
+
+| Card | In kaminide-v1.0.185 | Status | Remaining gate | Owner | Next artifact |
+| --- | --- | --- | --- | --- | --- |
+| 0183 | [#1875](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1875) | done (lead, 2026-12-19) | none: `/cost` notice and Close panel passed on Claude on the tree and on published 6.3.262 | none | none |
+| 0184 | [#1888](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1888) | done (lead, 2026-12-19) | none on Claude: agents end on a switch, after the switch back, and after a reopen; the ChatGPT-to-Claude and Antigravity pairs were not run | none | none |
+| 0175 | [#1850](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1850) | verify | Send now on Antigravity during the first tool turn of 3 fresh chats; Antigravity must be signed in on the stand | lead (sign-in decision), then a live acceptor | live check on 6.3.262 |
+
+Notes:
+- The other changes in 1.0.185 have no card. Of these, the following were accepted live on the release tree:
+  - the cancelled-task cause for an agent stop ([#1848](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1848));
+  - the move of the MCP tool definitions ([#1884](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1884)): 30 tools listed, and the file, LSP, session and shell tools were called;
+  - the move of the usage snapshot and compaction policy ([#1886](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1886)): cost, context and usage chips shown, compaction environment applied;
+  - the channel sends ([#1880](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1880)): cut-in 3/3, engine switch and back.
+- Merged, not live: the ChatGPT "Interrupt and send" answers ([#1874](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1874)), because of the ChatGPT limit; the stateless MCP revision in KaminIDE's client ([#1849](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1849)), covered by targeted tests only.
+- INC-2026-0185 (Antigravity Stop with child agents) is registered; no fix is in this release.
+## Пачка 1.0.184 — сверка после релиза, 2026-12-19
+
+Published in [kaminide-v1.0.184](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.184) and Bridge server 6.3.261 (release commit `1003b9eb8`, [#1873](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1873)). Every merge commit below is an ancestor of the tag.
+
+Live acceptance by lead acceptor opsdk:
+- 2026-12-18: candidate image of `1b7216013`.
+- 2026-12-19: the release build.
+- 2026-12-19: the published image `docker.io/dykamino/open-claude-bridge:6.3.261`. Passed: one Claude turn, a message into the running turn, a switch to ChatGPT and back, the admin pages and the shell.
+
+| Card | In kaminide-v1.0.184 | Status | Remaining gate | Owner | Next artifact |
+| --- | --- | --- | --- | --- | --- |
+| 0181 | [#1851](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1851) | done | none (0 false cards in 29 switches; forced card and both Retry stages through the debug hook [#1877](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1877)); the owner's "domino across all tabs" was never reproduced, a new report reopens it | — | — |
+| 0182 | [#1855](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1855) | done | none (the Claude figure, $3.61, unchanged over a 941-entry chat through 2 engine round trips, every history page and a restart on 6.3.261) | — | — |
+| 0183 (new) | diagnostic [#1872](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1872) only | confirmed | fix [#1875](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1875) merged after the tag; ships in 1.0.185 | opsdk | live check on the 1.0.185 image |
+
+Notes:
+- The other changes shipped in 1.0.184 have no card. Of these, the following were accepted live on the candidate:
+  - message cut-in ([#1858](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1858)), 3/3;
+  - engine switch ([#1861](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1861), [#1862](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1862), [#1863](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1863));
+  - error view ([#1860](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1860));
+  - compaction ([#1859](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1859));
+  - server shell ([#1865](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1865));
+  - console network environment ([#1864](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1864));
+  - proxy CA ([#1871](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1871)).
+- [#1860](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1860) stops toasting tool failures, which overlaps INC-0165. Its status is unchanged here; the closing decision for 0165 stays with the lead.
+- INC-0183 as merged by #1872 described "Interrupt and send". This reconciliation replaces that text with the confirmed cause, a CLI panel opened by a slash command. The ChatGPT "Interrupt and send" answers are [#1874](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1874), still open.
+
+## Пачка 1.0.182 — сверка после релиза, 2026-12-18
+
+Published in [kaminide-v1.0.182](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.182) and Bridge server 6.3.259 (release commit `9d7fafc33`, [#1832](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1832)). Every merge commit below is an ancestor of the tag. Live acceptance: lead acceptors oplive7 (batch candidate, 2026-12-17) and opsdk (candidates 2dfb0ef8e and a9925c352, 2026-12-18). `done` only where that acceptance confirmed the card.
+
+| Card | In kaminide-v1.0.182 | Status | Remaining gate | Owner | Next artifact |
+| --- | --- | --- | --- | --- | --- |
+| 0157 | [#1745](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1745) | verify | E1 passed on the batch candidate before #1806/#1817; accept it or repeat on installed 1.0.182 | lead | closing decision |
+| 0158 | [#1753](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1753) | verify | idle CPU and memory on the stand with published 6.3.259 | lead | stand measurement |
+| 0159 | [#1770](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1770) | verify | automated acceptance only; card defines no live gate | lead | closing decision |
+| 0160 | [#1786](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1786), [#1803](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1803) | done | none (5/5 model switches with outages, effort kept) | — | — |
+| 0161 | [#1815](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1815) | verify | Claude and Codex accepted; Antigravity remainder in 0175 | cxwave3 | 0175 fix |
+| 0163, 0164, 0165 | [#1806](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1806) | verify | menus at minimum height; hover/focus pause; failing PowerShell text, on installed 1.0.182 | lead | live check |
+| 0167 | [#1817](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1817) | verify | test-only; 50 local runs and Windows jobs | lead | closing decision |
+| 0168 | [#1829](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1829) | done | lease recovery 3/3; held message moved to 0174 | — | — |
+| 0169 | [#1829](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1829) | done | none (MCP answer while down: Codex 2/2, Claude and Antigravity 1/1) | — | — |
+| 0174 (new) | — | confirmed | message sent during a lease lapse delivered 2/6 | cxwave3 | bounded fix PR |
+| 0175 (new) | — | investigation | Antigravity offers no Send now | cxwave3 | root cause |
+| 0176 (new) | — | confirmed | dropped folder sends raw paths (pre-existing) | lead to assign | bounded fix PR |
+| 0177 (new) | — | investigation | long-history page memory and frame time | cxflaky | PR for `perf/bridge-feed-large-transcript` |
+
+Chat titles (#1814, [#1830](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1830)) have no card; they were accepted live on a9925c352 on all three engines. INC-0077 received only a clarification (finding F-B) and keeps its status.
+
+## Целевая пачка `RC-2026-11-27-BRIDGE-INTEGRATION`
+
+Опубликованы [KaminIDE 1.0.132 и Bridge 6.3.209](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.132). Сборка клиента и OCI-образ сверены с release commit [`6ec09fff3da0`](https://github.com/dykamino-coder/gpui-kamin-ide/commit/6ec09fff3da0742e01c6d39fa4e78ef9f05b7df9). Прогоны установленного клиента и результаты сверки указаны в [release PR #1270](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1270). Полевую приёмку проводит оператор.
+
+Исходный срез после 1.0.131 / 6.3.208 зафиксирован в [#1244](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1244) на `c239fbfccb58901d5101c2014a40c59c7e1d1aab`. Пачка охватывает запуск инструментов, изоляцию настроек по чатам и приёмку клиента. Исполнитель ведёт один согласованный выпуск клиента и Bridge. HTML и GPUI performance остаются в очереди их авторов.
+
+| Задачи | В составе main | Результат и остаток |
+| --- | --- | --- |
+| 0131, 0146, 0147 | [#1244](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1244) (`9103ce340`), [#1245](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1245) (`00e0e7638`), [#1251](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1251) (`6ba062ae4`) | Тесты переключения движка, каталога навыков и запуска клиентских MCP при подключении. Выбор конкретного навыка моделью и установленные у оператора компоненты ожидают полевой проверки. |
+| 0144 | [#1243](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1243) (`94babc033`), [#1268](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1268) (`8be773bcb`) | Windows с временным профилем прошла штатное обновление ранее выпущенной 1.0.130 до 1.0.131, запуск GPUI, CEF и Extension Host и ход на loopback Bridge. Отдельный прогон установщика текущего кандидата относится к release PR. [Протокол проверки](https://github.com/dykamino-coder/gpui-kamin-ide-priv-evidence/tree/185a6f8c3503a83467f747fe053bff4b3fd1fba6/incidents/INC-2026-0144). |
+| 0145 | [#1253](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1253) (`47e3c0009`) | Проверены запуск разрешённой команды в Windows, отклонение вызова, обработка ошибки и разграничение чатов. Установленный защитный hook проверяет оператор. |
+| 0148 | [#1252](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1252) (`f347f3844`) | В Windows CEF клик по ссылке в чате открыл ожидаемый файл нативного редактора на строке 4, столбце 2. [Протокол проверки](https://github.com/dykamino-coder/gpui-kamin-ide-priv-evidence/tree/2f52b3237bbac187ec2bdb2d8e48665faa6aa8b2/incidents/INC-2026-0148). |
+| 0149, 0150, 0151 | [#1254](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1254) (`36b4ec56d`), [#1255](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1255) (`377c6b5b7`), [#1256](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1256) (`7ae498d2b`), [#1264](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1264) (`05786348a`) | Проверены завершение хода, разные транспортные ошибки WebFetch, сохранение результата discovery и закрытие stdin у работающего дочернего процесса. |
+| 0141, 0152 | [#1258](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1258) (`3160fb765`), [#1259](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1259) (`ff6714411`) | Проверены поздний отказ авторизации и выбор квот основного аккаунта при наличии нескольких окон. Реальные окна и время сброса проверяет оператор. |
+| 0143 | [#1257](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1257) (`1f1c7a9de`), [#1262](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1262) (`a6557c318`), [#1263](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1263) (`344ffd5da`) | Проверены контракт режимов Claude и Codex, независимая политика инструментов хоста, переключение в обе стороны и запрос фокуса для активного чата. Нативный Windows-клиент принял Shift+Tab в xterm как при первом раскрытии, так и при повторном. [Протокол проверки](https://github.com/dykamino-coder/gpui-kamin-ide-priv-evidence/tree/773b741a3b7951e8cd1ff3651237c99161a4dd56/incidents/INC-2026-0143). |
+| 0139 | [#1265](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1265) (`d66e1975c`) | Два protocol E2E для первой локальной команды /status. |
+| Проектные инструкции | [#1261](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1261) (`b2e020775`) | Проверены фактические инструкции двух одновременных проектов при запуске, смене движка и восстановлении. |
+| 0079, 0037, 0129–0132 | Ранее опубликованные изменения | Windows normal buffer прошёл проверку колесом и перетаскиванием scrollbar в 1.0.131. Остатки INC-0079 и полевые критерии остальных карточек остаются открытыми. |
+
+Оператор принимает сценарии, которым нужны настройки корпоративного клиента, подписки и рабочий сетевой маршрут.
+
+
 ## Целевая пачка `RC-2026-11-26-BRIDGE-INTEGRATION`
+
+Published in [kaminide-v1.0.130](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.130). Deployment observations remain with the owner.
 
 Срез `9add363b0e8957d63488f8af09905700a5757305`, релиз 1.0.129 / 6.3.206.
 Владелец поручил автору регистрации подготовить исправления интеграции и один релиз. Рендеринг и прежние пачки ведутся отдельно. В момент сверки открытые публичные PR касались HTML, GPUI и производительности. У приватных PR #141, #147 и #150 другой scope.

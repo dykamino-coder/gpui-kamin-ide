@@ -1,6 +1,7 @@
 {
   "compilerOptions": {
     "target": "ES2020",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "module": "ESNext",
     "moduleResolution": "bundler",
     "jsx": "react-jsx",
@@ -13,7 +14,13 @@
     "isolatedModules": true,
     "noEmit": true,
     "paths": {
-      "@/*": ["./src/*"]
+      "@/*": ["./src/*"],
+      "@kamin/bridge-contracts/*": ["../../../packages/contracts/*.ts"],
+      "@kamin/bridge-ui/*": ["../../../packages/ui/*.ts"],
+      "@kamin/bridge-submissions": ["../../../packages/submission-contract/index.ts"],
+      "@kamin/bridge-elicitation": ["../../../packages/elicitation-contract/index.ts"],
+      "@kamin/bridge-submissions/navigation": ["../../../packages/submission-contract/navigation.ts"],
+      "@kamin/bridge-client/*": ["../../../packages/client/*.ts"]
     }
   },
   "include": ["src"],

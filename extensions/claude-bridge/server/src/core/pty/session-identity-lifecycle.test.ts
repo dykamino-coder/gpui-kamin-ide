@@ -12,7 +12,7 @@ import path from 'node:path'
  */
 
 const h = vi.hoisted(() => ({
-  spawn: vi.fn(() => ({ pid: 1, onExit: () => ({ dispose() {} }), kill() {} })),
+  spawn: vi.fn(() => ({ pid: 1, onData: () => ({ dispose() {} }), onExit: () => ({ dispose() {} }), kill() {} })),
   root: '',
   found: null as string | null,
   onConversationId: null as null | ((id: string) => void),
@@ -63,6 +63,7 @@ vi.mock('./session-io', () => ({
   attachStartupAutoResponder: vi.fn(),
   attachOutputDebounce: vi.fn(),
   clearInputThrottle: vi.fn(),
+  closeTerminalQueue: vi.fn(),
 }))
 vi.mock('../proxy/native-mitm', () => ({ startNativeMitm: vi.fn() }))
 vi.mock('../proxy/streaming-settings', () => ({ getStreamingSettings: async () => ({ enabled: false }) }))

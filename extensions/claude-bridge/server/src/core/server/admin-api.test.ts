@@ -25,24 +25,23 @@ vi.mock('../auth/dashboard-auth', () => ({
   validateCredentials: (user: string, password: string) => user === 'synthetic' && password === 'test-only',
 }))
 vi.mock('../logging', () => ({
-  DEBUG: false,
-  VERBOSE: false,
   LOG_PATH: '',
   warnLog: vi.fn(),
   errorLog: vi.fn(),
   infoLog: vi.fn(),
   debugLog: vi.fn(),
-  verboseLog: vi.fn(),
-  writeLogFile: vi.fn(),
 }))
 vi.mock('../dashboard/helpers/system-info', () => ({
-  getSDKVersion: () => 'synthetic',
   readClaudeLocalInfo: () => ({ email: 'synthetic@example.invalid', expiresAt: 1800000000000 }),
 }))
 vi.mock('../pty/dev-cli', () => ({
+  devCli: () => false,
   claudeInvocation: () => {
     throw new Error('Synthetic CLI unavailable')
   },
+}))
+vi.mock('../engine/cli-status', () => ({
+  engineCliStatus: async () => ({ available: false, version: null, reason: 'Synthetic CLI unavailable' }),
 }))
 vi.mock('../dashboard/system-stats', () => ({
   startSystemStatsSampler: vi.fn(),
@@ -94,6 +93,10 @@ import { generateSyntheticStats } from '../stats/database/synthetic-stats'
 let instance: DuckDBInstance
 let db: DuckDBConnection
 beforeAll(async () => {
+  // Runtime routes serve cwd-relative assets; copy the real build into this
+  // worker's private cwd alongside its writable server state.
+  const dashboard = new URL('../../../dist/dashboard/', import.meta.url)
+  if (fs.existsSync(dashboard)) fs.cpSync(dashboard, path.resolve('dist/dashboard'), { recursive: true })
   fixture.dataDir = fs.mkdtempSync(path.join(process.env.BRIDGE_TEST_DATA_DIR || os.tmpdir(), 'bridge-api-'))
   fs.mkdirSync(path.join(fixture.dataDir, 'bridge-sync'))
   instance = await DuckDBInstance.create(':memory:', { threads: '2', memory_limit: '256MB' })
@@ -147,7 +150,11 @@ describe('admin API discovery', () => {
     vi.unstubAllEnvs()
   })
 
-  it('serves Scalar using only local assets', async () => {
+  // The page is the dashboard build output: `npm test` builds it first
+  // (package.json pretest), a bare `vitest run` may not have it. CI always
+  // requires it, so a missing build fails there instead of skipping.
+  const builtDocs = fs.existsSync(new URL('../../../dist/dashboard/api-docs.html', import.meta.url))
+  it.skipIf(!builtDocs && !process.env.CI)('serves Scalar using only local assets', async () => {
     const response = await createApp().request('/api/docs')
     expect(response.status).toBe(200)
     const html = await response.text()
@@ -163,6 +170,8 @@ describe('admin API discovery', () => {
       '/api/bridge-version',
       '/api/download/check',
       '/api/dashboard/status',
+      '/api/dashboard/engines',
+      '/api/dashboard/network-check',
       '/api/dashboard/config',
       '/api/dashboard/proxy-settings',
       '/api/dashboard/account',
@@ -170,6 +179,8 @@ describe('admin API discovery', () => {
       '/api/dashboard/codex/account',
       '/api/dashboard/codex/limits',
       '/api/dashboard/codex/models',
+      '/api/engines/codex/account/status',
+      '/api/engines/codex/account/limits',
       '/api/dashboard/terminal',
       '/api/dashboard/sessions',
       '/api/dashboard/sessions/stats',
@@ -280,12 +291,16 @@ describe('admin API discovery', () => {
       const denied = await app.request('/api/docs')
       expect(denied.status).toBe(401)
       expect(denied.headers.get('www-authenticate')).toContain('Basic')
+      expect((await app.request('/api/engines/codex/account/login', { method: 'POST' })).status).toBe(401)
       for (const authorization of [
         'Basic ' + Buffer.from('synthetic:test-only').toString('base64'),
         'Bearer synthetic-admin',
       ]) {
         expect((await app.request('/api/openapi.json', { headers: { authorization } })).status).toBe(200)
         expect((await app.request('/api/dashboard/config', { headers: { authorization } })).status).toBe(200)
+        expect((await app.request('/api/engines/codex/account/status', { headers: { authorization } })).status).toBe(
+          200,
+        )
       }
       await db.run(
         "INSERT INTO api_tokens (id,name,plugin_id,token,created_at,cache) VALUES ('scoped','Scoped','user','synthetic-scoped','2026-01-01',1)",
@@ -293,6 +308,14 @@ describe('admin API discovery', () => {
       await resolveToken('synthetic-scoped')
       expect(
         (await app.request('/api/openapi.json', { headers: { authorization: 'Bearer synthetic-scoped' } })).status,
+      ).toBe(403)
+      expect(
+        (
+          await app.request('/api/engines/codex/account/login', {
+            method: 'POST',
+            headers: { authorization: 'Bearer synthetic-scoped' },
+          })
+        ).status,
       ).toBe(403)
     } finally {
       fixture.authEnabled = false

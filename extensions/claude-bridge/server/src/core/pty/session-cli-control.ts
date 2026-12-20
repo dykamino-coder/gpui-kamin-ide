@@ -1,26 +1,37 @@
+import { bindModReadiness } from './cli-mod-readiness'
+import { bindSessionInputReadiness } from './session-input-guard'
+import type { CliControlOptions } from './cli-control-options'
+import { submissionReceiptIds } from './submission-receipts'
 // Main-turn lifecycle and terminal status share one precedence decision.
-import type { PtySession } from './types'
-import { sendToClient } from './session-io'
-import { getSessionInputSnapshot, setSessionPromptReady, submitCoordinatedText } from './session-input-coordinator'
+import type { PtySession } from '../types/pty'
+import { sendToClient, writeInputToSession } from './session-io'
+import { needsTerminalDelivery } from './terminal-delivery-policy'
+import { terminalDelivery } from './terminal-delivery'
+import {
+  getSessionInputSnapshot,
+  sessionInputAllowed,
+  isTerminalResponseInput,
+  reconcileSessionInputSurface,
+  sessionInputPanelOpen,
+  setSessionPromptReady,
+  submitCoordinatedText,
+} from './session-input-coordinator'
 import { ProgramStatusParser, type ProgramStatus } from './program-status'
-import { CliSubmissions, type CarriedSubmission } from './cli-submissions'
-import { replayTerminalCommandReceipts } from './terminal-command-receipts'
-import type { CliModTransport } from './cli-mod-transport'
-import type { JsonlEntry } from '../../shared/jsonl-types'
-
-const controls = new WeakMap<PtySession, SessionCliControl>()
-
-/** Text only the CLI's own input line understands: a slash command, an
- *  @-mention, a pasted image or an attachment path line, which the CLI expands.
- *  Such a message goes through the terminal on purpose, not as a fallback. */
-export function needsTerminalDelivery(text: string): boolean {
-  return (
-    /^\s*\//.test(text) ||
-    /(^|\s)@\S/.test(text) ||
-    /\[Image(?:\s|#|\])/.test(text) ||
-    /(?:^|\n)(?:\/|[A-Za-z]:[\\/])\S/.test(text)
-  )
-}
+import { CliSubmissions, type CarriedSubmission, type PrepareSubmission } from './cli-submissions'
+import { closeTerminalCommands, terminalCommandPromptReady } from './terminal-command-receipts'
+import { CLI_MOD_VERSION, type CliModTransport } from './cli-mod-transport'
+import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
+import type { TerminalInputScreen } from './terminal-input-screen'
+import { randomUUID } from 'node:crypto'
+import { replayLocalCommands } from './local-command-responses'
+import { registeredTimers } from '../utils/registered-timers'
+import { inputActivity } from './input-activity'
+import { sessionPolicyChanged } from './session-policy'
+const { setTimeout, clearTimeout } = registeredTimers('core.pty.session-cli-control')
+import { controls } from './cli-control-registry'
+import { notWaiting } from './submission-cut-in'
+export { sessionCliControl, returnSessionQueue } from './cli-control-registry'
+export { needsTerminalDelivery } from './terminal-delivery-policy'
 export class SessionCliControl {
   readonly parser: ProgramStatusParser
   private osc: ProgramStatus | undefined
@@ -28,52 +39,190 @@ export class SessionCliControl {
   private oscDoneTurnId: string | null = null
   private turnId: string | null = null
   private modReady = false
+  private lastPromptSubmission = 0
+  /** When the line that started the latest turn was written (0: none in this
+   *  process). A line the CLI answered without a turn (a local command such as
+   *  /mcp) leaves it as it was: there is no reply of its to wait for. */
+  private turnSubmission = 0
+  private awaitingPrompt = false
+  /** The input screen's panel counters when the last line was written. */
+  private screenAtSubmission = { panel: 0, returned: 0 }
+  /** The CLI reported a dialog of its own after the last line was written. */
+  private dialogAfterLine = false
+  private receivedUserInput = false
+  private readonly dialogSession = randomUUID()
+  private dialogRevision = 0
   private submissions?: CliSubmissions
-
+  /** Bridge's own queue takes every message with an id (terminal-delivery.ts). */
+  private readonly holdQueue: boolean
+  private disposeScreen?: () => void
+  private inputScreen?: TerminalInputScreen
+  private fallbackTimer?: ReturnType<typeof setTimeout>
   constructor(
     private readonly session: PtySession,
     private readonly mod?: CliModTransport,
+    onCapabilitiesChanged?: () => void,
+    /** For a CLI with nativeStatus but no mod, Bridge queues every message (terminal-delivery.ts).
+     *  `promptWait(since, turnEnded)` explains why the prompt cannot take input
+     *  or has not returned since Bridge's last hand-off. `turnEnded` permits
+     *  stale-screen recovery, never input without a prompt. */
+    options: CliControlOptions = {},
   ) {
     controls.set(session, this)
+    this.inputScreen = options.inputScreen
+    if (this.inputScreen) {
+      let previous = this.inputScreen.current.kind
+      session.arrowsNavigate = () => this.inputScreen!.current.kind === 'panel'
+      this.disposeScreen = this.inputScreen.subscribe((facts) => {
+        reconcileSessionInputSurface(session, facts)
+        // A repaint is no lifecycle event: publish only an ownership transition (first paint is no turn boundary).
+        const changed = previous !== facts.kind
+        const owned = previous === 'panel' || previous === 'busy' || facts.kind === 'panel' || facts.kind === 'busy'
+        const panel = previous === 'panel' || facts.kind === 'panel'
+        previous = facts.kind
+        // The line opened a panel of the CLI's own (a local command) and the
+        // empty prompt is back without a turn: the CLI is no longer busy with it.
+        if (
+          this.awaitingPrompt &&
+          facts.kind === 'composer' &&
+          facts.draft === '' &&
+          facts.panel > this.screenAtSubmission.panel &&
+          facts.returned > this.screenAtSubmission.returned &&
+          !this.busy()
+        )
+          this.awaitingPrompt = false
+        if (changed && panel) this.dialogRevision++
+        if (changed && owned) this.snapshot()
+        // A panel the CLI shows only on its screen holds the queue like a
+        // reported dialog: the waiting question gets (or loses) its close action.
+        if (changed && panel) this.submissions?.refreshDialog()
+        inputActivity(session)
+      })
+    }
+    const promptWait =
+      options.promptWait && ((since: number) => options.promptWait!(since, this.osc === 'done' || this.osc === 'error'))
+    bindSessionInputReadiness(session, options, () => this.osc)
+
     this.parser = new ProgramStatusParser(
       (state) => this.onProgramStatus(state),
       () => session.pty.write('\x1b]7501;?\x1b\\'),
+      options.programStatusApp,
     )
+    this.holdQueue = !mod && !!options.holdQueue
+    if (this.holdQueue)
+      this.submissions = new CliSubmissions(
+        session,
+        terminalDelivery(
+          session,
+          promptWait,
+          options.steering && {
+            ...options.steering,
+            wait: () =>
+              this.osc === 'blocked'
+                ? 'Waiting for the CLI permission dialog before sending the immediate clarification.'
+                : options.steering!.wait(),
+          },
+        ),
+        () => this.busy(),
+        // "Interrupt and send" on a queued message: Stop the turn; it goes once it ended.
+        () => {
+          if (!this.busy()) return false
+          session.onUserInterrupt?.()
+          return writeInputToSession(session, '\x03')
+        },
+        () => this.dialogEpoch(),
+      )
     if (mod) {
-      const timeout = setTimeout(() => {
-        if (session.state === 'running' && !mod?.healthy()) this.warnFallback()
+      // A replaced PTY can exit after its successor has taken over the same socket.
+      const ownsTerminal = () => session.state === 'running' && !session.isRestarting
+      mod.terminalDelivery = {
+        needs: needsTerminalDelivery,
+        send: (text, done) => {
+          // The arm response carries a newer input snapshot than dispatch did.
+          // Nothing reached the PTY yet: this is waiting, not a failed delivery.
+          if (this.osc === 'blocked') {
+            done('waiting')
+            return
+          }
+          const input = getSessionInputSnapshot(session)
+          if (input.rawInputDirty || input.activeKind || input.queuedSubmissions) {
+            done(false)
+            return
+          }
+          submitCoordinatedText(
+            session,
+            text,
+            (sent) => {
+              done(!sent && !sessionInputAllowed(session) ? 'waiting' : sent)
+            },
+            undefined,
+            () => this.osc !== 'blocked',
+          )
+        },
+      }
+      bindModReadiness(
+        mod,
+        () => this.osc,
+        () => this.busy(),
+      )
+      mod.onInputState = (state) => {
+        if (!ownsTerminal()) return
+        const next = state === 'dialog' ? 'blocked' : state === 'turn' ? 'working' : 'idle'
+        if (state === 'turn') this.turnStarted()
+        if (this.osc !== next) this.dialogRevision++
+        this.osc = next
+        // The CLI's own word on a line that opened its dialog (a local command
+        // such as /mcp, whatever its screen looks like): its composer takes
+        // input again and no turn began, so the CLI is back from that line.
+        if (state === 'dialog' && this.awaitingPrompt) this.dialogAfterLine = true
+        if (state === 'ready' && this.awaitingPrompt && this.dialogAfterLine && !this.lineStartedTurn() && !this.busy())
+          this.awaitingPrompt = false
+        this.submissions?.waiting(state === 'ready' ? undefined : mod.promptWait?.(0))
+        this.snapshot()
+      }
+      this.fallbackTimer = setTimeout(() => {
+        this.fallbackTimer = undefined
+        if (ownsTerminal() && !mod.healthy()) this.warnFallback()
       }, 15_000)
-      timeout.unref()
-    }
-    if (mod) {
+      this.fallbackTimer.unref()
       this.submissions = new CliSubmissions(
         session,
         mod,
         () => this.busy(),
         () => this.interrupt(),
+        () => this.dialogEpoch(),
       )
       mod.onTurn = (turnId) => {
-        const changed = !this.modReady || turnId !== this.turnId
+        if (!ownsTerminal()) return
+        const changed = turnId !== this.turnId
+        const becameReady = !this.modReady
         this.modReady = true
         this.turnId = turnId
-        if (changed) {
+        if (becameReady) onCapabilitiesChanged?.()
+        if (changed && turnId !== null) this.turnStarted()
+        if (changed || becameReady) {
           if (this.osc === 'working' && this.oscWorkingTurnId === null) this.oscWorkingTurnId = turnId
           // A terminal blocked report from the previous turn cannot survive a boundary.
-          if (this.osc === 'blocked') this.osc = undefined
+          if (changed && this.osc === 'blocked') {
+            this.dialogRevision++
+            this.osc = undefined
+          }
           this.snapshot()
         }
       }
       mod.onUnavailable = () => {
+        if (!ownsTerminal()) return
         this.modReady = false
+        onCapabilitiesChanged?.()
         this.turnId = null
         this.oscWorkingTurnId = null
         this.oscDoneTurnId = null
-        this.submissions?.uncertain()
         this.snapshot()
         this.warnFallback()
       }
-      mod.onUncertain = () => {
-        this.submissions?.uncertain()
+      mod.onUncertain = (submissionId) => {
+        if (!ownsTerminal()) return
+        this.submissions?.uncertain(submissionId)
         sendToClient(session.ws, {
           type: 'session:output',
           sessionId: session.id,
@@ -87,23 +236,33 @@ export class SessionCliControl {
     sendToClient(this.session.ws, {
       type: 'session:output',
       sessionId: this.session.id,
-      data: '\r\n[Bridge: CLI mod unavailable or incompatible (requires 2.1.322); using native terminal delivery and OSC status.]\r\n',
+      data: `\r\n[Bridge: CLI mod unavailable or incompatible (requires ${CLI_MOD_VERSION}); chat delivery waits for reconnection. Check the terminal.]\r\n`,
     })
   }
 
+  /** Авторитетное состояние из хуков/строки состояния родного CLI. */
+  nativeStatus(state: ProgramStatus): void {
+    this.onProgramStatus(state)
+  }
+
   private onProgramStatus(state: ProgramStatus): void {
-    // Pair a main PTY working/done cycle with the mod turn that was active
-    // when it started. A delayed done cannot release a newer mod turn.
+    if (state !== this.osc) this.dialogRevision++
+    if (state === 'idle' || state === 'done') terminalCommandPromptReady(this.session)
+    const ended = state === 'done' || state === 'error'
+    // Pair either main PTY turn ending with the mod turn that was active
+    // when it started. A delayed ending cannot release a newer mod turn.
+    if (state === 'working') this.turnStarted()
     if (state === 'working' && this.oscWorkingTurnId === null) {
       this.oscWorkingTurnId = this.turnId
       this.oscDoneTurnId = null
-    } else if (state === 'done' && this.oscWorkingTurnId !== null) {
+    } else if (ended && this.oscWorkingTurnId !== null) {
       this.oscDoneTurnId = this.oscWorkingTurnId
       this.oscWorkingTurnId = null
-    } else if (state === 'idle' || state === 'error' || state === 'clear') {
+    } else if (state === 'idle' || state === 'clear') {
       this.oscWorkingTurnId = null
       if (state === 'clear') this.oscDoneTurnId = null
     }
+    if (state === 'idle' || ended) this.awaitingPrompt = false
     this.osc = state === 'clear' ? undefined : state
     this.snapshot()
   }
@@ -112,9 +271,14 @@ export class SessionCliControl {
     return this.turnId !== null && this.turnId !== this.oscDoneTurnId
   }
 
-  private busy(): boolean {
+  busy(): boolean {
     // OSC is synchronous with PTY output; the mod heartbeat can arrive later.
-    return this.modTurnWorking() || this.osc === 'working' || this.osc === 'blocked'
+    return (
+      this.inputScreen?.current.kind === 'panel' ||
+      this.modTurnWorking() ||
+      this.osc === 'working' ||
+      this.osc === 'blocked'
+    )
   }
 
   /** Why this CLI must keep running, or null when it sits idle at its prompt.
@@ -132,7 +296,56 @@ export class SessionCliControl {
    *  has one (otherwise it would fall back to terminal typing with a warning),
    *  or at a visible prompt without it. */
   inputReady(): boolean {
-    return this.mod ? this.mod.healthy() : getSessionInputSnapshot(this.session).promptReady
+    return (
+      this.inputScreen?.current.kind !== 'panel' &&
+      (this.mod ? this.mod.healthy() : getSessionInputSnapshot(this.session).promptReady)
+    )
+  }
+
+  pinnedModReady(): boolean {
+    return !!this.mod?.healthy() && this.modReady
+  }
+
+  /** A terminal-level idle signal after our last send, independent of the mod
+   *  heartbeat: when the line that started the latest turn was written, whose
+   *  reply a restart must find saved (0: no turn in this process, the saved
+   *  transcript's last turn decides). */
+  safeRestartSince(): number | undefined {
+    if (this.awaitingPrompt || this.busy() || (this.osc !== 'idle' && this.osc !== 'done')) return undefined
+    return this.turnSubmission
+  }
+
+  private turnStarted(): void {
+    this.turnSubmission = this.lastPromptSubmission
+  }
+
+  /** A turn began since the last line was written. */
+  private lineStartedTurn(): boolean {
+    return this.lastPromptSubmission > 0 && this.turnSubmission === this.lastPromptSubmission
+  }
+
+  /** A driver-owned startup panel can cover the prompt while the CLI is
+   * explicitly idle. Never infer this from a missing status or an empty queue. */
+  idleBeforeInput(): boolean {
+    return this.osc === 'idle' && !this.receivedUserInput && !this.modTurnWorking()
+  }
+
+  pristinePrompt(): boolean {
+    return !this.receivedUserInput && !this.busy() && this.osc !== 'error'
+  }
+
+  /** A line (Enter) was written to the CLI by the user or Bridge in this process. */
+  inputSubmitted(): boolean {
+    return this.lastPromptSubmission > 0
+  }
+
+  private markSubmission(): void {
+    this.receivedUserInput = true
+    this.lastPromptSubmission = Date.now()
+    this.awaitingPrompt = true
+    this.dialogAfterLine = false
+    const facts = this.inputScreen?.current
+    this.screenAtSubmission = { panel: facts?.panel ?? 0, returned: facts?.returned ?? 0 }
   }
 
   authoritative(): boolean {
@@ -140,17 +353,21 @@ export class SessionCliControl {
   }
 
   snapshot(): void {
+    inputActivity(this.session)
+    sessionPolicyChanged(this.session.id)
     const hasMod = !!this.mod?.healthy() && this.modReady
+    const receipts = this.mod ? hasMod : !!this.submissions
     sendToClient(this.session.ws, {
       type: 'session:submission',
       sessionId: this.session.id,
       id: '',
-      capable: hasMod && (this.submissions?.capable ?? true),
+      capable: receipts && (this.submissions?.capable ?? true),
     })
     if (!hasMod && this.osc === undefined) return
     const waiting = this.osc === 'blocked'
     const isWorking = hasMod ? this.modTurnWorking() : this.osc === 'working' || waiting
-    const promptReady = !isWorking && !waiting
+    const surface = this.inputScreen?.current.kind
+    const promptReady = !isWorking && !waiting && surface !== 'panel' && surface !== 'busy'
     setSessionPromptReady(this.session, promptReady)
     sendToClient(this.session.ws, {
       type: 'session:activity',
@@ -158,7 +375,8 @@ export class SessionCliControl {
       hookDriven: true,
       isWorking,
       waiting,
-      promptReady,
+      // The chat queue accepts the first message while the terminal guard still waits for a composer.
+      promptReady: promptReady || (this.holdQueue && surface === 'busy' && this.pristinePrompt()),
       rawTitle: '',
       cliMod: hasMod,
     })
@@ -166,26 +384,92 @@ export class SessionCliControl {
 
   replay(): void {
     this.snapshot()
-    this.submissions?.replay()
-    replayTerminalCommandReceipts(this.session)
+    // Reattach publishes the shared receipt registry once, after control state.
+    // Queue and terminal lifecycles already write their live outcomes there.
+    const localIds = replayLocalCommands(this.session)
     // After a server or CLI restart the client may still show receipts this
     // process never saw; list what is tracked so it can stop waiting for them.
     sendToClient(this.session.ws, {
       type: 'session:submission',
       sessionId: this.session.id,
       id: '',
-      known: this.submissions?.ids() ?? [],
+      known: [...new Set([...(this.submissions?.ids() ?? []), ...localIds, ...submissionReceiptIds(this.session)])],
     })
   }
 
   rawInput(data: string): void {
     // Up can withdraw a native queued item without an addressed receipt. Stop
     // correlating this process rather than attach a later UUID to the wrong ID.
+    if (!isTerminalResponseInput(data)) {
+      this.dialogRevision++
+      this.receivedUserInput = true
+    }
+    if (data.includes('\r') || data.includes('\n')) this.markSubmission()
     this.submissions?.rawInput(data)
   }
 
-  action(id: string, action: string): void {
-    this.submissions?.action(id, action)
+  /** Escape addressed to this session, from the chat or from its console. A
+   *  dialog or picker open in the console owns a console Escape. */
+  returnQueue(fromConsole: boolean, warning?: string): string[] {
+    if (fromConsole && (this.osc === 'blocked' || sessionInputPanelOpen(this.session))) return []
+    return this.submissions?.returnQueued(warning) ?? []
+  }
+
+  /** A redraw is not a new dialog. State transitions and user input above
+   * invalidate buttons; the CLI does not expose an invisible dialog identity. */
+  output(): void {
+    inputActivity(this.session)
+  }
+
+  /** A dialog the CLI reported (OSC blocked) or a panel its screen shows while
+   *  nothing of Bridge's is typing: a menu its own paste opened (completion of
+   *  a command) or its own preparation's panel is not the user's to close. */
+  private dialogEpoch(): string | undefined {
+    const panel = this.inputScreen?.current.kind === 'panel' && !getSessionInputSnapshot(this.session).activeKind
+    return this.osc === 'blocked' || panel ? `${this.dialogSession}:${this.dialogRevision}` : undefined
+  }
+
+  /** Stop or Escape from the chat while no turn runs: what holds the chat is a
+   *  dialog the CLI opened between turns (a command's own screen, such as
+   *  /mcp), and Escape closes it as it does from the console. Ctrl+C there
+   *  left the dialog open and the chat busy. A dialog inside a turn (a
+   *  permission question) is the turn's, which Stop interrupts as before. */
+  closeIdleDialog(): boolean {
+    const turn = this.modTurnWorking() || this.osc === 'working' || (!this.mod && this.osc === 'blocked')
+    const input = getSessionInputSnapshot(this.session)
+    if (turn || this.dialogEpoch() === undefined || input.activeKind || input.queuedSubmissions) return false
+    if (!writeInputToSession(this.session, '\x1b')) return false
+    this.submissions?.refreshDialog()
+    return true
+  }
+
+  action(id: string, action: string, epoch?: string, origin = this.session.ws): string | undefined {
+    if (action === 'close-dialog') {
+      const input = getSessionInputSnapshot(this.session)
+      // No await between compare and write. The first click consumes the epoch,
+      // including a second client clicking the same rendered button.
+      const allowed =
+        typeof epoch === 'string' &&
+        epoch === this.dialogEpoch() &&
+        this.submissions?.pendingId(id) &&
+        !input.activeKind &&
+        !input.queuedSubmissions
+      if (allowed) {
+        writeInputToSession(this.session, '\x1b')
+      }
+      if (allowed) this.submissions?.refreshDialog()
+      else
+        sendToClient(origin, {
+          type: 'session:submission',
+          sessionId: this.session.id,
+          id,
+          actionRejected: true,
+          dialogEpoch: this.dialogEpoch(),
+          warning: 'The dialog changed. Check the terminal and use the updated action.',
+        })
+      return
+    }
+    return this.submissions ? this.submissions.action(id, action) : notWaiting()
   }
 
   /** Newly appended transcript records of this session's CLI. */
@@ -194,17 +478,35 @@ export class SessionCliControl {
   }
 
   handoff(): string[] {
+    clearTimeout(this.fallbackTimer)
     return this.submissions?.handoff() ?? []
   }
 
   /** Engine switch: see CliSubmissions.retire. */
   retire(): { moved: CarriedSubmission[]; returned: CarriedSubmission[] } {
-    return this.submissions?.retire() ?? { moved: [], returned: [] }
+    clearTimeout(this.fallbackTimer)
+    const carried = this.submissions?.retire() ?? { moved: [], returned: [] }
+    closeTerminalCommands(this.session)
+    return carried
+  }
+
+  close(): void {
+    clearTimeout(this.fallbackTimer)
+    this.disposeScreen?.()
+    this.submissions?.close()
+    closeTerminalCommands(this.session)
+    controls.delete(this.session)
+    inputActivity(this.session)
   }
 
   /** `text` goes to the CLI; `userText` is what the user wrote (receipts,
    *  routing): a hidden history block may quote a command or a mention. */
-  submit(text: string, submissionId?: string, userText = text): boolean {
+  submit(text: string, submissionId?: string, userText = text, prepare?: PrepareSubmission): boolean {
+    this.markSubmission()
+    // Commands, mentions and attachments too: the queue types them at the
+    // CLI's prompt in the user's order, never into the CLI's own queue.
+    if (submissionId && (this.holdQueue || this.mod))
+      return this.submissions!.submit(submissionId, text, userText, prepare)
     const input = getSessionInputSnapshot(this.session)
     // Engine submit intentionally does not expand mentions, pastes or native commands.
     if (
@@ -213,18 +515,30 @@ export class SessionCliControl {
         (input.rawInputDirty || input.activeKind || input.queuedSubmissions || input.pendingMaintenance.length))
     )
       return false
-    if (submissionId) return this.submissions?.submit(submissionId, text, userText) ?? false
+    if (submissionId) return this.submissions?.submit(submissionId, text, userText, prepare) ?? false
     // Older clients retain native mid-turn semantics, including their queue mirror.
     if (this.busy()) return false
-    return this.mod?.submit(text, () => submitCoordinatedText(this.session, text)) ?? false
+    const prepared = prepare?.()
+    const engineText = prepared?.text ?? text
+    return (
+      this.mod?.submit(
+        engineText,
+        () =>
+          submitCoordinatedText(this.session, engineText, (sent) => {
+            if (sent) prepared?.accepted()
+          }),
+        undefined,
+        prepared?.accepted,
+      ) ?? false
+    )
+  }
+
+  replaySubmission(id: string): boolean {
+    return this.submissions?.replayId(id) ?? false
   }
 
   interrupt(): boolean {
     if (!this.turnId || !this.modTurnWorking()) return false
     return this.mod?.abort(this.turnId, () => this.session.pty.write('\x03')) ?? false
   }
-}
-
-export function sessionCliControl(session: PtySession): SessionCliControl | undefined {
-  return controls.get(session)
 }

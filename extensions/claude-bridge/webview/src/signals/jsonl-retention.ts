@@ -28,8 +28,9 @@ export interface EvictionPolicy {
   keep: ReadonlySet<string>
   /** Total entries to stay under, summed across ALL tabs. */
   budgetEntries: number
-  /** Don't bother evicting a tab smaller than this — the refill would cost more
-   *  than the memory it frees. */
+  /** Tabs at least this big are evicted first — a small tab's refill costs
+   *  more per entry freed. Smaller background tabs still go when only they
+   *  keep the total over the budget. */
   minTabEntries: number
   /** Keep this many MOST-RECENTLY-ACTIVE tabs resident regardless of the budget.
    *
@@ -61,15 +62,21 @@ export function selectTabsToEvict(tabs: readonly TabRetention[], policy: Evictio
       .map((t) => t.tabId),
   )
 
-  const candidates = tabs
-    .filter((t) => !policy.keep.has(t.tabId) && !recentProtected.has(t.tabId) && t.entries >= policy.minTabEntries)
+  const background = tabs
+    .filter((t) => !policy.keep.has(t.tabId) && !recentProtected.has(t.tabId))
     .sort((a, b) => a.lastActiveSeq - b.lastActiveSeq)
 
+  // Big tabs first: they free the most per refill. `minTabEntries` is that
+  // preference, not an exemption — background tabs are trimmed to their store
+  // window, far below it, so many small ones must still fit the budget.
   const evict: string[] = []
-  for (const t of candidates) {
-    if (total <= policy.budgetEntries) break
-    evict.push(t.tabId)
-    total -= t.entries
+  for (const pass of [(t: TabRetention) => t.entries >= policy.minTabEntries, (t: TabRetention) => t.entries < policy.minTabEntries]) {
+    for (const t of background) {
+      if (total <= policy.budgetEntries) return evict
+      if (!pass(t)) continue
+      evict.push(t.tabId)
+      total -= t.entries
+    }
   }
   return evict
 }

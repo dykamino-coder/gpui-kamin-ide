@@ -49,20 +49,21 @@ export async function createToken(name: string): Promise<ApiToken> {
   const createdAt = new Date().toISOString()
   // plugin_id kept as 'user' for backward compatibility with existing DB schema
   const d = await getDb()
-  await d.run(
-    'INSERT INTO api_tokens (id, name, plugin_id, token, created_at, cache) VALUES (?, ?, ?, ?, ?, ?)',
-    [id, name, 'user', token, createdAt, 1]
-  )
+  await d.run('INSERT INTO api_tokens (id, name, plugin_id, token, created_at, cache) VALUES (?, ?, ?, ?, ?, ?)', [
+    id,
+    name,
+    'user',
+    token,
+    createdAt,
+    1,
+  ])
   invalidateCache()
   return { id, name, token, createdAt }
 }
 
 export async function deleteToken(id: string): Promise<boolean> {
   const d = await getDb()
-  const countReader = await d.runAndReadAll(
-    'SELECT COUNT(*) AS n FROM api_tokens WHERE id = ?',
-    [id]
-  )
+  const countReader = await d.runAndReadAll('SELECT COUNT(*) AS n FROM api_tokens WHERE id = ?', [id])
   const n = Number((countReader.getRowObjects()[0] as { n: bigint | number }).n)
   if (n === 0) {
     invalidateCache()
@@ -75,11 +76,9 @@ export async function deleteToken(id: string): Promise<boolean> {
 
 export async function listTokens(): Promise<ApiToken[]> {
   const d = await getDb()
-  const reader = await d.runAndReadAll(
-    'SELECT id, name, token, created_at FROM api_tokens ORDER BY created_at DESC'
-  )
+  const reader = await d.runAndReadAll('SELECT id, name, token, created_at FROM api_tokens ORDER BY created_at DESC')
   const rows = reader.getRowObjects() as any[]
-  return rows.map(r => ({
+  return rows.map((r) => ({
     id: r.id,
     name: r.name,
     token: r.token,
@@ -99,15 +98,10 @@ export function maskToken(token: string): string {
  *  Proof-of-possession: you must already hold the token, so returning its own
  *  metadata is not a leak. Used by clients that previously listed ALL tokens
  *  and matched by value (which exposed every user's raw secret). */
-export async function findTokenByValue(
-  token: string,
-): Promise<Pick<ApiToken, 'id' | 'name' | 'createdAt'> | null> {
+export async function findTokenByValue(token: string): Promise<Pick<ApiToken, 'id' | 'name' | 'createdAt'> | null> {
   if (!token) return null
   const d = await getDb()
-  const reader = await d.runAndReadAll(
-    'SELECT id, name, created_at FROM api_tokens WHERE token = ?',
-    [token]
-  )
+  const reader = await d.runAndReadAll('SELECT id, name, created_at FROM api_tokens WHERE token = ?', [token])
   const rows = reader.getRowObjects() as any[]
   if (!rows.length) return null
   return { id: rows[0].id, name: rows[0].name, createdAt: rows[0].created_at }
@@ -115,10 +109,7 @@ export async function findTokenByValue(
 
 export async function updateToken(id: string, patch: { name?: string }): Promise<ApiToken | null> {
   const d = await getDb()
-  const existingReader = await d.runAndReadAll(
-    'SELECT id FROM api_tokens WHERE id = ?',
-    [id]
-  )
+  const existingReader = await d.runAndReadAll('SELECT id FROM api_tokens WHERE id = ?', [id])
   const existing = existingReader.getRowObjects()[0]
   if (!existing) return null
 
@@ -128,10 +119,7 @@ export async function updateToken(id: string, patch: { name?: string }): Promise
 
   invalidateCache()
 
-  const reader = await d.runAndReadAll(
-    'SELECT id, name, token, created_at FROM api_tokens WHERE id = ?',
-    [id]
-  )
+  const reader = await d.runAndReadAll('SELECT id, name, token, created_at FROM api_tokens WHERE id = ?', [id])
   const row = reader.getRowObjects()[0] as any
   return {
     id: row.id,
@@ -149,13 +137,6 @@ export async function updateToken(id: string, patch: { name?: string }): Promise
 export async function resolveToken(bearer: string): Promise<ResolvedToken | null> {
   const cache = await ensureCache()
   return cache.get(bearer) ?? null
-}
-
-/** Sync resolver for hot paths — only valid AFTER `await primeTokenCache()` has
- *  resolved at server boot. Returns null until the cache is hydrated. */
-export function resolveTokenSync(bearer: string): ResolvedToken | null {
-  if (!tokenCache) return null
-  return tokenCache.get(bearer) ?? null
 }
 
 /** Eagerly hydrate the in-memory token cache. Call once at server startup so

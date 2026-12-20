@@ -28,32 +28,8 @@ interface HookMatcher {
 }
 type HooksByEvent = Record<string, HookMatcher[]>
 
-interface LibraryTemplate {
-  id: string
-  title: string
-  description: string
-  event: string
-  matcher?: string
-  handler: HookHandler
-  rationale: string
-  category: string
-  recommendedHost?: string
-}
-
-interface LogEntry {
-  ts: number
-  sessionId: string
-  hookId: string
-  event: string
-  matcher?: string
-  source: { kind: string; pluginId?: string; projectPath?: string }
-  effectiveHost: string
-  outcome: string
-  exitCode: number
-  durationMs: number
-  stdoutPreview?: string
-  stderrPreview?: string
-}
+type LibraryTemplate = import('@kamin/bridge-contracts/api-hooks').HookTemplate<HookHandler>
+type LogEntry = import('@kamin/bridge-contracts/api-hooks').HookLogEntry
 
 function escapeHtml(s: string): string {
   return s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!))
@@ -142,13 +118,7 @@ export function LibraryHooks(): JSX.Element {
   }
 
   if (templates.length === 0) {
-    return (
-      <EmptyState
-        icon="fa-box-archive"
-        title="No templates available."
-        hint="The bridge ships a curated set of CLAUDE.md / lint / format hooks. Restart the app if this list stays empty."
-      />
-    )
+    return <EmptyState title="No templates available." />
   }
 
   return (
@@ -213,33 +183,27 @@ export function LogPane(): JSX.Element {
     return <PanelError message="Could not load the hook log." onRetry={() => { void refresh() }} />
   }
   if (!loading && entries.length === 0) {
-    return (
-      <EmptyState
-        icon="fa-list-timeline"
-        title="No hook executions yet."
-        hint="Configure a hook in the Active or Library tab, then trigger its event in chat."
-      />
-    )
+    return <EmptyState title="No hook executions yet." />
   }
   return (
     <div style="flex:1;display:flex;flex-direction:column;min-height:0">
       <div style="display:flex;align-items:center;gap:var(--space-2);padding:var(--space-2) var(--space-3);border-bottom:1px solid var(--bg-surface);font-size:var(--fs-sm);color:var(--text-muted);flex-shrink:0">
         <span>{entries.length} entries</span>
-        <button
-          type="button"
-          onClick={refresh}
+        <button type="button" onClick={refresh}
           style="background:transparent;border:none;color:var(--accent-primary);cursor:pointer;padding:2px 6px"
-        >
-          <i class="fas fa-rotate" /> Refresh
+        ><i class="fas fa-rotate" /> Refresh
         </button>
-        <button
-          type="button"
-          onClick={async () => {
-            const ok = await customConfirm('Clear hook log?', 'Erase the entire hook execution log? This cannot be undone.', { confirmLabel: 'Clear', isDanger: true })
-            if (!ok) return
-            await bridge.hooksClearLog()
+        <button type="button" onClick={async () => {
+          const ok = await customConfirm('Clear hook log?', 'Erase the entire hook execution log? This cannot be undone.', { confirmLabel: 'Clear', isDanger: true })
+          if (!ok) return
+          try {
+            const result = await bridge.hooksClearLog()
+            if (!result.ok) throw new Error(result.error ?? 'Could not clear the hook log')
             refresh()
-          }}
+          } catch (error) {
+            showToast({ type: 'error', title: 'Clear failed', message: String(error), duration: 5000 })
+          }
+        }}
           style="margin-left:auto;background:transparent;border:none;color:var(--accent-red);cursor:pointer;padding:2px 6px"
         >
           <i class="fas fa-trash" /> Clear

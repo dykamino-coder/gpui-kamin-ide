@@ -1,6 +1,4 @@
 //! Перечитывание изменённых файлов редактора.
-//!
-//! Кусок `render` вынесен как есть (`plan/100-refactor-250.md`): порядок вызовов в кадре прежний.
 
 use crate::file_names::{editor_lang, norm_path};
 use crate::state::consts::MAX_EDITOR_TABS;
@@ -23,11 +21,19 @@ impl RootView {
                 else {
                     continue;
                 };
-                let Ok(text) = std::fs::read_to_string(&p) else {
+                let Ok(crate::editor_file::Document { text, base }) = crate::editor_file::read(&p)
+                else {
                     continue;
                 };
-                let tab_path = self.ed.editor_tabs[idx].path.clone();
-                let input = self.ed.editor_tabs[idx].input.clone();
+                let tab = &mut self.ed.editor_tabs[idx];
+                if base.is_some() && base == tab.base {
+                    continue;
+                }
+                tab.base = base;
+                tab.eol = if text.contains("\r\n") { "CRLF" } else { "LF" };
+                let tab_path = tab.path.clone();
+                self.ed.editor_errors.remove(&tab_path);
+                let input = tab.input.clone();
                 self.ed.reload_suppress.insert(tab_path);
                 crate::state::input_value::set_editor_value_emit(&input, text, window, cx);
             }
@@ -36,19 +42,24 @@ impl RootView {
 
     pub(crate) fn frame_editor_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.ed.pending_editor.is_none()
-            && let Some((path, line)) = self.ed.pending_goto.take()
+            && let Some((path, line, column)) = self.ed.pending_goto.take()
             && let Some(tab) = self.ed.editor_tabs.iter().find(|t| t.path == path)
         {
             let input = tab.input.clone();
             input.update(cx, |st, cx| {
                 st.set_cursor_position(
-                    gpui_component::input::Position::new(line.saturating_sub(1), 0),
+                    gpui_component::input::Position::new(
+                        line.saturating_sub(1),
+                        column.saturating_sub(1),
+                    ),
                     window,
                     cx,
                 );
             });
         }
-        if let Some((path, text)) = self.ed.pending_editor.take() {
+        if let Some((path, crate::editor_file::Document { text, base })) =
+            self.ed.pending_editor.take()
+        {
             let lang = editor_lang(&path);
             let eol = if text.contains("\r\n") { "CRLF" } else { "LF" };
             // LSP поверх редактора: hover/definition через exthost-каналы
@@ -64,8 +75,8 @@ impl RootView {
                     .folding(false)
                     // Monaco оригинала: `scrollBeyondLastLine: false`
                     // (`MonacoEditor.tsx:185`). Иначе колесо уводит под
-                    // строку пути даже файл, целиком помещённый в вьюпорт
-                    // (INC-2026-0060). В 0.7.1 это штатная опция upstream:
+                    // строку пути даже файл, целиком помещённый в вьюпорт.
+                    // В 0.7.1 это штатная опция upstream:
                     // `Some(0)` — ни одной пустой строки под последней.
                     .scroll_beyond_last_line(Some(0))
                     .soft_wrap(false);
@@ -74,7 +85,7 @@ impl RootView {
                 st.set_value(text, window, cx);
                 st
             });
-            // Зеркало минимапы — своё у каждого таба (INC-2026-0059)
+            // Зеркало минимапы — своё у каждого таба
             let minimap =
                 crate::state::editor_minimap_sync::new_mirror(lang, mirror_src, window, cx);
             // Change → dirty ЭТОГО таба (ищем по path — индексы плавают)
@@ -87,6 +98,7 @@ impl RootView {
                     if let Some(tab) = this.ed.editor_tabs.iter_mut().find(|t| t.path == sub_path) {
                         tab.minimap_stale = true;
                         // Программный set_value при внешнем reload — не dirty
+                        tab.edit_revision += 1;
                         if !reload {
                             tab.dirty = true;
                         }
@@ -106,7 +118,7 @@ impl RootView {
                     .min_by_key(|(_, t)| t.last_used)
                     .map(|(i, _)| i)
             {
-                crate::editor_lsp::HostLsp::close(self.ed.editor_tabs[evict].path.clone());
+                crate::editor_lsp::HostLsp::close(vec![self.ed.editor_tabs[evict].path.clone()]);
                 self.ed.editor_tabs.remove(evict);
                 if self.ed.editor_active > evict {
                     self.ed.editor_active -= 1;
@@ -118,6 +130,8 @@ impl RootView {
                 minimap,
                 minimap_stale: false,
                 dirty: false,
+                base,
+                edit_revision: 0,
                 eol,
                 last_used: std::time::Instant::now(),
                 pinned: false,
@@ -138,6 +152,6 @@ impl RootView {
         // Выделение в дереве следует за активным файлом. Оригинал — ЭФФЕКТ на
         // смену `selectedFile` (`file-selection.ts:57-63`), а не работа каждый
         // кадр: покадровый синк затирал Ctrl-мультивыделение и выделение папки
-        // в тот же кадр, в котором они появлялись (ревью ц.13).
+        // в тот же кадр, в котором они появлялись.
     }
 }

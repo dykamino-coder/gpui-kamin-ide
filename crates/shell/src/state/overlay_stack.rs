@@ -1,8 +1,7 @@
-//! Оверлеи В ГЛАВНОМ ОКНЕ (`plan/101-cef.md`, Ф6).
+//! Оверлеи В ГЛАВНОМ ОКНЕ.
 //!
-//! Раньше меню, модалки, поповеры и тултипы жили во втором прозрачном окне
-//! поверх главного — иначе их накрывали child-окна WebView2. Страницы теперь
-//! рисует CEF прямо в кадр, и весь стек ложится обычным слоем ПОВЕРХ дерева
+//! Страницы рисует CEF прямо в кадр, поэтому меню, модалки, поповеры и
+//! тултипы — весь стек — ложится обычным слоем ПОВЕРХ дерева
 //! главного окна: ни синхронизации окон, ни hit-test-сабкласса, ни второй
 //! строки в диспетчере задач.
 //!
@@ -41,11 +40,11 @@ impl RootView {
         let vw = f32::from(vp.width);
         let vh = f32::from(vp.height);
 
-        // Снимки состояний для стендов (раньше публиковало overlay-окно).
+        // Снимки состояний для стендов.
         crate::overlay::diag_states::publish_states(self);
 
         // Шрифт/метрика как у корня: слой строится отдельным поддеревом.
-        let mut layer = div()
+        let root = div()
             .absolute()
             .top_0()
             .left_0()
@@ -62,6 +61,8 @@ impl RootView {
             })
             .text_color(crate::colors::rgba(p.text_primary))
             .line_height(gpui::relative(1.169));
+        // Каждый оверлей слоя закрывает страницу под собой (`ui::overlay_cover`).
+        let mut layer = crate::ui::overlay_cover::OverlayLayer::new(root);
 
         layer = crate::overlay::layers::passive::add_passive(layer, self, p, &tx, vw, vh, window);
         layer = crate::overlay::layers::search::add_search(layer, self, p, &tx, vw, vh, window, cx);
@@ -79,11 +80,13 @@ impl RootView {
         // должны ложиться поверх их карт (раньше жил в passive, первым слоем,
         // и layout-поповер накрывал собственный тултип — скрин юзера).
         if let Some((text, (mx, my))) = self.tooltip_live.clone() {
-            layer = layer.child(crate::ui::tooltip::tooltip_box_at(&text, mx, my, window));
+            layer = layer.hint(crate::ui::tooltip::tooltip_box_at(&text, mx, my, window));
         }
 
         // deferred: слой рисуется ПОСЛЕ остального дерева — поверх страниц CEF
-        // и всего контента, как раньше рисовало отдельное окно.
-        gpui::deferred(layer).priority(200).into_any_element()
+        // и всего контента.
+        gpui::deferred(layer.into_div())
+            .priority(200)
+            .into_any_element()
     }
 }

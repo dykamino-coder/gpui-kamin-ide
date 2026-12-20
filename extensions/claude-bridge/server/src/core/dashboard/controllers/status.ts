@@ -12,10 +12,21 @@ import { getAllSessions } from '../../pty/session-manager'
 import { warnLog } from '../../logging'
 import { getDb } from '../../stats/database/lifecycle'
 import { getSystemStats, startSystemStatsSampler } from '../system-stats'
-import { denyApiToken } from '../authz'
+import { authKind, denyApiToken } from '../authz'
+import { chatDiskSampler, measureChatDisk } from '../chat-disk'
+import { SESSIONS_BASE } from '../../pty/session-paths'
 import { codexRuntime, codexStatus, type CodexRuntime } from '../../codex/codex-runtime'
 
 export function registerStatusRoutes(api: Hono, runtime: () => CodexRuntime = codexRuntime): void {
+  const chatDisk = chatDiskSampler(async () => {
+    const { defaultCodexHome } = await import('../../codex/codex-home')
+    const { defaultAntigravityHome } = await import('../../pty/antigravity-home')
+    return measureChatDisk({
+      claude: path.dirname(SESSIONS_BASE),
+      codex: defaultCodexHome(),
+      antigravity: path.join(defaultAntigravityHome(), '.gemini', 'antigravity-cli'),
+    })
+  })
   // GET /api/dashboard/status -- server status
   api.get('/api/dashboard/status', async (c) => {
     startSystemStatsSampler() // lazy-start the CPU/RAM background sampler
@@ -59,6 +70,7 @@ export function registerStatusRoutes(api: Hono, runtime: () => CodexRuntime = co
       db: { type: dbType, version: dbVersion, sizeBytes: dbSizeBytes },
       // Live host CPU/RAM load shown next to the OS line.
       system: getSystemStats(),
+      ...(authKind(c) === 'api' ? {} : { chatDisk: chatDisk() }),
     })
   })
 

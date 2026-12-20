@@ -34,16 +34,16 @@ mod resource_diagnostics_tests;
 mod timing;
 #[cfg(test)]
 mod work_budget_tests;
+pub use kamin_layout::document::parsed;
 #[cfg(feature = "engine-bench")]
 pub use timing::BuildTimings;
-pub mod parsed;
 mod revision;
 pub use crate::dom::outcome::{
     BuildReport, DocumentFailure, FailureReason, FailureScope, RevisionStatus, TraversalKind,
     TraversalLimit,
 };
 pub use builder::DocumentBuilder;
-pub use revision::{ApplyError, Mutation, SourceNode};
+pub use revision::{ApplyError, Mutation, PointedElement, SourceNode};
 mod canvas_background;
 mod embedded;
 mod logical_properties;
@@ -54,9 +54,11 @@ mod retained;
 pub(crate) use retained::frame_miss_code;
 pub use retained::{FrameCounters, UpdatePhase};
 mod scope;
+mod scroll;
+pub use scroll::ScrollBehavior;
 mod source;
+pub use kamin_layout::document::state;
 use prepare::parse_document;
-pub mod state;
 #[cfg(test)]
 mod test_tree;
 #[cfg(test)]
@@ -69,17 +71,33 @@ use crate::document::canvas_background::any_containment;
 use crate::document::canvas_background::any_side;
 use crate::document::canvas_background::mark_canvas_background;
 use crate::document::canvas_background::viewport_overflow;
-pub use crate::document::embedded::Embedded;
 use crate::document::embedded::hash_of;
 #[cfg(test)]
 pub(crate) use crate::document::embedded::parse_embedded;
+pub(crate) use crate::document::embedded::parse_embedded_sized;
 use crate::document::embedded::unwrap_document;
-pub(crate) use crate::document::embedded::{EmbeddingScheme, parse_embedded_sized};
 use crate::document::logical_properties::resolve_logical;
 use crate::document::writing_mode::propagate_writing_mode;
 
 mod box_style;
-pub(crate) mod boxes;
+pub(crate) use kamin_layout::document::boxes;
+/// The render build contract the document binds at its entry points; paint
+/// probes it runs on its own (`paint::box_tree::styled::requested_painter`)
+/// receive it from here, since paint does not name render.
+pub(crate) fn bound_contract() -> crate::layout::build_contracts::BuildContract {
+    crate::render::child_builder::BUILD
+}
+
+/// A layout context with the render build contract bound, for the tests that
+/// build layout directly instead of through `Document`.
+#[cfg(test)]
+pub(crate) fn bound_cx() -> crate::layout::cx::LayoutCx {
+    crate::render::child_builder::bound_cx()
+}
+
+// Tests of `kamin-layout` document parts that need the full `Document`.
+#[cfg(test)]
+mod lower_tests;
 
 use crate::dom::Node;
 use state::DocState;
@@ -100,6 +118,8 @@ pub struct Document {
     tree: u64,
     /// Записи сохраняемого кадра этого дерева (`render_viewport`).
     retained: Rc<retained::Slot>,
+    /// Document-owned phase observations survive revisions, without a global registry.
+    root_phases: crate::why::root::Journal,
     /// Записи блоков корневого потока; переживают `update` (`layout::reuse`).
     reuse: Rc<crate::layout::reuse::Store>,
     /// Тексты листов, правила и контексты проб перерасчёта стиля между правками ревизий
@@ -160,13 +180,6 @@ impl Document {
     /// The document's state, shared (paint_path::census).
     pub(crate) fn state_rc(&self) -> Rc<DocState> {
         self.state.clone()
-    }
-
-    /// The root scroller's offset in CSS px, down and right positive, when the
-    /// document was built with one (`DocumentBuilder::build_root_scroller`).
-    pub fn root_scroll_offset(&self) -> Option<(f32, f32)> {
-        let offset = self.state.root_scroll.as_ref()?.handle.offset();
-        Some((-f32::from(offset.x), -f32::from(offset.y)))
     }
 
     pub fn nodes(&self) -> &[Node] {

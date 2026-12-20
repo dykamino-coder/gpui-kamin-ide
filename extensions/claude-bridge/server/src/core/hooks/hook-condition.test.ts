@@ -54,6 +54,27 @@ describe('native hook condition translation', () => {
     expect(cli.PreToolUse![0]!.hooks[0]!.once).toBe(true)
     expect(listSession(SESSION)[0]!.serverCondition).toEqual({ tool: 'Bash', content: 'git *' })
   })
+  it.each(['Bash', 'mcp__user-tools__Bash'])(
+    'keeps a synced %s PermissionRequest conditional across the Claude relay',
+    async (tool) => {
+      const cli = rewriteHooksForCli(
+        SESSION,
+        {
+          PermissionRequest: [
+            { matcher: 'Bash', hooks: [{ type: 'command', command: 'fixture', if: tool + '(git *)' }] },
+          ],
+        },
+        { kind: 'user', client: true },
+      )
+      expect(cli.PermissionRequest?.[0]?.hooks[0]?.if).toBe('mcp__user-tools__Bash')
+      const hook = listSession(SESSION)[0]!
+      expect(hook.serverCondition).toEqual({ tool: 'Bash', content: 'git *' })
+      const event = { ...payload('pwd'), hook_event_name: 'PermissionRequest' }
+      await dispatchHook(SESSION, hook.id, event, null)
+      expect(appendExecution).not.toHaveBeenCalled()
+      expect(conditionHolds(hook.serverCondition!, payload('git status'))).toBe(true)
+    },
+  )
   it('keeps async command semantics and leaves prompt argument conditions pending', () => {
     const cli = rewriteHooksForCli(
       SESSION,
@@ -146,7 +167,7 @@ it('filters before dispatch/audit and runs each matching settings hook call, inc
       const message = JSON.parse(frame)
       inputs.push(message.payload)
       setImmediate(() =>
-        handleLocalHookResponse(message.requestId, {
+        handleLocalHookResponse(ws, message.requestId, {
           stdout: '',
           stderr: '',
           exitCode: 0,

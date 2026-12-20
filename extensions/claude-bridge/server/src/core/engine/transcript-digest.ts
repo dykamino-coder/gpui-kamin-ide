@@ -25,7 +25,7 @@
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
-import type { JsonlEntry } from '../../shared/jsonl-types'
+import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { warnLog } from '../logging'
 import {
   HANDOFF_BUDGET_BYTES,
@@ -36,9 +36,12 @@ import {
   type Handoff,
   type HandoffSource,
 } from './handoff'
+import { registeredTimers } from '../utils/registered-timers'
+import { copyBoundedSync } from '../utils/bounded-copy'
 
+const { clearTimeout, setTimeout } = registeredTimers('core.engine.transcript-digest')
 export const DIGEST_SUFFIX = '.idx'
-const VERSION = 1
+const VERSION = 2
 /** Line index stride (one offset per STRIDE lines). */
 export const DIGEST_STRIDE = 1024
 /** Log bytes between handoff checkpoints: the most a switch re-reads. */
@@ -47,7 +50,6 @@ const READ_CHUNK = 1024 * 1024
 const REQUEST_CHARS = 200
 const CACHE_LIMIT = 32
 const APPEND_DELAY_MS = 1_000
-
 export interface Pointer {
   /** Line number in the log (the index every chat tool uses). */
   line: number
@@ -66,6 +68,8 @@ export interface CompactionPointer extends Pointer {
 export interface SegmentPointer extends Pointer {
   engine: string | null
   model: string | null
+  fromEngine?: string | null
+  fromModel?: string | null
 }
 export interface PeriodCount {
   /** UTC hour, "YYYY-MM-DDTHH". */
@@ -76,7 +80,6 @@ export interface PeriodCount {
   line: number
   offset: number
 }
-
 type Rec =
   | { k: 'h'; v: number; budget: number; stride: number }
   | { k: 'l'; n: number; o: number }
@@ -327,10 +330,13 @@ function feed(d: Digest, raw: Buffer, start: number, out: Rec[]): void {
     d.compactions.push(r)
     out.push({ k: 'c', ...r })
   } else if (e.type === 'system' && e.subtype === 'engine_switch') {
-    const r = {
+    const sw = e as { fromEngine?: unknown; fromModel?: unknown }
+    const r: SegmentPointer = {
       ...ptr,
       engine: typeof e.engine === 'string' ? e.engine : null,
       model: typeof e.model === 'string' ? e.model : null,
+      ...(typeof sw.fromEngine === 'string' ? { fromEngine: sw.fromEngine } : {}),
+      ...(typeof sw.fromModel === 'string' || sw.fromModel === null ? { fromModel: sw.fromModel } : {}),
     }
     d.segments.push(r)
     out.push({ k: 's', ...r })
@@ -486,11 +492,6 @@ export function digestOf(
   return next
 }
 
-/** The digest as last brought up to date, without touching the disk. */
-export function peekDigest(file: string): Digest | null {
-  return cache.get(file) ?? null
-}
-
 /** Background updates at a time: many chats attached at once (a server
  *  start) build their digests a few at a time, not all together. */
 const BACKGROUND_LIMIT = 2
@@ -537,8 +538,7 @@ export function forgetDigest(file: string): void {
  *  starts as a copy too, and is checked against the copy on first use. */
 export function copyDigest(from: string, to: string): void {
   try {
-    fs.copyFileSync(sidecarOf(from), sidecarOf(to))
-    fs.chmodSync(sidecarOf(to), 0o600)
+    copyBoundedSync(sidecarOf(from), sidecarOf(to))
   } catch {
     /* none yet: built on first use */
   }

@@ -30,6 +30,7 @@ import * as http from 'node:http'
 import * as https from 'node:https'
 import * as net from 'node:net'
 import { PassThrough, Readable, pipeline } from 'node:stream'
+import { StringDecoder } from 'node:string_decoder'
 import * as tls from 'node:tls'
 import { fetch as undiciFetch } from 'undici'
 import { createOutboundDispatcher } from './outbound-tls'
@@ -38,12 +39,15 @@ import { getOrCreateBridgeCA } from './ca-store'
 import { CompactionRequestScanner, compactionMarker, isCompactionRequestBody } from './compaction-request'
 import { EntrySynthesizer, type SynthAssistantEntry } from './entry-synthesizer'
 import { mintLeafCert } from './leaf-cert'
-import { SseStreamParser } from './sse-parser'
+import { MAX_SSE_EVENT_LENGTH, SseStreamParser } from './sse-parser'
 import { warnLog } from '../logging'
+import { registeredTimers } from '../utils/registered-timers'
+import { runtimeCounter } from '../utils/runtime-counters'
+import { BoundedMap } from '../utils/bounded-map'
 
+const { clearTimeout, setTimeout } = registeredTimers('core.proxy.native-mitm')
 const ANTHROPIC_HOST = 'api.anthropic.com'
 const ANTHROPIC_MESSAGES_PATH = '/v1/messages'
-
 // Keep reading SSE at full speed: throttling a slow CLI's upstream connection
 // has caused corporate proxies to reset it. Allow substantial bursts per turn,
 // but bound aggregate pending delivery across all sessions in this process.
@@ -51,31 +55,7 @@ const MITM_RESPONSE_BUFFER_LIMIT_BYTES = 16 * 1024 * 1024
 const MITM_GLOBAL_BUFFER_LIMIT_BYTES = 256 * 1024 * 1024
 // Includes our queues AND writes accepted by res until their callbacks finish.
 let totalResponseQueuedBytes = 0
-
-/** undici throws a bare `TypeError: fetch failed` and hides the REAL reason —
- *  ECONNRESET, a corp TLS-interception cert error, ETIMEDOUT, ENOTFOUND, "socket
- *  hang up" — in `err.cause` (sometimes nested). Unwrap the whole chain so the
- *  502 body and the log name the actual failure instead of the opaque wrapper.
- *  This is what separates "Anthropic is overloaded" (an HTTP 5xx we forward with
- *  a status) from "this machine can't reach api.anthropic.com" (a connection
- *  failure that surfaces here). */
-function describeFetchError(err: unknown): string {
-  const parts: string[] = []
-  let cur: unknown = err
-  const seen = new Set<unknown>()
-  while (cur && !seen.has(cur) && parts.length < 6) {
-    seen.add(cur)
-    if (cur instanceof Error) {
-      const code = (cur as { code?: string }).code
-      parts.push(code ? `${cur.message} (${code})` : cur.message)
-      cur = (cur as { cause?: unknown }).cause
-    } else {
-      parts.push(String(cur))
-      break
-    }
-  }
-  return parts.join(' ← ')
-}
+import { describeFetchError } from './fetch-error'
 
 export interface NativeMitmHandle {
   port: number
@@ -89,6 +69,8 @@ export interface NativeMitmHandle {
 }
 
 export interface NativeMitmOptions {
+  /** Diagnostics inspect redirects instead of following them. CLI default stays unchanged. */
+  redirect?: 'manual' | 'follow'
   ptySessionId: string
   cliConversationId?: string
   upstreamProxyUrl?: string
@@ -127,9 +109,9 @@ let dispatcherAcquisition: Promise<unknown> = Promise.resolve()
 // Cache the TLS SecureContext per host so we don't rebuild an OpenSSL SSL_CTX on
 // EVERY handshake. Every session's CLI hits the same host (api.anthropic.com)
 // with the same leaf cert, so one context is reused across all sessions +
-// keep-alive reconnects. Keyed by the leaf's certPem so it auto-invalidates when
-// the leaf rotates in the mint LRU.
-const secureContextByHost = new Map<string, { certPem: string; ctx: tls.SecureContext }>()
+// keep-alive reconnects. A changed certificate invalidates the host's context.
+const secureContextByHost = new BoundedMap<string, { certPem: string; ctx: tls.SecureContext }>(256)
+runtimeCounter('secureContexts', () => secureContextByHost.size)
 
 function getDispatcher(proxyUrl: string | undefined): Promise<DispatcherGeneration> {
   const acquisition = dispatcherAcquisition.then(() => acquireDispatcher(proxyUrl))
@@ -378,6 +360,28 @@ async function handleRequest(
   opts: NativeMitmOptions,
   active: Set<AbortController>,
 ): Promise<void> {
+  // Abort the upstream request when the CLI hangs up. Destroying the Node
+  // Readable wrapper alone does NOT reliably cancel undici's underlying socket
+  // (it can stay pinned in the pool on a silent mid-stream stall); an explicit
+  // abort() releases it. Wired to res 'close' below.
+  const ac = new AbortController()
+  // Track for interrupt() (user Stop) and release on close — res always emits
+  // 'close' on completion or teardown, so this covers every return path.
+  // Registered before the first await of this request: a client that leaves,
+  // or a Stop that arrives, while the body is read or a connection is chosen
+  // must find the request here. A 'close' emitted before the listener exists
+  // would never be seen, and `ac` would stay in `active` for good. Aborting on
+  // any close is idempotent: on normal completion the fetch is already done.
+  active.add(ac)
+  res.on('close', () => {
+    active.delete(ac)
+    try {
+      ac.abort()
+    } catch {
+      /* already settled */
+    }
+  })
+
   const host = (req.headers.host || ANTHROPIC_HOST).split(':')[0]!
   const targetUrl = `https://${host}${req.url ?? '/'}`
 
@@ -421,11 +425,6 @@ async function handleRequest(
     bufferedBody = Buffer.concat(chunks)
     try {
       const j = JSON.parse(bufferedBody.toString('utf8')) as Record<string, any>
-      const sys = Array.isArray(j.system)
-        ? j.system.map((s: any) => (typeof s === 'string' ? s : String(s?.text ?? '')).slice(0, 90))
-        : typeof j.system === 'string'
-          ? [j.system.slice(0, 120)]
-          : undefined
       const msgs = Array.isArray(j.messages) ? j.messages : []
       const m0 = msgs[0]
       const m0Head = m0
@@ -465,28 +464,8 @@ async function handleRequest(
   const usedDispatcher = await getDispatcher(opts.upstreamProxyUrl)
   const { dispatcher, generation } = usedDispatcher
 
-  // Abort the upstream request when the CLI hangs up. Destroying the Node
-  // Readable wrapper alone does NOT reliably cancel undici's underlying socket
-  // (it can stay pinned in the pool on a silent mid-stream stall); an explicit
-  // abort() releases it. Wired to res 'close' below.
-  const ac = new AbortController()
-  // Track for interrupt() (user Stop) and release on close — res always emits
-  // 'close' on completion or teardown, so this covers every return path. Abort
-  // HERE too, not only in the branch-specific close handlers below: those are
-  // registered AFTER `await undiciFetch`, so a client that disconnects while the
-  // fetch is still in flight would otherwise slip through — this listener would
-  // remove `ac` from `active` (unreachable by interrupt()) while the real abort
-  // handler never gets registered, leaking the upstream request. Aborting on any
-  // close is idempotent: on normal completion the fetch is already done.
-  active.add(ac)
-  res.on('close', () => {
-    active.delete(ac)
-    try {
-      ac.abort()
-    } catch {
-      /* already settled */
-    }
-  })
+  // The CLI hung up while a connection was being chosen: nothing to send.
+  if (res.destroyed) return
 
   let upstream: Awaited<ReturnType<typeof undiciFetch>>
   try {
@@ -497,6 +476,7 @@ async function handleRequest(
       dispatcher,
       duplex: 'half',
       signal: ac.signal,
+      redirect: opts.redirect ?? 'follow',
     }
     upstream = await undiciFetch(targetUrl, init)
   } catch (err) {
@@ -715,6 +695,7 @@ async function handleRequest(
         },
   })
   const parser = new SseStreamParser()
+  const decoder = new StringDecoder('utf8')
   const tee = new PassThrough()
   // DIAG (#73): per-turn tee accounting — if a turn is SSE but ends with 0
   // events fed, the parser/synth is the culprit; if bytes+events flowed here
@@ -724,10 +705,17 @@ async function handleRequest(
   tee.on('data', (chunk: Buffer) => {
     teeBytes += chunk.length
     try {
-      const events = parser.push(chunk.toString('utf8'))
+      if (parser.overflowed) return
+      const events = parser.push(decoder.write(chunk))
       if (events.length > 0) {
         teeEvents += events.length
         synth.feed(events)
+      }
+      if (parser.overflowed) {
+        // The CLI still receives every byte; only the live view of this
+        // response ends here, and its transcript entry replaces it.
+        warnLog('[mitm] sse event exceeds the projection limit', { limit: MAX_SSE_EVENT_LENGTH, bytes: teeBytes })
+        synth.abort('sse-event-too-large', true)
       }
     } catch (e) {
       warnLog('[mitm] sse feed error', { error: e instanceof Error ? e.message : String(e) })
@@ -735,10 +723,10 @@ async function handleRequest(
   })
   tee.on('end', () => {
     try {
-      const tail = parser.end()
+      const tail = [...parser.push(decoder.end()), ...parser.end()]
       if (tail.length > 0) synth.feed(tail)
-    } catch {
-      /* ignore */
+    } catch (error) {
+      warnLog('[mitm] sse final feed error', { error: String(error) })
     }
   })
   // CRITICAL: without this listener, tee.destroy(err) on a mid-stream upstream

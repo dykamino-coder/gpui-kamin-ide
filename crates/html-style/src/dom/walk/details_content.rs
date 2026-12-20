@@ -97,7 +97,6 @@ pub(super) fn wrap(
         anim: None,
         tag: "::details-content".into(),
         style: style.into(),
-        hover: None,
         first_letter: None,
         first_line: None,
         children: (slot).into(),

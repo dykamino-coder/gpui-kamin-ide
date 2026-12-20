@@ -3,9 +3,9 @@
 //! dirname, пилюля-счётчик), строки min-h22 pl26 (sev 14 + message + origin +
 //! [Ln, Col]), капы 100 файлов / 200 строк + «Show more».
 
-use crate::host::events::CzEvent;
+use crate::events::CzEvent;
+use crate::ui::problem_filters::{FILE_CAP_STEP, ROW_CAP};
 pub use crate::ui::problems_diag::Diag;
-use crate::ui::problems_parts::{FILE_CAP_STEP, ROW_CAP};
 use std::collections::{HashMap, HashSet};
 
 use gpui::prelude::*;
@@ -19,13 +19,7 @@ use crate::colors::{rgba, tint};
 use crate::host_link::ShellEvent;
 use crate::ui::icon::codicon;
 
-pub(crate) fn base_name(path: &str) -> String {
-    path.replace('\\', "/")
-        .rsplit('/')
-        .next()
-        .unwrap_or(path)
-        .to_string()
-}
+pub(crate) use crate::file_names::base_name;
 
 /// Панель Problems: хедер + группы + капы. Стейт (фильтр/collapse/cap) — RootView.
 pub fn problems_panel(
@@ -79,7 +73,6 @@ pub fn problems_panel(
         .flex_1()
         .min_h(px(0.))
         .overflow_y_scrollbar()
-        .pb(px(m::SPACE_2))
         .text_size(px(m::FS_SM));
 
     if total_files == 0 {

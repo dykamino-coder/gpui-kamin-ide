@@ -20,9 +20,9 @@ pub fn start_pump(cx: &mut gpui::App) {
             while wake_rx.try_recv().is_ok() {}
             // Кадр окна — только если его заказали (`repaint_requested`).
             // Доставка сообщений страницам будит насос ради pull'ов и кадра
-            // не заказывает (`wake_pump`, BR-31); раньше флаг читался и
+            // не заказывает (`wake_pump`); раньше флаг читался и
             // отбрасывался, и каждая такая побудка перерисовывала всё окно:
-            // во время ответов Claude — сотни побудок в секунду (INC-2026-0001).
+            // во время ответов Claude — сотни побудок в секунду.
             let mut repaint = super::take_repaint_request();
             let mut frames = super::page_frame::take_pending();
             // Вытесненные текстуры освобождаем ЗДЕСЬ, между кадрами: внутри
@@ -60,7 +60,7 @@ pub fn start_pump(cx: &mut gpui::App) {
             }
             // Вью, чей шаг анимации наступил (`anim_tick::step_for_view`),
             // уведомляем сами и только их: изолированный вью (`ui::ticking`)
-            // перерисуется без корня и соседей (INC-2026-0064).
+            // перерисуется без корня и соседей.
             let views = crate::ui::anim_tick::take_view_subscribers();
             if !views.is_empty() {
                 cx.update(|cx| {
@@ -79,6 +79,9 @@ pub fn start_pump(cx: &mut gpui::App) {
             // `web::deliver`): eval на каждую пачку заставлял страницу
             // перевёрстываться сотни раз в секунду.
             super::flush_pending_pulls();
+            if super::frames::cleanup_pending() {
+                super::wake_pump();
+            }
             // Без видеокарты половина кадра дисплея — цена, которую машина не
             // тянет: кадр окна растеризует процессор, и заказы копятся быстрее,
             // чем WARP их отрабатывает (`gpu_mode.rs`).
@@ -95,6 +98,13 @@ pub fn start_pump(cx: &mut gpui::App) {
             cx.update(|cx| {
                 super::diag::report(cx.instrumentation());
                 super::diag_why::report(cx.instrumentation());
+                // Desktop switches need not send WM_ACTIVATE to their old
+                // window. Reuse the existing maintenance tick to reconcile it.
+                if let Some(handle) = WINDOW.get() {
+                    let _ = handle.update(cx, |_, window, _| {
+                        super::focus::window_active(window.is_window_active());
+                    });
+                }
             });
             // Сначала усыпить ушедшее с экрана, потом выгружать: скрытое вью
             // перестаёт рисовать сразу, а renderer теряет только через TTL.
@@ -143,6 +153,7 @@ pub fn attach_window(
 ) {
     let _ = TARGET.set(root.downgrade());
     let _ = WINDOW.set(window.window_handle());
+    super::focus::window_active(window.is_window_active());
     window
         .observe_window_visibility(|visibility, _, _| {
             super::visibility::set_window_shown(visibility.is_visible());

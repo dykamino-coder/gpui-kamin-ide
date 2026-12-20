@@ -159,9 +159,9 @@ const TABLE_PARTS: &[&str] = &[
     "table", "caption", "colgroup", "col", "thead", "tbody", "tfoot", "tr", "td", "th",
 ];
 
-/// The hover and first-letter/-line layers of a box.
+/// The first-letter/-line layers of a box.
 fn layers(b: &Element) -> impl Iterator<Item = &Option<crate::dom::SharedStyle>> {
-    [&b.hover, &b.first_letter, &b.first_line].into_iter()
+    [&b.first_letter, &b.first_line].into_iter()
 }
 
 /// Whether the colours of the borders of a box with the cascaded style

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { JsonlEntry } from '../../shared/jsonl-types'
+import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import {
   buildHandoff,
   HANDOFF_BUDGET_BYTES,
@@ -15,7 +15,12 @@ const user = (content: unknown) => ({ type: 'user', message: { role: 'user', con
 const assistant = (content: unknown) =>
   ({ type: 'assistant', message: { role: 'assistant', content } }) as unknown as JsonlEntry
 
-const source = { conversationId: '11111111-1111-4111-8111-111111111111', engine: 'claude' as const, model: 'sonnet' }
+const source = {
+  conversationId: '11111111-1111-4111-8111-111111111111',
+  engine: 'claude' as const,
+  model: 'sonnet',
+  target: 'codex' as const,
+}
 
 describe('transcriptTurns', () => {
   it('keeps user and assistant text, tool calls and short results in order', () => {
@@ -55,7 +60,7 @@ describe('transcriptTurns', () => {
     expect(withoutContextBlocks(sent)).toBe('what was the fact?')
     expect(transcriptTurns([user(sent), assistant('old fact')])).toEqual([
       { role: 'user', text: 'what was the fact?' },
-      { role: 'assistant', text: 'old fact' },
+      { role: 'assistant', text: 'old fact', author: 'Claude' },
     ])
     // Codex input items and Claude content blocks alike.
     expect(transcriptTurns([user([{ type: 'text', text: sent }])])).toEqual([
@@ -89,7 +94,7 @@ describe('buildHandoff', () => {
     expect(handoff!.text.endsWith('</bridge-context>')).toBe(true)
     expect(handoff!.text).toContain('not written by the user')
     expect(handoff!.text).toContain('with\nClaude and ChatGPT. Engine previously selected: Claude (sonnet).')
-    expect(handoff!.text).toContain('User: Remember 4217.\n\nAssistant: Remembered.')
+    expect(handoff!.text).toContain('User: Remember 4217.\n\nAssistant [Claude]: Remembered.')
   })
 
   it('keeps the newest turns verbatim and lists the earlier requests when over budget', () => {
@@ -146,7 +151,9 @@ describe('buildHandoff', () => {
       source,
     )!
     expect(Buffer.byteLength(handoff.text)).toBeLessThanOrEqual(HANDOFF_BUDGET_BYTES)
-    expect(handoff.text).toContain('FINAL LINE codename MARBLE-FOX-17\n\nAssistant: ok\n\nUser: what is the codename?')
+    expect(handoff.text).toContain(
+      'FINAL LINE codename MARBLE-FOX-17\n\nAssistant [Claude]: ok\n\nUser: what is the codename?',
+    )
     expect(handoff.text).toMatch(/User: \[… first \d+ bytes cut …\]/)
     expect(handoff.text).toContain('the user asked:\n- my fish is Nemo')
   })

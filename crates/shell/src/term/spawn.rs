@@ -1,8 +1,6 @@
 //! Запуск PTY-сессии терминала.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
-use crate::host::events::TermEvent;
+use crate::events::TermEvent;
 use crate::host_link::ShellEvent;
 use crate::term::profiles::ShellProfile;
 use crate::term::{Dims, Proxy, TermSession};

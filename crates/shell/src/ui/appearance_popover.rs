@@ -1,9 +1,7 @@
 //! Поповер оформления: темы и наборы иконок.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::colors::{rgba, tint};
-use crate::host::events::CzEvent;
+use crate::events::CzEvent;
 use crate::host_link::ShellEvent;
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
@@ -22,6 +20,7 @@ pub fn appearance_popover(
     icon_themes: &[(String, String, String)],
     icon_active: Option<&str>,
     vw: f32,
+    vh: f32,
     window: &mut gpui::Window,
     tx: &Sender<ShellEvent>,
     p: &Palette,
@@ -47,6 +46,7 @@ pub fn appearance_popover(
         let hover_bg = tint(rgba(p.text_primary), 0.10);
         let mut row = div()
             .id(id)
+            .flex_shrink_0()
             .flex()
             .items_center()
             .gap(px(m::SPACE_2))
@@ -97,7 +97,7 @@ pub fn appearance_popover(
                 .flex()
                 .justify_center()
                 .child(
-                    // .itemTick — fa-check (не codicon), ревью ц.1
+                    // .itemTick — fa-check (не codicon)
                     crate::ui::icon::fa("\u{f00c}", 10.0)
                         .text_color(rgba(p.accent_primary))
                         .when(!on, |c| c.invisible()),
@@ -222,7 +222,7 @@ pub fn appearance_popover(
         .collect();
     // `grid-template-columns: repeat(3, minmax(140px, 1fr))` — равные треки:
     // ширину задаёт самая длинная подпись ЛЮБОЙ из колонок, а не своя
-    // (ревью ц.15: колонки расходились на десятки px)
+    // (колонки расходились на десятки px)
     let col = col_w(&dark_labels, window)
         .max(col_w(&light_labels, window))
         .max(col_w(&icon_labels, window));
@@ -243,6 +243,7 @@ pub fn appearance_popover(
         builtin_active,
         theme_choice,
         vw,
+        vh,
         column,
         tx,
         p,

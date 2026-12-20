@@ -1,6 +1,4 @@
 //! Инъекции probe: события сессий и оверлеев.
-//!
-//! Ветки перенесены как есть (`plan/100-refactor-250.md`).
 
 use crate::host_link::ShellEvent;
 use crate::ui::context_menu::SessionMenuData;

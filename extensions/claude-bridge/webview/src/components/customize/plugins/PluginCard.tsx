@@ -1,5 +1,7 @@
 import type { JSX } from 'preact'
+import type { PluginContentCounts } from '@kamin/bridge-contracts/types'
 import { useState } from 'preact/hooks'
+import { showToast } from '../../../signals/toasts'
 import { useBridge } from '../../../hooks/useBridge'
 import { prettifyPluginName } from '../../../utils/prettify-plugin-name'
 import { PluginCardHeader } from './PluginCardHeader'
@@ -13,18 +15,7 @@ import { PluginCardBrokenActions } from './PluginCardBrokenActions'
 import { PluginCardDependencies } from './PluginCardDependencies'
 import styles from './PluginCard.module.css'
 
-interface Counts {
-  commands?: number
-  agents?: number
-  skills?: number
-  lspServers?: number
-  mcpServers?: number
-  hooks?: number
-  isBrokenMarketplace?: boolean
-  subPluginTotal?: number
-  subPluginInstalled?: number
-  nestedMarketplaceName?: string
-}
+type Counts = Partial<PluginContentCounts>
 
 interface Dependency {
   name: string
@@ -95,6 +86,8 @@ export function PluginCard({
   const [confirmUninstall, setConfirmUninstall] = useState(false)
   const [retrying, setRetrying] = useState(false)
 
+  const previewDir = installPath || pluginPath
+  const hasPreview = counts?.skills || counts?.agents || counts?.commands || counts?.mcpServers || counts?.hooks
   const displayName = prettifyPluginName(name)
   const authorDisplay = author || marketplace
   const isBrokenMarketplace = counts?.isBrokenMarketplace === true
@@ -107,10 +100,12 @@ export function PluginCard({
   async function handleRetry(): Promise<void> {
     setRetrying(true)
     try {
-      await bridge.retryPluginSource?.(name, marketplace)
+      const result = await bridge.retryPluginSource(name, marketplace)
+      if (!result.ok) throw new Error(result.error ?? 'Source unavailable')
       onRefresh()
-    } catch { /* user will see error on re-render */ }
-    setRetrying(false)
+    } catch (error) {
+      showToast({ type: 'error', title: 'Retry failed', message: String(error), duration: 5000 })
+    } finally { setRetrying(false) }
   }
 
   async function handleInstall(): Promise<void> {
@@ -190,11 +185,8 @@ export function PluginCard({
         />
       )}
       {!cloneFailed && !isBrokenMarketplace && <PluginBadges counts={counts} />}
-      {!cloneFailed && !isBrokenMarketplace && (counts?.skills || counts?.agents || counts?.commands || counts?.mcpServers || counts?.hooks) ? (
-        <PluginContentsPreview
-          dir={installPath || pluginPath}
-          counts={counts}
-        />
+      {!cloneFailed && !isBrokenMarketplace && previewDir && hasPreview ? (
+        <PluginContentsPreview key={previewDir} dir={previewDir} />
       ) : null}
       {dependencies && dependencies.length > 0 && (
         <PluginCardDependencies dependencies={dependencies} />

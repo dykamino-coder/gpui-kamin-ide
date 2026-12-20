@@ -25,6 +25,9 @@
 import { debugLog } from '../logging'
 import { writeInputToSession } from './session-io'
 import type { PtySession } from '../types/pty'
+import { registeredTimers } from '../utils/registered-timers'
+
+const { clearTimeout, setTimeout } = registeredTimers('core.pty.live-switch')
 
 /** Levels the CLI's `/effort` accepts (2.1.111+: xhigh, max). */
 export const EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
@@ -40,12 +43,7 @@ export function typedEffort(text: string): EffortLevel | null {
   return isEffortLevel(level) ? level : null
 }
 
-/** A model id or alias that is safe to type into the CLI prompt: no control
- *  characters or spaces, so it can never submit a second line. Covers
- *  `claude-sonnet-4-6`, `opus[1m]`, `us.anthropic.…-v1:0`, gateway ids. */
-export function isSafeModelId(value: unknown): value is string {
-  return typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:@/[\]-]{0,159}$/.test(value)
-}
+export { isSafeModelId } from '@kamin/bridge-contracts/model-id'
 
 /** Ctrl+U clears whatever is on the CLI input line before the command. */
 export function effortCommand(level: EffortLevel): string {

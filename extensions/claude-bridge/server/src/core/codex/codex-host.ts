@@ -16,7 +16,11 @@
 import type { CodexExit } from './app-server'
 import { CodexAppServer, type CodexAppServerOptions } from './app-server'
 import { JsonRpcError, METHOD_NOT_FOUND, type JsonRpcConnection } from './jsonrpc'
+import type { RequestId } from './protocol'
+import { warnLog } from '../logging'
+import { registeredTimers } from '../utils/registered-timers'
 
+const { clearTimeout, setTimeout } = registeredTimers('core.codex.codex-host')
 /** What the host needs from a process; CodexAppServer in production, a fake in tests. */
 export interface CodexProcess {
   readonly rpc: JsonRpcConnection
@@ -24,20 +28,34 @@ export interface CodexProcess {
   onExit(listener: (exit: CodexExit) => void): () => void
   close(graceMs?: number): Promise<CodexExit>
 }
-
 export interface ThreadSink {
   onNotification(method: string, params: unknown, emittedAtMs: unknown): void
+  onGap(dropped: number): void
   onExit(exit: CodexExit): void
+  /** A thread this one spawned (a subagent) started; the owner may attach it. */
+  onChildThread?(threadId: string): void
+  /** An MCP server's question to the person (codex-elicitation.ts): codex's
+   *  answer, or undefined when this thread cannot ask it (it is declined). */
+  onElicitation?(params: unknown, requestId: RequestId): Promise<unknown> | undefined
 }
-
-type Frame = { method: string; params: unknown; emittedAtMs: unknown }
+type Frame = { method: string; params: unknown; emittedAtMs: unknown; order: number }
+type EarlyThread = {
+  parent?: string
+  frames: Frame[]
+  dropped: number
+  historyLost: boolean
+  nextOrder: number
+  started?: Frame
+  completion?: Frame
+}
 
 const DECLINED = 'Bridge does not let codex run this itself; Bridge tools are the only way to act.'
 
 /**
  * Answers for codex→Bridge requests. Built-in exec/patch are already removed
- * by config; declining their approvals is the second line. Elicitations and
- * request_user_input are declined until the Bridge UI owns them, and Bridge
+ * by config; declining their approvals is the second line. An MCP server's
+ * question that no chat card can take (CodexHost.answerRequest) and
+ * request_user_input are declined, and Bridge
  * registers no dynamic tools (every tool is Bridge MCP, which survives resume).
  */
 export function answerServerRequest(method: string): unknown {
@@ -67,32 +85,58 @@ export interface CodexHostOptions {
   maxBufferedThreads?: number
 }
 
+/** Why new threads moved to another host: authentication changed, or bounded
+ * history can no longer establish an unknown thread's lifecycle. */
+export type RetireReason = 'account-changed' | 'signed-out' | 'buffer-overflow'
+
 export class CodexHost {
   private readonly sinks = new Map<string, ThreadSink>()
-  private readonly early = new Map<string, Frame[]>()
+  private readonly early = new Map<string, EarlyThread>()
+  private readonly admissions = new Map<string, { token: symbol; historyLost: boolean }>()
+  // A single conservative tombstone bounds memory even if arbitrarily many
+  // unknown threads arrive. Missing history after eviction cannot look idle.
+  private earlyEvicted = false
+  private exit: CodexExit | undefined
   private readonly retired = new Set<string>()
   private readonly hostListeners = new Set<(method: string, params: unknown) => void>()
   private idleTimer: NodeJS.Timeout | undefined
   private closed = false
   private exitedUnexpectedly = false
   private readonly closeListeners = new Set<() => void>()
+  /** Set by retire(): replaced, closes after its last thread detaches. */
+  private retireGraceMs: number | undefined
+  private retireReason: RetireReason | undefined
+  /** Other live hosts of the same home (a replaced one still serving its threads). */
+  private peers: () => Iterable<CodexHost> = () => []
 
   constructor(
     readonly process: CodexProcess,
     private readonly options: CodexHostOptions = {},
   ) {
-    process.rpc.setServerRequestHandler((method) => answerServerRequest(method))
+    process.rpc.setServerRequestHandler((method, params, id) => this.answerRequest(method, params, id))
     process.rpc.onNotification((method, params, frame) => this.route(method, params, frame.emittedAtMs))
     process.onExit((exit) => {
       // Exit without close(): the app-server died under its threads.
       if (!this.closed) this.exitedUnexpectedly = true
       this.closed = true
+      this.exit = exit
       clearTimeout(this.idleTimer)
       for (const sink of [...this.sinks.values()]) sink.onExit(exit)
       this.sinks.clear()
-      this.early.clear()
+      // Pending attachments must still receive their completion and exit.
       for (const listener of this.closeListeners) listener()
     })
+  }
+
+  /** An MCP server's question goes to the chat of its thread; the rest follow
+   *  the decline policy (answerServerRequest). */
+  private answerRequest(method: string, params: unknown, id: RequestId): unknown {
+    if (method === 'mcpServer/elicitation/request') {
+      const threadId = (params as { threadId?: unknown } | undefined)?.threadId
+      const asked = typeof threadId === 'string' ? this.sinks.get(threadId)?.onElicitation?.(params, id) : undefined
+      if (asked) return asked
+    }
+    return answerServerRequest(method)
   }
 
   static async start(options: CodexAppServerOptions, hostOptions?: CodexHostOptions): Promise<CodexHost> {
@@ -107,6 +151,12 @@ export class CodexHost {
     return !this.closed && !this.process.exited
   }
 
+  /** Once IDs have been evicted, only retained histories can be trusted.
+   * New conversations need a fresh host; attached conversations keep running. */
+  get acceptsNewThreads(): boolean {
+    return !this.earlyEvicted
+  }
+
   get threadCount(): number {
     return this.sinks.size
   }
@@ -116,9 +166,60 @@ export class CodexHost {
     return this.exitedUnexpectedly
   }
 
-  /** A Bridge session already owns this thread on this app-server. */
+  /** A delayed spawn receipt must not reopen a closed child or override its declared parent. */
+  canAdoptChild(id: string, parent: string): boolean {
+    const declared = this.early.get(id)?.parent
+    return (!declared || declared === parent) && !this.retired.has(id) && !this.isAttached(id)
+  }
+
   isAttached(threadId: string): boolean {
-    return this.sinks.has(threadId)
+    return this.owner(threadId) !== undefined
+  }
+
+  /** A replaced host can still own a thread of the same home. */
+  owner(threadId: string): CodexHost | undefined {
+    if (this.sinks.has(threadId) || this.admissions.has(threadId)) return this
+    for (const peer of this.peers())
+      if (peer !== this && peer.alive && (peer.sinks.has(threadId) || peer.admissions.has(threadId))) return peer
+    return undefined
+  }
+
+  setPeers(peers: () => Iterable<CodexHost>): void {
+    this.peers = peers
+  }
+
+  /** Replaced by a new app-server: keep serving the attached threads, close
+   *  `graceMs` after none is left. The grace covers a caller that acquired
+   *  this host just before the replacement and has not attached yet. */
+  retire(graceMs: number, reason: RetireReason = 'account-changed'): void {
+    if (!this.alive || this.retireGraceMs !== undefined) return
+    this.retireGraceMs = graceMs
+    this.retireReason = reason
+    if (this.sinks.size === 0 && this.admissions.size === 0) this.armClose(graceMs)
+  }
+
+  /** retire() was called: a newer app-server serves new threads. */
+  get replaced(): boolean {
+    return this.retireGraceMs !== undefined
+  }
+
+  /** A replaced app-server that serves no thread any more closes now instead
+   *  of after its grace: a thread moving to the new app-server needs codex's
+   *  writer lock, which the old process holds while it keeps the thread loaded. */
+  async closeIfReplacedAndUnused(): Promise<void> {
+    if (!this.replaced || !this.alive || this.sinks.size > 0 || this.admissions.size > 0) return
+    await this.close()
+  }
+
+  /** Why it was replaced; undefined while it serves new threads. */
+  get replacedBecause(): RetireReason | undefined {
+    return this.retireReason
+  }
+
+  private armClose(ms: number): void {
+    clearTimeout(this.idleTimer)
+    this.idleTimer = setTimeout(() => void this.close(), ms)
+    this.idleTimer.unref?.()
   }
 
   /** Account-level notifications (rate limits, login, account) without a thread. */
@@ -133,6 +234,7 @@ export class CodexHost {
   }
 
   private route(method: string, params: unknown, emittedAtMs: unknown): void {
+    if (this.closed) return
     const threadId = (params as { threadId?: unknown } | undefined)?.threadId
     const id =
       typeof threadId === 'string' ? threadId : method === 'thread/started' ? (params as any)?.thread?.id : undefined
@@ -145,20 +247,78 @@ export class CodexHost {
       sink.onNotification(method, params, emittedAtMs)
       return
     }
-    if (this.retired.has(id)) return
-    let frames = this.early.get(id)
-    if (!frames) {
-      const maxThreads = this.options.maxBufferedThreads ?? 32
-      if (this.early.size >= maxThreads) this.early.delete(this.early.keys().next().value!)
-      frames = []
-      this.early.set(id, frames)
+    if (this.retired.has(id) && !this.admissions.has(id)) return
+    let pending = this.early.get(id)
+    if (!pending) {
+      const historyLost = this.admissions.get(id)?.historyLost ?? this.earlyEvicted
+      const maxThreads = Math.max(1, this.options.maxBufferedThreads ?? 32)
+      if (this.early.size >= maxThreads) {
+        const evicted = this.early.keys().next().value!
+        this.early.delete(evicted)
+        const admission = this.admissions.get(evicted)
+        if (admission) admission.historyLost = true
+        this.earlyEvicted = true
+        warnLog('Codex early history evicted; attachment without retained history will be refused', {
+          threadId: evicted,
+        })
+      }
+      pending = { frames: [], dropped: 0, historyLost, nextOrder: 0 }
+      this.early.set(id, pending)
     }
-    if (frames.length < (this.options.maxBufferedPerThread ?? 1_000)) frames.push({ method, params, emittedAtMs })
+    const frame = { method, params, emittedAtMs, order: pending.nextOrder++ }
+    if (pending.frames.length < Math.max(0, this.options.maxBufferedPerThread ?? 1_000)) pending.frames.push(frame)
+    else if (method === 'turn/started' || method === 'turn/completed') {
+      const boundary = method === 'turn/started' ? 'started' : 'completion'
+      if (pending[boundary]) pending.dropped++
+      pending[boundary] = frame
+    } else pending.dropped++
+    const parent = method === 'thread/started' ? (params as any)?.thread?.parentThreadId : undefined
+    if (typeof parent === 'string') {
+      pending.parent ??= parent
+      this.sinks.get(parent)?.onChildThread?.(id)
+    }
   }
 
   /** Routes the thread's notifications to `sink`, replaying any that arrived first. */
   attach(threadId: string, sink: ThreadSink): () => void {
+    return this.attachOwned(threadId, sink)
+  }
+
+  /** Reserve before thread/resume so a retired thread keeps early events. */
+  reserveResume(threadId: string): { attach(sink: ThreadSink): () => void; dispose(): void } {
     if (!this.alive) throw new Error('codex host is closed')
+    if (this.owner(threadId)) throw new CodexThreadBusyError(threadId)
+    if (this.admissions.size >= Math.max(1, this.options.maxBufferedThreads ?? 32))
+      throw new Error('too many codex threads awaiting attachment')
+    const token = Symbol(threadId)
+    this.admissions.set(threadId, {
+      token,
+      historyLost: this.early.get(threadId)?.historyLost ?? (this.earlyEvicted && !this.retired.has(threadId)),
+    })
+    clearTimeout(this.idleTimer)
+    this.idleTimer = undefined
+    return {
+      attach: (sink) => this.attachOwned(threadId, sink, token),
+      dispose: () => {
+        if (this.admissions.get(threadId)?.token !== token) return
+        this.admissions.delete(threadId)
+        this.early.delete(threadId)
+        this.retireThread(threadId)
+      },
+    }
+  }
+
+  private attachOwned(threadId: string, sink: ThreadSink, token?: symbol): () => void {
+    const admission = this.admissions.get(threadId)
+    if ((admission && admission.token !== token) || (token && !admission)) throw new CodexThreadBusyError(threadId)
+    const pending = this.early.get(threadId)
+    if (!this.alive && !pending && !admission) throw new Error('codex host is closed')
+    if (
+      admission?.historyLost ||
+      pending?.historyLost ||
+      (!pending && this.earlyEvicted && !this.retired.has(threadId) && !this.sinks.has(threadId))
+    )
+      throw new Error('codex early history was evicted; reopen the conversation to recover its state')
     // One writer per thread: a second session on a live thread would interleave
     // turns on the same rollout (field lesson: a duplicate broke the thread).
     const owner = this.sinks.get(threadId)
@@ -166,22 +326,39 @@ export class CodexHost {
     clearTimeout(this.idleTimer)
     this.idleTimer = undefined
     this.retired.delete(threadId)
-    this.sinks.set(threadId, sink)
-    const frames = this.early.get(threadId) ?? []
+    this.admissions.delete(threadId)
+    if (this.alive) this.sinks.set(threadId, sink)
     this.early.delete(threadId)
-    for (const f of frames) sink.onNotification(f.method, f.params, f.emittedAtMs)
+    for (const f of pending?.frames ?? []) sink.onNotification(f.method, f.params, f.emittedAtMs)
+    if (pending?.dropped) sink.onGap(pending.dropped)
+    // Retain both boundaries: replaying only completion B after a retained
+    // start A would leave A apparently running. Original order also preserves
+    // an unfinished C that starts after B completes.
+    const boundaries = [pending?.started, pending?.completion].filter((f): f is Frame => !!f)
+    for (const f of boundaries.sort((a, b) => a.order - b.order)) {
+      sink.onNotification(f.method, f.params, f.emittedAtMs)
+    }
+    if (this.exit) sink.onExit(this.exit)
     return () => this.detach(threadId, sink)
   }
 
   private detach(threadId: string, sink: ThreadSink): void {
     if (this.sinks.get(threadId) !== sink) return
     this.sinks.delete(threadId)
+    this.retireThread(threadId)
+  }
+
+  private retireThread(threadId: string): void {
     this.retired.add(threadId)
-    if (this.retired.size > 1_000) this.retired.delete(this.retired.values().next().value!)
-    if (this.sinks.size === 0 && this.alive) {
-      this.idleTimer = setTimeout(() => void this.close(), this.options.idleCloseMs ?? 5 * 60_000)
-      this.idleTimer.unref?.()
+    if (this.retired.size > 1_000) {
+      this.retired.delete(this.retired.values().next().value!)
+      // Once a tombstone is forgotten, an unknown ID may be an old thread.
+      // Stop admitting new histories on this host rather than resurrecting it.
+      this.earlyEvicted = true
+      warnLog('Codex detached-thread history evicted; new threads require a fresh host')
     }
+    if (this.sinks.size === 0 && this.admissions.size === 0 && this.alive)
+      this.armClose(this.retireGraceMs ?? this.options.idleCloseMs ?? 5 * 60_000)
   }
 
   async close(graceMs?: number): Promise<void> {
@@ -223,11 +400,17 @@ export interface RestartPolicy {
   cooldownMs?: number
 }
 
-/** One host per CODEX_HOME; concurrent acquirers share the same start. Dead
- *  hosts are restarted on the next acquire, within the restart policy. */
+/** How long a replaced app-server without threads waits before it closes. */
+export const RETIRE_GRACE_MS = 30_000
+
+/** One host per CODEX_HOME for new threads; concurrent acquirers share the
+ *  same start. Dead hosts are restarted on the next acquire, within the
+ *  restart policy. A replaced host keeps its threads until they detach. */
 export class CodexHostRegistry {
-  private readonly suspended = new Set<string>()
   private readonly hosts = new Map<string, Promise<CodexHost>>()
+  private readonly live = new Set<Promise<CodexHost>>() // includes pending replacements
+  private stopping = false
+  private readonly draining = new Map<string, Set<CodexHost>>()
   private readonly history = new Map<
     string,
     { startedAt: number; crashes: number[]; quick: number; pausedUntil: number }
@@ -239,35 +422,43 @@ export class CodexHostRegistry {
   ) {}
 
   acquire(home: string): Promise<CodexHost> {
-    if (this.suspended.has(home))
-      return Promise.reject(
-        new Error('Codex terminal is using this account; exit it before starting a chat or changing the account'),
-      )
+    if (this.stopping) return Promise.reject(new Error('Codex is shutting down'))
     const existing = this.hosts.get(home)
-    if (existing) {
-      return existing.then((host) => (host.alive ? host : this.restart(home, existing)))
-    }
+    if (existing)
+      return existing.then((host) => {
+        if (!host.alive) return this.restart(home, existing)
+        if (host.acceptsNewThreads) return host
+        if (this.hosts.get(home) === existing) this.replace(home, RETIRE_GRACE_MS, 'buffer-overflow')
+        return this.acquire(home)
+      })
     const paused = this.pausedUntil(home)
     if (paused) return Promise.reject(new CodexRestartPausedError(this.history.get(home)!.crashes.length, paused))
     return this.launch(home)
   }
 
-  /** Hand the home to a CLI only after the app-server has fully exited. */
-  async suspend(home: string): Promise<() => void> {
-    if (this.suspended.has(home)) throw new Error('A Codex terminal is already running')
-    this.suspended.add(home)
-    try {
-      const host = await this.hosts.get(home)
-      if (host?.alive && host.threadCount > 0)
-        throw new Error('Exit active Codex chats before opening the Codex terminal')
-      await host?.close()
-      return () => {
-        this.suspended.delete(home)
-      }
-    } catch (error) {
-      this.suspended.delete(home)
-      throw error
-    }
+  /** A CLI sign-in can change accounts without updating the running app-server.
+   *  Route new calls to a fresh host and retire the old one after its last thread. */
+  replace(home: string, graceMs = RETIRE_GRACE_MS, reason: RetireReason = 'account-changed'): void {
+    const current = this.hosts.get(home)
+    if (!current) return
+    this.hosts.delete(home)
+    void current
+      .then((host) => {
+        if (!host.alive) return
+        const set = this.draining.get(home) ?? new Set<CodexHost>()
+        this.draining.set(home, set)
+        set.add(host)
+        host.onClose(() => {
+          set.delete(host)
+          if (set.size === 0 && this.draining.get(home) === set) this.draining.delete(home)
+        })
+        host.retire(graceMs, reason)
+      })
+      .catch(() => undefined)
+  }
+
+  private homeHosts(home: string, current: CodexHost): CodexHost[] {
+    return [current, ...(this.draining.get(home) ?? [])]
   }
 
   private pausedUntil(home: string): number | null {
@@ -303,22 +494,28 @@ export class CodexHostRegistry {
       pausedUntil: 0,
     })
     const started = this.startHost(home).then((host) => {
+      host.setPeers(() => this.homeHosts(home, host))
       host.onClose(() => {
+        this.live.delete(started)
         if (host.crashed) this.noteCrash(home)
         if (this.hosts.get(home) === started) this.hosts.delete(home)
       })
       return host
     })
     this.hosts.set(home, started)
+    this.live.add(started)
     started.catch(() => {
+      this.live.delete(started)
       if (this.hosts.get(home) === started) this.hosts.delete(home)
     })
     return started
   }
 
-  async closeAll(): Promise<void> {
-    const all = [...this.hosts.values()]
+  async closeAll({ shutdown = false } = {}): Promise<void> {
+    if (shutdown) this.stopping = true
+    const all = [...this.live]
     this.hosts.clear()
+    this.draining.clear()
     await Promise.all(all.map((p) => p.then((h) => h.close()).catch(() => undefined)))
   }
 }

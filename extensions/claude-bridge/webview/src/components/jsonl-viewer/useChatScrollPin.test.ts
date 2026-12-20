@@ -7,7 +7,10 @@ vi.mock('preact/hooks', () => ({
 }))
 vi.mock('../../signals/tabs', () => ({ activeTabId: { value: 'tab' } }))
 vi.mock('../../signals/ui', () => ({ chatAtBottom: { value: true } }))
-vi.mock('../../signals/scroll-memory', () => ({ tabScrollMemory: new Map() }))
+vi.mock('../../signals/scroll-memory', () => {
+  const tabScrollMemory = new Map()
+  return { tabScrollMemory, rememberScroll: (id: string, place: unknown) => tabScrollMemory.set(id, place) }
+})
 import { useChatScrollPin } from './useChatScrollPin'
 import { chatAtBottom } from '../../signals/ui'
 
@@ -37,9 +40,17 @@ it('releases the pin on the first upward scroll after a no-op bottom snap', () =
     removeEventListener() {},
   }
   const hook = useChatScrollPin('tab', [1])
-  hook.containerRef.current = { closest: () => host } as unknown as HTMLDivElement
+  hook.containerRef.current = { closest: () => host, querySelectorAll: () => [] } as unknown as HTMLDivElement
   for (const effect of harness.effects) effect()
   flush()
+  // A new streaming row shifts the browser anchor before the queued snap.
+  // The resulting gap exceeds the bottom band without any reader input.
+  harness.observe()
+  host.scrollTop = 1412
+  harness.scroll()
+  flush()
+  expect(host.scrollTop).toBe(1500)
+  expect(chatAtBottom.value).toBe(true)
   // Already at bottom: the browser emits NO scroll event for these snaps.
   harness.observe(); flush()
   host.scrollTop = 1050
@@ -50,6 +61,44 @@ it('releases the pin on the first upward scroll after a no-op bottom snap', () =
   expect(host.scrollTop).toBe(1050)
   host.scrollTop = 1500; harness.scroll()
   expect(chatAtBottom.value).toBe(true)
+})
+
+it('follows the shrinking viewport on attachment drop only while pinned', () => {
+  const frames: Array<() => void> = []
+  const flush = () => { while (frames.length) frames.shift()!() }
+  vi.stubGlobal('requestAnimationFrame', (cb: () => void) => frames.push(cb))
+  vi.stubGlobal('window', WINDOW)
+  const observe = vi.fn()
+  const disconnect = vi.fn()
+  let resize!: () => void
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(callback: () => void) { resize = callback }
+    observe = observe
+    disconnect = disconnect
+  })
+  let top = 1500
+  const host = {
+    get scrollTop() { return top },
+    set scrollTop(value: number) { top = Math.min(this.scrollHeight - this.clientHeight, value) },
+    scrollHeight: 2000, clientHeight: 500,
+    addEventListener: listen, removeEventListener() {},
+  }
+  const hook = useChatScrollPin('tab', [1])
+  hook.containerRef.current = { closest: () => host, querySelectorAll: () => [] } as unknown as HTMLDivElement
+  const cleanup = harness.effects.map(effect => effect())
+  flush()
+  expect(observe).toHaveBeenCalledWith(host)
+  host.clientHeight -= 69
+  resize(); flush()
+  expect(top).toBe(1569)
+  harness.on.wheel!({ deltaY: -20 })
+  host.scrollTop -= 20
+  harness.scroll()
+  host.clientHeight -= 69
+  resize(); flush()
+  expect(top).toBe(1549)
+  for (const close of cleanup) if (typeof close === 'function') close()
+  expect(disconnect).toHaveBeenCalledOnce()
 })
 
 it('preserves the browser anchor when prepended content has estimated offscreen heights', () => {
@@ -67,7 +116,7 @@ it('preserves the browser anchor when prepended content has estimated offscreen 
   }
   const loadOlder = vi.fn()
   const hook = useChatScrollPin('tab', [1], loadOlder)
-  hook.containerRef.current = { closest: () => host } as unknown as HTMLDivElement
+  hook.containerRef.current = { closest: () => host, querySelectorAll: () => [] } as unknown as HTMLDivElement
   // Attach the scroll observer; tab restoration is deliberately still pending.
   // Complete restoration first through its two animation frames.
   const frames: Array<() => void> = []
@@ -104,7 +153,7 @@ it('BR-16: a 30px wheel scroll-up inside the bottom band stays put while text st
     removeEventListener() {},
   }
   const hook = useChatScrollPin('tab', [1])
-  hook.containerRef.current = { closest: () => host } as unknown as HTMLDivElement
+  hook.containerRef.current = { closest: () => host, querySelectorAll: () => [] } as unknown as HTMLDivElement
   for (const effect of harness.effects) effect()
   flush()
   // Layout jitter: a few px up with no input keeps following the bottom.
@@ -112,7 +161,8 @@ it('BR-16: a 30px wheel scroll-up inside the bottom band stays put while text st
   expect(chatAtBottom.value).toBe(true)
   harness.observe(); flush()
   expect(host.scrollTop).toBe(1500)
-  // The reader wheels up 30px — still inside the 80px band.
+  // The reader wheels up 30px while a snap is pending, still inside the band.
+  harness.observe()
   harness.on.wheel!({ deltaY: -30 })
   host.scrollTop = 1470; harness.scroll()
   expect(chatAtBottom.value).toBe(false)
@@ -143,7 +193,7 @@ it('BR-16: PageUp and a scrollbar drag are the reader scrolling up too', () => {
     removeEventListener() {},
   }
   const hook = useChatScrollPin('tab', [1])
-  hook.containerRef.current = { closest: () => host } as unknown as HTMLDivElement
+  hook.containerRef.current = { closest: () => host, querySelectorAll: () => [] } as unknown as HTMLDivElement
   for (const effect of harness.effects) effect()
   harness.scroll() // lands at the bottom
   harness.on.keydown!({ key: 'PageUp', shiftKey: false })

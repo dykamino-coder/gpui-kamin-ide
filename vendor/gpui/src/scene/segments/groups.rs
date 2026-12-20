@@ -8,6 +8,9 @@ pub(super) struct Group {
     pub(super) bounds: Bounds<ScaledPixels>,
     pub(super) clips: Option<Rc<Clip>>,
     pub(super) atomic: bool,
+    /// KaminIDE patch: the hit entries of this copy of the group, placed in
+    /// the segment as its commands are; they land at its label.
+    pub(super) hits: Rc<crate::scene::hits::HitList>,
 }
 
 impl Scene {

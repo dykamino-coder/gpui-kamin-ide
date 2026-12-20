@@ -5,7 +5,8 @@ import { sessions } from '../pty/session-core'
 import type { PtySession } from '../types/pty'
 import { handleLocalHookResponse } from './dispatcher'
 import { conditionHolds } from './hook-condition'
-import { BASH_HOME_HEADER, rewriteHooksForCli } from './proxy-rewriter'
+import { BASH_HOME_HEADER } from './hook-environment'
+import { rewriteHooksForCli } from './proxy-rewriter'
 import { BASH_HOME_ENV } from './hook-environment'
 import { clearSession, listSession } from './registry'
 import { createHooksRoutes } from './routes'
@@ -50,7 +51,7 @@ describe('Bash hook conditions in the CLI environment', () => {
       readyState: 1,
       send: vi.fn((raw: string) => {
         const frame = JSON.parse(raw)
-        handleLocalHookResponse(frame.requestId, {
+        handleLocalHookResponse(ws, frame.requestId, {
           stdout: '',
           stderr: '',
           exitCode: 0,

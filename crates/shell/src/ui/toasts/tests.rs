@@ -6,10 +6,15 @@ use crate::host_link::ShellEvent;
 use gpui::{
     Bounds, Context, IntoElement, Pixels, Render, TestAppContext, VisualTestContext, Window,
 };
+use std::time::Duration;
 
 const SLOT: f32 = 360.0;
 
+type Measurements = std::rc::Rc<std::cell::RefCell<Vec<Bounds<Pixels>>>>;
+
 struct Stack {
+    cards: Measurements,
+    slot: Measurements,
     items: Vec<Toast>,
     tx: Sender<ShellEvent>,
 }
@@ -18,13 +23,17 @@ impl Render for Stack {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         let p = kamin_theme::ThemeKind::Dark.palette();
         // Как слот в overlay/layers/passive.rs: ширина 360, карты прижаты вправо.
+        let cards = self.cards.clone();
+        let slot = self.slot.clone();
+        let stack = toasts(&self.items, &HashMap::new(), &self.tx, p).on_children_prepainted(
+            move |bounds, _, _| {
+                // Первый дочерний элемент — служебная зона probe.
+                *cards.borrow_mut() = bounds.into_iter().skip(1).collect();
+            },
+        );
         div()
-            .debug_selector(|| "slot".to_string())
-            .w(px(SLOT))
-            .flex()
-            .flex_col()
-            .items_end()
-            .child(toasts(&self.items, &HashMap::new(), &self.tx, p))
+            .on_children_prepainted(move |bounds, _, _| *slot.borrow_mut() = bounds)
+            .child(div().w(px(SLOT)).flex().flex_col().items_end().child(stack))
     }
 }
 
@@ -43,8 +52,15 @@ fn toast(id: &str, message: &str, actions: &[&str]) -> Toast {
 fn layout(cx: &mut TestAppContext, items: Vec<Toast>) -> (Vec<Bounds<Pixels>>, Bounds<Pixels>) {
     cx.update(crate::startup::configure);
     let (tx, _rx) = smol::channel::unbounded();
-    let ids: Vec<String> = items.iter().map(|t| t.id.clone()).collect();
-    let (_, cx): (_, &mut VisualTestContext) = cx.add_window_view(|_, _| Stack { items, tx });
+    let count = items.len();
+    let cards = Measurements::default();
+    let slot = Measurements::default();
+    let (_, cx): (_, &mut VisualTestContext) = cx.add_window_view(|_, _| Stack {
+        items,
+        tx,
+        cards: cards.clone(),
+        slot: slot.clone(),
+    });
     cx.update(|window, cx| window.draw(cx).clear(cx));
     // The slide-in (mr < 0 for TOAST_OUT_MS, wall clock) must be over before
     // the edges are measured.
@@ -52,15 +68,9 @@ fn layout(cx: &mut TestAppContext, items: Vec<Toast>) -> (Vec<Bounds<Pixels>>, B
     for _ in 0..2 {
         cx.update(|window, cx| window.draw(cx).clear(cx));
     }
-    // debug_bounds wants a 'static selector: leaked once per test card.
-    let cards = ids
-        .iter()
-        .map(|id| {
-            let selector: &'static str = Box::leak(format!("toast-card-{id}").into_boxed_str());
-            cx.debug_bounds(selector).expect("card laid out")
-        })
-        .collect();
-    (cards, cx.debug_bounds("slot").expect("slot laid out"))
+    let cards = cards.take();
+    assert_eq!(cards.len(), count);
+    (cards, slot.borrow()[0])
 }
 
 fn ru(n: usize) -> String {
@@ -73,6 +83,7 @@ fn ru(n: usize) -> String {
 
 #[gpui::test]
 fn a_long_message_wraps_inside_the_stack_width(cx: &mut TestAppContext) {
+    let _scope = crate::ui::focus_ring::test_scope::isolate(cx);
     let (cards, slot) = layout(
         cx,
         vec![toast("short", "Saved", &[]), toast("long", &ru(200), &[])],
@@ -97,6 +108,7 @@ fn a_long_message_wraps_inside_the_stack_width(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_message_without_spaces_breaks_inside_the_stack_width(cx: &mut TestAppContext) {
+    let _scope = crate::ui::focus_ring::test_scope::isolate(cx);
     let token = "x".repeat(400);
     let (cards, _) = layout(cx, vec![toast("token", &token, &["Retry", "Copy"])]);
     assert!(
@@ -108,6 +120,7 @@ fn a_message_without_spaces_breaks_inside_the_stack_width(cx: &mut TestAppContex
 
 #[gpui::test]
 fn a_very_long_message_stops_growing_at_its_line_limit(cx: &mut TestAppContext) {
+    let _scope = crate::ui::focus_ring::test_scope::isolate(cx);
     let (cards, _) = layout(
         cx,
         vec![toast("four", &ru(1000), &[]), toast("many", &ru(4000), &[])],
@@ -120,6 +133,7 @@ fn a_very_long_message_stops_growing_at_its_line_limit(cx: &mut TestAppContext) 
 
 #[gpui::test]
 fn a_stack_of_eight_keeps_every_card_in_the_slot(cx: &mut TestAppContext) {
+    let _scope = crate::ui::focus_ring::test_scope::isolate(cx);
     let items = (0..8)
         .map(|i| {
             toast(

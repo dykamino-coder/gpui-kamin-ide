@@ -1,0 +1,105 @@
+//! Проверяем порядок RPC с настоящей очередью WsClient.
+use super::*;
+use kamin_ws::{HostReply, RpcFrame};
+use std::net::TcpListener;
+use std::sync::Arc;
+use tungstenite::Message;
+
+fn run(active: Option<&str>, responses: Vec<(&'static str, Value)>, timeout: Duration) -> bool {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let server = std::thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
+        let mut socket = tungstenite::accept(stream).unwrap();
+        for (expected, value) in responses {
+            let text = socket.read().unwrap().into_text().unwrap();
+            let RpcFrame::Req { id, method, params } = serde_json::from_str(&text).unwrap() else {
+                panic!("expected request")
+            };
+            assert_eq!(method, expected);
+            if expected == SET_STATE {
+                assert_eq!(params, vec![json!("a"), json!({"layout":{"width":42}})]);
+            } else {
+                assert!(params.is_empty());
+            }
+            if value == "silent" {
+                let _ = socket.read();
+                return;
+            }
+            let frame = RpcFrame::Res {
+                id,
+                ok: true,
+                value: Some(value),
+                error: None,
+            };
+            socket
+                .send(Message::text(serde_json::to_string(&frame).unwrap()))
+                .unwrap();
+        }
+    });
+    let client = WsClient::connect(
+        port,
+        "test",
+        Arc::new(|_, _| {}),
+        Arc::new(|_, _, _| HostReply::Later),
+        Arc::new(|| {}),
+    )
+    .unwrap();
+    let result = smol::block_on(save(
+        &client,
+        active,
+        json!({"width":42}),
+        Instant::now() + timeout,
+    ));
+    client.disconnect();
+    server.join().unwrap();
+    result
+}
+
+#[test]
+fn layout_precedes_flush_and_transient_failure_is_retried() {
+    assert!(run(
+        Some("a"),
+        vec![
+            (SET_STATE, json!({"sessions":[{"id":"a"}]})),
+            (FLUSH, json!(false)),
+            (FLUSH, json!(true))
+        ],
+        SAVE_TIMEOUT
+    ));
+}
+
+#[test]
+fn flush_even_without_a_session() {
+    assert!(run(None, vec![(FLUSH, json!(true))], SAVE_TIMEOUT));
+}
+
+#[test]
+fn missing_session_or_missing_ack_cannot_confirm_save() {
+    assert!(!run(
+        Some("a"),
+        vec![(SET_STATE, json!({"sessions":[]}))],
+        SAVE_TIMEOUT
+    ));
+    assert!(!run(None, vec![(FLUSH, Value::Null)], SAVE_TIMEOUT));
+    assert!(!run(
+        None,
+        vec![(FLUSH, json!(false)), (FLUSH, json!(false))],
+        SAVE_TIMEOUT
+    ));
+    assert_eq!(save_warning().default_button(), "modal-cancel");
+}
+
+#[test]
+fn silent_host_does_not_hold_exit_indefinitely() {
+    let start = Instant::now();
+    assert!(!run(
+        None,
+        vec![(FLUSH, json!("silent"))],
+        Duration::from_millis(250)
+    ));
+    assert!(start.elapsed() < SAVE_TIMEOUT);
+}

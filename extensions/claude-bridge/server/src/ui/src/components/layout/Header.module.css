@@ -72,3 +72,23 @@
   background: var(--accent-coral);
   color: var(--bg-primary);
 }
+
+/* A phone-wide screen has no room for the logo beside the actions: the actions
+   keep one row down to 360px and wrap below that, never widening the page. */
+@media (max-width: 480px) {
+  .header {
+    padding: 12px 8px;
+  }
+
+  .left {
+    display: none;
+  }
+
+  .right {
+    gap: 4px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    flex-shrink: 1;
+    min-width: 0;
+  }
+}

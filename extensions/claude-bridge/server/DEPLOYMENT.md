@@ -56,6 +56,7 @@ sudo docker run -d --name open-claude-bridge --restart unless-stopped \
   --mount type=volume,source=open-claude-bridge-data,target=/app/data \
   --mount type=volume,source=open-claude-bridge-claude,target=/home/bridge/.claude \
   --mount type=volume,source=open-claude-bridge-codex,target=/home/bridge/.codex \
+  --mount type=volume,source=open-claude-bridge-antigravity,target=/home/bridge/.antigravity \
   --mount type=volume,source=open-claude-bridge-lifecycle-logs,target=/app/logs/lifecycle \
   -p 127.0.0.1:3456:3456 "$BRIDGE_IMAGE"
 ```
@@ -84,14 +85,15 @@ Node к upstream API.
 
 ## Что сохранять
 
-| Путь в контейнере           | Данные                                                                                                                                                      | Правило                                                                                                                                                                                                    |
-| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/app/data`                 | DuckDB (`proxy.duckdb`), настройки, токены и новые sync snapshots (`bridge-sync/`)                                                                          | Сохранять существующий named volume и делать согласованный backup при остановленном Bridge.                                                                                                                |
-| `/home/bridge/.claude`      | Claude credentials/config, JSONL истории в `projects/`, настройки Bridge-сессий в `bridge-sessions/`                                                        | Сохранять существующий named volume; считать его и backup секретными.                                                                                                                                      |
-| `/home/bridge/.codex`       | ChatGPT-аккаунт сервера (Codex: auth, сессии, config Bridge). До 1.0.95 лежал в `~/.claude/codex-home` и переносится оттуда автоматически при первом старте | Отдельный named volume `open-claude-bridge-codex`; считать секретным.                                                                                                                                      |
-| `/home/bridge/.claude.json` | Claude onboarding/account metadata                                                                                                                          | **Не входит** в два volume выше. Entrypoint создаёт базовый файл заново; перед заменой сохраните его отдельно и проверьте auth после запуска. Полную сохранность этого файла текущая схема не гарантирует. |
-| `/app/logs/lifecycle`       | Allowlisted lifecycle journal, максимум 5 MiB                                                                                                               | Отдельный named volume; не монтировать весь `/app/logs`, содержащий raw payloads.                                                                                                                          |
-| `/home/bridge/bridge-sync`  | Возможные legacy snapshots                                                                                                                                  | Если путь смонтирован в действующем контейнере, сохранять mount и backup до подтверждённой миграции по [BR-13](../RUNTIME_RELIABILITY.md).                                                                 |
+| Путь в контейнере           | Данные                                                                                                                                                                                                                                             | Правило                                                                                                                                                                                                    |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/app/data`                 | DuckDB (`proxy.duckdb`), настройки, токены и новые sync snapshots (`bridge-sync/`)                                                                                                                                                                 | Сохранять существующий named volume и делать согласованный backup при остановленном Bridge.                                                                                                                |
+| `/home/bridge/.claude`      | Claude credentials/config, JSONL истории в `projects/`, настройки Bridge-сессий в `bridge-sessions/`                                                                                                                                               | Сохранять существующий named volume; считать его и backup секретными.                                                                                                                                      |
+| `/home/bridge/.codex`       | ChatGPT-аккаунт сервера (Codex: auth, сессии, config Bridge). До 1.0.95 лежал в `~/.claude/codex-home` и переносится оттуда автоматически при первом старте                                                                                        | Отдельный named volume `open-claude-bridge-codex`; считать секретным.                                                                                                                                      |
+| `/home/bridge/.antigravity` | Google-аккаунт сервера для Antigravity: дом CLI `agy` (вход, настройки и родные журналы бесед **всех** пользователей в `brain/`). Вход делает администратор из консоли дашборда, один на сервер; сессионные MCP-настройки лежат в каталогах сессий | Отдельный named volume `open-claude-bridge-antigravity`, владелец `bridge`, режим `0700`; считать секретным.                                                                                               |
+| `/home/bridge/.claude.json` | Claude onboarding/account metadata                                                                                                                                                                                                                 | **Не входит** в два volume выше. Entrypoint создаёт базовый файл заново; перед заменой сохраните его отдельно и проверьте auth после запуска. Полную сохранность этого файла текущая схема не гарантирует. |
+| `/app/logs/lifecycle`       | Allowlisted lifecycle journal, максимум 5 MiB                                                                                                                                                                                                      | Отдельный named volume; не монтировать весь `/app/logs`, содержащий raw payloads.                                                                                                                          |
+| `/home/bridge/bridge-sync`  | Возможные legacy snapshots                                                                                                                                                                                                                         | Если путь смонтирован в действующем контейнере, сохранять mount и backup до подтверждённой миграции по [BR-13](../RUNTIME_RELIABILITY.md).                                                                 |
 
 Содержимое `/app/installer` поставляется с versioned image. Не подменяйте его
 старым bind mount из локального compose: это может показать клиенту не тот
@@ -172,6 +174,7 @@ Store резервирует место для результата до зап�
    sudo docker volume create open-claude-bridge-data
    sudo docker volume create open-claude-bridge-claude
     sudo docker volume create open-claude-bridge-codex
+   sudo docker volume create open-claude-bridge-antigravity
    sudo docker volume create open-claude-bridge-lifecycle-logs
    ```
 
@@ -246,6 +249,7 @@ sudo docker run -d --name open-claude-bridge \
   --mount type=volume,source=open-claude-bridge-data,target=/app/data \
   --mount type=volume,source=open-claude-bridge-claude,target=/home/bridge/.claude \
   --mount type=volume,source=open-claude-bridge-codex,target=/home/bridge/.codex \
+  --mount type=volume,source=open-claude-bridge-antigravity,target=/home/bridge/.antigravity \
   --mount type=volume,source=open-claude-bridge-lifecycle-logs,target=/app/logs/lifecycle \
   "$BRIDGE_IMAGE"
 ```
@@ -379,6 +383,64 @@ CLI готов принять ввод; клиент показывает ста
 из 20 одновременных пробуждений на 10 CPU занимает около 8 секунд. В lifecycle
 journal пишутся события `session_hibernate` и `session_wake`.
 
+### Схемы инструментов
+
+`BRIDGE_TOOL_SCHEMAS` задаёт, когда движок видит схемы инструментов Bridge
+(`server/src/core/config/tool-schemas.ts`). Значение читается при старте
+сервера; любое другое значение, кроме двух ниже, останавливает старт.
+
+- `lazy` (по умолчанию). Сразу объявлен общий набор (`upFrontTool`):
+  Read, Write, Edit, Glob, Grep, Bash, PowerShell и инструменты, ждущие
+  человека (вопрос, переходы плана). Остальные инструменты движок находит по
+  запросу: Claude — через tool search, Codex — через `tool_search`,
+  Antigravity — через файлы схем по запросу. Claude получает общий набор с
+  `anthropic/alwaysLoad`. Antigravity объявляет общий набор, пять
+  инструментов, оставленных сразу после случая 06.12 (BashOutput, KillShell,
+  WebFetch, TodoList, TodoWrite), и инструменты плана и навыков Bridge.
+  Codex пока объявляет сразу только вопросы и переходы плана: Codex
+  откладывает схемы целым MCP-сервером, а не по инструменту, поэтому каждый
+  инструмент Bridge, включая общий набор, стоит ему шага поиска. Разделение
+  сервера — отдельное изменение с живой проверкой на Codex.
+- `eager`. Все схемы объявлены сразу: Claude получает
+  `ENABLE_TOOL_SEARCH=false`, сервер `bridge` в Codex —
+  `omit_tools_from: ['deferred']`, Antigravity — `eager` для всех
+  инструментов.
+
+Список инструментов в обоих режимах один и тот же. Режим `eager` нужен для
+A/B-сравнения задачи 6 плана владельца. У Antigravity общий бюджет объявлений:
+при переполнении он молча отбрасывает часть схем. Предупреждение о неявленных
+встроенных инструментах (`antigravity-eager-tools.ts`) работает в обоих
+режимах.
+
+Замер на Claude (19.12, Claude Code 2.1.336, новый чат на каждый прогон, медиана
+трёх прогонов; `bench/tool-schema-scenarios.ts` по журналам чатов).
+«lazy 6.3.262» — lazy до общего набора (сразу только вопросы и план),
+«lazy» — текущий:
+
+| Сценарий                             | Режим        | Токены первого запроса | Шаги поиска | До первого инструмента, с | Ход, с | Стоимость, USD |
+| ------------------------------------ | ------------ | ---------------------: | ----------: | ------------------------: | -----: | -------------: |
+| без инструментов                     | lazy 6.3.262 |                  13646 |           0 |                         – |    2.6 |         0.0225 |
+| без инструментов                     | lazy         |                  16609 |           0 |                         – |    2.4 |         0.0231 |
+| без инструментов                     | eager        |                  29684 |           0 |                         – |    2.7 |         0.0258 |
+| команда оболочки                     | lazy 6.3.262 |                  13664 |           1 |                       5.8 |    8.1 |         0.1080 |
+| команда оболочки                     | lazy         |                  16629 |           0 |                       3.1 |    4.8 |         0.0964 |
+| команда оболочки                     | eager        |                  29704 |           0 |                       3.1 |    5.4 |         0.0973 |
+| редкий инструмент (LspDiagnostics)   | lazy 6.3.262 |                  13672 |           1 |                       7.9 |    9.6 |         0.1074 |
+| редкий инструмент (LspDiagnostics)   | lazy         |                  16635 |           1 |                       7.4 |   12.2 |         0.1177 |
+| редкий инструмент (LspDiagnostics)   | eager        |                  29714 |           0 |                       4.0 |    6.0 |         0.0995 |
+| тот же редкий инструмент, второй ход | lazy         |                      – |           0 |                       2.9 |    4.5 |              – |
+| вопрос (AskUserQuestion)             | lazy 6.3.262 |                  13672 |           0 |                       3.1 |    3.1 |         0.0247 |
+| вопрос (AskUserQuestion)             | lazy         |                  16634 |           0 |                       3.0 |    3.0 |         0.0253 |
+| вопрос (AskUserQuestion)             | eager        |                  29712 |           0 |                       3.1 |    3.1 |         0.0279 |
+
+`lazy` с общим набором уменьшает первый запрос на 13 тыс. токенов против
+`eager`. Чат без инструментов в этом режиме дешевле на 10%. Команда
+оболочки обходится без шага поиска: до первого вызова и по стоимости — как
+`eager`. Редкий инструмент стоит один шаг ToolSearch только при первом
+вызове: во втором ходе тот же инструмент вызывается без поиска. Длительность
+хода с LspDiagnostics зависит от ответа LSP. Строка «без инструментов, eager»
+— два прогона. Codex и Antigravity ещё не замерены.
+
 ## Чтение соседних бесед проекта (INC-2026-0072)
 
 CLI-сессия получает read-only MCP-инструменты `project_sessions_list`,
@@ -396,3 +458,8 @@ credential-подобные строки заменяются на `[REDACTED:<k
 в Bridge log; содержимое, запросы поиска и raw id в journal не попадают.
 Отключить инструменты для всего сервера: `KAMIN_PROJECT_SESSION_TOOLS=off`
 (в env-file, затем пересоздать контейнер).
+
+### New ChatGPT sessions
+
+ChatGPT subagents are available for every model, with the runtime the model's catalog entry declares (Codex decides it; Bridge does not name models). Children run under the same tool lockdown and Bridge endpoint as their chat and appear in the Agents panel. `BRIDGE_CODEX_SUBAGENTS_TOKEN_ID` is no longer read. A thread created while subagents were off keeps that restriction when resumed; start a new chat to use them.
+Set `BRIDGE_CODEX_DEFAULT_EFFORT=xhigh` in the Bridge service environment to use Extra high across new Codex chats on that deployment. Bridge checks the selected model's advertised reasoning levels. A model that omits the configured level uses its native default. An existing chat keeps its selected level when resumed. An explicit choice for a chat takes precedence.

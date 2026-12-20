@@ -1,0 +1,52 @@
+// The session socket's message policy: which messages wake a sleeping chat,
+// the protocol fields every session:created advertises, and the handler of
+// the messages outside the socket's own switch (the client's MCP question relay).
+export { handleClientWsMessage, SESSION_PROTOCOLS } from './client-elicitation'
+
+/** Messages from the user that need the CLI: their wake goes to the front of
+ *  the pool. Everything else that wakes a chat (a transcript request when a tab
+ *  is shown, say) waits behind them like a warm-up. */
+export const URGENT_WAKE = new Set([
+  'session:submitText',
+  'session:input',
+  'session:change-effort',
+  'session:codex-collaboration',
+  'session:workspace-permission',
+  'session:change-model',
+  'session:switch-engine',
+])
+
+type SleepAction = 'wake' | 'warm' | 'pass' | 'ignore' | 'release'
+const sleepActions: Readonly<Record<string, SleepAction>> = {
+  'session:warm': 'warm',
+  'session:create': 'release',
+  'session:resume': 'release',
+  'session:end': 'release',
+  'session:resize': 'ignore',
+  'session:interrupt': 'ignore',
+  'session:submission-action': 'ignore',
+  'session:conversation-id-ack': 'ignore',
+  'mcp:executor-ready': 'ignore',
+  'mcp:receipt': 'ignore',
+  'mcp:todo-check': 'ignore',
+  'mcp:permission-check': 'ignore',
+  'mcp:progress': 'ignore',
+  'mcp:response': 'ignore',
+  'mcp:denied': 'ignore',
+  'elicitation:response': 'ignore',
+  'jsonl:subagent-select': 'ignore',
+  'mcp:register-external-tools': 'ignore',
+  'mcp:register-external-content': 'ignore',
+  'session:update-base-prompt': 'ignore',
+  'session:drawn': 'ignore',
+  'client-elicitation:request': 'pass',
+  'client-elicitation:cancel': 'pass',
+  'hook:response': 'pass',
+  'agent:set-default-engine': 'pass',
+  'codex:models': 'pass',
+  'engine:models': 'pass',
+  'session:delete-data': 'pass',
+}
+export function sleepAction(type: string): SleepAction {
+  return Object.hasOwn(sleepActions, type) ? sleepActions[type]! : type.startsWith('commands:') ? 'pass' : 'wake'
+}

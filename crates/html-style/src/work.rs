@@ -73,6 +73,21 @@ macro_rules! time_work {
 }
 pub use crate::time_work as time;
 
+/// Measure a section's own time: nested self-timed sections count theirs (`SelfTimer`).
+#[cfg(feature = "work-counters")]
+#[macro_export]
+macro_rules! time_self_work {
+    ($guard:ident, $counter:ident) => {
+        let $guard = $crate::work::time_self($crate::work::Counter::$counter);
+    };
+}
+#[cfg(not(feature = "work-counters"))]
+#[macro_export]
+macro_rules! time_self_work {
+    ($guard:ident, $counter:ident) => {};
+}
+pub use crate::time_self_work as time_self;
+
 /// Привязать вложенную работу к фазе, восстановив внешнюю при выходе.
 #[cfg(feature = "work-counters")]
 #[macro_export]
@@ -122,6 +137,21 @@ macro_rules! work_cache {
 }
 pub use crate::work_cache as cache;
 
+/// Note a layout unit by the hash of its node and inputs (`inputs::repeat`);
+/// the key is not computed in a normal build.
+#[cfg(feature = "work-counters")]
+#[macro_export]
+macro_rules! work_inputs {
+    ($guard:ident, $key:expr) => {
+        let $guard = $crate::work::repeat($key);
+    };
+}
+#[cfg(not(feature = "work-counters"))]
+#[macro_export]
+macro_rules! work_inputs {
+    ($guard:ident, $key:expr) => {};
+}
+pub use crate::work_inputs as inputs;
 #[cfg(all(test, not(feature = "work-counters")))]
 mod tests {
     #[test]
@@ -131,6 +161,8 @@ mod tests {
         crate::work::switch!(NotEvenAPhase);
         crate::work::cache!(unresolved_value, NotAHit, NotAMiss);
         crate::work::time!(_timer, NotEvenACounter);
+        crate::work::time_self!(_own, NotEvenACounter);
+        crate::work::inputs!(_unit, panic!("must disappear"));
     }
 
     #[test]

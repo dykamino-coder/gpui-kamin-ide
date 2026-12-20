@@ -11,6 +11,7 @@ serde_json.workspace = true
 windows = { version = "0.62", features = [
   "Win32_Foundation",
   "Win32_Security",           # SECURITY_ATTRIBUTES в сигнатуре CreateJobObjectW
+  "Win32_System_Diagnostics_ToolHelp", # потоки приостановленного хоста для ResumeThread
   "Win32_System_JobObjects",
   "Win32_System_Threading",   # IO_COUNTERS внутри JOBOBJECT_EXTENDED_LIMIT_INFORMATION
 ] }

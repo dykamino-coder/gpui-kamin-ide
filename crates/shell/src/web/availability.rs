@@ -1,7 +1,7 @@
 //! Состояние «веб-содержимое недоступно» для панелей и автоматика его снятия.
 //!
-//! До INC-2026-0076 отказ `initialize` был виден только в stderr, а панели
-//! навсегда оставались «загружающимися». Теперь итог пишется в `diag.log`,
+//! Отказ `initialize` не должен оставаться только в stderr, а панели —
+//! навсегда «загружающимися». Поэтому итог пишется в `diag.log`,
 //! панели показывают явную карточку, а при занятом профиле фоновый
 //! наблюдатель ждёт его освобождения и просит окно перезапуститься.
 
@@ -65,9 +65,8 @@ fn watch(root: PathBuf) {
     super::diag_sink::emit_line("[cef] profile released by the previous instance".into());
     loop {
         if let Some(tx) = crate::host_link::event_tx() {
-            let event = crate::host_link::ShellEvent::Term(
-                crate::host::events::TermEvent::RestartForWeb(false),
-            );
+            let event =
+                crate::host_link::ShellEvent::Term(crate::events::TermEvent::RestartForWeb(false));
             let _ = tx.try_send(event);
             return;
         }

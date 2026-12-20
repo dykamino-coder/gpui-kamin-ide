@@ -1,0 +1,19 @@
+{
+  "$schema": "https://unpkg.com/knip@5/schema.json",
+  "entry": [
+    "bin/*.ts",
+    "bench/**/*.ts",
+    "test-support/**/*.{mjs,mts}",
+    "src/cli-mod/hooks/*.js",
+    "src/**/*.test.ts",
+    "src/**/*.test-support.ts"
+  ],
+  "project": ["src/**/*.{ts,mts,js,mjs}", "bin/**/*.ts", "bench/**/*.ts", "test-support/**/*.{mjs,mts}"],
+  "ignore": ["src/ui/**"],
+  "ignoreIssues": {
+    "src/shared/**": ["exports", "types"]
+  },
+  "ignoreExportsUsedInFile": true,
+  "tags": ["-lintignore"],
+  "include": ["files", "exports", "types", "duplicates"]
+}

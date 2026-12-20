@@ -1,15 +1,14 @@
 // `?engine=` of the dashboard stats endpoints: all engines, or one of them.
 // The value is whitelisted, so the SQL fragment is a literal, never user text.
 
-import type { AccountingEngine } from '../../shared/engine-accounting'
+import type { DashboardEngineId } from '@kamin/bridge-contracts/dashboard-engines'
+import { isDashboardEngineId } from '../engine/engines'
 
-export type EngineFilter = AccountingEngine | null
-
-export const ACCOUNTING_ENGINES: readonly AccountingEngine[] = ['claude', 'codex']
+export type EngineFilter = DashboardEngineId | null
 
 /** Unknown or missing value = all engines. */
 export function parseEngineFilter(value: string | null | undefined): EngineFilter {
-  return value === 'claude' || value === 'codex' ? value : null
+  return isDashboardEngineId(value) ? value : null
 }
 
 /** `AND <column> = '<engine>'` for a filter, '' for all engines. The column

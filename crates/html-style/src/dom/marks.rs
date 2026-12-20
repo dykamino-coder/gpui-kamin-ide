@@ -15,6 +15,10 @@
 pub struct Marks {
     /// Общий для клонов ключ синтетической коробки; node_id остаётся layout-меткой.
     pub state_id: std::rc::Rc<std::cell::OnceCell<String>>,
+    /// The DOM node a layout box paints for when its `node_id` is a layout
+    /// label (`Element::relabel`): `Some(0)` — none (a strut, a band);
+    /// `None` — `node_id` is the node's own key.
+    pub source: Option<u64>,
     /// Document root/body eligible for the quirks-mode block-size fill rules.
     pub quirks_fill: bool,
     /// A column-wide float lifted into the multicol stack as a block; set by
@@ -122,4 +126,27 @@ pub struct LeadProbe {
 pub struct InlineCb {
     pub node: u64,
     pub depth: u16,
+}
+
+impl super::Element {
+    /// The key of the DOM node this box paints for: its own, or that of the
+    /// node a layout copy of it was made for (`relabel`); 0 for a box layout
+    /// made of no node. Hit entries and element states name it.
+    pub fn source_key(&self) -> u64 {
+        self.marks.source.unwrap_or(self.node_id)
+    }
+
+    /// Give a layout copy of this box (a fragment, a continuation) its own
+    /// label `label` for the state GPUI keeps by it; it still paints for
+    /// the same DOM node.
+    pub fn relabel(&mut self, label: u64) {
+        self.marks.source = Some(self.source_key());
+        self.node_id = label;
+    }
+
+    /// Label a box layout made of no DOM node (a strut, a band) `label`.
+    pub fn label_unsourced(&mut self, label: u64) {
+        self.marks.source = Some(0);
+        self.node_id = label;
+    }
 }

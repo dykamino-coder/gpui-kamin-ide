@@ -6,7 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { destroySession, detachSession, sessions } from './session-core'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 import { startSessionReaper, stopSessionReaper } from './session-reaper'
 
 vi.mock('../logging', () => ({ debugLog: vi.fn(), infoLog: vi.fn(), warnLog: vi.fn(), errorLog: vi.fn() }))
@@ -26,6 +26,7 @@ afterEach(() => {
 function session(id: string): PtySession {
   const value = {
     id,
+    ws: { readyState: 1, send: vi.fn() },
     state: 'running',
     createdAt: new Date(),
     lastActivityAt: new Date(),

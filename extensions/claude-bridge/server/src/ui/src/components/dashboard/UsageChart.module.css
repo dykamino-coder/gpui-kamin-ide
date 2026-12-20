@@ -19,6 +19,10 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  /* On a phone the title, the engine filter and the period tabs do not fit
+     one line: they wrap instead of pushing the page wider than the screen. */
+  flex-wrap: wrap;
+  gap: 8px 12px;
 }
 
 .titleRow {
@@ -160,7 +164,8 @@
 }
 
 /* Loading & empty */
-.loading, .empty {
+.loading,
+.empty {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -171,4 +176,7 @@
   font-size: 12px;
 }
 
-.loading i { font-size: 18px; opacity: 0.5; }
+.loading i {
+  font-size: 18px;
+  opacity: 0.5;
+}

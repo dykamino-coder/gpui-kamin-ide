@@ -126,3 +126,16 @@ resolved; an explicit source-to-destination translation moves commands once.
 The final destination clip follows effects, preserving off-clip filter inputs.
 Pending plane contexts, raster state and host contexts are restored on return
 or unwind; an abort invalidates the draw rather than granting replay rights.
+
+### Retained host properties
+
+`paint_host_quad` records a quad and its composition boundary once. Its
+`AnimatedOpacity` is a shared value timeline, not an element or paint callback.
+The window samples these values after document recording has closed, preserving
+clip, transform, scroll followers and stacking order. A moving value schedules a
+host refresh; it never notifies the document owner. Finished frame scenes remain
+immutable when a later frame changes opacity.
+
+`refresh_host_properties` marks only its own invalidations as host updates during
+input dispatch. An ordinary refresh by another listener of the same input still
+advances the interaction epoch and invalidates document records.

@@ -7,7 +7,7 @@ import type { CodeActionDto, CodeLensDto, ColorDto, ColorInformationDto, ColorPr
 import type { RangeDto } from "./api/range-dto.js"
 import type { StatusBarItemState } from "./api/status-bar.js"
 import type { WebviewStore } from "./api/webview.js"
-import type { ShowMessageHook } from "./api-kaminide.js"
+import type { CloseMessagesHook, ShowMessageHook } from "./api-kaminide.js"
 import type { EnvHost, SessionsHost, StorageHost, WorkspaceHost } from "./host-services.js"
 
 export interface StartOptions {
@@ -25,6 +25,8 @@ export interface StartOptions {
    *  rather than synthesising fallbacks so a missing wiring fails
    *  loud instead of silently swallowing extension prompts. */
   showMessage: ShowMessageHook
+  /** Close the toasts of an owner path (`shell.closeMessages`). */
+  closeMessages: CloseMessagesHook
   showInputBox: (opts: { prompt?: string; placeHolder?: string; value?: string }) => Promise<string | undefined>
   /** `vscode.window.showQuickPick` — returns the chosen item INDICES (so the
    *  caller maps back to the original string/QuickPickItem), or null on cancel. */
@@ -63,7 +65,7 @@ export interface ExtHost extends Disposable {
    *  live. Returns its descriptor. */
   installExtension(extDir: string): Promise<ExtensionDescriptor>
   /** Uninstall a sideloaded extension live; returns its on-disk dir to delete. */
-  uninstallExtension(id: string): string
+  uninstallExtension(id: string): Promise<string>
   /** B6: language-feature queries from all matching providers (renderer Monaco
    *  calls these over the WS). languageId is resolved from the doc mirror. */
   provideCompletionItems(uri: string, line: number, character: number, triggerKind?: number, triggerCharacter?: string): Promise<CompletionResultDto>
@@ -104,16 +106,21 @@ export interface ExtHost extends Disposable {
   /** Workspace symbols (Go to Symbol in Workspace, Ctrl+T) — query, not per-doc. */
   provideWorkspaceSymbols(query: string): Promise<WorkspaceSymbolDto[]>
   /** B7a: inbound webview events relayed from the renderer's iframes. */
-  webviewMessage(id: string, msg: unknown): void
-  webviewViewState(id: string, active: boolean, visible: boolean): void
+  webviewMessage(id: string, msg: unknown, owner?: string): boolean
+  /** A page's queued frames in one round trip, delivered in order: one answer
+   *  per frame. A frame whose delivery threw ends the list; it and the ones
+   *  after it are unanswered (the shell sends them again on the next link). */
+  webviewMessages(id: string, msgs: unknown[], owner?: string): boolean[]
+  webviewViewState(id: string, active: boolean, visible: boolean, column?: number): void
   webviewDisposed(id: string): void
   /** B7b: renderer asks to resolve a webview view (its sidebar body mounted). */
-  resolveWebviewView(viewId: string): void
+  resolveWebviewView(viewId: string, snapshot?: { provider: string; state: unknown; hasState?: boolean; project?: string | null }): void
   /** Re-create + deserialize webview panels saved from a prior run (once, on the
    *  first renderer connect so the create broadcasts reach a live renderer). */
   restoreWebviews(): void
   /** Renderer reports a panel's latest webview state → persist for restore. */
-  webviewPersistState(id: string, state: unknown): void
+  webviewPersistState(id: string, state: unknown, provider?: string, hasState?: boolean, project?: string | null, owner?: string): boolean
+  flushWebviewState(): boolean
   /** Tree views: renderer pulls a node's children (root when handle omitted),
    *  and reports user interaction back for createTreeView events. */
   treeGetChildren(viewId: string, handle?: string): Promise<TreeNodeDto[]>

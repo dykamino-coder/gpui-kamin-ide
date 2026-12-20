@@ -1,9 +1,7 @@
 //! Уровень contributed-дерева: рекурсивная отрисовка узлов.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::colors::rgba;
-use crate::host::events::TreeEvent;
+use crate::events::TreeEvent;
 use crate::host_link::ShellEvent;
 use crate::ui::contributed_tree::TREE_CHILD_CAP;
 use crate::ui::ctree::model::{DraggedTreeNode, TreeDragGhost};

@@ -1,4 +1,5 @@
 import { expect, mock, test } from 'claude-code/testing'
+import { CLI_MOD_VERSION } from '../hooks/version.js'
 
 test('no headless surface starts a transport', async ($, on) => {
   let calls = 0
@@ -15,7 +16,7 @@ test('interactive transport queues submit without blocking polls or abort', asyn
   const clock = mock.clock(on)
   mock.env(on, { BRIDGE_CLI_MOD_SOCKET: '/tmp/probe.sock', BRIDGE_CLI_MOD_SESSION: 'probe' })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
-  on('session.version', () => ({ value: { version: '2.1.328' } }))
+  on('session.version', () => ({ value: { version: CLI_MOD_VERSION } }))
   let polls = 0
   const submits: unknown[] = [],
     aborts: unknown[] = []
@@ -50,7 +51,7 @@ test('an idle transport long-polls and still reports acks at once', async ($, on
   const clock = mock.clock(on)
   mock.env(on, { BRIDGE_CLI_MOD_SOCKET: '/tmp/probe.sock', BRIDGE_CLI_MOD_SESSION: 'probe' })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
-  on('session.version', () => ({ value: { version: '2.1.328' } }))
+  on('session.version', () => ({ value: { version: CLI_MOD_VERSION } }))
   let requests = 0
   let waits = 0
   const acks: unknown[] = []

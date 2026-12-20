@@ -4,14 +4,22 @@
 // incoming webhook back to the correct hook implementation.
 
 import { randomUUID } from 'crypto'
+import { forgetModelNotes } from '../pty/model-notes'
+import { runtimeCounter } from '../utils/runtime-counters'
+import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
+import type { PtySession } from '../types/pty'
 import type { HookEvent, HookHandler, HookMatcher, HookSettings, HookSource, RegisteredHook } from './types'
+import { hookBlockedReason } from './hook-capabilities'
 import { resolveHost } from './host-resolver'
 
 /** Map<sessionId, Map<hookId, RegisteredHook>>. */
 const bySession: Map<string, Map<string, RegisteredHook>> = new Map()
+runtimeCounter('hookSessions', () => bySession.size)
 
+/** The chat ended: its hooks go, and with them what the model was told about them and its MCP servers. */
 export function clearSession(sessionId: string): void {
   bySession.delete(sessionId)
+  forgetModelNotes(sessionId)
 }
 
 export function getHook(sessionId: string, hookId: string): RegisteredHook | undefined {
@@ -20,6 +28,31 @@ export function getHook(sessionId: string, hookId: string): RegisteredHook | und
 
 export function listSession(sessionId: string): RegisteredHook[] {
   return Array.from(bySession.get(sessionId)?.values() ?? [])
+}
+
+/** Which engine registered a declaration (codex-tool-hooks.ts,
+ * antigravity-hooks.ts, proxy-rewriter.ts). One session ID hosts the
+ * registrations of every engine the chat moved through. */
+export function registeredBy(session: PtySession, hook: RegisteredHook): boolean {
+  const mark = hook.antigravityHook ? 'antigravityHook' : hook.codexToolHook ? 'codexToolHook' : null
+  return mark === (capabilitiesOf(session.engine)?.hookMark ?? null)
+}
+
+export function removeSessionHooks(sessionId: string, predicate: (hook: RegisteredHook) => boolean): void {
+  const bucket = bySession.get(sessionId)
+  if (bucket) for (const [id, hook] of bucket) if (predicate(hook)) bucket.delete(id)
+  if (bucket?.size === 0) bySession.delete(sessionId)
+}
+
+/** Re-insert previously snapshotted hooks (e.g. deferred SessionEnd of a sleeping chat). */
+export function restoreSessionHooks(sessionId: string, hooks: RegisteredHook[]): void {
+  if (!hooks.length) return
+  let bucket = bySession.get(sessionId)
+  if (!bucket) {
+    bucket = new Map()
+    bySession.set(sessionId, bucket)
+  }
+  for (const hook of hooks) bucket.set(hook.id, hook)
 }
 
 /**
@@ -51,12 +84,18 @@ export function registerSessionHooks(
         // for plain Claude Code and do not know the bridge-only `host`
         // extension, so their default must be local even for events otherwise
         // preferred on server; in the container such a command only fails.
+        // Settings read from the server's own disk are the mirror case: their
+        // commands name the container's files, for every event alike. Before,
+        // the per-event default split one project file across both hosts
+        // (SubagentStart ran here, PreCompact on the client, where its path
+        // did not exist).
         const explicitHost = h.type === 'command' ? h.host : undefined
-        const clientCommand =
-          source.kind === 'plugin' || ((source.kind === 'user' || source.kind === 'project') && source.client === true)
+        const settingsFile = source.kind === 'user' || source.kind === 'project'
+        const clientCommand = source.kind === 'plugin' || (settingsFile && source.client === true)
+        const homeHost = clientCommand ? 'local' : settingsFile ? 'server' : undefined
         const effectiveHost =
-          clientCommand && h.type === 'command' && (!explicitHost || explicitHost === 'auto')
-            ? 'local'
+          homeHost && h.type === 'command' && (!explicitHost || explicitHost === 'auto')
+            ? homeHost
             : resolveHost(event as HookEvent, h, m.matcher)
         const reg: RegisteredHook = {
           id,
@@ -66,6 +105,7 @@ export function registerSessionHooks(
           handler: h,
           source,
           effectiveHost,
+          blockedReason: hookBlockedReason(h),
         }
         bucket.set(id, reg)
         annotated.set(h, reg)

@@ -291,10 +291,11 @@ version bump. Номер выбирается только после опред
 - `ui/` не зависит от `state/`;
 - событие проходит через `ShellEvent` → `dispatch` → один domain handler;
 - новые Rust-файлы начинаются с `//!`;
-- handwritten production Rust-файл не превышает 250 строк; существующее
-  превышение не увеличивается; узкое исключение для generated/test fixture
-  кода описано в `ARCHITECTURE.md`; массовая косметическая декомпозиция не
-  входит в unrelated fix;
+- handwritten production Rust и Bridge TS/TSX-файл не превышает 250 строк;
+  существующее превышение не увеличивается. Для Bridge проверяются
+  `extensions/claude-bridge/{server,extension,webview}/src`, без тестов и
+  generated-кода; точные исключения и Rust-правило описаны в `ARCHITECTURE.md`.
+  Массовая косметическая декомпозиция не входит в unrelated fix;
 - комментарий объясняет причину или проверенный инвариант, а не пересказывает
   код;
 - UI сохраняет pixel fidelity и существующие keyboard/mouse/focus сценарии.
@@ -357,16 +358,22 @@ Workflow `.github/workflows/pr-checks.yml` автоматически выпол
 и release dry-run jobs успешны.
 В состав gate входят `root Node checks`, `Bridge server checks`,
 `Bridge dashboard build`, `Bridge extension checks`, `Bridge webview checks`,
-`Bridge workspace runtime` (Ubuntu и Windows), `Windows Rust tests`,
+`Bridge workspace runtime` (Ubuntu и Windows), `Bridge application imports`
+(запрет новых импортов между приложениями Bridge: связи тестов по коду
+сокращаются до нуля, интеграционные и артефактные — только списком с
+причиной; правило — в `ARCHITECTURE.md`), `Bridge library size budget`
+(три release-библиотеки не превышают packed- и gzip-JS-бюджет
+`scripts/release/library-budget.json`; отказ называет выросшие модули),
+`Windows Rust tests`,
 `HTML layer imports`, `HTML transitional paths`, три vendor jobs,
 `Windows installer build` и `release pipeline dry run`; каждый запускается по
 своему фильтру путей. `Bridge workspace runtime` обязателен для PR, которые
 меняют `extensions/claude-bridge/` (`extension`, `server`, `webview`,
-`workspace`, `browser-client`): он исполняет жизненный цикл сессий расширения,
+`workspace`, `packages`): он исполняет жизненный цикл сессий расширения,
 включая закрытие вкладки и завершение host-процесса. Пропущенный по фильтру job
 gate не блокирует;
-docs-only PR в этом workflow ограничивается scope, whitespace и проверкой
-явных записей доставки ниже.
+docs-only PR в этом workflow ограничивается scope, whitespace, общим храповиком
+conventions и проверкой явных записей доставки ниже.
 Независимый workflow `.github/workflows/pr-metadata.yml` проверяет заголовок и
 описание каждого PR в `main`, включая docs-only, job-ом
 `PR title and description` по §5. Перед merge оба checks должны быть зелёными.

@@ -1,9 +1,7 @@
 //! Страницы Customize прямо из манифестов builtin-расширений (без RPC).
-//!
-//! Вынесено без изменения поведения (`plan/100-refactor-250.md`).
 
+pub use crate::events::{CzContainer, CzPage};
 use crate::host::connect::register_dynamic_webview;
-pub use crate::host::events::{CzContainer, CzPage};
 use crate::host::paths::dev_repo;
 use serde_json::Value;
 

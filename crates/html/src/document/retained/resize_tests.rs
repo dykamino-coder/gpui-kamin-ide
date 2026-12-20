@@ -3,6 +3,7 @@
 
 mod alone_table;
 mod hovered_paragraph;
+mod math_percent;
 mod painted_rows;
 mod replay_records;
 

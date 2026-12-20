@@ -3,7 +3,7 @@ import { mkdtemp, open, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { HISTORY_PAGE_BYTES, HISTORY_PAGE_RECORDS, readHistoryPage } from './jsonl-page'
-import { SegmentIndexBuilder } from './segment-index'
+import { SegmentIndexBuilder } from './segment-index-builder'
 
 const dirs: string[] = []
 afterEach(async () => {
@@ -17,6 +17,33 @@ async function fixture() {
 const line = (row: unknown) => `${JSON.stringify(row)}\n`
 
 describe('bounded history pages', () => {
+  it('pages every transcript row across bookkeeping windows and oversized rows', async () => {
+    const file = await fixture()
+    let seed = 42
+    const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32
+    const rows: unknown[] = []
+    const expected: string[] = []
+    for (let i = 0; i < 12; i++) {
+      expected.push('assistant-' + i)
+      rows.push({
+        type: 'assistant',
+        uuid: expected.at(-1),
+        message: { content: 'x'.repeat(Math.floor(HISTORY_PAGE_BYTES * (0.8 + random()))) },
+      })
+      for (let j = 0; j < 3; j++)
+        rows.push({ type: 'file-history-snapshot', padding: 'x'.repeat(Math.floor(random() * 5000)) })
+    }
+    await writeFile(file, rows.map(line).join(''))
+    let before = Infinity
+    const actual: string[] = []
+    for (let i = 0; i < 100 && before > 0; i++) {
+      const page = await readHistoryPage(file, before)
+      expect(page.nextPos).toBeLessThan(before)
+      actual.unshift(...page.records.map((row) => row.uuid!))
+      before = page.nextPos
+    }
+    expect(actual).toEqual(expected)
+  })
   it('paints a 256 MiB transcript tail without reading or transmitting its prefix', async () => {
     const file = await fixture()
     const fh = await open(file, 'w')
@@ -109,4 +136,29 @@ describe('bounded history pages', () => {
     expect(page.records.at(-1)?.uuid).toBe('huge')
     expect(page.endPos).toBe(Buffer.byteLength(first + huge))
   })
+})
+
+it('filters only top-level snapshots in history pages', async () => {
+  const file = await fixture()
+  const content =
+    line({ type: 'user', uuid: 'nested', payload: { type: 'file-history-snapshot' } }) +
+    '{"type": "file-history-snapshot", "uuid": "skip"}\n'
+  await writeFile(file, content)
+  const page = await readHistoryPage(file, Infinity)
+  expect(page.records.map((r) => r.uuid)).toEqual(['nested'])
+  expect(page.endPos).toBe(Buffer.byteLength(content))
+})
+
+it('uses byte cursors across blank, malformed and non-ASCII rows with a partial tail', async () => {
+  const file = await fixture()
+  const a = '\n' + line({ type: 'user', uuid: '🚀' }) + 'bad\n'
+  const b = line({ type: 'assistant', uuid: 'ответ' })
+  await writeFile(file, a + b + '\n{"unfinished"')
+  const page = await readHistoryPage(file, Infinity, 0, 1)
+  expect(page.nextPos).toBe(Buffer.byteLength(a))
+  expect(page.records).toMatchObject([{ uuid: 'ответ', _pos: Buffer.byteLength(a), _posEnd: Buffer.byteLength(a + b) }])
+  const previous = await readHistoryPage(file, page.nextPos)
+  expect(previous.records).toMatchObject([{ uuid: '🚀', _pos: 1 }])
+  expect((await readHistoryPage(file, previous.nextPos)).nextPos).toBe(0)
+  expect((await readHistoryPage(file, 0)).records).toEqual([])
 })
