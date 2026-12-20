@@ -46,6 +46,25 @@ merge Diagnostic PR. Отсутствие PR реализации или стр�
 - `observation` — только заранее определённая полевая проверка;
 - `none` — новых PR по задаче сейчас не требуется.
 
+## Пачка 1.0.188 — сверка после релиза, 2026-12-20
+
+Published in [kaminide-v1.0.188](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.188) and Bridge server 6.3.265 (release commit `21efc0c30`, [#1939](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1939)). Every PR below is an ancestor of the tag:
+[#1919](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1919), [#1922](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1922), [#1924](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1924), [#1926](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1926), [#1927](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1927), [#1928](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1928), [#1929](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1929), [#1931](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1931), [#1932](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1932), [#1933](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1933), [#1934](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1934), [#1935](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1935).
+
+Live acceptance by opsdk on a candidate of main `b0625fd41`, on Claude only (ChatGPT is at its limit until 22.12; Antigravity is signed out). The first round on main `26e2cf95a` failed and its causes were fixed by [#1932](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1932), [#1933](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1933), [#1934](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1934) and [#1935](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1935) before the release. The published image 6.3.265 has not been put on the stand yet: the stand still runs the candidate.
+
+| Card | In kaminide-v1.0.188 | Status | Remaining gate | Owner | Next artifact |
+| --- | --- | --- | --- | --- | --- |
+| 0186 | [#1924](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1924), [#1932](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1932) | verify → done after the card update | live gate passed: with two children on a shell command the app was killed and relaunched, both calls were answered with the stated reason, no child stayed running and each command ran once; a read-only search was sent once to the new instance and answered. The app that does not come back within the hold passed in the first round | lead | the card moved to done |
+| 0176 | — | verify | a real folder drop is not run; a queued row with an image showed its local path | lead | a fix PR for the queue row, then the live drop |
+| — (plugin MCP start report) | [#1919](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1919), [#1933](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1933), [#1934](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1934) | delivered | live: a working server gets no false failure line, a server with no tools is named once, a missing program is named with its stage. Open: the working server was seen disconnected until the plugin's hooks were approved; the cause is not established | lead | an investigation result |
+| — (plugin hook approval) | [#1935](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1935) | delivered | not checked live in the view. After an approval the hook runs in a new chat, which the approval notice says; the notice itself was not seen in the round | lead | a live check of the notice and the view |
+| — (compatibility view) | [#1927](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1927), [#1929](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1929) | delivered | not opened in the installed app | lead | a live check with screenshots |
+| — (plugin formats, role tool limit, hook operations) | [#1928](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1928), [#1926](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1926), [#1922](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1922) | delivered | tests only; the ChatGPT rows wait for the stand's account | lead | live rows after 22.12 |
+| — (attachment without text) | [#1931](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1931) | delivered | live: an image with no text was delivered into a running turn. Other entry paths are not checked live | lead | live rows for a document and a folder |
+
+Notes:
+- The release PR's Windows Rust tests failed once on a random seed of the search differential test (seed `962195201`: an explicit file that holds a NUL byte, ripgrep prints "binary file matches" and exits 0, kamin-search prints nothing and exits 1) and passed on a re-run. The cause is not established.
 ## Пачка 1.0.187 — сверка после релиза, 2026-12-19
 
 Published in [kaminide-v1.0.187](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.187) and Bridge server 6.3.264 (release commit `42fd5c989`, [#1923](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1923)). Every PR below is an ancestor of the tag:
