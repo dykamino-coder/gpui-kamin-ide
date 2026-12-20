@@ -1,5 +1,23 @@
 # Runtime backlog: что осталось и как продолжать
 
+## KaminIDE 1.0.188 / Bridge 6.3.265 delivery — 2026-12-20
+
+Source snapshot: release commit `21efc0c30`. Published in
+[kaminide-v1.0.188](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.188).
+It ships [#1919](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1919), [#1922](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1922), [#1924](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1924), [#1926](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1926), [#1927](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1927), [#1928](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1928), [#1929](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1929), [#1931](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1931), [#1932](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1932), [#1933](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1933), [#1934](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1934), [#1935](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1935).
+
+The live gate ran on a candidate image of the release content (main `b0625fd41`),
+on Claude. The published image has not had its own post-release check yet; the
+details are in
+[RUNTIME_EXECUTION.md](RUNTIME_EXECUTION.md#пачка-10188--сверка-после-релиза-2026-12-20).
+
+- [INC-0186](runtime-issues/INC-2026-0186.md): the remaining paths are
+  delivered by [#1924](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1924) and [#1932](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1932). The live gate passed for an app that is
+  killed and relaunched; the app that does not come back passed in the previous
+  round. The card's status is still to be moved to done.
+- [INC-0176](runtime-issues/INC-2026-0176.md): in verify. A queued row with an
+  attachment showed the file's local path in this round; a real folder drop is
+  still not run.
 ## KaminIDE 1.0.187 / Bridge 6.3.264 delivery — 2026-12-19
 
 Source snapshot: release commit `42fd5c989`. Published in
