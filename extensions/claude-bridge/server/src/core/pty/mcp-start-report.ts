@@ -9,6 +9,7 @@ import { flushHookNotices, queueConfigurationNotice } from '../hooks/hook-notice
 import type { PtySession } from '../types/pty'
 import { refusedExternalTools } from './mcp-session-catalog'
 import { CONTEXT_TAG } from '../engine/handoff'
+import { acceptModelNotes, noteForModel, pendingModelNotes } from './model-notes'
 
 const STAGES = new Set(['spawn', 'initialize', 'tools', 'ready'])
 const STAGE_TEXT: Record<McpServerStart['stage'], string> = {
@@ -18,27 +19,18 @@ const STAGE_TEXT: Record<McpServerStart['stage'], string> = {
   ready: 'connected but is not available',
 }
 const reports = new WeakMap<PtySession, McpServerStart[]>()
-// The model's line: each new failure once, in the next user turn's hidden context.
-const noted = new WeakMap<PtySession, Set<string>>()
-const pendingLines = new WeakMap<PtySession, string[]>()
-
-function noteForModel(session: PtySession, line: string): void {
-  const seen = noted.get(session) ?? new Set<string>()
-  noted.set(session, seen)
-  if (seen.has(line)) return
-  seen.add(line)
-  pendingLines.set(session, [...(pendingLines.get(session) ?? []), line])
-}
-
 /** The unavailable MCP servers and tools the model has not been told about yet; taken once delivered. */
 export function peekServerStartNote(
   session: PtySession,
   userText: string,
 ): { text: string; accepted: () => void } | null {
-  const lines = pendingLines.get(session)
-  if (!lines?.length || userText.trimStart().startsWith('/')) return null
+  const lines = pendingModelNotes(session.id)
+  if (!lines.length || userText.trimStart().startsWith('/')) return null
   const text = [`<${CONTEXT_TAG}>`, ...lines, `</${CONTEXT_TAG}>`].join('\n')
-  return { text, accepted: () => pendingLines.set(session, (pendingLines.get(session) ?? []).slice(lines.length)) }
+  return {
+    text,
+    accepted: () => acceptModelNotes(session.id, lines.length),
+  }
 }
 
 const text = (value: unknown, max: number): string | undefined =>
@@ -82,7 +74,7 @@ export function noteServerStarts(
   const refused = refusedExternalTools(tools)
   for (const { name, reason } of refused) {
     queueConfigurationNotice(session, `MCP tool ${name}`, `is not offered in this chat: ${reason}`)
-    noteForModel(session, `Bridge note: the MCP tool ${name} is not available in this chat (${reason}).`)
+    noteForModel(session.id, `Bridge note: the MCP tool ${name} is not available in this chat (${reason}).`)
   }
   let failed = refused.length > 0
   if (reported === undefined) {
@@ -98,13 +90,13 @@ export function noteServerStarts(
     if (empty) {
       failed = true
       queueConfigurationNotice(session, source, 'connected but offers no tools')
-      noteForModel(session, `Bridge note: ${source} is connected but offers no tools.`)
+      noteForModel(session.id, `Bridge note: ${source} is connected but offers no tools.`)
     }
     if (start.ok) continue
     failed = true
     const reason = `${STAGE_TEXT[start.stage]}${start.reason ? `: ${start.reason}` : ''}. Its tools are not available in this chat`
     queueConfigurationNotice(session, source, reason)
-    noteForModel(session, `Bridge note: ${source} ${reason}; do not look for them.`)
+    noteForModel(session.id, `Bridge note: ${source} ${reason}; do not look for them.`)
   }
   if (failed) flushHookNotices(session)
 }

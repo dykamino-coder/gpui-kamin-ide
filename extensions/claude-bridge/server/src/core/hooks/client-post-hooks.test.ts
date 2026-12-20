@@ -5,6 +5,7 @@ import { noteClientRan, ranOnClient, takeClientRan } from './client-post-hooks'
 import { hookOffer, taskOffer } from './call-offer'
 import { withClientGaps } from './client-post-hooks'
 import { selectEngineHooks } from './hook-capabilities'
+import { peekServerStartNote } from '../pty/mcp-start-report'
 import type { RegisteredHook } from './types'
 
 vi.mock('./audit-log', () => ({ appendExecution: vi.fn() }))
@@ -174,4 +175,21 @@ describe('hook operations the client declares (PP-4)', () => {
     register(own, ENGINES.codex)
     expect(hookOffer(own, 'Bash', { command: 'ls' }).postHooks).toBeUndefined()
   })
+})
+
+it('tells the model once, through the start-report note, which plugin hook the client cannot run (PP-4)', () => {
+  const settings = { PostToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'count' }] }] } as never
+  const plugin = { kind: 'plugin', pluginId: 't188ok@t188local', manifestPath: '/plugins/t188ok' } as const
+  const older = { launchConfig: { codexHookProtocol: 1 } } as never
+  withClientGaps('codex', selectEngineHooks('codex', settings, plugin), older, 'gap-model')
+  withClientGaps('codex', selectEngineHooks('codex', settings, plugin), older, 'gap-model')
+  const note = peekServerStartNote({ id: 'gap-model' } as PtySession, 'hello')
+  expect(note?.text.match(/Bridge note:/g)).toHaveLength(1)
+  expect(note?.text).toContain('a PostToolUse hook of plugin t188ok@t188local does not run as it needs in this chat')
+  expect(note?.text).toContain('the result reaches the Bridge server first')
+  note?.accepted()
+  expect(peekServerStartNote({ id: 'gap-model' } as PtySession, 'hello')).toBeNull()
+  // Without a session id (a preview of the selection) nothing is queued.
+  withClientGaps('codex', selectEngineHooks('codex', settings, plugin), older)
+  expect(peekServerStartNote({ id: 'gap-model' } as PtySession, 'hello')).toBeNull()
 })

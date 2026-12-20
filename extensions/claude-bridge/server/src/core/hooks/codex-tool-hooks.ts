@@ -68,7 +68,7 @@ export function registerCodexToolHooks(session: PtySession, incomingProtocol?: n
     merged.hooks,
     (group) => merged.sourceByMatcher.get(group) ?? { kind: 'user', client: true },
   )
-  queueHookNotices(session.id, 'codex', withClientGaps('codex', selected, session))
+  queueHookNotices(session.id, 'codex', withClientGaps('codex', selected, session, session.id))
   flushHookNotices(session)
   const signature = createHash('sha256')
     .update(
