@@ -1,7 +1,7 @@
 import type { JSX } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
-import { copyWithToast } from '../../../lib/clipboard'
+import { copyWithFeedback } from '../../../lib/clipboard'
 import styles from './TestLogPane.module.css'
 
 interface LogEntry { ts: number; level: string; msg: string }
@@ -68,7 +68,7 @@ export function TestLogPane({ serverId }: Props): JSX.Element {
 
   async function handleCopy(): Promise<void> {
     const text = entries.map(e => `${formatTime(e.ts)} [${e.level}] ${e.msg}`).join('\n')
-    await copyWithToast(text, 'Log copied')
+    await copyWithFeedback(text, 'Log copied')
   }
 
   return (

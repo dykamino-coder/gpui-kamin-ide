@@ -2,6 +2,7 @@ import type { JSX } from 'preact'
 import { activeTabId, activeSessionTitle } from '../../signals/tabs'
 import { tabActivity, pinnedTitleColors } from '../../signals/ui'
 import { activeThinkingPreview } from '../../signals/jsonl'
+import { streamRetry } from '../../signals/stream-retry'
 import { ActivityIndicator } from './ActivityIndicator'
 import { getAgentColor, resolvePinnedColor } from '../../utils/agent-color'
 
@@ -18,7 +19,7 @@ export function ActivityStrip(): JSX.Element {
     <div style="position:relative;max-width:800px;width:100%;margin:0 auto;box-sizing:border-box">
       <ActivityIndicator
         visible={!!(activity?.isWorking)}
-        text={activity?.rawTitle ?? ''}
+        text={(tabId ? streamRetry.value.get(tabId) : undefined) ?? activity?.rawTitle ?? ''}
         thinking={activeThinkingPreview.value}
         color={
           title

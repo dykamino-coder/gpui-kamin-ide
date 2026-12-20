@@ -1349,6 +1349,25 @@ pre.hljs-block::-webkit-scrollbar-corner,
 .hljs-copy-btn:hover { color: var(--text-primary); background: var(--bg-overlay) }
 .hljs-copy-btn.copied { color: var(--accent-green); border-color: var(--accent-green) }
 
+/* A finished copy is shown on the control that was clicked (lib/clipboard.ts). */
+[data-copied] { color: var(--accent-green); border-color: var(--accent-green) }
+[data-copied]::after {
+  content: attr(data-copied);
+  position: absolute;
+  bottom: calc(100% + 4px);
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  padding: 2px 6px;
+  border-radius: var(--radius-xs);
+  background: var(--bg-overlay);
+  color: var(--accent-green);
+  pointer-events: none;
+  z-index: 10;
+}
+
 /* Streaming skeleton — shown while a text-block has been opened but the
    first delta hasn't arrived yet. Matches the bubble's natural padding so
    the skeleton sits flush with the cursor that takes its place. */

@@ -93,13 +93,6 @@ export function useGlobalEscapeCancel(bridge: KaminBridgeApi): void {
             message: 'A long queued message could not be taken back whole from the host, so it was not put into the input.' })
         }))
       clearLocalQueue(tabId)
-
-      showToast({
-        type: 'info',
-        title: 'Queue restored',
-        message: `${queued.length} message${queued.length === 1 ? '' : 's'} moved back to input`,
-        duration: 2500,
-      })
       return true
     }
 

@@ -23,6 +23,7 @@ import { mcpServers } from '../signals/customize'
 import { pickedEffortByTab, tabActivity, tabWaiting, sidebarMode, activeCustomizePanel, setTabHibernation } from '../signals/ui'
 import { applyEditorSelection, seedEditorSelection } from '../signals/file-viewer'
 import { showToast } from '../signals/toasts'
+import { noteStreamRetry } from '../signals/stream-retry'
 import { beginQuestionSnapshot, endQuestionSnapshot, forgetTabQuestions, reopenQuestion, settleQuestion, showQuestion, type WidgetType } from '../signals/widgets'
 
 const QUESTION_KINDS: Record<string, WidgetType> = {
@@ -444,22 +445,9 @@ export function useBridgeListeners(
       applyStreamingDelta(tabId, d)
     }) : undefined
 
-    // Rate-limit / overload from the proxy — the CLI retries silently, so
-    // surface it as a transient toast instead of letting the chat just stall.
-    const streamStatusAt = new Map<number, number>()
-    const unsubStreamingStatus = streamingOn ? bridge.onStreamingStatus?.((_tabId: string, info) => {
-      // Debounce: a burst of retries on the same code shouldn't spam toasts.
-      const now = Date.now()
-      if (now - (streamStatusAt.get(info.code) ?? 0) < 8000) return
-      streamStatusAt.set(info.code, now)
-      const secs = info.retryAfterMs ? Math.ceil(info.retryAfterMs / 1000) : null
-      showToast({
-        type: 'info',
-        title: info.code === 429 ? 'Rate limited' : `Anthropic busy (${info.code})`,
-        message: `Claude is retrying${secs ? ` in ~${secs}s` : ''}…`,
-        duration: 6000,
-      })
-    }) : undefined
+    // Rate-limit / overload from the proxy — the CLI retries silently, so the
+    // activity strip above the input says so instead of letting the chat just stall.
+    const unsubStreamingStatus = streamingOn ? bridge.onStreamingStatus?.((tabId: string, info) => noteStreamRetry(tabId, info)) : undefined
 
     const unsubJsonlStatus = !history ? (() => {}) : bridge.onJsonlStatus((tabId: string, status: any) => {
       if (disposed || isClosedTab(tabId)) return
