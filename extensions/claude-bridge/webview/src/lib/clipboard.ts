@@ -28,15 +28,24 @@ export async function writeClipboardText(text: string): Promise<void> {
   await copyToClipboard(bridge ?? {}, text)
 }
 
-/** Copy + HONEST feedback: the success toast fires only after the write actually
- *  resolves; a rejection shows an error toast instead. Replaces the fire-and-
- *  forget `void writeClipboardText(t).catch(()=>{}); showToast(success)` pattern
- *  that claimed "Copied" even when the write failed (and the direct
- *  navigator.clipboard path, which always rejects inside the sandboxed iframe). */
-export async function copyWithToast(text: string, successTitle: string, duration = 1500): Promise<void> {
+/** Copy + HONEST feedback, only after the write actually resolved. Success is
+ *  shown on the control the user clicked (`data-copied`, theme CSS), where they
+ *  already look; a toast is only for the failure, which needs their attention
+ *  (owner's rule, 18.12: toasts only where attention is needed). */
+export async function copyWithFeedback(text: string, successTitle: string, duration = 1500): Promise<void> {
+  const control = document.activeElement instanceof HTMLElement ? document.activeElement : null
   try {
     await writeClipboardText(text)
-    showToast({ type: 'success', title: successTitle, duration })
+    if (!control?.isConnected) return
+    // The bubble is placed against the control itself.
+    const anchored = ['', 'static'].includes(getComputedStyle(control).position)
+    if (anchored) control.style.position = 'relative'
+    control.dataset.copied = successTitle
+    setTimeout(() => {
+      if (control.dataset.copied !== successTitle) return
+      delete control.dataset.copied
+      if (anchored) control.style.position = ''
+    }, duration)
   } catch {
     showToast({ type: 'error', title: 'Copy failed', message: 'Could not access clipboard' })
   }

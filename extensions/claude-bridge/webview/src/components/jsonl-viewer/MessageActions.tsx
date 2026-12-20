@@ -14,6 +14,7 @@ export function MessageActions({
   defaultName?: string
 }): JSX.Element {
   const [copied, setCopied] = useState(false)
+  const [savedTo, setSavedTo] = useState<string | null>(null)
   const resolveText = () => typeof text === 'function' ? text() : text
 
   async function handleCopy(e: MouseEvent): Promise<void> {
@@ -37,7 +38,8 @@ export function MessageActions({
     if (bridge?.saveTextAs) {
       const r = await bridge.saveTextAs(resolveText(), defaultName ?? `message-${Date.now()}.md`)
       if (r?.ok) {
-        showToast({ type: 'success', title: 'Saved', message: r.filePath ?? '', duration: 1800 })
+        setSavedTo(r.filePath ?? '')
+        setTimeout(() => setSavedTo(null), 1800)
       } else if (r?.error && r.error !== 'Cancelled') {
         showToast({ type: 'error', title: 'Save failed', message: r.error })
       }
@@ -72,10 +74,10 @@ export function MessageActions({
       <button
         type="button"
         class="msg-action-btn"
-        title="Save as file…"
+        title={savedTo !== null ? `Saved${savedTo ? ` to ${savedTo}` : ''}` : 'Save as file…'}
         onClick={handleSave}
       >
-        <i class="fas fa-floppy-disk" style="font-size:11px" />
+        <i class={savedTo !== null ? 'fas fa-check' : 'fas fa-floppy-disk'} style="font-size:11px" />
       </button>
     </span>
   )
