@@ -14,7 +14,7 @@ details are in
 - [INC-0186](runtime-issues/INC-2026-0186.md): the remaining paths are
   delivered by [#1924](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1924) and [#1932](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1932). The live gate passed for an app that is
   killed and relaunched; the app that does not come back passed in the previous
-  round. The card's status is still to be moved to done.
+  round. The card is done.
 - [INC-0176](runtime-issues/INC-2026-0176.md): in verify. A queued row with an
   attachment showed the file's local path in this round; a real folder drop is
   still not run.
