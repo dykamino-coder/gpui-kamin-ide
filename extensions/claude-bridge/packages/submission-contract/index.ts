@@ -2,6 +2,7 @@ export { withoutBridgeContext, withoutBridgeContextWhileStreaming, hasBridgeCont
 export {
   withoutPasteWrapper,
   promptDisplayText,
+  hasPromptAttachment,
   normalizePrompt,
   mainPromptText,
   isMainTranscriptRow,
