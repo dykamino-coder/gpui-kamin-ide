@@ -6,12 +6,8 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { EventEmitter } from 'node:events'
 import type { PtySession } from '../types/pty'
-import {
-  redeliverCallsMissingFromReport,
-  rejectPendingForSession,
-  sendMcpCall,
-  settleMcpResult,
-} from './session-mcp-call'
+import { rejectPendingForSession, sendMcpCall, settleMcpResult } from './session-mcp-call'
+import { reconcileReportedCalls } from './mcp-call-report'
 
 const sid = 'network-cut'
 const socket = () => {
@@ -54,7 +50,7 @@ it.each(['claude', 'codex', 'antigravity'] as const)(
     const second = socket()
     session.ws = second.ws as unknown as PtySession['ws']
     // The client's report lists the call it is still running: nothing is sent twice.
-    redeliverCallsMissingFromReport(session, new Set([`req-${engine}`]))
+    reconcileReportedCalls(session, new Set([`req-${engine}`]), undefined)
     expect(second.frames).toEqual([])
     const result = { content: [{ type: 'text', text: 'slept' }] }
     expect(settleMcpResult(sid, { type: 'mcp:response', requestId: `req-${engine}`, result } as never)).toBe(true)
@@ -79,8 +75,8 @@ it.each(['claude', 'codex', 'antigravity'] as const)(
     await vi.advanceTimersByTimeAsync(8_000)
     const second = socket()
     session.ws = second.ws as unknown as PtySession['ws']
-    redeliverCallsMissingFromReport(session, new Set())
-    redeliverCallsMissingFromReport(session, new Set())
+    reconcileReportedCalls(session, new Set(), undefined)
+    reconcileReportedCalls(session, new Set(), undefined)
     expect(second.frames.map((f) => [f.type, f.requestId])).toEqual([['mcp:call', `lost-${engine}`]])
     const result = { content: [{ type: 'text', text: 'slept' }] }
     settleMcpResult(sid, { type: 'mcp:response', requestId: `lost-${engine}`, result } as never)

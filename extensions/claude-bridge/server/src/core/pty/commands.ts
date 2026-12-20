@@ -1,5 +1,6 @@
 // Session-scoped projection of the execution owners. Never consumes BashOutput.
-import { pendingMcpCalls, redeliverCallsMissingFromReport } from './session-mcp-call'
+import { pendingMcpCalls } from './session-mcp-call'
+import { reconcileReportedCalls } from './mcp-call-report'
 import { mcpTasks } from './mcp-tasks'
 import { taskPending } from './mcp-task-record'
 import { sendToClient } from './session-io'
@@ -37,10 +38,9 @@ export function rememberCommandResult(session: PtySession, id: string, result: u
 export async function acceptCommandReport(session: PtySession, report: CommandReport): Promise<void> {
   if (!report || !Array.isArray(report.calls) || !Array.isArray(report.shells)) return
   // The client caps its list at 128; only a complete list proves absence.
-  if (report.calls.length < 128) {
-    const held = new Set(report.calls.map((call) => call?.id).filter((id): id is string => typeof id === 'string'))
-    redeliverCallsMissingFromReport(session, held)
-  }
+  const ids = report.calls.map((call) => call?.id).filter((id): id is string => typeof id === 'string')
+  const instance = typeof report.instance === 'string' && report.instance.length <= 64 ? report.instance : undefined
+  reconcileReportedCalls(session, report.calls.length < 128 ? new Set(ids) : undefined, instance)
   const key = owner(session)
   const shells = report.shells
     .slice(0, 100)

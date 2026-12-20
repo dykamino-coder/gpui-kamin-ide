@@ -39,4 +39,7 @@ export interface ShellSnapshot {
 export interface CommandReport {
   calls: Array<{ id: string; output: string }>
   shells: ShellSnapshot[]
+  /** The reporting client process (one per process, not per socket): the server
+   *  answers a call delivered to an earlier process as lost instead of running it again. */
+  instance?: string
 }
