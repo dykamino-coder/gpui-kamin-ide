@@ -35,6 +35,11 @@ export function promptDisplayText(text: string): string {
     .trim()
 }
 
+/** Whether the prompt carries an attachment reference the client appended. */
+export function hasPromptAttachment(text: string): boolean {
+  return text.split(/\r?\n/).some((line) => ATTACHMENT.test(line.trim()))
+}
+
 // Compare the whole prompt. A preview or common prefix is not a receipt.
 export function normalizePrompt(text: string): string {
   const visible = withoutPasteWrapper(withoutBridgeContext(text)).trim()
