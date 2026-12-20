@@ -9,7 +9,7 @@ import { flushHookNotices, queueConfigurationNotice } from '../hooks/hook-notice
 import type { PtySession } from '../types/pty'
 import { refusedExternalTools } from './mcp-session-catalog'
 import { CONTEXT_TAG } from '../engine/handoff'
-import { eventBus } from '../events/bus'
+import { acceptModelNotes, noteForModel, pendingModelNotes } from './model-notes'
 
 const STAGES = new Set(['spawn', 'initialize', 'tools', 'ready'])
 const STAGE_TEXT: Record<McpServerStart['stage'], string> = {
@@ -19,36 +19,17 @@ const STAGE_TEXT: Record<McpServerStart['stage'], string> = {
   ready: 'connected but is not available',
 }
 const reports = new WeakMap<PtySession, McpServerStart[]>()
-// The model's line: each new note once, in the next user turn's hidden context. By session id, so a
-// note found before the session object exists (its hooks are selected at launch) reaches it too.
-const noted = new Map<string, Set<string>>()
-const pendingLines = new Map<string, string[]>()
-eventBus.on('session:destroyed', (event) => {
-  const id = (event.data as { sessionId: string }).sessionId
-  noted.delete(id)
-  pendingLines.delete(id)
-})
-
-/** Tell the model once that something it may look for is not available in this chat (PP-3, PP-4). */
-export function noteForModel(sessionId: string, line: string): void {
-  const seen = noted.get(sessionId) ?? new Set<string>()
-  noted.set(sessionId, seen)
-  if (seen.has(line)) return
-  seen.add(line)
-  pendingLines.set(sessionId, [...(pendingLines.get(sessionId) ?? []), line])
-}
-
 /** The unavailable MCP servers and tools the model has not been told about yet; taken once delivered. */
 export function peekServerStartNote(
   session: PtySession,
   userText: string,
 ): { text: string; accepted: () => void } | null {
-  const lines = pendingLines.get(session.id)
-  if (!lines?.length || userText.trimStart().startsWith('/')) return null
+  const lines = pendingModelNotes(session.id)
+  if (!lines.length || userText.trimStart().startsWith('/')) return null
   const text = [`<${CONTEXT_TAG}>`, ...lines, `</${CONTEXT_TAG}>`].join('\n')
   return {
     text,
-    accepted: () => pendingLines.set(session.id, (pendingLines.get(session.id) ?? []).slice(lines.length)),
+    accepted: () => acceptModelNotes(session.id, lines.length),
   }
 }
 

@@ -9,7 +9,7 @@
 // This file is the skip side every engine relay imports; the offer is call-offer.ts.
 import type { PostHookRun } from '@kamin/bridge-contracts/hook-decision'
 import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
-import { noteForModel } from '../pty/mcp-start-report'
+import { noteForModel } from '../pty/model-notes'
 import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
 import { readHookOperations, type HookOperation } from '@kamin/bridge-contracts/hook-operations'
 import type { PtySession } from '../types/pty'
