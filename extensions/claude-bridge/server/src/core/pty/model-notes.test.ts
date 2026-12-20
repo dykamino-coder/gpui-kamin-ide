@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { acceptModelNotes, forgetModelNotes, noteForModel, pendingModelNotes } from './model-notes'
-import { clearHookNotices } from '../hooks/hook-notices'
+import { clearSession } from '../hooks/registry'
 
 describe('lines for the model', () => {
   it('keeps each line once per chat, in order, until it is delivered', () => {
@@ -23,7 +23,7 @@ describe('lines for the model', () => {
 
   it('forgets a chat that ended, so the same line can be told to a new chat of that id', () => {
     noteForModel('notes-d', 'gone')
-    clearHookNotices('notes-d')
+    clearSession('notes-d')
     expect(pendingModelNotes('notes-d')).toEqual([])
     noteForModel('notes-d', 'gone')
     expect(pendingModelNotes('notes-d')).toEqual(['gone'])

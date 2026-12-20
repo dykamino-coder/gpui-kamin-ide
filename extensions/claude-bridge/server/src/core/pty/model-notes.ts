@@ -1,8 +1,8 @@
 // Lines Bridge tells the model once per chat ("this is not available here"):
 // the MCP start report (PP-3) and the hook operations a client cannot run
 // (PP-4) both write here. A leaf module with no load-time work, so any hook or
-// MCP module may import it; the session's end forgets its lines through
-// clearHookNotices.
+// MCP module may import it; the session's end forgets its lines through the
+// hook registry's clearSession.
 const noted = new Map<string, Set<string>>()
 const pendingLines = new Map<string, string[]>()
 

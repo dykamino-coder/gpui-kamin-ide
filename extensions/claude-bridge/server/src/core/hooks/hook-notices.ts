@@ -9,7 +9,6 @@ import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import type { PtySession } from '../types/pty'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { trySendToClient } from '../pty/session-io'
-import { forgetModelNotes } from '../pty/model-notes'
 import { conversationIdentityStamp } from '../pty/session-conversation-identity'
 import type { HookNotice } from './hook-capabilities'
 import { UnifiedLog } from '../conversation/unified-log'
@@ -277,7 +276,6 @@ export function hookNoticeEntries(sessionId: string): JsonlEntry[] {
 /** A session ends. The chat's notices go only with its last session: a
  *  replaced one leaves them to the session that continues the chat. */
 export function clearHookNotices(sessionId: string): void {
-  forgetModelNotes(sessionId)
   const key = keyOf(sessionId)
   continuing.delete(sessionId)
   const users = holders.get(key)
