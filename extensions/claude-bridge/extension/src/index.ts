@@ -98,9 +98,8 @@ export function activate(context: vscode.ExtensionContext): void {
 
   // Each contributed webview-view (chat + the Plan/Todos/Agents side panel) is
   // its own iframe; both attach to the one BridgeHost (shared session state).
-  // Session-consuming views report visibility to the host: a hidden webview view
-  // drops postMessage (VS Code semantics), so the host records the gap per view
-  // at the dropped send and catches that view up when it's revealed.
+  // Every retained view can refuse posts while hidden. Track visibility
+  // per page so only a visible view can exhaust its catch-up attempts.
   const viewLifetimes = new ViewLifetimes()
   context.subscriptions.push(viewLifetimes)
   // A panel that refused its catch-up again and again is not fed snapshots
@@ -112,7 +111,7 @@ export function activate(context: vscode.ExtensionContext): void {
     void vscode.window.showWarningMessage(`The Bridge ${panel.name} panel is not responding.`, 'Reload')
       .then(choice => { if (choice === 'Reload') panel.reload() })
   })
-  const registerView = (viewId: string, htmlFile: string, role: WebviewRole, trackVisibility = false): void => {
+  const registerView = (viewId: string, htmlFile: string, role: WebviewRole): void => {
     const provider: vscode.WebviewViewProvider = {
       resolveWebviewView(view) {
         console.log(`[bridge] resolveWebviewView ${viewId}`)
@@ -142,18 +141,11 @@ export function activate(context: vscode.ExtensionContext): void {
         // and nothing of it stays in the extension's subscriptions
         // (view-lifetime.ts; extension teardown disposes the live views).
         const owned: { dispose(): unknown }[] = [attached]
-        // Message DELIVERY to a hidden view is refused by the host, faithfully to
-        // VS Code ("You cannot send messages to a hidden webview, even with
-        // retainContextWhenHidden enabled"), so a panel that missed entries while
-        // hidden is caught up on reveal — not by delivery-while-hidden.
-        if (trackVisibility) {
-          host.setWebviewVisible(view.webview, view.visible) // seed (visible at resolve)
-          owned.push(view.onDidChangeVisibility(() => host.setWebviewVisible(view.webview, view.visible)))
-        } else {
-          // Customize pages consume no session data (nothing to resync), but a
-          // request they sent while hidden still has to get its reply on reveal.
-          owned.push(view.onDidChangeVisibility(() => { if (view.visible) void host.flushDeferredReplies(view.webview) }))
-        }
+        // Customize also receives replayable tab events. Showing a page
+        // flushes deferred replies and recovers any missed state once.
+        const visibility = () => host.setWebviewVisible(view.webview, view.visible)
+        visibility()
+        owned.push(view.onDidChangeVisibility(visibility))
         viewLifetimes.bind(view, ...owned)
       },
     }
@@ -162,14 +154,12 @@ export function activate(context: vscode.ExtensionContext): void {
     )
   }
   host.setResyncHandler(views => sessionsBridge.resyncActive(views))
-  registerView(CHAT_VIEW_ID, "chat.html", "chat", true)
+  registerView(CHAT_VIEW_ID, "chat.html", "chat")
   // Tools panels consume the session stream too and also drop posts while hidden,
   // so each gets the same resync-on-reveal as chat.
-  for (const id of TOOLS_VIEW_IDS) registerView(id, "tools.html", "tools", true)
+  for (const id of TOOLS_VIEW_IDS) registerView(id, "tools.html", "tools")
   // Bridge's Settings/Skills/MCP/… pages, hosted inside KaminIDE's Customize as a
-  // tree of separate pages. One bundle (customize.html) per view; it self-selects
-  // the section from its iframe URL. No visibility wiring — customize consumes no
-  // session data, so it has nothing to resync.
+  // tree of separate pages. Each selects its section from the iframe URL.
   for (const id of CUSTOMIZE_VIEW_IDS) registerView(id, "customize.html", "customize")
 
   context.subscriptions.push(

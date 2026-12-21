@@ -73567,7 +73567,7 @@ function activate(context3) {
       if (choice === "Reload") panel.reload();
     });
   });
-  const registerView = (viewId, htmlFile, role, trackVisibility = false) => {
+  const registerView = (viewId, htmlFile, role) => {
     const provider = {
       resolveWebviewView(view) {
         console.log(`[bridge] resolveWebviewView ${viewId}`);
@@ -73587,14 +73587,9 @@ function activate(context3) {
         });
         if (viewId === "claudeBridgeConsoleView") permissionConsole.attach(view);
         const owned = [attached];
-        if (trackVisibility) {
-          host.setWebviewVisible(view.webview, view.visible);
-          owned.push(view.onDidChangeVisibility(() => host.setWebviewVisible(view.webview, view.visible)));
-        } else {
-          owned.push(view.onDidChangeVisibility(() => {
-            if (view.visible) void host.flushDeferredReplies(view.webview);
-          }));
-        }
+        const visibility = () => host.setWebviewVisible(view.webview, view.visible);
+        visibility();
+        owned.push(view.onDidChangeVisibility(visibility));
         viewLifetimes.bind(view, ...owned);
       }
     };
@@ -73603,8 +73598,8 @@ function activate(context3) {
     );
   };
   host.setResyncHandler((views) => sessionsBridge.resyncActive(views));
-  registerView(CHAT_VIEW_ID, "chat.html", "chat", true);
-  for (const id of TOOLS_VIEW_IDS) registerView(id, "tools.html", "tools", true);
+  registerView(CHAT_VIEW_ID, "chat.html", "chat");
+  for (const id of TOOLS_VIEW_IDS) registerView(id, "tools.html", "tools");
   for (const id of CUSTOMIZE_VIEW_IDS) registerView(id, "customize.html", "customize");
   context3.subscriptions.push(
     vscode8.commands.registerCommand("claude-bridge.openChat", openChat),
