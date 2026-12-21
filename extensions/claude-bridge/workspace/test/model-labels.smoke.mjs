@@ -12,7 +12,7 @@ const engines = [
   { id: 'antigravity', name: 'Antigravity', icon: 'fa-rocket' },
 ]
 const models = {
-  claude: ['claude-opus-5-5', 'Opus 5.5'],
+  claude: ['claude-opus-5-6', 'Opus 5.6'],
   codex: ['gpt-6.3-astra', 'GPT-6.3-Astra'],
   antigravity: ['gemini-4-hydrogen-medium', 'Gemini 4 Hydrogen'],
 }
@@ -96,6 +96,18 @@ test('model selector during delayed lists', { timeout: 30000 }, async t => {
     await page.locator('.ws-sidebar-frame').waitFor()
     await select('Toggle sessions sidebar')
     await trigger.waitFor()
+    for (const family of ['Opus', 'Sonnet']) {
+      const model = 'claude-' + family.toLowerCase() + '-5-5'
+      send({ type: 'session:started', sessionId: id, engine: 'claude', model })
+      await expectLabel(family)
+      await trigger.click()
+      await page.locator('[data-menu-row="claude"]').click()
+      const menu = page.locator('.perm-menu.visible')
+      await menu.getByText(family + ' 5.6', { exact: true }).waitFor()
+      assert.doesNotMatch(await menu.innerText(), /(?:Opus|Sonnet) 5\.5/)
+      await page.keyboard.press('Escape')
+      if (await menu.isVisible()) await page.keyboard.press('Escape')
+    }
     for (const [engine, [, name]] of Object.entries(models)) {
       show(engine)
       await expectLabel(name)

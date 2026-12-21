@@ -13,13 +13,14 @@ establish that another engine can replay a turn.
   the static extractor was unavailable. Keep the 2.1.336 declarations and
   observations attributed to that binary until independently confirmed.
 - Codex [0.179.0](https://github.com/openai/codex/releases/tag/rust-v0.179.0)
-  adds `executor_environment_id` to command execution and distinguishes
+  adds an internal `executor_environment_id` to command execution. Serde skips
+  that field, so a journal reader cannot rely on it. The protocol distinguishes
   `GatewaySpendLimitExceeded` from `StrongSessionRequired`. Keep these
   reasons distinct when diagnosing failures. The matching Rust archive and
   app-server schema supplied the new declarations.
 - Antigravity [1.6.1](https://antigravity.google/docs/changelog/) retains the
-  transcript summary fields. The binary now declares `source_steps`,
-  `agent_tool_call` and `agent_tool_result`. Check for these fields in
+  transcript summary fields. The binary adds `source_steps` and annotates the
+  existing `agent_tool_call` and `agent_tool_result` fields. Check for them in
   authenticated subagent journals before using them to link child turns.
   Bridge passes `--no-server` to keep each interactive session isolated
   from the new shared CLI server.
