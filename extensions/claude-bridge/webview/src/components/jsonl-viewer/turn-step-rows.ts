@@ -32,7 +32,8 @@ export function toolUses(entry: JsonlEntryData): ContentBlock[] {
 
 /** A message the person typed, which starts a turn. */
 export function isPromptRow(entry: JsonlEntryData): boolean {
-  return conversationRecordKind(entry) === 'human'
+  // The turn boundary pass visits every row. Leave assistant text for the step pass.
+  return (entry.type === 'user' || entry.type === 'attachment') && conversationRecordKind(entry) === 'human'
 }
 
 /** A row that stays in view: it is not a step even inside a turn. */
