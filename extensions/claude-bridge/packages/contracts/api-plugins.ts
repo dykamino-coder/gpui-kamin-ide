@@ -69,7 +69,7 @@ export interface PluginsApi {
     values: Record<string, unknown>
     sensitiveKeys: string[]
   }>
-  savePluginOptions(pluginId: string, values: Record<string, unknown>): Promise<{ ok: boolean }>
+  savePluginOptions(pluginId: string, values: Record<string, unknown>): Promise<{ ok: boolean; restartRequired?: boolean }>
   listMonitors(): Promise<
     Array<{
       id: string
