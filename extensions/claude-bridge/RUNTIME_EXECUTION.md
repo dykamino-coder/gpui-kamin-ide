@@ -46,6 +46,10 @@ merge Diagnostic PR. Отсутствие PR реализации или стр�
 - `observation` — только заранее определённая полевая проверка;
 - `none` — новых PR по задаче сейчас не требуется.
 
+## Chat diagnostics — 2026-12-22
+
+Addendum to the Bridge memory and shared-client review at `b1dc04c0f`. [INC-2026-0190](runtime-issues/INC-2026-0190.md) is an independent change in [#1964](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1964). Duplicate delivery revealed retained message bodies and previews shared across tabs. The maintainer will check isolation, bounded retention, tab reuse and the JSON saved after a focus change. No dependency on the long-message delivery branch. Earlier batch scope stays unchanged.
+
 ## Bridge client and engine fixes — 2026-12-21
 
 Batch bridge-1221, source snapshot `8a2a17150`. The owner requested integration of five local patches and one coordinated release after passing CI. All five source heads and the combined tree passed CI. Merged through [#1953](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1953) with separate commits in main. No dependency on unrelated open work.
