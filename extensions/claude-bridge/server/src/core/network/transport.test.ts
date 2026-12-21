@@ -32,6 +32,7 @@ afterEach(() => {
 
 function clearProxyEnv() {
   for (const key of [
+    'AGY_LLM_GATEWAY_PROXY_URL',
     'HTTPS_PROXY',
     'https_proxy',
     'HTTP_PROXY',
@@ -55,7 +56,7 @@ it('uses the CLI proxy environment and honors its bypass list outside streaming 
   expect(publicRoute(route, new URL('https://api.anthropic.com')).chain).toBe('CLI → direct (NO_PROXY bypass)')
   expect(JSON.stringify(publicRoute(route))).not.toMatch(/user:password|password/)
 })
-it('preserves Codex ALL_PROXY and the inherited bypass list, without applying it to other drivers', async () => {
+it('honors ALL_PROXY for Codex and Antigravity and the inherited bypass list', async () => {
   clearProxyEnv()
   vi.stubEnv('ALL_PROXY', 'http://codex.test:8080')
   vi.stubEnv('NO_PROXY', 'api.openai.com')
@@ -64,7 +65,7 @@ it('preserves Codex ALL_PROXY and the inherited bypass list, without applying it
   expect(codex.source).toBe('Environment: ALL_PROXY')
   expect(effectiveProxy(codex, new URL('https://api.openai.com'))).toBeUndefined()
   expect(effectiveProxy(codex, new URL('https://chatgpt.com'))).toBe(codex.proxy)
-  expect(antigravityTransport().proxy).toBeFalsy()
+  expect(antigravityTransport().proxy).toBe(codex.proxy)
   expect((await claudeTransport()).proxy).toBeFalsy()
 })
 it('keeps CLI verification enabled when Bridge outbound verification is disabled', async () => {
@@ -89,4 +90,39 @@ it('reports malformed proxy configuration without exposing its contents', () => 
   clearProxyEnv()
   vi.stubEnv('HTTPS_PROXY', 'invalid secret')
   expect(publicRoute(codexTransport())).toMatchObject({ enabled: true, address: 'Invalid proxy address' })
+})
+it('explains a direct Antigravity route when only HTTP_PROXY is configured', () => {
+  clearProxyEnv()
+  expect(publicRoute(antigravityTransport()).chain).toBeUndefined()
+  for (const key of ['HTTP_PROXY', 'http_proxy']) {
+    vi.stubEnv(key, 'http://user:password@private.test:8080')
+    const route = publicRoute(antigravityTransport())
+    expect(route).toMatchObject({ enabled: false, applies: false, address: null })
+    expect(route.chain).toContain('HTTPS_PROXY is unset')
+    expect(JSON.stringify(route)).not.toMatch(/password|private\.test/)
+    vi.stubEnv(key, '')
+  }
+  settings.set('httpProxy', 'http://http.test:8080')
+  expect(publicRoute(antigravityTransport()).chain).toContain('HTTPS_PROXY is unset')
+  vi.stubEnv('https_proxy', 'http://secure.test:8080')
+  expect(publicRoute(antigravityTransport())).toMatchObject({ applies: true, chain: undefined })
+  vi.stubEnv('https_proxy', '')
+  settings.set('httpsProxy', 'http://dashboard.test:8080')
+  const url = new URL('https://daily-cloudcode-pa.googleapis.com')
+  expect(publicRoute(antigravityTransport(), url)).toMatchObject({ address: 'dashboard.test:8080', applies: true })
+  vi.stubEnv('NO_PROXY', 'googleapis.com')
+  expect(publicRoute(antigravityTransport(), url).chain).toContain('NO_PROXY bypass')
+})
+it('matches agy 1.5.30 CONNECT destinations when several proxy variables are set', () => {
+  clearProxyEnv()
+  const keys = ['ALL_PROXY', 'all_proxy', 'HTTPS_PROXY', 'https_proxy', 'AGY_LLM_GATEWAY_PROXY_URL']
+  for (const [index, key] of keys.entries()) {
+    const address = 'http://user:password@proxy.test:' + (8000 + index)
+    vi.stubEnv(key, address)
+    expect(antigravityTransport().proxy).toBe(address)
+  }
+  settings.set('httpsProxy', 'http://dashboard.test:8080')
+  const route = publicRoute(antigravityTransport())
+  expect(route.source).toBe('Environment: AGY_LLM_GATEWAY_PROXY_URL')
+  expect(JSON.stringify(route)).not.toContain('password')
 })
