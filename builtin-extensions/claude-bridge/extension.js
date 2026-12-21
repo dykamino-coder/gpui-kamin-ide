@@ -15421,7 +15421,7 @@ function sortNames(list) {
     list.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
   }
 }
-function boundedDirectory(dir, remaining, deadline2) {
+function boundedDirectory(dir, remaining, deadline2, sortByPath) {
   checkTime(deadline2);
   const list = [];
   const bufferSize = Math.min(DIRECTORY_BATCH, remaining + 1);
@@ -15441,14 +15441,14 @@ function boundedDirectory(dir, remaining, deadline2) {
     throw new WalkAbort();
   }
   checkTime(deadline2);
-  if (process.platform !== "win32") sortNames(list);
+  if (sortByPath || process.platform !== "win32") sortNames(list);
   return list;
 }
 function walk(root, budget, visitor) {
   let entries2 = 0;
   let stopped = false;
   const visit = (dir, relDir) => {
-    const list = boundedDirectory(dir, budget.entries - entries2, budget.deadline);
+    const list = boundedDirectory(dir, budget.entries - entries2, budget.deadline, visitor.sortByPath);
     entries2 += list.length;
     visitor.enter?.(dir, relDir, list.map((d) => d.name));
     for (let i = 0; i < list.length; i++) {
@@ -22195,7 +22195,8 @@ function localGrep(o, budget = defaultBudget()) {
     return null;
   }
   let stdout = "";
-  const newest = o.outputMode === "files_with_matches" && o.fileWindow !== void 0 ? new NewestFiles(o.fileWindow) : void 0;
+  const filesOnly = o.outputMode === "files_with_matches";
+  const newest = filesOnly && o.fileWindow !== void 0 ? new NewestFiles(o.fileWindow) : void 0;
   function result() {
     if (!newest) return { stdout, code: stdout ? 0 : 1 };
     const ranked = newest.paths();
@@ -22209,7 +22210,7 @@ function localGrep(o, budget = defaultBudget()) {
     scratch: stat2.isDirectory() ? Buffer.allocUnsafe(Math.min(65536, budget.bytes) + 1) : void 0,
     bytes: budget.bytes,
     recordsLeft: o.contentLimit || Infinity,
-    wholeText: o.outputMode === "files_with_matches" && literal,
+    wholeText: filesOnly && literal,
     emitFile(file, mtime) {
       if (!newest) return search.emit(file + "\n");
       remaining -= Buffer.byteLength(file) + 1;
@@ -22236,6 +22237,7 @@ function localGrep(o, budget = defaultBudget()) {
     const skipDirs = excludedSubtrees(o.globs);
     const done = walk(o.searchPath, budget, {
       route: JSON.stringify(o.globs),
+      sortByPath: !filesOnly,
       retryBeforeSpawn: true,
       enter: (abs, rel, names) => {
         if (rel && names.includes(".git")) throw new WalkAbort();
@@ -22533,21 +22535,26 @@ var grep_fallback_walk_exports = {};
 __export(grep_fallback_walk_exports, {
   walkFallback: () => walkFallback
 });
-function fallbackEntries(searchPath, globs, singleFile, ordered, signal, onProgress) {
+function fallbackEntries(searchPath, globs, singleFile, ranked, ordered, signal, onProgress) {
   if (singleFile) return import_node_stream2.Readable.from([searchPath]);
-  const patterns = ordered ? [] : globs;
-  const include = patterns.filter((g) => !g.startsWith("!")).map(fastGlobPattern);
-  const exclude = patterns.filter((g) => g.startsWith("!")).map((g) => fastGlobPattern(g.slice(1)));
+  const include = [];
+  const ignore = VCS_DIRECTORIES.map((dir) => `**/${dir}/**`);
   const skippedDirs = /* @__PURE__ */ new Set();
   if (!requestsDependencies(globs)) skippedDirs.add("node_modules");
-  const ignores = exclude.map((pattern) => {
-    const name = excludedDirectory(pattern);
-    if (!name) return pattern;
-    skippedDirs.add(name);
-    return pattern + "/*";
-  });
+  for (const glob of ordered ? [] : globs) {
+    if (!glob.startsWith("!")) {
+      include.push(fastGlobPattern(glob));
+      continue;
+    }
+    const pattern = fastGlobPattern(glob.slice(1));
+    const dir = excludedDirectory(pattern);
+    if (dir) skippedDirs.add(dir);
+    ignore.push(dir ? pattern + "/*" : pattern);
+  }
   return import_fast_glob.default.stream(include.length ? include : ["**/*"], {
     cwd: searchPath,
+    // Only a file ranking can reorder parallel directory reads before pagination.
+    concurrency: ranked ? void 0 : 1,
     absolute: true,
     dot: true,
     onlyFiles: true,
@@ -22557,7 +22564,7 @@ function fallbackEntries(searchPath, globs, singleFile, ordered, signal, onProgr
     }),
     followSymbolicLinks: false,
     suppressErrors: true,
-    ignore: [...VCS_DIRECTORIES.map((d) => `**/${d}/**`), ...ignores]
+    ignore
   });
 }
 async function rankBatch2(files2, regex, newest, signal) {
@@ -22594,7 +22601,7 @@ async function walkFallback(regex, searchPath, outputMode, limit, timeoutMs, glo
     if (paths2) return { results: paths2, timedOut: expired() };
   }
   const ordered = singleFile ? null : orderedFilter(globs, searchPath);
-  const stream = fallbackEntries(searchPath, globs, singleFile, ordered, search, onProgress);
+  const stream = fallbackEntries(searchPath, globs, singleFile, !!newest, ordered, search, onProgress);
   const stop = () => {
     stream.destroy();
   };
@@ -22693,7 +22700,10 @@ function ripgrepArgs(o) {
   const args = ["--hidden", "--max-columns", String(MAX_GREP_COLUMNS)];
   for (const dir of VCS_DIRECTORIES) args.push("--glob", `!${dir}`);
   if (o.outputMode === "files_with_matches") args.push("--files-with-matches");
-  else if (o.outputMode === "count") args.push("--count");
+  else {
+    args.push("--sort", "path");
+    if (o.outputMode === "count") args.push("--count");
+  }
   if (o.caseInsensitive) args.push("-i");
   if (o.outputMode === "content" && o.showLineNumbers) args.push("-n");
   if (o.multiline) args.push("-U", "--multiline-dotall");
