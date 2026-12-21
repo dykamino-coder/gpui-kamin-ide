@@ -95,6 +95,22 @@ describe('conversation digest', { timeout: 30_000 }, () => {
     expect(digestStats.resumes).toBeGreaterThan(0)
   })
 
+  it('bounds the sidecar of a continuous answer and resumes the same turn after restart', async () => {
+    const reply = (text: string) => ({ type: 'assistant', message: { role: 'assistant', content: text } })
+    const options = { budgetBytes: 8000 }
+    fs.writeFileSync(file, lines(Array.from({ length: 256 }, () => reply('x'.repeat(2048)))))
+    await handoffFromLog(file, source, options)
+    expect(fs.statSync(sidecarOf(file)).size).toBeLessThan(fs.statSync(file).size * 2)
+    resetDigestsForTests()
+    const resumes = digestStats.resumes
+    fs.appendFileSync(file, lines([reply('end after restart')]))
+    const handoff = await handoffFromLog(file, source, options)
+    expect(digestStats.resumes).toBe(resumes + 1)
+    expect(handoff).toEqual(await readHandoff(file, source, options))
+    expect(handoff?.turns).toBe(1)
+    expect(handoff?.text).toContain('end after restart')
+  })
+
   it('a restart reads only the lines after the last checkpoint', async () => {
     fs.writeFileSync(file, lines(entries(2000)))
     await digestOf(file)
