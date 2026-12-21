@@ -242,3 +242,6 @@ pub fn run(q: &Query, cwd: &Path, control: &Control<'_>) -> Result<Outcome, Stri
 #[cfg(test)]
 #[path = "run_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod binary_tests;
