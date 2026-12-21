@@ -46,6 +46,16 @@ merge Diagnostic PR. Отсутствие PR реализации или стр�
 - `observation` — только заранее определённая полевая проверка;
 - `none` — новых PR по задаче сейчас не требуется.
 
+## Bridge client and engine fixes — 2026-12-21
+
+Batch bridge-1221, source snapshot `8a2a17150`. The owner requested integration of five local patches and one coordinated release after passing CI. Review each independently, verify the combined tree and then prepare the version bump. No dependency on unrelated open work.
+
+- [Search](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1948) — compare explicitly named small binary files with ripgrep.
+- [Network Check](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1949) — report Antigravity environment precedence.
+- [Claude plugin hooks](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1950) — refresh approved client-side result handlers.
+- [Customize](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1951) — confirm completed writes inline and support retry.
+- [INC-2026-0189](runtime-issues/INC-2026-0189.md) — [#1952](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1952) covers account observation, ordinary documentation URLs and startup refusal. The operator will check an open client after sign-in on deployment.
+
 ## Bridge connectors and Customize — 2026-12-21
 
 Source snapshot `1266cd5fa`. Standalone owner request. Both fixes passed their automated gates in main.

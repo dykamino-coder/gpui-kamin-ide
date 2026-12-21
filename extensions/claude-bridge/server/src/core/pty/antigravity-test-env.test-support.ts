@@ -119,7 +119,8 @@ afterEach(async () => {
   ;(await import('./antigravity-default-model')).resetAntigravityDefaultModelForTests()
   h.models.clear()
   vi.unstubAllEnvs()
-  fs.rmSync(root, { recursive: true, force: true })
+  // ConPTY can still hold the cwd and relay cleanup can finish during removal on Linux.
+  await fs.promises.rm(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 50 })
 }, 60_000)
 
 async function closeServers() {

@@ -153,6 +153,7 @@ export { AGY_PERMISSION_MODES } from './antigravity-launch-modes'
 const USAGE_REFRESH_MS = 60_000
 let lastUsageReadAt = 0
 import { checkedTranscript, savedTranscript } from './antigravity-transcript-path'
+import { hasAntigravitySignInLink } from './antigravity-sign-in-link'
 import { signInGraceMs, mcpLoadMs } from './antigravity-startup-limits'
 export { setAntigravitySignInGraceForTests, setAntigravityMcpLoadLimitForTests } from './antigravity-startup-limits'
 
@@ -770,13 +771,12 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   let cliExited = false
   // A fatal error detaches the client. Return composer drafts while its
   // socket can still receive receipts, before SessionEnd takes ownership.
-  const returnUnsent = (reason: string) => control?.returnQueue(false, reason)
+  const returnUnsent = (reason: string) => control?.refuseStartup(reason)
   const stopCli = () => {
     if (session && !cliExited) void killPtyAndWait(session)
   }
   // Why a chat is refused before its start:
-  // - `output`: agy printed a Google sign-in link, which only a CLI without a
-  //   usable token does;
+  // - `output`: agy printed a Google sign-in link;
   // - `token`: agy reports `authenticating` and the shared home holds no token
   //   file (agy runs with file token storage, AGY_CLI_FORCE_FILE_TOKEN_STORAGE);
   // both mean the shared account is signed out, and later chats are refused too.
@@ -792,7 +792,6 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     // Неотправленный вывод консоли (с запросом входа) отбрасывается.
     session.outputDebounce?.dispose()
     if (trigger !== 'start') observeAntigravitySignIn(false)
-    control?.nativeStatus('blocked')
     const error = trigger === 'start' ? ANTIGRAVITY_START_UNFINISHED : ANTIGRAVITY_SIGN_IN_REQUIRED
     returnUnsent(error)
     sendToClient(session.ws, {
@@ -1445,7 +1444,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       resume.resize(pty.cols, pty.rows)
       resume.output(data)
       authTail = (authTail + data).slice(-8192)
-      if (/https:\/\/(?:accounts\.google\.com|antigravity\.google)\//.test(authTail)) {
+      if (hasAntigravitySignInLink(authTail)) {
         authTail = ''
         refuseStart('output')
       }
