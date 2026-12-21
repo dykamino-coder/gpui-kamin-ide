@@ -16,8 +16,7 @@ export { activeSegmentTsByTab }
 
 /** Empty until the first compact boundary. A late answer can change an old
  *  count without moving any boundary, so reuse only a proven store prefix. */
-export const compactSegments = computed<CompactSegment[]>(() => {
-  const id = activeTabId.value
+export function compactSegmentsFor(id: string | null): CompactSegment[] {
   if (!id) return []
   const entries = jsonlEntriesByTab.value.get(id)
   if (!entries?.length) return []
@@ -45,11 +44,11 @@ export const compactSegments = computed<CompactSegment[]>(() => {
   segCache.set(id, { version, length: entries.length, segs })
   if (segCache.size > 8) segCache.delete(segCache.keys().next().value!)
   return segs
-})
+}
 
-export const activeSegmentIdx = computed<number>(() => {
-  const id = activeTabId.value
-  const segs = compactSegments.value
+export const compactSegments = computed(() => compactSegmentsFor(activeTabId.value))
+
+export function segmentIndexFor(id: string | null, segs: readonly CompactSegment[]): number {
   if (!id || segs.length === 0) return 0
   const ts = activeSegmentTsByTab.value.get(id)
   if (ts !== undefined) {
@@ -58,8 +57,10 @@ export const activeSegmentIdx = computed<number>(() => {
     // Its boundary is gone (compaction rewrote the file) — fall through to the
     // latest rather than showing an arbitrary neighbour.
   }
-  return segs.length - 1 // default: the newest conversation, always
-})
+  return segs.length - 1
+}
+
+export const activeSegmentIdx = computed(() => segmentIndexFor(activeTabId.value, compactSegments.value))
 
 // ── Full segment index (mirror index when loaded, else resident window) ─────
 // The strip renders THIS. `fromTs`/`toTs` are the TIMESTAMP range for loadSegment
