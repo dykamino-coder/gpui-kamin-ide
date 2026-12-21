@@ -61,10 +61,11 @@ export function ConversationSegmentTabs(): JSX.Element | null {
     )
   }
   if (segs.length < 2) return null
+  const dates = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
   return (
     <nav ref={rail} class={styles.rail + ' conv-seg-strip'} aria-label="Conversation history">
       {segs.map((seg, index) => {
-        const label = segmentLabel(seg, index, segs)
+        const label = segmentLabel(seg, index, segs, dates)
         return (
           <button
             key={seg.key}
@@ -90,15 +91,11 @@ export function ConversationSegmentTabs(): JSX.Element | null {
   )
 }
 
-function segmentLabel(seg: DisplaySegment, index: number, all: DisplaySegment[]): string {
+function segmentLabel(seg: DisplaySegment, index: number, all: DisplaySegment[], dates: Intl.DateTimeFormat): string {
   const start = seg.resident ? all[index - 1]?.ts : seg.fromTs
   const time = start || seg.toTs || seg.ts
   const date = time ? new Date(time) : null
   const title = seg.isLatest ? 'Current' : index === 0 ? 'Original' : 'Conversation ' + (index + 1)
   if (!date || !Number.isFinite(date.getTime())) return title
-  return (
-    title +
-    (start ? ' · from ' : ' · until ') +
-    date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
-  )
+  return title + (start ? ' · from ' : ' · until ') + dates.format(date)
 }
