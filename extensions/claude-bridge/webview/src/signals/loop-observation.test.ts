@@ -31,7 +31,7 @@ const completed = (): JsonlEntryData[] =>
     },
   ]).flat()
 
-it('shares project history between conversations without crossing connection authorities', async () => {
+it('keeps conversations independent of the number of past turns in the project', async () => {
   const { tabs } = await import('./tabs')
   const { appendJsonlEntries } = await import('./jsonl')
   const { loopObservations } = await import('./loop-observation')
@@ -39,8 +39,8 @@ it('shares project history between conversations without crossing connection aut
   appendJsonlEntries('live', [prompt('current')])
   appendJsonlEntries('history', completed())
   appendJsonlEntries('foreign', [prompt('foreign')])
-  expect(loopObservations.value.get('live')?.baseline).toEqual({ samples: 5, durationMs: 10000, toolCalls: 0 })
-  expect(loopObservations.value.get('foreign')?.baseline).toBeNull()
+  expect(loopObservations.value.get('history')?.current).toBeNull()
+  expect(loopObservations.value.get('foreign')?.current?.key).toBe('foreign')
   expect(loopObservations.value.get('live')?.current?.key).toBe('current')
 })
 

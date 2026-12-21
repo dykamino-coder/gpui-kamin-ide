@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'preact/hooks'
+import { useState } from 'preact/hooks'
 import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
 import { loopObservations } from '../../signals/loop-observation'
 import { tabJsonlLive } from '../../signals/agents'
@@ -25,7 +25,6 @@ export function LiveLoopWarning({ bridge, tabId }: Pick<Props, 'bridge' | 'tabId
 }
 
 export function LoopWarning({ bridge, tabId, connected, working }: Props) {
-  const [now, setNow] = useState(Date.now)
   const [dismissed, setDismissed] = useState<ReadonlySet<string>>(() => new Set())
   const observation = loopObservations.value.get(tabId)
   const waiting =
@@ -38,13 +37,7 @@ export function LoopWarning({ bridge, tabId, connected, working }: Props) {
     tabJsonlLive.value.has(tabId) &&
     archivedViewTs(tabId) === undefined &&
     !activeSegmentTsByTab.value.has(tabId)
-  useEffect(() => {
-    if (!live) return
-    setNow(Date.now())
-    const timer = setInterval(() => setNow(Date.now()), 5000)
-    return () => clearInterval(timer)
-  }, [live, tabId, observation?.current?.key])
-  const reason = loopSignal(observation?.current ?? null, observation?.baseline ?? null, now, live)
+  const reason = loopSignal(observation?.current ?? null, Date.now(), live)
   const key = `${tabId}:${observation?.current?.key ?? ''}`
   if (!reason || dismissed.has(key)) return null
   const dismiss = () =>
@@ -57,11 +50,7 @@ export function LoopWarning({ bridge, tabId, connected, working }: Props) {
   const text =
     reason === 'repeated-errors'
       ? 'The same tool error has repeated at least 3 times.'
-      : reason === 'repeated-calls'
-        ? 'The same tool call has repeated at least 4 times.'
-        : reason === 'many-calls'
-          ? 'This turn has used over 2.5× the usual number of tools for this project.'
-          : 'This turn has taken over 2.5× the usual time for this project.'
+      : 'The same tool call has repeated at least 4 times.'
   return (
     <div class={styles.notice} role="status" aria-live="polite">
       <span>{text} You can interrupt if it seems stuck.</span>

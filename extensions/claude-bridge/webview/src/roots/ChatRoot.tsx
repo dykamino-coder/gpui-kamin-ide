@@ -109,10 +109,7 @@ export function ChatRoot({ aboveInput }: { aboveInput?: ComponentChildren } = {}
     <Fragment>
       <div style={COLUMN}>
         <ChatHeaderStrip />
-        {/* Compact-segment tabs (Current · from … ) — sits above the scrollable
-            chat so it stays visible; self-hides when there are no compactions. */}
-        <ConversationSegmentTabs />
-        <ContentArea>
+        <ContentArea navigation={<ConversationSegmentTabs />}>
           <ChatPanelContents />
         </ContentArea>
         <ActivityStrip />
