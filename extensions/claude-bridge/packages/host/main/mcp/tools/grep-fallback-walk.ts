@@ -10,7 +10,7 @@ import { NewestFiles } from './file-order'
 import { isLiteral } from './local-search/rg-regex'
 import { matchFile } from './grep-fallback-file'
 
-function fallbackEntries(searchPath: string, globs: string[], singleFile: boolean, ordered: ReturnType<typeof orderedFilter>, signal: AbortSignal, onProgress?: () => void): Readable {
+function fallbackEntries(searchPath: string, globs: string[], singleFile: boolean, ranked: boolean, ordered: ReturnType<typeof orderedFilter>, signal: AbortSignal, onProgress?: () => void): Readable {
   if (singleFile) return Readable.from([searchPath])
   const patterns = ordered ? [] : globs
   const include = patterns.filter((g) => !g.startsWith('!')).map(fastGlobPattern)
@@ -27,6 +27,8 @@ function fallbackEntries(searchPath: string, globs: string[], singleFile: boolea
   })
   return fg.stream(include.length ? include : ['**/*'], {
     cwd: searchPath,
+    // Only a file ranking can reorder parallel directory reads before pagination.
+    ...(ranked ? {} : { concurrency: 1 }),
     absolute: true,
     dot: true,
     onlyFiles: true,
@@ -101,7 +103,7 @@ export async function walkFallback(
     if (paths) return { results: paths, timedOut: expired() }
   }
   const ordered = singleFile ? null : orderedFilter(globs, searchPath)
-  const stream = fallbackEntries(searchPath, globs, singleFile, ordered, search, onProgress)
+  const stream = fallbackEntries(searchPath, globs, singleFile, !!newest, ordered, search, onProgress)
   const stop = (): void => { stream.destroy() }
   search.addEventListener('abort', stop, { once: true })
   try {

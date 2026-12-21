@@ -111,5 +111,10 @@ describe('directory read limits', () => {
       dir: () => true, file: (_, rel) => void seen.push(rel),
     })).toBe(true)
     expect(seen).toEqual(fs.readdirSync(root, { withFileTypes: true }).map(entry => entry.name))
+    const sorted: string[] = []
+    expect(walk(root, unlimited(), {
+      sortByPath: true, dir: () => true, file: (_, rel) => void sorted.push(rel),
+    })).toBe(true)
+    expect(sorted).toEqual(['A2', 'a', 'z', 'я', '\uE000', '😃'])
   })
 })

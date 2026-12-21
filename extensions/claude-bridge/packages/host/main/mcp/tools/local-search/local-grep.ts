@@ -8,7 +8,7 @@
 // - transcode BOM-marked UTF-16 as ripgrep does. Other BOM, NUL or invalid UTF-8 files
 //   are delegated on a potential match to preserve ripgrep's output;
 // - each file's block of output is ripgrep's byte for byte; the order of
-//   files is the walk's (walk.ts), as ripgrep's own parallel order is arbitrary.
+//   content and counts follow the sorted directory walk used by --sort path.
 // Returns null whenever ripgrep must run.
 import fs from 'node:fs'
 import path from 'node:path'
@@ -177,6 +177,7 @@ export function localGrep(o: LocalGrepOptions, budget: WalkBudget = defaultBudge
     const skipDirs = excludedSubtrees(o.globs)
     const done = walk(o.searchPath, budget, {
       route: JSON.stringify(o.globs),
+      sortByPath: o.outputMode !== 'files_with_matches',
       retryBeforeSpawn: true,
       enter: (abs, rel, names) => {
         if (rel && names.includes('.git')) throw new WalkAbort()
