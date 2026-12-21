@@ -18,8 +18,8 @@ const iconMap: Record<string, string> = {
 
 export function ConnectorItem({ server, isActive, onClick }: Props): JSX.Element {
   const icon = iconMap[server.type] ?? 'fa-plug'
-  const dotStatus = server.status === 'connecting' ? 'testing' : server.status
-  const descText = server.status === 'connecting'
+  const dotStatus = server.onDemand ? 'onDemand' : server.status
+  const descText = server.onDemand ? `On demand · ${server.tools.length} tools` : server.status === 'connecting'
     ? 'testing...'
     : server.error
       ? server.error

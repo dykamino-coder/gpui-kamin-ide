@@ -75,6 +75,13 @@ it('names a server that dies of a missing dependency before initialize, with its
   expect(report.reason).toContain("Cannot find module 'zod'")
 })
 
+it('keeps a missing profile diagnosis instead of trailing setup instructions', async () => {
+  const report = await start(process.execPath, `console.error('Configuration file not found: private.env')
+    console.error('Setup instructions follow'); process.exitCode = 1`)
+  expect(report.reason).toContain('Missing configuration')
+  expect(report.reason).not.toMatch(/private\.env|Setup instructions/)
+})
+
 it('names a tools/list failure at the tools stage', async () => {
   const report = await start(process.execPath, ANSWERS.replace('TOOLS', `send({ jsonrpc: '2.0', id: msg.id, error: { code: -32603, message: 'index not built' } })`))
   expect(report).toMatchObject({ stage: 'tools', ok: false })

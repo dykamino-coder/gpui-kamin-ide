@@ -22,7 +22,9 @@ export function ConnectorsList({ servers, filter, selectedId, onSelect }: Props)
   // Ошибки — отдельно от спящих lazy-серверов: красная точка с OAuth/ECONNREFUSED
   // тонула в списке «disconnected», где остальные просто ждут первого вызова.
   const errored = rest.filter((s) => !!s.error || s.status === 'error')
-  const sleeping = rest.filter((s) => !s.error && s.status !== 'error')
+  const idle = rest.filter((s) => !s.error && s.status !== 'error')
+  const onDemand = idle.filter(s => s.onDemand)
+  const sleeping = idle.filter(s => !s.onDemand)
 
   const showBuiltin = !q || 'user tools'.includes(q)
 
@@ -53,6 +55,14 @@ export function ConnectorsList({ servers, filter, selectedId, onSelect }: Props)
               isActive={selectedId === s.id}
               onClick={() => onSelect(s.id)}
             />
+          ))}
+        </ConnectorGroup>
+      )}
+
+      {onDemand.length > 0 && (
+        <ConnectorGroup title="On demand">
+          {onDemand.map(s => (
+            <ConnectorItem key={s.id} server={s} isActive={selectedId === s.id} onClick={() => onSelect(s.id)} />
           ))}
         </ConnectorGroup>
       )}

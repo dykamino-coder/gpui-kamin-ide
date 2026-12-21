@@ -22,6 +22,9 @@ export async function httpFailure(state: McpServerState, res: Response): Promise
       if (typeof parsed?.error?.code === 'number') return { error: parsed.error }
     } catch { /* not JSON-RPC */ }
   }
+  if (res.status === 421 && /invalid host header/i.test(text)) {
+    throw new HttpStatusError(421, 'Invalid Host header. Check the connector URL and the allowed hosts on the MCP service or reverse proxy.')
+  }
   throw new HttpStatusError(res.status, text)
 }
 

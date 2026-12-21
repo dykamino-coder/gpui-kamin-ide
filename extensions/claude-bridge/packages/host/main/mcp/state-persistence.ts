@@ -76,9 +76,13 @@ export async function mutateClaudeJson(
   try {
     const raw = await fs.promises.readFile(claudeJsonPath, 'utf-8')
     parsed = JSON.parse(raw)
-  } catch { /* fresh file */ }
-  if (!parsed || typeof parsed !== 'object') parsed = {}
-  if (!parsed.mcpServers || typeof parsed.mcpServers !== 'object') parsed.mcpServers = {}
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw new Error('Cannot safely read ~/.claude.json')
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Invalid ~/.claude.json')
+  if (parsed.mcpServers === undefined) parsed.mcpServers = {}
+  if (!parsed.mcpServers || typeof parsed.mcpServers !== 'object' || Array.isArray(parsed.mcpServers))
+    throw new Error('Invalid mcpServers in ~/.claude.json')
   mutate(parsed.mcpServers, parsed)
   await fs.promises.writeFile(claudeJsonPath, JSON.stringify(parsed, null, 2), 'utf-8')
 }
@@ -100,7 +104,16 @@ export function loadToolSchemaCache(): Record<string, CachedToolSchema[]> {
     const toolSchemaCacheFile = bridgeStatePath('mcp-tool-schemas.json')
     const parsed: unknown = JSON.parse(fs.readFileSync(toolSchemaCacheFile, 'utf8'))
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      return parsed as Record<string, CachedToolSchema[]>
+      // A partial entry must trigger discovery, never hide a connector or
+      // break publication of the other servers in the same snapshot.
+      const valid: Record<string, CachedToolSchema[]> = Object.create(null)
+      for (const [key, tools] of Object.entries(parsed)) {
+        if (Array.isArray(tools) && tools.length && tools.every(t =>
+          t && typeof t.name === 'string' && t.name.trim() && typeof t.description === 'string' &&
+          t.inputSchema && typeof t.inputSchema === 'object' && !Array.isArray(t.inputSchema)
+        )) valid[key] = tools
+      }
+      return valid
     }
   } catch { /* нет кэша / бит — первый коннект пересоздаст */ }
   return {}
