@@ -5,7 +5,6 @@
 import { BridgeHttp, bridgeHttpBase, type HttpAnswer, type RouteArgs } from '@kamin/bridge-client/transport/http'
 import type { HttpRouteName } from '@kamin/bridge-contracts/http-routes'
 import { ipcMain, type IpcMainInvokeEvent } from '@kaminide/host-compat'
-import fs from 'fs'
 import { editHook, type HookDraft } from './hook-edit'
 import os from 'os'
 import path from 'path'
@@ -14,8 +13,8 @@ import { bridgeStatePath } from '../bridge-state'
 import { getHookApprovalReviewMarker, listPendingHookApprovals } from './plugins/handlers-install'
 import { readEffectivePluginManifestSync } from '../plugin-helpers'
 import { findPluginManifest } from '../plugins/manifest-file'
-import type { ForceSyncContext as HooksIpcContext } from '../sync/force-sync'
-import { publishHookReview } from '../sync/publish-hook-review'
+import { forceSync, type ForceSyncContext as HooksIpcContext } from '../sync/force-sync'
+import { homeSyncSettings } from '../sync/home-sync'
 import { refreshComponents } from '../sync/sync-client'
 
 export type { HooksIpcContext }
@@ -69,17 +68,11 @@ function readHooksAtPath(filePath: string): Record<string, MinimalMatcher[]> | n
 function loadEnabledPluginsHost(): Array<{ pluginId: string; installPath: string }> {
   try {
     const installedFile = path.join(os.homedir(), '.claude', 'plugins', 'installed_plugins.json')
-    if (!fs.existsSync(installedFile)) return []
-    const parsed = JSON.parse(fs.readFileSync(installedFile, 'utf-8')) as {
-      plugins?: Record<string, Array<{ installPath?: string }>>
-    }
-    const settingsFile = USER_SETTINGS
+    const parsed = readJsonObject(installedFile)
     let enabledMap: Record<string, boolean> = {}
     try {
-      if (fs.existsSync(settingsFile)) {
-        enabledMap = (JSON.parse(fs.readFileSync(settingsFile, 'utf-8')) as { enabledPlugins?: Record<string, boolean> }).enabledPlugins ?? {}
-      }
-    } catch { /* ignore */ }
+      enabledMap = readJsonObject(USER_SETTINGS).enabledPlugins ?? {}
+    } catch { /* default to the manifest */ }
     const out: Array<{ pluginId: string; installPath: string }> = []
     for (const [key, entries] of Object.entries(parsed.plugins ?? {})) {
       if (enabledMap[key] === false) continue
@@ -101,43 +94,35 @@ function loadEnabledPluginsHost(): Array<{ pluginId: string; installPath: string
 
 function readPluginHooksHost(installPath: string): Record<string, MinimalMatcher[]> | null {
   // 1. The manifest in any format (plugins/manifest-file.ts), then the standard paths.
-  const manifestFile = findPluginManifest(installPath)?.file
-  for (const cand of [
-    ...(manifestFile ? [manifestFile] : []),
-    path.join(installPath, 'plugin.json'),
+  const manifest = findPluginManifest(installPath)?.file
+  const manifests = [...(manifest ? [manifest] : []), path.join(installPath, 'plugin.json')]
+  const refs: string[][] = []
+  for (const file of [
+    ...manifests,
     path.join(installPath, 'hooks.json'),
     path.join(installPath, '.claude-plugin', 'hooks.json'),
-    // Canonical CLI convention — most plugins (redact, etc.) ship hooks here.
     path.join(installPath, 'hooks', 'hooks.json'),
   ]) {
-    const hooks = readHooksAtPath(cand)
-    if (hooks && Object.keys(hooks).length > 0) return hooks
-  }
-  // 2. Manifest-declared `hooks` field as a path string or array of paths
-  //    (CLI: manifest.hooks accepts inline objects OR file references).
-  for (const mp of [...(manifestFile ? [manifestFile] : []), path.join(installPath, 'plugin.json')]) {
-    if (!fs.existsSync(mp)) continue
     try {
-      const m = JSON.parse(fs.readFileSync(mp, 'utf-8'))
-      const hooksField = m?.hooks
-      if (typeof hooksField === 'string') {
-        const refPath = path.isAbsolute(hooksField) ? hooksField : path.join(installPath, hooksField)
-        const hooks = readHooksAtPath(refPath)
-        if (hooks && Object.keys(hooks).length > 0) return hooks
-      } else if (Array.isArray(hooksField)) {
-        const merged: Record<string, MinimalMatcher[]> = {}
-        for (const ref of hooksField) {
-          if (typeof ref !== 'string') continue
-          const refPath = path.isAbsolute(ref) ? ref : path.join(installPath, ref)
-          const hooks = readHooksAtPath(refPath)
-          if (!hooks) continue
-          for (const [evt, matchers] of Object.entries(hooks)) {
-            merged[evt] = (merged[evt] ?? []).concat(matchers)
-          }
-        }
-        if (Object.keys(merged).length > 0) return merged
+      const { hooks } = readJsonObject(file)
+      if (hooks && typeof hooks === 'object' && !Array.isArray(hooks) && Object.keys(hooks).length) return hooks
+      // Preserve inline hooks' precedence over manifest file references.
+      if (manifests.includes(file)) {
+        if (typeof hooks === 'string') refs.push([hooks])
+        else if (Array.isArray(hooks)) refs.push(hooks)
       }
-    } catch { /* malformed manifest — skip */ }
+    } catch { /* skip malformed manifests */ }
+  }
+  for (const group of refs) {
+    const merged: Record<string, MinimalMatcher[]> = {}
+    for (const ref of group) {
+      if (typeof ref !== 'string') continue
+      const hooks = readHooksAtPath(path.resolve(installPath, ref))
+      for (const [event, matchers] of Object.entries(hooks ?? {})) {
+        if (Array.isArray(matchers)) (merged[event] ??= []).push(...matchers)
+      }
+    }
+    if (Object.keys(merged).length) return merged
   }
   return null
 }
@@ -184,6 +169,10 @@ function bridgeCall<N extends HttpRouteName>(ctx: HooksIpcContext, name: N, ...a
   if (!cfg?.serverUrl || !cfg?.token) throw new Error('Server URL or token not configured')
   const token = cfg.token
   return new BridgeHttp(bridgeHttpBase(cfg.serverUrl), undefined, { bearer: () => token, timeoutMs: 15_000 }).call(name, ...args)
+}
+
+function hookFailure(err: unknown) {
+  return { ok: false, error: err instanceof Error ? err.message : String(err) }
 }
 
 export function registerHooksIPC(ctx: HooksIpcContext): void {
@@ -236,7 +225,7 @@ export function registerHooksIPC(ctx: HooksIpcContext): void {
       if (!response.ok) throw new Error('Bridge returned ' + response.status)
       return { ok: true }
     } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+      return hookFailure(err)
     }
   })
 
@@ -275,7 +264,7 @@ export function registerHooksIPC(ctx: HooksIpcContext): void {
       await syncHookConfig()
       return { ok: true, restartRequired: true }
     } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+      return hookFailure(err)
     }
   })
 
@@ -289,7 +278,7 @@ export function registerHooksIPC(ctx: HooksIpcContext): void {
       await syncHookConfig()
       return { ok: true, restartRequired: true }
     } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+      return hookFailure(err)
     }
   })
 
@@ -335,7 +324,7 @@ export function registerHooksIPC(ctx: HooksIpcContext): void {
       }
       return r.data
     } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+      return hookFailure(err)
     }
   })
 
@@ -344,10 +333,9 @@ export function registerHooksIPC(ctx: HooksIpcContext): void {
 
   ipcMain.handle('hooks:get-plugin-approval', async (_e, pluginId: string) => {
     try {
-      const approvalsFile = bridgeStatePath('plugin-hook-approvals.json')
-      if (!fs.existsSync(approvalsFile)) return { approved: false, hashes: [] }
-      const parsed = JSON.parse(fs.readFileSync(approvalsFile, 'utf-8')) as Record<string, string[]>
-      return { approved: !!parsed[pluginId], hashes: parsed[pluginId] ?? [] }
+      const hashes = readJsonObject(bridgeStatePath('plugin-hook-approvals.json'))[pluginId]
+      if (Array.isArray(hashes)) return { approved: true, hashes }
+      return { approved: false, hashes: [] }
     } catch {
       return { approved: false, hashes: [] }
     }
@@ -360,9 +348,15 @@ export function registerHooksIPC(ctx: HooksIpcContext): void {
       const parsed = readJsonObject(approvalsFile)
       parsed[pluginId] = [...new Set([...hashes, ...(reviewMarker ? [reviewMarker] : [])])]
       writeJsonAtomic(approvalsFile, parsed)
-      return await publishHookReview(ctx)
+      // A previous upload can predate the review. Refresh both user and project snapshots.
+      const cfg = ctx.configStore.get()
+      if (!cfg?.serverUrl || !cfg.token) return { ok: true }
+      const result = await forceSync(ctx)
+      if (!result.ok) return { ok: false, error: 'Saved locally. ' + result.error }
+      const { enabled, off } = homeSyncSettings()
+      return { ok: true, restartRequired: enabled && !off.includes('plugins') }
     } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+      return hookFailure(err)
     }
   })
 
@@ -381,7 +375,7 @@ export function registerHooksIPC(ctx: HooksIpcContext): void {
       await syncHookConfig()
       return { ok: true, restartRequired: true }
     } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+      return hookFailure(err)
     }
   })
 }
