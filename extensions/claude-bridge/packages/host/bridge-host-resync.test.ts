@@ -47,7 +47,7 @@ afterEach(() => { vi.useRealTimers() })
 
 const settle = async () => { for (let i = 0; i < 40; i++) await new Promise((resolve) => setImmediate(resolve)) }
 
-function stand() {
+function stand(role: 'chat' | 'customize' = 'chat') {
   const page: Frame[] = []
   const state = { refusing: true }
   // A slow page: it takes small live notices, refuses transcript and catch-up frames.
@@ -64,7 +64,7 @@ function stand() {
   }
   const host = Object.assign(Object.create(BridgeHost.prototype), {
     webviews: new Set([view]),
-    webviewRoles: new Map([[view, 'chat']]),
+    webviewRoles: new Map([[view, role]]),
     resync: new ResyncTracker(),
     invokeDiagnostics: { setHidden: () => {} },
     deferredReplies: { phases: () => [], take: () => [] },
@@ -141,6 +141,28 @@ it('only a resync the view took completely re-arms the next one', async () => {
   f.host.broadcast('jsonl-entries', 'a', [{ uuid: 'later' }])
   await settle()
   expect(f.resyncs).toHaveLength(3)
+})
+
+it('does not retry a hidden Customize page and catches up once on reveal', async () => {
+  const f = stand('customize')
+  const flush = vi.spyOn(f.host, 'flushDeferredReplies')
+  f.host.setWebviewVisible(f.view as never, false)
+  for (let i = 0; i < 5; i++) {
+    f.host.broadcast('tab:list-changed', [{ id: 'a' }], i)
+    f.host.broadcast('session:submission', 'a', { id: 'm' + i, state: 'read' })
+    await settle()
+    vi.advanceTimersByTime(60_000)
+  }
+  expect(f.view.postMessage).not.toHaveBeenCalled()
+  expect(f.resyncs).toHaveLength(0)
+  expect(f.stalled).not.toHaveBeenCalled()
+  f.state.refusing = false
+  f.host.setWebviewVisible(f.view as never, true)
+  await settle()
+  expect(flush).toHaveBeenCalledOnce()
+  expect(f.resyncs).toHaveLength(1)
+  expect(f.page.filter(frame => frame.channel === 'tab:list-changed')).toHaveLength(1)
+  expect(f.page.some(frame => frame.channel === 'jsonl-entries')).toBe(false)
 })
 
 function sizedStand() {
