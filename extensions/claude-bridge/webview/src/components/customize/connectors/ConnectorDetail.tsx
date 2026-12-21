@@ -109,7 +109,7 @@ export function ConnectorDetail({ server, onRemoved, onEdit }: Props): JSX.Eleme
 
         <div class={styles.meta} style="margin-top:8px;">
           <ConnectorStatusDot status={currentStatusDot as any} />
-          <span>{currentStatusText}</span>
+          <span role="status">{currentStatusText}</span>
         </div>
       </div>
 
