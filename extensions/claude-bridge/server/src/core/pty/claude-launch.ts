@@ -22,11 +22,12 @@ import { lifecycleLog } from '../logging/lifecycle'
 import { attachSessionJsonlWatcher } from './session-jsonl-wiring'
 import { ensureSegmentTranscript } from '../conversation/conversation'
 import { sendToClient, attachStartupAutoResponder, attachOutputDebounce } from './session-io'
+import { refreshClaudePostHooks } from '../hooks/claude-live-post'
 import { HOOK_RELAY_TOKEN_ENV } from '../hooks/command-relay'
 import { buildSessionEnv as buildEnv, modelForResume } from './session-env'
 import { watchSessionStatusLine } from './session-statusline'
 import { buildSessionClaudeArgs } from './session-plugin-args'
-import { writeSessionSettings, writeSessionClaudeMd, applySyncData, refreshSessionSkills } from './session-settings'
+import { writeSessionSettings, writeSessionClaudeMd, applySyncData } from './session-settings'
 import {
   noteSyncedInstructionsUpdated,
   recordInitialSyncedInstructions,
@@ -92,9 +93,7 @@ export const claudeDriver: EngineDriver = {
     retainOnRefreshFailure: true,
     refresh: (session) => {
       if (session.bearerHash) {
-        refreshSessionSkills(session.settingsDir, session.bearerHash, session.cwd, (source, error) =>
-          queueConfigurationNotice(session, source, error),
-        )
+        refreshClaudePostHooks(session)
         applySyncData(session.settingsDir, session.bearerHash, session.cwd, (source, error) =>
           queueConfigurationNotice(session, source, error),
         )

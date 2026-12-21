@@ -169,18 +169,9 @@ export function writeSessionSettings(
   // The synced copies are the ones that actually exist in the container —
   // the client uploads its ~/.claude/settings.json (and the project's) to
   // the per-token sync dir; container-local paths are empty by design.
-  const syncedSettingsFiles: string[] = []
-  if (bearerHash) {
-    syncedSettingsFiles.push(path.join(getUserSyncDir(bearerHash), 'settings.json'))
-    if (userCwd) {
-      syncedSettingsFiles.push(path.join(getProjectSyncDir(bearerHash, userCwd), 'settings.json'))
-    }
-  }
-  const merged = mergeAllHooks(
-    userCwd,
-    syncedSettingsFiles,
-    bearerHash ? path.join(getUserSyncDir(bearerHash), 'plugins.json') : undefined,
-  )
+  const snapshot = bearerHash ? userConfigSnapshot(bearerHash, userCwd) : undefined
+  const syncedSettingsFiles = snapshot?.settings ?? []
+  const merged = mergeAllHooks(userCwd, syncedSettingsFiles, snapshot?.plugins)
   // Inject bridge-owned status hooks (deterministic session state — see
   // hooks/bridge-status-hooks.ts). Appended AFTER the user/project/plugin merge
   // so both coexist: the CLI runs every matcher for an event, and these no-op

@@ -357,7 +357,11 @@ export class BridgeHost {
     ipcMain.handle('submission:draft', (_event: unknown, tabId: unknown, id: unknown) =>
       typeof tabId === 'string' && typeof id === 'string' ? submissions.submissionDraft(tabId, id) ?? null : null)
     registerSkillsAgentsIPC({ getTabManager: () => this.tabManager, getUserCwd })
-    registerHooksIPC({ configStore: this.configStore })
+    const getProjectPaths = () => {
+      const cwd = getUserCwd()
+      return [...this.tabManager.getDistinctCwds(), ...(cwd ? [cwd] : [])]
+    }
+    registerHooksIPC({ configStore: this.configStore, getProjectPaths })
     registerMcpIPC({
       getMcpServerManager: () => this.mcpManager,
       openUrlInBrowser: async (url: string) => { if (await vscode.env.openExternal(vscode.Uri.parse(url)) === false) throw new Error('Authorization page was not opened') },
@@ -415,11 +419,7 @@ export class BridgeHost {
     this.cancelMarketplaceStartup = registerMarketplaceIPC(() => this.sink, reloadPlugins)
     this.releaseLogs = registerLogsIPC(this.sink)
     registerSyncIPC({
-      configStore: this.configStore, storageDir: context.globalStorageUri.fsPath, notices: !!opts.ownMachine,
-      getProjectPaths: () => {
-        const cwd = getUserCwd()
-        return [...this.tabManager.getDistinctCwds(), ...(cwd ? [cwd] : [])]
-      },
+      configStore: this.configStore, getProjectPaths, storageDir: context.globalStorageUri.fsPath, notices: !!opts.ownMachine,
     })
     registerCoreIpc(context, this.configStore, this.tabManager)
 
