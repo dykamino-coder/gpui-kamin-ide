@@ -278,7 +278,7 @@ export function JsonlViewer(): JSX.Element {
     (segment == null ? 'live' : 'archived:' + segment.fromTs + ':' + segment.toTs) +
     '|' +
     ((currentTabId && activeSegmentTsByTab.value.get(currentTabId)) || '')
-  const { containerRef } = useChatScrollPin(currentTabId ?? undefined, currentEntries, onNearTop, shownSegment)
+  const { containerRef, reader } = useChatScrollPin(currentTabId ?? undefined, currentEntries, onNearTop, shownSegment)
   // The page's own timeline of this render: build + commit, markdown, layout.
   useLayoutEffect(() => {
     renderCommitted(renderStart, drawnRowsRef.current)
@@ -436,7 +436,7 @@ export function JsonlViewer(): JSX.Element {
   const { hiddenSystemCount, hasPending, ver } = display
   const timeline = useHistoryProjection(currentTabId ?? '', currentEntries, segs, segIdx, structureVersion, display, renderCap, segment?.toTs)
   const { rows: displayedEntries, folds } = timeline
-  const viewport = useHistoryWindow(containerRef, currentTabId ?? '', shownSegment, displayedEntries, renderCap, atBottom)
+  const viewport = useHistoryWindow(containerRef, reader, currentTabId ?? '', shownSegment, displayedEntries, renderCap, atBottom)
   useLayoutEffect(() => setShownFolds(uuid => foldHolding(folds, uuid)), [folds])
 
   const replayPct = currentTabId ? replayProgressByTab.value.get(currentTabId) : undefined
@@ -538,14 +538,8 @@ export function JsonlViewer(): JSX.Element {
           <EmptyState title="No messages yet." />
         ) : (
           (() => {
-            type Prepared = {
-              entry: JsonlEntryData
-              rendered: any
-              isAssistant: boolean
-            }
-
             // `visibleMerged` (segment-scoped, visibility-filtered, interrupt/skip
-            // flagged) and `ver` come from the cached render model above. Mount only
+            // flagged) and `ver` come from the cached render model above. Mount
             // only drawable rows in the current viewport with a margin on
             // both sides, so a huge session doesn't build
             // thousands of DOM nodes in one synchronous pass. A row that renders
@@ -590,11 +584,12 @@ export function JsonlViewer(): JSX.Element {
             const hiddenCount = win.start
             hiddenCountRef.current = hiddenCount || Number(timeline.earlier)
             drawnRowsRef.current = win.drawn.length
-            const prepared: Prepared[] = win.drawn.map(({ index, value }) => {
+            const prepared = win.drawn.map(({ index, value }) => {
               const e = displayedEntries[index]!
               // tool_group renders as an assistant-styled card, so treat it the
               // same for the merge-chain logic below.
               return {
+                index,
                 entry: e,
                 rendered: value,
                 isAssistant: e.type === 'assistant' || e.type === 'tool_group',
@@ -626,17 +621,13 @@ export function JsonlViewer(): JSX.Element {
             // assistant entry AND everything after it — the CLI appends trailing
             // attachment/system rows, so the response isn't necessarily the very
             // last entry.
-            const liveEntries = new Set<unknown>()
-            {
-              let li = -1
-              for (let i = prepared.length - 1; i >= 0; i--) {
-                if (prepared[i]!.isAssistant) {
-                  li = i
-                  break
-                }
+            let liveFrom = prepared.at(-1)?.index ?? 0
+            for (let i = prepared.length - 1; i >= 0; i--) {
+              const row = prepared[i]!
+              if (row.isAssistant) {
+                liveFrom = row.index
+                break
               }
-              const from = li >= 0 ? li : prepared.length - 1
-              for (let i = Math.max(0, from); i < prepared.length; i++) liveEntries.add(prepared[i]!.entry)
             }
 
             // Group consecutive assistant-like entries into a single container
@@ -662,7 +653,7 @@ export function JsonlViewer(): JSX.Element {
                       const mergeBottom = ri < run.length - 1
                       const cls = [
                         styles.entryWrapper,
-                        rp.entry.__streaming || liveEntries.has(rp.entry) ? styles.liveEntry : '',
+                        rp.entry.__streaming || rp.index >= liveFrom ? styles.liveEntry : '',
                         mergeTop ? 'asst-merge-top' : '',
                         mergeBottom ? 'asst-merge-bottom' : '',
                       ]
@@ -677,7 +668,7 @@ export function JsonlViewer(): JSX.Element {
                         <div
                           key={rp.entry.message?.id ?? rp.entry.uuid ?? (rp.entry as { _ord?: number })._ord ?? ri}
                           class={cls}
-                          data-history-end={timeline.endOf(rp.entry)} data-row-key={rowKey(rp.entry) ?? undefined}
+                          data-history-index={rp.index} data-history-end={timeline.endOf(rp.entry)} data-row-key={rowKey(rp.entry) ?? undefined}
                         >
                           {rp.rendered}
                         </div>
@@ -688,13 +679,13 @@ export function JsonlViewer(): JSX.Element {
                 runStart = -1
               }
               if (p) {
-                const wrapCls = liveEntries.has(p.entry)
+                const wrapCls = p.index >= liveFrom
                   ? `${styles.entryWrapper} ${styles.liveEntry}`
                   : styles.entryWrapper
                 out.push(
                   // _ord стабилен в сторе — индексный фолбэк ремаунтил uuid-less строки при
                   // prepend скролл-апа ровно в момент якорения вьюпорта (аудит #70 D8)
-                  <div key={p.entry.uuid ?? (p.entry as { _ord?: number })._ord ?? i} class={wrapCls} data-history-end={timeline.endOf(p.entry)} data-row-key={rowKey(p.entry) ?? undefined}>
+                  <div key={p.entry.uuid ?? (p.entry as { _ord?: number })._ord ?? i} class={wrapCls} data-history-index={p.index} data-history-end={timeline.endOf(p.entry)} data-row-key={rowKey(p.entry) ?? undefined}>
                     {p.rendered}
                   </div>,
                 )

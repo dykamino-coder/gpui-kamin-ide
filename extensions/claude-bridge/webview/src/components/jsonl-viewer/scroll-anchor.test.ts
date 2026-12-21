@@ -18,6 +18,7 @@ vi.mock('../../signals/scroll-memory', () => {
   return { tabScrollMemory, rememberScroll: (id: string, place: unknown) => tabScrollMemory.set(id, place) }
 })
 import { useChatScrollPin } from './useChatScrollPin'
+import { tabScrollMemory } from '../../signals/scroll-memory'
 import { activeTabId } from '../../signals/tabs'
 import { anchorWindowCap, rowKey } from './scroll-anchor'
 
@@ -43,18 +44,20 @@ it('returning to a long chat puts the row the reader was on back in place, not t
     addEventListener: (name: string, callback: () => void) => { if (name === 'scroll') harness.scroll = callback },
     removeEventListener() {},
   }
+  const read = vi.fn()
   const row = (i: number) => ({
-    getAttribute: () => `row-${i}`,
+    getAttribute: (attr: string) => attr === 'data-history-index' ? String(i) : attr === 'data-history-end' ? 'end' : 'row-' + i,
     getBoundingClientRect: () => ({ top: (i - first) * 100 - top, bottom: (i - first + 1) * 100 - top }),
   })
   const container = {
     closest: () => host,
-    querySelectorAll: () => Array.from({ length: ROWS - first }, (_, n) => row(first + n)),
+    querySelectorAll: vi.fn(() => Array.from({ length: ROWS - first }, (_, n) => row(first + n))),
   }
   const render = (tab: string) => {
     ;(activeTabId as { value: string }).value = tab
     harness.slot = 0; harness.fx = 0; harness.effects = []
     const hook = useChatScrollPin(tab, [1], undefined, '|')
+    hook.reader.current = read
     hook.containerRef.current = container as unknown as HTMLDivElement
     for (const effect of harness.effects) effect()
     flush()
@@ -62,7 +65,13 @@ it('returning to a long chat puts the row the reader was on back in place, not t
   render('a')
   expect(host.scrollTop).toBe(4500)
   // The reader scrolls up to row 12, 30px into it.
+  container.querySelectorAll.mockClear()
   host.scrollTop = 1230; harness.scroll()
+  const anchor = { key: 'row-12', offset: -30 }
+  expect(container.querySelectorAll).toHaveBeenCalledTimes(1)
+  expect(read).toHaveBeenCalledWith({ anchor, index: 12, historyEnd: 'end' }, false)
+  // An index is local to a render, so only the stable key and offset can survive replay.
+  expect(tabScrollMemory.get('a')).toEqual({ scrollTop: 1230, atBottom: false, anchor })
   render('b')
   // Back in A the window is drawn from row 10 (the earlier rows were let go).
   first = 10

@@ -13,6 +13,15 @@ export interface ScrollAnchor {
   offset: number
 }
 
+/** Only anchor is persisted. The other fields describe this DOM projection. */
+export interface ScrollSample {
+  anchor: ScrollAnchor
+  index: number | null
+  historyEnd: string | null
+}
+
+export type ScrollReader = (sample: ScrollSample | null, pinned: boolean) => void
+
 /** Attribute that carries a drawn row's key. */
 export const ROW_KEY_ATTR = 'data-row-key'
 
@@ -32,7 +41,7 @@ type Rows = { querySelectorAll(selector: string): ArrayLike<RowEl> }
 /** The first drawn row that reaches below the viewport top. Rows are in
  *  document order, so their positions are monotonic: a binary search reads
  *  O(log n) boxes per scroll event, not every row. */
-export function captureAnchor(host: Host, container: Rows): ScrollAnchor | null {
+export function captureAnchor(host: Host, container: Rows): ScrollSample | null {
   const rows = container.querySelectorAll(`[${ROW_KEY_ATTR}]`)
   if (rows.length === 0) return null
   const top = host.getBoundingClientRect().top
@@ -49,7 +58,13 @@ export function captureAnchor(host: Host, container: Rows): ScrollAnchor | null 
   if (found < 0) return null
   const row = rows[found]!
   const key = row.getAttribute(ROW_KEY_ATTR)
-  return key == null ? null : { key, offset: row.getBoundingClientRect().top - top }
+  if (key == null) return null
+  const index = row.getAttribute('data-history-index')
+  return {
+    anchor: { key, offset: row.getBoundingClientRect().top - top },
+    index: index === null ? null : Number(index),
+    historyEnd: row.getAttribute('data-history-end'),
+  }
 }
 
 /** Put the anchored row back at its offset. False when the row is not drawn. */
