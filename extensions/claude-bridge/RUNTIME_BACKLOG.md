@@ -2,7 +2,7 @@
 
 ## Bridge connectors and Customize — 2026-12-21
 
-Snapshot `1266cd5fa`. [INC-2026-0187](runtime-issues/INC-2026-0187.md) (#1943) and [INC-2026-0188](runtime-issues/INC-2026-0188.md) (#1944) passed automated acceptance. The maintainer will verify publication. After deployment the reporting operator will check the live GitHub setup and switch back to hidden Customize pages. See [execution details](RUNTIME_EXECUTION.md).
+Snapshot `1266cd5fa`. [INC-2026-0187](runtime-issues/INC-2026-0187.md) (#1943) and [INC-2026-0188](runtime-issues/INC-2026-0188.md) (#1944) passed automated acceptance. Both shipped in [KaminIDE 1.0.189 / Bridge 6.3.266](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.189) (`bef8b619f`). After deployment the reporting operator will check the live GitHub setup and switch back to hidden Customize pages. See [execution details](RUNTIME_EXECUTION.md).
 
 ## KaminIDE 1.0.188 / Bridge 6.3.265 delivery — 2026-12-20
 
