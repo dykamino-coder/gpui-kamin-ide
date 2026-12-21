@@ -45,6 +45,8 @@ fn is_device_name(name: &[u8]) -> bool {
             && matches!(tail, [b'0'..=b'9'] | [0xc2, 0xb9 | 0xb2 | 0xb3]))
 }
 
+const CHUNK: usize = 64 * 1024;
+
 pub(crate) struct SearchReader<F> {
     input: File,
     should_stop: F,
@@ -84,6 +86,25 @@ impl<F: Fn() -> bool> SearchReader<F> {
         sink: impl Sink<Error = io::Error>,
     ) -> io::Result<()> {
         if !searcher.multi_line_with_matcher(matcher) {
+            // ripgrep searches a named file as a slice. Its streaming path can
+            // turn a leading NUL into a line break and miss a binary match.
+            // Keep directory walks and large files streaming and cancellable.
+            if searcher.binary_detection().convert_byte().is_some()
+                && let Ok(meta) = self.input.metadata()
+                && meta.is_file()
+                && meta.len() <= CHUNK as u64
+            {
+                let mut bytes =
+                    Vec::with_capacity(usize::try_from(meta.len()).unwrap_or(CHUNK) + 1);
+                self.by_ref()
+                    .take(CHUNK as u64 + 1)
+                    .read_to_end(&mut bytes)?;
+                if bytes.len() <= CHUNK {
+                    return searcher.search_slice(matcher, &bytes, sink);
+                }
+                // The file grew after metadata(). Replay the prefix exactly once.
+                return searcher.search_reader(matcher, bytes.as_slice().chain(self), sink);
+            }
             return searcher.search_reader(matcher, self, sink);
         }
 
@@ -115,7 +136,6 @@ impl<F: Fn() -> bool> Read for SearchReader<F> {
             // EOF here would turn a partial last line into a complete match.
             return Err(io::Error::other("search stopped"));
         }
-        const CHUNK: usize = 64 * 1024;
         let len = buf.len().min(CHUNK);
         self.input.read(&mut buf[..len])
     }
