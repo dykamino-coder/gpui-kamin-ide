@@ -43,7 +43,7 @@ it('shows a cached connector apart from errors and disconnected entries', () => 
     { ...base, name: 'offline', id: 'o', tools: [] },
     { ...base, name: 'broken', id: 'b', status: 'error', error: 'Check the URL' },
   ]} filter="" selectedId={null} onSelect={onSelect} />, root)
-  expect(root.textContent).toContain('On demand · 1 tool')
+  expect(Array.from(root.querySelectorAll('div'), el => el.textContent)).toContain('On demand · 1 tool')
   expect(root.textContent).toContain('Check the URL')
   expect(root.textContent).toContain('disconnected')
 })
