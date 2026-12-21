@@ -80,7 +80,7 @@ describe('engine switch feedback in the model selector', () => {
     engineCatalogs.value = {}
     catalogsLoading.value = new Set()
     receiveEngineModels({ engine: 'codex', models: [gpt] })
-    tabs.value = [{ id: 't1', engine: 'claude', model: 'claude-opus-5-5' } as unknown as TabInfo]
+    tabs.value = [{ id: 't1', engine: 'claude', model: 'claude-opus-5-6' } as unknown as TabInfo]
     activeTabId.value = 't1'
     toasts.value = []
   })
@@ -120,7 +120,7 @@ describe('engine switch feedback in the model selector', () => {
     pickGpt()
     fire('restarted', 't1', { inPlace: true, engineNotice: 'Could not switch the agent: ChatGPT is not signed in.' })
     const node = render()
-    expect(trigger(node)).toMatchObject({ owner: 'Claude', label: 'Opus 5.5' })
+    expect(trigger(node)).toMatchObject({ owner: 'Claude', label: 'Opus 5.6' })
     expect(options(node).find(o => o.name === 'GPT-5.5')!.disabled).toBe(false)
     pickGpt()
     expect(f.bridge.changeModel).toHaveBeenCalledTimes(2)

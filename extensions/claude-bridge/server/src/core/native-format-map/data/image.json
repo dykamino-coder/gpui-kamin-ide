@@ -1,5 +1,5 @@
 {
-  "image": "managed-cli-update:codex-0.177.3-agy-1.5.30",
+  "image": "managed-cli-update:codex-0.179.0-agy-1.6.1",
   "clients": {
     "claude": {
       "binary": "/usr/local/lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe"
@@ -11,6 +11,6 @@
       "binary": "/usr/local/bin/agy"
     }
   },
-  "codexSource": "/inputs/codex-rust-v0.177.3",
-  "codexArchive": "/inputs/codex-rust-v0.177.3.tar.gz"
+  "codexSource": "/inputs/codex-rust-v0.179.0",
+  "codexArchive": "/inputs/codex-rust-v0.179.0.tar.gz"
 }

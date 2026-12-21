@@ -5,7 +5,7 @@
 //
 // A resumed session can still use a model absent from its engine's list;
 // it is shown as it is and never changed implicitly.
-import { CLAUDE_MODELS as FALLBACK_MODELS } from '@kamin/bridge-contracts/claude-models'
+import { CLAUDE_MODELS as FALLBACK_MODELS, isPreviousClaudeModel } from '@kamin/bridge-contracts/claude-models'
 export { CLAUDE_MODELS as FALLBACK_MODELS } from '@kamin/bridge-contracts/claude-models'
 export { historyModel } from '@kamin/bridge-client/session/model-label'
 import { bundledModelName, entryOf } from '@kamin/bridge-client/session/model-label'
@@ -71,13 +71,18 @@ function menuTier(engine: string, model: string): number {
 }
 
 export function modelOptions(models: readonly CodexModelInfo[], engine: AgentEngineInfo): ModelOption[] {
-  return models.filter(m => typeof m.model === 'string' && m.model)
+  return models.filter(m => typeof m.model === 'string' && m.model && !isPreviousClaudeModel(m.model) && !isPreviousClaudeModel(m.id))
     .sort((a, b) => menuTier(engine.id, a.model) - menuTier(engine.id, b.model))
     .map(m => modelOption(m, engine))
 }
 
 /** The selected entry of a chat: its model's entry, or the id as it is. */
 export function selectedOption(modelId: string | null | undefined, models: readonly CodexModelInfo[], engine: AgentEngineInfo): ModelOption {
+  // During a switch the trigger still names the running model. Never advertise
+  // a retired version there, even if the server still has its catalog entry.
+  if (modelId && isPreviousClaudeModel(modelId)) {
+    return { value: modelId, icon: engine.icon, name: /sonnet/i.test(modelId) ? 'Sonnet' : 'Opus', description: '' }
+  }
   const entry = modelId ? entryOf(modelId, models) : undefined
   if (entry) return modelOption(entry, engine)
   return {

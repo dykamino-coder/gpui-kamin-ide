@@ -65,14 +65,14 @@ beforeEach(() => {
 
 describe('a dormant chat shows its own model', () => {
   it('names the model of the last answer when the tab reports none', () => {
-    expect(label({}, [answer('claude-sonnet-5-5'), answer('claude-haiku-5-5'), { type: 'user', uuid: 'u' }])).toBe(
+    expect(label({}, [answer('claude-sonnet-5-6'), answer('claude-haiku-5-5'), { type: 'user', uuid: 'u' }])).toBe(
       'Haiku 5.5',
     )
   })
 
   it('skips synthetic answers and keeps the default for a chat that never answered', () => {
     expect(label({}, [answer('claude-haiku-5-5'), answer('<synthetic>')])).toBe('Haiku 5.5')
-    expect(label({}, [{ type: 'user', uuid: 'u' }])).toBe('Opus 5.5')
+    expect(label({}, [{ type: 'user', uuid: 'u' }])).toBe('Opus 5.6')
   })
 
   it('uses the last switch before the new model answers, even within one engine', () => {
@@ -88,10 +88,10 @@ describe('a dormant chat shows its own model', () => {
     const switched = { type: 'system', subtype: 'engine_switch', engine: 'codex', model: null }
     expect(label({ engine: 'codex' }, [old])).toBe('ChatGPT')
     expect(label({ engine: 'codex' }, [answer('claude-haiku-5-5'), switched])).toBe('ChatGPT')
-    expect(label({ engine: 'claude' }, [old, { ...switched, model: 'gpt-6.3-astra' }])).toBe('Opus 5.5')
+    expect(label({ engine: 'claude' }, [old, { ...switched, model: 'gpt-6.3-astra' }])).toBe('Opus 5.6')
   })
 
   it('lets the model the connection reports win over the history', () => {
-    expect(label({ model: 'claude-sonnet-5-5' }, [answer('claude-haiku-5-5')])).toBe('Sonnet 5.5')
+    expect(label({ model: 'claude-sonnet-5-6' }, [answer('claude-haiku-5-5')])).toBe('Sonnet 5.6')
   })
 })

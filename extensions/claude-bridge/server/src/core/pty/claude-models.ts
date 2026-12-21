@@ -2,8 +2,7 @@
 // Claude driver). A resumed session can still run a model absent from this
 // list; the client shows such an id as it is.
 //
-// Superseded versions are not offered: Opus 5.5, Sonnet 5.5 and Fable 5.2
-// replace Opus 5, Sonnet 5 and Fable 5.1 outright.
+// The shared catalog also supplies the client before the first server reply.
 import type { EngineModel } from './engine-driver'
 import { observedCapacity, type NativeCapacity } from '../engine/native-capacity'
 

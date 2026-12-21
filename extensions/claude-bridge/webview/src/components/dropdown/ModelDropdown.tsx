@@ -47,6 +47,7 @@ import {
   selectedOption,
   type ModelEngine,
 } from '../../lib/model-options'
+import { isPreviousClaudeModel } from '@kamin/bridge-contracts/claude-models'
 import { LEGACY_ENGINE, type AgentEngineInfo } from '@kamin/bridge-contracts/types'
 
 /** The submenu keys of the settings rows (engine rows use the engine id). */
@@ -86,6 +87,7 @@ export function ModelDropdown(): JSX.Element {
   const shownEngineInfo = engineInfo(shownEngine, engines)
   // Named by the engine's list, or its last one while it is not here (a reopened chat, a failed read).
   const current = selectedOption(model, namingModels(shownEngine), shownEngineInfo)
+  const retired = !!model && isPreviousClaudeModel(model)
   const runningInfo = running && engineInfo(running.engine, engines)
   const runningNote = running && runningInfo ? engineSwitchLabel(running.step, runningInfo.name, shownEngineInfo.name) : null
   const currentEntry = model ? entryOf(model, shownModels) : undefined
@@ -237,7 +239,7 @@ export function ModelDropdown(): JSX.Element {
           const options = modelOptions(models(info.id), info)
           const isTabEngine = info.id === shownEngine
           // A chat on a model its engine does not list still shows it, checked.
-          const outside = isTabEngine && model && !options.some(option => option.value === current.value)
+          const outside = isTabEngine && !retired && model && !options.some(option => option.value === current.value)
           const empty = options.length === 0 && !reason
             ? (catalogsLoading.value.has(info.id) || (!catalogs[info.id] && catalogRequest(info.id) !== null)
               ? `Loading ${info.name} models…`
@@ -250,7 +252,7 @@ export function ModelDropdown(): JSX.Element {
               icon={<EngineIcon info={info} muted={blocked(info.id) !== null} />}
               name={info.name}
               detail={reason}
-              current={isTabEngine ? current.name : null}
+              current={isTabEngine && !retired ? current.name : null}
               expanded={expanded === info.id}
               inline={inline}
               onExpand={() => setExpanded(info.id)}

@@ -1309,6 +1309,8 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       throw new Error(`Unsupported Antigravity permission mode: ${config.permissionMode.slice(0, 32)}`)
     const modeFlags = AGY_MODE_FLAGS[config.permissionMode ?? 'default'] ?? []
     const extra = config.extraArgs ?? []
+    if (extra.some((arg) => /^-{1,2}(?:server|no-server|hub|hub-port)(?:=|$)/.test(arg)))
+      throw new Error('The session owns its Antigravity server mode.')
     if (extra.some((arg) => /^-{1,2}(?:input-format|output-format|print|prompt|p)(?:=|$)/.test(arg)))
       throw new Error('Antigravity chat requires interactive terminal input and output.')
     if (config.permissionMode && extra.some((arg) => /^--(mode|dangerously-skip-permissions)(=|$)/.test(arg)))
@@ -1325,7 +1327,9 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     if (extra.some((arg) => /^--log-file(?:=|$)/.test(arg)))
       throw new Error('The session owns its Antigravity log file.')
     fs.writeFileSync(cliDebugLogPath(settingsDir), '', { mode: 0o600 })
-    args.push('--log-file', cliDebugLogPath(settingsDir))
+    // agy 1.6 otherwise shares a server across launches. A Bridge chat owns
+    // its settings, gateway and environment for the lifetime of its PTY.
+    args.push('--no-server', '--log-file', cliDebugLogPath(settingsDir))
     args.push(...extra)
     holdSchemaFolder(schemaRoot, launch.sessionId)
     const pty = await startupStep(
