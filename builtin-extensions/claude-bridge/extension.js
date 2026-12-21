@@ -22195,7 +22195,8 @@ function localGrep(o, budget = defaultBudget()) {
     return null;
   }
   let stdout = "";
-  const newest = o.outputMode === "files_with_matches" && o.fileWindow !== void 0 ? new NewestFiles(o.fileWindow) : void 0;
+  const filesOnly = o.outputMode === "files_with_matches";
+  const newest = filesOnly && o.fileWindow !== void 0 ? new NewestFiles(o.fileWindow) : void 0;
   function result() {
     if (!newest) return { stdout, code: stdout ? 0 : 1 };
     const ranked = newest.paths();
@@ -22209,7 +22210,7 @@ function localGrep(o, budget = defaultBudget()) {
     scratch: stat2.isDirectory() ? Buffer.allocUnsafe(Math.min(65536, budget.bytes) + 1) : void 0,
     bytes: budget.bytes,
     recordsLeft: o.contentLimit || Infinity,
-    wholeText: o.outputMode === "files_with_matches" && literal,
+    wholeText: filesOnly && literal,
     emitFile(file, mtime) {
       if (!newest) return search.emit(file + "\n");
       remaining -= Buffer.byteLength(file) + 1;
@@ -22236,7 +22237,7 @@ function localGrep(o, budget = defaultBudget()) {
     const skipDirs = excludedSubtrees(o.globs);
     const done = walk(o.searchPath, budget, {
       route: JSON.stringify(o.globs),
-      sortByPath: o.outputMode !== "files_with_matches",
+      sortByPath: !filesOnly,
       retryBeforeSpawn: true,
       enter: (abs, rel, names) => {
         if (rel && names.includes(".git")) throw new WalkAbort();
@@ -22536,21 +22537,24 @@ __export(grep_fallback_walk_exports, {
 });
 function fallbackEntries(searchPath, globs, singleFile, ranked, ordered, signal, onProgress) {
   if (singleFile) return import_node_stream2.Readable.from([searchPath]);
-  const patterns = ordered ? [] : globs;
-  const include = patterns.filter((g) => !g.startsWith("!")).map(fastGlobPattern);
-  const exclude = patterns.filter((g) => g.startsWith("!")).map((g) => fastGlobPattern(g.slice(1)));
+  const include = [];
+  const ignore = VCS_DIRECTORIES.map((dir) => `**/${dir}/**`);
   const skippedDirs = /* @__PURE__ */ new Set();
   if (!requestsDependencies(globs)) skippedDirs.add("node_modules");
-  const ignores = exclude.map((pattern) => {
-    const name = excludedDirectory(pattern);
-    if (!name) return pattern;
-    skippedDirs.add(name);
-    return pattern + "/*";
-  });
+  for (const glob of ordered ? [] : globs) {
+    if (!glob.startsWith("!")) {
+      include.push(fastGlobPattern(glob));
+      continue;
+    }
+    const pattern = fastGlobPattern(glob.slice(1));
+    const dir = excludedDirectory(pattern);
+    if (dir) skippedDirs.add(dir);
+    ignore.push(dir ? pattern + "/*" : pattern);
+  }
   return import_fast_glob.default.stream(include.length ? include : ["**/*"], {
     cwd: searchPath,
     // Only a file ranking can reorder parallel directory reads before pagination.
-    ...ranked ? {} : { concurrency: 1 },
+    concurrency: ranked ? void 0 : 1,
     absolute: true,
     dot: true,
     onlyFiles: true,
@@ -22560,7 +22564,7 @@ function fallbackEntries(searchPath, globs, singleFile, ranked, ordered, signal,
     }),
     followSymbolicLinks: false,
     suppressErrors: true,
-    ignore: [...VCS_DIRECTORIES.map((d) => `**/${d}/**`), ...ignores]
+    ignore
   });
 }
 async function rankBatch2(files2, regex, newest, signal) {
