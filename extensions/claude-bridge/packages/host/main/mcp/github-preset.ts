@@ -1,33 +1,14 @@
 // GitHub publishes Windows binaries. Only the explicit Add Connector action
 // can install one. Persist its real path so Claude Code can launch it too.
-import { createHash, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { inflateRawSync } from 'node:zlib'
 import { bridgeStatePath } from '../bridge-state'
 
-const version = '2.4.1'
+import { downloadGithubArchive, githubVersion } from './transports/github-release'
+
 const executable = 'github-mcp-server.exe'
-const releases = {
-  arm64: {
-    file: 'github-mcp-server_Windows_arm64.zip',
-    size: 9057507,
-    digest: '9f6a832917c337c781418643ff53ff4782dd2bc99e319c4d32c24d80f2cd5020',
-  },
-  ia32: {
-    file: 'github-mcp-server_Windows_i386.zip',
-    size: 9745060,
-    digest: '82d78c248ad4480c833ee00309afc03e6e65414abc30bf3396eba457e4f50c6c',
-  },
-  x64: {
-    file: 'github-mcp-server_Windows_x86_64.zip',
-    size: 10046136,
-    digest: 'afd67ae06e307298d63335ff9621d2294e50bcdd05acf96f2437686593c87c99',
-  },
-}
-
-const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')
-
 // Only called after checking the pinned digest. Read just the executable;
 // no archive member name is ever used as a filesystem path.
 export function githubExecutable(zip: Buffer): Buffer {
@@ -54,36 +35,12 @@ export function githubExecutable(zip: Buffer): Buffer {
   throw new Error('GitHub MCP executable missing or damaged')
 }
 
-async function download(asset: typeof releases[keyof typeof releases]): Promise<Buffer> {
-  const url = 'https://github.com/github/github-mcp-server/releases/download/v' + version + '/' + asset.file
-  const response = await fetch(url, { signal: AbortSignal.timeout(90_000) }).catch(() => {
-    throw new Error('GitHub MCP download failed. Check access to github.com and release-assets.githubusercontent.com and retry.')
-  })
-  if (!response.ok || !response.body) throw new Error('GitHub MCP download failed: HTTP ' + response.status)
-  const reader = response.body.getReader()
-  const zip = Buffer.alloc(asset.size)
-  let offset = 0
-  try {
-    for (;;) {
-      const { value, done } = await reader.read()
-      if (done) break
-      if (value.length > zip.length - offset) throw new Error('GitHub MCP archive too large')
-      zip.set(value, offset)
-      offset += value.length
-    }
-  } finally {
-    await reader.cancel().catch(() => {})
-  }
-  if (offset !== asset.size || sha256(zip) !== asset.digest) throw new Error('GitHub MCP checksum mismatch')
-  return githubExecutable(zip)
-}
-
 async function install(): Promise<string> {
   const arch = process.arch
   if (process.platform !== 'win32' || (arch !== 'x64' && arch !== 'arm64' && arch !== 'ia32'))
     throw new Error('The GitHub MCP preset requires Windows x64, ARM64 or x86')
-  const image = await download(releases[arch])
-  const directory = bridgeStatePath('connectors', 'github', version, arch)
+  const image = githubExecutable(await downloadGithubArchive(arch))
+  const directory = bridgeStatePath('connectors', 'github', githubVersion, arch)
   await fs.mkdir(directory, { recursive: true })
   const target = path.join(directory, executable)
   const temp = path.join(directory, randomUUID() + '.tmp')

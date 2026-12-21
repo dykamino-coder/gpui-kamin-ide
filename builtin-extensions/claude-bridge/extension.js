@@ -1494,13 +1494,13 @@ var require_directives = __commonJS({
               onError(0, "%YAML directive should contain exactly one part");
               return false;
             }
-            const [version3] = parts;
-            if (version3 === "1.1" || version3 === "1.2") {
-              this.yaml.version = version3;
+            const [version2] = parts;
+            if (version2 === "1.1" || version2 === "1.2") {
+              this.yaml.version = version2;
               return true;
             } else {
-              const isValid = /^\d+\.\d+$/.test(version3);
-              onError(6, `Unsupported YAML version ${version3}`, isValid);
+              const isValid = /^\d+\.\d+$/.test(version2);
+              onError(6, `Unsupported YAML version ${version2}`, isValid);
               return false;
             }
           }
@@ -4602,14 +4602,14 @@ var require_Document = __commonJS({
           version: "1.2"
         }, options);
         this.options = opt;
-        let { version: version3 } = opt;
+        let { version: version2 } = opt;
         if (options?._directives) {
           this.directives = options._directives.atDocument();
           if (this.directives.yaml.explicit)
-            version3 = this.directives.yaml.version;
+            version2 = this.directives.yaml.version;
         } else
-          this.directives = new directives.Directives({ version: version3 });
-        this.setSchema(version3, options);
+          this.directives = new directives.Directives({ version: version2 });
+        this.setSchema(version2, options);
         this.contents = value2 === void 0 ? null : this.createNode(value2, _replacer, options);
       }
       /**
@@ -4789,11 +4789,11 @@ var require_Document = __commonJS({
        *
        * Overrides all previously set schema options.
        */
-      setSchema(version3, options = {}) {
-        if (typeof version3 === "number")
-          version3 = String(version3);
+      setSchema(version2, options = {}) {
+        if (typeof version2 === "number")
+          version2 = String(version2);
         let opt;
-        switch (version3) {
+        switch (version2) {
           case "1.1":
             if (this.directives)
               this.directives.yaml.version = "1.1";
@@ -4804,9 +4804,9 @@ var require_Document = __commonJS({
           case "1.2":
           case "next":
             if (this.directives)
-              this.directives.yaml.version = version3;
+              this.directives.yaml.version = version2;
             else
-              this.directives = new directives.Directives({ version: version3 });
+              this.directives = new directives.Directives({ version: version2 });
             opt = { resolveKnownTags: true, schema: "core" };
             break;
           case null:
@@ -4815,7 +4815,7 @@ var require_Document = __commonJS({
             opt = null;
             break;
           default: {
-            const sv = JSON.stringify(version3);
+            const sv = JSON.stringify(version2);
             throw new Error(`Expected '1.1', '1.2' or null as first argument, but found: ${sv}`);
           }
         }
@@ -10023,8 +10023,8 @@ var init_http = __esm({
           if (signal?.aborted) return null;
           try {
             const result = await this.call(route, signal ? { signal } : {});
-            const version3 = result.ok ? serverVersionOf(result.data) : null;
-            if (version3) return version3;
+            const version2 = result.ok ? serverVersionOf(result.data) : null;
+            if (version2) return version2;
           } catch {
           }
         }
@@ -39350,9 +39350,9 @@ var require_DOMImplementation = __commonJS({
       // HTML
     };
     DOMImplementation.prototype = {
-      hasFeature: function hasFeature(feature, version3) {
+      hasFeature: function hasFeature(feature, version2) {
         var f = supportedFeatures[(feature || "").toLowerCase()];
-        return f && f[version3 || ""] || false;
+        return f && f[version2 || ""] || false;
       },
       createDocumentType: function createDocumentType(qualifiedName, publicId, systemId) {
         if (!xml.isValidQName(qualifiedName)) utils.InvalidCharacterError();
@@ -41468,8 +41468,8 @@ var init_plugin_lsp_documents = __esm({
         const previous = this.docs.get(uri);
         if (previous) this.docs.delete(uri);
         if (!previous) {
-          const version3 = ++this.version;
-          this.docs.set(uri, { key: key2, length, version: version3 });
+          const version2 = ++this.version;
+          this.docs.set(uri, { key: key2, length, version: version2 });
           for (const [oldest] of this.docs) {
             if (this.docs.size <= this.cap) break;
             this.docs.delete(oldest);
@@ -41477,12 +41477,12 @@ var init_plugin_lsp_documents = __esm({
             this.settle(oldest, false);
             out.push({ method: "textDocument/didClose", params: { textDocument: { uri: oldest } } });
           }
-          out.push({ method: "textDocument/didOpen", params: { textDocument: { uri, languageId, version: version3, text: content } } });
+          out.push({ method: "textDocument/didOpen", params: { textDocument: { uri, languageId, version: version2, text: content } } });
         } else if (previous.length !== length || previous.key !== key2) {
-          const version3 = ++this.version;
-          this.docs.set(uri, { key: key2, length, version: version3 });
+          const version2 = ++this.version;
+          this.docs.set(uri, { key: key2, length, version: version2 });
           this.published.delete(uri);
-          out.push({ method: "textDocument/didChange", params: { textDocument: { uri, version: version3 }, contentChanges: [{ text: content }] } });
+          out.push({ method: "textDocument/didChange", params: { textDocument: { uri, version: version2 }, contentChanges: [{ text: content }] } });
         } else {
           this.docs.set(uri, previous);
         }
@@ -41490,9 +41490,9 @@ var init_plugin_lsp_documents = __esm({
       }
       // Servers may omit the version. A versioned report belongs only to its
       // matching snapshot, even if the latest analysis has already completed.
-      setDiagnostics(uri, diagnostics, version3) {
+      setDiagnostics(uri, diagnostics, version2) {
         const doc = this.docs.get(uri);
-        if (!doc || version3 !== void 0 && version3 !== doc.version) return;
+        if (!doc || version2 !== void 0 && version2 !== doc.version) return;
         this.published.set(uri, diagnostics);
         this.settle(uri, true);
       }
@@ -46078,7 +46078,7 @@ var require_websocket_server = __commonJS({
         socket.on("error", socketOnError);
         const key2 = req.headers["sec-websocket-key"];
         const upgrade = req.headers.upgrade;
-        const version3 = +req.headers["sec-websocket-version"];
+        const version2 = +req.headers["sec-websocket-version"];
         if (req.method !== "GET") {
           const message = "Invalid HTTP method";
           abortHandshakeOrEmitwsClientError(this, req, socket, 405, message);
@@ -46094,7 +46094,7 @@ var require_websocket_server = __commonJS({
           abortHandshakeOrEmitwsClientError(this, req, socket, 400, message);
           return;
         }
-        if (version3 !== 13 && version3 !== 8) {
+        if (version2 !== 13 && version2 !== 8) {
           const message = "Missing or invalid Sec-WebSocket-Version header";
           abortHandshakeOrEmitwsClientError(this, req, socket, 400, message, {
             "Sec-WebSocket-Version": "13, 8"
@@ -46138,7 +46138,7 @@ var require_websocket_server = __commonJS({
         }
         if (this.options.verifyClient) {
           const info = {
-            origin: req.headers[`${version3 === 8 ? "sec-websocket-origin" : "origin"}`],
+            origin: req.headers[`${version2 === 8 ? "sec-websocket-origin" : "origin"}`],
             secure: !!(req.socket.authorized || req.socket.encrypted),
             req
           };
@@ -46938,31 +46938,31 @@ var require_semver = __commonJS({
       return true;
     };
     var SemVer = class _SemVer {
-      constructor(version3, options) {
+      constructor(version2, options) {
         options = parseOptions(options);
-        if (version3 instanceof _SemVer) {
-          if (version3.loose === !!options.loose && version3.includePrerelease === !!options.includePrerelease) {
-            return version3;
+        if (version2 instanceof _SemVer) {
+          if (version2.loose === !!options.loose && version2.includePrerelease === !!options.includePrerelease) {
+            return version2;
           } else {
-            version3 = version3.version;
+            version2 = version2.version;
           }
-        } else if (typeof version3 !== "string") {
-          throw new TypeError(`Invalid version. Must be a string. Got type "${typeof version3}".`);
+        } else if (typeof version2 !== "string") {
+          throw new TypeError(`Invalid version. Must be a string. Got type "${typeof version2}".`);
         }
-        if (version3.length > MAX_LENGTH) {
+        if (version2.length > MAX_LENGTH) {
           throw new TypeError(
             `version is longer than ${MAX_LENGTH} characters`
           );
         }
-        debug("SemVer", version3, options);
+        debug("SemVer", version2, options);
         this.options = options;
         this.loose = !!options.loose;
         this.includePrerelease = !!options.includePrerelease;
-        const m = version3.trim().match(options.loose ? re[t.LOOSE] : re[t.FULL]);
+        const m = version2.trim().match(options.loose ? re[t.LOOSE] : re[t.FULL]);
         if (!m) {
-          throw new TypeError(`Invalid Version: ${version3}`);
+          throw new TypeError(`Invalid Version: ${version2}`);
         }
-        this.raw = version3;
+        this.raw = version2;
         this.major = +m[1];
         this.minor = +m[2];
         this.patch = +m[3];
@@ -47213,12 +47213,12 @@ var require_parse3 = __commonJS({
   "node_modules/semver/functions/parse.js"(exports2, module2) {
     "use strict";
     var SemVer = require_semver();
-    var parse2 = (version3, options, throwErrors = false) => {
-      if (version3 instanceof SemVer) {
-        return version3;
+    var parse2 = (version2, options, throwErrors = false) => {
+      if (version2 instanceof SemVer) {
+        return version2;
       }
       try {
-        return new SemVer(version3, options);
+        return new SemVer(version2, options);
       } catch (er) {
         if (!throwErrors) {
           return null;
@@ -47235,8 +47235,8 @@ var require_valid = __commonJS({
   "node_modules/semver/functions/valid.js"(exports2, module2) {
     "use strict";
     var parse2 = require_parse3();
-    var valid = (version3, options) => {
-      const v = parse2(version3, options);
+    var valid = (version2, options) => {
+      const v = parse2(version2, options);
       return v ? v.version : null;
     };
     module2.exports = valid;
@@ -47248,8 +47248,8 @@ var require_clean = __commonJS({
   "node_modules/semver/functions/clean.js"(exports2, module2) {
     "use strict";
     var parse2 = require_parse3();
-    var clean = (version3, options) => {
-      const s = parse2(version3.trim().replace(/^[=v]+/, ""), options);
+    var clean = (version2, options) => {
+      const s = parse2(version2.trim().replace(/^[=v]+/, ""), options);
       return s ? s.version : null;
     };
     module2.exports = clean;
@@ -47261,7 +47261,7 @@ var require_inc = __commonJS({
   "node_modules/semver/functions/inc.js"(exports2, module2) {
     "use strict";
     var SemVer = require_semver();
-    var inc = (version3, release, options, identifier, identifierBase) => {
+    var inc = (version2, release, options, identifier, identifierBase) => {
       if (typeof options === "string") {
         identifierBase = identifier;
         identifier = options;
@@ -47269,7 +47269,7 @@ var require_inc = __commonJS({
       }
       try {
         return new SemVer(
-          version3 instanceof SemVer ? version3.version : version3,
+          version2 instanceof SemVer ? version2.version : version2,
           options
         ).inc(release, identifier, identifierBase).version;
       } catch (er) {
@@ -47285,9 +47285,9 @@ var require_diff = __commonJS({
   "node_modules/semver/functions/diff.js"(exports2, module2) {
     "use strict";
     var parse2 = require_parse3();
-    var diff = (version1, version22) => {
+    var diff = (version1, version2) => {
       const v1 = parse2(version1, null, true);
-      const v2 = parse2(version22, null, true);
+      const v2 = parse2(version2, null, true);
       const comparison = v1.compare(v2);
       if (comparison === 0) {
         return null;
@@ -47359,8 +47359,8 @@ var require_prerelease = __commonJS({
   "node_modules/semver/functions/prerelease.js"(exports2, module2) {
     "use strict";
     var parse2 = require_parse3();
-    var prerelease = (version3, options) => {
-      const parsed = parse2(version3, options);
+    var prerelease = (version2, options) => {
+      const parsed = parse2(version2, options);
       return parsed && parsed.prerelease.length ? parsed.prerelease : null;
     };
     module2.exports = prerelease;
@@ -47548,24 +47548,24 @@ var require_coerce = __commonJS({
     var SemVer = require_semver();
     var parse2 = require_parse3();
     var { safeRe: re, t } = require_re();
-    var coerce = (version3, options) => {
-      if (version3 instanceof SemVer) {
-        return version3;
+    var coerce = (version2, options) => {
+      if (version2 instanceof SemVer) {
+        return version2;
       }
-      if (typeof version3 === "number") {
-        version3 = String(version3);
+      if (typeof version2 === "number") {
+        version2 = String(version2);
       }
-      if (typeof version3 !== "string") {
+      if (typeof version2 !== "string") {
         return null;
       }
       options = options || {};
       let match = null;
       if (!options.rtl) {
-        match = version3.match(options.includePrerelease ? re[t.COERCEFULL] : re[t.COERCE]);
+        match = version2.match(options.includePrerelease ? re[t.COERCEFULL] : re[t.COERCE]);
       } else {
         const coerceRtlRegex = options.includePrerelease ? re[t.COERCERTLFULL] : re[t.COERCERTL];
         let next;
-        while ((next = coerceRtlRegex.exec(version3)) && (!match || match.index + match[0].length !== version3.length)) {
+        while ((next = coerceRtlRegex.exec(version2)) && (!match || match.index + match[0].length !== version2.length)) {
           if (!match || next.index + next[0].length !== match.index + match[0].length) {
             match = next;
           }
@@ -47594,32 +47594,32 @@ var require_truncate = __commonJS({
     var parse2 = require_parse3();
     var constants2 = require_constants5();
     var SemVer = require_semver();
-    var truncate2 = (version3, truncation, options) => {
+    var truncate2 = (version2, truncation, options) => {
       if (!constants2.RELEASE_TYPES.includes(truncation)) {
         return null;
       }
-      const clonedVersion = cloneInputVersion(version3, options);
+      const clonedVersion = cloneInputVersion(version2, options);
       return clonedVersion && doTruncation(clonedVersion, truncation);
     };
-    var cloneInputVersion = (version3, options) => {
-      const versionStringToParse = version3 instanceof SemVer ? version3.version : version3;
+    var cloneInputVersion = (version2, options) => {
+      const versionStringToParse = version2 instanceof SemVer ? version2.version : version2;
       return parse2(versionStringToParse, options);
     };
-    var doTruncation = (version3, truncation) => {
+    var doTruncation = (version2, truncation) => {
       if (isPrerelease(truncation)) {
-        return version3.version;
+        return version2.version;
       }
-      version3.prerelease = [];
+      version2.prerelease = [];
       switch (truncation) {
         case "major":
-          version3.minor = 0;
-          version3.patch = 0;
+          version2.minor = 0;
+          version2.patch = 0;
           break;
         case "minor":
-          version3.patch = 0;
+          version2.patch = 0;
           break;
       }
-      return version3.format();
+      return version2.format();
     };
     var isPrerelease = (type) => {
       return type.startsWith("pre");
@@ -47982,19 +47982,19 @@ var require_range = __commonJS({
         });
       }
       // if ANY of the sets match ALL of its comparators, then pass
-      test(version3) {
-        if (!version3) {
+      test(version2) {
+        if (!version2) {
           return false;
         }
-        if (typeof version3 === "string") {
+        if (typeof version2 === "string") {
           try {
-            version3 = new SemVer(version3, this.options);
+            version2 = new SemVer(version2, this.options);
           } catch (er) {
             return false;
           }
         }
         for (let i = 0; i < this.set.length; i++) {
-          if (testSet(this.set[i], version3, this.options)) {
+          if (testSet(this.set[i], version2, this.options)) {
             return true;
           }
         }
@@ -48216,13 +48216,13 @@ var require_range = __commonJS({
       }
       return `${from} ${to}`.trim();
     };
-    var testSet = (set, version3, options) => {
+    var testSet = (set, version2, options) => {
       for (let i = 0; i < set.length; i++) {
-        if (!set[i].test(version3)) {
+        if (!set[i].test(version2)) {
           return false;
         }
       }
-      if (version3.prerelease.length && !options.includePrerelease) {
+      if (version2.prerelease.length && !options.includePrerelease) {
         for (let i = 0; i < set.length; i++) {
           debug(set[i].semver);
           if (set[i].semver === Comparator.ANY) {
@@ -48230,7 +48230,7 @@ var require_range = __commonJS({
           }
           if (set[i].semver.prerelease.length > 0) {
             const allowed = set[i].semver;
-            if (allowed.major === version3.major && allowed.minor === version3.minor && allowed.patch === version3.patch) {
+            if (allowed.major === version2.major && allowed.minor === version2.minor && allowed.patch === version2.patch) {
               return true;
             }
           }
@@ -48291,19 +48291,19 @@ var require_comparator = __commonJS({
       toString() {
         return this.value;
       }
-      test(version3) {
-        debug("Comparator.test", version3, this.options.loose);
-        if (this.semver === ANY2 || version3 === ANY2) {
+      test(version2) {
+        debug("Comparator.test", version2, this.options.loose);
+        if (this.semver === ANY2 || version2 === ANY2) {
           return true;
         }
-        if (typeof version3 === "string") {
+        if (typeof version2 === "string") {
           try {
-            version3 = new SemVer(version3, this.options);
+            version2 = new SemVer(version2, this.options);
           } catch (er) {
             return false;
           }
         }
-        return cmp(version3, this.operator, this.semver, this.options);
+        return cmp(version2, this.operator, this.semver, this.options);
       }
       intersects(comp, options) {
         if (!(comp instanceof _Comparator)) {
@@ -48360,13 +48360,13 @@ var require_satisfies = __commonJS({
   "node_modules/semver/functions/satisfies.js"(exports2, module2) {
     "use strict";
     var Range = require_range();
-    var satisfies = (version3, range, options) => {
+    var satisfies = (version2, range, options) => {
       try {
         range = new Range(range, options);
       } catch (er) {
         return false;
       }
-      return range.test(version3);
+      return range.test(version2);
     };
     module2.exports = satisfies;
   }
@@ -48528,8 +48528,8 @@ var require_outside = __commonJS({
     var lt = require_lt();
     var lte = require_lte();
     var gte = require_gte();
-    var outside = (version3, range, hilo, options) => {
-      version3 = new SemVer(version3, options);
+    var outside = (version2, range, hilo, options) => {
+      version2 = new SemVer(version2, options);
       range = new Range(range, options);
       let gtfn, ltefn, ltfn, comp, ecomp;
       switch (hilo) {
@@ -48550,7 +48550,7 @@ var require_outside = __commonJS({
         default:
           throw new TypeError('Must provide a hilo val of "<" or ">"');
       }
-      if (satisfies(version3, range, options)) {
+      if (satisfies(version2, range, options)) {
         return false;
       }
       for (let i = 0; i < range.set.length; ++i) {
@@ -48572,9 +48572,9 @@ var require_outside = __commonJS({
         if (high.operator === comp || high.operator === ecomp) {
           return false;
         }
-        if ((!low.operator || low.operator === comp) && ltefn(version3, low.semver)) {
+        if ((!low.operator || low.operator === comp) && ltefn(version2, low.semver)) {
           return false;
-        } else if (low.operator === ecomp && ltfn(version3, low.semver)) {
+        } else if (low.operator === ecomp && ltfn(version2, low.semver)) {
           return false;
         }
       }
@@ -48589,7 +48589,7 @@ var require_gtr = __commonJS({
   "node_modules/semver/ranges/gtr.js"(exports2, module2) {
     "use strict";
     var outside = require_outside();
-    var gtr = (version3, range, options) => outside(version3, range, ">", options);
+    var gtr = (version2, range, options) => outside(version2, range, ">", options);
     module2.exports = gtr;
   }
 });
@@ -48599,7 +48599,7 @@ var require_ltr = __commonJS({
   "node_modules/semver/ranges/ltr.js"(exports2, module2) {
     "use strict";
     var outside = require_outside();
-    var ltr = (version3, range, options) => outside(version3, range, "<", options);
+    var ltr = (version2, range, options) => outside(version2, range, "<", options);
     module2.exports = ltr;
   }
 });
@@ -48629,12 +48629,12 @@ var require_simplify = __commonJS({
       let first = null;
       let prev = null;
       const v = versions.sort((a, b) => compare2(a, b, options));
-      for (const version3 of v) {
-        const included = satisfies(version3, range, options);
+      for (const version2 of v) {
+        const included = satisfies(version2, range, options);
         if (included) {
-          prev = version3;
+          prev = version2;
           if (!first) {
-            first = version3;
+            first = version2;
           }
         } else {
           if (prev) {
@@ -48982,6 +48982,58 @@ var init_oauth_resource = __esm({
   }
 });
 
+// ../packages/host/main/mcp/transports/github-release.ts
+async function downloadGithubArchive(arch) {
+  const asset = releases[arch];
+  const url = "https://github.com/github/github-mcp-server/releases/download/v" + githubVersion + "/" + asset.file;
+  const response = await fetch(url, { signal: AbortSignal.timeout(9e4) }).catch(() => {
+    throw new Error("GitHub MCP download failed. Check access to github.com and release-assets.githubusercontent.com and retry.");
+  });
+  if (!response.ok || !response.body) throw new Error("GitHub MCP download failed: HTTP " + response.status);
+  const reader = response.body.getReader();
+  const zip = Buffer.alloc(asset.size);
+  let offset = 0;
+  try {
+    for (; ; ) {
+      const { value: value2, done } = await reader.read();
+      if (done) break;
+      if (value2.length > zip.length - offset) throw new Error("GitHub MCP archive too large");
+      zip.set(value2, offset);
+      offset += value2.length;
+    }
+  } finally {
+    await reader.cancel().catch(() => {
+    });
+  }
+  if (offset !== asset.size || sha256(zip) !== asset.digest) throw new Error("GitHub MCP checksum mismatch");
+  return zip;
+}
+var import_node_crypto21, githubVersion, releases, sha256;
+var init_github_release = __esm({
+  "../packages/host/main/mcp/transports/github-release.ts"() {
+    import_node_crypto21 = require("node:crypto");
+    githubVersion = "2.4.1";
+    releases = {
+      arm64: {
+        file: "github-mcp-server_Windows_arm64.zip",
+        size: 9057507,
+        digest: "9f6a832917c337c781418643ff53ff4782dd2bc99e319c4d32c24d80f2cd5020"
+      },
+      ia32: {
+        file: "github-mcp-server_Windows_i386.zip",
+        size: 9745060,
+        digest: "82d78c248ad4480c833ee00309afc03e6e65414abc30bf3396eba457e4f50c6c"
+      },
+      x64: {
+        file: "github-mcp-server_Windows_x86_64.zip",
+        size: 10046136,
+        digest: "afd67ae06e307298d63335ff9621d2294e50bcdd05acf96f2437686593c87c99"
+      }
+    };
+    sha256 = (bytes) => (0, import_node_crypto21.createHash)("sha256").update(bytes).digest("hex");
+  }
+});
+
 // ../packages/host/main/mcp/github-preset.ts
 var github_preset_exports = {};
 __export(github_preset_exports, {
@@ -49011,39 +49063,15 @@ function githubExecutable(zip) {
   }
   throw new Error("GitHub MCP executable missing or damaged");
 }
-async function download(asset) {
-  const url = "https://github.com/github/github-mcp-server/releases/download/v" + version2 + "/" + asset.file;
-  const response = await fetch(url, { signal: AbortSignal.timeout(9e4) }).catch(() => {
-    throw new Error("GitHub MCP download failed. Check access to github.com and release-assets.githubusercontent.com and retry.");
-  });
-  if (!response.ok || !response.body) throw new Error("GitHub MCP download failed: HTTP " + response.status);
-  const reader = response.body.getReader();
-  const zip = Buffer.alloc(asset.size);
-  let offset = 0;
-  try {
-    for (; ; ) {
-      const { value: value2, done } = await reader.read();
-      if (done) break;
-      if (value2.length > zip.length - offset) throw new Error("GitHub MCP archive too large");
-      zip.set(value2, offset);
-      offset += value2.length;
-    }
-  } finally {
-    await reader.cancel().catch(() => {
-    });
-  }
-  if (offset !== asset.size || sha256(zip) !== asset.digest) throw new Error("GitHub MCP checksum mismatch");
-  return githubExecutable(zip);
-}
 async function install() {
   const arch = process.arch;
   if (process.platform !== "win32" || arch !== "x64" && arch !== "arm64" && arch !== "ia32")
     throw new Error("The GitHub MCP preset requires Windows x64, ARM64 or x86");
-  const image = await download(releases[arch]);
-  const directory = bridgeStatePath("connectors", "github", version2, arch);
+  const image = githubExecutable(await downloadGithubArchive(arch));
+  const directory = bridgeStatePath("connectors", "github", githubVersion, arch);
   await import_promises26.default.mkdir(directory, { recursive: true });
   const target = import_node_path55.default.join(directory, executable);
-  const temp = import_node_path55.default.join(directory, (0, import_node_crypto21.randomUUID)() + ".tmp");
+  const temp = import_node_path55.default.join(directory, (0, import_node_crypto22.randomUUID)() + ".tmp");
   await import_promises26.default.writeFile(temp, image, { flag: "wx" });
   try {
     try {
@@ -49062,34 +49090,16 @@ function installGitHubMcp() {
     pending5 = void 0;
   });
 }
-var import_node_crypto21, import_promises26, import_node_path55, import_node_zlib, version2, executable, releases, sha256, pending5;
+var import_node_crypto22, import_promises26, import_node_path55, import_node_zlib, executable, pending5;
 var init_github_preset = __esm({
   "../packages/host/main/mcp/github-preset.ts"() {
-    import_node_crypto21 = require("node:crypto");
+    import_node_crypto22 = require("node:crypto");
     import_promises26 = __toESM(require("node:fs/promises"), 1);
     import_node_path55 = __toESM(require("node:path"), 1);
     import_node_zlib = require("node:zlib");
     init_bridge_state();
-    version2 = "2.4.1";
+    init_github_release();
     executable = "github-mcp-server.exe";
-    releases = {
-      arm64: {
-        file: "github-mcp-server_Windows_arm64.zip",
-        size: 9057507,
-        digest: "9f6a832917c337c781418643ff53ff4782dd2bc99e319c4d32c24d80f2cd5020"
-      },
-      ia32: {
-        file: "github-mcp-server_Windows_i386.zip",
-        size: 9745060,
-        digest: "82d78c248ad4480c833ee00309afc03e6e65414abc30bf3396eba457e4f50c6c"
-      },
-      x64: {
-        file: "github-mcp-server_Windows_x86_64.zip",
-        size: 10046136,
-        digest: "afd67ae06e307298d63335ff9621d2294e50bcdd05acf96f2437686593c87c99"
-      }
-    };
-    sha256 = (bytes) => (0, import_node_crypto21.createHash)("sha256").update(bytes).digest("hex");
   }
 });
 
@@ -49488,7 +49498,7 @@ function loadWebviewHtml(extensionPath, file, assetBase) {
 }
 
 // src/bridge-host.ts
-var import_node_crypto29 = require("node:crypto");
+var import_node_crypto30 = require("node:crypto");
 init_host_compat();
 
 // ../packages/host/main/mcp/startup.ts
@@ -61544,10 +61554,10 @@ var WorkspaceDrafts = class {
       }
       return attachments;
     };
-    const accept = (id, state, version3, physical) => {
+    const accept = (id, state, version2, physical) => {
       if (!idValid(id) || !Number.isSafeInteger(state.revision) || state.revision < 1) throw new Error("Invalid draft revision");
       let draft2;
-      if (version3 === 1) draft2 = value(state.value);
+      if (version2 === 1) draft2 = value(state.value);
       else {
         const attachments = readManifest(state.manifest);
         if (typeof state.text !== "string" || Buffer.byteLength(state.text) > MAX_DRAFT_BYTES) throw new Error("Invalid workspace draft");
@@ -63431,8 +63441,8 @@ function registerSkillsAgentsIPC(ctx) {
       if (argumentHint) row.argumentHint = decodeYamlScalar(argumentHint);
       const shellMeta = match("shell");
       if (shellMeta) row.shell = decodeYamlScalar(shellMeta);
-      const version3 = match("version");
-      if (version3) row.version = decodeYamlScalar(version3);
+      const version2 = match("version");
+      if (version2) row.version = decodeYamlScalar(version2);
       const whenToUse = match("when_to_use") ?? match("whenToUse");
       if (whenToUse) row.whenToUse = decodeYamlScalar(whenToUse);
       const disableModelInvocation = match("disable-model-invocation") ?? match("disableModelInvocation");
@@ -64136,7 +64146,7 @@ var PluginRegistry = class {
     this.plugins = { ...plugins };
     this.enabled = settings(this.settingsFile).enabledPlugins;
   }
-  async stage(name, marketplace, version3, source, sourceRevision) {
+  async stage(name, marketplace, version2, source, sourceRevision) {
     const parent = cacheParent(name, marketplace);
     const from = await import_fs12.default.promises.realpath(source);
     if (!(await import_fs12.default.promises.stat(from)).isDirectory()) throw new Error("Expected a plugin directory");
@@ -64157,7 +64167,7 @@ var PluginRegistry = class {
     this.plugins[key2] = [{
       scope: previous?.scope ?? "user",
       installPath: dir,
-      version: version3,
+      version: version2,
       ...sourceRevision ? { sourceRevision } : {},
       installedAt: previous?.installedAt ?? now,
       lastUpdated: now
@@ -64439,19 +64449,19 @@ function pluginDependencies(manifest, marketplace) {
   for (const raw of manifest.dependencies) {
     let name = "";
     let declaredMarketplace = "";
-    let version3;
+    let version2;
     if (typeof raw === "string") name = raw;
     else if (raw && typeof raw === "object") {
       if (typeof raw.name === "string") name = raw.name;
       if (typeof raw.marketplace === "string") declaredMarketplace = raw.marketplace;
-      if (typeof raw.version === "string" && raw.version.trim()) version3 = raw.version.trim();
+      if (typeof raw.version === "string" && raw.version.trim()) version2 = raw.version.trim();
     }
     if (!name) continue;
     const id = name.includes("@") ? name : `${name}@${declaredMarketplace || marketplace}`;
-    const key2 = JSON.stringify([id, version3]);
+    const key2 = JSON.stringify([id, version2]);
     if (seen.has(key2)) continue;
     seen.add(key2);
-    out.push({ id, version: version3 });
+    out.push({ id, version: version2 });
   }
   return out;
 }
@@ -64548,14 +64558,14 @@ async function ensureDependencyClosure(data, pluginId, manifestOverride) {
           throw new Error(`Unable to resolve dependency ${depId}: ${source.error || "source directory not found"}`);
         }
         const localManifest = await readPluginManifest(source.dir) ?? {};
-        const version3 = String(localManifest.version ?? catalogEntry.version ?? "1.0.0");
+        const version2 = String(localManifest.version ?? catalogEntry.version ?? "1.0.0");
         if (dependency.version) {
           if (!import_semver.default.validRange(dependency.version)) throw new Error(`Invalid dependency range ${dependency.version} for ${depId}`);
-          if (!import_semver.default.valid(version3) || !import_semver.default.satisfies(version3, dependency.version, { includePrerelease: true })) {
-            throw new Error(`Dependency ${depId}@${version3} does not satisfy ${dependency.version} required by ${id}`);
+          if (!import_semver.default.valid(version2) || !import_semver.default.satisfies(version2, dependency.version, { includePrerelease: true })) {
+            throw new Error(`Dependency ${depId}@${version2} does not satisfy ${dependency.version} required by ${id}`);
           }
         }
-        await data.stage(depName, depMarketplace, version3, source.dir);
+        await data.stage(depName, depMarketplace, version2, source.dir);
         installed3 = data.plugins[depId][0];
       }
       if (dependency.version) {
@@ -64617,19 +64627,19 @@ function publishPlugin(input) {
     const manifest = update?.manifest ?? readJsonObject(file);
     const declared = typeof manifest.name === "string" ? manifest.name.trim() : "";
     const pluginName = input.name ?? (declared || import_path17.default.basename(source));
-    const version3 = String(input.version || manifest.version || marketplace !== "local" && data.catalog.entry(pluginName, marketplace)?.version || "1.0.0");
+    const version2 = String(input.version || manifest.version || marketplace !== "local" && data.catalog.entry(pluginName, marketplace)?.version || "1.0.0");
     const key2 = pluginName + "@" + marketplace;
     if (update) {
       const previous = data.plugins[key2]?.[0];
       if (!previous) return null;
-      if (previous.sourceRevision === update.revision && previous.version === version3 && ownedCache(pluginName, marketplace, previous.installPath)) return null;
+      if (previous.sourceRevision === update.revision && previous.version === version2 && ownedCache(pluginName, marketplace, previous.installPath)) return null;
     }
     const dependencies = await ensureDependencyClosure(data, key2, manifest);
     const activate2 = (preserveEnabled ? data.enabled[key2] : void 0) ?? pluginDefaultEnabled(data, pluginName, marketplace, manifest);
     if (activate2) await assertCanEnablePlugins(data, [...dependencies, key2]);
-    const cacheDir = await data.stage(pluginName, marketplace, version3, source, update?.revision);
+    const cacheDir = await data.stage(pluginName, marketplace, version2, source, update?.revision);
     data.commit({ dependencies, key: key2, enabled: preserveEnabled ? void 0 : activate2, activate: activate2 });
-    return { data, dependencies, cacheDir, key: key2, pluginName, version: version3 };
+    return { data, dependencies, cacheDir, key: key2, pluginName, version: version2 };
   });
 }
 
@@ -64716,11 +64726,11 @@ async function installPluginCache(input) {
 }
 function registerInstallHandlers(reloadMcp) {
   ipcMain.handle("plugins:install", async (_event, pluginName, marketplace, pluginPath) => {
-    const { key: key2, cacheDir, version: version3 } = await installPluginCache({ name: pluginName, marketplace, source: pluginPath });
+    const { key: key2, cacheDir, version: version2 } = await installPluginCache({ name: pluginName, marketplace, source: pluginPath });
     await reloadMcp();
     try {
       const { emitBridgeHookEvent: emitBridgeHookEvent2 } = await Promise.resolve().then(() => (init_emit_bridge_event(), emit_bridge_event_exports));
-      emitBridgeHookEvent2("PluginInstalled", { pluginId: key2, version: version3, installPath: cacheDir });
+      emitBridgeHookEvent2("PluginInstalled", { pluginId: key2, version: version2, installPath: cacheDir });
     } catch {
     }
   });
@@ -64732,9 +64742,9 @@ function registerInstallHandlers(reloadMcp) {
     });
     if (result.canceled || result.filePaths.length === 0) return null;
     const marketplace = "local";
-    const { pluginName, version: version3, cacheDir } = await installPluginCache({ marketplace, source: result.filePaths[0] });
+    const { pluginName, version: version2, cacheDir } = await installPluginCache({ marketplace, source: result.filePaths[0] });
     await reloadMcp();
-    return { name: pluginName, marketplace, version: version3, installPath: cacheDir };
+    return { name: pluginName, marketplace, version: version2, installPath: cacheDir };
   });
   ipcMain.handle("plugins:uninstall", async (_event, pluginName, marketplace) => {
     await changePlugins(async (data) => {
@@ -66002,7 +66012,7 @@ function registerBrowseHandlers() {
         const hasCommands = import_fs22.default.existsSync(commandsDir) && import_fs22.default.statSync(commandsDir).isDirectory();
         if (!hasManifest && !hasCommands) return;
         let name = pluginDirName;
-        let version3 = "";
+        let version2 = "";
         let description = "";
         let author = "";
         let keywords = [];
@@ -66010,7 +66020,7 @@ function registerBrowseHandlers() {
           try {
             const manifest = JSON.parse(import_fs22.default.readFileSync(manifestPath, "utf-8"));
             name = manifest.name || pluginDirName;
-            version3 = manifest.version || "";
+            version2 = manifest.version || "";
             description = manifest.description || "";
             author = manifest.author?.name || (typeof manifest.author === "string" ? manifest.author : "");
             keywords = Array.isArray(manifest.keywords) ? manifest.keywords : [];
@@ -66026,7 +66036,7 @@ function registerBrowseHandlers() {
         }
         results.push({
           name,
-          version: version3,
+          version: version2,
           description,
           author,
           marketplace: marketplaceName,
@@ -66320,9 +66330,9 @@ async function syncPluginCacheFromSubClone(pluginName, marketplace, baseDir, rev
     const manifest = pluginManifestObject(source) ?? {};
     const market = manifest.version ? void 0 : readJsonObject(findMarketplaceFile(baseDir) ?? "");
     const entry = market?.plugins?.find((p) => p.name === pluginName);
-    const version3 = String(manifest.version ?? entry?.version ?? "1.0.0");
-    const publication = await publishPlugin({ name: pluginName, marketplace, version: version3, source, preserveEnabled: true, update: { revision: revision3, manifest } });
-    return { ok: true, changed: !!publication, version: version3, publication };
+    const version2 = String(manifest.version ?? entry?.version ?? "1.0.0");
+    const publication = await publishPlugin({ name: pluginName, marketplace, version: version2, source, preserveEnabled: true, update: { revision: revision3, manifest } });
+    return { ok: true, changed: !!publication, version: version2, publication };
   } catch (error) {
     return { ok: false, changed: false, error: error instanceof Error ? error.message : String(error) };
   }
@@ -66346,9 +66356,9 @@ function registerSourceHandlers(reloadMcp) {
   ipcMain.handle("plugins:get-source-path", async (_event, name, marketplace) => pluginSource(name, marketplace).catch(() => null));
   ipcMain.handle("plugins:sync-cache", async (_event, name, marketplace) => {
     const source = await pluginSource(name, marketplace);
-    const { version: version3, cacheDir } = await installPluginCache({ name, marketplace, source, preserveEnabled: true });
+    const { version: version2, cacheDir } = await installPluginCache({ name, marketplace, source, preserveEnabled: true });
     await reloadMcp();
-    return { version: version3, cacheDir };
+    return { version: version2, cacheDir };
   });
   ipcMain.handle("plugins:retry-plugin-source", async (_event, pluginName, marketplace) => {
     try {
@@ -66816,7 +66826,7 @@ init_ui_tools();
 init_toast_window();
 
 // ../packages/host/main/mcp/content-catalog.ts
-var import_node_crypto22 = require("node:crypto");
+var import_node_crypto23 = require("node:crypto");
 function toolScopePart(value2) {
   return value2.trim().replace(/[^a-zA-Z0-9_-]/g, "_") || "server";
 }
@@ -66827,7 +66837,7 @@ function exposedToolName(state, raw) {
   const name = primaryToolName(state, raw);
   if (!state.sharedToolNames?.has(name) && !/^connector_.*_[a-f0-9]{10}__/.test(name)) return name;
   const scope = contentScope(state.config).replace(/_+/g, "_").slice(0, 16);
-  const key2 = (0, import_node_crypto22.createHash)("sha256").update(state.config.name).digest("hex").slice(0, 10);
+  const key2 = (0, import_node_crypto23.createHash)("sha256").update(state.config.name).digest("hex").slice(0, 10);
   return `connector_${scope}_${key2}__${name}`;
 }
 function primaryToolName(state, raw) {
@@ -69344,7 +69354,7 @@ function clearTestLog(window8, state, id) {
 // ../packages/host/main/mcp/plugin-bootstrap.ts
 var import_promises27 = __toESM(require("node:fs/promises"), 1);
 var import_node_path57 = __toESM(require("node:path"), 1);
-var import_node_crypto23 = require("node:crypto");
+var import_node_crypto24 = require("node:crypto");
 async function incompleteInstall(state) {
   const c = state.config;
   if (c.sourceType !== "plugin" || !c.pluginName || !c.marketplace || !c.sourcePath || c.command !== "node" || c.args?.length !== 1 || !c.args[0]) return;
@@ -69381,7 +69391,7 @@ async function connectPluginStdio(ctx, id, signal) {
     if (!state.permanentFailure || signal.aborted || state.process?.exitCode !== 1) throw error;
     const modules = await incompleteInstall(state);
     if (!modules || signal.aborted || ctx.servers.get(id) !== state) throw error;
-    const backup = modules + ".incomplete-" + (0, import_node_crypto23.randomUUID)();
+    const backup = modules + ".incomplete-" + (0, import_node_crypto24.randomUUID)();
     await import_promises27.default.rename(modules, backup);
     ctx.appendLog(id, "warn", "[stdio] incomplete dependencies preserved as " + import_node_path57.default.basename(backup));
     if (signal.aborted || ctx.servers.get(id) !== state) throw error;
@@ -70466,7 +70476,7 @@ var import_path34 = __toESM(require("path"), 1);
 // ../packages/host/folder-receiver.ts
 var import_promises28 = __toESM(require("node:fs/promises"), 1);
 var import_node_path58 = __toESM(require("node:path"), 1);
-var import_node_crypto24 = require("node:crypto");
+var import_node_crypto25 = require("node:crypto");
 
 // ../packages/host/base64.ts
 function isBase64(value2, maxLength = Infinity) {
@@ -70502,7 +70512,7 @@ function folderReceiver(storage) {
   return async (request) => {
     if (request.op === "begin") {
       const name = segment2(request.name);
-      const id2 = (0, import_node_crypto24.randomUUID)();
+      const id2 = (0, import_node_crypto25.randomUUID)();
       await import_promises28.default.mkdir(base, { recursive: true, mode: 448 });
       const staging = await import_promises28.default.mkdtemp(import_node_path58.default.join(base, ".pending-"));
       const root = import_node_path58.default.join(staging, name);
@@ -70573,7 +70583,7 @@ function folderReceiver(storage) {
 }
 
 // ../packages/host/core-ipc.ts
-var import_node_crypto27 = require("node:crypto");
+var import_node_crypto28 = require("node:crypto");
 
 // ../packages/contracts/attachment-formats.ts
 var MAX_REOPEN_IMAGE_BYTES = 16 * 1024 * 1024;
@@ -70608,7 +70618,7 @@ function clipboardImageName(mime) {
 }
 
 // ../packages/host/upload-image.ts
-var import_node_crypto25 = require("node:crypto");
+var import_node_crypto26 = require("node:crypto");
 var import_promises29 = __toESM(require("node:fs/promises"), 1);
 var import_node_os16 = __toESM(require("node:os"), 1);
 var import_node_path59 = __toESM(require("node:path"), 1);
@@ -70641,7 +70651,7 @@ async function readCommittedUpload(file, storage, workspace3) {
     const info = await import_promises29.default.lstat(file);
     if (!info.isFile() || info.size > MAX_REOPEN_IMAGE_BYTES) return null;
     const bytes = await import_promises29.default.readFile(file);
-    if ((0, import_node_crypto25.createHash)("sha256").update(bytes).digest("hex") !== manifest.digest) return null;
+    if ((0, import_node_crypto26.createHash)("sha256").update(bytes).digest("hex") !== manifest.digest) return null;
     return bytes;
   } catch {
     return null;
@@ -70653,7 +70663,7 @@ var import_promises30 = __toESM(require("node:fs/promises"), 1);
 var import_node_fs49 = require("node:fs");
 var import_node_os17 = __toESM(require("node:os"), 1);
 var import_node_path60 = __toESM(require("node:path"), 1);
-var import_node_crypto26 = require("node:crypto");
+var import_node_crypto27 = require("node:crypto");
 function attachmentName(name) {
   let safe = String(name || "attachment").replace(/[/\\\x00-\x1f<>:"|?*]/g, "_").replace(/[. ]+$/, "").slice(-120);
   if (/^[\uDC00-\uDFFF]/.test(safe)) safe = safe.slice(1);
@@ -70668,13 +70678,13 @@ async function saveAttachment(base64, name, root = import_node_os17.default.tmpd
   return saveAttachmentBytes(Buffer.from(base64, "base64"), name, root, operationId);
 }
 function savePickedFile(source, root = import_node_os17.default.tmpdir()) {
-  return publish(root, attachmentName(import_node_path60.default.basename(source)), (0, import_node_crypto26.randomUUID)(), async (output) => {
+  return publish(root, attachmentName(import_node_path60.default.basename(source)), (0, import_node_crypto27.randomUUID)(), async (output) => {
     const input = await import_promises30.default.open(source, "r");
     try {
       const before = await input.stat();
       if (!before.isFile()) throw new Error("Expected a regular file");
       const buffer = Buffer.allocUnsafe(Math.min(before.size, 512 * 1024));
-      const hash = (0, import_node_crypto26.createHash)("sha256");
+      const hash = (0, import_node_crypto27.createHash)("sha256");
       let remaining = before.size;
       while (remaining > 0) {
         const { bytesRead } = await input.read(buffer, 0, Math.min(remaining, buffer.length), null);
@@ -70695,7 +70705,7 @@ function savePickedFile(source, root = import_node_os17.default.tmpdir()) {
 async function saveAttachmentBytes(bytes, name, root = import_node_os17.default.tmpdir(), operationId) {
   const filename = attachmentName(name);
   if (operationId !== void 0 && !/^[\w-]{1,128}$/.test(operationId)) throw new Error("Invalid attachment operation");
-  const digest2 = (0, import_node_crypto26.createHash)("sha256").update(bytes).digest("hex");
+  const digest2 = (0, import_node_crypto27.createHash)("sha256").update(bytes).digest("hex");
   return publish(root, filename, operationId, async (handle) => {
     await handle.writeFile(bytes);
     return digest2;
@@ -70716,7 +70726,7 @@ async function saveAttachmentBytes(bytes, name, root = import_node_os17.default.
 }
 async function publish(root, filename, operationId, write, existing) {
   await import_promises30.default.mkdir(root, { recursive: true });
-  const committed = operationId === void 0 ? void 0 : import_node_path60.default.join(root, "bridge-upload-" + (0, import_node_crypto26.createHash)("sha256").update(operationId).digest("hex"));
+  const committed = operationId === void 0 ? void 0 : import_node_path60.default.join(root, "bridge-upload-" + (0, import_node_crypto27.createHash)("sha256").update(operationId).digest("hex"));
   if (committed && existing) {
     try {
       return await existing(committed);
@@ -70954,7 +70964,7 @@ function registerCoreIpc(context3, configStore, tabs) {
       const isImage = imageExtensions.includes(ext);
       const uploaded = await readCommittedUpload(p, storage, vscode4.workspace.workspaceFolders?.[0]?.uri.fsPath);
       const bytes = uploaded ?? (isImage ? await import_fs33.default.promises.readFile(p) : null);
-      const saved = uploaded ? p : bytes ? await saveAttachmentBytes(bytes, import_path34.default.basename(p), imageRoot(storage, p), (0, import_node_crypto27.randomUUID)()) : await savePickedFile(p);
+      const saved = uploaded ? p : bytes ? await saveAttachmentBytes(bytes, import_path34.default.basename(p), imageRoot(storage, p), (0, import_node_crypto28.randomUUID)()) : await savePickedFile(p);
       const base64 = isImage && bytes ? bytes.toString("base64") : "";
       const mimeType = isImage ? imageMime(p) ?? "application/octet-stream" : "";
       out.push({ path: saved, name: import_path34.default.basename(p), ext, base64, mimeType, isImage });
@@ -70966,10 +70976,10 @@ function registerCoreIpc(context3, configStore, tabs) {
   ipcMain.handle("attachment:image", (_e, file) => uploadImage(file, storage, vscode4.workspace.workspaceFolders?.[0]?.uri.fsPath));
   ipcMain.handle("save-clipboard-image", async (_e, base64Data, mimeType) => {
     const name = clipboardImageName(mimeType);
-    return saveAttachment(base64Data, name, imageRoot(storage, name), (0, import_node_crypto27.randomUUID)());
+    return saveAttachment(base64Data, name, imageRoot(storage, name), (0, import_node_crypto28.randomUUID)());
   });
   ipcMain.handle("save-dropped-file", async (_e, base64Data, name, operationId) => {
-    return saveAttachment(base64Data, name, imageRoot(storage, name), operationId ?? (0, import_node_crypto27.randomUUID)());
+    return saveAttachment(base64Data, name, imageRoot(storage, name), operationId ?? (0, import_node_crypto28.randomUUID)());
   });
   const revealInOs = (_e, p) => {
     void vscode4.commands.executeCommand("revealFileInOS", vscode4.Uri.file(p)).then(void 0, () => {
@@ -71154,10 +71164,10 @@ function registerSyncIPC(ctx) {
 }
 
 // ../packages/host/invoke-diagnostics.ts
-var import_node_crypto28 = require("node:crypto");
+var import_node_crypto29 = require("node:crypto");
 init_wire_versions();
-var key = (0, import_node_crypto28.randomBytes)(32);
-var boot = (0, import_node_crypto28.randomBytes)(8).toString("hex");
+var key = (0, import_node_crypto29.randomBytes)(32);
+var boot = (0, import_node_crypto29.randomBytes)(8).toString("hex");
 var MAX_INPUT_CHARS = 256;
 var MAX_ID = Number.MAX_SAFE_INTEGER;
 var rendererStages = /* @__PURE__ */ new Set(["renderer-sent", "renderer-received", "renderer-duplicate", "renderer-unknown", "renderer-other-document", "renderer-ended", "renderer-send-threw"]);
@@ -71177,7 +71187,7 @@ var knownChannels = /* @__PURE__ */ new Set([
 ]);
 function ref(domain, value2) {
   const input = typeof value2 === "string" && value2.length <= MAX_INPUT_CHARS ? value2 : "unavailable";
-  return (0, import_node_crypto28.createHmac)("sha256", key).update(domain).update(input).digest("hex").slice(0, 24);
+  return (0, import_node_crypto29.createHmac)("sha256", key).update(domain).update(input).digest("hex").slice(0, 24);
 }
 function safeId(value2) {
   return typeof value2 === "number" && Number.isSafeInteger(value2) && value2 >= 0 && value2 <= MAX_ID ? value2 : 0;
@@ -72201,7 +72211,7 @@ var BridgeHost2 = class extends BridgeHost {
   cmdSendMessage(text5, expectedTabId) {
     const a = this.activeConn(expectedTabId);
     if (!a?.conn || a.conn.isIdentityHeld()) return false;
-    return this.getTabManager().submitText(a.id, text5, (0, import_node_crypto29.randomUUID)());
+    return this.getTabManager().submitText(a.id, text5, (0, import_node_crypto30.randomUUID)());
   }
   cmdChangeModel(model, engine, expectedTabId) {
     const a = this.activeConn(expectedTabId);
