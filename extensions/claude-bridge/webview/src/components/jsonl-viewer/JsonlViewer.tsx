@@ -278,7 +278,7 @@ export function JsonlViewer(): JSX.Element {
     (segment == null ? 'live' : 'archived:' + segment.fromTs + ':' + segment.toTs) +
     '|' +
     ((currentTabId && activeSegmentTsByTab.value.get(currentTabId)) || '')
-  const { containerRef } = useChatScrollPin(currentTabId ?? undefined, currentEntries, onNearTop, shownSegment)
+  const { containerRef, reader } = useChatScrollPin(currentTabId ?? undefined, currentEntries, onNearTop, shownSegment)
   // The page's own timeline of this render: build + commit, markdown, layout.
   useLayoutEffect(() => {
     renderCommitted(renderStart, drawnRowsRef.current)
@@ -436,7 +436,7 @@ export function JsonlViewer(): JSX.Element {
   const { hiddenSystemCount, hasPending, ver } = display
   const timeline = useHistoryProjection(currentTabId ?? '', currentEntries, segs, segIdx, structureVersion, display, renderCap, segment?.toTs)
   const { rows: displayedEntries, folds } = timeline
-  const viewport = useHistoryWindow(containerRef, currentTabId ?? '', shownSegment, displayedEntries, renderCap, atBottom)
+  const viewport = useHistoryWindow(containerRef, reader, currentTabId ?? '', shownSegment, displayedEntries, renderCap, atBottom)
   useLayoutEffect(() => setShownFolds(uuid => foldHolding(folds, uuid)), [folds])
 
   const replayPct = currentTabId ? replayProgressByTab.value.get(currentTabId) : undefined
@@ -539,13 +539,14 @@ export function JsonlViewer(): JSX.Element {
         ) : (
           (() => {
             type Prepared = {
+              index: number
               entry: JsonlEntryData
               rendered: any
               isAssistant: boolean
             }
 
             // `visibleMerged` (segment-scoped, visibility-filtered, interrupt/skip
-            // flagged) and `ver` come from the cached render model above. Mount only
+            // flagged) and `ver` come from the cached render model above. Mount
             // only drawable rows in the current viewport with a margin on
             // both sides, so a huge session doesn't build
             // thousands of DOM nodes in one synchronous pass. A row that renders
@@ -595,6 +596,7 @@ export function JsonlViewer(): JSX.Element {
               // tool_group renders as an assistant-styled card, so treat it the
               // same for the merge-chain logic below.
               return {
+                index,
                 entry: e,
                 rendered: value,
                 isAssistant: e.type === 'assistant' || e.type === 'tool_group',
@@ -677,7 +679,7 @@ export function JsonlViewer(): JSX.Element {
                         <div
                           key={rp.entry.message?.id ?? rp.entry.uuid ?? (rp.entry as { _ord?: number })._ord ?? ri}
                           class={cls}
-                          data-history-end={timeline.endOf(rp.entry)} data-row-key={rowKey(rp.entry) ?? undefined}
+                          data-history-index={rp.index} data-history-end={timeline.endOf(rp.entry)} data-row-key={rowKey(rp.entry) ?? undefined}
                         >
                           {rp.rendered}
                         </div>
@@ -694,7 +696,7 @@ export function JsonlViewer(): JSX.Element {
                 out.push(
                   // _ord стабилен в сторе — индексный фолбэк ремаунтил uuid-less строки при
                   // prepend скролл-апа ровно в момент якорения вьюпорта (аудит #70 D8)
-                  <div key={p.entry.uuid ?? (p.entry as { _ord?: number })._ord ?? i} class={wrapCls} data-history-end={timeline.endOf(p.entry)} data-row-key={rowKey(p.entry) ?? undefined}>
+                  <div key={p.entry.uuid ?? (p.entry as { _ord?: number })._ord ?? i} class={wrapCls} data-history-index={p.index} data-history-end={timeline.endOf(p.entry)} data-row-key={rowKey(p.entry) ?? undefined}>
                     {p.rendered}
                   </div>,
                 )

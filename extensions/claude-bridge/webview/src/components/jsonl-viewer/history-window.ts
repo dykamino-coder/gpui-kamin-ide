@@ -1,9 +1,8 @@
 import { signal } from '@preact/signals'
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
-import { chatAtBottom } from '../../signals/ui'
 import { tabScrollMemory } from '../../signals/scroll-memory'
 import type { JsonlEntryData } from '../../types/jsonl'
-import { captureAnchor, restoreAnchor, rowKey, type ScrollAnchor } from './scroll-anchor'
+import { restoreAnchor, rowKey, type ScrollAnchor, type ScrollReader } from './scroll-anchor'
 
 export const readingSegment = signal<{ tab: string; toTs: string } | null>(null)
 const ESTIMATE = 80
@@ -19,6 +18,7 @@ export function windowEnd(total: number, cap: number, index: number) {
 
 export function useHistoryWindow(
   ref: { current: HTMLDivElement | null },
+  reader: { current: ScrollReader | null },
   tab: string,
   view: string,
   rows: JsonlEntryData[],
@@ -34,7 +34,9 @@ export function useHistoryWindow(
     atBottom || cap <= MOUNT_LIMIT
       ? -1
       : key
-        ? rows.findIndex((e) => rowKey(e) === key)
+        ? cursor?.scope === scope && rows[cursor.index] && rowKey(rows[cursor.index]) === key
+          ? cursor.index
+          : rows.findIndex((e) => rowKey(e) === key)
         : cursor?.scope === scope
           ? cursor.index
           : -1
@@ -48,30 +50,24 @@ export function useHistoryWindow(
     if (!host || !container) return
     anchor.current = null
     readingSegment.value = null
-    let frame = 0
-    const track = () => {
-      frame = 0
+    reader.current = (sample, pinned) => {
       const { rows, cap, end } = latest.current
-      if (chatAtBottom.peek()) {
+      if (pinned) {
         anchor.current = null
         readingSegment.value = null
         setCursor(null)
         return
       }
-      const a = captureAnchor(host, container)
-      const top = host.getBoundingClientRect().top
-      const hit = a && a.offset < host.clientHeight ? a : null
-      anchor.current = hit
-      if (hit) {
-        const row = Array.from(container.querySelectorAll<HTMLElement>('[data-row-key]')).find(
-          (el) => el.dataset.rowKey === hit.key,
-        )
-        const toTs = row?.dataset.historyEnd
-        if (toTs !== undefined && readingSegment.peek()?.toTs !== toTs) readingSegment.value = { tab, toTs }
-      }
-      if (cap <= MOUNT_LIMIT) return
-      let i = hit ? rows.findIndex((e) => rowKey(e) === hit.key) : -1
+      const hit = sample && sample.anchor.offset < host.clientHeight ? sample : null
+      anchor.current = hit?.anchor ?? null
+      if (hit?.historyEnd != null && readingSegment.peek()?.toTs !== hit.historyEnd)
+        readingSegment.value = { tab, toTs: hit.historyEnd }
+      // Detached archive pages have their own window. Their rows have no
+      // live index, so keep the live window parked while reading them.
+      if (cap <= MOUNT_LIMIT || (hit && hit.index == null)) return
+      let i = hit?.index ?? -1
       if (i < 0) {
+        const top = host.getBoundingClientRect().top
         // A scrollbar jump can land completely in a spacer.
         const first = container.querySelector<HTMLElement>('[data-window-start]')
         const last = container.querySelector<HTMLElement>('[data-window-end]')
@@ -88,13 +84,8 @@ export function useHistoryWindow(
       )
         setCursor({ scope, key: rowKey(rows[i]), index: i })
     }
-    const scroll = () => {
-      if (!frame) frame = requestAnimationFrame(track)
-    }
-    host.addEventListener('scroll', scroll, { passive: true })
     return () => {
-      cancelAnimationFrame(frame)
-      host.removeEventListener('scroll', scroll)
+      reader.current = null
       readingSegment.value = null
     }
   }, [scope])

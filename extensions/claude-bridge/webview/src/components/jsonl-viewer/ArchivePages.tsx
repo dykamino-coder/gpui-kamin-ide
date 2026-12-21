@@ -32,6 +32,8 @@ export function ArchivePages({ tab, before, range }: Props) {
     const host = el.closest<HTMLElement>('.chat-panel')!
     const pending = new Map<number, number>()
     const failed = (cursor: number) => {
+      // A synchronous send failure must not let its timer cancel a later retry.
+      window.clearTimeout(pending.get(cursor))
       pending.delete(cursor)
       setPages((old) => old.map((p) => (p.before === cursor ? { ...p, failed: true } : p)))
     }
