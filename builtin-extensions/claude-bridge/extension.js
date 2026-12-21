@@ -51669,7 +51669,7 @@ var ANTIGRAVITY = {
   network: {
     trust: "native",
     caEnv: ["AGY_CA_CERT"],
-    proxyEnv: ["HTTPS_PROXY", "https_proxy"],
+    proxyEnv: ["AGY_LLM_GATEWAY_PROXY_URL", "https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY"],
     loopbackNoProxy: false,
     interception: false
   }
