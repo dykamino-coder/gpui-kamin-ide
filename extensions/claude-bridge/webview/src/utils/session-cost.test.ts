@@ -136,6 +136,12 @@ describe('Fable 5.1 estimates', () => {
   })
 })
 
+it.each(['opus', 'sonnet'])('preserves pricing and 1M context for %s 5.6', family => {
+  const id = 'claude-' + family + '-5-6'
+  expect(tierForModel(id)).toEqual(tierForModel('claude-' + family + '-5-5'))
+  expect(contextLimitForModel(id)).toBe(1_000_000)
+})
+
 describe('Sonnet 5.5 estimates', () => {
   it('uses the published Sonnet 5 rates without repricing older Sonnet logs', () => {
     expect(tierForModel('claude-sonnet-5-5')).toEqual({ input: 2, output: 10, cacheWrite: 2.5, cacheRead: 0.1 })

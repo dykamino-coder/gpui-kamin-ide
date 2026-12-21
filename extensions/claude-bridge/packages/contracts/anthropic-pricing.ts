@@ -54,7 +54,7 @@ export function anthropicRate(modelId: string | undefined | null): AnthropicRate
   if (m.includes('haiku')) return TIER_HAIKU
   if (m.includes('fable-5-2')) return TIER_FABLE_5_2
   if (m.includes('fable-5-1')) return TIER_FABLE_5_1
-  if (m.includes('opus-5-5')) return TIER_4_20
+  if (/opus-5-[56]/.test(m)) return TIER_4_20
   // Opus 5 and legacy 4.5+ use the previous rate.
   if (m.includes('opus-5')) return TIER_5_25
   if (m.includes('opus-4')) {
@@ -64,7 +64,7 @@ export function anthropicRate(modelId: string | undefined | null): AnthropicRate
       return TIER_5_25
     return TIER_15_75
   }
-  if (m.includes('sonnet-5-5')) return { ...TIER_2_10, cacheRead: 0.1 }
+  if (/sonnet-5-[56]/.test(m)) return { ...TIER_2_10, cacheRead: 0.1 }
   if (m.includes('sonnet-5')) return TIER_2_10
   return TIER_3_15
 }

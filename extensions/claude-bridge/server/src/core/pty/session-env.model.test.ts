@@ -60,13 +60,13 @@ describe('Claude CLI thinking display (INC-2026-0098)', () => {
 })
 
 describe('Claude CLI model selection', () => {
-  it('launches new sessions with Opus 5.5 and keeps an explicit user choice', () => {
+  it('launches new sessions with Opus 5.6 and keeps an explicit user choice', () => {
     const defaultArgs = buildClaudeArgs(session())
-    const chosenArgs = buildClaudeArgs(session('claude-sonnet-5-5'))
+    const chosenArgs = buildClaudeArgs(session('claude-sonnet-5-6'))
     const oldOpusArgs = buildClaudeArgs(session('claude-opus-5'))
 
-    expect(defaultArgs[defaultArgs.indexOf('--model') + 1]).toBe('claude-opus-5-5')
-    expect(chosenArgs[chosenArgs.indexOf('--model') + 1]).toBe('claude-sonnet-5-5')
+    expect(defaultArgs[defaultArgs.indexOf('--model') + 1]).toBe('claude-opus-5-6')
+    expect(chosenArgs[chosenArgs.indexOf('--model') + 1]).toBe('claude-sonnet-5-6')
     expect(oldOpusArgs[oldOpusArgs.indexOf('--model') + 1]).toBe('claude-opus-5')
   })
 
@@ -94,8 +94,8 @@ describe('Claude CLI model selection', () => {
   })
 
   it('keeps the existing fallback only for retired Opus 4 and 4.1', () => {
-    expect(modelForResume('claude-opus-4-20250514')).toBe('claude-opus-5-5')
-    expect(modelForResume('claude-opus-4-1-20250805')).toBe('claude-opus-5-5')
+    expect(modelForResume('claude-opus-4-20250514')).toBe('claude-opus-5-6')
+    expect(modelForResume('claude-opus-4-1-20250805')).toBe('claude-opus-5-6')
   })
 
   it('recovers the last real model from a prior transcript', () => {

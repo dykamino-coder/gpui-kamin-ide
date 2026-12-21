@@ -1,11 +1,12 @@
-import type { ComponentChildren, JSX } from 'preact'
+import type { JSX } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
 import { Dropdown } from './Dropdown'
 import { EngineIcon } from '../common/EngineIcon'
 import { DropdownTrigger } from './DropdownTrigger'
 import { DropdownOption } from './DropdownOption'
 import { MenuKeys } from './MenuKeys'
-import { SubmenuPanel, submenuInline } from './SubmenuPanel'
+import { EngineRow } from './EngineRow'
+import { submenuInline } from './SubmenuPanel'
 import styles from './ModelDropdown.module.css'
 import { currentEffort, currentModel, modelMenuRequest } from '../../signals/ui'
 import { useBridge } from '../../hooks/useBridge'
@@ -47,6 +48,7 @@ import {
   selectedOption,
   type ModelEngine,
 } from '../../lib/model-options'
+import { isPreviousClaudeModel } from '@kamin/bridge-contracts/claude-models'
 import { LEGACY_ENGINE, type AgentEngineInfo } from '@kamin/bridge-contracts/types'
 
 /** The submenu keys of the settings rows (engine rows use the engine id). */
@@ -86,6 +88,7 @@ export function ModelDropdown(): JSX.Element {
   const shownEngineInfo = engineInfo(shownEngine, engines)
   // Named by the engine's list, or its last one while it is not here (a reopened chat, a failed read).
   const current = selectedOption(model, namingModels(shownEngine), shownEngineInfo)
+  const retired = !!model && isPreviousClaudeModel(model)
   const runningInfo = running && engineInfo(running.engine, engines)
   const runningNote = running && runningInfo ? engineSwitchLabel(running.step, runningInfo.name, shownEngineInfo.name) : null
   const currentEntry = model ? entryOf(model, shownModels) : undefined
@@ -237,7 +240,7 @@ export function ModelDropdown(): JSX.Element {
           const options = modelOptions(models(info.id), info)
           const isTabEngine = info.id === shownEngine
           // A chat on a model its engine does not list still shows it, checked.
-          const outside = isTabEngine && model && !options.some(option => option.value === current.value)
+          const outside = isTabEngine && !retired && model && !options.some(option => option.value === current.value)
           const empty = options.length === 0 && !reason
             ? (catalogsLoading.value.has(info.id) || (!catalogs[info.id] && catalogRequest(info.id) !== null)
               ? `Loading ${info.name} models…`
@@ -250,7 +253,7 @@ export function ModelDropdown(): JSX.Element {
               icon={<EngineIcon info={info} muted={blocked(info.id) !== null} />}
               name={info.name}
               detail={reason}
-              current={isTabEngine ? current.name : null}
+              current={isTabEngine && !retired ? current.name : null}
               expanded={expanded === info.id}
               inline={inline}
               onExpand={() => setExpanded(info.id)}
@@ -330,51 +333,5 @@ export function ModelDropdown(): JSX.Element {
         </EngineRow>
       </MenuKeys>
     </Dropdown>
-  )
-}
-
-interface EngineRowProps {
-  id: string
-  icon: JSX.Element
-  name: string
-  /** Why the engine cannot run, under its name. */
-  detail: string | null
-  /** The chat's model, right-aligned, on the row of the chat's engine. */
-  current: string | null
-  expanded: boolean
-  inline: boolean
-  onExpand: () => void
-  onToggle: () => void
-  children: ComponentChildren
-}
-
-/** A first-level row and its submenu. Hover opens the submenu beside the menu,
- *  a click or Enter / → opens it (in place on a narrow screen). */
-function EngineRow({ id, icon, name, detail, current, expanded, inline, onExpand, onToggle, children }: EngineRowProps): JSX.Element {
-  return (
-    <>
-      <div
-        class={`perm-option ${styles.engineRow}`}
-        role="menuitem"
-        aria-haspopup="menu"
-        aria-expanded={expanded ? 'true' : 'false'}
-        tabIndex={-1}
-        data-menu-row={id}
-        // Hover opens the submenu and takes the focus, so one row is current.
-        onMouseEnter={inline ? undefined : (event: MouseEvent) => { onExpand(); (event.currentTarget as HTMLElement).focus() }}
-        onClick={onToggle}
-      >
-        <span class="perm-option-icon">{icon}</span>
-        <div class="perm-option-info">
-          <div class="perm-option-name">{name}</div>
-          {detail && <div class="perm-option-desc">{detail}</div>}
-        </div>
-        {current && <span class={styles.current}>{current}</span>}
-        <i class={`fas ${inline ? (expanded ? 'fa-chevron-down' : 'fa-chevron-right') : 'fa-chevron-right'} ${styles.chevron}`} />
-      </div>
-      <SubmenuPanel open={expanded} inline={inline} label={name}>
-        {children}
-      </SubmenuPanel>
-    </>
   )
 }

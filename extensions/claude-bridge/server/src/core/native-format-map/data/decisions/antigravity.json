@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "engine": "antigravity",
-  "clientVersion": "1.5.30",
+  "clientVersion": "1.6.1",
   "definitions": {
     "devtools.cider.agent.trajectory_steps.BuildCleanerStep": {
       "action": "skip",
@@ -9,8 +9,7 @@
       "fields": {
         "args": null,
         "reply": null,
-        "tool_name": null,
-        "tool_status": null
+        "tool_name": null
       }
     },
     "devtools.cider.agent.trajectory_steps.BuildCleanerStep.Args": {
@@ -81,8 +80,7 @@
       "fields": {
         "args": null,
         "reply": null,
-        "tool_name": null,
-        "tool_status": null
+        "tool_name": null
       }
     },
     "devtools.cider.agent.trajectory_steps.CritiqueStep.Approval": {
@@ -174,8 +172,7 @@
       "fields": {
         "args": null,
         "reply": null,
-        "tool_name": null,
-        "tool_status": null
+        "tool_name": null
       }
     },
     "devtools.cider.agent.trajectory_steps.FindingsStep.Args": {
@@ -230,8 +227,7 @@
       "fields": {
         "args": null,
         "reply": null,
-        "tool_name": null,
-        "tool_status": null
+        "tool_name": null
       }
     },
     "devtools.cider.agent.trajectory_steps.MomaStep.Args": {
@@ -470,14 +466,6 @@
         "coverage_files": null,
         "targets": null,
         "wait_ms_before_async": null
-      }
-    },
-    "devtools.cider.agent.trajectory_steps.ToolStatus": {
-      "action": "skip",
-      "reason": "Native Antigravity SQLite protobuf message not read or written directly by Bridge; live chat consumes transcript_full.jsonl (transcript::chatconverters.stepSummary)",
-      "fields": {
-        "warning": null,
-        "widget_update": null
       }
     },
     "exa.browser_pb.ClickType": {
@@ -4150,6 +4138,7 @@
       "reason": "Native Antigravity SQLite protobuf message not read or written directly by Bridge; live chat consumes transcript_full.jsonl (transcript::chatconverters.stepSummary)",
       "fields": {
         "content": null,
+        "display_description": null,
         "display_label": null,
         "file_line_range": null,
         "label": null
@@ -5257,6 +5246,7 @@
       "action": "skip",
       "reason": "Native Antigravity SQLite protobuf message not read or written directly by Bridge; live chat consumes transcript_full.jsonl (transcript::chatconverters.stepSummary)",
       "fields": {
+        "background_task_idle_nudge_gate_enabled": null,
         "background_task_idle_nudge_seconds": null,
         "command_assessor_config": null,
         "cortex_snapshot_recording": null,
@@ -5445,7 +5435,9 @@
         "finish": null,
         "force_disable_tool_calling": null,
         "force_enable_send_message_tool": null,
+        "generate_audio": null,
         "generate_image": null,
+        "generate_video": null,
         "grep": null,
         "intent": null,
         "internal_search": null,
@@ -5566,6 +5558,7 @@
         "checkpoint_prompt_override": null,
         "context_window": null,
         "continuation_prompt_override": null,
+        "conversation_logs_prompt_override": null,
         "disable_intent_only_checkpoint": null,
         "enable_fallback": null,
         "enabled": null,
@@ -5651,6 +5644,15 @@
         "FEEDBACK_TYPE_DOT": null,
         "FEEDBACK_TYPE_MOUSE_POINTER": null,
         "FEEDBACK_TYPE_UNSPECIFIED": null
+      }
+    },
+    "exa.cortex_pb.CliInvocationMode": {
+      "action": "skip",
+      "reason": "Native Antigravity SQLite protobuf message not read or written directly by Bridge; live chat consumes transcript_full.jsonl (transcript::chatconverters.stepSummary)",
+      "fields": {
+        "CLI_INVOCATION_MODE_PRINT": null,
+        "CLI_INVOCATION_MODE_STREAM_JSON": null,
+        "CLI_INVOCATION_MODE_UNSPECIFIED": null
       }
     },
     "exa.cortex_pb.CloneStrategy": {
@@ -5790,7 +5792,6 @@
         "override_allow_action_on_unsaved_file": null,
         "provide_importance": null,
         "replace_content_tool_config": null,
-        "run_proposal_extension_verifier": null,
         "skip_await_lint_errors": null,
         "skip_replace_content_validation": null,
         "use_replace_content_edit_tool": null,
@@ -5957,6 +5958,7 @@
         "memory_id": null,
         "metadata": null,
         "num_truncated_bytes": null,
+        "org_policy_provenance": null,
         "scope": null,
         "source": null,
         "text_memory": null,
@@ -7289,6 +7291,10 @@
           "reason": "Required step source enum written by antigravity-journal.ts",
           "codeRef": "server/src/core/pty/antigravity-journal.ts:write",
           "writerRequired": true
+        },
+        "source_steps": {
+          "action": "skip",
+          "reason": "Internal CLI execution metadata not written by Bridge"
         },
         "source_trajectory_step_info": {
           "action": "skip",
@@ -10086,6 +10092,8 @@
       "reason": "Native Antigravity SQLite protobuf message not read or written directly by Bridge; live chat consumes transcript_full.jsonl (transcript::chatconverters.stepSummary)",
       "fields": {
         "custom_workspace": null,
+        "disallow_wildcard_allow_grants": null,
+        "enforce_all_command_review": null,
         "enforce_outside_workspace_file_review": null,
         "enforce_unsandboxed_command_review": null,
         "enforce_workspace_validation": null
@@ -10367,12 +10375,26 @@
         "PROTOCOL_UNSPECIFIED": null
       }
     },
+    "exa.cortex_pb.GenerateAudioToolConfig": {
+      "action": "skip",
+      "reason": "Native Antigravity SQLite protobuf message not read or written directly by Bridge; live chat consumes transcript_full.jsonl (transcript::chatconverters.stepSummary)",
+      "fields": {
+        "save_to_parent_artifact_directory": null
+      }
+    },
     "exa.cortex_pb.GenerateImageToolConfig": {
       "action": "skip",
       "reason": "Native Antigravity SQLite protobuf message not read or written directly by Bridge; live chat consumes transcript_full.jsonl (transcript::chatconverters.stepSummary)",
       "fields": {
         "force_disable": null,
         "output_directory": null,
+        "save_to_parent_artifact_directory": null
+      }
+    },
+    "exa.cortex_pb.GenerateVideoToolConfig": {
+      "action": "skip",
+      "reason": "Native Antigravity SQLite protobuf message not read or written directly by Bridge; live chat consumes transcript_full.jsonl (transcript::chatconverters.stepSummary)",
+      "fields": {
         "save_to_parent_artifact_directory": null
       }
     },
@@ -10500,6 +10522,8 @@
       "reason": "Native Antigravity SQLite protobuf message not read or written directly by Bridge; live chat consumes transcript_full.jsonl (transcript::chatconverters.stepSummary)",
       "fields": {
         "content": null,
+        "result_id": null,
+        "search_id": null,
         "title": null,
         "url": null
       }
@@ -10666,6 +10690,7 @@
       "reason": "Native Antigravity SQLite protobuf message not read or written directly by Bridge; live chat consumes transcript_full.jsonl (transcript::chatconverters.stepSummary)",
       "fields": {
         "enabled": null,
+        "hide_model_thinking": null,
         "hide_nominal_tool_steps": null,
         "hide_planner_response_text": null,
         "hide_system_steps": null,
@@ -11091,6 +11116,16 @@
         "artifact_review_mode": null
       }
     },
+    "exa.cortex_pb.OrgPolicyProvenance": {
+      "action": "skip",
+      "reason": "Native Antigravity SQLite protobuf message not read or written directly by Bridge; live chat consumes transcript_full.jsonl (transcript::chatconverters.stepSummary)",
+      "fields": {
+        "rule": null,
+        "rule_display_name": null,
+        "scope": null,
+        "scope_display_name": null
+      }
+    },
     "exa.cortex_pb.OutputRetryFeedbackMode": {
       "action": "skip",
       "reason": "Native Antigravity SQLite protobuf message not read or written directly by Bridge; live chat consumes transcript_full.jsonl (transcript::chatconverters.stepSummary)",
@@ -11268,6 +11303,7 @@
         "enable_url_vetting": null,
         "enable_user_approval_check": null,
         "enabled": null,
+        "engine_mode": null,
         "fail_mode": null,
         "http_timeout_seconds": null,
         "max_concurrent_tool_calls": null,
@@ -11281,6 +11317,15 @@
         "tool_provider": null,
         "use_intent_alignment_for_destruction": null,
         "vetted_tools": null
+      }
+    },
+    "exa.cortex_pb.PolicyGuardianConfig.EngineMode": {
+      "action": "skip",
+      "reason": "Native Antigravity SQLite protobuf message not read or written directly by Bridge; live chat consumes transcript_full.jsonl (transcript::chatconverters.stepSummary)",
+      "fields": {
+        "ENGINE_MODE_ARBITER": null,
+        "ENGINE_MODE_LEGACY_CORE": null,
+        "ENGINE_MODE_UNSPECIFIED": null
       }
     },
     "exa.cortex_pb.PolicyGuardianConfig.FailMode": {
@@ -12100,6 +12145,7 @@
         "hide_floating_composer": null,
         "path": null,
         "show_in_toolbar": null,
+        "tab_key_params": null,
         "title": null,
         "title_bar_style": null,
         "url": null,
@@ -12155,11 +12201,13 @@
       "action": "skip",
       "reason": "Native Antigravity SQLite protobuf message not read or written directly by Bridge; live chat consumes transcript_full.jsonl (transcript::chatconverters.stepSummary)",
       "fields": {
+        "cli_invocation_mode": null,
         "content_kind": null,
         "conversation_id": null,
         "hide_from_conversation_list": null,
         "root_conversation_id": null,
         "sidecar": null,
+        "skip_restart_auto_resume": null,
         "step_index": null,
         "tool": null
       }
@@ -12171,6 +12219,14 @@
         "CONTENT_KIND_CONVERSATION": null,
         "CONTENT_KIND_NOTICE": null,
         "CONTENT_KIND_UNSPECIFIED": null
+      }
+    },
+    "exa.cortex_pb.SourceStep": {
+      "action": "skip",
+      "reason": "Native Antigravity SQLite protobuf message not read or written directly by Bridge; live chat consumes transcript_full.jsonl (transcript::chatconverters.stepSummary)",
+      "fields": {
+        "conversation_id": null,
+        "step_index": null
       }
     },
     "exa.cortex_pb.SourceTrajectoryStepInfo": {
@@ -12943,6 +12999,15 @@
         "start": null
       }
     },
+    "gemini_coder.ActiveWindow": {
+      "action": "skip",
+      "reason": "Native Antigravity SQLite protobuf message not read or written directly by Bridge; live chat consumes transcript_full.jsonl (transcript::chatconverters.stepSummary)",
+      "fields": {
+        "executor_metadata_start": null,
+        "generator_metadata_start": null,
+        "step_start": null
+      }
+    },
     "gemini_coder.Step": {
       "action": "process",
       "reason": "Serialized protobuf stored in SQLite steps.step_payload; Bridge writes user_input, planner_response and mcp_tool on transfer while live chat reads transcript_full.jsonl",
@@ -13525,6 +13590,10 @@
       "reason": "Top-level native trajectory envelope represented across SQLite trajectory_meta and steps tables",
       "codeRef": "server/src/core/pty/antigravity-journal.ts:initialize",
       "fields": {
+        "active_window": {
+          "action": "skip",
+          "reason": "Internal trajectory metadata not queried or populated by Bridge SQLite writer"
+        },
         "battle_mode_infos": {
           "action": "skip",
           "reason": "Internal trajectory metadata not queried or populated by Bridge SQLite writer"
@@ -13638,6 +13707,15 @@
       "fields": {
         "end_offset": null,
         "start_offset": null
+      }
+    },
+    "genai.AudioTiming": {
+      "action": "skip",
+      "reason": "Native Antigravity SQLite protobuf message not read or written directly by Bridge; live chat consumes transcript_full.jsonl (transcript::chatconverters.stepSummary)",
+      "fields": {
+        "end_offset": null,
+        "start_offset": null,
+        "step_index": null
       }
     },
     "genai.BashTool": {
@@ -14959,6 +15037,7 @@
       "action": "skip",
       "reason": "Native Antigravity SQLite protobuf message not read or written directly by Bridge; live chat consumes transcript_full.jsonl (transcript::chatconverters.stepSummary)",
       "fields": {
+        "audio_timing": null,
         "end_index": null,
         "file_citation": null,
         "place_citation": null,
@@ -15337,6 +15416,7 @@
       "reason": "Native Antigravity SQLite protobuf message not read or written directly by Bridge; live chat consumes transcript_full.jsonl (transcript::chatconverters.stepSummary)",
       "fields": {
         "AGENTIC": null,
+        "AUTO": null,
         "PROCESSING_UNSPECIFIED": null,
         "STATIC": null
       }

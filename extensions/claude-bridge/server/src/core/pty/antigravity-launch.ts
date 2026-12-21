@@ -146,7 +146,12 @@ const AGY_NOTHING_TO_COMPACT = 'Nothing to compact yet'
 /** Bounds one Esc's wait for agy's prompt to be drawn again (a single redraw). */
 const AGY_PANEL_CLOSE_MS = 1000
 const pointer = (dir: string, id: string) => path.join(dir, `.bridge-agy-transcript-${id}.json`)
-import { AGY_MODE_FLAGS, AGY_PLAN_REFUSAL, AGY_MODE_COMMANDS, AGY_PERMISSION_MODES } from './antigravity-launch-modes'
+import {
+  interactiveModeFlags,
+  AGY_PLAN_REFUSAL,
+  AGY_MODE_COMMANDS,
+  AGY_PERMISSION_MODES,
+} from './antigravity-launch-modes'
 export { AGY_PERMISSION_MODES } from './antigravity-launch-modes'
 /** After a turn the quota is read again at most this often (each read starts
  *  agy's `/usage`, which runs no model turn); otherwise the 5-minute cache. */
@@ -1305,14 +1310,8 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
         AGY_PERMISSION_MODES,
       )
     }
-    if (config.permissionMode && !Object.hasOwn(AGY_MODE_FLAGS, config.permissionMode))
-      throw new Error(`Unsupported Antigravity permission mode: ${config.permissionMode.slice(0, 32)}`)
-    const modeFlags = AGY_MODE_FLAGS[config.permissionMode ?? 'default'] ?? []
     const extra = config.extraArgs ?? []
-    if (extra.some((arg) => /^-{1,2}(?:input-format|output-format|print|prompt|p)(?:=|$)/.test(arg)))
-      throw new Error('Antigravity chat requires interactive terminal input and output.')
-    if (config.permissionMode && extra.some((arg) => /^--(mode|dangerously-skip-permissions)(=|$)/.test(arg)))
-      throw new Error('Conflicting launch flags for the selected Antigravity permission mode.')
+    const modeFlags = interactiveModeFlags(config.permissionMode, extra)
     const args: string[] = ['--settings', sessionSettings, ...modeFlags]
     if (config.model) args.push('--model', config.model)
     if (config.resumeConversationId) {
@@ -1322,10 +1321,10 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       args.push('--conversation', config.resumeConversationId)
     }
     // Only this process's log can identify a zero-history rewind's new root.
-    if (extra.some((arg) => /^--log-file(?:=|$)/.test(arg)))
-      throw new Error('The session owns its Antigravity log file.')
     fs.writeFileSync(cliDebugLogPath(settingsDir), '', { mode: 0o600 })
-    args.push('--log-file', cliDebugLogPath(settingsDir))
+    // agy 1.6 otherwise shares a server across launches. A Bridge chat owns
+    // its settings, gateway and environment for the lifetime of its PTY.
+    args.push('--no-server', '--log-file', cliDebugLogPath(settingsDir))
     args.push(...extra)
     holdSchemaFolder(schemaRoot, launch.sessionId)
     const pty = await startupStep(
