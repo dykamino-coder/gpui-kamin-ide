@@ -215,6 +215,14 @@ test('virtual scroll crosses compact boundaries, keeps its anchor and returns to
   const marker = rail.locator('button').first()
   await marker.hover()
   assert.match(await marker.getAttribute('data-tooltip'), /2026/)
+  // Hovering a different date must not obscure the actual reading position.
+  const bars = await rail.locator('button span').evaluateAll(elements => elements.map(el => ({
+    y: el.getBoundingClientRect().top, width: el.getBoundingClientRect().width, color: getComputedStyle(el).color,
+  })))
+  assert.equal(bars[1].y - bars[0].y, 8)
+  assert.deepEqual(bars.map(bar => bar.width), [10, 10, 20])
+  if (await page.evaluate(() => document.documentElement.dataset.theme === 'dark'))
+    assert.equal(bars[2].color, 'rgb(255, 255, 255)')
   assert.equal(await rail.locator('button').last().getAttribute('aria-current'), 'true')
   const top = async () => {
     await host.hover()

@@ -10,7 +10,7 @@
   display: flex;
   align-items: center;
   width: 25px;
-  height: 16px;
+  height: 8px;
   background: transparent;
   padding: 0 0 0 5px;
   border: 0;
@@ -24,12 +24,16 @@
   background: currentColor;
   opacity: 0.5;
 }
-.rail button:is(:hover, :focus-visible, [aria-current]) {
-  color: var(--text-primary);
+.rail button:is(:hover, :focus-visible) span {
+  opacity: 0.85;
 }
-.rail button:is(:hover, :focus-visible, [aria-current]) span {
-  width: 16px;
+.rail button[aria-current='true'] span {
+  width: 20px;
+  color: #fff;
   opacity: 1;
+}
+:global([data-theme='light']) .rail button[aria-current='true'] span {
+  color: var(--text-primary);
 }
 .rail + :global(.chat-panel) {
   padding-left: 24px;
