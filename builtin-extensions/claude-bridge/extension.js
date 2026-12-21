@@ -77,6 +77,7 @@ function windowsJobRunner() {
 var import_node_child_process, import_node_fs, import_node_path, RUNNER, cached;
 var init_windows_job_runner = __esm({
   "../packages/host/main/mcp/tools/windows-job-runner.ts"() {
+    "use strict";
     import_node_child_process = require("node:child_process");
     import_node_fs = require("node:fs");
     import_node_path = require("node:path");
@@ -91,6 +92,7 @@ function bufferedOutputRunner(loader, setup = POWERSHELL_OUTPUT_SETUP) {
 var POWERSHELL_ENCODING, POWERSHELL_OUTPUT_SETUP;
 var init_powershell_output = __esm({
   "../packages/host/main/mcp/tools/powershell-output.ts"() {
+    "use strict";
     POWERSHELL_ENCODING = "[Console]::OutputEncoding = $OutputEncoding = [Text.UTF8Encoding]::new($false); if ($null -ne $PSStyle) { $PSStyle.OutputRendering = 'PlainText' }; ";
     POWERSHELL_OUTPUT_SETUP = "if ($null -eq $__kaminOut) { " + POWERSHELL_ENCODING + "$__kaminOut = [System.IO.TextWriter]::Synchronized([System.IO.StreamWriter]::new([Console]::OpenStandardOutput(), [Console]::OutputEncoding, 65536)); [Console]::SetOut($__kaminOut); [Console]::SetError($__kaminOut); $__kaminX = [System.Linq.Expressions.Expression]; [AppDomain]::CurrentDomain.add_ProcessExit($__kaminX::Lambda([EventHandler], $__kaminX::Call($__kaminX::Constant($__kaminOut), [System.IO.TextWriter].GetMethod('Flush', [Type[]]@())), [System.Linq.Expressions.ParameterExpression[]]@($__kaminX::Parameter([object]), $__kaminX::Parameter([EventArgs]))).Compile()); Remove-Variable __kaminX; $__kaminFlushed = [System.Diagnostics.Stopwatch]::StartNew(); $__kaminIdle = [System.Diagnostics.Stopwatch]::StartNew(); $__kaminFormat = { Microsoft.PowerShell.Utility\\Out-String -Stream | Microsoft.PowerShell.Core\\ForEach-Object { $__kaminOut.WriteLine($_); if ($__kaminIdle.ElapsedMilliseconds -ge 2 -or $__kaminFlushed.ElapsedMilliseconds -ge 50) { $__kaminOut.Flush(); $__kaminFlushed.Restart() }; $__kaminIdle.Restart() } }.GetSteppablePipeline(); $__kaminFormat.Begin($true); }; ";
   }
@@ -229,6 +231,7 @@ function disposeWarmShells() {
 var import_node_child_process2, import_node_os, IDLE_MS, POWERSHELL_IDLE_MS, MAX_WAITING_HOOKS, waiting, refillTimer, generation;
 var init_warm_shell = __esm({
   "../packages/host/main/mcp/tools/warm-shell.ts"() {
+    "use strict";
     import_node_child_process2 = require("node:child_process");
     import_node_os = __toESM(require("node:os"), 1);
     init_windows_job_runner();
@@ -261,6 +264,7 @@ function ensurePrivateDirectory(directory) {
 var import_node_fs2, import_node_os2, import_node_path2;
 var init_shell_storage = __esm({
   "../packages/host/main/utils/shell-storage.ts"() {
+    "use strict";
     import_node_fs2 = __toESM(require("node:fs"), 1);
     import_node_os2 = __toESM(require("node:os"), 1);
     import_node_path2 = __toESM(require("node:path"), 1);
@@ -315,6 +319,7 @@ async function listFiles(dir) {
 var import_node_fs3, import_node_path3, pending;
 var init_where_on_path = __esm({
   "../packages/host/main/utils/where-on-path.ts"() {
+    "use strict";
     import_node_fs3 = __toESM(require("node:fs"), 1);
     import_node_path3 = __toESM(require("node:path"), 1);
     pending = /* @__PURE__ */ new WeakMap();
@@ -481,6 +486,7 @@ function powerShellSingleQuote(value2) {
 var import_node_fs4, import_node_path4, defaultLookups;
 var init_command_runtime = __esm({
   "../packages/host/main/utils/command-runtime.ts"() {
+    "use strict";
     import_node_fs4 = __toESM(require("node:fs"), 1);
     import_node_path4 = __toESM(require("node:path"), 1);
     init_where_on_path();
@@ -520,6 +526,7 @@ function powerShellStatusTrailer(scriptPath, scriptLength) {
 var LANGUAGE;
 var init_powershell_status = __esm({
   "../packages/host/main/utils/powershell-status.ts"() {
+    "use strict";
     init_command_runtime();
     LANGUAGE = "System.Management.Automation.Language";
   }
@@ -633,6 +640,7 @@ function assertCmdLineFits(command, args = [], platform = process.platform, coms
 var import_node_crypto, import_node_fs5, import_node_path5, STALE_MS, REMOVE_FIRST_PAUSE_MS, REMOVE_MAX_PAUSE_MS, REMOVE_DEADLINE_MS, swept, realRemoval, CMD_LINE_LIMIT;
 var init_script_file = __esm({
   "../packages/host/main/utils/script-file.ts"() {
+    "use strict";
     import_node_crypto = require("node:crypto");
     import_node_fs5 = __toESM(require("node:fs"), 1);
     init_shell_storage();
@@ -682,6 +690,7 @@ function registeredTimers(kind) {
 var active;
 var init_registered_timers = __esm({
   "../packages/runtime/registered-timers.ts"() {
+    "use strict";
     active = /* @__PURE__ */ new Map();
   }
 });
@@ -810,6 +819,7 @@ async function endGroup(root, pid, deadlineMs, signal = "SIGKILL") {
 var import_node_child_process3, import_promises, clearTimeout2, setTimeout2, TREE_KILL_DEADLINE_MS, GROUP_POLL_MS;
 var init_process_tree = __esm({
   "../packages/host/process-tree.ts"() {
+    "use strict";
     import_node_child_process3 = require("node:child_process");
     import_promises = require("node:fs/promises");
     init_registered_timers();
@@ -961,6 +971,7 @@ function shouldUseLoginShell(snapshotFile) {
 var import_child_process, capture, SEPARATOR, SKIP_VARIABLES;
 var init_shell_snapshot = __esm({
   "../packages/host/main/mcp/tools/shell-snapshot.ts"() {
+    "use strict";
     init_script_file();
     import_child_process = require("child_process");
     init_windows_job_runner();
@@ -1037,6 +1048,7 @@ function ripgrepPath() {
 var import_node_fs6, import_node_path6, cached2;
 var init_ripgrep_path = __esm({
   "../packages/host/main/mcp/tools/ripgrep-path.ts"() {
+    "use strict";
     import_node_fs6 = require("node:fs");
     import_node_path6 = require("node:path");
     init_command_runtime();
@@ -1071,6 +1083,7 @@ function record(value2) {
 var AGENT_PLUGIN_SCHEMAS, AGENT_PLUGIN_SCHEMA_PREFIX, PLUGIN_MANIFEST_CANDIDATES, PLUGIN_MARKETPLACE_CANDIDATES;
 var init_plugin_manifest = __esm({
   "../packages/contracts/plugin-manifest.ts"() {
+    "use strict";
     AGENT_PLUGIN_SCHEMAS = ["https://agent-plugins.org/schemas/1.0.0/plugin.schema.json"];
     AGENT_PLUGIN_SCHEMA_PREFIX = "https://agent-plugins.org/schemas/";
     PLUGIN_MANIFEST_CANDIDATES = [
@@ -1146,6 +1159,7 @@ function findMarketplaceFile(root) {
 var import_node_fs7, import_node_path7;
 var init_manifest_file = __esm({
   "../packages/host/main/plugins/manifest-file.ts"() {
+    "use strict";
     import_node_fs7 = __toESM(require("node:fs"), 1);
     import_node_path7 = __toESM(require("node:path"), 1);
     init_plugin_manifest();
@@ -1163,6 +1177,7 @@ async function read(file) {
 var import_promises2, import_node_os3, import_node_path8, PluginScan;
 var init_scan = __esm({
   "../packages/host/main/plugins/scan.ts"() {
+    "use strict";
     import_promises2 = __toESM(require("node:fs/promises"), 1);
     import_node_os3 = __toESM(require("node:os"), 1);
     import_node_path8 = __toESM(require("node:path"), 1);
@@ -8920,6 +8935,7 @@ async function loadInstalledPluginsMap(workspace3) {
 var import_fs, import_path, import_os, import_yaml, FM_CACHE_CAP, fmCache, binDirsCache;
 var init_plugin_helpers = __esm({
   "../packages/host/main/plugin-helpers.ts"() {
+    "use strict";
     init_scan();
     import_fs = __toESM(require("fs"), 1);
     import_path = __toESM(require("path"), 1);
@@ -8942,6 +8958,7 @@ function validAnswer(h, maxBytes = Infinity) {
 }
 var init_warm_search_protocol = __esm({
   "../packages/host/main/mcp/tools/warm-search-protocol.ts"() {
+    "use strict";
   }
 });
 
@@ -8967,6 +8984,7 @@ function warmSearch() {
 var import_node_child_process4, import_node_fs8, import_node_path9, DEATHS_ALLOWED, DEATH_WINDOW_MS, HEADER_LIMIT, NEWLINE, MAX_DELIVERY_MS, DELIVERY_FRACTION, WarmSearch, shared;
 var init_warm_search = __esm({
   "../packages/host/main/mcp/tools/warm-search.ts"() {
+    "use strict";
     import_node_child_process4 = require("node:child_process");
     import_node_fs8 = require("node:fs");
     import_node_path9 = require("node:path");
@@ -9188,6 +9206,7 @@ function disposeShellTools() {
 var started, generation2;
 var init_shell_prewarm = __esm({
   "../packages/host/main/mcp/tools/shell-prewarm.ts"() {
+    "use strict";
     init_warm_shell();
     init_shell_snapshot();
     init_ripgrep_path();
@@ -9215,6 +9234,7 @@ function withHumanWait(notify, action) {
 var import_node_async_hooks, current;
 var init_human_interaction = __esm({
   "../packages/host/human-interaction.ts"() {
+    "use strict";
     import_node_async_hooks = require("node:async_hooks");
     current = new import_node_async_hooks.AsyncLocalStorage();
   }
@@ -9228,6 +9248,7 @@ __export(human_window_exports, {
 var vscode, humanWindow;
 var init_human_window = __esm({
   "../packages/host/human-window.ts"() {
+    "use strict";
     vscode = __toESM(require("vscode"), 1);
     init_human_interaction();
     humanWindow = new Proxy({}, {
@@ -9280,6 +9301,7 @@ function bridgeStatePath(...parts) {
 var import_node_fs10, import_node_os4, import_node_path11, stateRoot, migratedFiles, migrationMarker;
 var init_bridge_state = __esm({
   "../packages/host/main/bridge-state.ts"() {
+    "use strict";
     import_node_fs10 = __toESM(require("node:fs"), 1);
     import_node_os4 = __toESM(require("node:os"), 1);
     import_node_path11 = __toESM(require("node:path"), 1);
@@ -9310,6 +9332,7 @@ function unregisterShimWindow(win) {
 var import_node_events, os6, vscode2, _windows, BrowserWindow, IpcMainShim, ipcMain, shell, app, safeStorage, dialog;
 var init_host_compat = __esm({
   "../packages/host/shim/host-compat.ts"() {
+    "use strict";
     import_node_events = require("node:events");
     os6 = __toESM(require("node:os"), 1);
     vscode2 = __toESM(require("vscode"), 1);
@@ -9426,6 +9449,7 @@ function tabEventPublisher(target, tabId) {
 }
 var init_page_events = __esm({
   "../packages/contracts/page-events.ts"() {
+    "use strict";
   }
 });
 
@@ -9496,6 +9520,7 @@ function shellTimeoutMs(timeout, deadline2, now = Date.now()) {
 var SHELL_DEFAULT_MS, SHELL_MAX_MS;
 var init_shell_limits = __esm({
   "../packages/contracts/shell-limits.ts"() {
+    "use strict";
     SHELL_DEFAULT_MS = 25 * 6e4;
     SHELL_MAX_MS = 30 * 6e4;
   }
@@ -9522,6 +9547,7 @@ function toolsForRoute(route) {
 var DEFAULT_CALL_MS, LONG_CALL_MS, EXTERNAL_CALL_MAX_MS, CLIENT_TOOLS, TODO_STATUSES;
 var init_client_tools = __esm({
   "../packages/contracts/client-tools.ts"() {
+    "use strict";
     init_shell_limits();
     DEFAULT_CALL_MS = 12e4;
     LONG_CALL_MS = 30 * 6e4;
@@ -9588,6 +9614,7 @@ function parseTodos(input) {
 var TODO_ID;
 var init_todos = __esm({
   "../packages/contracts/todos.ts"() {
+    "use strict";
     init_client_tools();
     TODO_ID = /^[a-zA-Z0-9._-]{1,128}$/;
   }
@@ -9599,6 +9626,7 @@ function serializeTodos(items) {
 }
 var init_todo_view = __esm({
   "../packages/contracts/todo-view.ts"() {
+    "use strict";
     init_todos();
   }
 });
@@ -10060,6 +10088,7 @@ function shellStatus(shell2) {
 }
 var init_commands = __esm({
   "../packages/contracts/commands.ts"() {
+    "use strict";
   }
 });
 
@@ -10073,6 +10102,7 @@ function backgroundShellId(input) {
 var BASH_ID_REQUIRED;
 var init_shell_background_id = __esm({
   "../packages/host/main/mcp/tools/shell-background-id.ts"() {
+    "use strict";
     BASH_ID_REQUIRED = "bash_id is required: the numeric id from a legacy run_in_background result. For a background command that returned an MCP task, pass the MCP task id (a UUID such as 56ad45d4-ce5a-\u2026), not the short task name the CLI shows.";
   }
 });
@@ -10088,6 +10118,7 @@ function shellPreview(stdout, stderr) {
 var PREVIEW_LIMIT, BLOCK_SIZE, OutputTail;
 var init_shell_output_tail = __esm({
   "../packages/host/main/mcp/tools/shell-output-tail.ts"() {
+    "use strict";
     PREVIEW_LIMIT = 16384;
     BLOCK_SIZE = 4096;
     OutputTail = class {
@@ -10284,6 +10315,7 @@ function check(schema2, value2, path93, root, depth) {
 var MAX_DEPTH;
 var init_json_schema_check = __esm({
   "../packages/host/main/mcp/json-schema-check.ts"() {
+    "use strict";
     MAX_DEPTH = 64;
   }
 });
@@ -10313,6 +10345,7 @@ function externalToolResult(value2, tool2) {
 }
 var init_tool_result = __esm({
   "../packages/host/main/mcp/tool-result.ts"() {
+    "use strict";
     init_json_schema_check();
   }
 });
@@ -10373,6 +10406,7 @@ function decodeTail(tail3) {
 var import_node_crypto7, import_node_fs17, import_node_path17, import_node_string_decoder, INLINE_BYTES, HEAD_BYTES, TAIL_BYTES, FILE_CAP_BYTES, STALE_MS2, DIRECTORY_CAP_BYTES, activeFiles, StreamCapture;
 var init_shell_output = __esm({
   "../packages/host/main/mcp/tools/shell-output.ts"() {
+    "use strict";
     import_node_crypto7 = require("node:crypto");
     import_node_fs17 = __toESM(require("node:fs"), 1);
     init_shell_storage();
@@ -10663,6 +10697,7 @@ function runForegroundCommand(command, shell2, timeout, shellFlags = ["-c"], env
 var import_node_child_process5, import_node_string_decoder2, TERMINATION_GRACE_MS, EXIT_PIPE_IDLE_MS, TREE_KILL_CEILING_MS;
 var init_shell_foreground = __esm({
   "../packages/host/main/mcp/tools/shell-foreground.ts"() {
+    "use strict";
     import_node_child_process5 = require("node:child_process");
     import_node_string_decoder2 = require("node:string_decoder");
     init_tool_result();
@@ -10760,6 +10795,7 @@ async function terminate(child) {
 var import_node_child_process6, jobs, stopping, DRAIN_MS, draining;
 var init_shell_stop = __esm({
   "../packages/host/main/mcp/tools/shell-stop.ts"() {
+    "use strict";
     import_node_child_process6 = require("node:child_process");
     init_process_tree();
     init_windows_job_runner();
@@ -11110,6 +11146,7 @@ async function stopBackgroundShellForOwner(tabId, owner2, id) {
 var import_node_path18, WINDOWS_MODAL_SHIM, backgroundProcesses, backgroundOutput, nextBgId, shellChangeListeners, MAX_BG_RETAINED, MAX_BG_RUNNING, BG_FINISHED_RETAIN_MS, finished, appendOutput, lateClose, expiredTask, BG_OUTPUT_CAP;
 var init_shell = __esm({
   "../packages/host/main/mcp/tools/shell.ts"() {
+    "use strict";
     init_commands();
     init_shell_limits();
     init_shell_background_id();
@@ -11162,6 +11199,7 @@ function activateSessionForTab(tabId) {
 var handler;
 var init_session_activation = __esm({
   "../packages/host/session-activation.ts"() {
+    "use strict";
     handler = null;
   }
 });
@@ -11185,6 +11223,7 @@ function closeOwnedNotices(owner2) {
 var ownedHost, segment;
 var init_owned_notices = __esm({
   "../packages/host/main/notifications/owned-notices.ts"() {
+    "use strict";
     ownedHost = null;
     segment = (value2) => encodeURIComponent(value2) || "_";
   }
@@ -11210,6 +11249,7 @@ function attentionFor(occurrence) {
 }
 var init_attention = __esm({
   "../packages/contracts/attention.ts"() {
+    "use strict";
   }
 });
 
@@ -11277,6 +11317,7 @@ function closeToastsMatching(predicate) {
 var routeHandler, notificationsEnabled, transientNotice, FINISHED_TOAST_MS, liveToasts;
 var init_toast_window = __esm({
   "../packages/host/main/notifications/toast-window.ts"() {
+    "use strict";
     init_human_interaction();
     init_human_window();
     init_session_activation();
@@ -11313,6 +11354,7 @@ function createResourceBudget(bytes = PUBLICATION_RESOURCE_BYTES, files2 = PUBLI
 var SYNC_MAX_BODY_BYTES, SYNC_MAX_NODES, COMPONENT_MAX_ENTRIES, COMPONENT_MAX_FILE_BYTES, COMPONENT_MAX_BYTES, PUBLICATION_RESOURCE_BYTES, PUBLICATION_RESOURCE_FILES, CATALOG_MAX_BYTES, KEY_MATERIAL;
 var init_component_limits = __esm({
   "../packages/contracts/component-limits.ts"() {
+    "use strict";
     SYNC_MAX_BODY_BYTES = 10 * 1024 * 1024;
     SYNC_MAX_NODES = 25e3;
     COMPONENT_MAX_ENTRIES = 2048;
@@ -11340,6 +11382,7 @@ function propertyBytes(key2, value2) {
 var PublicationBudget;
 var init_publication_budget = __esm({
   "../packages/host/main/sync/publication-budget.ts"() {
+    "use strict";
     init_component_limits();
     PublicationBudget = class {
       limits = createResourceBudget();
@@ -11413,6 +11456,7 @@ function resolveToolPath(target, workingDirectory) {
 var import_node_fs19, import_node_os6, import_node_path20;
 var init_working_directory = __esm({
   "../packages/host/main/utils/working-directory.ts"() {
+    "use strict";
     import_node_fs19 = __toESM(require("node:fs"), 1);
     import_node_os6 = __toESM(require("node:os"), 1);
     import_node_path20 = __toESM(require("node:path"), 1);
@@ -11423,6 +11467,7 @@ var init_working_directory = __esm({
 var CircularBuffer;
 var init_circular_buffer = __esm({
   "../packages/contracts/circular-buffer.ts"() {
+    "use strict";
     CircularBuffer = class {
       constructor(capacity) {
         this.capacity = capacity;
@@ -11498,6 +11543,7 @@ var init_circular_buffer = __esm({
 var MAX_CHARS, MonitorLog;
 var init_monitor_log = __esm({
   "../packages/contracts/monitor-log.ts"() {
+    "use strict";
     init_circular_buffer();
     MAX_CHARS = 1024 * 1024;
     MonitorLog = class {
@@ -11944,6 +11990,7 @@ function getMonitorLog(id) {
 var import_fs2, import_os2, import_path2, import_child_process2, nextLine, MAX_PENDING_LINE_CHARS, MAX_NOTIFICATION_LINES, MAX_NOTIFICATION_CHARS, NOTIFICATION_DEBOUNCE_MS, NOTIFICATION_MIN_INTERVAL_MS, monitors, tabOwners, tabContexts, tabLoadTokens, mainWindow, STOP_GRACE_MS, STOP_FORCE_MS, TREE_KILL_MS, TRIGGER_COMMAND;
 var init_plugin_monitors = __esm({
   "../packages/host/main/plugin-monitors.ts"() {
+    "use strict";
     import_fs2 = __toESM(require("fs"), 1);
     import_os2 = __toESM(require("os"), 1);
     import_path2 = __toESM(require("path"), 1);
@@ -12071,6 +12118,7 @@ async function collectPluginModuleTree(pluginRoot, manifest, report = () => {
 var import_fs3, import_path3, MAX_FILE_BYTES, MAX_TREE_BYTES, MAX_TREE_FILES, SKIPPED_FILES, SKIPPED_ROOT_DIRS;
 var init_plugin_modules = __esm({
   "../packages/host/main/sync/plugin-modules.ts"() {
+    "use strict";
     import_fs3 = __toESM(require("fs"), 1);
     import_path3 = __toESM(require("path"), 1);
     init_plugin_manifest();
@@ -12104,6 +12152,7 @@ function rangeError(input, fields2) {
 var READ_TEXT_BYTES, READ_MEDIA_BYTES, READ_LINE_LIMIT, READ_LINE_LENGTH, GLOB_LIST_LIMIT, GLOB_DISPLAY_LIMIT, nonnegative, READ_LINES, READ_MEDIA, GREP_RANGES;
 var init_file_tool_contract = __esm({
   "../packages/contracts/file-tool-contract.ts"() {
+    "use strict";
     READ_TEXT_BYTES = 256 * 1024;
     READ_MEDIA_BYTES = 256 * 1024;
     READ_LINE_LIMIT = 2e3;
@@ -12144,6 +12193,7 @@ function isBlockedDevicePath(filePath) {
 var MAX_READ_BYTES, MAX_GREP_BYTES, STAT_CONCURRENCY, VCS_DIRECTORIES, MAX_GREP_COLUMNS, IMAGE_EXTENSIONS, BLOCKED_DEVICE_PATHS;
 var init_fs_shared = __esm({
   "../packages/host/main/mcp/tools/fs-shared.ts"() {
+    "use strict";
     init_tool_result();
     init_file_tool_contract();
     MAX_READ_BYTES = 50 * 1024 * 1024;
@@ -12240,6 +12290,7 @@ async function writeRange(handle, previousSize, { bytes, offset, size }) {
 var import_node_fs20, import_promises4, READ_FLAGS, READ_NOFOLLOW;
 var init_bounded_file = __esm({
   "../packages/host/bounded-file.ts"() {
+    "use strict";
     import_node_fs20 = require("node:fs");
     import_promises4 = __toESM(require("node:fs/promises"), 1);
     READ_FLAGS = import_node_fs20.constants.O_RDONLY | (import_node_fs20.constants.O_NONBLOCK ?? 0);
@@ -12289,6 +12340,7 @@ function encodeText(text5, encoding) {
 }
 var init_text_codec = __esm({
   "../packages/host/main/mcp/tools/text-codec.ts"() {
+    "use strict";
   }
 });
 
@@ -12407,6 +12459,7 @@ function dropCached(filePath) {
 var import_promises5, CACHE_CAP, CACHE_BYTES_BUDGET, MAX_CACHEABLE_FILE_BYTES, MAX_DECODED_BYTES, streamPages, tail, pending3, cache, cacheBytes;
 var init_file_read_cache = __esm({
   "../packages/host/main/utils/file-read-cache.ts"() {
+    "use strict";
     init_fs_shared();
     init_bounded_file();
     init_bounded_file();
@@ -12516,6 +12569,7 @@ async function attachSkillResources(skills, sources, budget, prefix = "skills/")
 var import_node_fs21, import_node_path21;
 var init_component_resources = __esm({
   "../packages/host/main/sync/component-resources.ts"() {
+    "use strict";
     import_node_fs21 = __toESM(require("node:fs"), 1);
     import_node_path21 = __toESM(require("node:path"), 1);
     init_publication_budget();
@@ -12563,6 +12617,7 @@ async function walkComponentTree(root, recursive, visit) {
 var import_node_fs22, import_node_path22, WIDTH;
 var init_component_walk = __esm({
   "../packages/host/main/sync/component-walk.ts"() {
+    "use strict";
     import_node_fs22 = __toESM(require("node:fs"), 1);
     import_node_path22 = __toESM(require("node:path"), 1);
     init_component_resources();
@@ -12926,6 +12981,7 @@ async function buildPluginSnapshots(cwd, budget = createResourceBudget(), localS
 var import_fs4, import_crypto, import_os3, import_path4, MAX_TEXT_FILE_BYTES, bridgeOnlyMatcher;
 var init_plugin_snapshot = __esm({
   "../packages/host/main/sync/plugin-snapshot.ts"() {
+    "use strict";
     init_client_tools();
     import_fs4 = __toESM(require("fs"), 1);
     import_crypto = __toESM(require("crypto"), 1);
@@ -12967,6 +13023,7 @@ function readDenyRulesFromFile(file) {
 var import_node_fs23, files, MAX_SETTINGS_FILES;
 var init_user_deny_settings = __esm({
   "../packages/host/main/mcp/user-deny-settings.ts"() {
+    "use strict";
     import_node_fs23 = __toESM(require("node:fs"), 1);
     files = /* @__PURE__ */ new Map();
     MAX_SETTINGS_FILES = 256;
@@ -13133,6 +13190,7 @@ function expandShellGlob(target, ignoreCase, dotNames = true) {
 var import_node_fs24, import_node_os8, import_node_path23, WINDOWS_DRIVE, GLOB_CHARS, LOCAL_HOSTS, realRoots;
 var init_user_deny_paths = __esm({
   "../packages/host/main/mcp/user-deny-paths.ts"() {
+    "use strict";
     import_node_fs24 = __toESM(require("node:fs"), 1);
     import_node_os8 = __toESM(require("node:os"), 1);
     import_node_path23 = __toESM(require("node:path"), 1);
@@ -13352,6 +13410,7 @@ function expandBraces(word) {
 var MAX_DEPTH2, OPEN_TO_CLOSE, REDIRECTION, NULL_TARGETS, MAX_BRACE_WORDS;
 var init_user_deny_shell = __esm({
   "../packages/host/main/mcp/user-deny-shell.ts"() {
+    "use strict";
     MAX_DEPTH2 = 8;
     OPEN_TO_CLOSE = { "(": ")", "{": "}" };
     REDIRECTION = /^(?:\d+|&|\*)?(>>|>\||>|<)(.*)$/;
@@ -13533,6 +13592,7 @@ function shellCommandMatchesRule(specifier, command, dialect = "bash") {
 var MAX_DEPTH3, BASH_KEYWORDS, ASSIGNMENT, POWERSHELL_ALIASES, WRAPPERS, POSIX_SHELLS, POWERSHELLS, FIND_EXEC;
 var init_user_deny_shell_commands = __esm({
   "../packages/host/main/mcp/user-deny-shell-commands.ts"() {
+    "use strict";
     init_user_deny_shell();
     MAX_DEPTH3 = 8;
     BASH_KEYWORDS = /* @__PURE__ */ new Set(["if", "then", "else", "elif", "do", "while", "until", "!", "coproc", "function"]);
@@ -13716,6 +13776,7 @@ function shellFileUse(command, dialect, depth = 0) {
 var READ_ONLY, COPIERS, DIRECTORY_CHANGERS, URL2, QUOTED, MAX_INLINE_DEPTH, PWD_PREFIX, HOME_PREFIX, POWERSHELL_HOME_PREFIX, POWERSHELL_PWD_PREFIX;
 var init_user_deny_shell_files = __esm({
   "../packages/host/main/mcp/user-deny-shell-files.ts"() {
+    "use strict";
     init_user_deny_shell();
     init_user_deny_shell_commands();
     READ_ONLY = /* @__PURE__ */ new Set([
@@ -13993,6 +14054,7 @@ function userReadDenyFilter(cwd, options) {
 var import_node_os9, import_node_path24, BRIDGE_PREFIX, READ_TOOLS, EDIT_TOOLS, SHELL_TOOLS, TOOL_FAMILIES, PRIMARY_FIELDS, PARAMETER_RULE;
 var init_user_deny_rules = __esm({
   "../packages/host/main/mcp/user-deny-rules.ts"() {
+    "use strict";
     init_user_deny_settings();
     init_user_deny_settings();
     import_node_os9 = __toESM(require("node:os"), 1);
@@ -14072,6 +14134,7 @@ function pathKey(file) {
 var import_node_path25, active2;
 var init_file_access = __esm({
   "../packages/host/file-access.ts"() {
+    "use strict";
     import_node_path25 = __toESM(require("node:path"), 1);
     active2 = /* @__PURE__ */ new Map();
   }
@@ -14086,6 +14149,7 @@ function withFileAccess(file, mode, signal, task) {
 }
 var init_file_access2 = __esm({
   "../packages/host/main/mcp/tools/file-access.ts"() {
+    "use strict";
     init_file_access();
     init_tool_result();
   }
@@ -14223,6 +14287,7 @@ function editText(content, before, after, all, encoding, spareBytes) {
 var EDIT_SIZE_ERROR, LEFT_SINGLE_CURLY_QUOTE, RIGHT_SINGLE_CURLY_QUOTE, LEFT_DOUBLE_CURLY_QUOTE, RIGHT_DOUBLE_CURLY_QUOTE;
 var init_edit_text = __esm({
   "../packages/host/main/mcp/tools/edit-text.ts"() {
+    "use strict";
     EDIT_SIZE_ERROR = "Edited file exceeds the size limit.";
     LEFT_SINGLE_CURLY_QUOTE = "\u2018";
     RIGHT_SINGLE_CURLY_QUOTE = "\u2019";
@@ -14334,6 +14399,7 @@ async function editExistingFile(file, stat2, before, after, all, signal) {
 var import_node_path26, import_node_buffer, import_promises6, changed;
 var init_file_mutation = __esm({
   "../packages/host/main/mcp/tools/file-mutation.ts"() {
+    "use strict";
     init_bounded_file();
     import_node_path26 = __toESM(require("node:path"), 1);
     import_node_buffer = require("node:buffer");
@@ -14506,6 +14572,7 @@ async function notebookEdit(input, context3) {
 var import_promises7, import_node_buffer2, import_node_crypto9;
 var init_notebook = __esm({
   "../packages/host/main/mcp/tools/notebook.ts"() {
+    "use strict";
     import_promises7 = __toESM(require("node:fs/promises"), 1);
     init_working_directory();
     import_node_buffer2 = require("node:buffer");
@@ -14551,6 +14618,7 @@ function seekLine(source, offset) {
 var STEP, indexes;
 var init_read_seek = __esm({
   "../packages/host/main/mcp/tools/read-seek.ts"() {
+    "use strict";
     STEP = 512;
     indexes = /* @__PURE__ */ new WeakMap();
   }
@@ -14720,6 +14788,7 @@ async function readLineWindow(filePath, offset, limit, countAll, signal, expecte
 var import_promises8, ReadLines, CHUNK, PREFIX_BYTES;
 var init_read_range = __esm({
   "../packages/host/main/mcp/tools/read-range.ts"() {
+    "use strict";
     init_bounded_file();
     init_read_seek();
     import_promises8 = __toESM(require("node:fs/promises"), 1);
@@ -14778,6 +14847,7 @@ function formatRead(view, offset, showTotal) {
 }
 var init_read_format = __esm({
   "../packages/host/main/mcp/tools/read-format.ts"() {
+    "use strict";
     init_fs_shared();
     init_read_range();
   }
@@ -14812,6 +14882,7 @@ async function readImage(path93, ext, stat2, context3) {
 var import_node_fs25;
 var init_read_image = __esm({
   "../packages/host/main/mcp/tools/read-image.ts"() {
+    "use strict";
     import_node_fs25 = require("node:fs");
     init_bounded_file();
     init_tool_result();
@@ -14832,6 +14903,7 @@ function pathError(value2, key2) {
 }
 var init_file_input = __esm({
   "../packages/host/main/mcp/tools/file-input.ts"() {
+    "use strict";
   }
 });
 
@@ -14850,6 +14922,7 @@ function searchPathDisplay(cwd) {
 var import_node_path27;
 var init_search_paths = __esm({
   "../packages/host/main/mcp/tools/search-paths.ts"() {
+    "use strict";
     import_node_path27 = __toESM(require("node:path"), 1);
   }
 });
@@ -14937,6 +15010,7 @@ async function newestPaths(files2, limit, signal, onProgress, denied) {
 var import_node_fs26, import_promises9, NewestFiles;
 var init_file_order = __esm({
   "../packages/host/main/mcp/tools/file-order.ts"() {
+    "use strict";
     import_node_fs26 = __toESM(require("node:fs"), 1);
     import_promises9 = require("node:timers/promises");
     init_fs_shared();
@@ -15005,6 +15079,7 @@ async function searchBytesRead(pid, signal) {
 var import_node_child_process7, import_promises10, import_node_path28;
 var init_search_read_counter = __esm({
   "../packages/host/main/mcp/tools/search-read-counter.ts"() {
+    "use strict";
     import_node_child_process7 = require("node:child_process");
     import_promises10 = require("node:fs/promises");
     import_node_path28 = __toESM(require("node:path"), 1);
@@ -15070,6 +15145,7 @@ function searchDirectories(signal, onProgress, skip2) {
 var import_node_fs27;
 var init_search_progress = __esm({
   "../packages/host/main/mcp/tools/search-progress.ts"() {
+    "use strict";
     import_node_fs27 = __toESM(require("node:fs"), 1);
     init_search_read_counter();
   }
@@ -15263,6 +15339,7 @@ function rgGlobMatch(g, rel) {
 var Refused, escLit, escClass, ANY, byteSensitive, TRAILING_WS;
 var init_rg_glob = __esm({
   "../packages/host/main/mcp/tools/local-search/rg-glob.ts"() {
+    "use strict";
     Refused = class extends Error {
     };
     escLit = (c) => c.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&");
@@ -15291,6 +15368,7 @@ function checkSearchRoot(root) {
 var import_node_fs28, import_node_path29, SearchFifo;
 var init_search_fifo = __esm({
   "../packages/host/main/mcp/tools/local-search/search-fifo.ts"() {
+    "use strict";
     import_node_fs28 = __toESM(require("node:fs"), 1);
     import_node_path29 = __toESM(require("node:path"), 1);
     SearchFifo = class extends Error {
@@ -15401,6 +15479,7 @@ function walk(root, budget, visitor) {
 var import_node_fs29, import_node_path30, WalkAbort, WalkBudgetExceeded, SIZE_TTL_MS, NORMAL_RETRY_MS, MAX_RETRY_MS, HINT_LIMIT, hints, DIRECTORY_BATCH, supplementary;
 var init_walk = __esm({
   "../packages/host/main/mcp/tools/local-search/walk.ts"() {
+    "use strict";
     import_node_fs29 = __toESM(require("node:fs"), 1);
     import_node_path30 = __toESM(require("node:path"), 1);
     WalkAbort = class extends Error {
@@ -15449,6 +15528,7 @@ function readWithinBudget(file, remaining, scratch) {
 var import_node_fs30;
 var init_bounded_read = __esm({
   "../packages/host/main/mcp/tools/local-search/bounded-read.ts"() {
+    "use strict";
     init_bounded_file();
     import_node_fs30 = __toESM(require("node:fs"), 1);
     init_walk();
@@ -15586,6 +15666,7 @@ function ignoreVerdict(chain, ctx, abs, isDir) {
 var import_node_fs31, import_node_os10, import_node_path31, import_node_buffer3, Overrides, KINDS;
 var init_rg_ignore = __esm({
   "../packages/host/main/mcp/tools/local-search/rg-ignore.ts"() {
+    "use strict";
     import_node_fs31 = __toESM(require("node:fs"), 1);
     import_node_os10 = __toESM(require("node:os"), 1);
     import_node_path31 = __toESM(require("node:path"), 1);
@@ -15650,6 +15731,7 @@ function localGlobFiles(q, budget = defaultBudget()) {
 var import_node_fs32, import_node_path32;
 var init_local_glob = __esm({
   "../packages/host/main/mcp/tools/local-search/local-glob.ts"() {
+    "use strict";
     import_node_fs32 = __toESM(require("node:fs"), 1);
     import_node_path32 = __toESM(require("node:path"), 1);
     init_rg_ignore();
@@ -15677,6 +15759,7 @@ function paths(data, end, limit) {
 var GLOB_BYTES, GlobOutput;
 var init_glob_output = __esm({
   "../packages/host/main/mcp/tools/glob-output.ts"() {
+    "use strict";
     GLOB_BYTES = 32 * 1024 * 1024;
     GlobOutput = class {
       constructor(limit) {
@@ -21599,6 +21682,7 @@ async function listGlob(q, limit = GLOB_LIST_LIMIT, signal, onProgress) {
 var import_node_stream, import_node_child_process8, import_node_path33, GLOB_TIMEOUT_MS, SKIPPED_DIRECTORIES, GLOB_CHARS2;
 var init_glob_tool = __esm({
   "../packages/host/main/mcp/tools/glob-tool.ts"() {
+    "use strict";
     init_file_tool_contract();
     import_node_stream = require("node:stream");
     init_search_progress();
@@ -21647,6 +21731,7 @@ async function brokenSearchLinks(root, stderr, signal) {
 var import_promises11, import_node_path34;
 var init_grep_links = __esm({
   "../packages/host/main/mcp/tools/grep-links.ts"() {
+    "use strict";
     import_promises11 = __toESM(require("node:fs/promises"), 1);
     import_node_path34 = __toESM(require("node:path"), 1);
   }
@@ -21767,6 +21852,7 @@ async function spawnRipgrep(args, timeoutMs, { signal, onProgress } = {}, single
 var import_node_string_decoder3, import_node_child_process9, MAX_DIAGNOSTIC_BYTES;
 var init_grep_ripgrep = __esm({
   "../packages/host/main/mcp/tools/grep-ripgrep.ts"() {
+    "use strict";
     init_search_progress();
     import_node_string_decoder3 = require("node:string_decoder");
     import_node_child_process9 = require("node:child_process");
@@ -21814,6 +21900,7 @@ async function grepPage(stdout, partial, options, signal) {
 var import_promises12;
 var init_grep_records = __esm({
   "../packages/host/main/mcp/tools/grep-records.ts"() {
+    "use strict";
     import_promises12 = require("node:timers/promises");
     init_file_order();
   }
@@ -21973,6 +22060,7 @@ function isLiteral(regex) {
 var WORD, PERL, PERL_IN_CLASS, W, BOUNDARY, NOT_BOUNDARY, META, ESCAPED_LITERAL;
 var init_rg_regex = __esm({
   "../packages/host/main/mcp/tools/local-search/rg-regex.ts"() {
+    "use strict";
     WORD = "\\p{Alphabetic}\\p{M}\\p{Nd}\\p{Pc}\\p{Join_Control}";
     PERL = {
       w: `[${WORD}]`,
@@ -22035,6 +22123,7 @@ function excludedSubtrees(globs) {
 var import_node_path35;
 var init_grep_globs = __esm({
   "../packages/host/main/mcp/tools/grep-globs.ts"() {
+    "use strict";
     import_node_path35 = __toESM(require("node:path"), 1);
   }
 });
@@ -22178,6 +22267,7 @@ function localGrep(o, budget = defaultBudget()) {
 var import_node_fs33, import_node_path36, import_node_buffer4;
 var init_local_grep = __esm({
   "../packages/host/main/mcp/tools/local-search/local-grep.ts"() {
+    "use strict";
     import_node_fs33 = __toESM(require("node:fs"), 1);
     import_node_path36 = __toESM(require("node:path"), 1);
     import_node_buffer4 = require("node:buffer");
@@ -22266,6 +22356,7 @@ function literalSlices(regex, newest, expired, probeMs) {
 var import_promises13, import_node_path37, SLICE_BYTES;
 var init_grep_fallback_small = __esm({
   "../packages/host/main/mcp/tools/grep-fallback-small.ts"() {
+    "use strict";
     import_promises13 = require("node:timers/promises");
     import_node_path37 = __toESM(require("node:path"), 1);
     init_fs_shared();
@@ -22320,6 +22411,7 @@ function orderedFilter(globs, root) {
 var import_node_path38, import_micromatch;
 var init_grep_fallback_globs = __esm({
   "../packages/host/main/mcp/tools/grep-fallback-globs.ts"() {
+    "use strict";
     import_node_path38 = __toESM(require("node:path"), 1);
     import_micromatch = __toESM(require_micromatch(), 1);
     init_rg_ignore();
@@ -22427,6 +22519,7 @@ async function matchFile(regex, file, outputMode, lineNumbers, withPath, limit, 
 var import_promises14, import_node_string_decoder4;
 var init_grep_fallback_file = __esm({
   "../packages/host/main/mcp/tools/grep-fallback-file.ts"() {
+    "use strict";
     init_bounded_file();
     import_promises14 = __toESM(require("node:fs/promises"), 1);
     import_node_string_decoder4 = require("node:string_decoder");
@@ -22551,6 +22644,7 @@ async function walkFallback(regex, searchPath, outputMode, limit, timeoutMs, glo
 var import_node_path39, import_node_stream2, import_fast_glob, READ_AHEAD;
 var init_grep_fallback_walk = __esm({
   "../packages/host/main/mcp/tools/grep-fallback-walk.ts"() {
+    "use strict";
     init_search_progress();
     import_node_path39 = __toESM(require("node:path"), 1);
     import_node_stream2 = require("node:stream");
@@ -22787,6 +22881,7 @@ function fallbackResult(results, offset, headLimit, timedOut, timeoutMs, notice 
 var import_node_fs34, import_promises15, RIPGREP_TIMEOUT_MS, FALLBACK_TIMEOUT_MS, fallbackNotice;
 var init_grep_tool = __esm({
   "../packages/host/main/mcp/tools/grep-tool.ts"() {
+    "use strict";
     init_file_tool_contract();
     import_node_fs34 = __toESM(require("node:fs"), 1);
     init_file_input();
@@ -22980,6 +23075,7 @@ async function globSearch(input, context3) {
 var import_promises16, import_node_path40, queuedStats, GLOB_SHOWN;
 var init_file_system = __esm({
   "../packages/host/main/mcp/tools/file-system.ts"() {
+    "use strict";
     init_file_tool_contract();
     import_promises16 = __toESM(require("node:fs/promises"), 1);
     import_node_path40 = __toESM(require("node:path"), 1);
@@ -40410,6 +40506,7 @@ async function convertHtml(source, signal, maxBytes = Infinity) {
 var import_promises17, entities, grouped, breaks, empty;
 var init_web_html = __esm({
   "../packages/host/main/mcp/tools/web-html.ts"() {
+    "use strict";
     import_promises17 = require("node:timers/promises");
     entities = {
       amp: "&",
@@ -40503,6 +40600,7 @@ function isLikelyIntranetHost(hostname) {
 var import_promises18, import_node_net;
 var init_web_address = __esm({
   "../packages/host/main/mcp/tools/web-address.ts"() {
+    "use strict";
     import_promises18 = require("node:dns/promises");
     import_node_net = __toESM(require("node:net"), 1);
   }
@@ -40667,6 +40765,7 @@ ${content}`
 var MAX_REDIRECTS, MAX_CONTENT_BYTES, MAX_RAW_HTML_BYTES;
 var init_web = __esm({
   "../packages/host/main/mcp/tools/web.ts"() {
+    "use strict";
     init_web_html();
     init_web_address();
     init_tool_result();
@@ -40783,6 +40882,7 @@ Based on: HEAD`
 var import_node_util, import_node_child_process10, import_node_path41, import_promises19, import_node_crypto10, git, validName;
 var init_git = __esm({
   "../packages/host/main/mcp/tools/git.ts"() {
+    "use strict";
     import_node_util = require("node:util");
     import_node_child_process10 = require("node:child_process");
     import_node_path41 = __toESM(require("node:path"), 1);
@@ -40798,6 +40898,7 @@ var init_git = __esm({
 var PLAN_APPROVED, PLAN_REJECTED;
 var init_plan_approval = __esm({
   "../packages/contracts/plan-approval.ts"() {
+    "use strict";
     PLAN_APPROVED = "Approved";
     PLAN_REJECTED = "Rejected";
   }
@@ -40977,6 +41078,7 @@ Remain in plan mode and revise the plan.`);
 var import_crypto2, pendingQuestions, mainWindow2, activeTab, captureApproval, enterPlan, STOPPED;
 var init_ui_tools = __esm({
   "../packages/host/main/mcp/tools/ui-tools.ts"() {
+    "use strict";
     init_host_compat();
     init_tool_result();
     import_crypto2 = require("crypto");
@@ -41048,6 +41150,7 @@ async function todoList(_input, context3) {
 }
 var init_notifications = __esm({
   "../packages/host/main/mcp/tools/notifications.ts"() {
+    "use strict";
     init_toast_window();
     init_tool_result();
     init_todo_view();
@@ -41064,6 +41167,7 @@ async function showWidget(input) {
 }
 var init_widget = __esm({
   "../packages/host/main/mcp/tools/widget.ts"() {
+    "use strict";
     init_tool_result();
   }
 });
@@ -41076,6 +41180,7 @@ async function run(operation, input) {
 var import_vscode, previewMount, previewUpdate, previewUnmount;
 var init_preview = __esm({
   "../packages/host/main/mcp/tools/preview.ts"() {
+    "use strict";
     import_vscode = require("vscode");
     init_tool_result();
     previewMount = (input) => run("mount", input);
@@ -41088,6 +41193,7 @@ var init_preview = __esm({
 var import_node_fs35, import_promises20, import_promises21, localTypes, LocalMetadata;
 var init_local_metadata = __esm({
   "../packages/host/local-metadata.ts"() {
+    "use strict";
     import_node_fs35 = require("node:fs");
     import_promises20 = __toESM(require("node:fs/promises"), 1);
     import_promises21 = require("node:timers/promises");
@@ -41126,6 +41232,7 @@ function rememberLeaf(location, revision3) {
 var import_node_fs36, singleSkillLeaves, MAX_LEAVES, SkillMetadata;
 var init_skill_metadata = __esm({
   "../packages/host/main/mcp/tools/skill-metadata.ts"() {
+    "use strict";
     import_node_fs36 = require("node:fs");
     init_bounded_file();
     init_file_read_cache();
@@ -41347,6 +41454,7 @@ async function listWorkspaceSkills(input, context3) {
 var import_promises22, import_node_path42, import_node_os11, import_yaml2, MAX_DEPTH4, MAX_ENTRIES, summaries;
 var init_workspace_skills = __esm({
   "../packages/host/main/mcp/tools/workspace-skills.ts"() {
+    "use strict";
     import_promises22 = __toESM(require("node:fs/promises"), 1);
     import_node_path42 = __toESM(require("node:path"), 1);
     import_node_os11 = __toESM(require("node:os"), 1);
@@ -41382,6 +41490,7 @@ ${matches2.join("\n")}`);
 }
 var init_search_tools = __esm({
   "../packages/host/main/mcp/tools/search-tools.ts"() {
+    "use strict";
     init_tool_registry();
     init_tool_result();
   }
@@ -41391,6 +41500,7 @@ var init_search_tools = __esm({
 var import_promises23, import_node_crypto11, LARGE_DOCUMENT, LSP_MAX_OPEN_DOCUMENTS, LSP_DIAGNOSTICS_WAIT_MS, LspDocuments;
 var init_plugin_lsp_documents = __esm({
   "../packages/host/main/plugin-lsp-documents.ts"() {
+    "use strict";
     import_promises23 = __toESM(require("node:fs/promises"), 1);
     import_node_crypto11 = require("node:crypto");
     init_bounded_file();
@@ -41619,6 +41729,7 @@ function matchLspLanguage(extensionToLanguage, file) {
 var import_node_fs37, import_node_os12, import_node_path43;
 var init_plugin_lsp_config = __esm({
   "../packages/host/main/plugin-lsp-config.ts"() {
+    "use strict";
     import_node_fs37 = __toESM(require("node:fs"), 1);
     import_node_os12 = __toESM(require("node:os"), 1);
     import_node_path43 = __toESM(require("node:path"), 1);
@@ -41647,6 +41758,7 @@ function validHeaderTail(data) {
 var LSP_MAX_HEADER_BYTES, LSP_MAX_CONTENT_BYTES, LSP_MAX_STDOUT_BUFFER_BYTES, empty2, delimiter, LspFrameDecoder;
 var init_plugin_lsp_frames = __esm({
   "../packages/host/main/plugin-lsp-frames.ts"() {
+    "use strict";
     LSP_MAX_HEADER_BYTES = 16 * 1024;
     LSP_MAX_CONTENT_BYTES = 16 * 1024 * 1024;
     LSP_MAX_STDOUT_BUFFER_BYTES = LSP_MAX_HEADER_BYTES + 4 + LSP_MAX_CONTENT_BYTES;
@@ -41717,6 +41829,7 @@ var init_plugin_lsp_frames = __esm({
 var LspRequests;
 var init_plugin_lsp_requests = __esm({
   "../packages/host/main/plugin-lsp-requests.ts"() {
+    "use strict";
     LspRequests = class {
       constructor(write, name) {
         this.write = write;
@@ -41793,6 +41906,7 @@ function lspCommandExists(command, env4, cwd, platform = process.platform) {
 var import_node_fs38, import_node_path44;
 var init_plugin_lsp_command = __esm({
   "../packages/host/main/plugin-lsp-command.ts"() {
+    "use strict";
     import_node_fs38 = __toESM(require("node:fs"), 1);
     import_node_path44 = __toESM(require("node:path"), 1);
   }
@@ -41805,6 +41919,7 @@ function fileUri(filePath) {
 var import_node_child_process11, import_node_fs39, import_node_os13, import_node_path45, import_node_url, LspProcess;
 var init_plugin_lsp_process = __esm({
   "../packages/host/main/plugin-lsp-process.ts"() {
+    "use strict";
     init_plugin_lsp_frames();
     init_plugin_lsp_requests();
     import_node_child_process11 = require("node:child_process");
@@ -42060,6 +42175,7 @@ function setPluginLspProjectResolver(resolver) {
 var import_node_path46, resolveProject, PluginLspManager, pluginLspManager;
 var init_plugin_lsp = __esm({
   "../packages/host/main/plugin-lsp.ts"() {
+    "use strict";
     import_node_path46 = __toESM(require("node:path"), 1);
     init_plugin_lsp_documents();
     init_plugin_lsp_config();
@@ -42370,6 +42486,7 @@ async function lspReferences(input, context3) {
 var import_path6, vscode3, INVALID_POSITION, LSP_TIMEOUT_MS;
 var init_lsp = __esm({
   "../packages/host/main/mcp/tools/lsp.ts"() {
+    "use strict";
     import_path6 = __toESM(require("path"), 1);
     vscode3 = __toESM(require("vscode"), 1);
     init_plugin_lsp();
@@ -42391,6 +42508,7 @@ function getRegisteredTools() {
 var toolRegistry;
 var init_tool_registry = __esm({
   "../packages/host/main/mcp/tool-registry.ts"() {
+    "use strict";
     init_file_system();
     init_shell();
     init_notebook();
@@ -42483,6 +42601,7 @@ function callerOf(serves) {
 var calls, watchers;
 var init_elicitation_callers = __esm({
   "../packages/host/main/mcp/elicitation-callers.ts"() {
+    "use strict";
     calls = /* @__PURE__ */ new Set();
     watchers = /* @__PURE__ */ new Set();
   }
@@ -42536,6 +42655,7 @@ async function executeTool(toolName, input, context3) {
 var externalManager;
 var init_executor = __esm({
   "../packages/host/main/mcp/executor.ts"() {
+    "use strict";
     init_client_tools();
     init_tool_registry();
     init_tool_result();
@@ -46336,6 +46456,7 @@ async function verifyCodexToolHook(req, declaration, cwd) {
 var import_promises24, import_node_path47, import_node_os14, import_node_util2;
 var init_verify_codex_tool_hook = __esm({
   "../packages/host/main/hooks/verify-codex-tool-hook.ts"() {
+    "use strict";
     import_promises24 = __toESM(require("node:fs/promises"), 1);
     import_node_path47 = __toESM(require("node:path"), 1);
     import_node_os14 = __toESM(require("node:os"), 1);
@@ -46413,6 +46534,7 @@ function captureEnv(key2, probe2) {
 var PLAIN, ENV_PROBE_COMMAND, CAPTURED_MAX, captured, pending4;
 var init_direct_node = __esm({
   "../packages/host/main/hooks/direct-node.ts"() {
+    "use strict";
     PLAIN = /^[A-Za-z0-9_.\/:@%+,=-]$/;
     ENV_PROBE_COMMAND = `node -e "process.stdout.write(JSON.stringify(process.env))"`;
     CAPTURED_MAX = 16;
@@ -46528,6 +46650,7 @@ spawn error: ${err.message}`,
 var clearTimeout3, setTimeout3, HOOK_OUTPUT_CAP, HOOK_OUTPUT_DRAIN_MS;
 var init_hook_process = __esm({
   "../packages/host/hook-process.ts"() {
+    "use strict";
     init_process_tree();
     init_registered_timers();
     ({ clearTimeout: clearTimeout3, setTimeout: setTimeout3 } = registeredTimers("shared.hook-process"));
@@ -46698,6 +46821,7 @@ async function executeHook(req, fallbackCwd, execution = {}) {
 var import_node_child_process12, import_node_os15, import_node_fs40, import_node_path48, DEFAULT_TIMEOUT_MS;
 var init_executor2 = __esm({
   "../packages/host/main/hooks/executor.ts"() {
+    "use strict";
     import_node_child_process12 = require("node:child_process");
     import_node_os15 = __toESM(require("node:os"), 1);
     import_node_fs40 = __toESM(require("node:fs"), 1);
@@ -48948,6 +49072,7 @@ function emitBridgeHookEvent(event, payload = {}) {
 var configStoreRef;
 var init_emit_bridge_event = __esm({
   "../packages/host/main/hooks/emit-bridge-event.ts"() {
+    "use strict";
     init_http();
     configStoreRef = null;
   }
@@ -48979,6 +49104,7 @@ function metadataCandidates(issuerOrMetadataUrl) {
 }
 var init_oauth_resource = __esm({
   "../packages/host/main/mcp/oauth-resource.ts"() {
+    "use strict";
   }
 });
 
@@ -49011,6 +49137,7 @@ async function downloadGithubArchive(arch) {
 var import_node_crypto21, githubVersion, releases, sha256;
 var init_github_release = __esm({
   "../packages/host/main/mcp/transports/github-release.ts"() {
+    "use strict";
     import_node_crypto21 = require("node:crypto");
     githubVersion = "2.4.1";
     releases = {
@@ -49093,6 +49220,7 @@ function installGitHubMcp() {
 var import_node_crypto22, import_promises26, import_node_path55, import_node_zlib, executable, pending5;
 var init_github_preset = __esm({
   "../packages/host/main/mcp/github-preset.ts"() {
+    "use strict";
     import_node_crypto22 = require("node:crypto");
     import_promises26 = __toESM(require("node:fs/promises"), 1);
     import_node_path55 = __toESM(require("node:path"), 1);
@@ -49366,6 +49494,7 @@ h1{margin:0 0 8px;font-size:18px}p{margin:0;color:#a6adc8;font-size:14px}</style
 var import_http6, import_crypto7;
 var init_oauth_flow = __esm({
   "../packages/host/main/mcp/oauth-flow.ts"() {
+    "use strict";
     import_http6 = require("http");
     import_crypto7 = require("crypto");
     init_oauth_resource();
@@ -49408,6 +49537,7 @@ function findClaudeCodeEntryByServerUrl(serverUrl) {
 var import_fs18, import_path19, import_os12;
 var init_claude_code_import = __esm({
   "../packages/host/main/mcp/claude-code-import.ts"() {
+    "use strict";
     import_fs18 = __toESM(require("fs"), 1);
     import_path19 = __toESM(require("path"), 1);
     import_os12 = __toESM(require("os"), 1);
@@ -65494,27 +65624,28 @@ function countPluginContents(pluginDir, { marketplaceRoot, name = "", marketplac
     return counts;
   }
   try {
-    let countMdFiles = function(dir) {
+    let countMdFiles2 = function(dir) {
       let n = 0;
       if (!import_fs19.default.existsSync(dir)) return 0;
       for (const e of import_fs19.default.readdirSync(dir, { withFileTypes: true })) {
-        if (e.isDirectory()) n += countMdFiles(import_path20.default.join(dir, e.name));
+        if (e.isDirectory()) n += countMdFiles2(import_path20.default.join(dir, e.name));
         else if (e.name.endsWith(".md")) n++;
       }
       return n;
-    }, countSkillsRecursive = function(dir) {
+    }, countSkillsRecursive2 = function(dir) {
       let n = 0;
       if (!import_fs19.default.existsSync(dir)) return 0;
       for (const e of import_fs19.default.readdirSync(dir, { withFileTypes: true })) {
         const full = import_path20.default.join(dir, e.name);
         if (e.isDirectory()) {
-          n += countSkillsRecursive(full);
+          n += countSkillsRecursive2(full);
         } else if (e.isFile()) {
           if (e.name.toLowerCase() === "skill.md") n++;
         }
       }
       return n;
     };
+    var countMdFiles = countMdFiles2, countSkillsRecursive = countSkillsRecursive2;
     const isSameAsMarketplaceRoot = !!marketplaceRoot && import_path20.default.resolve(pluginDir) === import_path20.default.resolve(marketplaceRoot);
     const hasPluginJson = hasPluginManifest(pluginDir);
     const hasMarketplaceJson = findMarketplaceFile(pluginDir) !== void 0;
@@ -65544,12 +65675,12 @@ function countPluginContents(pluginDir, { marketplaceRoot, name = "", marketplac
       }
       return counts;
     }
-    counts.commands = countMdFiles(import_path20.default.join(pluginDir, "commands"));
-    counts.agents = countMdFiles(import_path20.default.join(pluginDir, "agents"));
+    counts.commands = countMdFiles2(import_path20.default.join(pluginDir, "commands"));
+    counts.agents = countMdFiles2(import_path20.default.join(pluginDir, "agents"));
     if (import_fs19.default.existsSync(import_path20.default.join(pluginDir, "SKILL.md"))) counts.skills = 1;
     const skillsDir = import_path20.default.join(pluginDir, "skills");
     if (import_fs19.default.existsSync(skillsDir)) {
-      counts.skills += countSkillsRecursive(skillsDir);
+      counts.skills += countSkillsRecursive2(skillsDir);
       for (const e of import_fs19.default.readdirSync(skillsDir, { withFileTypes: true })) {
         if (e.isFile() && e.name.endsWith(".md") && e.name.toUpperCase() !== "README.MD") {
           counts.skills++;
@@ -65573,15 +65704,15 @@ function countPluginContents(pluginDir, { marketplaceRoot, name = "", marketplac
         const resolvePath = (rel) => import_path20.default.isAbsolute(rel) ? rel : import_path20.default.join(pluginDir, rel);
         for (const rel of addPaths(m?.commands)) {
           const p = resolvePath(rel);
-          if (import_fs19.default.existsSync(p)) counts.commands += import_fs19.default.statSync(p).isDirectory() ? countMdFiles(p) : 1;
+          if (import_fs19.default.existsSync(p)) counts.commands += import_fs19.default.statSync(p).isDirectory() ? countMdFiles2(p) : 1;
         }
         for (const rel of addPaths(m?.agents)) {
           const p = resolvePath(rel);
-          if (import_fs19.default.existsSync(p)) counts.agents += import_fs19.default.statSync(p).isDirectory() ? countMdFiles(p) : 1;
+          if (import_fs19.default.existsSync(p)) counts.agents += import_fs19.default.statSync(p).isDirectory() ? countMdFiles2(p) : 1;
         }
         for (const rel of addPaths(m?.skills)) {
           const p = resolvePath(rel);
-          if (import_fs19.default.existsSync(p)) counts.skills += import_fs19.default.statSync(p).isDirectory() ? countSkillsRecursive(p) : 1;
+          if (import_fs19.default.existsSync(p)) counts.skills += import_fs19.default.statSync(p).isDirectory() ? countSkillsRecursive2(p) : 1;
         }
       }
     } catch {
@@ -66005,7 +66136,7 @@ function registerBrowseHandlers() {
   ipcMain.handle("plugins:browse-marketplace", async (event, marketplaceName) => {
     const knownFile = import_path23.default.join(import_os16.default.homedir(), ".claude", "plugins", "known_marketplaces.json");
     try {
-      let scanPluginDir = function(dir, pluginDirName) {
+      let scanPluginDir2 = function(dir, pluginDirName) {
         const manifestPath = findPluginManifest(dir)?.file ?? "";
         const commandsDir = import_path23.default.join(dir, "commands");
         const hasManifest = import_fs22.default.existsSync(manifestPath);
@@ -66048,6 +66179,7 @@ function registerBrowseHandlers() {
           counts
         });
       };
+      var scanPluginDir = scanPluginDir2;
       if (!import_fs22.default.existsSync(knownFile)) return [];
       const known = JSON.parse(import_fs22.default.readFileSync(knownFile, "utf-8"));
       const marketplace = known[marketplaceName];
@@ -66200,12 +66332,12 @@ function registerBrowseHandlers() {
         const hasManifest = hasPluginManifest(entryPath);
         const hasCommands = import_fs22.default.existsSync(import_path23.default.join(entryPath, "commands"));
         if (hasManifest || hasCommands) {
-          scanPluginDir(entryPath, entry.name);
+          scanPluginDir2(entryPath, entry.name);
         } else {
           try {
             const subEntries = import_fs22.default.readdirSync(entryPath, { withFileTypes: true }).filter((e) => e.isDirectory());
             for (const sub of subEntries) {
-              scanPluginDir(import_path23.default.join(entryPath, sub.name), sub.name);
+              scanPluginDir2(import_path23.default.join(entryPath, sub.name), sub.name);
             }
           } catch {
           }
