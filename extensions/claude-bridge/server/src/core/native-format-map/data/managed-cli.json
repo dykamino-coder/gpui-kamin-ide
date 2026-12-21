@@ -1241,12 +1241,12 @@
     {
       "id": "core/pty/antigravity-launch-modes.ts",
       "role": "writer",
-      "sha256": "1411e4949bc64cebf58a9ca39cccef08081ff52aaa7be3ed63064ff5e46f47c6"
+      "sha256": "2f78bab5424481d4241529c3f2151bc5d8df201c45cb8b4ecc105f1ea95a08d3"
     },
     {
       "id": "core/pty/antigravity-launch.ts",
       "role": "writer",
-      "sha256": "27ed62e27703f835fd39ef5270f329c30026a5935d39e913ee2d316c52433941"
+      "sha256": "414b29018b2d8b3110018ef5cab2899a343bad728f325aa8544d5dd3aaec2767"
     },
     {
       "id": "core/pty/antigravity-ledger-pages.ts",
