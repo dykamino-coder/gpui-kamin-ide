@@ -46,6 +46,15 @@ merge Diagnostic PR. Отсутствие PR реализации или стр�
 - `observation` — только заранее определённая полевая проверка;
 - `none` — новых PR по задаче сейчас не требуется.
 
+## Bridge connectors and Customize — 2026-12-21
+
+Source snapshot `1266cd5fa`. Standalone owner request. Both fixes passed their automated gates in main.
+
+- [INC-2026-0187](runtime-issues/INC-2026-0187.md) — done in [#1943](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1943) (`2b483c3c9`). Catalog routing, managed recovery, archive checks and form payloads for both GitHub access modes passed. The Windows Edge form check used a synthetic host. After rollout the reporting operator will verify the live download, GitHub consent and a first tool call on a network that allows release downloads.
+- [INC-2026-0188](runtime-issues/INC-2026-0188.md) — done in [#1944](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1944) (`1266cd5fa`). Provider visibility, disposal and the host catch-up regression passed. A hidden view does not consume retries. After rollout the reporting operator will return to Settings and MCP after chatting with each page hidden and record the time of any further warning.
+
+Publication pending. The maintainer will verify the release tag and Docker image before handing off deployment.
+
 ## Пачка 1.0.188 — сверка после релиза, 2026-12-20
 
 Published in [kaminide-v1.0.188](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.188) and Bridge server 6.3.265 (release commit `21efc0c30`, [#1939](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1939)). Every PR below is an ancestor of the tag:
