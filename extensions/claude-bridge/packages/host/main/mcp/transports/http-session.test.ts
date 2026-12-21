@@ -15,6 +15,14 @@ vi.mock('../oauth-store', () => ({ loadTokens: () => null }))
 const { connectHttp, callHttpTool } = await import('./http')
 const { teardownServer } = await import('../connection-lifecycle')
 
+it('explains a host refusal without echoing the response body', async () => {
+  const { httpFailure } = await import('./http-session')
+  const answer = new Response('Invalid Host header: private.example', { status: 421 })
+  await expect(httpFailure({} as McpServerState, answer)).rejects.toMatchObject({
+    status: 421, message: expect.stringMatching(/^HTTP 421: Invalid Host header.*reverse proxy\.$/),
+  })
+})
+
 let server: Server | undefined
 afterEach(() => new Promise<void>((resolve) => {
   if (!server) return resolve()

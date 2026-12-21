@@ -92,6 +92,7 @@ export async function connectStdio(ctx: TransportContext, id: string): Promise<v
     ctx.appendLog(id, 'info', `[stdio] spawned pid=${proc.pid ?? 'n/a'}`); if (proc.pid !== undefined) reachStage(state, 'initialize')
 
     let stderrBuf = ''
+    let missingConfig = false
     // Circuit breaker: some MCP servers (e.g. unity-mcp) hammer their own
     // internal reconnect loop and dump identical errors several times per
     // second when the upstream (named pipe / socket / external app) is
@@ -165,7 +166,13 @@ export async function connectStdio(ctx: TransportContext, id: string): Promise<v
         } else if (stderrConsoleCount === STDERR_CONSOLE_LIMIT + 1) {
           console.info(`[MCP ${state.config.name}] stderr: …дальше только в панель логов`)
         }
-        ctx.appendLog(id, 'stderr', line); if (state.start) state.start.lastStderr = line.trim()
+        ctx.appendLog(id, 'stderr', line)
+        // A launcher can print instructions after its actual error. Keep the
+        // diagnosis without forwarding local paths or token setup links.
+        if (/конфигурация не найдена|configuration (?:file )?not found/i.test(line)) missingConfig = true
+        if (state.start) state.start.lastStderr = missingConfig
+          ? 'Missing configuration. Set up this connector profile before retrying.'
+          : line.trim()
       }
     })
 

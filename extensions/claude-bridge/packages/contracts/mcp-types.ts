@@ -130,6 +130,8 @@ export type { McpServerStart }
 export interface ExternalMcpServerInfo extends ExternalMcpServerConfig {
   /** How far the server got in starting, and why it stopped there (host start-report.ts). */
   start?: McpServerStart
+  /** Advertised from the local schema cache until first use. */
+  onDemand?: boolean
   status: 'disconnected' | 'connecting' | 'connected' | 'error'
   tools: string[]
   toolInfos?: McpToolInfo[]

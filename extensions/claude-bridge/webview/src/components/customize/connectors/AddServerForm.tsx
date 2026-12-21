@@ -53,6 +53,7 @@ export function AddServerForm({ onCancel, onSaved, initial }: Props): JSX.Elemen
     })
   }, [bridge])
 
+  const github = !isEdit && type === 'stdio' && command === 'kamin:github-mcp-server'
   const availablePresets = PRESETS.filter(p => !existingNames.has(p.key))
 
   const presetCtx: PresetContext = {
@@ -167,8 +168,19 @@ export function AddServerForm({ onCancel, onSaved, initial }: Props): JSX.Elemen
             onInput={(e) => setName((e.target as HTMLInputElement).value)}
           />
         </Field>
-        <ServerTypeSelect value={type} onChange={setType} />
-        {isHttp
+        {github ? (
+          <Field label="GitHub tool access">
+            <select class={styles.input} aria-label="GitHub tool access" value={args}
+              onChange={event => setArgs(event.currentTarget.value)}>
+              <option value="stdio,--read-only">Read only</option>
+              <option value="stdio">Read and write</option>
+            </select>
+            <p>Save to install the verified GitHub MCP Server for Windows. Sign in through your browser.
+              OAuth requests repo and read:user, including private repositories. The access setting limits
+              the tools exposed to the assistant.</p>
+          </Field>
+        ) : <ServerTypeSelect value={type} onChange={setType} />}
+        {github ? null : isHttp
           ? <HttpFields url={url} headers={headers} onUrlChange={setUrl} onHeadersChange={setHeaders} />
           : <StdioFields command={command} args={args} env={env} onCommandChange={setCommand} onArgsChange={setArgs} onEnvChange={setEnv} />
         }
