@@ -14,12 +14,11 @@ import { bridgeStatePath } from '../bridge-state'
 import { getHookApprovalReviewMarker, listPendingHookApprovals } from './plugins/handlers-install'
 import { readEffectivePluginManifestSync } from '../plugin-helpers'
 import { findPluginManifest } from '../plugins/manifest-file'
-import type { ConfigStore } from '../config/store'
-import { resetSyncTimers, syncUserData } from '../sync/sync-client'
+import type { ForceSyncContext as HooksIpcContext } from '../sync/force-sync'
+import { publishHookReview } from '../sync/publish-hook-review'
+import { refreshComponents } from '../sync/sync-client'
 
-export interface HooksIpcContext {
-  configStore: ConfigStore
-}
+export type { HooksIpcContext }
 
 interface MinimalHookCmd {
   type: string
@@ -189,9 +188,8 @@ function bridgeCall<N extends HttpRouteName>(ctx: HooksIpcContext, name: N, ...a
 
 export function registerHooksIPC(ctx: HooksIpcContext): void {
   const syncHookConfig = async (): Promise<void> => {
-    resetSyncTimers()
     const cfg = ctx.configStore.get()
-    if (cfg?.serverUrl && cfg?.token) await syncUserData(cfg.serverUrl, cfg.token)
+    if (cfg?.serverUrl && cfg?.token) await refreshComponents(cfg.serverUrl, cfg.token)
   }
   // ── Read user-defined hooks straight from host settings.json. ──
   ipcMain.handle('hooks:list', async () => {
@@ -362,8 +360,7 @@ export function registerHooksIPC(ctx: HooksIpcContext): void {
       const parsed = readJsonObject(approvalsFile)
       parsed[pluginId] = [...new Set([...hashes, ...(reviewMarker ? [reviewMarker] : [])])]
       writeJsonAtomic(approvalsFile, parsed)
-      await syncHookConfig()
-      return { ok: true, restartRequired: true }
+      return await publishHookReview(ctx)
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) }
     }

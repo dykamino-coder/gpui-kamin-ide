@@ -11,7 +11,8 @@ vi.mock('@kaminide/host-compat', () => ({
   ipcMain: { handle: (name: string, handler: (...args: any[]) => Promise<any>) => handlers.set(name, handler) },
 }))
 vi.mock('./plugins/handlers-install', () => ({ getHookApprovalReviewMarker: marker }))
-vi.mock('../sync/sync-client', () => ({ syncUserData: vi.fn(), resetSyncTimers: vi.fn() }))
+const uploads = vi.hoisted(() => ({ refreshComponents: vi.fn(), syncUserData: vi.fn(), syncProjectData: vi.fn(), resetSyncTimers: vi.fn() }))
+vi.mock('../sync/sync-client', () => uploads)
 vi.mock('../bridge-state', () => ({ bridgeStatePath: (file: string) => path.join(root, file) }))
 
 let root: string, settings: string
@@ -24,7 +25,12 @@ beforeEach(async () => {
   vi.spyOn(os, 'homedir').mockReturnValue(root)
   vi.resetModules()
   const { registerHooksIPC } = await import('./hooks')
-  registerHooksIPC({ configStore: { get: () => ({ serverUrl: 'ws://fixture.invalid/ws', token: 'fixture' }) } as any })
+  uploads.syncUserData.mockReset().mockResolvedValue({ ok: true })
+  uploads.syncProjectData.mockReset().mockResolvedValue({ ok: true })
+  registerHooksIPC({
+    configStore: { get: () => ({ serverUrl: 'ws://fixture.invalid/ws', token: 'fixture' }) } as any,
+    getProjectPaths: () => ['/a', '/b', '/a'],
+  })
 })
 afterEach(() => {
   handlers.clear()
@@ -101,4 +107,34 @@ it('surfaces a rejected clear request and gives the HTTP call a deadline', async
   vi.stubGlobal('fetch', request)
   expect(await invoke('clear-log')).toMatchObject({ ok: false, error: expect.stringContaining('503') })
   expect(request.mock.calls[0]![1].signal).toBeInstanceOf(AbortSignal)
+})
+
+it('publishes fresh approval snapshots for the user and every open project, including revocation', async () => {
+  for (const hashes of [['a'], []]) {
+    uploads.syncProjectData.mockClear()
+    expect(await invoke('set-plugin-approval', 'p@local', hashes)).toMatchObject({ ok: true })
+    expect(uploads.syncUserData).toHaveBeenLastCalledWith('ws://fixture.invalid/ws', 'fixture', { force: true })
+    expect(uploads.syncProjectData.mock.calls.map(call => call.slice(2))).toEqual([
+      ['/a', { force: true }], ['/b', { force: true }],
+    ])
+  }
+})
+
+it('reports a failed approval upload and keeps the local review available for retry', async () => {
+  uploads.syncProjectData.mockResolvedValueOnce({ ok: false, error: 'HTTP 503' })
+  expect(await invoke('set-plugin-approval', 'p@local', ['a'])).toMatchObject({
+    ok: false, error: expect.stringContaining('503'),
+  })
+  expect((await invoke('get-plugin-approval', 'p@local')).hashes).toEqual(['a'])
+  expect(await invoke('set-plugin-approval', 'p@local', ['a'])).toMatchObject({ ok: true })
+})
+
+it('does not announce a synced review when plugin uploads are disabled', async () => {
+  const { bindHomeSyncStore } = await import('../sync/home-sync')
+  bindHomeSyncStore({ section: () => ({ off: ['plugins'] }), setSection: () => {} })
+  try {
+    expect(await invoke('set-plugin-approval', 'p@local', ['a'])).toEqual({ ok: true, restartRequired: false })
+  } finally {
+    bindHomeSyncStore(null)
+  }
 })

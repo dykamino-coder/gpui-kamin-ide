@@ -64924,6 +64924,39 @@ function registerInstallHandlers(reloadMcp) {
 // ../packages/host/main/ipc/hooks.ts
 init_plugin_helpers();
 init_manifest_file();
+
+// ../packages/host/main/sync/force-sync.ts
+async function forceSync(ctx) {
+  const cfg = ctx.configStore.get();
+  if (!cfg?.serverUrl || !cfg?.token) {
+    return { ok: false, error: "Server URL or token not configured" };
+  }
+  resetSyncTimers();
+  const user2 = await syncUserData(cfg.serverUrl, cfg.token, { force: true });
+  if (!user2.ok) return { ok: false, error: user2.error ?? "User sync failed" };
+  const projectPaths = [...new Set(ctx.getProjectPaths().filter(Boolean))];
+  for (const projectPath of projectPaths) {
+    const project = await syncProjectData(cfg.serverUrl, cfg.token, projectPath, { force: true });
+    if (!project.ok) return { ok: false, error: project.error ?? "Project sync failed", projectPath };
+  }
+  return { ok: true, projectPath: projectPaths[0] ?? null };
+}
+
+// ../packages/host/main/sync/publish-hook-review.ts
+async function publishHookReview(ctx) {
+  const cfg = ctx.configStore.get();
+  if (!cfg?.serverUrl || !cfg.token) return { ok: true };
+  try {
+    const result = await forceSync(ctx);
+    if (!result.ok) throw new Error(result.error ?? "Hook sync failed");
+    const { enabled, off } = homeSyncSettings();
+    return { ok: true, restartRequired: enabled && !off.includes("plugins") };
+  } catch (error) {
+    return { ok: false, error: `Saved locally. ${error instanceof Error ? error.message : String(error)}` };
+  }
+}
+
+// ../packages/host/main/ipc/hooks.ts
 var USER_SETTINGS = import_path18.default.join(import_os11.default.homedir(), ".claude", "settings.json");
 function readSettings() {
   const settings2 = readJsonObject(USER_SETTINGS);
@@ -65046,9 +65079,8 @@ function bridgeCall(ctx, name, ...args) {
 }
 function registerHooksIPC(ctx) {
   const syncHookConfig = async () => {
-    resetSyncTimers();
     const cfg = ctx.configStore.get();
-    if (cfg?.serverUrl && cfg?.token) await syncUserData(cfg.serverUrl, cfg.token);
+    if (cfg?.serverUrl && cfg?.token) await refreshComponents(cfg.serverUrl, cfg.token);
   };
   ipcMain.handle("hooks:list", async () => {
     const settings2 = readSettings();
@@ -65189,8 +65221,7 @@ function registerHooksIPC(ctx) {
       const parsed = readJsonObject(approvalsFile);
       parsed[pluginId] = [.../* @__PURE__ */ new Set([...hashes, ...reviewMarker ? [reviewMarker] : []])];
       writeJsonAtomic(approvalsFile, parsed);
-      await syncHookConfig();
-      return { ok: true, restartRequired: true };
+      return await publishHookReview(ctx);
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) };
     }
@@ -71228,23 +71259,6 @@ function wireConnectionCallbacks(tabManager, configStore) {
 // ../packages/host/main/ipc/sync.ts
 init_host_compat();
 
-// ../packages/host/main/sync/force-sync.ts
-async function forceSync(ctx) {
-  const cfg = ctx.configStore.get();
-  if (!cfg?.serverUrl || !cfg?.token) {
-    return { ok: false, error: "Server URL or token not configured" };
-  }
-  resetSyncTimers();
-  const user2 = await syncUserData(cfg.serverUrl, cfg.token, { force: true });
-  if (!user2.ok) return { ok: false, error: user2.error ?? "User sync failed" };
-  const projectPaths = [...new Set(ctx.getProjectPaths().filter(Boolean))];
-  for (const projectPath of projectPaths) {
-    const project = await syncProjectData(cfg.serverUrl, cfg.token, projectPath, { force: true });
-    if (!project.ok) return { ok: false, error: project.error ?? "Project sync failed", projectPath };
-  }
-  return { ok: true, projectPath: projectPaths[0] ?? null };
-}
-
 // ../packages/host/main/sync/home-sync-control.ts
 var context2 = null;
 function bindHomeSync(ctx) {
@@ -71640,7 +71654,11 @@ var BridgeHost = class {
     });
     ipcMain.handle("submission:draft", (_event, tabId, id) => typeof tabId === "string" && typeof id === "string" ? submissions.submissionDraft(tabId, id) ?? null : null);
     registerSkillsAgentsIPC({ getTabManager: () => this.tabManager, getUserCwd });
-    registerHooksIPC({ configStore: this.configStore });
+    const getProjectPaths = () => {
+      const cwd = getUserCwd();
+      return [...this.tabManager.getDistinctCwds(), ...cwd ? [cwd] : []];
+    };
+    registerHooksIPC({ configStore: this.configStore, getProjectPaths });
     registerMcpIPC({
       getMcpServerManager: () => this.mcpManager,
       openUrlInBrowser: async (url) => {
@@ -71696,12 +71714,9 @@ var BridgeHost = class {
     this.releaseLogs = registerLogsIPC(this.sink);
     registerSyncIPC({
       configStore: this.configStore,
+      getProjectPaths,
       storageDir: context3.globalStorageUri.fsPath,
-      notices: !!opts.ownMachine,
-      getProjectPaths: () => {
-        const cwd = getUserCwd();
-        return [...this.tabManager.getDistinctCwds(), ...cwd ? [cwd] : []];
-      }
+      notices: !!opts.ownMachine
     });
     registerCoreIpc(context3, this.configStore, this.tabManager);
     const buildPayload = () => this.mcpManager.getExternalToolSchemas().map((s) => ({
