@@ -53,7 +53,9 @@ Source snapshot `1266cd5fa`. Standalone owner request. Both fixes passed their a
 - [INC-2026-0187](runtime-issues/INC-2026-0187.md) — done in [#1943](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1943) (`2b483c3c9`). Catalog routing, managed recovery, archive checks and form payloads for both GitHub access modes passed. The Windows Edge form check used a synthetic host. After rollout the reporting operator will verify the live download, GitHub consent and a first tool call on a network that allows release downloads.
 - [INC-2026-0188](runtime-issues/INC-2026-0188.md) — done in [#1944](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1944) (`1266cd5fa`). Provider visibility, disposal and the host catch-up regression passed. A hidden view does not consume retries. After rollout the reporting operator will return to Settings and MCP after chatting with each page hidden and record the time of any further warning.
 
-Publication pending. The maintainer will verify the release tag and Docker image before handing off deployment.
+Both fixes shipped in [KaminIDE 1.0.189 / Bridge 6.3.266](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.189) (`bef8b619f`). The [Windows candidate check](https://github.com/dykamino-coder/gpui-kamin-ide/actions/runs/50791782870) passed the upgrade from 1.0.188. The [publication run](https://github.com/dykamino-coder/gpui-kamin-ide/actions/runs/50796331840) verified the production image, health endpoint and installer checksum.
+
+Image digest `sha256:22eec926cc604a342fa91d1c72e1be6d6b987f552348573f1d6741b1849df34f`. Operator rollout and the two observations above remain open.
 
 ## Пачка 1.0.188 — сверка после релиза, 2026-12-20
 
