@@ -538,13 +538,6 @@ export function JsonlViewer(): JSX.Element {
           <EmptyState title="No messages yet." />
         ) : (
           (() => {
-            type Prepared = {
-              index: number
-              entry: JsonlEntryData
-              rendered: any
-              isAssistant: boolean
-            }
-
             // `visibleMerged` (segment-scoped, visibility-filtered, interrupt/skip
             // flagged) and `ver` come from the cached render model above. Mount
             // only drawable rows in the current viewport with a margin on
@@ -591,7 +584,7 @@ export function JsonlViewer(): JSX.Element {
             const hiddenCount = win.start
             hiddenCountRef.current = hiddenCount || Number(timeline.earlier)
             drawnRowsRef.current = win.drawn.length
-            const prepared: Prepared[] = win.drawn.map(({ index, value }) => {
+            const prepared = win.drawn.map(({ index, value }) => {
               const e = displayedEntries[index]!
               // tool_group renders as an assistant-styled card, so treat it the
               // same for the merge-chain logic below.
@@ -628,17 +621,13 @@ export function JsonlViewer(): JSX.Element {
             // assistant entry AND everything after it — the CLI appends trailing
             // attachment/system rows, so the response isn't necessarily the very
             // last entry.
-            const liveEntries = new Set<unknown>()
-            {
-              let li = -1
-              for (let i = prepared.length - 1; i >= 0; i--) {
-                if (prepared[i]!.isAssistant) {
-                  li = i
-                  break
-                }
+            let liveFrom = prepared.at(-1)?.index ?? 0
+            for (let i = prepared.length - 1; i >= 0; i--) {
+              const row = prepared[i]!
+              if (row.isAssistant) {
+                liveFrom = row.index
+                break
               }
-              const from = li >= 0 ? li : prepared.length - 1
-              for (let i = Math.max(0, from); i < prepared.length; i++) liveEntries.add(prepared[i]!.entry)
             }
 
             // Group consecutive assistant-like entries into a single container
@@ -664,7 +653,7 @@ export function JsonlViewer(): JSX.Element {
                       const mergeBottom = ri < run.length - 1
                       const cls = [
                         styles.entryWrapper,
-                        rp.entry.__streaming || liveEntries.has(rp.entry) ? styles.liveEntry : '',
+                        rp.entry.__streaming || rp.index >= liveFrom ? styles.liveEntry : '',
                         mergeTop ? 'asst-merge-top' : '',
                         mergeBottom ? 'asst-merge-bottom' : '',
                       ]
@@ -690,7 +679,7 @@ export function JsonlViewer(): JSX.Element {
                 runStart = -1
               }
               if (p) {
-                const wrapCls = liveEntries.has(p.entry)
+                const wrapCls = p.index >= liveFrom
                   ? `${styles.entryWrapper} ${styles.liveEntry}`
                   : styles.entryWrapper
                 out.push(
