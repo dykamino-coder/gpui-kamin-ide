@@ -27,7 +27,7 @@ export function postHookOffer(session: PtySession, tool: string, input: Record<s
   const postHooks: PostHookCall[] = []
   for (const hook of listSession(session.id)) {
     const handler = hook.handler
-    if (!POST_EVENTS.has(hook.event) || !registeredBy(session, hook) || hook.blockedReason) continue
+    if (!POST_EVENTS.has(hook.event) || !registeredBy(session, hook) || hook.blockedReason || hook.retired) continue
     if (handler.type !== 'command' || hook.effectiveHost !== 'local' || handler.async) continue
     const named = matcherAccepts(matcherForCli(hook.event, hook.matcher), cliName) || matcherAccepts(hook.matcher, tool)
     if (!named || (handler.if !== undefined && !relayCondition(handler.if, tool, [cliName], input, context))) continue
@@ -40,7 +40,7 @@ export function postHookOffer(session: PtySession, tool: string, input: Record<s
       ...(handler.args ? { args: handler.args } : {}),
       ...(handler.shell ? { shell: handler.shell } : {}),
       ...(hook.source.kind === 'plugin' ? { pluginId: hook.source.pluginId } : {}),
-      ...(hook.codexToolHook
+      ...(hook.codexToolHook || (hook.source.kind === 'plugin' && hook.source.client && !hook.antigravityHook)
         ? { codexToolHook: { source: hook.source.kind, matcher: hook.matcher, handler: hook.handler } }
         : {}),
       timeoutMs: (handler.timeout ?? DEFAULT_TIMEOUT_MS / 1000) * 1000,
