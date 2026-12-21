@@ -48,7 +48,9 @@ merge Diagnostic PR. Отсутствие PR реализации или стр�
 
 ## Bridge client and engine fixes — 2026-12-21
 
-Batch bridge-1221, source snapshot `8a2a17150`. The owner requested integration of five local patches and one coordinated release after passing CI. All five source heads and the combined tree passed CI. Merged through [#1953](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1953) with separate commits in main. Publication pending. No dependency on unrelated open work.
+Batch bridge-1221, source snapshot `8a2a17150`. The owner requested integration of five local patches and one coordinated release after passing CI. All five source heads and the combined tree passed CI. Merged through [#1953](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1953) with separate commits in main. No dependency on unrelated open work.
+
+All five changes shipped in [KaminIDE 1.0.190 / Bridge 6.3.267](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.190) (`a54308efa`, [#1955](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1955)). The [Windows candidate](https://github.com/dykamino-coder/gpui-kamin-ide/actions/runs/50862990160) upgraded from 1.0.189 and restarted. The [main build](https://github.com/dykamino-coder/gpui-kamin-ide/actions/runs/50863374931) and [publication](https://github.com/dykamino-coder/gpui-kamin-ide/actions/runs/50868989065) passed. [Virtual chat scrolling](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1956) merged after this release.
 
 - [Search](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1948) — compare explicitly named small binary files with ripgrep.
 - [Network Check](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1949) — report Antigravity environment precedence.
