@@ -25,6 +25,7 @@
 // servers on one volume are refused by the shared home lock (codex-home-lock.ts).
 // ============================================================================
 
+import { eventBus } from '../events/bus'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -272,11 +273,8 @@ function mergeJson(file: string, keys: Record<string, unknown>): void {
   writeAtomic(file, JSON.stringify(merged))
 }
 
-// Sign-in of the shared Google account, as last observed by a session: false
-// after the CLI asked for a sign-in, true after a turn completed, null (unknown)
-// before either. Reported on the dashboard and used to refuse new chats.
+// Last CLI observation from a chat or an explicit administrator action.
 let signedIn: boolean | null = null
-
 let signedInAt = 0
 let accountObservation: string | undefined
 
@@ -284,13 +282,14 @@ export function antigravityAccountObservedAt(): string | undefined {
   return accountObservation
 }
 
-export function observeAntigravitySignIn(value: boolean): void {
+export function observeAntigravitySignIn(value: boolean, refresh = false): void {
+  const changed = signedIn !== value
   signedIn = value
   signedInAt = Date.now()
   accountObservation = observationTime()
+  if (changed || refresh) eventBus.emit('antigravity:account-updated', { engine: 'antigravity', loggedIn: value })
 }
 
-/** What a session last saw; null until one has run. Chats are admitted on this alone. */
 export function antigravityObservedSignIn(): boolean | null {
   // A token written after the CLI asked for a sign-in means the administrator
   // has signed in since: the refusal no longer stands.
