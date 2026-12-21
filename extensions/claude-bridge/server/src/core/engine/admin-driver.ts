@@ -19,6 +19,7 @@ export interface EngineTerminalLaunch {
   args: string[]
   env?: Record<string, string>
   release?: () => Promise<void>
+  observe?: { output(data: string): void; exit(code: number): void }
   /** Typed into the CLI once its output shows `ready` (its input prompt): a slash command of the TUI.
    *  After `timeoutMs` without the prompt the console asks the user to type it. */
   typeWhenReady?: { ready: string; text: string; timeoutMs: number }

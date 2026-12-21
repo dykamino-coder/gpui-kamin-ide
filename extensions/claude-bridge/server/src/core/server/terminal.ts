@@ -33,8 +33,7 @@ export function attachTerminalWebSocket(_server: HttpServer): void {
   wss.on('connection', async (ws: WS, request) => {
     if (generation !== sessions.generation) return ws.close()
     let pty: ReturnType<typeof import('node-pty').spawn>
-    let pendingType: EngineTerminalLaunch['typeWhenReady']
-    let release: (() => Promise<void>) | undefined
+    let launch: EngineTerminalLaunch
     let disconnected = false
     const wireServed = consoleWire(ws)
     const cancelled = () => disconnected || generation !== sessions.generation
@@ -47,7 +46,7 @@ export function attachTerminalWebSocket(_server: HttpServer): void {
     ws.once('close', disconnectedOnce)
     ws.on('error', disconnectedOnce)
     function releaseAccount() {
-      return release?.().catch((error) => warnLog('Terminal account refresh failed', { reason: String(error) }))
+      return launch?.release?.().catch((error) => warnLog('Terminal account refresh failed', { reason: String(error) }))
     }
     function abandonLaunch() {
       const released = releaseAccount()
@@ -58,9 +57,7 @@ export function attachTerminalWebSocket(_server: HttpServer): void {
       // Every terminal is a registered engine's declared command, or the
       // console's declared shell (CONSOLE_SHELL); anything else is refused.
       const params = new URL(request.url ?? '/', 'http://localhost').searchParams
-      const launch = await launchEngineCommand(params.get('engine') ?? '', params.get('command') ?? '')
-      release = launch.release
-      pendingType = launch.typeWhenReady
+      launch = await launchEngineCommand(params.get('engine') ?? '', params.get('command') ?? '')
       if (cancelled()) return abandonLaunch()
       // Resolve the registry pair before loading the native PTY module.
       const nodePty = await loadNodePty()
@@ -110,9 +107,9 @@ export function attachTerminalWebSocket(_server: HttpServer): void {
     }
     // A launch may name a TUI command to type once the CLI shows its input prompt.
     const autoType =
-      pendingType &&
+      launch.typeWhenReady &&
       typeWhenReady({
-        ...pendingType,
+        ...launch.typeWhenReady,
         write: (data) => {
           if (exited || disconnected) throw new Error('Console closed')
           pty.write(data)
@@ -126,6 +123,7 @@ export function attachTerminalWebSocket(_server: HttpServer): void {
     const trustNotice = terminalTrustNotice(request.url, ws)
     pty.onData((data: string) => {
       if (exited || disconnected) return
+      launch.observe?.output(data)
       autoType?.output(data)
       trustNotice(data)
       outputBuffer += data
@@ -135,9 +133,10 @@ export function attachTerminalWebSocket(_server: HttpServer): void {
       maxTimer ??= setTimeout(flushOutput, 32)
     })
 
-    pty.onExit(({ exitCode }: { exitCode: number }) => {
+    pty.onExit(({ exitCode, signal }: { exitCode: number; signal?: number }) => {
       if (exited) return
       exited = true
+      if (!signal && !cancelled()) launch.observe?.exit(exitCode)
       flow.dispose()
       stop.finish()
       cancelRedraw()
