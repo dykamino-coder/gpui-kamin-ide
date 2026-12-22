@@ -49,16 +49,3 @@ export const NON_RENDERING_ENTRY_TYPES: ReadonlySet<string> = new Set([
   'data-flow-records',
   'data-flow-incomplete',
 ])
-
-/** CLI-synthesised strings that never render as speech bubbles: the CLI's
- *  `SYNTHETIC_MESSAGES` (utils/messages.ts) plus the NO_CONTENT_MESSAGE
- *  placeholder and the missing-tool_result stub. A turn of only these is
- *  invisible. */
-export const SYNTHETIC_USER_TEXTS: ReadonlySet<string> = new Set([
-  '[Request interrupted by user]',
-  '[Request interrupted by user for tool use]',
-  '[Skipped by user]',
-  'No response requested.',
-  '(no content)',
-  '[Tool result missing due to internal error]',
-])
