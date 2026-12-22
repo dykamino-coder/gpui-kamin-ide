@@ -39,7 +39,7 @@ fn verify(cx: &mut gpui::TestAppContext, variant: usize) {
         );
         let column = "display:flex;flex-direction:column";
         let body = match variant {
-            0 => paragraph.clone(),
+            0 => paragraph,
             1 => format!(
                 "<article style='{column}'>{}</article>",
                 paragraph.repeat(3)
