@@ -8,7 +8,11 @@
 // transcript; the console is the operator's view of what the engine is doing.
 // ============================================================================
 
-import type { AgentEvent, AgentToolOutput, AgentToolRef } from '@kamin/bridge-contracts/agent-events'
+import type { AgentEvent } from '@kamin/bridge-contracts/agent-events'
+import { plainText, preview, toolName, inputPreview, outputText } from './console-preview'
+import { withoutContextBlocks } from '../engine/handoff'
+
+export { plainText } from './console-preview'
 
 const RESET = '\x1b[0m'
 const DIM = '\x1b[2m'
@@ -19,32 +23,9 @@ const YELLOW = '\x1b[33m'
 const CYAN = '\x1b[36m'
 const MAGENTA = '\x1b[35m'
 
-const PREVIEW_CHARS = 400
-
 /** xterm needs CRLF; lone LFs only move the cursor down. */
 export function toTerminal(text: string): string {
   return text.replace(/\r?\n/g, '\r\n')
-}
-
-/** Engine text never drives the terminal: control bytes (ESC, OSC titles,
- *  BEL, CR) are dropped, only newlines and tabs stay. */
-export function plainText(text: string): string {
-  return text.replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, '')
-}
-
-function preview(text: string, limit = PREVIEW_CHARS): string {
-  const flat = plainText(text).trim()
-  return flat.length > limit ? `${flat.slice(0, limit)}… (${flat.length} chars)` : flat
-}
-
-function toolName(tool: AgentToolRef): string {
-  return plainText(tool.server ? `${tool.server}.${tool.name}` : tool.name)
-}
-
-function outputText(output: AgentToolOutput[]): string {
-  return output
-    .map((o) => (o.type === 'text' ? o.text : o.type === 'image' ? '[image]' : JSON.stringify(o.value)))
-    .join('\n')
 }
 
 function clock(at: number): string {
@@ -70,7 +51,7 @@ export function consoleBanner(info: {
 /** One message line for Bridge's own notices (restart, stall, sign-in). */
 export function consoleNotice(level: 'info' | 'warning' | 'error', message: string, at = Date.now()): string {
   const color = level === 'error' ? RED : level === 'warning' ? YELLOW : DIM
-  return toTerminal(`${DIM}${clock(at)}${RESET} ${color}${level}${RESET} ${plainText(message)}\n`)
+  return toTerminal(`${DIM}${clock(at)}${RESET} ${color}Bridge · ${level}${RESET} ${plainText(message)}\n`)
 }
 
 /** Continuation lines stay under the role header, including streamed newlines. */
@@ -159,8 +140,12 @@ export class CodexConsoleRenderer {
         const error = event.error ? `: ${plainText(event.error.message)}` : ''
         return this.close() + toTerminal(`${t}${color}── turn ${event.status}${took}${error}${RESET}\n`)
       }
-      case 'message.user':
-        return this.close() + heading('❯', 'You', BOLD, event.at) + body(event.text) + '\r\n'
+      case 'message.user': {
+        // Use the same authenticated boundaries as transcript replay. Keep literal user markup.
+        const visible = withoutContextBlocks(event.text)
+        if (!visible.trim()) return ''
+        return this.close() + heading('❯', 'You', BOLD + GREEN, event.at) + body(visible) + '\r\n'
+      }
       case 'message.assistant.delta': {
         let head = ''
         if (this.streaming !== 'message:' + event.id) {
@@ -200,17 +185,17 @@ export class CodexConsoleRenderer {
         return (
           this.close() +
           toTerminal(
-            `${t}${CYAN}→ ${toolName(event.tool)}${RESET}\n  ${DIM}${body(preview(JSON.stringify(event.input ?? {}), 200))}${RESET}\n`,
+            `${t}${CYAN}→ Tool · ${toolName(event.tool)}${RESET}\n  ${DIM}${body(inputPreview(event.input))}${RESET}\n`,
           )
         )
       case 'tool.completed': {
         const color = event.status === 'completed' ? GREEN : RED
         const took = event.durationMs !== undefined ? ` ${(event.durationMs / 1000).toFixed(1)} s` : ''
-        const body = event.error ?? outputText(event.output)
+        const result = event.error ?? outputText(event.output)
         return (
           this.close() +
           toTerminal(
-            `${t}${color}← ${toolName(event.tool)} ${event.status}${took}${RESET}${body ? `\n  ${DIM}${preview(body).replaceAll('\n', '\n  ')}${RESET}` : ''}\n`,
+            `${t}${color}← Result · ${toolName(event.tool)} ${event.status}${took}${RESET}${result ? `\n  ${DIM}${body(preview(result))}${RESET}` : ''}\n`,
           )
         )
       }
