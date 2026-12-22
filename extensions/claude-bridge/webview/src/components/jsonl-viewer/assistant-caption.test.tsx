@@ -19,7 +19,7 @@ const answer = (id: string, engine: string): JsonlEntryData => ({
 const model = (rows: JsonlEntryData[]): RenderModel => ({
   merged: rows, visibleMerged: rows, ver: 'v', systemLineCount: 0, toolResults: undefined,
 })
-const boundary = { turnStartAt: () => undefined }
+const boundary = {}
 
 it('marks the assistant caption for compact placement beside and below prose', () => {
   act(() => render(<AssistantEntry entry={answer('first', 'claude')} />, root))

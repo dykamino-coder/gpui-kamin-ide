@@ -1,10 +1,8 @@
 import { ConversationMessageCounter } from '@kamin/bridge-contracts/conversation-messages'
 import type { JsonlEntry, ContentBlock } from '@kamin/bridge-contracts/jsonl-types'
 import type { ChildAgentRecord } from './child-agent-index'
-import {
-  NON_RENDERING_ENTRY_TYPES as NON_RENDERING,
-  SYNTHETIC_USER_TEXTS as SYNTHETIC_TEXTS,
-} from '@kamin/bridge-client/session/transcript-noise'
+import { SYNTHETIC_USER_TEXTS as SYNTHETIC_TEXTS } from '@kamin/bridge-contracts/conversation-records'
+import { NON_RENDERING_ENTRY_TYPES as NON_RENDERING } from '@kamin/bridge-client/session/transcript-noise'
 // The streaming builder lives beside; existing importers keep this path.
 export { SegmentIndexBuilder } from './segment-index-builder'
 
