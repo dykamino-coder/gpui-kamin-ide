@@ -57160,29 +57160,14 @@ var SessionTab = class {
   set cachedSubagentEntries(value2) {
     this.history.cachedSubagentEntries = value2;
   }
-  get jsonlKeys() {
-    return this.history.jsonlKeys;
-  }
   get chatWindow() {
     return this.history.chatWindow;
-  }
-  get toolOrder() {
-    return this.history.toolOrder;
-  }
-  set toolOrder(value2) {
-    this.history.toolOrder = value2;
   }
   get cachedJsonlStatus() {
     return this.history.cachedJsonlStatus;
   }
   set cachedJsonlStatus(value2) {
     this.history.cachedJsonlStatus = value2;
-  }
-  get lastSegmentIndex() {
-    return this.history.lastSegmentIndex;
-  }
-  set lastSegmentIndex(value2) {
-    this.history.lastSegmentIndex = value2;
   }
   get streams() {
     return this.history.streams;
@@ -57204,12 +57189,6 @@ var SessionTab = class {
   }
   set permissionChoice(value2) {
     this.permissions.permissionChoice = value2;
-  }
-  get permissionResetNotice() {
-    return this.permissions.permissionResetNotice;
-  }
-  set permissionResetNotice(value2) {
-    this.permissions.permissionResetNotice = value2;
   }
   get appliedPermissionChoice() {
     return this.permissions.appliedPermissionChoice;
@@ -57255,18 +57234,6 @@ var SessionTab = class {
   }
   set engine(value2) {
     this.tabEngine.engine = value2;
-  }
-  get pendingModel() {
-    return this.tabEngine.pendingModel;
-  }
-  set pendingModel(value2) {
-    this.tabEngine.pendingModel = value2;
-  }
-  get chosenModel() {
-    return this.tabEngine.chosenModel;
-  }
-  set chosenModel(value2) {
-    this.tabEngine.chosenModel = value2;
   }
   rendererMuted = false;
   rendererShown = false;
@@ -57780,12 +57747,6 @@ var SessionTab = class {
   updateBasePrompt() {
     return this.tabEngine.updateBasePrompt();
   }
-  get switchUndo() {
-    return this.tabEngine.switchUndo;
-  }
-  set switchUndo(value2) {
-    this.tabEngine.switchUndo = value2;
-  }
   settleEngineSwitch(ok) {
     return this.tabEngine.settleEngineSwitch(ok);
   }
@@ -57803,12 +57764,6 @@ var SessionTab = class {
   }
   requestEngineModels(engine, preferences = false, hold = false) {
     return this.tabEngine.requestEngineModels(engine, preferences, hold);
-  }
-  get heldModelLists() {
-    return this.tabEngine.heldModelLists;
-  }
-  set heldModelLists(value2) {
-    this.tabEngine.heldModelLists = value2;
   }
   setDefaultEngine(engine) {
     return this.tabEngine.setDefaultEngine(engine);
@@ -57845,12 +57800,6 @@ var SessionTab = class {
   }
   loadSegment(fromTs, toTs) {
     return this.history.loadSegment(fromTs, toTs);
-  }
-  get selectedSubagent() {
-    return this.history.selectedSubagent;
-  }
-  set selectedSubagent(value2) {
-    this.history.selectedSubagent = value2;
   }
   selectSubagent(agentId) {
     return this.history.selectSubagent(agentId);
