@@ -51,8 +51,11 @@ test('an idle Codex send precedes a fast answer before and after the receipt', {
   await input.fill('unsent next prompt')
   const draft = () => page.evaluate(async id =>
     (await window.kaminBridge.invoke('workspace:draft:get', id))?.value?.text, tab.id)
-  await page.waitForFunction(async id =>
-    (await window.kaminBridge.invoke('workspace:draft:get', id))?.value?.text === 'unsent next prompt', tab.id)
+  // waitForFunction takes the promise of an async condition for a pass, so poll here.
+  for (const end = Date.now() + 8000; await draft() !== 'unsent next prompt';) {
+    assert.ok(Date.now() < end, 'the draft typed after a send was not saved')
+    await page.waitForTimeout(50)
+  }
   send({ type: 'session:submission', id: submitted.submissionId, state: 'cancelled',
     rejected: true, text: submitted.data, restore: { text: submitted.data, attachments: [] } })
   send({ ...activity, isWorking: true, promptReady: false })
