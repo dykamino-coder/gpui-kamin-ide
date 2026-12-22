@@ -57,7 +57,7 @@ export async function getPendingHookApproval(pluginId: string, pluginRoot: strin
 }
 
 /** What a review showed when its button was pressed. */
-export interface SeenReview { hooks: string[]; approved: string[] }
+export interface SeenReview { hooks?: string[]; approved: string[] }
 
 function assertSeen(pluginId: string, seen: readonly string[], now: readonly string[]): void {
   const [a, b] = [new Set(seen), new Set(now)]
@@ -68,7 +68,7 @@ function assertSeen(pluginId: string, seen: readonly string[], now: readonly str
 export async function getHookApprovalReviewMarker(pluginId: string, seen?: SeenReview): Promise<string | null> {
   const plugin = (await listEnabledInstalledPlugins()).find(candidate => candidate.key === pluginId)
   const hooks = plugin ? (await collectHookApprovalEntries(pluginId, plugin.installPath)).hooks.map(hook => hook.hash) : []
-  if (seen) assertSeen(pluginId, seen.hooks, hooks)
+  if (seen?.hooks) assertSeen(pluginId, seen.hooks, hooks)
   return plugin ? hookReviewMarker(hooks) : null
 }
 

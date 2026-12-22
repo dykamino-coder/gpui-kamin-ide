@@ -67,7 +67,7 @@ client.submitPrompt(tab, 'Build a landing page with a form')
 | `plugins.onMarketplaceUpdated()`, `plugins.onBrowseProgress()`, `plugins.onHooksAwaitingApproval()` | events `marketplace-updated`, `plugins:browse-progress`, `plugin-hooks-pending-approval` |
 | `hooks.list()`, `hooks.listAll(cwd?)`, `hooks.save(draft)`, `hooks.remove(event, matcherIdx, handlerIdx)`, `hooks.test(draft)` | invoke `hooks:list`, `hooks:list-all`, `hooks:save`, `hooks:delete`, `hooks:test` |
 | `hooks.library()`, `hooks.installTemplate(id)` | invoke `hooks:library`, `hooks:install-template` |
-| `hooks.pendingPluginApprovals()`, `hooks.pluginApproval(id)`, `hooks.setPluginApproval(id, hashes)` | invoke `hooks:list-pending-plugin-approvals`, `hooks:get-plugin-approval`, `hooks:set-plugin-approval` |
+| `hooks.pendingPluginApprovals()`, `hooks.pluginApproval(id)`, `hooks.setPluginApproval(review, hashes)` | invoke `hooks:list-pending-plugin-approvals`, `hooks:get-plugin-approval`, `hooks:set-plugin-approval` |
 | `invoke(channel, ...args)`, `send(...)`, `on(...)` | any channel of the KaminIDE bridge API |
 | `preview.state()`, `preview.onState()` | event `workspace:preview-state` |
 | `preview.fetchState()`, `preview.unmount()` | `GET /preview/state`, `POST /preview/unmount` |
@@ -220,7 +220,12 @@ embedding deployment decides what persists by what it mounts.
   the handler at `index`; `remove` addresses it by indexes from `list()`.
   `test(draft)` runs the handler once in the workspace host and returns its
   output. Plugin hooks run only after approval: `pendingPluginApprovals()` /
-  `onHooksAwaitingApproval` give the hashes to pass to `setPluginApproval`;
+  `onHooksAwaitingApproval` give the hashes to pass to `setPluginApproval`.
+  Its first argument is that review as you showed it: when the hooks or the
+  stored approval have changed since, the host saves nothing and answers
+  `{ ok: false, error }`; read the pending list again. To withdraw a stored
+  approval, pass `{ pluginId, approvedHashes: hashes }` with the `hashes` of
+  `pluginApproval(id)`. A bare plugin id overwrites whatever is stored.
   `pluginApproval(id).hashes` may also hold the host's own `reviewed:<hash>`
   bookkeeping entries, and `approved` only says that an approval is stored:
   compare `hashes` with the pending ones.

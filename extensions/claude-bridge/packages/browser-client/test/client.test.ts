@@ -385,7 +385,9 @@ test('MCP, skills, agents, plugins and hooks map onto the host channels', async 
   await call(client.hooks.remove('Stop', 0, 0), 'hooks:delete', ['Stop', 0, 0], { ok: true })
   await call(client.hooks.pendingPluginApprovals(), 'hooks:list-pending-plugin-approvals', [], [])
   await call(client.hooks.pluginApproval('p@m'), 'hooks:get-plugin-approval', ['p@m'], { approved: false, hashes: [] })
+  const review = { pluginId: 'p@m', hooks: [{ event: 'Stop', handler, hash: 'h1' }], approvedHashes: ['h0'] }
   await call(client.hooks.setPluginApproval('p@m', ['h1']), 'hooks:set-plugin-approval', ['p@m', ['h1']], { ok: true })
+  await call(client.hooks.setPluginApproval(review, []), 'hooks:set-plugin-approval', ['p@m', [], { hooks: ['h1'], approved: ['h0'] }], { ok: false })
 
   const seen: unknown[] = []
   const stops = [
@@ -404,9 +406,7 @@ test('MCP, skills, agents, plugins and hooks map onto the host channels', async 
   socket.push(event('mcp-activity', 'tab-1', { ...callInfo, timestamp: 2, status: 'failed', result: 'timed out' }))
   socket.push(event('marketplaces:updated', { name: 'm', ok: true }))
   socket.push(event('plugins:browse-progress', { marketplace: 'm', done: 1, total: 4, current: 'p' }))
-  socket.push(event('plugin-hooks:awaiting-approval', {
-    pluginId: 'p@m', hooks: [{ event: 'Stop', handler, hash: 'h1' }], approvedHashes: [],
-  }))
+  socket.push(event('plugin-hooks:awaiting-approval', review))
   for (const stop of stops) stop()
   socket.push(event('mcp-servers-changed', []))
   assert.deepEqual(seen, [
