@@ -9134,10 +9134,10 @@ var init_warm_search = __esm({
           this.pending.set(id, { settle: resolve2, progress: o.onProgress, maxBytes: o.maxBytes });
           o.signal?.addEventListener("abort", onAbort, { once: true });
           const timeoutMs = Math.max(1, o.timeoutMs - Math.min(MAX_DELIVERY_MS, Math.floor(o.timeoutMs * DELIVERY_FRACTION)));
-          const request = { id, args, cwd: o.cwd, timeoutMs, maxBytes: o.maxBytes, maxRecords: o.maxRecords, newest: o.newest, progress: o.onProgress ? true : void 0 };
+          const request2 = { id, args, cwd: o.cwd, timeoutMs, maxBytes: o.maxBytes, maxRecords: o.maxRecords, newest: o.newest, progress: o.onProgress ? true : void 0 };
           child.ref?.();
           child.stdout.ref?.();
-          if (!child.stdin?.write(`${JSON.stringify(request)}
+          if (!child.stdin?.write(`${JSON.stringify(request2)}
 `)) {
           }
         }).finally(() => {
@@ -44923,8 +44923,8 @@ var require_websocket = __commonJS({
   "node_modules/ws/lib/websocket.js"(exports2, module2) {
     "use strict";
     var EventEmitter2 = require("events");
-    var https = require("https");
-    var http = require("http");
+    var https2 = require("https");
+    var http2 = require("http");
     var net2 = require("net");
     var querystring = require("querystring");
     var tls = require("tls");
@@ -45483,7 +45483,7 @@ var require_websocket = __commonJS({
       }
       const defaultPort = isSecure ? 443 : 80;
       const key2 = randomBytes6(16).toString("base64");
-      const request = isSecure ? https.request : http.request;
+      const request2 = isSecure ? https2.request : http2.request;
       const protocolSet = /* @__PURE__ */ new Set();
       let perMessageDeflate;
       opts.createConnection = opts.createConnection || (isSecure ? tlsConnect : netConnect);
@@ -45567,12 +45567,12 @@ var require_websocket = __commonJS({
         if (opts.auth && !options.headers.authorization) {
           options.headers.authorization = "Basic " + Buffer.from(opts.auth).toString("base64");
         }
-        req = websocket._req = request(opts);
+        req = websocket._req = request2(opts);
         if (websocket._redirects) {
           websocket.emit("redirect", websocket.url, req);
         }
       } else {
-        req = websocket._req = request(opts);
+        req = websocket._req = request2(opts);
       }
       if (opts.timeout) {
         req.on("timeout", () => {
@@ -46002,7 +46002,7 @@ var require_websocket_server = __commonJS({
   "node_modules/ws/lib/websocket-server.js"(exports2, module2) {
     "use strict";
     var EventEmitter2 = require("events");
-    var http = require("http");
+    var http2 = require("http");
     var { Duplex } = require("stream");
     var { createHash: createHash18 } = require("crypto");
     var extension = require_extension();
@@ -46086,8 +46086,8 @@ var require_websocket_server = __commonJS({
           );
         }
         if (options.port != null) {
-          this._server = http.createServer((req, res) => {
-            const body = http.STATUS_CODES[426];
+          this._server = http2.createServer((req, res) => {
+            const body = http2.STATUS_CODES[426];
             res.writeHead(426, {
               "Content-Length": body.length,
               "Content-Type": "text/plain"
@@ -46376,7 +46376,7 @@ var require_websocket_server = __commonJS({
       this.destroy();
     }
     function abortHandshake(socket, code, message, headers) {
-      message = message || http.STATUS_CODES[code];
+      message = message || http2.STATUS_CODES[code];
       headers = {
         Connection: "close",
         "Content-Type": "text/html",
@@ -46385,7 +46385,7 @@ var require_websocket_server = __commonJS({
       };
       socket.once("finish", socket.destroy);
       socket.end(
-        `HTTP/1.1 ${code} ${http.STATUS_CODES[code]}\r
+        `HTTP/1.1 ${code} ${http2.STATUS_CODES[code]}\r
 ` + Object.keys(headers).map((h) => `${h}: ${headers[h]}`).join("\r\n") + "\r\n\r\n" + message
       );
     }
@@ -49119,36 +49119,102 @@ var init_oauth_resource = __esm({
 });
 
 // ../packages/host/main/mcp/transports/github-release.ts
-async function downloadGithubArchive(arch) {
-  const asset = releases[arch];
-  const url = "https://github.com/github/github-mcp-server/releases/download/v" + githubVersion + "/" + asset.file;
-  const response = await fetch(url, { signal: AbortSignal.timeout(9e4) }).catch(() => {
-    throw new Error("GitHub MCP download failed. Check access to github.com and release-assets.githubusercontent.com and retry.");
-  });
-  if (!response.ok || !response.body) throw new Error("GitHub MCP download failed: HTTP " + response.status);
-  const reader = response.body.getReader();
-  const zip = Buffer.alloc(asset.size);
-  let offset = 0;
-  try {
-    for (; ; ) {
-      const { value: value2, done } = await reader.read();
-      if (done) break;
-      if (value2.length > zip.length - offset) throw new Error("GitHub MCP archive too large");
-      zip.set(value2, offset);
-      offset += value2.length;
-    }
-  } finally {
-    await reader.cancel().catch(() => {
-    });
-  }
-  if (offset !== asset.size || sha256(zip) !== asset.digest) throw new Error("GitHub MCP checksum mismatch");
-  return zip;
+function githubProxy(env4) {
+  return {
+    HTTPS_PROXY: env4?.https_proxy ?? env4?.HTTPS_PROXY ?? process.env.https_proxy ?? process.env.HTTPS_PROXY,
+    NO_PROXY: env4?.no_proxy ?? env4?.NO_PROXY ?? process.env.no_proxy ?? process.env.NO_PROXY
+  };
 }
-var import_node_crypto21, githubVersion, releases, sha256;
+function downloadAgent(proxyEnv) {
+  try {
+    if (proxyEnv.HTTPS_PROXY) {
+      if (!("setGlobalProxyFromEnv" in import_node_http2.default)) throw new Error();
+      const url = new URL(proxyEnv.HTTPS_PROXY);
+      if (!["http:", "https:"].includes(url.protocol) || url.pathname !== "/" || url.search || url.hash) throw new Error();
+    }
+    const options = { keepAlive: false, proxyEnv };
+    return new import_node_https2.default.Agent(options);
+  } catch {
+    throw new DownloadError("GitHub MCP download failed. Check the HTTPS_PROXY URL and client proxy support.");
+  }
+}
+function request(url, agent, signal) {
+  return new Promise((resolve2, reject) => {
+    import_node_https2.default.get(url, { agent, signal, headers: { "User-Agent": "KaminIDE" } }, resolve2).once("error", reject);
+  });
+}
+function diagnostic(host, error, signal) {
+  const code = error?.code;
+  const allowed = /^(?:ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|CERT_HAS_EXPIRED|ERR_TLS_CERT_ALTNAME_INVALID|UNABLE_TO_VERIFY_LEAF_SIGNATURE|UNABLE_TO_GET_ISSUER_CERT_LOCALLY|DEPTH_ZERO_SELF_SIGNED_CERT|SELF_SIGNED_CERT_IN_CHAIN)$/;
+  const reason = signal.aborted ? "timed out" : code && allowed.test(code) ? code : "network error";
+  return new DownloadError(`GitHub MCP download failed at ${host} (${reason}). Check HTTPS access from this PC and the proxy settings.`);
+}
+async function downloadGithubArchive(arch, proxy = githubProxy()) {
+  try {
+    return await fetchArchive(arch, proxy);
+  } catch (error) {
+    const message = error instanceof DownloadError ? error.message : "GitHub MCP download failed.";
+    console.warn("[github-mcp]", message);
+    throw new Error(message);
+  }
+}
+async function fetchArchive(arch, proxy) {
+  const asset = releases[arch];
+  const agent = downloadAgent(proxy);
+  const signal = AbortSignal.timeout(9e4);
+  let url = new URL("https://github.com/github/github-mcp-server/releases/download/v" + githubVersion + "/" + asset.file);
+  try {
+    for (let hop = 0; hop < 4; hop++) {
+      const res = await request(url, agent, signal).catch((error) => {
+        throw diagnostic(url.hostname, error, signal);
+      });
+      try {
+        const status = res.statusCode ?? 0;
+        if ([301, 302, 303, 307, 308].includes(status)) {
+          const location = res.headers.location;
+          const next = location && URL.canParse(location, url.href) ? new URL(location, url) : null;
+          if (!next || next.protocol !== "https:" || next.username || next.password || next.port || !["github.com", "release-assets.githubusercontent.com"].includes(next.hostname))
+            throw new DownloadError(`GitHub MCP download failed at ${url.hostname} (unexpected redirect).`);
+          url = next;
+          continue;
+        }
+        if (status !== 200) {
+          const hint = res.headers["x-squid-error"] ? " Check the proxy access policy." : "";
+          throw new DownloadError(`GitHub MCP download failed at ${url.hostname} (HTTP ${status}).${hint}`);
+        }
+        const zip = Buffer.alloc(asset.size);
+        let offset = 0;
+        let oversized = false;
+        try {
+          for await (const chunk of res) {
+            if (chunk.length > zip.length - offset) {
+              oversized = true;
+              break;
+            }
+            zip.set(chunk, offset);
+            offset += chunk.length;
+          }
+        } catch (error) {
+          throw diagnostic(url.hostname, error, signal);
+        }
+        if (oversized || offset !== asset.size || sha256(zip) !== asset.digest) throw new DownloadError("GitHub MCP checksum mismatch");
+        return zip;
+      } finally {
+        res.destroy();
+      }
+    }
+    throw new DownloadError("GitHub MCP download failed (too many redirects).");
+  } finally {
+    agent.destroy();
+  }
+}
+var import_node_crypto21, import_node_http2, import_node_https2, githubVersion, releases, sha256, DownloadError;
 var init_github_release = __esm({
   "../packages/host/main/mcp/transports/github-release.ts"() {
     "use strict";
     import_node_crypto21 = require("node:crypto");
+    import_node_http2 = __toESM(require("node:http"), 1);
+    import_node_https2 = __toESM(require("node:https"), 1);
     githubVersion = "2.4.1";
     releases = {
       arm64: {
@@ -49168,6 +49234,8 @@ var init_github_release = __esm({
       }
     };
     sha256 = (bytes) => (0, import_node_crypto21.createHash)("sha256").update(bytes).digest("hex");
+    DownloadError = class extends Error {
+    };
   }
 });
 
@@ -49200,11 +49268,11 @@ function githubExecutable(zip) {
   }
   throw new Error("GitHub MCP executable missing or damaged");
 }
-async function install() {
+async function install(proxy) {
   const arch = process.arch;
   if (process.platform !== "win32" || arch !== "x64" && arch !== "arm64" && arch !== "ia32")
     throw new Error("The GitHub MCP preset requires Windows x64, ARM64 or x86");
-  const image = githubExecutable(await downloadGithubArchive(arch));
+  const image = githubExecutable(await downloadGithubArchive(arch, proxy));
   const directory = bridgeStatePath("connectors", "github", githubVersion, arch);
   await import_promises26.default.mkdir(directory, { recursive: true });
   const target = import_node_path55.default.join(directory, executable);
@@ -49222,10 +49290,18 @@ async function install() {
   }
   return target;
 }
-function installGitHubMcp() {
-  return pending5 ??= install().finally(() => {
+function installGitHubMcp(env4) {
+  const proxy = githubProxy(env4);
+  if (pending5) {
+    if (pending5.proxy.HTTPS_PROXY !== proxy.HTTPS_PROXY || pending5.proxy.NO_PROXY !== proxy.NO_PROXY)
+      return Promise.reject(new Error("A GitHub installation with different proxy settings is in progress. Retry when it finishes."));
+    return pending5.result;
+  }
+  const result = install(proxy).finally(() => {
     pending5 = void 0;
   });
+  pending5 = { proxy, result };
+  return result;
 }
 var import_node_crypto22, import_promises26, import_node_path55, import_node_zlib, executable, pending5;
 var init_github_preset = __esm({
@@ -49590,9 +49666,9 @@ var PermissionConsoleFocus = class {
     return this.pending;
   }
   offer() {
-    const request = this.currentRequest();
-    if (!request || !this.view?.visible) return;
-    this.send(this.view.webview, { kind: "event", channel: "permission-console:requested", args: [request.tabId, request.sessionId] });
+    const request2 = this.currentRequest();
+    if (!request2 || !this.view?.visible) return;
+    this.send(this.view.webview, { kind: "event", channel: "permission-console:requested", args: [request2.tabId, request2.sessionId] });
   }
   attach(view) {
     this.view = view;
@@ -49603,11 +49679,11 @@ var PermissionConsoleFocus = class {
     });
     const ready = view.webview.onDidReceiveMessage((message) => {
       if (message?.kind !== "send" || message.channel !== "permission-console:ready" || this.view !== view || !view.visible) return;
-      const request = this.currentRequest();
-      if (!request || message.args?.[0] !== request.tabId || message.args?.[1] !== request.sessionId) return;
+      const request2 = this.currentRequest();
+      if (!request2 || message.args?.[0] !== request2.tabId || message.args?.[1] !== request2.sessionId) return;
       this.pending = void 0;
       this.focus();
-      this.send(view.webview, { kind: "event", channel: "permission-console:focus", args: [request.tabId, request.sessionId] });
+      this.send(view.webview, { kind: "event", channel: "permission-console:focus", args: [request2.tabId, request2.sessionId] });
     });
     view.onDidDispose(() => {
       visibility.dispose();
@@ -50052,12 +50128,12 @@ var QuestionLedger = class {
   observe(channel, args) {
     if (QUESTIONS.has(channel)) {
       const global2 = channel === "mcp-elicitation-request";
-      const request = global2 ? args[0] : args[1];
+      const request2 = global2 ? args[0] : args[1];
       const tabId = global2 ? null : typeof args[0] === "string" ? args[0] : null;
-      if (request && typeof request.requestId === "string")
+      if (request2 && typeof request2.requestId === "string")
         this.questions.set(
-          questionKey(channel, tabId, request.requestId),
-          { frame: { kind: "event", channel, args: [...args] }, kind: channel, tabId, requestId: request.requestId, answered: false }
+          questionKey(channel, tabId, request2.requestId),
+          { frame: { kind: "event", channel, args: [...args] }, kind: channel, tabId, requestId: request2.requestId, answered: false }
         );
     }
     const data = args[1];
@@ -52148,15 +52224,15 @@ var ConfigHandshake = class {
   receive(msg) {
     if (msg.type !== "session:config-request" && msg.type !== "session:created") return false;
     const socket = this.host.socket();
-    const request = msg.type === "session:config-request";
-    if (request && socket && (!this.wait || this.wait.attachId && this.wait.attachId !== msg.attachId)) this.await(socket);
+    const request2 = msg.type === "session:config-request";
+    if (request2 && socket && (!this.wait || this.wait.attachId && this.wait.attachId !== msg.attachId)) this.await(socket);
     const wait2 = this.wait;
-    if (wait2 && wait2.sock === socket && (request || msg.cliPending)) {
+    if (wait2 && wait2.sock === socket && (request2 || msg.cliPending)) {
       wait2.held = true;
-      if (request) wait2.attachId = msg.attachId;
+      if (request2) wait2.attachId = msg.attachId;
       this.answer();
-    } else if (!request && !msg.reattached) this.wait = null;
-    return request;
+    } else if (!request2 && !msg.reattached) this.wait = null;
+    return request2;
   }
   answer() {
     const wait2 = this.wait;
@@ -59156,27 +59232,27 @@ var ElicitationRelays = class {
   relay(tabId, question, signal) {
     const link = this.links.get(tabId);
     if (!link?.supported || !link.socket.open() || signal.aborted) return void 0;
-    const request = parseClientElicitationRequest({ ...question, type: CLIENT_ELICITATION_REQUEST, v: CLIENT_ELICITATION_VERSION, id: newId(), ...link.keeps ? { reconnect: true } : {} });
-    if ("error" in request) return void 0;
+    const request2 = parseClientElicitationRequest({ ...question, type: CLIENT_ELICITATION_REQUEST, v: CLIENT_ELICITATION_VERSION, id: newId(), ...link.keeps ? { reconnect: true } : {} });
+    if ("error" in request2) return void 0;
     try {
-      writeFrame(link.socket, request);
+      writeFrame(link.socket, request2);
     } catch {
       return void 0;
     }
     const { questions } = link;
     return new Promise((resolve2) => {
       const finish = (answer) => {
-        if (!questions.pending.delete(request.id)) return;
+        if (!questions.pending.delete(request2.id)) return;
         signal.removeEventListener("abort", abort);
         resolve2(answer);
       };
       const abort = () => {
-        if (!questions.pending.has(request.id)) return;
+        if (!questions.pending.has(request2.id)) return;
         const current2 = this.links.get(tabId);
-        if (current2?.questions !== questions || !this.cancel(current2, request.id)) questions.cancels.add(request.id);
+        if (current2?.questions !== questions || !this.cancel(current2, request2.id)) questions.cancels.add(request2.id);
         finish(CANCEL);
       };
-      questions.pending.set(request.id, finish);
+      questions.pending.set(request2.id, finish);
       signal.addEventListener("abort", abort, { once: true });
     });
   }
@@ -59225,8 +59301,8 @@ async function deleteConversationOnServer(server, conversationId, connection = (
 async function deleteConversation(serverUrl, token, conversationId, connection, fetch2) {
   let result;
   try {
-    const http = new BridgeHttp(bridgeHttpBase(serverUrl), void 0, { fetch: fetch2 });
-    result = await http.call("conversation.delete", { params: { id: conversationId }, headers: { Authorization: `Bearer ${token}` }, timeoutMs: HTTP_DELETION_TIMEOUT_MS });
+    const http2 = new BridgeHttp(bridgeHttpBase(serverUrl), void 0, { fetch: fetch2 });
+    result = await http2.call("conversation.delete", { params: { id: conversationId }, headers: { Authorization: `Bearer ${token}` }, timeoutMs: HTTP_DELETION_TIMEOUT_MS });
   } catch (error) {
     const cause = error instanceof HttpError ? error.cause : error;
     if (error instanceof HttpError && error.reason === "timeout" || cause?.name === "TimeoutError") return { ok: false, error: "The server did not confirm the deletion in time; try again." };
@@ -59247,8 +59323,8 @@ async function deleteConversation(serverUrl, token, conversationId, connection, 
 }
 async function forgetConversationStats(serverUrl, token, conversationId, fetch2) {
   try {
-    const http = new BridgeHttp(bridgeHttpBase(serverUrl), token, { pinned: true, fetch: fetch2 });
-    await http.call("dashboard.session.delete", { params: { id: conversationId }, query: { rmFile: 1 }, headers: { Authorization: `Bearer ${token}` } });
+    const http2 = new BridgeHttp(bridgeHttpBase(serverUrl), token, { pinned: true, fetch: fetch2 });
+    await http2.call("dashboard.session.delete", { params: { id: conversationId }, query: { rmFile: 1 }, headers: { Authorization: `Bearer ${token}` } });
   } catch {
   }
 }
@@ -59290,9 +59366,9 @@ async function* transcriptRanges(state, get2, report) {
     if (state.bytes < state.size) report({ ...state });
   } while (state.bytes < state.size);
 }
-async function exportTranscripts(http, token, sink, report) {
+async function exportTranscripts(http2, token, sink, report) {
   const headers = { Authorization: "Bearer " + token };
-  const listed = await http.call("dashboard.transcripts", { headers }).catch(() => ({ ok: false, status: 0, data: null }));
+  const listed = await http2.call("dashboard.transcripts", { headers }).catch(() => ({ ok: false, status: 0, data: null }));
   if (!listed.ok) return { success: false, error: "List failed (HTTP " + listed.status + ")" };
   const items = listed.data?.transcripts;
   if (!Array.isArray(items)) return { success: false, error: "Invalid transcript list" };
@@ -59307,7 +59383,7 @@ async function exportTranscripts(http, token, sink, report) {
     const { conversationId, size } = item;
     seen.add(conversationId.toLowerCase());
     const state = { fileIndex, fileTotal: items.length, conversationId, size, bytes: 0 };
-    const get2 = (offset, len) => http.callResponse("dashboard.transcript", { params: { id: conversationId }, query: { offset, len }, headers, timeoutMs: 3e4 });
+    const get2 = (offset, len) => http2.callResponse("dashboard.transcript", { params: { id: conversationId }, query: { offset, len }, headers, timeoutMs: 3e4 });
     const error = await exportOne(state, transcriptRanges(state, get2, report), sink);
     if (error) errors.push(conversationId + ": " + error);
     else done += 1;
@@ -59711,8 +59787,8 @@ function syncTarget(serverUrl, token) {
   return { base: `${origin}/api/sync/${tokenId}`, token, origin, tokenId };
 }
 function syncCall(target, route, body) {
-  const http = new BridgeHttp(bridgeHttpBase(target.origin), void 0, { timeoutMs: 1e4 });
-  return http.call(route, {
+  const http2 = new BridgeHttp(bridgeHttpBase(target.origin), void 0, { timeoutMs: 1e4 });
+  return http2.call(route, {
     params: { tokenId: target.tokenId },
     headers: { Authorization: `Bearer ${target.token}` },
     ...body !== void 0 ? { body } : {}
@@ -59727,8 +59803,8 @@ function resetSyncTimers() {
   published.clear();
   sweepAt = 0;
 }
-function publishSync(target, request) {
-  const { collect, projectPath, force } = request;
+function publishSync(target, request2) {
+  const { collect, projectPath, force } = request2;
   const user2 = projectPath === void 0;
   const url = target.base + (user2 ? "/user" : "/project");
   const key2 = user2 ? url : `${url}\0${projectPath}`;
@@ -60172,11 +60248,11 @@ function confirmConversation(tab, id) {
   }
   tab.conversationId = id ?? void 0;
 }
-function matchesResume(tab, request) {
-  if (tab.config.serverUrl !== request.serverUrl || tab.config.token !== request.token) return false;
-  if (tab.conversationId === request.conversationId) return true;
+function matchesResume(tab, request2) {
+  if (tab.config.serverUrl !== request2.serverUrl || tab.config.token !== request2.token) return false;
+  if (tab.conversationId === request2.conversationId) return true;
   const resume = resumes.get(tab);
-  return !!resume && !!resume.confirmed && resume.confirmed === tab.conversationId && resume.requested === request.conversationId;
+  return !!resume && !!resume.confirmed && resume.confirmed === tab.conversationId && resume.requested === request2.conversationId;
 }
 
 // ../packages/host/main/host-generation.ts
@@ -60971,8 +61047,8 @@ var import_node_path49 = __toESM(require("node:path"), 1);
 var import_promises25 = require("node:stream/promises");
 async function exportTranscripts2(serverUrl, token, dir, report) {
   const base = serverUrl.replace(/^ws(s?):\/\//i, "http$1://").replace(/\/+$/, "");
-  const http = new BridgeHttp(base, token, { pinned: true, maxBytes: 8 * 1024 * 1024 });
-  const result = await exportTranscripts(http, token, async (state, ranges) => {
+  const http2 = new BridgeHttp(base, token, { pinned: true, maxBytes: 8 * 1024 * 1024 });
+  const result = await exportTranscripts(http2, token, async (state, ranges) => {
     const file = new TranscriptFile(import_node_path49.default.join(dir, state.conversationId + ".jsonl"));
     try {
       await (0, import_promises25.pipeline)(ranges, file.stream);
@@ -63591,15 +63667,15 @@ function registerSkillsAgentsIPC(ctx) {
     }
     const cwd = ctx.getUserCwd();
     if (skillsCache && skillsCache.cwd === cwd && Date.now() < skillsCache.expires) return skillsCache.request;
-    const request = scanSkills(cwd).then((rows) => {
-      if (skillsCache?.request === request) skillsCache.expires = Date.now() + 3e4;
+    const request2 = scanSkills(cwd).then((rows) => {
+      if (skillsCache?.request === request2) skillsCache.expires = Date.now() + 3e4;
       return rows;
     }, (error) => {
-      if (skillsCache?.request === request) invalidateSkillsCache();
+      if (skillsCache?.request === request2) invalidateSkillsCache();
       throw error;
     });
-    skillsCache = { cwd, request, expires: Infinity };
-    return request;
+    skillsCache = { cwd, request: request2, expires: Infinity };
+    return request2;
   });
   async function scanSkills(cwd = ctx.getUserCwd()) {
     function parseSkillContent(filePath, fileName, source, content, overrideName) {
@@ -65124,20 +65200,14 @@ function registerHooksIPC(ctx) {
     }
   });
   ipcMain.handle("hooks:get-library", async () => {
-    try {
-      const r = await bridgeCall(ctx, "hooks.library");
-      return r.ok ? r.data : { templates: [] };
-    } catch {
-      return { templates: [] };
-    }
+    const r = await bridgeCall(ctx, "hooks.library");
+    if (!r.ok) throw new Error("Could not load hook library data");
+    return r.data;
   });
   ipcMain.handle("hooks:get-log", async (_e, limit = 200) => {
-    try {
-      const r = await bridgeCall(ctx, "hooks.log", { query: { limit } });
-      return r.ok ? r.data : { entries: [] };
-    } catch {
-      return { entries: [] };
-    }
+    const r = await bridgeCall(ctx, "hooks.log", { query: { limit } });
+    if (!r.ok) throw new Error("Could not load hook log data");
+    return r.data;
   });
   ipcMain.handle("hooks:clear-log", async () => {
     try {
@@ -65149,12 +65219,9 @@ function registerHooksIPC(ctx) {
     }
   });
   ipcMain.handle("hooks:active", async (_e, sessionId) => {
-    try {
-      const r = await bridgeCall(ctx, "hooks.active", { params: { sessionId } });
-      return r.ok ? r.data : { hooks: [] };
-    } catch {
-      return { hooks: [] };
-    }
+    const r = await bridgeCall(ctx, "hooks.active", { params: { sessionId } });
+    if (!r.ok) throw new Error("Could not load hook active data");
+    return r.data;
   });
   ipcMain.handle("hooks:install-template", async (_e, templateId) => {
     try {
@@ -65492,7 +65559,7 @@ function registerMcpIPC(ctx) {
     if (!manager) return null;
     if (config.type === "stdio" && config.command === "kamin:github-mcp-server") {
       const { installGitHubMcp: installGitHubMcp2 } = await Promise.resolve().then(() => (init_github_preset(), github_preset_exports));
-      const command = await installGitHubMcp2();
+      const command = await installGitHubMcp2(config.env);
       if (manager !== mgr()) throw new Error("Connector manager restarted. Please retry.");
       return manager.addInstalledPreset({ ...config, command });
     }
@@ -67767,7 +67834,7 @@ init_tool_result();
 // ../packages/host/main/mcp/pagination.ts
 var DEFAULT_MCP_LIST_MAX_PAGES = 100;
 var DEFAULT_MCP_LIST_MAX_ITEMS = 1e4;
-async function collectMcpList(request, method, itemKey, options = {}) {
+async function collectMcpList(request2, method, itemKey, options = {}) {
   const maxPages = options.maxPages ?? DEFAULT_MCP_LIST_MAX_PAGES;
   const maxItems = options.maxItems ?? DEFAULT_MCP_LIST_MAX_ITEMS;
   if (!Number.isSafeInteger(maxPages) || maxPages < 1) throw new Error("MCP list maxPages must be a positive integer");
@@ -67777,7 +67844,7 @@ async function collectMcpList(request, method, itemKey, options = {}) {
   let cursor;
   for (let page = 1; page <= maxPages; page++) {
     const params = cursor === void 0 ? {} : { cursor };
-    const raw = await request(method, params);
+    const raw = await request2(method, params);
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
       throw new Error(`${method} returned a malformed page`);
     }
@@ -68365,11 +68432,11 @@ function handleServerNotification(ctx, serverId, msg) {
     return;
   }
   if (method === "notifications/resources/list_changed") {
-    const request = (listMethod, params) => ctx.rpcRequest(serverId, listMethod, params);
+    const request2 = (listMethod, params) => ctx.rpcRequest(serverId, listMethod, params);
     const current2 = startCatalogRefresh(state, "resources");
     void Promise.allSettled([
-      collectMcpList(request, "resources/list", "resources"),
-      collectMcpList(request, "resources/templates/list", "resourceTemplates")
+      collectMcpList(request2, "resources/list", "resources"),
+      collectMcpList(request2, "resources/templates/list", "resourceTemplates")
     ]).then(([resourcesResult, templatesResult]) => {
       if (!current2()) return;
       const failed = [resourcesResult, templatesResult].find((result) => result.status === "rejected");
@@ -68814,7 +68881,7 @@ async function discoverStateless(ctx, id, transport, send, probeFailure) {
 }
 async function openStdio(ctx, id, send) {
   const state = ctx.servers.get(id);
-  const request = (body, waitMs) => new Promise((resolve2, reject) => {
+  const request2 = (body, waitMs) => new Promise((resolve2, reject) => {
     const requestId = body.id;
     const timer = waitMs ? setTimeout(() => {
       state.pendingRequests.delete(requestId);
@@ -68833,9 +68900,9 @@ async function openStdio(ctx, id, send) {
     });
     send(statelessBody(state, body));
   });
-  if (await discoverStateless(ctx, id, "stdio", (body) => request(body, DISCOVER_PROBE_MS), () => false)) return;
+  if (await discoverStateless(ctx, id, "stdio", (body) => request2(body, DISCOVER_PROBE_MS), () => false)) return;
   ctx.appendLog(id, "info", "[stdio] \u2192 initialize");
-  const init = await request(initializeRequest(state.nextRequestId++));
+  const init = await request2(initializeRequest(state.nextRequestId++));
   if (init?.error) {
     ctx.appendLog(id, "error", `[stdio] initialize error: ${init.error.message}`);
     throw new Error(init.error.message);
@@ -68855,13 +68922,13 @@ function retryBody(state, body, params) {
 }
 async function answerInputs(ctx, id, requests) {
   const answers = {};
-  for (const [key2, request] of Object.entries(record5(requests) ?? {})) {
+  for (const [key2, request2] of Object.entries(record5(requests) ?? {})) {
     answers[key2] = await new Promise((resolve2, reject) => {
       const signal = ctx.shutdownSignal;
       const cancelled = () => reject(new Error("MCP request cancelled"));
       if (signal?.aborted) return cancelled();
       signal?.addEventListener("abort", cancelled, { once: true });
-      const message = { jsonrpc: "2.0", id: `input:${key2}`, method: record5(request)?.method, params: record5(request)?.params };
+      const message = { jsonrpc: "2.0", id: `input:${key2}`, method: record5(request2)?.method, params: record5(request2)?.params };
       ctx.handleServerMessage(id, message, (reply) => {
         signal?.removeEventListener("abort", cancelled);
         if (reply?.error) reject(new Error(`MCP input request "${key2}" (${String(message.method)}) failed: ${reply.error.message}`));
@@ -69037,10 +69104,10 @@ async function callHttpTool(ctx, id, toolName, input) {
 function httpJsonRpcAuth(ctx, id, body, renewed = false) {
   return statelessRounds(ctx, ctx.servers.get(id), body, (next) => httpJsonRpcOnce(ctx, id, next, renewed));
 }
-async function httpJsonRpcOnce(ctx, id, request, renewed) {
+async function httpJsonRpcOnce(ctx, id, request2, renewed) {
   const state = ctx.servers.get(id);
   const url = state.config.url;
-  const body = statelessBody(state, request);
+  const body = statelessBody(state, request2);
   const method = String(body.method);
   const deadline2 = fetchDeadline(method);
   const dispatcher = await fetchDispatcher(deadline2);
@@ -69071,7 +69138,7 @@ async function httpJsonRpcOnce(ctx, id, request, renewed) {
     });
     ctx.appendLog(id, "warn", "[http] session expired (404); initializing a new one");
     await connectHttp(ctx, id);
-    return httpJsonRpcOnce(ctx, id, request, true);
+    return httpJsonRpcOnce(ctx, id, request2, true);
   }
   noteHttpSession(state, method, res, headers);
   if (res.status === 202) {
@@ -69224,6 +69291,9 @@ function stderrFailure(line) {
   if (/^\s*\[?(?:trace|debug|info)\b/i.test(line)) return false;
   return /\b(?:error|fatal|panic|exception|failed|refused|ENOENT|ECONNREFUSED|EPIPE|MODULE_NOT_FOUND)\b|cannot find module/i.test(line);
 }
+function missingProfile(line) {
+  return /конфигурация не найдена|configuration (?:file )?not found/i.test(line) || /(?:^|\s)(?:стенд|профиль)\s+.{1,120}?\s+не настроен(?:[.!,;:\s]|$)/i.test(line);
+}
 async function connectStdio(ctx, id) {
   const state = ctx.servers.get(id);
   const command = state.config.command;
@@ -69349,7 +69419,7 @@ async function connectStdio(ctx, id) {
           console.info(`[MCP ${state.config.name}] stderr: \u2026\u0434\u0430\u043B\u044C\u0448\u0435 \u0442\u043E\u043B\u044C\u043A\u043E \u0432 \u043F\u0430\u043D\u0435\u043B\u044C \u043B\u043E\u0433\u043E\u0432`);
         }
         ctx.appendLog(id, "stderr", line);
-        if (/конфигурация не найдена|configuration (?:file )?not found/i.test(line)) missingConfig = true;
+        if (missingProfile(line)) missingConfig = true;
         if (state.start) state.start.lastStderr = missingConfig ? "Missing configuration. Set up this connector profile before retrying." : line.trim();
       }
     });
@@ -70706,9 +70776,9 @@ function folderReceiver(storage) {
     }, 12e4);
     upload.timer.unref();
   }
-  return async (request) => {
-    if (request.op === "begin") {
-      const name = segment2(request.name);
+  return async (request2) => {
+    if (request2.op === "begin") {
+      const name = segment2(request2.name);
       const id2 = (0, import_node_crypto25.randomUUID)();
       await import_promises28.default.mkdir(base, { recursive: true, mode: 448 });
       const staging = await import_promises28.default.mkdtemp(import_node_path58.default.join(base, ".pending-"));
@@ -70724,30 +70794,30 @@ function folderReceiver(storage) {
       idle(id2, upload2);
       return id2;
     }
-    const { id } = request;
+    const { id } = request2;
     const upload = pending6.get(id);
     if (!upload || upload.busy) throw new Error("Folder upload expired or in progress");
     clearTimeout(upload.timer);
     upload.busy = true;
     try {
-      if (request.op === "abort") {
+      if (request2.op === "abort") {
         await discard2(id, upload);
         return "";
       }
-      if (request.op === "finish") {
+      if (request2.op === "finish") {
         const target = import_node_path58.default.join(base, id);
         await import_promises28.default.rename(upload.staging, target);
         pending6.delete(id);
         return import_node_path58.default.join(target, import_node_path58.default.basename(upload.root));
       }
-      if (request.op !== "write" || !Array.isArray(request.items) || request.items.length > FOLDER_BATCH)
+      if (request2.op !== "write" || !Array.isArray(request2.items) || request2.items.length > FOLDER_BATCH)
         throw new Error("Invalid folder batch");
       const ensureDirectory = async (directory) => {
         await import_promises28.default.mkdir(directory, { recursive: true });
         upload.directory = directory;
       };
       let remaining = FOLDER_CHUNK_BYTES;
-      for (const item of request.items) {
+      for (const item of request2.items) {
         if (!Array.isArray(item.path) || !item.path.length || item.path.length > 512)
           throw new Error("Invalid folder path");
         const file = import_node_path58.default.join(upload.root, ...item.path.map(segment2));
@@ -71145,7 +71215,7 @@ function registerCoreIpc(context3, configStore, tabs) {
   });
   const storage = context3.globalStorageUri.fsPath;
   const receiveFolder = folderReceiver(storage);
-  ipcMain.handle("attachment:folder", (_e, request) => receiveFolder(request));
+  ipcMain.handle("attachment:folder", (_e, request2) => receiveFolder(request2));
   const pickAttachments = async (imagesOnly) => {
     const picked = await humanWindow.showOpenDialog({
       canSelectFiles: true,
@@ -73406,8 +73476,8 @@ init_host_compat();
 
 // src/native-title-sync.ts
 var NativeTitleSync = class {
-  constructor(request = fetch) {
-    this.request = request;
+  constructor(request2 = fetch) {
+    this.request = request2;
   }
   request;
   entries = /* @__PURE__ */ new Map();

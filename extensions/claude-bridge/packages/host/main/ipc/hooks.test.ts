@@ -154,3 +154,8 @@ it.each([false, true])('lists hooks referenced by plugin manifests (array=%s)', 
   const { hooks } = await invoke('list-all')
   expect(hooks.map((item: any) => item.handler.command)).toEqual(array ? refs : refs.slice(0, 1))
 })
+
+it.each(['active', 'get-log', 'get-library'])('reports an unavailable hook route for %s', async name => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{}', { status: 503 })))
+  await expect(invoke(name, ...(name === 'active' ? ['session'] : []))).rejects.toThrow()
+})
