@@ -173,3 +173,8 @@ it('announces a review once it is saved, and again once the server has it', asyn
   await invoke('set-plugin-approval', 'p@local', ['b'])
   expect(steps).toEqual(['announce p@local b'])
 })
+
+it.each(['active', 'get-log', 'get-library'])('reports an unavailable hook route for %s', async name => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{}', { status: 503 })))
+  await expect(invoke(name, ...(name === 'active' ? ['session'] : []))).rejects.toThrow()
+})

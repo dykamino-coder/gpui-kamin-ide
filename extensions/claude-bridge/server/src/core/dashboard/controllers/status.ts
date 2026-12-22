@@ -40,7 +40,7 @@ export function registerStatusRoutes(api: Hono, runtime: () => CodexRuntime = co
     let dbSizeBytes = 0
     try {
       const db = await getDb()
-      const v = (await db.runAndReadAll(`SELECT version() AS v`)).getRowObjects()[0] as any
+      const v = (await db.runAndReadAll(`SELECT version() AS v`)).getRowObjects()[0]
       dbVersion = String(v?.v ?? '')
     } catch {
       /* DB unavailable — leave nulls */

@@ -47,3 +47,69 @@ it('shows a cached connector apart from errors and disconnected entries', () => 
   expect(root.textContent).toContain('Check the URL')
   expect(root.textContent).toContain('disconnected')
 })
+
+function field(name: string) {
+  return root.querySelector<HTMLInputElement>(`input[aria-label="${name}"]`)!
+}
+
+it.each(['Context7', 'Playwright', 'Chrome DevTools'])('clears GitHub values when switching to %s', async name => {
+  await act(async () => { render(<AddServerForm onCancel={vi.fn()} onSaved={vi.fn()} />, root) })
+  act(() => button('GitHub').click())
+  expect(field('Command').value).toBe('kamin:github-mcp-server')
+  expect(field('Args').readOnly).toBe(true)
+  expect(JSON.parse(field('Env vars').value).GITHUB_TOOLSETS).toContain('repos')
+  act(() => button(name).click())
+  expect(field('Command').value).toBe('npx')
+  expect(field('Args').readOnly).toBe(false)
+  expect(field('Env vars').value).toBe('')
+  expect(field('Env vars').placeholder).not.toMatch(/github|token|ghp_/i)
+  expect(root.querySelector('[aria-label="GitHub tool access"]')).toBeNull()
+  await act(async () => { button('Save').click() })
+  expect(api.addMcpServer).toHaveBeenCalledWith(expect.objectContaining({ command: 'npx', env: undefined }))
+})
+
+it('allows an existing Windows executable with spaces, without scheduling the installer', async () => {
+  await act(async () => { render(<AddServerForm onCancel={vi.fn()} onSaved={vi.fn()} />, root) })
+  act(() => button('GitHub').click())
+  const command = field('Command')
+  const change = (value: string) => act(() => {
+    command.value = value
+    command.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  change('wrong.exe')
+  await act(async () => { button('Save').click() })
+  expect(api.addMcpServer).not.toHaveBeenCalled()
+  expect(root.querySelector('[role="alert"]')?.textContent).toContain('full path')
+  const path = 'C:\\Program Files\\GitHub MCP\\github-mcp-server.exe'
+  change(path)
+  expect(root.textContent).toContain('will not download or verify')
+  await act(async () => { button('Save').click() })
+  expect(api.addMcpServer).toHaveBeenCalledWith(expect.objectContaining({ command: path, args: ['stdio', '--read-only'] }))
+})
+
+it('rejects malformed proxy values before starting installation', async () => {
+  await act(async () => { render(<AddServerForm onCancel={vi.fn()} onSaved={vi.fn()} />, root) })
+  act(() => button('GitHub').click())
+  const env = field('Env vars')
+  act(() => {
+    env.value = '{"HTTPS_PROXY":42}'
+    env.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  await act(async () => { button('Save').click() })
+  expect(root.querySelector('[role="alert"]')?.textContent).toContain('string values')
+  expect(api.addMcpServer).not.toHaveBeenCalled()
+})
+
+it('identifies a plugin server without repeating the namespace or hiding a startup failure', () => {
+  const item = {
+    id: 'sample', name: 'plugin:sample@demo:sample', autoDiscovered: true,
+    sourceType: 'plugin' as const, pluginName: 'sample', enabled: true, type: 'stdio' as const,
+    status: 'error' as const, onDemand: true, error: 'Check profile', tools: ['read'],
+  }
+  render(<ConnectorsList servers={[item]} filter="" selectedId={null} onSelect={vi.fn()} />, root)
+  const row = root.querySelector('button[title]')!
+  expect(row.textContent).toContain('Check profile')
+  expect(row.textContent).not.toContain('plugin:')
+  expect(row.textContent).not.toContain('On demand')
+  expect(row.getAttribute('title')).toContain(item.name)
+})

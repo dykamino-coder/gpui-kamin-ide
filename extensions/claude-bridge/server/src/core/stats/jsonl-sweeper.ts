@@ -34,6 +34,7 @@ import { isTranscriptRecord } from '../../shared/jsonl-record'
 //    one transaction surfaces at COMMIT — the same fatal path.
 
 import { createHash } from 'crypto'
+import type { DuckDBValue } from '@duckdb/node-api'
 import fs from 'fs'
 import fsp from 'fs/promises'
 import path from 'path'
@@ -325,15 +326,15 @@ async function processOneFileUnguarded(info: JsonlFileInfo, maxBytes: number): P
   const attributionVersion = `${roster.version}:${sessionTokenRevision()}`
   // File age is irrelevant. Only a source or attribution change needs another read.
   if (cached?.signature === signature && cached.attributionVersion === attributionVersion) return { inserted: 0 }
-  const write = (sql: string, args: unknown[]) => withStatsWrite(() => db.run(sql, args as any[]))
+  const write = (sql: string, args: DuckDBValue[]) => withStatsWrite(() => db.run(sql, args))
   // Statements that rewrite accounting columns (model, attribution, subagent)
   // mark the session dirty in the same transaction, and only when a row
   // actually changed — the steady-state no-op UPDATE must not queue a refresh.
-  const rewrite = (sql: string, args: unknown[]) =>
+  const rewrite = (sql: string, args: DuckDBValue[]) =>
     withStatsWrite(async () => {
       await db.run('BEGIN')
       try {
-        const res = await db.run(sql, args as any[])
+        const res = await db.run(sql, args)
         if (Number(res.rowsChanged) > 0) {
           const dirty = markDirtySql([path.basename(filePath, '.jsonl')])
           await db.run(dirty.sql, dirty.params)
@@ -498,7 +499,7 @@ async function processOneFileUnguarded(info: JsonlFileInfo, maxBytes: number): P
   // INSERT … ON CONFLICT DO NOTHING so the 500-row buffer is one unit.
   // (Appender API would be faster but bypasses ON CONFLICT — see header
   // comment for tradeoff. Idempotency wins for the incremental path.)
-  async function insertMany(buffered: unknown[][], upTo: number): Promise<void> {
+  async function insertMany(buffered: DuckDBValue[][], upTo: number): Promise<void> {
     const rows = dedupeByUuid(buffered)
     const stale = phantoms
     phantoms = []
@@ -519,14 +520,14 @@ async function processOneFileUnguarded(info: JsonlFileInfo, maxBytes: number): P
         // minutes per large transcript, stalling every other writer.
         for (let i = 0; i < rows.length; i += INSERT_CHUNK_ROWS) {
           const chunk = rows.slice(i, i + INSERT_CHUNK_ROWS)
-          await db.run(insertEventsSql(chunk.length), chunk.flat() as any[])
+          await db.run(insertEventsSql(chunk.length), chunk.flat())
         }
         for (let i = 0; i < costs.length; i += INSERT_CHUNK_ROWS) {
           const chunk = costs.slice(i, i + INSERT_CHUNK_ROWS)
-          await db.run(insertEngineCostsSql(chunk.length), chunk.flat() as any[])
+          await db.run(insertEngineCostsSql(chunk.length), chunk.flat())
         }
-        if (usageGroups.length) await db.run(insertUsageGroupsSql(usageGroups.length), usageGroups.flat() as any[])
-        if (groups.length) await db.run(insertCostGroupsSql(groups.length), groups.flat() as any[])
+        if (usageGroups.length) await db.run(insertUsageGroupsSql(usageGroups.length), usageGroups.flat())
+        if (groups.length) await db.run(insertCostGroupsSql(groups.length), groups.flat())
         if (services.length)
           await db.run(
             `UPDATE jsonl_events SET type = 'service' WHERE session_id = ? AND uuid IN (${services.map(() => '?').join(',')})`,
@@ -592,11 +593,11 @@ async function processOneFileUnguarded(info: JsonlFileInfo, maxBytes: number): P
   let metaTitleChanged = false
 
   let inserted = 0
-  let buffer: unknown[][] = []
+  let buffer: DuckDBValue[][] = []
   // An engine's own cost lines (engine-costs.ts), committed with the rows.
-  let costBuffer: unknown[][] = []
-  const groupBuffer: unknown[][] = []
-  const usageGroupBuffer: unknown[][] = []
+  let costBuffer: DuckDBValue[][] = []
+  const groupBuffer: DuckDBValue[][] = []
+  const usageGroupBuffer: DuckDBValue[][] = []
   const legacyServices: string[] = []
   // Uuids of the records Bridge wrote into this Claude transcript.
   const bridgeRecords = new Set<string>()
@@ -739,9 +740,7 @@ async function processOneFileUnguarded(info: JsonlFileInfo, maxBytes: number): P
       const isToolResult = Array.isArray(c) && c.some((b: any) => b?.type === 'tool_result')
       if (isToolResult) {
         // Tool result — keep as 'tool_result' so we can count tool work.
-        const toolUseId = Array.isArray(c)
-          ? (c.find((b: any) => b?.type === 'tool_result') as any)?.tool_use_id
-          : undefined
+        const toolUseId = Array.isArray(c) ? c.find((b: any) => b?.type === 'tool_result')?.tool_use_id : undefined
         buffer.push([uuid, sessionId, tsStr, 'tool_result', null, 0, 0, 0, 0, null, toolUseId ?? null, 0, engine])
         continue
       }

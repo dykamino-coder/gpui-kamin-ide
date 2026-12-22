@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, expect, it } from 'vitest'
 import type { McpServerState, TransportContext } from './context'
+import { beginStart, failStart, startReport } from '../start-report'
 import { connectStdio, stdioJsonRpc } from './stdio'
 
 const DESCRIPTION = 'Инструмент: проверка — ' + 'ЖЖЖ'.repeat(2000)
@@ -90,6 +91,20 @@ it('decodes a JSON-RPC frame split inside a multi-byte character', async () => {
   expect(logs.join('\n')).toContain('server "Сервер Ж"')
   expect(logs.join('\n')).not.toContain('�')
 }, 30_000)
+
+it('reports an unconfigured profile without leaking the setup instructions that follow', async () => {
+  const { ctx, state } = await fixture(`
+    console.error('[fixture] Стенд demo (test) не настроен.')
+    console.error('Open the local profile in your editor.')
+    process.exitCode = 1
+  `)
+  beginStart(state)
+  await connectStdio(ctx, 's').catch(error => failStart(state, error))
+  const report = startReport(state)
+  expect(report.ok).toBe(false)
+  expect(report.reason).toContain('Missing configuration.')
+  expect(report.reason).not.toMatch(/demo|editor/)
+})
 
 it('keeps a healthy stdio server that reports progress to stderr', async () => {
   const { ctx, state, logs } = await fixture("process.stderr.write(('INFO: loading tools\\n').repeat(30))\n" + SERVER)
