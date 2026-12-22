@@ -29,7 +29,9 @@ import { nativeTranscriptPath } from '../conversation/native-paths'
 import { portableTurns } from '../conversation/portable-turns'
 import { cutTornTail, type LogItem } from '../conversation/unified-log'
 import { DEFAULT_SESSION_MODEL } from '../config'
+import { claudeContent } from './claude-content'
 import { checkpointJournal, readJournalCursor } from './claude-journal-cursor'
+import { heldNoticesPath, readHeldNotices, splitHeldNotices, writeHeldNotices } from './claude-held-notices'
 
 const ENGINE = 'claude' as const
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -78,30 +80,6 @@ interface Turn {
   role: 'user' | 'assistant'
   meta?: boolean
   content: string | ContentBlock[]
-}
-
-const DATA_URL = /^data:([\w+.-]+\/[\w+.-]+);base64,(.*)$/s
-
-/** An image as the CLI writes it: a base64 source with its media type. A
- *  data URL (codex's form) becomes one; another URL is told as text. */
-function claudeImage(block: ContentBlock): ContentBlock {
-  const source = (block as { source?: { type?: string; url?: string } }).source
-  if (source?.type !== 'url' || typeof source.url !== 'string') return block
-  const m = DATA_URL.exec(source.url)
-  if (!m) return { type: 'text', text: `[image: ${source.url}]` }
-  return { type: 'image', source: { type: 'base64', media_type: m[1]!, data: m[2]! } } as unknown as ContentBlock
-}
-
-/** Content in the CLI's form: images (a tool result's too) as it writes them. */
-function claudeContent(content: string | ContentBlock[]): string | ContentBlock[] {
-  if (typeof content === 'string') return content
-  return content.map((b) =>
-    (b.type as string) === 'image'
-      ? claudeImage(b)
-      : b.type === 'tool_result'
-        ? { ...b, content: claudeContent(b.content) }
-        : b,
-  )
 }
 
 /** The turns of the log items for Claude, each with its record's uuid
@@ -217,10 +195,13 @@ export const claudeContinuation: ConversationContinuation = {
     const state = await readJournalCursor(file)
     const turns = claudeTurns(await nativeMedia(items, context), context.earlier)
     const present = new Set(state.uuids)
+    const before = readHeldNotices(file).filter((t) => !present.has(t.uuid))
+    for (const { uuid } of before) present.add(uuid)
     const fresh = turns.filter((t) => !present.has(t.uuid))
     if (fresh.length === 0) return { kind: 'delivered' }
+    const { written, held } = splitHeldNotices([...before, ...fresh])
     const seen = factsIn(items)
-    const lines = records(fresh, {
+    const lines = records(written, {
       sessionId: target.nativeId,
       cwd: state.facts.cwd ?? target.settingsDir,
       version: state.facts.version ?? seen.version,
@@ -230,14 +211,18 @@ export const claudeContinuation: ConversationContinuation = {
       parent: state.parent,
       context: state.context,
     })
-    fs.appendFileSync(file, lines.map((r) => JSON.stringify(r)).join('\n') + '\n', { mode: 0o600 })
+    append(file, lines)
     checkpointJournal(file, state, lines)
+    writeHeldNotices(file, held)
     return { kind: 'delivered' }
   },
   async seed(target, items, context: ContinuationContext) {
     const nativeId = randomUUID()
     const seen = factsIn(items)
-    const lines = claudeRecords(await nativeMedia(items, context), {
+    const turns = claudeTurns(await nativeMedia(items, context), context.earlier)
+    const { written, held } = splitHeldNotices(turns)
+    // Notices alone are written: a session needs a record to be resumed.
+    const lines = records(written.length ? written : turns, {
       sessionId: nativeId,
       cwd: target.settingsDir,
       version: seen.version,
@@ -245,16 +230,16 @@ export const claudeContinuation: ConversationContinuation = {
       entrypoint: seen.entrypoint,
       model: target.model ?? DEFAULT_SESSION_MODEL,
       parent: null,
-      ...(context.earlier ? { earlier: context.earlier } : {}),
     })
     if (lines.length === 0) return { kind: 'fallback', reason: 'native_seed_failed', detail: 'no turns to write' }
-    append(nativeTranscriptPath({ settingsDir: target.settingsDir, nativeId })!, lines)
+    const file = nativeTranscriptPath({ settingsDir: target.settingsDir, nativeId })!
+    append(file, lines)
+    if (written.length) writeHeldNotices(file, held)
     return { kind: 'seeded', nativeId }
   },
   async discard(target) {
     const file = nativeTranscriptPath(target)!
-    fs.rmSync(file, { force: true })
-    fs.rmSync(`${file}.bridge-sync.json`, { force: true })
+    for (const f of [file, `${file}.bridge-sync.json`, heldNoticesPath(file)]) fs.rmSync(f, { force: true })
     try {
       fs.rmdirSync(path.dirname(file)) // only when nothing else is in it
     } catch {

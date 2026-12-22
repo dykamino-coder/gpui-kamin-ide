@@ -69,6 +69,10 @@ export interface SessionResumeFrame {
   codexHookProtocol?: 1
   /** Missing transcript returns session:resume-not-found without spawning. */
   noSpawnOnNotFound?: boolean
+  /** Join the running session only; when none runs, answer session:not-running. */
+  attachOnly?: boolean
+  /** With attachOnly: the owner of this chat's tool tasks. An unfinished one starts the session. */
+  taskOwner?: string | undefined
   token: string
   conversationId: string
   cwd?: string

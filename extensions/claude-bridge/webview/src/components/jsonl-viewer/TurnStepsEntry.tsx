@@ -4,7 +4,6 @@ import { useEffect, useState } from 'preact/hooks'
 import { isTurnStepsOpen, toggleTurnSteps } from '../../signals/turn-steps'
 import { workedMs, workedText, type TurnStepsEntry as Fold } from './turn-steps'
 import { JsonlEntry } from './JsonlEntry'
-import { visibleStepEntries } from './thinking-rows'
 import { StepExpansion } from './step-expansion'
 
 /** How long the turn has worked: from its records, live while it runs. */
@@ -40,7 +39,7 @@ export function TurnStepsEntry({
   const time = worked === undefined ? '' : info.running ? workedText(worked) : `worked ${workedText(worked)}`
   const count = `${info.steps} step${info.steps === 1 ? '' : 's'}`
   const bodyId = `steps-body-${key}`
-  const details = visibleStepEntries(entry._stepEntries)
+  const details = entry._stepEntries
   const expandable = details.length > 0
   // The live line keeps its element while steps come and go.
   const Summary = expandable || live ? 'button' : 'div'

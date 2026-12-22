@@ -34,7 +34,7 @@ const result = (id: string): JsonlEntryData => ({ type: 'user', uuid: `${id}-res
 function project(entries: JsonlEntryData[], thoughtsOpen?: boolean) {
   const toolResults = buildToolResultMap(entries)
   const view = displayRows({ visibleMerged: entries, merged: entries, ver: '', toolResults, systemLineCount: 0 },
-    entries, undefined, false, true, { turnStartAt: () => undefined })
+    entries, undefined, false, true, {})
   return { live: liveTurn(view.rows, toolResults, thoughtsOpen), toolResults }
 }
 /** The feed as the viewer draws it: the rows, then the line. */

@@ -11,14 +11,11 @@ import {
   feedWireRefusal,
   terminalSessions,
   ptySessions,
-  cachedAccount,
-  accountCheckedAt,
-  cachedUsage,
   codexAccountEventAt,
   type PtySessionInfo,
 } from '../signals/server'
 import { isCodexAccountEvent } from '../components/dashboard/codex-account-model'
-import { addRequest, updateRequest, addError, seedErrors } from '../signals/requests'
+import { addError, seedErrors } from '../signals/requests'
 import type { BridgeEvent, InitData, ExtendedStats, HealthCheck, RequestLogEntry } from '../types'
 import { mergeRow, newRow, type SessionRow } from './session-rows'
 
@@ -177,24 +174,12 @@ class DashboardWSClient {
         const d = msg.data as InitData & {
           terminalSessions?: number
           ptySessions?: PtySessionInfo[]
-          account?: unknown
           healthCheckedAt?: number
-          accountCheckedAt?: number
-          usage?: unknown
         }
         serverStats.value = d.stats
         if (d.health) {
           serverHealth.value = d.health
           healthCheckedAt.value = d.healthCheckedAt ? new Date(d.healthCheckedAt) : new Date()
-        }
-        if (d.account) {
-          cachedAccount.value = d.account as any
-        }
-        if (d.accountCheckedAt) {
-          accountCheckedAt.value = new Date(d.accountCheckedAt)
-        }
-        if (d.usage) {
-          cachedUsage.value = d.usage
         }
         if (d.stats?.requestLog) seedErrors(d.stats.requestLog)
         if (typeof d.terminalSessions === 'number') terminalSessions.value = d.terminalSessions
@@ -218,24 +203,11 @@ class DashboardWSClient {
         engineAccountsEventAt.value++
         break
       case 'account:updated':
-        // The ChatGPT (codex) account shares the event name; it must not
-        // replace the cached Claude account.
-        if (isCodexAccountEvent(msg.data)) {
-          codexAccountEventAt.value = Date.now()
-          break
-        }
-        cachedAccount.value = msg.data as any
-        accountCheckedAt.value = new Date()
-        break
-      case 'usage:updated':
-        cachedUsage.value = msg.data
-        break
-      case 'request:start':
-        addRequest(msg.data as RequestLogEntry)
+        // The Claude account shares the event name; only the ChatGPT card listens here.
+        if (isCodexAccountEvent(msg.data)) codexAccountEventAt.value = Date.now()
         break
       case 'request:complete': {
         const e = msg.data as RequestLogEntry
-        updateRequest(e.id, e)
         if (e.status === 'error') addError(e)
         break
       }

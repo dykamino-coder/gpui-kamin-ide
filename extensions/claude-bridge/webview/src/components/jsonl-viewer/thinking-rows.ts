@@ -32,8 +32,3 @@ export function separateThinkingRows(entries: JsonlEntryData[]): JsonlEntryData[
   })
   return changed ? out : entries
 }
-
-/** Every folded row is real content, including mixed-message reasoning. */
-export function visibleStepEntries(entries: JsonlEntryData[]): JsonlEntryData[] {
-  return entries
-}

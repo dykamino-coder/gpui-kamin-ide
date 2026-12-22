@@ -1,5 +1,4 @@
 import type { RequestLogEntry, ServerConfig, ExtendedStats, UserTimeSeriesEntry } from '../types'
-import type { PlanUsageData as UsageData } from '@kamin/bridge-contracts/plan-usage'
 import type { McpUsageReport } from '@kamin/bridge-contracts/mcp-report'
 import type { DashboardEngine, DashboardEngineId } from '@kamin/bridge-contracts/dashboard-engines'
 import type { EngineAccountError, EngineAccountStatus, EngineDeviceLogin } from '@kamin/bridge-contracts/engine-account'
@@ -8,12 +7,7 @@ import type { HttpRouteName } from '@kamin/bridge-contracts/http-routes'
 import type { RouteArgs } from '@kamin/bridge-client/transport/http'
 import type { SessionRow } from './session-rows'
 import { callJson, callRoute, http, noteStatus } from './http'
-import {
-  toCodexError,
-  type CodexAccountStatus,
-  type CodexDeviceLogin,
-  type CodexErrorInfo,
-} from '../components/dashboard/codex-account-model'
+import { toCodexError } from '../components/dashboard/codex-account-model'
 
 /** Carries the selected account driver's plain-language error. */
 export class EngineAccountApiError extends Error {
@@ -46,8 +40,6 @@ export const api = {
   },
   getEngineAccount: (id: string, force = false) =>
     callJson('engine.account', { ...engine(id), ...forced(force) }) as Promise<EngineAccountStatus>,
-  getEngineLimits: (id: string, force = false) =>
-    callJson('engine.limits', { ...engine(id), ...forced(force) }) as Promise<{ limits: EngineRateLimits | null }>,
   startEngineLogin: (id: string) => accountPost('engine.login', engine(id)) as Promise<EngineDeviceLogin>,
   cancelEngineLogin: (id: string) => accountPost('engine.login.cancel', engine(id)) as Promise<{ ok: true }>,
   logoutEngine: (id: string) => accountPost('engine.logout', engine(id)) as Promise<{ ok: true }>,
@@ -82,19 +74,12 @@ export const api = {
     callJson('dashboard.session.kill', { params: { id } }) as Promise<{ ok: boolean; id: string }>,
   getStatus: () => callJson('dashboard.status') as Promise<Record<string, unknown>>,
   getStats: () => callJson('dashboard.stats') as Promise<ExtendedStats>,
-  getRequests: (limit = 50, offset = 0) =>
-    callJson('dashboard.requests', { query: { limit, offset } }) as Promise<RequestLogEntry[]>,
-  getUserChat: (userName: string) =>
-    callJson('dashboard.user-chat', { params: { user: userName } }) as Promise<RequestLogEntry[]>,
   getRequest: (id: string) => callJson('dashboard.request', { params: { id } }) as Promise<RequestLogEntry>,
   getConfig: () => callJson('dashboard.config') as Promise<ServerConfig>,
   refreshHealth: (prompt?: string, force = false) =>
     callJson('dashboard.health.refresh', {
       query: { prompt: prompt || undefined, force: force || undefined },
     }) as Promise<Record<string, unknown>>,
-  getAccount: (force = false) => callJson('dashboard.account', forced(force)) as Promise<AccountInfo>,
-  getUsage: (force = false) =>
-    callJson('dashboard.usage', { query: { force: force ? 1 : undefined } }) as Promise<UsageData>,
   getAuthStatus: (force = false) =>
     callJson('dashboard.auth-status', forced(force)) as Promise<{
       loggedIn: boolean
@@ -102,13 +87,6 @@ export const api = {
       apiProvider?: string
       error?: string
     }>,
-  // Shared ChatGPT (codex) account of this Bridge server.
-  getCodexLimits: (force = false) =>
-    callJson('codex.limits', forced(force)) as Promise<{ limits: EngineRateLimits | null }>,
-  getCodexAccount: (force = false) => callJson('codex.account', forced(force)) as Promise<CodexAccountStatus>,
-  startCodexLogin: () => accountPost('codex.login') as Promise<CodexDeviceLogin>,
-  cancelCodexLogin: () => accountPost('codex.login.cancel') as Promise<{ ok: true }>,
-  logoutCodex: () => accountPost('codex.logout') as Promise<{ ok: true }>,
   clearHistory: () => callJson('dashboard.requests.clear') as Promise<{ ok: boolean }>,
   deleteByFilter: (filter: RequestFilter) =>
     callJson('dashboard.requests.delete', {
@@ -120,8 +98,6 @@ export const api = {
     }) as Promise<{ ok: boolean; deleted: number }>,
   getUserTimeSeries: (period: string = 'day', days: number = 30) =>
     callJson('dashboard.stats.timeseries', { query: { period, days } }) as Promise<UserTimeSeriesEntry[]>,
-  getUsers: (engineName: string = 'all') =>
-    callJson('dashboard.users', { query: { engine: engineQuery(engineName) } }) as Promise<UserSummary[]>,
   getUsersWithBuild: async (engineName: string = 'all'): Promise<{ list: UserSummary[]; building: number | null }> => {
     const response = await http().callResponse('dashboard.users', { query: { engine: engineQuery(engineName) } })
     const text = await response.text()
@@ -134,15 +110,12 @@ export const api = {
     callJson('dashboard.costs', {
       query: { days, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, engine: engineQuery(engineName) },
     }) as Promise<CostSeries>,
-  getUserRequests: (userName: string, limit = 50) =>
-    callJson('dashboard.user.requests', { params: { user: userName }, query: { limit } }) as Promise<RequestLogEntry[]>,
 
   // Proxy settings
   getProxySettings: () => callJson('dashboard.proxy.read') as Promise<ProxySettings>,
   updateProxySettings: (settings: Partial<ProxySettings>) =>
     callJson('dashboard.proxy.update', { json: settings }) as Promise<ProxySettings>,
   resetProxySettings: () => callJson('dashboard.proxy.reset') as Promise<ProxySettings>,
-  updateToken: (id: string, patch: { name?: string }) => callJson('token.update', { params: { id }, json: patch }),
   uploadCaCert: (input: File | string) => {
     const form = new FormData()
     if (typeof input === 'string') form.append('pem', input)
@@ -175,18 +148,6 @@ export interface ProxySettings {
   logLevel: string
   maxRequests: number
   [key: string]: unknown
-}
-
-export interface AccountInfo {
-  email: string | null
-  plan: string | null
-  organization?: string | null
-  apiKeySource?: string | null
-  expiresAt?: number | null
-  /** End of the stored claude.ai sign-in (ISO), from `claude auth status`. */
-  loginExpiresAt?: string | null
-  displayName?: string | null
-  error?: string
 }
 
 export interface UserEngineSummary {

@@ -106,15 +106,9 @@ export class SessionTab<S extends TabSocket = TabSocket> {
   private restores = new RefusalRestores()
   /** The session protocol: link, desk, conversation identity, held refusals (@kamin/bridge-client). */
   private readonly core: SessionCore<S, ServerMessage>
-  private get link(): SessionLink<S, ServerMessage> {
-    return this.core.link
-  }
-  private get desk(): SubmissionDesk {
-    return this.core.desk
-  }
-  private get identity(): ConversationIdentity {
-    return this.core.identity
-  }
+  private get link(): SessionLink<S, ServerMessage> { return this.core.link }
+  private get desk(): SubmissionDesk { return this.core.desk }
+  private get identity(): ConversationIdentity { return this.core.identity }
   private get handoffWait() {
     return this.core.handoffWait
   }
@@ -244,6 +238,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
   set appliedPermissionChoice(value: TabPermissions['appliedPermissionChoice']) { this.permissions.appliedPermissionChoice = value }
   private readonly activity = new SessionActivity()
   private hibernating = false
+  private turnRunning = false
   private readonly permissionManager: McpPermissionPolicy
 
   private tabId: string
@@ -344,12 +339,8 @@ export class SessionTab<S extends TabSocket = TabSocket> {
     else if (returning) for (const entry of withheld) emitPageEvent(this.window.webContents, 'streaming-entry', this.tabId, entry)
   }
   getLastModel(): string | null { return this.tabEngine.getLastModel() }
-  getTabId(): string {
-    return this.tabId
-  }
-  getSettingsDir(): string | null {
-    return this.settingsDir
-  }
+  getTabId(): string { return this.tabId }
+  getSettingsDir(): string | null { return this.settingsDir }
   get claudePermissions(): TabPermissions['claudePermissions'] { return this.permissions.claudePermissions }
   set claudePermissions(value: TabPermissions['claudePermissions']) { this.permissions.claudePermissions = value }
   get codexCollaboration(): TabPermissions['codexCollaboration'] { return this.permissions.codexCollaboration }
@@ -365,20 +356,14 @@ export class SessionTab<S extends TabSocket = TabSocket> {
   finishPlanMode(nativeExit = false): void { return this.permissions.finishPlanMode(nativeExit) }
   permissionNotice(): any[] { return this.permissions.permissionNotice() }
 
-  getSessionId(): string | undefined {
-    return this.state.sessionId
-  }
+  getSessionId(): string | undefined { return this.state.sessionId }
 
   /** The CLI conversation id — also the JSONL's basename on the server, so a
    *  download can name its file WITHOUT first fetching the transcript. */
-  getConversationId(): string | null {
-    return this.conversationId
-  }
+  getConversationId(): string | null { return this.conversationId }
 
   /** True while the server runs a fresh conversation the tab has not adopted. */
-  isIdentityHeld(): boolean {
-    return this.identityHold !== null
-  }
+  isIdentityHeld(): boolean { return this.identityHold !== null }
 
   /**
    * Initiate WebSocket connection to server. On open, sends session:create
@@ -478,15 +463,29 @@ export class SessionTab<S extends TabSocket = TabSocket> {
     // server resends cached status (possibly a stale isWorking:true) right after
     // open, whose working→idle would otherwise fire a bogus toast on session open.
     this.idleTracker.armSettle()
-    if (this.resync.opened()) {
+    // Only for the chat on screen: another one brings what it missed when it is shown.
+    if (this.resync.opened() && !this.rendererMuted) {
       try { emitPageEvent(this.window.webContents, 'bridge:reconnected') } catch { /* window gone */ }
     }
-    // Defer session:create/resume until the external MCP servers have settled
-    // so the CLI's initial tool set is complete (see whenExternalToolsReady).
+    // Defer session:create/resume until the external MCP servers have settled (see whenExternalToolsReady).
     // The gate is bounded and resolves instantly on a warm start / reconnect,
     // so this never actually waits except on the first cold-launch session.
     void this.startSession(sock)
     if (this.ws === sock) void Promise.resolve().then(() => this.ws === sock && this.ports.shells.prewarm()).catch(() => {})
+  }
+
+  /** After an automatic reconnect of a tab off screen that nothing waits on, a session
+   *  the server no longer runs (it restarted) is not started again before the user acts. */
+  private mayStayAsleep(): boolean {
+    return this.core.automatic && this.rendererMuted && !!this.tabHooks.onNotRunning && !this.turnRunning
+      && this.desk.idle && !this.pendingMcpCalls.size && !this.tabEngine.unsent && !this.permissionPending()
+      && !this.ports.shells.snapshot(this.tabId, this.mcpTaskOwner).some(shell => shell.running)
+  }
+
+  private noteNotRunning(): void {
+    if (this.mayStayAsleep()) { this.disconnect(); this.tabHooks.onNotRunning?.(this.tabId); return }
+    this.core.automatic = false // the user came to the tab meanwhile
+    if (this.ws) void this.startSession(this.ws)
   }
 
   /** Send the initial session:create/resume once external MCP tools are ready,
@@ -525,12 +524,13 @@ export class SessionTab<S extends TabSocket = TabSocket> {
     const { token, cwd } = this.config
     const resumeId = this.identity.resumeTarget()
     if (resumeId) {
-      this.sendRaw(sessionStartFrame({ token, cwd, conversationId: resumeId, history: historyStart(cursor, !!needsPage), fields: {
+      this.sendRaw({ ...(this.mayStayAsleep() ? { attachOnly: true, taskOwner: this.mcpTaskOwner } : {}),
+        ...sessionStartFrame({ token, cwd, conversationId: resumeId, history: historyStart(cursor, !!needsPage), fields: {
         ...policyFields,
         ...(configPending ? { configPending: true as const, configOnAttach: true as const }
           : this.prepareHookSnapshot ? this.hooks.fields() : {}),
         ...shared,
-      } }))
+      } }) })
     } else {
       this.sendRaw(sessionStartFrame({ token, cwd, previousSessionId: this.core.authenticatedSessionId, fields: {
         ...policyFields,
@@ -608,9 +608,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
     }
   }
   /** Manual reconnect: a live session first hands off its queued messages. */
-  reconnect(): void {
-    this.core.reconnect()
-  }
+  reconnect(): void { this.core.reconnect() }
 
   /** End the session for good, handing its queue to the next one first. */
   disconnectForRebind(): void {
@@ -879,6 +877,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
       this.tabHooks.engines.find((info) => info.id === id) ?? KNOWN_ENGINES.find((info) => info.id === id) ?? undescribedEngine(id)
     const skills = () => this.ports.skills(this.window, this.tabId)
     if (this.helpSnapshots.intercept(msg, helpInfo, skills, (card) => this.dispatchMessage({ ...msg, ...card } as ServerMessage))) return
+    if (msg.type === 'session:not-running') return this.noteNotRunning()
     // Handoff, receipts and a resume the server could not find are the core's.
     const own = this.core.receive(msg)
     if (!own) return
@@ -894,6 +893,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
       this.mcpTaskOwner = msg.mcpTaskOwner
     }
     if (msg.type === 'session:activity' && msg.hibernation) this.hibernating = msg.hibernation !== 'awake'
+    if (msg.type === 'session:activity' && typeof msg.isWorking === 'boolean') this.turnRunning = msg.isWorking
     if (msg.type === 'commands:request') { this.commandReporter.report(true); return }
     if (this.commands.receiveFrame(msg, this.state.sessionId) || this.mcp.receive(msg)) return
     handleTabFrame(msg as ServerFrame, createHandlerCtx(this.ctxHost(msg)))
