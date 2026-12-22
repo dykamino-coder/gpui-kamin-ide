@@ -59,10 +59,11 @@ function showRestartNotice(pluginId: string): void {
  *  when asked by name. */
 export function PluginHookApprovalModal({ requestedOnly = false }: { requestedOnly?: boolean } = {}): JSX.Element | null {
   const bridge = useBridge()
-  const [queue, setQueue] = useHookApprovalQueue(requestedOnly)
+  const [queue, setQueue, reread] = useHookApprovalQueue(requestedOnly)
   const pending = queue[0] ?? null
   const [selection, setSelection] = useState<SelectionState>({ approvalKey: '', hashes: new Set() })
-  const [saving, setSaving] = useState(false)
+  const [savingId, setSavingId] = useState<string | null>(null)
+  const saving = pending !== null && savingId === pending.pluginId
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set())
   const dialogRef = useRef<HTMLDivElement>(null)
   const hasPending = pending !== null
@@ -107,24 +108,23 @@ export function PluginHookApprovalModal({ requestedOnly = false }: { requestedOn
 
   async function save(hashes: string[], failure: string): Promise<void> {
     if (!pending) return
-    const pluginId = pending.pluginId
-    setSaving(true)
+    const { pluginId, hooks, approvedHashes = [] } = pending
+    const saved = () => setSavingId(id => (id === pluginId ? null : id))
+    setSavingId(pluginId)
     try {
-      const result = await withSaveTimeout(bridge.hooksSetPluginApproval(pluginId, hashes))
+      const result = await withSaveTimeout(bridge.hooksSetPluginApproval(pluginId, hashes, { hooks: hooks.map(h => h.hash), approved: approvedHashes }))
       if (!result?.ok) throw new Error(result?.error || failure)
       if (result.restartRequired) showRestartNotice(pluginId)
-      setQueue(current => current.slice(1))
-      setSaving(false)
+      setQueue(current => current.filter(item => item.pluginId !== pluginId))
+      saved()
     } catch (err) {
-      // Hand the dialog back first: the recovery read below travels the same
-      // transport and must not extend `Saving…` by a second timeout.
-      setSaving(false)
+      saved() // not after the recovery read below: it may take a second timeout
       showToast({ type: 'error', title: pluginId, message: err instanceof Error ? err.message : String(err) })
       // The host may have written the store even though we never saw the reply.
       // Re-read the pending set so a save that did land still closes the modal
       // instead of asking the user to redo a decision the bridge already has.
       try {
-        setQueue(await withSaveTimeout(bridge.hooksListPendingPluginApprovals()))
+        await withSaveTimeout(reread())
       } catch { /* keep the queue as-is — the toast already asked for a retry */ }
     }
   }

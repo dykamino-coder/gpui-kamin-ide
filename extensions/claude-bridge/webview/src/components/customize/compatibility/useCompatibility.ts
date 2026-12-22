@@ -1,10 +1,11 @@
 // The compatibility report: the server reads what each synced plugin gives each
 // engine (`GET /api/sync/:tokenId/compatibility`); a plugin's MCP servers run on
 // this host, so their live state comes from it, joined here by plugin name.
-import { useEffect, useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import type { CompatibilityReport } from '@kamin/bridge-contracts/plugin-compatibility'
 import type { ExternalMcpServerInfo } from '@kamin/bridge-contracts/types'
 import { useBridge } from '../../../hooks/useBridge'
+import { onPageShown } from '../../../lib/page-shown'
 import { serverFetch } from '../../../lib/server-fetch'
 import type { PendingApproval } from '../hooks/hook-approval-queue'
 
@@ -35,19 +36,27 @@ export function useCompatibility(cwd: string | undefined): CompatibilityState {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
+  const latest = useRef(0)
+
+  // Loads overlap (a review is announced twice): only the last one shows.
   async function load(): Promise<void> {
+    const run = ++latest.current
+    const current = () => run === latest.current
     setLoading(true)
     setError(null)
     try {
       setClientVersion(bridge.getVersion() || null)
       const servers = await bridge.getMcpServers().catch(() => [] as ExternalMcpServerInfo[])
+      if (!current()) return
       const byPlugin = new Map<string, ExternalMcpServerInfo[]>()
       for (const server of servers ?? [])
         if (server.pluginName) byPlugin.set(server.pluginName, [...(byPlugin.get(server.pluginName) ?? []), server])
       setMcp(byPlugin)
       const pending = await bridge.hooksListPendingPluginApprovals().catch(() => [] as PendingApproval[])
+      if (!current()) return
       setWaiting(new Map((pending ?? []).map(item => [item.pluginId, item])))
       const cfg = await bridge.getConfig()
+      if (!current()) return
       if (!cfg?.serverUrl || !cfg?.token) {
         setError('Connect to a Bridge server to see what each engine supports.')
         return
@@ -57,6 +66,7 @@ export function useCompatibility(cwd: string | undefined): CompatibilityState {
       const resp = await serverFetch(bridge, httpUrl, `/api/sync/${await tokenId(cfg.token)}/compatibility${query}`, {
         headers: { Authorization: `Bearer ${cfg.token}` },
       })
+      if (!current()) return
       if (!resp.ok) {
         setError(resp.error || `The server answered ${resp.status}.`)
         return
@@ -68,12 +78,16 @@ export function useCompatibility(cwd: string | undefined): CompatibilityState {
       }
       setReport(data)
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      if (current()) setError(e instanceof Error ? e.message : String(e))
     } finally {
-      setLoading(false)
+      if (current()) setLoading(false)
     }
   }
 
-  useEffect(() => { void load() }, [cwd])
+  useEffect(() => {
+    void load()
+    const stops = [bridge.onPluginHooksReviewed(() => void load()), onPageShown(() => void load())]
+    return () => { for (const stop of stops) stop() }
+  }, [cwd])
   return { report, mcp, waiting, clientVersion, loading, error, load }
 }
