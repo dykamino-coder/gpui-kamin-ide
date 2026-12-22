@@ -1,9 +1,5 @@
-// stdio transport for MCP servers.
-//
-// Spawns the configured executable directly, or a resolved Windows batch
-// launcher through cmd.exe with its arguments escaped. JSON-RPC frames
-// are newline-delimited on stdout. stderr is mirrored to console AND split
-// per-line into the UI log pane so non-devs can diagnose boot failures.
+// Spawn the MCP executable or escaped Windows batch launcher. Read newline-delimited
+// JSON-RPC from stdout and mirror each stderr line to the console and connector log.
 
 import { spawn } from 'child_process'
 import { reachStage } from '../start-report'
@@ -89,9 +85,7 @@ export async function connectStdio(ctx: TransportContext, id: string): Promise<v
       finish(false, failure)
       proc.kill()
     })
-    // Decode across chunk boundaries: a multi-byte UTF-8 character split
-    // between two reads would otherwise turn into two U+FFFD in the JSON-RPC
-    // frame (Cyrillic tool results arrived corrupted).
+    // Keep split UTF-8 characters intact across reads of JSON-RPC frames.
     proc.stdout?.setEncoding('utf8')
     proc.stderr?.setEncoding('utf8')
     ctx.appendLog(id, 'info', `[stdio] spawned pid=${proc.pid ?? 'n/a'}`); if (proc.pid !== undefined) reachStage(state, 'initialize')

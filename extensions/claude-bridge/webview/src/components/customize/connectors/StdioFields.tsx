@@ -6,28 +6,32 @@ interface Props {
   command: string
   args: string
   env: string
+  github?: boolean
   onCommandChange: (v: string) => void
   onArgsChange: (v: string) => void
   onEnvChange: (v: string) => void
 }
 
-export function StdioFields({ command, args, env, onCommandChange, onArgsChange, onEnvChange }: Props): JSX.Element {
+export function StdioFields({ command, args, env, github, onCommandChange, onArgsChange, onEnvChange }: Props): JSX.Element {
   return (
     <>
       <Field label="Command" required>
         <input
           class={styles.input}
           type="text"
-          placeholder="npx -y @modelcontextprotocol/server-github"
+          aria-label="Command"
+          placeholder={github ? 'Full path to github-mcp-server.exe' : 'npx'}
           value={command}
           onInput={(e) => onCommandChange((e.target as HTMLInputElement).value)}
         />
       </Field>
-      <Field label="Args (comma-separated, optional)">
+      <Field label={github ? 'Args (set by GitHub tool access)' : 'Args (comma-separated, optional)'}>
         <input
           class={styles.input}
           type="text"
-          placeholder="-y, @upstash/context7-mcp"
+          aria-label="Args"
+          readOnly={github}
+          placeholder="-y, package-name"
           value={args}
           onInput={(e) => onArgsChange((e.target as HTMLInputElement).value)}
         />
@@ -36,7 +40,8 @@ export function StdioFields({ command, args, env, onCommandChange, onArgsChange,
         <input
           class={styles.input}
           type="text"
-          placeholder='{"GITHUB_TOKEN": "ghp_..."}'
+          aria-label="Env vars"
+          placeholder='{"KEY": "value"}'
           value={env}
           onInput={(e) => onEnvChange((e.target as HTMLInputElement).value)}
         />
