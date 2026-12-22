@@ -19,6 +19,7 @@ import {
 } from '../plugin-helpers'
 import type { TabManager } from '../tab-manager'
 import { createSkillFile, deleteSkillFile, type SkillRoots } from './skill-files'
+import { installedPluginsFile } from '../plugins/installed'
 import { findMarketplaceFile } from '../plugins/manifest-file'
 
 export interface SkillsAgentsContext {
@@ -428,10 +429,9 @@ export function registerSkillsAgentsIPC(ctx: SkillsAgentsContext): void {
     const userPromise = scanAgentsDir(path.join(os.homedir(), '.claude', 'agents'), 'user')
 
     const pluginsPromise = (async (): Promise<AgentInfo[]> => {
-      const pluginsFile = path.join(os.homedir(), '.claude', 'plugins', 'installed_plugins.json')
       let raw: string
       try {
-        raw = await fs.promises.readFile(pluginsFile, 'utf-8')
+        raw = await fs.promises.readFile(installedPluginsFile(), 'utf-8')
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []
         throw error
@@ -526,10 +526,9 @@ export function registerSkillsAgentsIPC(ctx: SkillsAgentsContext): void {
     type StyleRow = { name: string; description: string; path: string; source: string }
     const rows: StyleRow[] = []
     const enabled = await loadEnabledPluginsMap()
-    const pluginsFile = path.join(os.homedir(), '.claude', 'plugins', 'installed_plugins.json')
     let raw: string
     try {
-      raw = await fs.promises.readFile(pluginsFile, 'utf-8')
+      raw = await fs.promises.readFile(installedPluginsFile(), 'utf-8')
     } catch {
       return []
     }
