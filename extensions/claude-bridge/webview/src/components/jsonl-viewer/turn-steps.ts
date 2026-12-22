@@ -86,8 +86,6 @@ export interface FoldOptions {
   /** The store holds (or held) a record with this uuid, drawn or not. Without
    *  it the record chain is not consulted. */
   known?: (uuid: string) => boolean
-  /** When the turn a compaction boundary cut began (ms), if known. */
-  turnStartAt?: (boundary: JsonlEntryData) => number | undefined
   /** Stops collected before invisible CLI interrupt records are filtered. */
   pauses?: WorkPauses
 }

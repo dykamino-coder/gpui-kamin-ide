@@ -60,8 +60,8 @@ export function extractTeammateMessages(text: string): Array<{ id: string; color
 }
 
 // What the chat never draws: one list with the server's segment counts.
-import { NON_RENDERING_ENTRY_TYPES, SYNTHETIC_USER_TEXTS } from '@kamin/bridge-client/session/transcript-noise'
-export { NON_RENDERING_ENTRY_TYPES, SYNTHETIC_USER_TEXTS }
+export { NON_RENDERING_ENTRY_TYPES } from '@kamin/bridge-client/session/transcript-noise'
+import { SYNTHETIC_USER_TEXTS } from '@kamin/bridge-contracts/conversation-records'
 
 /** Does an `attachment` row actually DRAW anything?
  *
