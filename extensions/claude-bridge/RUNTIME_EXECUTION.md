@@ -61,6 +61,15 @@ No other backlog items enter this batch.
 - `observation` — только заранее определённая полевая проверка;
 - `none` — новых PR по задаче сейчас не требуется.
 
+## Chat delivery acceptance — 2026-12-23
+
+Batch bridge-1223. The snapshot below records the original plan. The accepted scope now includes these two changes.
+
+- [INC-2026-0192](runtime-issues/INC-2026-0192.md) · done for hidden chat recovery · [#2007](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2007) · 21cf97f746df591bd737afa108f33e29db31309a
+- [INC-2026-0193](runtime-issues/INC-2026-0193.md) · done for chat replay and delivery · [#2008](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2008) · 10a5e2fb2e5dfdb639fb1323a0d0f22f8da11818
+
+The maintainer owns the coordinated release and installer check. Deployment and provider connectivity remain with the operator.
+
 ## Chat and Bridge delivery — 2026-12-23
 
 Batch bridge-1223, requested by the owner after 1.0.192. Source snapshot `a93732aa2`. One coordinated release follows the accepted changes. The pending 1.0.193 release and installer work belong to a separate batch.
