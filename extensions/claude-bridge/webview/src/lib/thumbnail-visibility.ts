@@ -1,8 +1,9 @@
 export type ThumbnailSize = { width: number; height: number }
 type Watch = { size?: ThumbnailSize; update: (near: boolean, space?: ThumbnailSize) => void }
 
-// One pair of observers per view regardless of transcript length.
-function thumbnailObservers() {
+// One pair of observers per scroller regardless of transcript length. The scroller
+// is the root: a margin of the page's viewport does not reach into a nested one.
+function thumbnailObservers(root: Element | null) {
   const watches = new Map<Element, Watch>()
   // content-visibility can report a zero rectangle once a row is offscreen.
   const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(entries => {
@@ -23,7 +24,7 @@ function thumbnailObservers() {
       }
       watch.update(isIntersecting, isIntersecting && image?.complete ? undefined : watch.size)
     }
-  }, { rootMargin: '300px' })
+  }, { root, rootMargin: '300px' })
 
   return (node: Element, update: Watch['update']) => {
     watches.set(node, { update })
@@ -36,15 +37,17 @@ function thumbnailObservers() {
       if (!watches.size) {
         visibility.disconnect()
         resize?.disconnect()
-        observe = undefined
+        observers.delete(root)
       }
     }
   }
 }
 
-let observe: ReturnType<typeof thumbnailObservers> | undefined
+const observers = new Map<Element | null, ReturnType<typeof thumbnailObservers>>()
 
 export function observeThumbnail(node: Element, update: Watch['update']) {
-  observe ??= thumbnailObservers()
+  const root = node.closest('.chat-panel')
+  let observe = observers.get(root)
+  if (!observe) observers.set(root, observe = thumbnailObservers(root))
   return observe(node, update)
 }
