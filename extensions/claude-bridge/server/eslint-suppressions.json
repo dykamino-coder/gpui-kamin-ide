@@ -9,11 +9,6 @@
       "count": 2
     }
   },
-  "src/core/auth/tokens.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 4
-    }
-  },
   "src/core/codex/app-server.test.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 3
@@ -126,7 +121,7 @@
   },
   "src/core/dashboard/controllers/account.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 5
+      "count": 2
     }
   },
   "src/core/dashboard/controllers/engines.test.ts": {
@@ -137,16 +132,6 @@
   "src/core/dashboard/controllers/stats-jsonl-download.test.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 4
-    }
-  },
-  "src/core/dashboard/controllers/stats.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 4
-    }
-  },
-  "src/core/dashboard/controllers/status.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
     }
   },
   "src/core/dashboard/helpers/system-info.ts": {
@@ -842,11 +827,6 @@
       "count": 1
     }
   },
-  "src/core/stats/database/crud.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 3
-    }
-  },
   "src/core/stats/database/dashboard-cache.test.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 1
@@ -855,11 +835,6 @@
   "src/core/stats/database/engine-costs.test.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 4
-    }
-  },
-  "src/core/stats/database/lifecycle.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 5
     }
   },
   "src/core/stats/database/rollup-engine.test.ts": {
@@ -882,7 +857,7 @@
   },
   "src/core/stats/jsonl-sweeper.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 13
+      "count": 6
     }
   },
   "src/core/stats/mcp-catalog.test.ts": {
