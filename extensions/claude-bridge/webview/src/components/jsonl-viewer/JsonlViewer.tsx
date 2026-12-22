@@ -41,9 +41,7 @@ import { chatAtBottom, tabWorking } from '../../signals/ui'
 import { foldHolding } from './turn-steps'
 import { turnBoundaryContext } from './turn-boundary-context'
 import { setShownFolds } from '../../signals/turn-steps'
-import { hideSystemLines, setHideSystemLines } from '../../signals/system-lines'
 import { displayRows, type DisplayRows } from './display-rows'
-import { FilteredEmptyState } from './FilteredEmptyState'
 import { EmptyState } from '../ui/EmptyState'
 import { replayProgressByTab, setReplayProgress } from '../../signals/replay-progress'
 import { markOpen } from '../../signals/open-timeline'
@@ -427,13 +425,12 @@ export function JsonlViewer(): JSX.Element {
   const model = getRenderModel(currentTabId ?? '', currentEntries, segs, segIdx, structureVersion)
   const { toolResults } = model
   const receipts = currentTabId && segIdx >= segs.length - 1 ? submissions.value.get(currentTabId) : undefined
-  const hideSys = hideSystemLines.value
   const working = currentTabId ? (tabWorking.value.get(currentTabId) ?? false) : false
   const display = displayRows(
-    model, currentEntries, receipts, hideSys, working, turnBoundaryContext(currentTabId), displayRef.current,
+    model, currentEntries, receipts, working, turnBoundaryContext(currentTabId), displayRef.current,
   )
   displayRef.current = display
-  const { hiddenSystemCount, hasPending, ver } = display
+  const { hasPending, ver } = display
   const timeline = useHistoryProjection(currentTabId ?? '', currentEntries, segs, segIdx, structureVersion, display, renderCap, segment?.toTs)
   const { rows: displayedEntries, folds } = timeline
   const viewport = useHistoryWindow(containerRef, reader, currentTabId ?? '', shownSegment, displayedEntries, renderCap, atBottom)
@@ -502,7 +499,7 @@ export function JsonlViewer(): JSX.Element {
     const raf = requestAnimationFrame(() => {
       const host = containerRef.current?.closest('.chat-panel') as HTMLElement | null | undefined
       if (!host) return
-      // Toggling system lines off can shrink content to fit the viewport without firing a scroll event.
+      // Folding steps can shrink content to fit the viewport without firing a scroll event.
       if (host.scrollHeight - host.scrollTop - host.clientHeight <= 1 && !chatAtBottom.peek()) {
         ;(window as any).__scrollChatToBottom?.()
       }
@@ -512,7 +509,7 @@ export function JsonlViewer(): JSX.Element {
     return () => {
       cancelAnimationFrame(raf)
     }
-  }, [currentTabId, segment, currentEntries, renderCap, loadingUnderway, hideSys, onNearTop, pageRetry])
+  }, [currentTabId, segment, currentEntries, renderCap, loadingUnderway, onNearTop, pageRetry])
 
   return (
     <>
@@ -692,9 +689,7 @@ export function JsonlViewer(): JSX.Element {
               }
             }
             if (prepared.length === 0) {
-              return (
-                <FilteredEmptyState hiddenCount={hiddenSystemCount} onShow={() => setHideSystemLines(false, bridge)} />
-              )
+              return <EmptyState title="No messages yet." />
             }
             const top = viewport.top(win.start)
             if (top) out.unshift(<div key="pad-top" aria-hidden="true" data-window-start={win.start} style={{ height: top }} />)

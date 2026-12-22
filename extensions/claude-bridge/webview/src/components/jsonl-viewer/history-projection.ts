@@ -25,7 +25,7 @@ export function useHistoryProjection(
     while (first > 0 && count < cap) {
       first--
       const model = getRenderModel(tab, entries, segs, first, version)
-      const page = displayRows(model, entries, undefined, live.hideSys, false, turnBoundaryContext(tab))
+      const page = displayRows(model, entries, undefined, false, turnBoundaryContext(tab))
       pages.push({ rows: page.rows, toTs: segs[first]?.ts ?? '' })
       count += page.rows.length
       for (const [key, fold] of page.folds) folds.set(key, fold)

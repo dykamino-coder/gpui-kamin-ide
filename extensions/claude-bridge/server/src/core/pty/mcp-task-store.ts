@@ -5,7 +5,7 @@ import path from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
 import { TaskAdmissionError, TaskPersistenceQueueError } from './mcp-task-admission'
 import { McpTaskIssuedIndex } from './mcp-task-issued-index'
-import { awaitBoth, prepareTask, taskFiles, unlinkIfPresent } from './mcp-task-files'
+import { awaitBoth, openTaskDirectory, prepareTask, taskFiles, temporaryName, unlinkIfPresent } from './mcp-task-files'
 import { taskResult } from './mcp-task-result'
 import { errorLog } from '../logging'
 import { commandRow, taskPending, type TaskRecord } from './mcp-task-record'
@@ -110,8 +110,7 @@ export class McpTaskStore {
   }
   private async load(): Promise<void> {
     if (!this.loaded) {
-      await fs.mkdir(this.directory, { recursive: true, mode: 0o700 })
-      for (const name of await fs.readdir(this.directory)) {
+      for (const name of await openTaskDirectory(this.directory)) {
         if (/^[a-f0-9-]{36}\.json$/.test(name)) this.unreadable.add(name)
         const owner = /^([a-f0-9-]{36})\.([a-f0-9]{64})\.(owner|settled)$/.exec(name)
         if (owner) {
@@ -518,7 +517,7 @@ export class McpTaskStore {
     const text = JSON.stringify(task)
     const size = this.admit(task, text)
     const file = path.join(this.directory, `${task.taskId}.json`)
-    const temporary = file + '.tmp'
+    const temporary = temporaryName(file)
     const newReservation = !this.reservationOwners.has(task.taskId)
     let published = false
     try {

@@ -217,14 +217,9 @@ export class SessionTab<S extends TabSocket = TabSocket> {
   set cachedJsonlEntries(value: ChatHistoryStore['cachedJsonlEntries']) { this.history.cachedJsonlEntries = value }
   get cachedSubagentEntries(): ChatHistoryStore['cachedSubagentEntries'] { return this.history.cachedSubagentEntries }
   set cachedSubagentEntries(value: ChatHistoryStore['cachedSubagentEntries']) { this.history.cachedSubagentEntries = value }
-  get jsonlKeys(): ChatHistoryStore['jsonlKeys'] { return this.history.jsonlKeys }
   get chatWindow(): ChatHistoryStore['chatWindow'] { return this.history.chatWindow }
-  get toolOrder(): ChatHistoryStore['toolOrder'] { return this.history.toolOrder }
-  set toolOrder(value: ChatHistoryStore['toolOrder']) { this.history.toolOrder = value }
   get cachedJsonlStatus(): ChatHistoryStore['cachedJsonlStatus'] { return this.history.cachedJsonlStatus }
   set cachedJsonlStatus(value: ChatHistoryStore['cachedJsonlStatus']) { this.history.cachedJsonlStatus = value }
-  get lastSegmentIndex(): ChatHistoryStore['lastSegmentIndex'] { return this.history.lastSegmentIndex }
-  set lastSegmentIndex(value: ChatHistoryStore['lastSegmentIndex']) { this.history.lastSegmentIndex = value }
   get streams(): ChatHistoryStore['streams'] { return this.history.streams }
   get batcher(): ChatHistoryStore['batcher'] { return this.history.batcher }
   set batcher(value: ChatHistoryStore['batcher']) { this.history.batcher = value }
@@ -232,8 +227,6 @@ export class SessionTab<S extends TabSocket = TabSocket> {
   private set permissionMode(value: TabPermissions['permissionMode']) { this.permissions.permissionMode = value }
   get permissionChoice(): TabPermissions['permissionChoice'] { return this.permissions.permissionChoice }
   set permissionChoice(value: TabPermissions['permissionChoice']) { this.permissions.permissionChoice = value }
-  get permissionResetNotice(): TabPermissions['permissionResetNotice'] { return this.permissions.permissionResetNotice }
-  set permissionResetNotice(value: TabPermissions['permissionResetNotice']) { this.permissions.permissionResetNotice = value }
   get appliedPermissionChoice(): TabPermissions['appliedPermissionChoice'] { return this.permissions.appliedPermissionChoice }
   set appliedPermissionChoice(value: TabPermissions['appliedPermissionChoice']) { this.permissions.appliedPermissionChoice = value }
   private readonly activity = new SessionActivity()
@@ -318,10 +311,6 @@ export class SessionTab<S extends TabSocket = TabSocket> {
   }
   get engine(): TabEngine['engine'] { return this.tabEngine.engine }
   set engine(value: TabEngine['engine']) { this.tabEngine.engine = value }
-  get pendingModel(): TabEngine['pendingModel'] { return this.tabEngine.pendingModel }
-  set pendingModel(value: TabEngine['pendingModel']) { this.tabEngine.pendingModel = value }
-  get chosenModel(): TabEngine['chosenModel'] { return this.tabEngine.chosenModel }
-  set chosenModel(value: TabEngine['chosenModel']) { this.tabEngine.chosenModel = value }
 
   private rendererMuted = false
   private rendererShown = false
@@ -828,8 +817,6 @@ export class SessionTab<S extends TabSocket = TabSocket> {
   get unsentPick(): TabEngine['unsentPick'] { return this.tabEngine.unsentPick }
   set unsentPick(value: TabEngine['unsentPick']) { this.tabEngine.unsentPick = value }
   updateBasePrompt(): void { return this.tabEngine.updateBasePrompt() }
-  get switchUndo(): TabEngine['switchUndo'] { return this.tabEngine.switchUndo }
-  set switchUndo(value: TabEngine['switchUndo']) { this.tabEngine.switchUndo = value }
   settleEngineSwitch(ok: boolean): void { return this.tabEngine.settleEngineSwitch(ok) }
   getEngine(): AgentEngine { return this.tabEngine.getEngine() }
 
@@ -837,8 +824,6 @@ export class SessionTab<S extends TabSocket = TabSocket> {
   private engineModes(): AgentEngineInfo['modes'] { return this.tabEngine.engineModes() }
   requestCodexModels(): void { return this.tabEngine.requestCodexModels() }
   requestEngineModels(engine: AgentEngine, preferences = false, hold = false): boolean { return this.tabEngine.requestEngineModels(engine, preferences, hold) }
-  get heldModelLists(): TabEngine['heldModelLists'] { return this.tabEngine.heldModelLists }
-  set heldModelLists(value: TabEngine['heldModelLists']) { this.tabEngine.heldModelLists = value }
   setDefaultEngine(engine: AgentEngine): void { return this.tabEngine.setDefaultEngine(engine) }
   noteSessionEngine(engine: AgentEngine | undefined, model: string | undefined): void { return this.tabEngine.noteSessionEngine(engine, model) }
 
@@ -860,8 +845,6 @@ export class SessionTab<S extends TabSocket = TabSocket> {
   async loadOlderPage(beforePos: number, count: number, range?: HistoryRange): Promise<void> { return this.history.loadOlderPage(beforePos, count, range) }
   loadBoundaries(): void { return this.history.loadBoundaries() }
   loadSegment(fromTs: string, toTs: string): void { return this.history.loadSegment(fromTs, toTs) }
-  get selectedSubagent(): ChatHistoryStore['selectedSubagent'] { return this.history.selectedSubagent }
-  set selectedSubagent(value: ChatHistoryStore['selectedSubagent']) { this.history.selectedSubagent = value }
   selectSubagent(agentId: string | null): void { return this.history.selectSubagent(agentId) }
   requestJsonlDownload(target: string, agentId?: string): Promise<DownloadResult> { return this.history.requestJsonlDownload(target, agentId) }
 

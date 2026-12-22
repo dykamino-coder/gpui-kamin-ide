@@ -234,3 +234,54 @@ it('overlaps independent reservation and payload writes but waits for both befor
   expect(closed).toBe(true)
   expect(await fs.readdir(directory)).toEqual([])
 })
+
+it('lets two stores write one record at the same time', async () => {
+  const { owner, taskId } = await store.create('owner', 'Bash', {})
+  const other = new McpTaskStore(directory)
+  await other.working()
+  // Both have written their temporary file before either publishes it. The
+  // renames take turns: Windows refuses two at once onto one file.
+  const rename = fs.rename.bind(fs)
+  let waiting = 0
+  let bothWritten!: () => void
+  let turn = new Promise<void>((resolve) => {
+    bothWritten = resolve
+  })
+  vi.spyOn(fs, 'rename').mockImplementation((from, to) => {
+    if (++waiting === 2) bothWritten()
+    const mine = turn.then(() => rename(from, to))
+    turn = mine.catch(() => {})
+    return mine
+  })
+  const names = ['first', 'second']
+  const saved = await Promise.allSettled(
+    [store, other].map((current, i) =>
+      current.update(owner, taskId, (task) => {
+        task.input = { command: names[i] }
+      }),
+    ),
+  )
+  expect(saved.map((result) => result.status)).toEqual(['fulfilled', 'fulfilled'])
+  const record = JSON.parse(await fs.readFile(path.join(directory, `${taskId}.json`), 'utf8'))
+  expect(names).toContain(record.input.command)
+  expect((await fs.readdir(directory)).filter((name) => name.endsWith('.tmp'))).toEqual([])
+})
+
+it('removes what a stopped write left behind, but not a write in progress', async () => {
+  const { taskId } = await store.create('owner', 'Bash', {})
+  const leave = async (name: string, ageMs: number) => {
+    const file = path.join(directory, name)
+    await fs.writeFile(file, '{}')
+    const time = (Date.now() - ageMs) / 1000
+    await fs.utimes(file, time, time)
+  }
+  const day = 86_400_000
+  await leave(`${taskId}.json.tmp`, day) // the name before unique ones
+  await leave(`${taskId}.json.1.0-a.tmp`, day)
+  await leave(`${taskId}.json.1.0-b.tmp`, 0)
+  await leave('unrelated.tmp', day)
+  await new McpTaskStore(directory).working()
+  expect((await fs.readdir(directory)).filter((name) => name.endsWith('.tmp')).sort()).toEqual(
+    [`${taskId}.json.1.0-b.tmp`, 'unrelated.tmp'].sort(),
+  )
+})

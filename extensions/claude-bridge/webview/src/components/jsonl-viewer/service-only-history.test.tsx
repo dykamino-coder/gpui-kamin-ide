@@ -15,19 +15,15 @@ const bridgeMock = vi.hoisted(() => ({
 
 vi.mock('../../hooks/useBridge', () => ({ useBridge: () => bridgeMock }))
 
-import { FilteredEmptyState } from './FilteredEmptyState'
 import { JsonlViewer } from './JsonlViewer'
 import { activeTabId, tabs } from '../../signals/tabs'
 import { appendJsonlEntries, clearJsonlEntries, jsonlEntriesByTab } from '../../signals/jsonl'
-import { hideSystemLines, resetHideSystemLinesState } from '../../signals/system-lines'
 import type { JsonlEntryData } from '../../types/jsonl'
 
 const root = document.createElement('div')
 
 beforeEach(() => {
   storage.clear()
-  resetHideSystemLinesState()
-  bridgeMock.setLayout.mockClear()
   activeTabId.value = null
   tabs.value = []
   jsonlEntriesByTab.value = new Map()
@@ -39,33 +35,7 @@ afterEach(() => {
   act(() => render(null, root))
 })
 
-describe('FilteredEmptyState', () => {
-  it('shows hidden-lines notice with Show action when hiddenCount > 0', () => {
-    const onShow = vi.fn()
-    act(() => render(<FilteredEmptyState hiddenCount={3} onShow={onShow} />, root))
-
-    expect(root.textContent).toContain('3 system lines hidden')
-    expect(root.textContent).not.toContain('No messages yet.')
-    const btn = root.querySelector('button')!
-    expect(btn.textContent).toBe('Show')
-    act(() => btn.click())
-    expect(onShow).toHaveBeenCalledOnce()
-  })
-
-  it('uses singular wording for 1 hidden system line', () => {
-    act(() => render(<FilteredEmptyState hiddenCount={1} onShow={() => {}} />, root))
-    expect(root.textContent).toContain('1 system line hidden')
-  })
-
-  it('shows the empty status when no system lines are hidden', () => {
-    act(() => render(<FilteredEmptyState hiddenCount={0} onShow={() => {}} />, root))
-
-    expect(root.textContent).toBe('No messages yet.')
-    expect(root.querySelector('button')).toBeNull()
-  })
-})
-
-describe('JsonlViewer filtered-empty state', () => {
+describe('a chat with service records only', () => {
   it('keeps service-only history in one expandable step block', () => {
     const hookRow = (uuid: string, ord: number): JsonlEntryData =>
       ({
@@ -84,7 +54,6 @@ describe('JsonlViewer filtered-empty state', () => {
 
     act(() => render(<JsonlViewer />, root))
 
-    expect(hideSystemLines.value).toBe(true)
     expect(root.textContent).toContain('2 system events')
     expect(root.textContent).not.toContain('No messages yet.')
 
