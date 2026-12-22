@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
+import { fixtureEvidence, writeFixture } from '../acceptance/fixture-evidence.mjs'
 import { chromium } from 'playwright'
 import { previewFixture } from './fixtures/preview-fixture.mjs'
 
@@ -33,11 +34,11 @@ async function setup(t) {
     client.onSessionRestarted((id, data) => log.push([id, 'result', data.engine ?? data.engineNotice ?? data.effort]))
     return (await window.kaminBridge.listTabs())[0].id
   })
-  return { fixture, page, send, tab, sessionId }
+  return { fixture, browser, page, send, tab, sessionId }
 }
 
 test('browser SDK and the workspace page share draft revisions and queue receipts', { timeout: 30000 }, async t => {
-  const { fixture, page, send, tab } = await setup(t)
+  const { fixture, browser, page, send, tab } = await setup(t)
   const text = 'SDK queue sample'
   const saved = await page.evaluate(async ({ tab, text }) => {
     const client = window.sdk
@@ -50,8 +51,14 @@ test('browser SDK and the workspace page share draft revisions and queue receipt
     const conflict = await client.updateWorkspaceDraft(tab, initial.revision, { text: 'stale', attachments: [] })
     return [next.accepted, conflict.accepted, (await client.getWorkspaceDraft(tab)).value.text]
   }, { tab, text })
-  assert.deepEqual(saved, [true, false, text])
-  await page.waitForFunction(value => document.querySelector('#prompt-input')?.value === value, text)
+  const evidence = fixtureEvidence('sdk-engines', {
+    revisions: { ids: ['api:getWorkspaceDraft', 'api:updateWorkspaceDraft'],
+      assertion: 'The SDK accepts the current draft revision, rejects a stale write and the page sees the same text.' },
+  })
+  await evidence.prove('revisions', async () => {
+    assert.deepEqual(saved, [true, false, text])
+    await page.waitForFunction(value => document.querySelector('#prompt-input')?.value === value, text)
+  })
   send({ type: 'session:submission', id: '', capable: true, retryable: false })
   await page.evaluate(({ tab, text }) => window.sdk.submitPrompt(tab, text, 'test-queue', { text, attachments: [] }), { tab, text })
   const prompt = await fixture.wait(f => f.type === 'session:submitText' && f.submissionId === 'test-queue')
@@ -63,11 +70,12 @@ test('browser SDK and the workspace page share draft revisions and queue receipt
   assert.equal(action.action, 'cancel')
   send({ type: 'session:submission', id: 'test-queue', text, state: 'cancelled', actions: [] })
   await page.waitForFunction(() => window.receipts.at(-1)?.state === 'cancelled')
+  await writeFixture(t, browser, 'sdk-drafts', { checks: evidence.finish() })
   await page.evaluate(() => window.sdk.disconnect())
 })
 
 test('browser SDK keeps one tab through engine changes, effort updates and refusal', { timeout: 30000 }, async t => {
-  const { fixture, page, send, tab, sessionId } = await setup(t)
+  const { fixture, browser, page, send, tab, sessionId } = await setup(t)
   const observed = (...args) => page.waitForFunction(expected =>
     window.switchLog.some(row => JSON.stringify(row) === JSON.stringify(expected)), [tab, ...args])
   const command = async (fn, args, type) => {
@@ -98,7 +106,14 @@ test('browser SDK keeps one tab through engine changes, effort updates and refus
   send({ type: 'session:engine-switch-failed', error: 'fixture refusal' })
   await observed('result', 'Could not switch the agent: fixture refusal')
   const progress = await page.evaluate(() => window.switchLog.filter(row => row[1] === 'progress'))
-  assert.deepEqual(progress, Array(3).fill([tab, 'progress', 'handover']))
+  const evidence = fixtureEvidence('sdk-engines', {
+    progress: { ids: ['api:onEngineSwitchProgress', 'event:engine-switch-progress'],
+      assertion: 'The SDK receives one handover step per engine change on its original tab.' },
+  })
+  await evidence.prove('progress', async () => {
+    assert.deepEqual(progress, Array(3).fill([tab, 'progress', 'handover']))
+  })
   assert.equal(await page.evaluate(id => window.kaminBridge.getTabModel(id), tab), 'claude-opus-5-6')
+  await writeFixture(t, browser, 'sdk-progress', { checks: evidence.finish() })
   await page.evaluate(() => window.sdk.disconnect())
 })
