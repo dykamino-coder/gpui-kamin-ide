@@ -15,6 +15,7 @@ import { resolveHost } from './host-resolver'
 /** Map<sessionId, Map<hookId, RegisteredHook>>. */
 const bySession: Map<string, Map<string, RegisteredHook>> = new Map()
 runtimeCounter('hookSessions', () => bySession.size)
+runtimeCounter('hookHandlers', () => [...bySession.values()].reduce((sum, hooks) => sum + hooks.size, 0))
 
 /** The chat ended: its hooks go, and with them what the model was told about them and its MCP servers. */
 export function clearSession(sessionId: string): void {
@@ -24,6 +25,11 @@ export function clearSession(sessionId: string): void {
 
 export function getHook(sessionId: string, hookId: string): RegisteredHook | undefined {
   return bySession.get(sessionId)?.get(hookId)
+}
+
+/** Handlers registered for the session (health journal). */
+export function sessionHookCount(sessionId: string): number {
+  return bySession.get(sessionId)?.size ?? 0
 }
 
 export function listSession(sessionId: string): RegisteredHook[] {

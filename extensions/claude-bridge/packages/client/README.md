@@ -116,8 +116,8 @@ after it ends. The rest are HTTP keep-alive connections:
   for at most 600 s by default, and the 2-minute usage refresh reuses it
   before then, so the pool stays at its two connections.
 - Clients on the Windows side of the port forward (podman gateway): 6
-  connections held idle by their callers. The server keeps an idle inbound
-  connection for up to 2 h (`keepAliveTimeout`, `server/src/index.ts`).
+  connections held idle by their callers. These builds kept an idle inbound
+  connection for 2 h; now 11 minutes (`server/src/core/server/http-timeouts.ts`).
 - The workspace host's 2 connections to the server, which it closed after
   about 15 minutes idle.
 

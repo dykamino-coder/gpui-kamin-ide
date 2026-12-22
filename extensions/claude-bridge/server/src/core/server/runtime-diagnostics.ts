@@ -4,6 +4,7 @@ import { monitorEventLoopDelay, performance } from 'node:perf_hooks'
 import { getHeapStatistics } from 'node:v8'
 import { logger } from '../logger'
 import type { PtySession } from '../types/pty'
+import { sessionHookCount } from '../hooks/registry'
 import { sessionChunkStats } from '../pty/chunk-stats'
 import { activePtyCount } from '../pty/active-ptys'
 import { ptyWorkDiagnostics } from '../pty/pty-work'
@@ -72,6 +73,7 @@ export function runtimeDiagnostics(sessions: readonly PtySession[], handles = ac
     sessions: sessions.map((s) => ({
       id: s.id,
       chunks: sessionChunkStats(s) ?? null,
+      hookHandlers: sessionHookCount(s.id),
       buffers: {
         outputLines: s.outputBuffer?.length ?? 0,
         // The existing counter counts UTF-16 code units, excluding line separators.
@@ -99,7 +101,13 @@ export function logRuntimeResources(runtime: ReturnType<typeof runtimeDiagnostic
       structures,
       children,
       sessionCounts,
-      sessions: runtime.sessions.map(({ buffers, work, chunks }, index) => ({ index, buffers, work, chunks })),
+      sessions: runtime.sessions.map(({ buffers, work, chunks, hookHandlers }, index) => ({
+        index,
+        buffers,
+        work,
+        chunks,
+        hookHandlers,
+      })),
     }),
   )
 }
