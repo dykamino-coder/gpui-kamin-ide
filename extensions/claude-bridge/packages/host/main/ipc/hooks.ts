@@ -12,6 +12,7 @@ import { readJsonObject, writeJsonAtomic } from '../json-settings'
 import { bridgeStatePath } from '../bridge-state'
 import { getHookApprovalReviewMarker, listPendingHookApprovals } from './plugins/handlers-install'
 import { readEffectivePluginManifestSync } from '../plugin-helpers'
+import { installedPluginsFile } from '../plugins/installed'
 import { findPluginManifest } from '../plugins/manifest-file'
 import { forceSync, type ForceSyncContext as HooksIpcContext } from '../sync/force-sync'
 import { homeSyncSettings } from '../sync/home-sync'
@@ -67,8 +68,7 @@ function readHooksAtPath(filePath: string): Record<string, MinimalMatcher[]> | n
 
 function loadEnabledPluginsHost(): Array<{ pluginId: string; installPath: string }> {
   try {
-    const installedFile = path.join(os.homedir(), '.claude', 'plugins', 'installed_plugins.json')
-    const parsed = readJsonObject(installedFile)
+    const parsed = readJsonObject(installedPluginsFile())
     let enabledMap: Record<string, boolean> = {}
     try {
       enabledMap = readJsonObject(USER_SETTINGS).enabledPlugins ?? {}
@@ -201,22 +201,16 @@ export function registerHooksIPC(ctx: HooksIpcContext): void {
 
   // ── Library templates (static catalog from bridge). ──
   ipcMain.handle('hooks:get-library', async () => {
-    try {
-      const r = await bridgeCall(ctx, 'hooks.library')
-      return r.ok ? r.data : { templates: [] }
-    } catch {
-      return { templates: [] }
-    }
+    const r = await bridgeCall(ctx, 'hooks.library')
+    if (!r.ok) throw new Error('Could not load hook library data')
+    return r.data
   })
 
   // ── Audit log — recent executions ──
   ipcMain.handle('hooks:get-log', async (_e: IpcMainInvokeEvent, limit: number = 200) => {
-    try {
-      const r = await bridgeCall(ctx, 'hooks.log', { query: { limit } })
-      return r.ok ? r.data : { entries: [] }
-    } catch {
-      return { entries: [] }
-    }
+    const r = await bridgeCall(ctx, 'hooks.log', { query: { limit } })
+    if (!r.ok) throw new Error('Could not load hook log data')
+    return r.data
   })
 
   ipcMain.handle('hooks:clear-log', async () => {
@@ -231,12 +225,9 @@ export function registerHooksIPC(ctx: HooksIpcContext): void {
 
   // ── Currently active in a session (registry). ──
   ipcMain.handle('hooks:active', async (_e, sessionId: string) => {
-    try {
-      const r = await bridgeCall(ctx, 'hooks.active', { params: { sessionId } })
-      return r.ok ? r.data : { hooks: [] }
-    } catch {
-      return { hooks: [] }
-    }
+    const r = await bridgeCall(ctx, 'hooks.active', { params: { sessionId } })
+    if (!r.ok) throw new Error('Could not load hook active data')
+    return r.data
   })
 
   // ── Install a Library template into user settings.json ──

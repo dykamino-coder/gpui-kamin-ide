@@ -2,11 +2,15 @@
 // (Sprint 5 / Stage E1).
 
 import type { JSX } from 'preact'
+import { hookSupportRow, isHookEvent } from '@kamin/bridge-contracts/hook-events'
+import { HookEventSupport } from './HookEventSupport'
+import { eventDescription, matchDescription } from './hook-display'
 import { EventChip, TypeChip, HostChip, SourceChip, resolveDisplayHost } from './HookChips'
 
 export interface FlatHookHandler {
   type: string
   command?: string
+  args?: string[]
   prompt?: string
   url?: string
   host?: string
@@ -16,6 +20,8 @@ export interface FlatHookHandler {
 }
 
 export interface FlatHook {
+  id?: string
+  effectiveHost?: 'local' | 'server' | 'http'
   event: string
   matcherIdx: number
   matcher?: string
@@ -34,9 +40,9 @@ interface Props {
 
 function Field({ label, value, mono }: { label: string; value: string; mono?: boolean }): JSX.Element {
   return (
-    <div style="display:grid;grid-template-columns:160px 1fr;gap:var(--space-3);align-items:baseline">
+    <div style="display:grid;grid-template-columns:minmax(80px, 30%) minmax(0,1fr);gap:var(--space-3);align-items:baseline">
       <span style="font-size:var(--fs-sm);color:var(--text-secondary);font-weight:600">{label}</span>
-      <span style={`font-size:var(--fs-base);color:var(--text-primary)${mono ? ';font-family:var(--font-mono);word-break:break-all' : ''}`}>{value}</span>
+      <span style={`overflow-wrap:anywhere;font-size:var(--fs-base);color:var(--text-primary)${mono ? ';font-family:var(--font-mono);word-break:break-all' : ''}`}>{value}</span>
     </div>
   )
 }
@@ -63,17 +69,19 @@ export function HookDetail({ fh, editable, showTest, onToggleTest, onEdit, onDel
     <div style="display:flex;flex-direction:column;gap:var(--space-4);padding:var(--space-4) var(--space-5);height:100%;overflow-y:auto">
       <header style="display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap">
         <EventChip event={fh.event} />
-        {fh.matcher && <span style="font-size:var(--fs-xs);padding:1px 8px;border-radius:999px;background:var(--tint-yellow-medium);color:var(--accent-yellow);font-family:var(--font-mono)">{fh.matcher}</span>}
         <TypeChip type={handler.type} />
-        <HostChip host={resolveDisplayHost(fh.event, fh.matcher, handler) as any} />
+        <HostChip host={fh.effectiveHost ?? resolveDisplayHost(fh.event, fh.matcher, handler)} />
         <SourceChip source={fh.source} />
       </header>
 
+      <Field label="When" value={eventDescription(fh.event)} />
+      <Field label="Applies to" value={matchDescription(fh.event, fh.matcher)} />
+      {fh.matcher && <Field label="Matcher" value={fh.matcher} mono />}
       <Field label="Source" value={sourceLabel} mono />
       {handler.shell && handler.type === 'command' && <Field label="Shell" value={handler.shell} />}
       <Field label="Timeout" value={`${handler.timeout ?? 600}s`} />
       {handler.if && <Field label="If condition" value={handler.if} mono />}
-      {handler.host && handler.type === 'command' && <Field label="Where runs" value={handler.host} />}
+      {handler.host && handler.type === 'command' && <Field label="Configured host" value={handler.host} />}
 
       <div>
         <div style="font-size:var(--fs-sm);color:var(--text-secondary);font-weight:600;margin-bottom:6px">
@@ -86,6 +94,16 @@ export function HookDetail({ fh, editable, showTest, onToggleTest, onEdit, onDel
           border:1px solid var(--bg-surface);
         ">{summary}</pre>
       </div>
+
+      {handler.type === 'command' && !!handler.args?.length && (
+        <Field label="Arguments" value={JSON.stringify(handler.args)} mono />
+      )}
+      {isHookEvent(fh.event) && (
+        <div style="font-size:var(--fs-sm);color:var(--text-secondary)">
+          <h4 style="margin:0 0 6px">Event support</h4>
+          <HookEventSupport cells={hookSupportRow(fh.event)} />
+        </div>
+      )}
 
       {!editable && (
         <div data-hook-read-only style="font-size:var(--fs-sm);color:var(--text-secondary);line-height:var(--lh-base)">

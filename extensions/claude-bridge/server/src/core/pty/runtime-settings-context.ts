@@ -25,7 +25,9 @@ export const CODEX_RUNTIME_TEXT: EngineRuntimeText = {
   cli: 'Codex',
   settingsHome: '~/.codex',
   discovery:
-    'In code mode, look a tool up in ALL_TOOLS by its exact name (`ALL_TOOLS.filter(t => t.name === "mcp__bridge__Read")`) and print only the entries you will call; never filter by description words. Call known tools in the same exec when possible. Otherwise use tool_search for deferred tools.',
+    'Connector tools may have bare operation names. In code mode, check `ALL_TOOLS.map(t => t.name)` for relevant operations (for GitHub, `get_commit` or `list_pull_requests`) before reporting a missing connector or starting a login. ' +
+    'Check the provider in the exact tool definition before calling a shared name like `create_branch`. ' +
+    'Look a tool up in ALL_TOOLS by its exact name (`ALL_TOOLS.filter(t => t.name === "mcp__bridge__Read")`) and print only the entries you will call; never filter by description words. Call known tools in the same exec when possible. Otherwise use tool_search for deferred tools.',
   nativeAgents: 'agent tools',
   report: 'to the parent through the available native agent channel',
   ask: '`mcp__bridge_interactive__AskUserQuestion`',
