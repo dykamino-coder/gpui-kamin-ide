@@ -64,6 +64,7 @@ it('reports every field the converted subagent goes without', () => {
 it.each([
   ['disallowedTools: Bash(git push *), Write', { deny: ['Bash', 'Write'] }],
   ['tools: Read, mcp__user-tools__Bash(git add *, git rm *)', { allow: ['Read', 'Bash'], deny: [] }],
+  ['disallowedTools: Bash(git, Write', { deny: ['Bash', 'Write'] }],
   ['tools: Read Write\ndisallowedTools: [Write]', { allow: ['Read', 'Write'], deny: ['Write'] }],
 ])('gives the subagent exactly the reported limit: %s', (frontmatter, limit) => {
   const { tools } = converted(frontmatter)

@@ -3,7 +3,7 @@
 // (sync/plugin-compatibility.ts) both ask here, so the view cannot promise a
 // field or a tool limit the subagent does not get.
 import { CLAUDE_AGENT_FIELDS } from '../codex/agent-roles'
-import { agentToolNames, type ToolLimit } from '../engine/agent-tool-names'
+import { agentPatternNotes, agentToolNames, type ToolLimit } from '../engine/agent-tool-names'
 import { engineDescriptor } from '../engine/engines'
 
 const REASONS: Record<string, string> = {
@@ -20,9 +20,12 @@ export function antigravityAgentReport(meta: Record<string, unknown>): { limit?:
   const deny = agentToolNames(meta.disallowedTools, 'disallowedTools', prefixes) ?? []
   return {
     ...(allow || deny.length ? { limit: { ...(allow ? { allow } : {}), deny } } : {}),
-    notCarried: CLAUDE_AGENT_FIELDS.filter((key) => meta[key] !== undefined && meta[key] !== null)
-      .filter((key) => key !== 'model' || String(meta.model).trim() !== 'inherit')
-      .map((key) => `${key} (${REASONS[key] ?? NOT_PASSED})`),
+    notCarried: [
+      ...CLAUDE_AGENT_FIELDS.filter((key) => meta[key] !== undefined && meta[key] !== null)
+        .filter((key) => key !== 'model' || String(meta.model).trim() !== 'inherit')
+        .map((key) => `${key} (${REASONS[key] ?? NOT_PASSED})`),
+      ...agentPatternNotes(meta),
+    ],
   }
 }
 
