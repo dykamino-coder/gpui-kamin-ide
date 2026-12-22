@@ -60231,9 +60231,9 @@ function syncProjectData(serverUrl, token, projectPath, options) {
   return publishSync(syncTarget(serverUrl, token), { projectPath, collect: (budget) => projectData(projectPath, budget), force: options?.force });
 }
 async function refreshComponents(serverUrl, token, cwd) {
-  const uploads = [syncUserData(serverUrl, token, { force: true })];
-  if (cwd) uploads.push(syncProjectData(serverUrl, token, cwd, { force: true }));
-  for (const result of await Promise.all(uploads)) {
+  const uploads2 = [syncUserData(serverUrl, token, { force: true })];
+  if (cwd) uploads2.push(syncProjectData(serverUrl, token, cwd, { force: true }));
+  for (const result of await Promise.all(uploads2)) {
     if (!result.ok) throw new Error(result.error ?? "Component publication failed");
   }
 }
@@ -60985,9 +60985,9 @@ var TabManager = class {
     if (!config.serverUrl || !config.token) return false;
     try {
       const options = { force: fresh };
-      const uploads = [syncUserData(config.serverUrl, config.token, options)];
-      if (config.cwd) uploads.push(syncProjectData(config.serverUrl, config.token, config.cwd, options));
-      const results = await Promise.allSettled(uploads);
+      const uploads2 = [syncUserData(config.serverUrl, config.token, options)];
+      if (config.cwd) uploads2.push(syncProjectData(config.serverUrl, config.token, config.cwd, options));
+      const results = await Promise.allSettled(uploads2);
       return results.every((result) => result.status === "fulfilled" && result.value.ok);
     } catch {
       console.warn("[Bridge] Tab configuration sync failed");
@@ -65119,7 +65119,17 @@ function reviewedHashes(pluginId, stored, hashes, seen) {
   if (seen) assertSeen(pluginId, seen.approved, Array.isArray(stored) ? stored : []);
   return [...new Set(hashes)];
 }
-async function listPendingHookApprovals() {
+var uploads = /* @__PURE__ */ new Set();
+async function trackHookUpload(upload) {
+  uploads.add(upload);
+  try {
+    return await upload;
+  } finally {
+    uploads.delete(upload);
+  }
+}
+async function listPendingHookApprovals(uploaded = false) {
+  if (uploaded) await Promise.allSettled(uploads);
   const pending6 = await Promise.all((await listEnabledInstalledPlugins()).map((plugin) => getPendingHookApproval(plugin.key, plugin.installPath)));
   return pending6.filter((entry) => entry !== null);
 }
@@ -65475,7 +65485,7 @@ function registerHooksIPC(ctx) {
       return hookFailure(err);
     }
   });
-  ipcMain.handle("hooks:list-pending-plugin-approvals", async () => listPendingHookApprovals());
+  ipcMain.handle("hooks:list-pending-plugin-approvals", async (_e, opts) => listPendingHookApprovals(opts?.uploaded === true));
   ipcMain.handle("hooks:get-plugin-approval", async (_e, pluginId) => {
     try {
       const hashes = readJsonObject(bridgeStatePath("plugin-hook-approvals.json"))[pluginId];
@@ -65494,7 +65504,7 @@ function registerHooksIPC(ctx) {
       announceHookReview(pluginId);
       const cfg = ctx.configStore.get();
       if (!cfg?.serverUrl || !cfg.token) return { ok: true };
-      const result = await forceSync(ctx);
+      const result = await trackHookUpload(forceSync(ctx));
       if (!result.ok) return { ok: false, error: "Saved locally. " + result.error };
       announceHookReview(pluginId);
       const { enabled, off } = homeSyncSettings();

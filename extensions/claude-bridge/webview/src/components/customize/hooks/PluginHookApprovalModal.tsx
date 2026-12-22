@@ -59,14 +59,14 @@ function showRestartNotice(pluginId: string): void {
  *  when asked by name. */
 export function PluginHookApprovalModal({ requestedOnly = false }: { requestedOnly?: boolean } = {}): JSX.Element | null {
   const bridge = useBridge()
-  const [queue, setQueue, reread] = useHookApprovalQueue(requestedOnly)
+  const [queue, setQueue, reread, known] = useHookApprovalQueue(requestedOnly)
   const pending = queue[0] ?? null
   const [selection, setSelection] = useState<SelectionState>({ approvalKey: '', hashes: new Set() })
   const [savingId, setSavingId] = useState<string | null>(null)
   const saving = pending !== null && savingId === pending.pluginId
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set())
   const dialogRef = useRef<HTMLDivElement>(null)
-  const hasPending = pending !== null
+  const open = pending !== null && known // closed, with its selection kept, until a page just shown has read the queue
   const pendingApprovalKey = pending
     ? approvalSelectionKey(pending.pluginId, pending.hooks, pending.approvedHashes ?? [])
     : ''
@@ -83,7 +83,7 @@ export function PluginHookApprovalModal({ requestedOnly = false }: { requestedOn
   }, [pendingApprovalKey])
 
   useLayoutEffect(() => {
-    if (!hasPending) return
+    if (!open) return
     // One focus session spans the entire queue. Switching its head must not
     // restore/re-capture a button in the preceding dialog as the return target.
     const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
@@ -98,13 +98,13 @@ export function PluginHookApprovalModal({ requestedOnly = false }: { requestedOn
       document.removeEventListener('focusin', keepFocusInDialog)
       if (previousFocus?.isConnected) previousFocus.focus()
     }
-  }, [hasPending])
+  }, [open])
 
   useLayoutEffect(() => {
     if (pendingApprovalKey) dialogRef.current?.focus()
-  }, [pendingApprovalKey])
+  }, [pendingApprovalKey, open])
 
-  if (!pending) return null
+  if (!open) return null
 
   async function save(hashes: string[], failure: string): Promise<void> {
     if (!pending) return

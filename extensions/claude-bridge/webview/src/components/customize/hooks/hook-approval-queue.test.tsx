@@ -138,11 +138,11 @@ it('shows what waits now when its page is shown after a missed event', async () 
   const { PluginHookApprovalModal } = await import('./PluginHookApprovalModal')
   act(() => { render(<PluginHookApprovalModal />, container) })
   await settle()
-  const [first, second] = [listed[0]!, listed[1]!]
+  const second = listed[1]!
   showPage(false)
   listed = [second] // the first is approved on the Compatibility page; no event comes here
   await settle()
-  expect(title()).toBe(`Allow hooks from ${first.pluginId}?`)
+  expect(title()).toBeNull()
   showPage(true)
   await settle()
   expect(title()).toBe(`Allow hooks from ${second.pluginId}?`)
@@ -185,4 +185,36 @@ it('keeps a review asked for while the list is being read', async () => {
   answer([]) // read before the plugin was installed
   await settle()
   expect(title()).toBe('Allow hooks from late@local?')
+})
+it('never draws the review of before the page was hidden, and keeps the selection of one that still waits', async () => {
+  const { PluginHookApprovalModal } = await import('./PluginHookApprovalModal')
+  act(() => { render(<PluginHookApprovalModal />, container) })
+  await settle()
+  const [first, second] = [listed[0]!, listed[1]!]
+  const drawn: Array<string | null> = []
+  const observer = new MutationObserver(() => { drawn.push(title()) })
+  const box = () => container.querySelector<HTMLInputElement>('input[type="checkbox"]')!
+  await act(async () => { box().click() })
+
+  showPage(false)
+  await settle()
+  expect(title()).toBeNull() // what the first frame after showing has
+  showPage(true)
+  await settle()
+  expect(title()).toBe(`Allow hooks from ${first.pluginId}?`)
+  expect(box().checked).toBe(true)
+
+  showPage(false)
+  await settle()
+  listed = [second]
+  let answer!: () => void
+  window.kaminBridge.hooksListPendingPluginApprovals = () => new Promise(resolve => { answer = () => resolve(listed) })
+  observer.observe(container, { childList: true, subtree: true, characterData: true })
+  showPage(true)
+  await settle()
+  expect(title()).toBeNull()
+  answer()
+  await settle()
+  observer.disconnect()
+  expect(new Set(drawn)).toEqual(new Set([`Allow hooks from ${second.pluginId}?`]))
 })
