@@ -30,6 +30,8 @@ export interface PresetDefinition {
   apply: (ctx: PresetContext) => void
 }
 
+export const GITHUB_INSTALL = 'kamin:github-mcp-server'
+
 export const PRESETS: PresetDefinition[] = [
   {
     key: 'figma',
@@ -99,12 +101,12 @@ export const PRESETS: PresetDefinition[] = [
     apply: (ctx) => {
       ctx.setName('github')
       ctx.setType('stdio')
-      ctx.setCommand('kamin:github-mcp-server')
+      ctx.setCommand(GITHUB_INSTALL)
       ctx.setArgs('stdio,--read-only')
       ctx.setEnv(JSON.stringify({
         GITHUB_OAUTH_SCOPES: 'repo,read:user',
         GITHUB_TOOLSETS: 'context,repos,pull_requests,issues,actions',
-      }, null, 2))
+      }))
       ctx.setUseOAuth(false)
     },
   },

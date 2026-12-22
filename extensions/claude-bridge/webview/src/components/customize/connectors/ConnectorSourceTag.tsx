@@ -15,7 +15,8 @@ export function ConnectorSourceTag({ server }: Props): JSX.Element | null {
   }
   if (st === 'plugin') {
     const pn = (server as any).pluginName as string | undefined
-    return <span class={`${styles.tag} ${styles.plugin}`}>{pn || 'plugin'}</span>
+    const label = pn && server.name.endsWith(`:${pn}`) ? 'plugin' : pn || 'plugin'
+    return <span class={`${styles.tag} ${styles.plugin}`}>{label}</span>
   }
   return <span class={`${styles.tag} ${styles.auto}`}>auto</span>
 }
