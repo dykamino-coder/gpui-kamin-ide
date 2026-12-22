@@ -4,6 +4,11 @@
       "count": 4
     }
   },
+  "src/cli-mod/hooks/protocol.d.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 2
+    }
+  },
   "src/core/auth/tokens.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 4
@@ -79,6 +84,11 @@
       "count": 5
     }
   },
+  "src/core/codex/subagent-tree.codex.test.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 1
+    }
+  },
   "src/core/codex/tool-gate.codex.test.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 7
@@ -91,7 +101,12 @@
   },
   "src/core/codex/transcript.test.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 8
+      "count": 9
+    }
+  },
+  "src/core/config/tool-schemas.test.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 1
     }
   },
   "src/core/conversation/conversation-switch.test.ts": {
@@ -147,6 +162,11 @@
   "src/core/engine/transcript-digest.ts": {
     "@typescript-eslint/no-unused-vars": {
       "count": 1
+    }
+  },
+  "src/core/hooks/bridge-status-hooks.test.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 4
     }
   },
   "src/core/hooks/codex-tool-hooks.ts": {
@@ -317,7 +337,7 @@
   },
   "src/core/pty/cli-submissions-recovery.test.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 8
+      "count": 9
     }
   },
   "src/core/pty/cli-submissions-send-now.test.ts": {
@@ -480,9 +500,14 @@
       "count": 1
     }
   },
+  "src/core/pty/session-admission-fixture.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 1
+    }
+  },
   "src/core/pty/session-admission.test.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 5
+      "count": 4
     }
   },
   "src/core/pty/session-antigravity-images.e2e.test.ts": {
@@ -539,6 +564,11 @@
     }
   },
   "src/core/pty/session-codex-recovery.e2e.test.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 1
+    }
+  },
+  "src/core/pty/session-codex-switch-actions.e2e.test.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 1
     }
@@ -616,6 +646,11 @@
       "count": 1
     }
   },
+  "src/core/pty/session-socket-startup.test.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 2
+    }
+  },
   "src/core/pty/session-startup-ownership.test.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 33
@@ -624,6 +659,11 @@
   "src/core/pty/session-switch-fixture.test-support.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 2
+    }
+  },
+  "src/core/pty/session-switch-keeps-history.e2e.test.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 1
     }
   },
   "src/core/pty/session-title-source-order.test.ts": {
@@ -651,22 +691,22 @@
       "count": 1
     }
   },
-  "src/core/pty/session-ws-create-handlers.ts": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
   "src/core/pty/session-ws-hibernation-end.test.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 6
     }
   },
-  "src/core/pty/session-ws-hibernation.test.ts": {
+  "src/core/pty/session-ws-hibernation.test-support.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 22
+      "count": 11
     },
     "@typescript-eslint/no-unused-vars": {
       "count": 1
+    }
+  },
+  "src/core/pty/session-ws-hibernation.test.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 11
     }
   },
   "src/core/pty/session-ws-input-handlers.ts": {
@@ -677,11 +717,6 @@
   "src/core/pty/session-ws-opening.test.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 7
-    }
-  },
-  "src/core/pty/session-ws-resume-handlers.ts": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
     }
   },
   "src/core/pty/session-ws.ts": {
