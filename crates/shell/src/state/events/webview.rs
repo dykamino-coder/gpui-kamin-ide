@@ -63,6 +63,16 @@ impl RootView {
             ShellEvent::Term(TermEvent::RetryView(id)) => {
                 crate::web::dispose(&id);
                 let id = crate::host::webview_owner::key(&id);
+                self.webview_cover.remove(&id);
+                self.webviews_alive.remove(&id);
+                // A successful resolve RPC without a document would otherwise
+                // suppress every new request, including this explicit retry.
+                if !crate::host::webview_documents::has_html(&id) {
+                    crate::host_link::view_resolution()
+                        .lock()
+                        .unwrap()
+                        .forget(&id);
+                }
                 // Сброс бюджета: следующий кадр отправит resolve заново
                 self.view_resolve_tries.remove(&id);
                 self.view_resolve_at.remove(&id);

@@ -46,6 +46,13 @@ merge Diagnostic PR. Отсутствие PR реализации или стр�
 - `observation` — только заранее определённая полевая проверка;
 - `none` — новых PR по задаче сейчас не требуется.
 
+## Chat and Bridge delivery — 2026-12-23
+
+Batch bridge-1223, requested by the owner after 1.0.192. Source snapshot `a93732aa2`. One coordinated release follows the accepted changes. The pending 1.0.193 release and installer work belong to a separate batch.
+
+- [INC-2026-0192](runtime-issues/INC-2026-0192.md) covers hidden CEF recovery. The maintainer owns the Windows gate and automated checks. Independent of the Bridge client bundle.
+- The remaining local changes cover chat history and activity, shared client delivery, engine handoff and workspace tools. Check them against the open activity and long-message changes before integration. Register independent runtime findings with their change. No authority over unrelated pull requests.
+
 ## Chat diagnostics — 2026-12-22
 
 Addendum to the Bridge memory and shared-client review at `b1dc04c0f`. [INC-2026-0190](runtime-issues/INC-2026-0190.md) is an independent change in [#1964](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1964). Duplicate delivery revealed retained message bodies and previews shared across tabs. The maintainer will check isolation, bounded retention, tab reuse and the JSON saved after a focus change. No dependency on the long-message delivery branch. Earlier batch scope stays unchanged.
