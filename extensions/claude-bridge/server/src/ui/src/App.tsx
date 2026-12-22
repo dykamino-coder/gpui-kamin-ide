@@ -10,13 +10,15 @@ import { isAuthenticated, authChecked, checkSession } from './signals/auth'
 import { currentRoute, terminalEverOpened } from './router'
 import styles from './components/layout/AppShell.module.css'
 
-const LazyTerminal = lazy(() => import('./components/terminal/Terminal').then(m => ({ default: m.Terminal })))
+const LazyTerminal = lazy(() => import('./components/terminal/Terminal').then((m) => ({ default: m.Terminal })))
 
 export function App() {
   const route = currentRoute.value
 
   // Check auth session on mount
-  useEffect(() => { checkSession() }, [])
+  useEffect(() => {
+    checkSession()
+  }, [])
 
   useEffect(() => {
     if (!isAuthenticated.value) return
@@ -43,37 +45,37 @@ export function App() {
 
   return (
     <>
-    <AppShell>
-      {/* Dashboard View */}
-      {route === 'dashboard' && (
-        <div class={styles.content}>
-          <SingleDashboard />
-        </div>
-      )}
+      <AppShell>
+        {/* Dashboard View */}
+        {route === 'dashboard' && (
+          <div class={styles.content}>
+            <SingleDashboard />
+          </div>
+        )}
 
-      {/* Console / Terminal — always mounted once opened, hidden via CSS */}
-      {terminalEverOpened.value && (
-        <div class={route === 'console' ? styles.terminalWrap : styles.hidden}>
-          <Suspense fallback={<div style={{ color: 'var(--text-muted)', padding: '20px' }}>Loading terminal...</div>}>
-            <LazyTerminal />
-          </Suspense>
-        </div>
-      )}
+        {/* Console / Terminal — always mounted once opened, hidden via CSS */}
+        {terminalEverOpened.value && (
+          <div class={route === 'console' ? styles.terminalWrap : styles.hidden}>
+            <Suspense fallback={<div style={{ color: 'var(--text-muted)', padding: '20px' }}>Loading terminal...</div>}>
+              <LazyTerminal />
+            </Suspense>
+          </div>
+        )}
 
-      {/* Configuration View */}
-      {route === 'config' && (
-        <div class={styles.content}>
-          <CompactConfig />
-        </div>
-      )}
+        {/* Configuration View */}
+        {route === 'config' && (
+          <div class={styles.content}>
+            <CompactConfig />
+          </div>
+        )}
 
-      {/* API Tokens View */}
-      {route === 'tokens' && (
-        <div class={styles.content}>
-          <ApiTokens />
-        </div>
-      )}
-    </AppShell>
+        {/* API Tokens View */}
+        {route === 'tokens' && (
+          <div class={styles.content}>
+            <ApiTokens />
+          </div>
+        )}
+      </AppShell>
     </>
   )
 }
