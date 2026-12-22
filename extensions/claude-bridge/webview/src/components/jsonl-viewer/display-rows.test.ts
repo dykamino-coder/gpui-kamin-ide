@@ -14,7 +14,7 @@ const stream = (id: string, text: string): JsonlEntryData => ({
 const prompt: JsonlEntryData = { type: 'user', uuid: 'p', message: { role: 'user', content: 'hello' } }
 const status: JsonlEntryData = { type: 'system', uuid: 'sys', content: 'status' }
 const tool: JsonlEntryData = { type: 'tool_group', uuid: 'tools', _groupEntries: [] }
-const boundary = { turnStartAt: () => undefined }
+const boundary = {}
 const queued: Submission[] = [{ id: 'next', state: 'queued', text: 'next', timestamp: '2026-12-14T09:00:00Z' }]
 const modelFor = (visibleMerged: JsonlEntryData[]): RenderModel => ({
   visibleMerged, merged: visibleMerged, ver: 'v', toolResults: undefined,

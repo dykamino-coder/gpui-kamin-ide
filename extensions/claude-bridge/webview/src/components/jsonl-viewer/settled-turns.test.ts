@@ -29,7 +29,7 @@ function viewer(tab: string) {
   let version = 0
   return (rows: JsonlEntryData[]) => {
     const model = getRenderModel(tab, rows, [], 0, ++version)
-    shown = displayRows(model, rows, undefined, false, true, { turnStartAt: () => undefined }, shown)
+    shown = displayRows(model, rows, undefined, false, true, {}, shown)
     return shown.rows
   }
 }

@@ -18,7 +18,7 @@ const WORKED: Record<string, number> = { claude: 2000, codex: 24, antigravity: 7
 const view = (engine: string, rows: JsonlEntryData[], working: boolean) => {
   const uuids = new Set(rows.map((row) => String(row.uuid)))
   const model = getRenderModel(`engine-turn-${engine}-${working}`, rows, [], 0, 1)
-  return displayRows(model, rows, undefined, true, working, { known: (id: string) => uuids.has(id), turnStartAt: () => undefined } as never)
+  return displayRows(model, rows, undefined, true, working, { known: (id: string) => uuids.has(id)})
 }
 const text = (row: JsonlEntryData) =>
   (Array.isArray(row.message?.content) ? row.message.content : []).some((b) => b.type === 'text')
