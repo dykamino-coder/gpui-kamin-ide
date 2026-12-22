@@ -59,6 +59,15 @@ test('memory mode ignores stale disk credentials and never imports desktop migra
   expect(fs.readFileSync(file, 'utf8').includes('synthetic-old-token')).toBe(false)
 })
 
+test('a config saved with the removed hideSystemLines setting opens and keeps its other values', () => {
+  const { root, file } = fixture()
+  fs.writeFileSync(file, JSON.stringify({ layout: { hideSystemLines: false, sidebarWidth: 321, turnSteps: 'expanded' } }))
+  const store = new ConfigStore(root)
+  expect(store.getLayout()).toMatchObject({ sidebarWidth: 321, turnSteps: 'expanded' })
+  store.setLayout({ sidebarWidth: 400 })
+  expect(new ConfigStore(root).getLayout()).toMatchObject({ sidebarWidth: 400, turnSteps: 'expanded' })
+})
+
 test('failed atomic rename cannot leave a credential in a temporary config', () => {
   const { root, file } = fixture()
   const store = new ConfigStore(root, false)

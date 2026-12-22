@@ -18,17 +18,13 @@ const bridgeMock = vi.hoisted(() => ({
 
 vi.mock('../../hooks/useBridge', () => ({ useBridge: () => bridgeMock }))
 
-import { HideSystemLinesButton } from './HideSystemLinesButton'
 import { ChatHeaderStrip } from './ChatHeaderStrip'
 import { activeTabId, tabs } from '../../signals/tabs'
-import { hideSystemLines, resetHideSystemLinesState } from '../../signals/system-lines'
 
 const root = document.createElement('div')
 
 beforeEach(() => {
   storage.clear()
-  resetHideSystemLinesState()
-  bridgeMock.setLayout.mockClear()
   activeTabId.value = null
   tabs.value = []
 })
@@ -37,65 +33,7 @@ afterEach(() => {
   act(() => render(null, root))
 })
 
-describe('HideSystemLinesButton', () => {
-  it('renders inactive filter icon without count and "Show system lines" tooltip when hiding is active', () => {
-    act(() => render(<HideSystemLinesButton hidden={true} />, root))
-
-    const btn = root.querySelector('button')!
-    const icon = btn.querySelector('i')!
-    expect(btn.getAttribute('aria-pressed')).toBe('false')
-    expect(btn.getAttribute('data-tooltip')).toBe('Show system lines')
-    expect(btn.getAttribute('aria-label')).toBe('Show system lines')
-    expect(icon.className).toBe('fas fa-filter')
-    expect(btn.className).toContain('header-btn')
-    expect(btn.className).not.toContain('active')
-    expect(btn.querySelector('span')).toBeNull()
-    expect(btn.textContent).toBe(btn.getAttribute('aria-label'))
-  })
-
-  it('keeps the same filter icon with active styling and "Hide system lines" tooltip when hiding is inactive', () => {
-    act(() => render(<HideSystemLinesButton hidden={false} />, root))
-
-    const btn = root.querySelector('button')!
-    const icon = btn.querySelector('i')!
-    expect(btn.getAttribute('aria-pressed')).toBe('true')
-    expect(btn.getAttribute('data-tooltip')).toBe('Hide system lines')
-    expect(btn.getAttribute('aria-label')).toBe('Hide system lines')
-    expect(icon.className).toBe('fas fa-filter')
-    expect(btn.className).toContain('header-btn')
-    expect(btn.className).toContain('active')
-    expect(btn.querySelector('span')).toBeNull()
-    expect(btn.textContent).toBe(btn.getAttribute('aria-label'))
-  })
-
-  it('toggles active highlight, tooltip, and client-wide signal on click without changing the icon', () => {
-    expect(hideSystemLines.value).toBe(true)
-    act(() => render(<HideSystemLinesButton />, root))
-
-    const btn = root.querySelector('button')!
-    expect(btn.getAttribute('aria-pressed')).toBe('false')
-    expect(btn.className).not.toContain('active')
-    expect(btn.querySelector('i')?.className).toBe('fas fa-filter')
-
-    act(() => btn.click())
-    expect(hideSystemLines.value).toBe(false)
-    expect(bridgeMock.setLayout).toHaveBeenCalledWith({ hideSystemLines: false })
-    const btnOn = root.querySelector('button')!
-    expect(btnOn.getAttribute('aria-pressed')).toBe('true')
-    expect(btnOn.getAttribute('data-tooltip')).toBe('Hide system lines')
-    expect(btnOn.className).toContain('active')
-    expect(btnOn.querySelector('i')?.className).toBe('fas fa-filter')
-
-    act(() => btnOn.click())
-    expect(hideSystemLines.value).toBe(true)
-    expect(bridgeMock.setLayout).toHaveBeenCalledWith({ hideSystemLines: true })
-    const btnOff = root.querySelector('button')!
-    expect(btnOff.getAttribute('aria-pressed')).toBe('false')
-    expect(btnOff.getAttribute('data-tooltip')).toBe('Show system lines')
-    expect(btnOff.className).not.toContain('active')
-    expect(btnOff.querySelector('i')?.className).toBe('fas fa-filter')
-  })
-
+describe('ChatHeaderStrip', () => {
   it('shows the cause while retrying with cached history and clears it on recovery', () => {
     const retry = { id: 't1', label: 'Cached chat', status: 'connecting', transportFailure: 'refused',
       error: 'ws://hidden:secret@host', retryAttempt: 3, nextRetryAt: Date.now() + 10000 }
@@ -131,7 +69,7 @@ describe('HideSystemLinesButton', () => {
     expect(panel.hidden).toBe(false)
     expect(panel.querySelector<HTMLButtonElement>('.delete-session')!.disabled).toBe(false)
     expect(Array.from(panel.querySelectorAll('button'), b => b.textContent)).toEqual([
-      'Expand all stepsCtrl+Shift+E', 'Show system lines', 'Pin session', 'Auto-rename from chat',
+      'Expand all stepsCtrl+Shift+E', 'Pin session', 'Auto-rename from chat',
       'Download session log', 'Save session diagnostic', 'Open in', 'Background tasks', 'Memory usage', 'Delete session',
     ])
     const confirm = vi.fn(async () => false)

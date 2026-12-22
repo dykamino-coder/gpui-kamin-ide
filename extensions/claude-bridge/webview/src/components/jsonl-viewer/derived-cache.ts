@@ -33,7 +33,6 @@ import {
   isSkippedUserEntry,
   type CompactSegmentRange,
 } from './prepare-jsonl-entries'
-import { countHideableSystemLines } from './system-line-filter'
 import { isWorkStop, workPauses, type WorkPauses } from './turn-work-pauses'
 
 export interface RenderModel {
@@ -45,7 +44,6 @@ export interface RenderModel {
    *  windows (renderCap) and mounts. */
   visibleMerged: JsonlEntryData[]
   /** Number of drawable system/status rows in `visibleMerged` hidden by the toggle. */
-  systemLineCount: number
   /** Timing survives invisible CLI interruption markers, without prompt badges. */
   workPauses?: WorkPauses
   /** vnode-cache invalidation key: tool-result revision + interrupt/skip counts. */
@@ -130,9 +128,8 @@ function computeModel(
   }
 
   const ver = `${tools.revision}|${interruptFlags.size}|${skippedFlags.size}`
-  const systemLineCount = countHideableSystemLines(visibleMerged)
 
-  return { merged, toolResults, visibleMerged, systemLineCount, ver, workPauses: workPauses(timingRows) }
+  return { merged, toolResults, visibleMerged, ver, workPauses: workPauses(timingRows) }
 }
 
 interface StreamPosition {
