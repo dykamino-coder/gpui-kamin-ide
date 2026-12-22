@@ -3,6 +3,7 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { checkReleasePriority } from "./release-priority.mjs";
 import { parseReleaseNotes } from "../release/release-notes.mjs";
 
 // Release intent is derived from the diff (scripts/release/change-cli.mjs),
@@ -87,6 +88,11 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       release: release === "true",
       repository: process.env.GITHUB_REPOSITORY,
     });
+    // Only the workflow event needs live priority. Local files and the
+    // offline CLI fixtures also run under Actions on the same runner.
+    if (process.env.GITHUB_ACTIONS === "true" && eventPath === process.env.GITHUB_EVENT_PATH) {
+      await checkReleasePriority(process.env.GITHUB_REPOSITORY, pr.number);
+    }
     process.stdout.write("PR title and description format passed; factual acceptance still requires review.\n");
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));

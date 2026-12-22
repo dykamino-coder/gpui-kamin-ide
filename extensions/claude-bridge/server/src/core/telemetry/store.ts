@@ -96,22 +96,6 @@ export async function recordEvent(event: TelemetryEvent): Promise<void> {
 // Read operations — Metrics
 // ---------------------------------------------------------------------------
 
-export async function getMetricsBySession(sessionId: string): Promise<TelemetryRecord[]> {
-  const d = await getDb()
-  const rows = (
-    await d.runAndReadAll('SELECT * FROM otel_metrics WHERE session_id = ? ORDER BY timestamp DESC', [sessionId])
-  ).getRowObjects() as Array<Record<string, unknown>>
-  return rows.map(rowToMetric)
-}
-
-export async function getMetricsByUser(userName: string): Promise<TelemetryRecord[]> {
-  const d = await getDb()
-  const rows = (
-    await d.runAndReadAll('SELECT * FROM otel_metrics WHERE user_name = ? ORDER BY timestamp DESC', [userName])
-  ).getRowObjects() as Array<Record<string, unknown>>
-  return rows.map(rowToMetric)
-}
-
 export async function getTokenUsageSummary(): Promise<TokenUsageSummary> {
   const d = await getDb()
   const rows = (
@@ -183,17 +167,9 @@ export async function getCostSummary(): Promise<CostSummary> {
 // Read operations — Events
 // ---------------------------------------------------------------------------
 
-export async function getRecentEvents(limit = 100): Promise<TelemetryEvent[]> {
-  const d = await getDb()
-  const rows = (
-    await d.runAndReadAll('SELECT * FROM otel_events ORDER BY timestamp DESC LIMIT ?', [limit])
-  ).getRowObjects() as Array<Record<string, unknown>>
-  return rows.map(rowToEvent)
-}
-
 /** Выборка событий с постраничностью и сужением по пользователю.
  *
- *  `getRecentEvents` брала только предел и игнорировала смещение и фильтры —
+ *  Прежняя выборка брала только предел и игнорировала смещение и фильтры —
  *  запрошенная страница молча подменялась первой (INC-2026-0016). Статуса и
  *  конечной точки у набора нет отдельными полями, поэтому такие фильтры
  *  маршрут отвергает, а не исполняет наполовину. */
@@ -212,14 +188,6 @@ export async function queryEvents(q: {
       `SELECT * FROM otel_events ${where} ORDER BY timestamp DESC LIMIT ? OFFSET ?`,
       values as never[],
     )
-  ).getRowObjects() as Array<Record<string, unknown>>
-  return rows.map(rowToEvent)
-}
-
-export async function getEventsBySession(sessionId: string): Promise<TelemetryEvent[]> {
-  const d = await getDb()
-  const rows = (
-    await d.runAndReadAll('SELECT * FROM otel_events WHERE session_id = ? ORDER BY timestamp DESC', [sessionId])
   ).getRowObjects() as Array<Record<string, unknown>>
   return rows.map(rowToEvent)
 }
@@ -246,11 +214,9 @@ export async function getMetricsSummary(): Promise<{
   const d = await getDb()
 
   const metricsRow = (await d.runAndReadAll('SELECT COUNT(*) as cnt FROM otel_metrics')).getRowObjects()[0] as
-    | Record<string, unknown>
-    | undefined
+    Record<string, unknown> | undefined
   const eventsRow = (await d.runAndReadAll('SELECT COUNT(*) as cnt FROM otel_events')).getRowObjects()[0] as
-    | Record<string, unknown>
-    | undefined
+    Record<string, unknown> | undefined
   const sessionsRow = (
     await d.runAndReadAll('SELECT COUNT(DISTINCT session_id) as cnt FROM otel_metrics WHERE session_id IS NOT NULL')
   ).getRowObjects()[0] as Record<string, unknown> | undefined
@@ -297,8 +263,7 @@ export async function clearOtelDataForUser(userName: string): Promise<{ events: 
 export async function deleteEventById(id: number): Promise<boolean> {
   const d = await getDb()
   const row = (await d.runAndReadAll('SELECT COUNT(*) AS n FROM otel_events WHERE id = ?', [id])).getRowObjects()[0] as
-    | Record<string, unknown>
-    | undefined
+    Record<string, unknown> | undefined
   if (Number(row?.n ?? 0) === 0) return false
   await d.run('DELETE FROM otel_events WHERE id = ?', [id])
   return true
@@ -307,19 +272,6 @@ export async function deleteEventById(id: number): Promise<boolean> {
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-function rowToMetric(row: Record<string, unknown>): TelemetryRecord {
-  return {
-    id: Number(row.id ?? 0),
-    sessionId: (row.session_id as string) || '',
-    userName: (row.user_name as string) || '',
-    metricName: (row.metric_name as string) || '',
-    value: Number(row.value ?? 0),
-    model: (row.model as string) || undefined,
-    attributes: safeParseJson(row.attributes as string),
-    timestamp: (row.timestamp as string) || '',
-  }
-}
 
 function rowToEvent(row: Record<string, unknown>): TelemetryEvent {
   return {
