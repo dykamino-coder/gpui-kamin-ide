@@ -167,7 +167,7 @@ impl PageStack {
             self.oof
                 .repeat_snapshots
                 .borrow_mut()
-                .push((index, owner, snapshot.clone()));
+                .push((index, owner, snapshot));
         }
         Ok(())
     }
