@@ -181,15 +181,7 @@ function SessionHooks({ sessionId }: { sessionId?: string }): JSX.Element {
               }}
               onDelete={async () => {
                 const idx = findUserIndex(selected)
-                if (!idx) {
-                  showToast({
-                    type: 'info',
-                    title: 'Read-only hook',
-                    message: `Comes from ${selected.source.kind}${selected.source.pluginId ? `: ${selected.source.pluginId}` : ''}. Edit its source file directly.`,
-                    duration: 5000,
-                  })
-                  return
-                }
+                if (!idx) return
                 const ok = await customConfirm(
                   'Delete hook?',
                   `Delete this ${selected.event} hook from your user settings? This cannot be undone.`,
