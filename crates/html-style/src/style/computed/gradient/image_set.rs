@@ -56,7 +56,7 @@ pub(in crate::style::computed) fn image_set_pick(
                     continue;
                 }
                 if low.contains('(') {
-                    image = Some(token.clone());
+                    image = Some(token);
                     continue;
                 }
             }

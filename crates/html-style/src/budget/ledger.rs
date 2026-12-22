@@ -98,7 +98,7 @@ impl Ledger {
     }
     pub fn charge(&self, kind: BudgetKind, amount: u64) -> Result<(), BudgetError> {
         self.used[kind as usize]
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |used| {
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |used| {
                 used.checked_add(amount)
                     .filter(|&sum| sum <= self.caps[kind as usize])
             })

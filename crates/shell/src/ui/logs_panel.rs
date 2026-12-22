@@ -91,7 +91,7 @@ pub fn logs_panel(
                     .text_color(name_color)
                     // `.item:hover { color: text-primary }` — собственный
                     // цвет имени иначе не поднимается
-                    .group_hover(group.clone(), {
+                    .group_hover(group, {
                         let tp = rgba(p.text_primary);
                         move |st| st.text_color(tp)
                     })

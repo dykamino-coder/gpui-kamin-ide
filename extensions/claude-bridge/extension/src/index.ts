@@ -21,6 +21,7 @@ import { ipcMain } from "@kaminide/host-compat"
 import { configureOwnedNotices, configureTransientNotice } from "@kamin/bridge-host/main/notifications/toast-window"
 import { sweepOutputDirectory } from "@kamin/bridge-host/main/mcp/tools/shell-output"
 import { ViewLifetimes } from "./view-lifetime"
+import { CUSTOMIZE_VIEW_IDS } from "./customize-views"
 
 const CHAT_VIEW_ID = "claudeBridgeChat"
 // Plan / Todos / Agents / Console are SEPARATE tools (own auxiliarybar container
@@ -28,15 +29,6 @@ const CHAT_VIEW_ID = "claudeBridgeChat"
 // id from the iframe URL and renders only that section. Console shows the raw
 // Claude CLI terminal for the active session. Match contributes.views.
 const TOOLS_VIEW_IDS = ["claudeBridgePlanView", "claudeBridgeTodosView", "claudeBridgeAgentsView", "claudeBridgeConsoleView", "claudeBridgeToolsUsageView"]
-// Each customize section is its OWN webview view (a separate page) under the
-// `claudeBridgeCustomize` container — KaminIDE renders them as a TOC tree. They
-// all load the same bundle; the bundle reads its view id from the iframe URL and
-// renders only that section. Must match contributes.views in package.json.
-const CUSTOMIZE_VIEW_IDS = [
-  "claudeBridgeCzSettings", "claudeBridgeCzSkills", "claudeBridgeCzAgents", "claudeBridgeCzMcp",
-  "claudeBridgeCzHooks", "claudeBridgeCzPlugins", "claudeBridgeCzMonitors", "claudeBridgeCzSync",
-  "claudeBridgeCzLogs", "claudeBridgeCzStats",
-]
 
 export function activate(context: vscode.ExtensionContext): void {
   // Saved Bash/PowerShell outputs from earlier runs are bounded by age and

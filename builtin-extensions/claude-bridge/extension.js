@@ -71507,7 +71507,7 @@ var RESYNC_ON_REVEAL_CHANNELS = /* @__PURE__ */ new Set(["tab:switched", "tab:li
 var CHAT_ONLY_CHANNELS = /* @__PURE__ */ new Set(["commands:snapshot", "commands:output"]);
 var CUSTOMIZE_ONLY_CHANNELS = /* @__PURE__ */ new Set(["mcp:test-log", "mcp:test-log-cleared", "logs:entry", "logs:cleared"]);
 var BridgeHost = class {
-  // Every Bridge webview view attaches here (chat, the 4 tools panels, the 10
+  // Every Bridge webview view attaches here (chat, the tools panels, the
   // customize sections). Events fan out to all — except the per-session heavy
   // channels, withheld by role (see post()); invoke replies target the origin.
   webviews = /* @__PURE__ */ new Set();
@@ -73537,9 +73537,7 @@ var ViewLifetimes = class {
   }
 };
 
-// src/index.ts
-var CHAT_VIEW_ID = "claudeBridgeChat";
-var TOOLS_VIEW_IDS = ["claudeBridgePlanView", "claudeBridgeTodosView", "claudeBridgeAgentsView", "claudeBridgeConsoleView", "claudeBridgeToolsUsageView"];
+// src/customize-views.ts
 var CUSTOMIZE_VIEW_IDS = [
   "claudeBridgeCzSettings",
   "claudeBridgeCzSkills",
@@ -73547,11 +73545,16 @@ var CUSTOMIZE_VIEW_IDS = [
   "claudeBridgeCzMcp",
   "claudeBridgeCzHooks",
   "claudeBridgeCzPlugins",
+  "claudeBridgeCzCompatibility",
   "claudeBridgeCzMonitors",
   "claudeBridgeCzSync",
   "claudeBridgeCzLogs",
   "claudeBridgeCzStats"
 ];
+
+// src/index.ts
+var CHAT_VIEW_ID = "claudeBridgeChat";
+var TOOLS_VIEW_IDS = ["claudeBridgePlanView", "claudeBridgeTodosView", "claudeBridgeAgentsView", "claudeBridgeConsoleView", "claudeBridgeToolsUsageView"];
 function activate(context3) {
   setTimeout(() => sweepOutputDirectory(), 0).unref?.();
   const kWindow = kaminide7.window;

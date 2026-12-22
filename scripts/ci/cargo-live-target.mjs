@@ -7,8 +7,9 @@
 //
 // Each --live file holds `cargo ... --message-format=json` output of a build
 // the cache must keep fresh. Every unit Cargo reports (also the fresh ones)
-// names its products, and each product path carries the unit hash
-// (`name-<16 hex>`). An entry of deps/, build/, .fingerprint/ or examples/ is
+// names its products. Older Cargo puts the unit hash in the filename.
+// Cargo 1.100 also uses build/<package>/<hash>/out, with mixed separators
+// on Windows. Uplifted binaries can omit the hash altogether. An entry is
 // live when its hash belongs to a reported unit; otherwise no current unit can
 // read it (an old dependency version, a removed feature set, a renamed test).
 // Entries without a unit hash (CEF payload, uplifted binaries) are kept.
@@ -41,6 +42,7 @@ function hashesOf(path) {
 // Unit hash -> set of groups whose build reports that unit.
 async function liveUnits(live) {
   const units = new Map();
+  const packages = new Set();
   for (const { group, file } of live) {
     let count = 0;
     for (const line of (await readFile(file, "utf8")).split(/\r?\n/)) {
@@ -54,7 +56,13 @@ async function liveUnits(live) {
         paths.push(message.out_dir);
       } else continue;
       for (const path of paths) {
-        for (const hash of hashesOf(path)) {
+        const hashes = hashesOf(path);
+        const unit = path.match(/(?:^|[/\\])build[/\\]([^/\\]+)[/\\]([0-9a-f]{16})[/\\]out(?:[/\\]|$)/);
+        if (unit) {
+          packages.add(unit[1]);
+          hashes.push(unit[2]);
+        }
+        for (const hash of hashes) {
           if (!units.has(hash)) units.set(hash, new Set());
           units.get(hash).add(group);
         }
@@ -63,7 +71,27 @@ async function liveUnits(live) {
     }
     if (count === 0) throw new Error(`${file} reports no build unit; refusing to classify`);
   }
-  return units;
+  return { units, packages };
+}
+
+// Only descend into a package Cargo identified by a unit path. A binary
+// reported solely as release/name.exe must not lose its build directory.
+async function* entries(root, dir, packages) {
+  const names = await readdir(root, { withFileTypes: true }).catch((error) => {
+    if (error.code === "ENOENT") return [];
+    throw error;
+  });
+  for (const entry of names) {
+    const { name } = entry;
+    if (dir === "build" && entry.isDirectory() && packages.has(name)) {
+      for (const child of await readdir(join(root, name), { withFileTypes: true })) {
+        const hash = child.isDirectory() && /^[0-9a-f]{16}$/.test(child.name) ? child.name : undefined;
+        yield { name: join(name, child.name), hash };
+      }
+    } else {
+      yield { name, hash: hashesOf(name).at(-1) };
+    }
+  }
 }
 
 async function size(path) {
@@ -87,7 +115,7 @@ function kind(dir, name) {
 }
 
 const args = parseArgs(process.argv.slice(2));
-const units = await liveUnits(args.live);
+const { units, packages } = await liveUnits(args.live);
 const groups = args.live.map(({ group }) => group);
 const table = new Map();
 const add = (row, column, bytes, files) => {
@@ -98,13 +126,8 @@ const add = (row, column, bytes, files) => {
 const dead = [];
 for (const dir of UNIT_DIRS) {
   const root = join(args.dir, dir);
-  const names = await readdir(root).catch((error) => {
-    if (error.code === "ENOENT") return [];
-    throw error;
-  });
-  for (const name of names) {
+  for await (const { name, hash } of entries(root, dir, packages)) {
     const [bytes, files] = await size(join(root, name));
-    const hash = hashesOf(name).at(-1);
     let column;
     if (!hash) column = "no unit hash";
     else if (!units.has(hash)) {

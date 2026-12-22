@@ -28,7 +28,7 @@ fn own_vertical_flex_items_keep_the_parent_central_synthesis_policy() {
             with_inherited
         };
         let effective = crate::style::cascade::inherit::inherit(
-            &BoxStyle::from(parent.clone()),
+            &BoxStyle::from(parent),
             &BoxStyle::default(),
             vcx,
         );
@@ -75,8 +75,7 @@ fn horizontal_flex_items_inherit_vertical_parent_baseline_synthesis() {
                 Some(crate::style::computed::writing_mode::TextOrientation::Mixed);
             with_inherited
         };
-        let effective =
-            crate::style::cascade::inherit::inherit(&BoxStyle::from(parent.clone()), &own, vcx);
+        let effective = crate::style::cascade::inherit::inherit(&BoxStyle::from(parent), &own, vcx);
         assert_eq!(baseline_x_flags(&effective), Some(flags));
         let mut wrapper = gpui::StyleRefinement::default();
         project_wrapper(&mut wrapper, &effective);

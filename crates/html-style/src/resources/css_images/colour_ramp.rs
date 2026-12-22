@@ -51,7 +51,7 @@ mod tests {
     fn empty_and_equivalent_computed_ramps_share_identity() {
         for values in [vec![], vec![(Color::BLACK, 0.0), (Color::BLACK, 1.0)]] {
             let a = ramp(&values, GradSpace::Srgb, 0, None, false);
-            let b = ramp(&values.clone(), GradSpace::Srgb, 0, None, false);
+            let b = ramp(&values, GradSpace::Srgb, 0, None, false);
             assert!(Arc::ptr_eq(&a, &b));
         }
     }
