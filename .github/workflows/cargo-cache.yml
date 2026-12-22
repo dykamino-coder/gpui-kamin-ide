@@ -16,6 +16,7 @@ on:
       - 'scripts/check_vendor_gpui.py'
       - 'scripts/ci/cargo-cache-size.mjs'
       - 'scripts/ci/cargo-live-target.mjs'
+      - 'scripts/ci/installer-cache.mjs'
       - 'scripts/ci/age-unchanged-sources.ps1'
       - '.github/workflows/cargo-cache.yml'
       - '.github/workflows/pr-checks.yml'
@@ -71,8 +72,7 @@ jobs:
   # write metadata-only units, the tests need linked libraries and test
   # binaries. Each pull request job restores only its own cache, and each
   # cache is warmed by its own job here, in parallel, with the commands of
-  # that pull request job. Both keep the path list of the former shared
-  # `windows-cargo-v2` cache, so they can start from it once.
+  # that pull request job. The toolchain also controls the directory layout.
   lint:
     name: Warm Windows lint Cargo cache
     needs: scope
@@ -101,12 +101,10 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: windows-cargo-lint-v3-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          key: windows-cargo-lint-v3-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
           restore-keys: |
-            windows-cargo-lint-v3-${{ hashFiles('Cargo.lock') }}-
-            windows-cargo-lint-v3-
-            windows-cargo-v2-${{ hashFiles('Cargo.lock') }}-
-            windows-cargo-v2-
+            windows-cargo-lint-v3-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}-
+            windows-cargo-lint-v3-${{ hashFiles('rust-toolchain.toml') }}-
 
       # The same rule as in the pull request jobs, so the build saved here and
       # the builds that restore it see the same times for the same content.
@@ -153,7 +151,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: windows-cargo-lint-v3-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          key: windows-cargo-lint-v3-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
 
   tests:
     name: Warm Windows tests Cargo cache
@@ -185,12 +183,10 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: windows-cargo-test-v3-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          key: windows-cargo-test-v3-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
           restore-keys: |
-            windows-cargo-test-v3-${{ hashFiles('Cargo.lock') }}-
-            windows-cargo-test-v3-
-            windows-cargo-v2-${{ hashFiles('Cargo.lock') }}-
-            windows-cargo-v2-
+            windows-cargo-test-v3-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}-
+            windows-cargo-test-v3-${{ hashFiles('rust-toolchain.toml') }}-
 
       - name: Mark sources unchanged since the restored build
         shell: pwsh
@@ -243,7 +239,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: windows-cargo-test-v3-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          key: windows-cargo-test-v3-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
 
   standalone:
     name: Warm standalone GPUI Cargo cache
@@ -268,10 +264,10 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target/vendor-gpui
-          key: windows-vendor-gpui-v1-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          key: windows-vendor-gpui-v1-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
           restore-keys: |
-            windows-vendor-gpui-v1-${{ hashFiles('Cargo.lock') }}-
-            windows-vendor-gpui-v1-
+            windows-vendor-gpui-v1-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}-
+            windows-vendor-gpui-v1-${{ hashFiles('rust-toolchain.toml') }}-
 
       - name: Warm the quality job's build products
         if: steps.build-cache.outputs.cache-hit != 'true'
@@ -292,4 +288,60 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target/vendor-gpui
-          key: windows-vendor-gpui-v1-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          key: windows-vendor-gpui-v1-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+
+  installer:
+    name: Warm Windows release dependencies
+    needs: scope
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.scope.outputs.workspace == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+
+      - name: Identify registry dependencies independently of the app version
+        id: installer-key
+        shell: bash
+        run: node scripts/ci/installer-cache.mjs key >> "$GITHUB_OUTPUT"
+
+      - name: Check for a trusted release cache
+        id: installer-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          lookup-only: true
+          path: target/installer-registry
+          key: installer-registry-v1-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml', 'scripts/ci/installer-cache.mjs') }}-${{ steps.installer-key.outputs.registry }}
+
+      - name: Restore Cargo sources shared with Windows checks
+        if: steps.installer-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: windows-cargo-inputs-v1-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: windows-cargo-inputs-v1-
+
+      # Run separately from the required gate. A version-only release
+      # reuses the same key, so it never has to wait for this job.
+      - name: Build and stage only registry dependencies
+        if: steps.installer-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build --release --locked --message-format=json-render-diagnostics > "$RUNNER_TEMP/installer-units.jsonl"
+          node scripts/ci/installer-cache.mjs stage "$RUNNER_TEMP/installer-units.jsonl"
+          node scripts/ci/cargo-cache-size.mjs target/installer-registry
+
+      - name: Save Windows release dependencies
+        if: success() && steps.installer-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/installer-registry
+          key: ${{ steps.installer-cache.outputs.cache-primary-key }}
