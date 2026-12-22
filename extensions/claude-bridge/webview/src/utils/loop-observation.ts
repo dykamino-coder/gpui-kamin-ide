@@ -51,66 +51,46 @@ function signature(value: unknown): string | undefined {
   }
 }
 
+const outsideTurn = (e: JsonlEntryData) => e.isSidechain || e.subagentId || e.__streaming
+
+const stopsTurn = (e: JsonlEntryData) =>
+  e.interruptedByUser ||
+  e.skippedByUser ||
+  e.subtype === 'compact_boundary' ||
+  isInterruptUserEntry(e) ||
+  isSkippedUserEntry(e)
+
+function startsTurn(e: JsonlEntryData): boolean {
+  if (e.type !== 'user' || e.isMeta || e.isCompactSummary || outsideTurn(e) || stopsTurn(e)) return false
+  const content = e.message?.content
+  const text = typeof content === 'string'
+    ? content
+    : Array.isArray(content) ? content.filter((b) => b.type === 'text').map((b) => b.text ?? '').join('\n') : ''
+  return !isSyntheticUserText(text) && !hasCliXmlTags(text) && !isCaveatOnlyEntry(e) &&
+    (typeof content === 'string'
+      ? content.trim().length > 0
+      : Array.isArray(content) && content.length > 0 && content.every((b) => b.type !== 'tool_result'))
+}
+
+/** A prompt starts the count anew, so only the rows from the last prompt on matter. */
 export function analyzeTurns(entries: readonly JsonlEntryData[]): TurnAnalysis {
-  let current: TurnObservation | null = null
+  let start = entries.length - 1
+  while (start >= 0 && !startsTurn(entries[start]!)) start--
+  const prompt = entries[start]
+  const startedAt = Date.parse(prompt?.timestamp ?? '')
+  if (!prompt?.uuid || !Number.isFinite(startedAt)) return { current: null }
+  const current: TurnObservation = { key: prompt.uuid, startedAt, toolCalls: 0, repeatedCalls: 0, repeatedErrors: 0 }
   const seenCalls = new Set<string>()
   const seenResults = new Set<string>()
   const names = new Map<string, string>()
   let callSignature: string | undefined
   let errorSignature: string | undefined
-  for (const e of entries) {
-    if (e.isSidechain || e.subagentId || e.__streaming) continue
-    if (
-      e.interruptedByUser ||
-      e.skippedByUser ||
-      e.subtype === 'compact_boundary' ||
-      isInterruptUserEntry(e) ||
-      isSkippedUserEntry(e)
-    ) {
-      current = null
-      continue
-    }
-    const at = Date.parse(e.timestamp ?? '')
+  for (let i = start + 1; i < entries.length; i++) {
+    const e = entries[i]!
+    if (outsideTurn(e)) continue
+    // Nothing after the turn's end starts another one: the prompt above is the last.
+    if (stopsTurn(e)) return { current: null }
     const content = e.message?.content
-    const userText =
-      e.type !== 'user'
-        ? ''
-        : typeof content === 'string'
-          ? content
-          : Array.isArray(content)
-            ? content
-                .filter((b) => b.type === 'text')
-                .map((b) => b.text ?? '')
-                .join('\n')
-            : ''
-    const isPrompt =
-      e.type === 'user' &&
-      !e.isMeta &&
-      !e.isCompactSummary &&
-      !isSyntheticUserText(userText) &&
-      !hasCliXmlTags(userText) &&
-      !isCaveatOnlyEntry(e) &&
-      (typeof content === 'string'
-        ? content.trim().length > 0
-        : Array.isArray(content) && content.length > 0 && content.every((b) => b.type !== 'tool_result'))
-    if (isPrompt) {
-      current =
-        Number.isFinite(at) && e.uuid
-          ? {
-              key: e.uuid,
-              startedAt: at,
-              toolCalls: 0,
-              repeatedCalls: 0,
-              repeatedErrors: 0,
-            }
-          : null
-      seenCalls.clear()
-      seenResults.clear()
-      names.clear()
-      callSignature = undefined
-      errorSignature = undefined
-    }
-    if (!current) continue
     if (Array.isArray(content))
       for (const b of content) {
         if (e.type === 'assistant' && b.type === 'tool_use' && b.id && !seenCalls.has(b.id)) {
@@ -132,7 +112,7 @@ export function analyzeTurns(entries: readonly JsonlEntryData[]): TurnAnalysis {
         }
       }
     if ((e.type === 'system' && e.subtype === 'turn_duration') ||
-        (e.type === 'assistant' && e.message?.stop_reason === 'end_turn')) current = null
+        (e.type === 'assistant' && e.message?.stop_reason === 'end_turn')) return { current: null }
   }
   return { current }
 }
