@@ -439,11 +439,10 @@ export function JsonlViewer(): JSX.Element {
   displayRef.current = display
   const { hiddenSystemCount, hasPending, ver } = display
   const timeline = useHistoryProjection(currentTabId ?? '', currentEntries, segs, segIdx, structureVersion, display, renderCap, segment?.toTs)
-  const { folds } = timeline
   const live = working ? liveTurn(timeline.rows, toolResults, thinkingExpandedByTab.value.get(currentTabId!)) : undefined
   const displayedEntries = live?.rows ?? timeline.rows
   const viewport = useHistoryWindow(containerRef, reader, currentTabId ?? '', shownSegment, displayedEntries, renderCap, atBottom)
-  useLayoutEffect(() => setShownFolds(uuid => foldHolding(folds, uuid)), [folds])
+  useLayoutEffect(() => setShownFolds(uuid => foldHolding(timeline.folds, uuid)), [timeline.folds])
 
   const replayPct = currentTabId ? replayProgressByTab.value.get(currentTabId) : undefined
   // ONE loading rule: the cover shows only when there is NOTHING to paint.
