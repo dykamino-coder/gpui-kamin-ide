@@ -2,7 +2,12 @@ import { expect, it, vi } from 'vitest'
 import { advanceInput, createInputDelivery, enqueueInput } from '../../cli-mod/hooks/input-delivery.js'
 
 it.each([false, true])('replays a completed receipt without submitting again, rejected=%s', async (rejected) => {
-  const state = { turnId: null, acks: [] as any[], inputEvents: [], inputObservations: [] }
+  const state = {
+    turnId: null,
+    acks: [] as Array<{ id: number; rejected?: boolean }>,
+    inputEvents: [],
+    inputObservations: [],
+  }
   const delivery = createInputDelivery()
   let finish!: (value: object) => void
   const sdk = {
