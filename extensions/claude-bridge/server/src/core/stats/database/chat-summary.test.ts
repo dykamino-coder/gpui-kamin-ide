@@ -10,9 +10,18 @@ it('keeps only the matching owner’s summary, marks restored data and ignores d
     await initSchema(db)
     await db.run("INSERT INTO session_tokens(session_id,token_id,created_at) VALUES ('chat','owner','2026-01-01')")
     const store = (tokenId: string) => summaryStore({ cliConversationId: 'chat', tokenId }, async () => db)
-    const totals = { cost: 1, engineCosts: [], statistics: {
-      userMessages: 3, assistantMessages: 1, tokens: null, toolCalls: 3, compactions: 0, engines: ['codex'],
-    } }
+    const totals = {
+      cost: 1,
+      engineCosts: [],
+      statistics: {
+        userMessages: 3,
+        assistantMessages: 1,
+        tokens: null,
+        toolCalls: 3,
+        compactions: 0,
+        engines: ['codex'],
+      },
+    }
     await store('owner').save(totals, 100)
     await store('other').save({ ...totals, cost: 5 }, 200)
     expect(await store('other').read()).toBeNull()

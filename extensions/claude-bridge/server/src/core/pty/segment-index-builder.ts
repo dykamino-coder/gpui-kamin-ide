@@ -31,8 +31,11 @@ export class SegmentIndexBuilder {
 
   checkpoint() {
     return {
-      counts: this.counts, boundaries: this.boundaries, current: this.current,
-      messages: this.messages.checkpoint(), prompt: this.prompt,
+      counts: this.counts,
+      boundaries: this.boundaries,
+      current: this.current,
+      messages: this.messages.checkpoint(),
+      prompt: this.prompt,
     }
   }
 

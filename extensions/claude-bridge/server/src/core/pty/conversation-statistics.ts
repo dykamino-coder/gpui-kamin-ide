@@ -38,14 +38,15 @@ export class ConversationStatisticsFold {
     if (row.type === 'assistant') {
       this.answers += this.messages.add(row)
       const content = row.message?.content
-      if (Array.isArray(content)) for (const [index, block] of content.entries()) {
-        if (block?.type !== 'tool_use') continue
-        const call = block.id || (entry.uuid && entry.uuid + ':' + index)
-        const id = call && engine + ':' + call
-        if (id && this.tools.has(id)) continue
-        if (id) this.tools.add(id)
-        this.calls++
-      }
+      if (Array.isArray(content))
+        for (const [index, block] of content.entries()) {
+          if (block?.type !== 'tool_use') continue
+          const call = block.id || (entry.uuid && entry.uuid + ':' + index)
+          const id = call && engine + ':' + call
+          if (id && this.tools.has(id)) continue
+          if (id) this.tools.add(id)
+          this.calls++
+        }
     }
     // Codex and Antigravity have one usage record per response. Claude may
     // repeat or refine a single message's cumulative usage over several rows.
@@ -53,19 +54,22 @@ export class ConversationStatisticsFold {
     if (!u) return
     const parts = [u.input_tokens, u.cache_read_input_tokens, u.cache_creation_input_tokens, u.output_tokens]
     const values = parts.filter((n): n is number => n !== undefined)
-    if (!values.length || !values.every(n => Number.isSafeInteger(n) && n >= 0)) return
+    if (!values.length || !values.every((n) => Number.isSafeInteger(n) && n >= 0)) return
     const sum = values.reduce((a, b) => a + b, 0)
     const id = engineUsage ? entry.uuid : entry.message?.id || entry.uuid
     const key = id && engine + ':' + id
-    const previous = key ? this.usage.get(key) ?? 0 : 0
+    const previous = key ? (this.usage.get(key) ?? 0) : 0
     if (key) this.usage.set(key, Math.max(previous, sum))
     this.tokens = (this.tokens ?? 0) + Math.max(0, sum - previous)
   }
 
   checkpoint() {
     return {
-      totals: this.snapshot(), messages: this.messages.checkpoint(),
-      tools: [...this.tools], compactIds: [...this.compactIds], usage: [...this.usage],
+      totals: this.snapshot(),
+      messages: this.messages.checkpoint(),
+      tools: [...this.tools],
+      compactIds: [...this.compactIds],
+      usage: [...this.usage],
     }
   }
 
@@ -86,8 +90,11 @@ export class ConversationStatisticsFold {
 
   snapshot(): ConversationStatistics {
     return {
-      userMessages: this.users, assistantMessages: this.answers,
-      toolCalls: this.calls, compactions: this.compactions, tokens: this.tokens,
+      userMessages: this.users,
+      assistantMessages: this.answers,
+      toolCalls: this.calls,
+      compactions: this.compactions,
+      tokens: this.tokens,
       engines: [...this.engines],
     }
   }

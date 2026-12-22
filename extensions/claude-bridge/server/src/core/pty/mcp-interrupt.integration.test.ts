@@ -27,7 +27,9 @@ vi.mock('./session-manager', () => ({
 // This fixture owns synthetic sessions without a CLI. Keep the real MCP HTTP
 // handler, delivery and cancellation, but don't start the three engine runtimes.
 vi.mock('./session-core', () => ({
-  get sessions() { return new Map(mock.sessions.map(s => [s.id, s])) },
+  get sessions() {
+    return new Map(mock.sessions.map((s) => [s.id, s]))
+  },
 }))
 vi.mock('./engine-drivers', () => ({ engineDriver: () => ({ id: 'claude' }) }))
 vi.mock('./session-ws', () => ({ getSessionWs: vi.fn() }))

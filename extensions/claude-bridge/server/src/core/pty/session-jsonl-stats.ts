@@ -128,8 +128,13 @@ export function accumulateJsonlStats(session: PtySession, entry: JsonlEntry): vo
 export function checkpointJsonlStats(session: PtySession) {
   const { userMessages, assistantMessages, contextTokens, totalTokens, engineCosts } = session
   return {
-    userMessages, assistantMessages, contextTokens, totalTokens, engineCosts,
-    last: lastAsstMsgId.get(session), projection: costProjections.get(session)!.checkpoint(),
+    userMessages,
+    assistantMessages,
+    contextTokens,
+    totalTokens,
+    engineCosts,
+    last: lastAsstMsgId.get(session),
+    projection: costProjections.get(session)!.checkpoint(),
   }
 }
 

@@ -14,20 +14,34 @@ it('counts main prompts and answers once across mixed engines, compactions and s
   record(user)
   record({ ...user, uuid: 'compact', isCompactSummary: true })
   record({ type: 'user', uuid: 'result', message: { content: [{ type: 'tool_result', content: 'ok' }] } })
-  const reply = { type: 'assistant', message: { id: 'a', content: 'Ready', usage: { input_tokens: 12, output_tokens: 3 } } }
+  const reply = {
+    type: 'assistant',
+    message: { id: 'a', content: 'Ready', usage: { input_tokens: 12, output_tokens: 3 } },
+  }
   record(reply)
   record({ ...reply, message: { ...reply.message, usage: { input_tokens: 12, output_tokens: 5 } } })
   const call = { type: 'tool_use', name: 'Agent', id: 't', input: { subagent_type: 'reviewer' } }
   record({ type: 'assistant', message: { id: 'a', content: [call, call] } })
   record({ type: 'system', subtype: 'compact_boundary' })
   record({ type: 'assistant', engine: 'codex', message: { id: 'b', content: 'Found it' } })
-  const usage = { type: 'system', uuid: 'usage', engine: 'codex', subtype: 'api_usage',
-    usage: { input_tokens: 10, output_tokens: 5, cache_read_input_tokens: 6, reasoning_output_tokens: 3 } }
+  const usage = {
+    type: 'system',
+    uuid: 'usage',
+    engine: 'codex',
+    subtype: 'api_usage',
+    usage: { input_tokens: 10, output_tokens: 5, cache_read_input_tokens: 6, reasoning_output_tokens: 3 },
+  }
   record(usage)
   record(usage)
   record({ ...usage, uuid: 'agy', engine: 'antigravity', usage: { input_tokens: 8, output_tokens: 4 } })
-  expect(f.snapshot()).toEqual({ userMessages: 1, assistantMessages: 2, tokens: 50,
-    toolCalls: 1, compactions: 1, engines: ['claude', 'codex', 'antigravity'] })
+  expect(f.snapshot()).toEqual({
+    userMessages: 1,
+    assistantMessages: 2,
+    tokens: 50,
+    toolCalls: 1,
+    compactions: 1,
+    engines: ['claude', 'codex', 'antigravity'],
+  })
 })
 
 it('distinguishes missing usage from measured zero', () => {
@@ -40,9 +54,16 @@ it('distinguishes missing usage from measured zero', () => {
 it('never lets a slow checkpoint replace a newer live result', async () => {
   const send = vi.fn()
   let resolve!: (value: ConversationCostTotals) => void
-  const pending = new Promise<ConversationCostTotals>(done => { resolve = done })
+  const pending = new Promise<ConversationCostTotals>((done) => {
+    resolve = done
+  })
   const store = { read: () => pending, save: vi.fn(async () => {}) }
-  const p = new ConversationCostPublisher(send, () => 20, () => 'anthropic', store)
+  const p = new ConversationCostPublisher(
+    send,
+    () => 20,
+    () => 'anthropic',
+    store,
+  )
   try {
     p.accept({ type: 'system', subtype: 'compact_boundary' }, 20, 'example.jsonl')
     p.check()
@@ -51,7 +72,9 @@ it('never lets a slow checkpoint replace a newer live result', async () => {
     expect(send).toHaveBeenCalledTimes(1)
     expect(send.mock.calls[0]![0].statistics.compactions).toBe(1)
     expect(store.save).toHaveBeenCalledWith(send.mock.calls[0]![0], 20)
-  } finally { p.dispose() }
+  } finally {
+    p.dispose()
+  }
 })
 
 it('counts the same replies as the history index without hiding error notices', () => {

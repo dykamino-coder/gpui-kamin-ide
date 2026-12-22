@@ -68,7 +68,6 @@ describe('ConversationCostPublisher', () => {
     expect(sent).toHaveLength(1)
   })
 
-
   it('marks an old snapshot during a long replay and replaces it after a shorter journal arrives', () => {
     const { sent, journal, publisher, read } = harness()
     journal.size = 1000
@@ -103,7 +102,12 @@ describe('ConversationCostPublisher', () => {
   it('does not publish or persist a partial replay when disk reads stall', () => {
     const store = { read: vi.fn(async () => null), save: vi.fn(async () => {}) }
     const send = vi.fn()
-    const p = new ConversationCostPublisher(send, () => 200, () => 'anthropic', store)
+    const p = new ConversationCostPublisher(
+      send,
+      () => 200,
+      () => 'anthropic',
+      store,
+    )
     try {
       p.reset('long.jsonl')
       p.accept(turn(0), 100, 'long.jsonl')
@@ -118,7 +122,9 @@ describe('ConversationCostPublisher', () => {
       vi.advanceTimersByTime(COST_CHECK_MS)
       expect(send).toHaveBeenCalledOnce()
       expect(store.save).toHaveBeenCalledWith(send.mock.calls[0]![0], 200)
-    } finally { p.dispose() }
+    } finally {
+      p.dispose()
+    }
   })
 
   it('clears stale totals when the same journal becomes empty', () => {

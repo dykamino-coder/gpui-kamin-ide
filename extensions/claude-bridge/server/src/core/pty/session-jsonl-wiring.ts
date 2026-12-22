@@ -226,12 +226,15 @@ function startJsonlWatcher(
     jsonlWatcher.subagentsDirOf = () => segmentSubagentsDir(conversation)
     jsonlWatcher.childDirsOf = () => conversationSubagentsDirs(conversation)
   }
-  jsonlWatcher.openIndexCache = () => new PagedIndexCache(
-    session, conversationCostPublisher(session),
-    pagedIndexStore(session, async () => (await import('../stats/database/lifecycle')).getDb()),
-    VERSION + '/1', publishTitle,
-  )
-  jsonlWatcher.onStatsReady = file => conversationCostPublisher(session).finishReplay(file)
+  jsonlWatcher.openIndexCache = () =>
+    new PagedIndexCache(
+      session,
+      conversationCostPublisher(session),
+      pagedIndexStore(session, async () => (await import('../stats/database/lifecycle')).getDb()),
+      VERSION + '/1',
+      publishTitle,
+    )
+  jsonlWatcher.onStatsReady = (file) => conversationCostPublisher(session).finishReplay(file)
   // A child that started before this engine process ended with its own (INC-2026-0186).
   jsonlWatcher.processStartedAt = () => session.createdAt?.getTime()
   // Read receipts: the server finds the stored prompt row itself.

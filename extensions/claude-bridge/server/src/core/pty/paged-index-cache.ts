@@ -136,7 +136,7 @@ export class PagedIndexCache {
               bytes += end - start
               i++
             }
-            const entries = await Promise.all(saved.agents.slice(first, i).map(span => read(fd, span)))
+            const entries = await Promise.all(saved.agents.slice(first, i).map((span) => read(fd, span)))
             for (const entry of entries) builder.replayAgent(entry)
           }
           if (titleSpan) title = await read(fd, titleSpan)
