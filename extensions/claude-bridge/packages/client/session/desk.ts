@@ -53,6 +53,11 @@ export class SubmissionDesk {
     this.outbox = new ReconnectOutbox((update) => this.host.emit(update))
   }
 
+  /** No message is held, in flight or without its final receipt. */
+  get idle(): boolean {
+    return this.outbox.empty && this.handoff.empty
+  }
+
   /** Send one message, hold it for its reconnecting conversation, or return it.
    *  False when it was returned (or the desk is closed). */
   submit(text: string, id?: string, original?: unknown): boolean {
