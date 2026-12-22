@@ -1,7 +1,3 @@
 export { Card } from './Card'
 export { Modal } from './Modal'
-export { Tabs } from './Tabs'
-export type { Tab } from './Tabs'
 export { SectionHeader } from './SectionHeader'
-export { CodeBlock } from './CodeBlock'
-export { ConnectionGuide } from './ConnectionGuide'
