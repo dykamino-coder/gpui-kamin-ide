@@ -29,6 +29,7 @@ import {
   type HandoffTurn,
   type KeptTurn,
 } from './handoff-turn'
+import { restoreHistoryMessage } from '../pty/message-file'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -127,6 +128,7 @@ export interface LegacyContextReceipt {
 }
 
 export interface HandoffSource {
+  messageFileRoots?: readonly string[]
   /** Proven unsigned service inserts from pre-signature Bridge versions. */
   legacyContexts?: readonly LegacyContextReceipt[]
   conversationId: string
@@ -649,7 +651,7 @@ export function buildHandoff(
 ): Handoff | null {
   const budget = blockBudget(options)
   const d = new TurnDigest(budget)
-  entries.forEach((e, line) => d.add(e, line))
+  entries.forEach((e, line) => d.add(restoreHistoryMessage(e, source.messageFileRoots), line))
   return fromDigest(d.finish(), source, budget)
 }
 
@@ -698,7 +700,7 @@ export async function readHandoff(
       if (!text.trim()) return
       try {
         const entry = JSON.parse(text) as JsonlEntry
-        if (!options.skip?.(entry)) d.add(entry, n)
+        if (!options.skip?.(entry)) d.add(restoreHistoryMessage(entry, source.messageFileRoots), n)
       } catch {
         /* torn line */
       }
@@ -716,7 +718,6 @@ export async function readHandoff(
         from = nl + 1
       }
       if (from < bytesRead) carry.push(Buffer.from(buf.subarray(from, bytesRead)))
-      // Yield between chunks.
       await new Promise<void>((resolve) => setImmediate(resolve))
     }
     if (carry.length) take(Buffer.concat(carry))

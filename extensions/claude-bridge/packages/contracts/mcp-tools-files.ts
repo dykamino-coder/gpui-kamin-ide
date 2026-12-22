@@ -26,7 +26,7 @@ export const FILE_TOOLS = [
     name: 'Read',
     annotations: READ_ONLY,
     description: `Read from the user's filesystem by absolute path or relative to the session working directory. Supports numbered text, Jupyter cells and PNG/JPEG/GIF/WebP. PDF rendering is not implemented.
-Default ${READ_LINE_LIMIT} lines, truncated at ${READ_LINE_LENGTH} characters each. Page with offset and limit within ${READ_TEXT_BYTES / 1024} KiB formatted. Reserve byte_offset and byte_limit for bridge-media:// attachments.`,
+Default ${READ_LINE_LIMIT} lines, truncated at ${READ_LINE_LENGTH} characters each. Page with offset and limit within ${READ_TEXT_BYTES / 1024} KiB formatted. Use byte_offset and byte_limit for bridge-media:// (base64) and bridge-upload:// (UTF-8 text) attachments; follow next_byte_offset until eof.`,
     inputSchema: {
       type: 'object',
       properties: {
