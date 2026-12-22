@@ -40,7 +40,11 @@ it("reports each plugin's skills, hooks and agents per engine, with the reasons"
         dirName: 'kit',
         sourceRoot: '/src/kit',
         hooks: {
-          PostToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'node mask.mjs' }] }],
+          PostToolUse: [
+            { matcher: 'Bash', hooks: [{ type: 'command', command: 'node mask.mjs' }] },
+            { matcher: 'Read', hooks: [{ type: 'command', command: 'node later.mjs', async: true }] },
+          ],
+          Stop: [{ hooks: [{ type: 'command', command: 'node done.mjs' }] }],
           PostToolBatch: [{ hooks: [{ type: 'command', command: 'node batch.mjs' }] }],
         },
       },
@@ -69,9 +73,19 @@ it("reports each plugin's skills, hooks and agents per engine, with the reasons"
 
   const batch = kit!.hooks.find((hook) => hook.event === 'PostToolBatch')!
   expect(batch.summary).toBe('node batch.mjs')
-  expect(batch.engines.claude).toEqual({ runs: true })
+  expect(batch.engines.claude).toEqual({ runs: true, newChatsOnly: true })
   expect(batch.engines.codex).toMatchObject({ runs: false, reason: expect.any(String) })
   expect(kit!.hooks.find((hook) => hook.event === 'PostToolUse')).toMatchObject({ matcher: 'Bash' })
+
+  // Only Claude keeps the hooks it started with, except the ones Bridge refreshes for it.
+  const hook = (summary: string) => kit!.hooks.find((entry) => entry.summary === summary)!.engines
+  expect(hook('node mask.mjs').claude).toEqual({ runs: true })
+  expect(hook('node later.mjs').claude).toEqual({ runs: true, newChatsOnly: true })
+  expect(hook('node done.mjs')).toEqual({
+    claude: { runs: true, newChatsOnly: true },
+    codex: { runs: true },
+    antigravity: { runs: true },
+  })
 
   const reader = kit!.agents.find((agent) => agent.name === 'kit:reader')!
   expect(reader.engines.claude).toMatchObject({

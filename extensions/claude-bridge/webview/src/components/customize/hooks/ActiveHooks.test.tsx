@@ -44,3 +44,33 @@ it('loads hooks when the selected chat connects and discards a superseded sessio
   expect(cache.write).toHaveBeenCalledWith('hooks.active.v2', expect.objectContaining({ sessionId: 'second' }))
   expect(container.textContent).toContain('No active hooks.')
 })
+
+it('says on the hook itself why it cannot be changed', async () => {
+  const handler = (command: string) => ({ type: 'command', command })
+  const hook = (command: string, source: object) => ({ event: 'Stop', matcherIdx: 0, handler: handler(command), source })
+  window.kaminBridge = {
+    hooksList: async () => ({ hooks: { Stop: [{ hooks: [handler('mine')] }] } }),
+    hooksActive: async () => ({
+      hooks: [
+        hook('mine', { kind: 'user' }),
+        hook('theirs', { kind: 'plugin', pluginId: 'kit' }),
+        hook('shared', { kind: 'project', projectPath: '/work' }),
+        hook('builtin', { kind: 'bridge' }),
+      ],
+    }),
+  } as unknown as typeof window.kaminBridge
+  tabs.value = [{ id: 'tab', status: 'connected', sessionId: 'first' } as TabInfo]
+  activeTabId.value = 'tab'
+  await act(async () => { render(<ActiveHooks />, container) })
+  await vi.waitFor(() => expect(container.textContent).toContain('theirs'))
+  const note = async (command: string) => {
+    const label = [...container.querySelectorAll('*')].find(node => !node.children.length && node.textContent === command)!
+    await act(async () => { label.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
+    expect(container.querySelector('pre')!.textContent).toBe(command)
+    return container.querySelector('[data-hook-read-only]')?.textContent
+  }
+  expect(await note('mine')).toBeUndefined()
+  expect(await note('theirs')).toContain('comes from a plugin')
+  expect(await note('shared')).toContain('comes from the project')
+  expect(await note('builtin')).toContain('comes with Bridge')
+})
