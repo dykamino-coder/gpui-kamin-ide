@@ -41,6 +41,14 @@ function Field({ label, value, mono }: { label: string; value: string; mono?: bo
   )
 }
 
+/** Why Edit and Delete are off, and where the hook can be changed. */
+function readOnlyReason(source: FlatHook['source']): string {
+  if (source.kind === 'plugin') return 'Read-only: this hook comes from a plugin. Edit its source file or uninstall the plugin.'
+  if (source.kind === 'project') return 'Read-only: this hook comes from the project. Edit its source file.'
+  if (source.kind === 'user') return 'Read-only: this hook is not in the user settings loaded here.'
+  return 'Read-only: this hook comes with Bridge.'
+}
+
 export function HookDetail({ fh, editable, showTest, onToggleTest, onEdit, onDelete }: Props): JSX.Element {
   const handler = fh.handler
   const summary = handler.command || handler.prompt || handler.url || '(no body)'
@@ -79,17 +87,21 @@ export function HookDetail({ fh, editable, showTest, onToggleTest, onEdit, onDel
         ">{summary}</pre>
       </div>
 
+      {!editable && (
+        <div data-hook-read-only style="font-size:var(--fs-sm);color:var(--text-secondary);line-height:var(--lh-base)">
+          <i class="fas fa-lock" style="margin-right:6px" />{readOnlyReason(fh.source)}
+        </div>
+      )}
+
       <div style="display:flex;gap:var(--space-2)">
         <button type="button" onClick={onToggleTest} style={`padding:8px 16px;background:${showTest ? 'var(--accent-yellow)' : 'var(--bg-surface)'};color:${showTest ? 'var(--bg-mantle)' : 'var(--accent-yellow)'};border:none;border-radius:var(--radius-sm);cursor:pointer;font-weight:600`}>
           <i class={`fas ${showTest ? 'fa-chevron-up' : 'fa-play'}`} /> {showTest ? 'Hide test' : 'Test'}
         </button>
         <button type="button" onClick={onEdit} disabled={!editable}
-          data-tooltip={editable ? '' : 'Read-only — comes from plugin/project. Edit the source file directly.'}
           style={`padding:8px 16px;background:${editable ? 'var(--accent-primary)' : 'var(--bg-surface)'};color:${editable ? 'var(--bg-mantle)' : 'var(--text-disabled)'};border:none;border-radius:var(--radius-sm);cursor:${editable ? 'pointer' : 'not-allowed'};font-weight:600`}>
           <i class="fas fa-pen" /> Edit
         </button>
         <button type="button" onClick={onDelete} disabled={!editable}
-          data-tooltip={editable ? '' : 'Plugin/project hook — uninstall the plugin or edit its source file to remove.'}
           style={`margin-left:auto;padding:8px 16px;background:transparent;color:${editable ? 'var(--accent-red)' : 'var(--text-disabled)'};border:1px solid ${editable ? 'var(--accent-red)' : 'var(--bg-surface)'};border-radius:var(--radius-sm);cursor:${editable ? 'pointer' : 'not-allowed'};font-weight:600`}>
           <i class="fas fa-trash" /> Delete
         </button>
