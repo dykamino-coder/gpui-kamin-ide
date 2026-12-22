@@ -12,7 +12,9 @@ vi.mock('./session-input-coordinator', async (original) => ({
   ...(await original<typeof import('./session-input-coordinator')>()),
   getSessionInputSnapshot: () => ({ rawInputDirty: false, activeKind: null, queuedSubmissions: 0 }),
 }))
-vi.mock('./session-io', () => ({ sendToClient: (ws: { send(frame: unknown): void }, frame: unknown) => ws.send(frame) }))
+vi.mock('./session-io', () => ({
+  sendToClient: (ws: { send(frame: unknown): void }, frame: unknown) => ws.send(frame),
+}))
 
 const frame = (hint: string) => `\x1b[H\x1b[2Jhistory\r\n────────────\r\n> \r\n────────────\r\n${hint}`
 const cleanups: Array<() => void> = []

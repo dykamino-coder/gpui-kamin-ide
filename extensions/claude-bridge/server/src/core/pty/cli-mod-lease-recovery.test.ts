@@ -5,7 +5,9 @@ import { createState, registerTransport } from '../../cli-mod/hooks/transport.js
 import { SessionCliControl } from './session-cli-control'
 import type { PtySession } from '../types/pty'
 
-vi.mock('./session-io', () => ({ sendToClient: (ws: { send(frame: unknown): void }, frame: unknown) => ws.send(frame) }))
+vi.mock('./session-io', () => ({
+  sendToClient: (ws: { send(frame: unknown): void }, frame: unknown) => ws.send(frame),
+}))
 vi.mock('./session-input-coordinator', async (original) => ({
   ...(await original<typeof import('./session-input-coordinator')>()),
   getSessionInputSnapshot: () => ({
