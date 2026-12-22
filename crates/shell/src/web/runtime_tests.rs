@@ -24,9 +24,19 @@ fn host_audit_runtime_requested_timeout_and_crashes_share_finite_local_budget() 
     r.proof("b", neighbor, true, true, now);
     for attempt in 0..3 {
         let token = r.request("a", "a-owner", Some(1), false, now).unwrap();
+        assert_eq!(r.panel_load("a"), PanelLoad::Loading);
         now += DEADLINE;
         assert!(r.overdue(now).contains(&("a".into(), token)));
         r.failure("a", token, now);
+        assert_eq!(r.panel_load("b"), PanelLoad::Ready);
+        assert_eq!(
+            r.panel_load("a"),
+            if attempt < 2 {
+                PanelLoad::Loading
+            } else {
+                PanelLoad::Failed
+            }
+        );
         assert_eq!(
             r.entries["a"].phase,
             if attempt < 2 {
@@ -40,6 +50,7 @@ fn host_audit_runtime_requested_timeout_and_crashes_share_finite_local_budget() 
     }
     assert!(r.request("a", "a-owner", Some(1), false, now).is_none());
     r.dispose("a"); // RetryView explicitly ends the failed generation.
+    assert_eq!(r.panel_load("a"), PanelLoad::Untracked);
     let manual = r.request("a", "a-owner", Some(1), false, now).unwrap();
     r.created("a", manual, 3, now).unwrap();
     r.proof("a", manual, true, true, now);
@@ -99,4 +110,26 @@ fn host_audit_external_readiness_uses_load_and_frame_but_internal_needs_transpor
     r.navigating("browser", new, "https://example.org/", now);
     r.loaded("browser", token, now);
     assert!(!r.entries["browser"].js);
+}
+
+#[test]
+fn sleeping_chat_keeps_its_renderer_but_a_visible_neighbor_can_time_out() {
+    let mut r = Runtime::default();
+    let now = Instant::now();
+    let chat = r.request("chat", "a", None, false, now).unwrap();
+    r.created("chat", chat, 1, now).unwrap();
+    r.proof("chat", chat, true, false, now);
+    let other = r.request("other", "b", None, false, now).unwrap();
+    r.created("other", other, 2, now).unwrap();
+    let pending = r.request("pending", "c", None, false, now).unwrap();
+    let later = now + DEADLINE * 5;
+    r.defer_sleeping(&["chat".into(), "pending".into()].into(), later);
+    let overdue = r.overdue(later);
+    assert!(overdue.contains(&("other".into(), other)));
+    assert!(overdue.contains(&("pending".into(), pending)));
+    assert!(!overdue.contains(&("chat".into(), chat)));
+    assert!(r.overdue(later + DEADLINE).contains(&("chat".into(), chat)));
+    r.proof("chat", chat, false, true, later + DEADLINE);
+    assert_eq!(r.panel_load("chat"), PanelLoad::Ready);
+    assert_eq!(r.entries["chat"].browser, Some(1));
 }

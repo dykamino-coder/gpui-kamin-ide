@@ -80,33 +80,20 @@ impl RootView {
         let cover_hint = cover_failure_hint(self.cover_expect_fresh, self.cover_retries);
         #[cfg(debug_assertions)]
         let covers_chat = covers_chat || d.id == crate::native_acceptance::VIEW;
-        // Крышка: непрозрачна до готовности, потом фейд 180 мс
-        // (`.loader` → `.loaderHidden`)
-        const FADE_MS: f32 = 180.0;
-        // `LOAD_WATCHDOG_MS`: html есть, а вью так и не ожил — вместо крышки
-        // карточка Retry (`WebviewPanelView.tsx:26-31`)
-        const LOAD_WATCHDOG_MS: u128 = 20_000;
-        let mut stalled = false;
-        let cover = if crate::host::webview_documents::has_html(&d.id) {
-            let pinged = crate::web::ready(&d.id);
-            let e = self
-                .webview_cover
+        // CEF may still be recovering at 20s (12s per attempt, two retries).
+        // Do not charge the deadline of a previous document to its replacement.
+        let panel = if visible && alive {
+            self.webview_cover
                 .entry(owner.clone())
-                .or_insert_with(|| (std::time::Instant::now(), None));
-            if e.1.is_none() && pinged {
-                e.1 = Some(std::time::Instant::now());
-            }
-            stalled = crate::web::failed(&d.id)
-                || (e.1.is_none() && e.0.elapsed().as_millis() >= LOAD_WATCHDOG_MS);
-            match e.1 {
-                None => Some(1.0_f32),
-                Some(t) => {
-                    let k = t.elapsed().as_millis() as f32 / FADE_MS;
-                    if k < 1.0 { Some(1.0 - k) } else { None }
-                }
-            }
+                .or_default()
+                .frame(crate::web::panel_load(&d.id), std::time::Instant::now())
         } else {
-            None
+            self.webview_cover.remove(&owner);
+            CoverFrame::Hidden
+        };
+        let cover = match panel {
+            CoverFrame::Shown(opacity) => Some(opacity),
+            _ => None,
         };
         let pending = load.is_some_and(|(_, _, exhausted)| !exhausted)
             || cover.is_some()
@@ -139,10 +126,18 @@ impl RootView {
                     ))
                     // `.loader`: крышка поверх вебвью, пока он не
                     // отрисовался (спиннер 22 на bg-surface)
-                    .when(stalled, |c| {
-                        c.child(crate::ui::webview_skeleton::load_error(&d.id, &self.tx, p))
+                    .when(panel == CoverFrame::Failed, |c| {
+                        c.child(crate::ui::webview_skeleton::error_card(
+                            "This panel didn't start",
+                            "The page didn't become ready. Retry reloads this panel.",
+                            host_link::ShellEvent::Term(crate::events::TermEvent::RetryView(
+                                d.id.clone(),
+                            )),
+                            &self.tx,
+                            p,
+                        ))
                     })
-                    .when_some(cover.filter(|_| !stalled), |c, opacity| {
+                    .when_some(cover, |c, opacity| {
                         c.child(
                             crate::ui::webview_body::panel_overlay()
                                 .rounded(px(kamin_metrics::RADIUS_MD))
