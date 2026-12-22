@@ -18,9 +18,25 @@ export function agentToolNames(value: unknown, field: string, prefixes: readonly
     .filter(Boolean)
 }
 
+/** What an engine that holds whole tools does with each `Tool(pattern)` entry. */
+export function agentPatternNotes(meta: Record<string, unknown>): string[] {
+  const notes = (value: unknown, verdict: string) =>
+    (typeof value === 'string' ? splitTools(value) : Array.isArray(value) ? value : [])
+      .filter((entry): entry is string => typeof entry === 'string' && entry.includes('('))
+      .map((entry) => `the pattern of ${entry.trim()} (the whole tool is ${verdict})`)
+  return [...notes(meta.tools, 'allowed'), ...notes(meta.disallowedTools, 'denied')]
+}
+
 /** Commas and spaces separate tools, except inside a specifier. */
 function splitTools(value: string): string[] {
-  let text = value
-  while (/\([^()]*\)/.test(text)) text = text.replace(/\([^()]*\)/g, '')
-  return text.split(/[,\s]+/)
+  const entries = ['']
+  let depth = 0
+  for (const char of value) {
+    if (char === '(') depth++
+    else if (char === ')' && depth) depth--
+    if (!depth && /[,\s]/.test(char)) entries.push('')
+    else entries[entries.length - 1] += char
+  }
+  // An unclosed specifier must not swallow the tools after it.
+  return (depth ? value.split(/[,\s]+/) : entries).filter(Boolean)
 }
