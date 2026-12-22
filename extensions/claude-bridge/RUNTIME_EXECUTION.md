@@ -26,6 +26,15 @@ merge Diagnostic PR. Отсутствие PR реализации или стр�
 возобновляет ранее порученный snapshot. Изменение правил запуска не продвигает
 задачи и не меняет состав или статус существующих пачек.
 
+## Release prerequisite for bridge-1222-connectors-console
+
+Source `a93732aa2`. [INC-2026-0191](runtime-issues/INC-2026-0191.md) blocks
+[#2003](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2003).
+The maintainer will check the Cargo output layout, make packaging fail on missing
+CEF files and verify both a clean installation and an upgrade from a running
+1.0.192. Automated packaging checks precede release-candidate Windows acceptance.
+No other backlog items enter this batch.
+
 ## Значения полей
 
 - `ready` — следующий artifact можно делать от свежего `origin/main`;

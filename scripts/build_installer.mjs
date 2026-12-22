@@ -7,7 +7,7 @@
 // Раскладка (Runtime-режим шелла — см. crates/shell/src/host/connect.rs):
 //   dist-installer/
 //     kaminide-gpui.exe        ← target/release
-//     libcef.dll + паки/локали ← CEF-набор из target/release
+//     libcef.dll + паки/локали ← CEF-набор из target/release или target/release/build
 //     runtime/                 ← распакованный kamin-ide payload (kaminhost.exe
 //                                = переименованный node, kamin-host.mjs,
 //                                node_modules, builtin-extensions)
@@ -16,7 +16,7 @@
 // (npm run build:host:tauri && node scripts/build-runtime-payload.mjs).
 
 import {
-  cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync,
+  cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync,
 } from "node:fs"
 import { spawnSync } from "node:child_process"
 import { createRequire } from "node:module"
@@ -39,7 +39,6 @@ if (!existsSync(join(release, "kaminide-gpui.exe"))) {
 // после бампа версии, инсталлер молча запаковал СТАРЫЙ бинарь (юзер ставил
 // «1.0.5», получал 1.0.4). Свежесть = единственный дешёвый инвариант.
 {
-  const { statSync } = await import("node:fs")
   const exeM = statSync(join(release, "kaminide-gpui.exe")).mtimeMs
   const tomlM = statSync(join(root, "Cargo.toml")).mtimeMs
   if (exeM < tomlM) {
@@ -76,6 +75,27 @@ if (payloadCheck.status !== 0) {
   process.exit(1)
 }
 
+// cef-dll-sys copies runtime files three levels above OUT_DIR. Cargo's
+// build/<crate>/<hash>/out layout puts them in build/ instead of release/.
+// Select a single distribution before replacing the previous staging tree.
+const build = join(release, "build")
+const cef = ["cef-dll-sys", "libcef.dll", "chrome_elf.dll", "icudtl.dat"]
+  .some(name => existsSync(join(build, name))) ? build : release
+const requiredCef = [
+  "libcef.dll", "chrome_elf.dll", "icudtl.dat", "resources.pak",
+  "chrome_100_percent.pak", "chrome_200_percent.pak", "v8_context_snapshot.bin",
+  // CEF 154 for Windows ships DirectX and Vulkan support without standalone ANGLE DLLs.
+  "d3dcompiler_47.dll", "dxcompiler.dll", "dxil.dll",
+  "vk_swiftshader.dll", "vk_swiftshader_icd.json", "vulkan-1.dll",
+]
+for (const name of [...requiredCef, "locales/en-US.pak"]) {
+  const file = statSync(join(cef, name), { throwIfNoEntry: false })
+  if (!file?.isFile() || !file.size) {
+    console.error("Missing or empty CEF runtime file: " + name)
+    process.exit(1)
+  }
+}
+
 rmSync(dist, { recursive: true, force: true })
 mkdirSync(dist, { recursive: true })
 
@@ -89,17 +109,14 @@ const shipFiles = [
   // Долгоживущий поиск для Grep/Glob (crates/search); расширение ищет его
   // рядом с runtime/, как kamin-jobrun.exe.
   "kamin-search.exe",
-  "libcef.dll", "chrome_elf.dll", "icudtl.dat",
-  "chrome_100_percent.pak", "chrome_200_percent.pak", "resources.pak",
-  "v8_context_snapshot.bin", "snapshot_blob.bin",
-  "libEGL.dll", "libGLESv2.dll",
-  "d3dcompiler_47.dll", "dxcompiler.dll", "dxil.dll",
-  "vk_swiftshader.dll", "vk_swiftshader_icd.json", "vulkan-1.dll",
 ]
+const cefFiles = [...requiredCef, "snapshot_blob.bin", "libEGL.dll", "libGLESv2.dll"]
 let copied = 0
-for (const f of shipFiles) {
-  const src = join(release, f)
-  if (existsSync(src)) { cpSync(src, join(dist, f)); copied++ }
+for (const [dir, files] of [[release, shipFiles], [cef, cefFiles]]) {
+  for (const f of files) {
+    const src = join(dir, f)
+    if (existsSync(src)) { cpSync(src, join(dist, f)); copied++ }
+  }
 }
 // ripgrep для инструмента Grep (Bridge): на Windows его почти никогда нет в
 // PATH, и без него Grep шёл JS-фолбэком — в ~40 раз медленнее на большом
@@ -178,7 +195,7 @@ function unzipEntries(buf, wanted) {
   return out
 }
 for (const d of ["locales", "Resources"]) {
-  const src = join(release, d)
+  const src = join(cef, d)
   if (existsSync(src)) cpSync(src, join(dist, d), { recursive: true })
 }
 console.log(`[installer] shell+CEF: ${copied} файлов`)
