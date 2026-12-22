@@ -7,6 +7,7 @@ import { serverStatus } from '../../signals/server'
 import type { ServerConfig } from '../../types'
 import styles from './CompactConfig.module.css'
 import { CaCertificateField } from './CaCertificateField'
+import { copiedUrl, copyUrl } from './copy-url'
 import { changedSettings, hasConflict, networkChanged } from './settings-edit'
 
 export function CompactConfig() {
