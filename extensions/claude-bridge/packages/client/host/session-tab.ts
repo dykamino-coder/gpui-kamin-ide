@@ -478,11 +478,11 @@ export class SessionTab<S extends TabSocket = TabSocket> {
     // server resends cached status (possibly a stale isWorking:true) right after
     // open, whose working→idle would otherwise fire a bogus toast on session open.
     this.idleTracker.armSettle()
-    if (this.resync.opened()) {
+    // Only for the chat on screen: another one brings what it missed when it is shown.
+    if (this.resync.opened() && !this.rendererMuted) {
       try { emitPageEvent(this.window.webContents, 'bridge:reconnected') } catch { /* window gone */ }
     }
-    // Defer session:create/resume until the external MCP servers have settled
-    // so the CLI's initial tool set is complete (see whenExternalToolsReady).
+    // Defer session:create/resume until the external MCP servers have settled (see whenExternalToolsReady).
     // The gate is bounded and resolves instantly on a warm start / reconnect,
     // so this never actually waits except on the first cold-launch session.
     void this.startSession(sock)
