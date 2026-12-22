@@ -11,7 +11,7 @@ $setup = $null
 $runner = $null
 $stage = 'provenance'
 $processCheck = $null
-$checks = [ordered]@{ provenance = $false; previousVersion = $false; inAppUpdateAndRestart = $false
+$checks = [ordered]@{ provenance = $false; cefFiles = $false; cleanInstall = $false
     versionFile = $false; displayVersion = $false; explorerRegistration = $false; installationLog = $false }
 try {
     $packages = @(Get-ChildItem -Path $PackageDir -Filter 'KaminIDE_*_x64-setup.exe')
@@ -33,16 +33,13 @@ try {
     # Rust GetTempPath and PowerShell must resolve the same disposable log directory.
     $env:TMP = $env:TEMP
     $env:HOME = $env:USERPROFILE
-    $stage = 'install-previous-release'
-    $baselineDir = Join-Path $PackageDir 'baseline'
-    $previous = (Get-Content (Join-Path $baselineDir 'version.txt') -Raw).Trim()
-    $baselineExe = Join-Path $baselineDir "KaminIDE_${previous}_x64-setup.exe"
-    $setup = Start-Process -FilePath $baselineExe -ArgumentList '/S' -PassThru
+    $stage = 'install-candidate-only'
+    $setup = Start-Process -FilePath $package.FullName -ArgumentList '/S' -PassThru
     if (!$setup.WaitForExit(120000) -or $setup.ExitCode -ne 0) { throw 'Silent installer failed or timed out' }
     # The setup may break out of the invoking job; its own final marker certifies completion.
     $installLog = Join-Path $env:TEMP 'kaminide-install.log'
     $deadline = [DateTime]::UtcNow.AddSeconds(100)
-    while (!(Test-Path $installLog) -or !(Select-String -Quiet -SimpleMatch 'install done' -Path $installLog)) {
+    while (!(Test-Path $installLog) -or !(Select-String -Quiet -SimpleMatch "[$($metadata.versions.app)] install done" -Path $installLog)) {
         if ([DateTime]::UtcNow -gt $deadline) { throw 'Installer did not finish in this profile' }
         Start-Sleep -Milliseconds 500
     }
@@ -55,13 +52,18 @@ try {
     $env:KAMIN_PROBE_PORT = '19357'
     $env:KAMIN_PROBE_TOKEN = [guid]::NewGuid().ToString('N')
     $versionFile = Join-Path $installDir 'version.txt'
-    if ((Get-Content $versionFile -Raw).Trim() -ne $previous) { throw 'Previous release did not install' }
-    $checks.previousVersion = $true
-    $stage = 'in-app-update'
-    node (Join-Path $PSScriptRoot 'upgrade.mjs') $exe $package.FullName $previous $metadata.versions.app $evidence $capture
-    if ($LASTEXITCODE) { throw 'In-app update or automatic restart failed. See upgrade.json.' }
-    # The self-updater starts a detached process. Bind keyboard input to the
-    # process that served the authenticated candidate ping after restart.
+    $stage = 'verify-clean-cef'
+    foreach ($required in @('libcef.dll','chrome_elf.dll','icudtl.dat','resources.pak','locales\en-US.pak','libEGL.dll','libGLESv2.dll','v8_context_snapshot.bin')) {
+        if ((Get-Item -LiteralPath (Join-Path $installDir $required)).Length -le 0) { throw "Empty $required" }
+    }
+    $checks.cefFiles = $true
+    $stage = 'launch-clean-install'
+    $app = Start-Process -FilePath $exe -ArgumentList '--do-not-de-elevate' -WorkingDirectory $installDir -PassThru
+    $deadline = [DateTime]::UtcNow.AddSeconds(75)
+    while (!(Get-NetTCPConnection -State Listen -LocalAddress '127.0.0.1' -LocalPort ([int]$env:KAMIN_PROBE_PORT) -ErrorAction SilentlyContinue)) {
+        if ($app.HasExited -or [DateTime]::UtcNow -gt $deadline) { throw 'Clean client failed to start' }
+        Start-Sleep -Milliseconds 500
+    }
     $listeners = @(Get-NetTCPConnection -State Listen -LocalAddress '127.0.0.1' -LocalPort ([int]$env:KAMIN_PROBE_PORT))
     if ($listeners.Count -ne 1) { throw 'Expected a single loopback probe listener' }
     $app = Get-Process -Id $listeners[0].OwningProcess
@@ -73,8 +75,8 @@ try {
         firstByPathWasListener = $matching.Count -gt 0 -and $matching[0].Id -eq $app.Id
     }
     if (!$processCheck.pathMatches -or !$processCheck.sessionMatches) { throw 'Probe owner is not the installed client in this desktop session' }
-    $checks.inAppUpdateAndRestart = $true
-    $stage = 'verify-upgraded-installation'
+    $checks.cleanInstall = $true
+    $stage = 'verify-clean-installation'
     if ((Get-Content $versionFile -Raw).Trim() -ne $metadata.versions.app) { throw 'Installed version file mismatch' }
     $checks.versionFile = $true
     $display = Get-ItemPropertyValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\KaminIDE-GPUI' -Name DisplayVersion
@@ -107,7 +109,7 @@ try {
     $stage = 'complete'
 } finally {
     $pipeline = [ordered]@{ candidate = $env:SMOKE_SHA; driver = $env:DRIVER_SHA; stage = $stage
-        source = $env:INSTALLER_SOURCE; version = $metadata.versions.app; previous = $previous
+        source = $env:INSTALLER_SOURCE; version = $metadata.versions.app; clean = $true
         checks = $checks; probeProcess = $processCheck; explorerUi = "registration only"; versionText = "inspect version.png when available"
         installerSha256 = $metadata.installer.sha256; runner = $env:ImageVersion
         session = (Get-Process -Id $PID).SessionId; interactive = [Environment]::UserInteractive
