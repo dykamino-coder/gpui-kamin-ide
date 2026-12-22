@@ -23,6 +23,9 @@ export function registryUnits(messages, root) {
     if (!line.startsWith("{")) continue;
     const item = JSON.parse(line);
     if (!item.package_id?.startsWith("registry+")) continue;
+    // cef-dll-sys also copies DLLs and locales outside its unit directory.
+    // Restoring only the unit can skip the build script without those files.
+    if (item.package_id.split("#").at(-1).split("@")[0] === "cef-dll-sys") continue;
     const files = item.reason === "compiler-artifact" ? item.filenames
       : item.reason === "build-script-executed" ? [item.out_dir] : [];
     for (const file of files) {

@@ -44,7 +44,13 @@ function archive(entries) {
   return Buffer.concat([...locals, directory, end]);
 }
 
-test("installer extracts ripgrep when the tar on PATH rejects drive-letter paths", () => {
+test("installer extracts ripgrep when the tar on PATH rejects drive-letter paths", () => checkPackage("legacy"));
+test("nested Cargo outputs ship CEF beside the executable", () => checkPackage("nested"));
+test("a partial nested runtime cannot borrow a stale root DLL", () => checkPackage("partial"));
+test("missing locale data stops packaging", () => checkPackage("locales"));
+test("no CEF directory stops packaging", () => checkPackage("absent"));
+
+function checkPackage(layout) {
   const root = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
   // Для red-прогона подменяется только исходник установщика старой версией.
   const source = readFileSync(process.env.KAMIN_INSTALLER_TEST_SOURCE ?? join(root, "scripts/build_installer.mjs"), "utf8");
@@ -64,6 +70,17 @@ test("installer extracts ripgrep when the tar on PATH rejects drive-letter paths
     put("target/release/kaminide-gpui.exe", "synthetic shell");
     put("target/release/kamin-jobrun.exe", "synthetic job runner");
     put("target/release/kamin-search.exe", "synthetic search process");
+    const base = layout === "legacy" ? "target/release/" : "target/release/build/";
+    if (layout !== "absent") {
+      put(base + "cef-dll-sys/0000000000000000/out/marker", "");
+      for (const name of ["libcef.dll", "chrome_elf.dll", "icudtl.dat", "resources.pak", "chrome_100_percent.pak",
+        "chrome_200_percent.pak", "v8_context_snapshot.bin", "libEGL.dll", "libGLESv2.dll", "locales/en-US.pak"]) {
+        if (layout === "partial" && name === "libcef.dll") continue;
+        if (layout === "locales" && name === "locales/en-US.pak") continue;
+        put(base + name, "current " + name);
+      }
+      if (layout !== "legacy") put("target/release/libcef.dll", "stale");
+    }
     put("target/ripgrep/" + directory + ".zip", zip);
     put("payload/runtime.tar.zst", zstdCompressSync(Buffer.alloc(1024)));
     put("package.json", "{}");
@@ -83,10 +100,18 @@ require('node:module').syncBuiltinESMExports();
     const result = spawnSync(process.execPath, ["--require", join(fixture, "reject-tar.cjs"), join(fixture, "scripts/build_installer.mjs")], {
       cwd: fixture, encoding: "utf8", env: { ...process.env, KAMIN_DEV_REPO: fixture }, timeout: 30000,
     });
+    if (["partial", "absent", "locales"].includes(layout)) {
+      assert.equal(result.status, 1, result.stdout + result.stderr);
+      assert.match(result.stderr, layout === "locales" ? /en-US\.pak/ : /libcef\.dll/);
+      return;
+    }
     assert.equal(result.status, 0, result.stdout + result.stderr);
+    for (const file of ["libcef.dll", "locales/en-US.pak"]) {
+      assert.equal(readFileSync(join(fixture, "dist-installer", file), "utf8"), "current " + file);
+    }
     assert.deepEqual(readFileSync(join(fixture, "dist-installer/rg.exe")), exe);
     assert.deepEqual(readFileSync(join(fixture, "dist-installer/ripgrep-LICENSE-MIT.txt")), license);
   } finally {
     rmSync(fixture, { recursive: true, force: true });
   }
-});
+}
