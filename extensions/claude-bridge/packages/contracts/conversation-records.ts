@@ -7,8 +7,18 @@ export interface ConversationRecord extends TranscriptUserRow {
   attachment?: { type?: string; prompt?: unknown; [key: string]: unknown }
 }
 
-const synthetic = new Set(['[Request interrupted by user]', '[Request interrupted by user for tool use]',
-  '[Skipped by user]', 'No response requested.', '(no content)', '[Tool result missing due to internal error]'])
+/** CLI-synthesised strings that never render as speech bubbles: the CLI's
+ *  `SYNTHETIC_MESSAGES` (utils/messages.ts) plus the NO_CONTENT_MESSAGE
+ *  placeholder and the missing-tool_result stub. A turn of only these is
+ *  invisible. */
+export const SYNTHETIC_USER_TEXTS: ReadonlySet<string> = new Set([
+  '[Request interrupted by user]',
+  '[Request interrupted by user for tool use]',
+  '[Skipped by user]',
+  'No response requested.',
+  '(no content)',
+  '[Tool result missing due to internal error]',
+])
 const noiseTags = 'local-command-caveat|system-reminder|environment[_-]details|claude-mem-context|claude_background_info|fast_mode_info|env|task-notification|command-message|command-args|command-name|local-command-stdout|local-command-stderr'
 const noise = new RegExp(`<(${noiseTags})[\\s>][\\s\\S]*?<\\/\\1>`, 'g')
 
@@ -20,7 +30,7 @@ export function conversationContent(row: ConversationRecord): unknown {
 /** Text addressed to the reader, excluding model-only envelopes. */
 export function conversationText(row: ConversationRecord): string {
   const text = userText(conversationContent(row)).trim()
-  if (synthetic.has(text) || text.startsWith('Base directory for this skill:') || text.startsWith('Unknown command:')) return ''
+  if (SYNTHETIC_USER_TEXTS.has(text) || text.startsWith('Base directory for this skill:') || text.startsWith('Unknown command:')) return ''
   return text.replace(noise, '').trim()
 }
 

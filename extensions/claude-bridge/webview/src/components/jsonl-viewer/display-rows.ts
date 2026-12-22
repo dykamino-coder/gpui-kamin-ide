@@ -12,7 +12,6 @@ export interface DisplayRows {
   hideSys: boolean
   working: boolean
   seen: TurnBoundaryContext['seen']
-  index: TurnBoundaryContext['index']
   rows: JsonlEntryData[]
   folds: Map<string, TurnStepsEntry>
   streams: [source: number, target: number][]
@@ -48,10 +47,10 @@ export function displayRows(
   boundary: TurnBoundaryContext,
   previous?: DisplayRows,
 ): DisplayRows {
-  const { seen, index, known, turnStartAt } = boundary
+  const { seen, known } = boundary
   if (previous && previous.model === model && previous.receipts === receipts &&
       previous.hideSys === hideSys && previous.working === working &&
-      previous.seen === seen && previous.index === index) {
+      previous.seen === seen) {
     for (const [source, target] of previous.streams) previous.rows[target] = model.visibleMerged[source]!
     return previous
   }
@@ -61,11 +60,11 @@ export function displayRows(
   // fold, otherwise expanding it cannot show the complete ordered history.
   const hiddenSystemCount = 0
   const { rows, folds } = foldTurnSteps(separateThinkingRows(visible), {
-    working, toolResults: model.toolResults, previous: previous?.folds, known, turnStartAt, pauses: model.workPauses,
+    working, toolResults: model.toolResults, previous: previous?.folds, known, pauses: model.workPauses,
   })
   const receiptVersion = receipts?.map(item => `${item.id}:${item.state}:${item.uuid ?? ''}`).join(',') ?? ''
   return {
-    model, receipts, hideSys, working, seen, index, rows, folds,
+    model, receipts, hideSys, working, seen, rows, folds,
     streams: streamPositions(model.visibleMerged, rows),
     hiddenSystemCount, hasPending: pending.length > 0, ver: `${model.ver}:${receiptVersion}`,
   }

@@ -38,7 +38,6 @@ it.each(['claude', 'codex', 'antigravity'])('%s preserves thinking and complete 
     const model = getRenderModel(`replay-${engine}-${index}`, entries, [], 0, 1)
     const shown = displayRows(model, entries, undefined, true, index === 0, {
       known: (uuid: string) => entries.some((entry) => entry.uuid === uuid),
-      turnStartAt: () => undefined,
     })
     act(() => render(<>{shown.rows.map((entry) => <JsonlEntry key={entry.uuid} entry={entry} />)}</>, root))
     expect(root.querySelectorAll('.jsonl-entry-assistant .block-thinking .fa-brain')).toHaveLength(index === 2 ? 0 : 1)
