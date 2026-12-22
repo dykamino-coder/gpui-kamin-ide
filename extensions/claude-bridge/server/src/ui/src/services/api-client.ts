@@ -84,16 +84,6 @@ export const api = {
   getStats: () => callJson('dashboard.stats') as Promise<ExtendedStats>,
   getRequests: (limit = 50, offset = 0) =>
     callJson('dashboard.requests', { query: { limit, offset } }) as Promise<RequestLogEntry[]>,
-  getFilteredRequests: (filter: RequestFilter, limit = 50, offset = 0) =>
-    callJson('dashboard.requests', {
-      query: {
-        limit,
-        offset,
-        endpoint: filter.endpoint || undefined,
-        userName: filter.userName || undefined,
-        status: filter.status || undefined,
-      },
-    }) as Promise<RequestLogEntry[]>,
   getUserChat: (userName: string) =>
     callJson('dashboard.user-chat', { params: { user: userName } }) as Promise<RequestLogEntry[]>,
   getRequest: (id: string) => callJson('dashboard.request', { params: { id } }) as Promise<RequestLogEntry>,

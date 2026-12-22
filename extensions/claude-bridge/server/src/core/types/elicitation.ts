@@ -24,6 +24,8 @@ export interface PendingElicitation {
 export interface ElicitationPermission {
   input: Record<string, unknown>
   always: boolean
+  /** Why it is asked, in the words of the hook that asks. */
+  reason?: string
 }
 
 export interface ElicitationResult {
