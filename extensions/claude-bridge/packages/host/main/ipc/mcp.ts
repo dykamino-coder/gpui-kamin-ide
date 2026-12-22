@@ -31,7 +31,7 @@ export function registerMcpIPC(ctx: McpIpcContext): void {
     if (!manager) return null
     if (config.type === 'stdio' && config.command === 'kamin:github-mcp-server') {
       const { installGitHubMcp } = await import('../mcp/github-preset')
-      const command = await installGitHubMcp()
+      const command = await installGitHubMcp(config.env)
       if (manager !== mgr()) throw new Error('Connector manager restarted. Please retry.')
       return manager.addInstalledPreset({ ...config, command })
     }

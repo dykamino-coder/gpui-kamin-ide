@@ -7,6 +7,7 @@ import type { PluginCatalog } from './plugins/catalog'
 
 import fs from 'fs'
 import path from 'path'
+import { installedPluginDir, installedPluginsFile } from './plugins/installed'
 import { findMarketplaceFile, pluginManifestObject, pluginManifestObjectAsync } from './plugins/manifest-file'
 import os from 'os'
 import YAML from 'yaml'
@@ -463,7 +464,7 @@ let binDirsCache: { key: string; dirs: string[] } | null = null
 function pluginStateKey(): string {
   return [
     path.join(os.homedir(), '.claude', 'settings.json'),
-    path.join(os.homedir(), '.claude', 'plugins', 'installed_plugins.json'),
+    installedPluginsFile(),
   ]
     .map(file => {
       try {
@@ -490,10 +491,8 @@ export function loadPluginOptions(pluginId: string): Record<string, unknown> {
 
   // Schema defaults participate even before the user opens Configure.
   try {
-    const installedPath = path.join(os.homedir(), '.claude', 'plugins', 'installed_plugins.json')
-    const installed = JSON.parse(fs.readFileSync(installedPath, 'utf-8'))
-    const root = installed?.plugins?.[pluginId]?.[0]?.installPath
-    if (typeof root === 'string') {
+    const root = installedPluginDir(pluginId)
+    if (root) {
       const at = pluginId.lastIndexOf('@')
       const pluginName = at > 0 ? pluginId.slice(0, at) : pluginId
       const marketplace = at > 0 ? pluginId.slice(at + 1) : ''
@@ -546,9 +545,8 @@ export function substituteUserConfig(value: string, options: Record<string, unkn
  *  (e.g. `plugins:list-installed`, which shows disabled plugins too). */
 export async function loadInstalledPluginsMap(workspace?: { cwd?: string }): Promise<Map<string, { installPath: string }>> {
   const out = new Map<string, { installPath: string }>()
-  const filePath = path.join(os.homedir(), '.claude', 'plugins', 'installed_plugins.json')
   let raw: string
-  try { raw = await fs.promises.readFile(filePath, 'utf-8') } catch { return out }
+  try { raw = await fs.promises.readFile(installedPluginsFile(), 'utf-8') } catch { return out }
   try {
     const data = JSON.parse(raw)
     if (data?.version !== 2 || !data?.plugins) return out
