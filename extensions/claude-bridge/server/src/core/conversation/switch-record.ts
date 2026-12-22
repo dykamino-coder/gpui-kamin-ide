@@ -274,34 +274,3 @@ export function createSingleEngineSwitchMerger(): {
     },
   }
 }
-
-/** Merge sidecar switches into a complete replayed entry array by parentUuid. */
-export function mergeSingleEngineSwitches(nativeFile: string, entries: readonly JsonlEntry[]): JsonlEntry[] {
-  const switches = readSingleEngineSwitches(nativeFile)
-  if (switches.length === 0) return [...entries]
-  const seen = new Set(entries.map((e) => e.uuid).filter(Boolean))
-  const pending = switches.map((s) => s.entry).filter((e) => !seen.has(e.uuid))
-  if (pending.length === 0) return [...entries]
-  const byParent = new Map<string, SwitchMarkerEntry[]>()
-  const unanchored: SwitchMarkerEntry[] = []
-  for (const sw of pending) {
-    if (sw.parentUuid) {
-      const list = byParent.get(sw.parentUuid) ?? []
-      list.push(sw)
-      byParent.set(sw.parentUuid, list)
-    } else {
-      unanchored.push(sw)
-    }
-  }
-  const out: JsonlEntry[] = [...unanchored]
-  for (const e of entries) {
-    out.push(e)
-    const after = e.uuid ? byParent.get(e.uuid) : undefined
-    if (after) {
-      out.push(...after)
-      byParent.delete(e.uuid)
-    }
-  }
-  for (const leftover of byParent.values()) out.push(...leftover)
-  return out
-}
