@@ -44,6 +44,14 @@ it('asks for older pages and archived segments', () => {
   expect(segmentRequest('a', 'b')).toEqual({ type: 'jsonl:segment-request', fromTs: 'a', toTs: 'b', paged: true })
 })
 
+it('keeps the cursor when the live watcher has not opened its file yet', () => {
+  const cold = { fromTs: '', toTs: '', beforePos: 3024871, nextPos: 0, bytesRead: 0, records: [] }
+  expect(historyPage({ ...cold, unavailable: 'no' }).kind).toBe('invalid')
+  expect(historyPage(cold)).toEqual({ kind: 'older', page: { ...cold, unavailable: true } })
+  for (const page of [{ ...cold, endPos: 0 }, { ...cold, toTs: 'archive' }, { ...cold, beforePos: 0 }, { ...cold, bytesRead: 14 }])
+    expect(historyPage(page)).toEqual({ kind: 'older', page })
+})
+
 it('routes a response by what it answers', () => {
   const older = { type: 'jsonl:segment-response', fromTs: '', toTs: '', records: [{ uuid: '1' }], beforePos: 50, nextPos: 10, truncated: true }
   expect(historyPage(older)).toEqual({ kind: 'older', page: older })

@@ -9,10 +9,16 @@ import { deferred } from './deferred'
 import { workspaceSync } from './workspace-sync'
 import { mintTabId, openTab } from './tab-open'
 import { hostAddresses, type HostBase } from './address'
-import type { HttpFetch } from '@kamin/bridge-client/transport/http'
+import type { HttpFetch } from '@kamin/bridge-client/http'
+import type { SubmissionApi } from '@kamin/bridge-contracts/types'
+import type { SubmissionUpdate } from '@kamin/bridge-submissions'
 import { workspaceHttp } from './workspace-http'
 import type {
   Agent,
+  AgentEngine,
+  EngineModelsPayload,
+  EngineSwitchProgress,
+  SessionRestarted,
   BrowseProgress,
   CreatedDirectory,
   CreatedSkill,
@@ -84,7 +90,7 @@ export interface WorkspaceSnapshot {
   active: TabId | null
 }
 
-export interface BridgeClient {
+export interface BridgeClient extends SubmissionApi {
   readonly connectionState: ConnectionState
   onConnectionState(listener: (state: ConnectionState) => void): Dispose
   /** Opens /bridge with the existing cookie session. Resolves when connected;
@@ -107,6 +113,7 @@ export interface BridgeClient {
   closeTab(id: TabId): void
   submitPrompt(tab: TabId, text: string, submissionId?: string, original?: unknown): void
   interrupt(tab: TabId): void
+  onMessageDisplay(listener: (tab: TabId, messageId: string, displayContent: string) => void): Dispose
   onJsonlEntries(listener: (tab: TabId, entries: JsonlEntry[]) => void): Dispose
   onStreaming(listener: (tab: TabId, entry: JsonlEntry) => void): Dispose
   onStatus(listener: (tab: TabId, status: JsonlStatus) => void): Dispose
@@ -128,8 +135,14 @@ export interface BridgeClient {
   onElicitation(listener: (tab: TabId, request: ElicitationRequest) => void): Dispose
   respondElicitation(requestId: string, action: 'accept' | 'deny' | 'dismiss', content?: Record<string, unknown>, tab?: TabId): void
 
-  /** CLI model alias or id, e.g. 'haiku', 'opus', 'default'. Applied when the session is idle. */
-  setModel(tab: TabId, model: string): void
+  /** Request this engine's catalog and availability. Subscribe before requesting. */
+  requestEngineModels(tab: TabId, engine: AgentEngine): void
+  onEngineModels(listener: (tab: TabId, data: EngineModelsPayload) => void): Dispose
+  /** Pass the engine to continue the same chat on another engine. Omit it to stay on the current one. */
+  setModel(tab: TabId, model: string, engine?: AgentEngine): void
+  onEngineSwitchProgress(listener: (tab: TabId, data: EngineSwitchProgress) => void): Dispose
+  /** Also delivered on refusal, with engineNotice and no new session id. */
+  onSessionRestarted(listener: (tab: TabId, data: SessionRestarted) => void): Dispose
   setEffort(tab: TabId, effort: string): void
   setToolPermissionMode(tab: TabId, mode: ToolPermissionMode): void
 
@@ -410,9 +423,20 @@ export function createBridgeClient(options: BridgeClientOptions = {}): BridgeCli
       if (original !== undefined) args.push(original)
       live().snd('pty-submit-text', ...args)
     },
+    onSubmission: listener => on('session:submission', (tab, update) => listener(tab as TabId, update as SubmissionUpdate)),
+    submissionAction: (...args) => live().snd('submission-action', ...args),
+    escapeSession: (...args) => live().snd('session:escape', ...args),
+    claimRefusalRestores: (...args) => client.invoke('submission:claim-restores', ...args),
+    resolveKeptRefusal: (...args) => client.invoke('submission:resolve-kept', ...args),
+    submissionDraft: (...args) => client.invoke('submission:draft', ...args),
+    dismissQueued: (...args) => client.invoke('workspace:queue-dismiss', ...args),
+    getWorkspaceDraft: (...args) => client.invoke('workspace:draft:get', ...args),
+    updateWorkspaceDraft: (...args) => client.invoke('workspace:draft:update', ...args),
     interrupt(tab) {
       live().snd('session:interrupt', tab)
     },
+    onMessageDisplay: (listener) =>
+      on('jsonl-display', (tab, id, text) => listener(tab as TabId, id as string, text as string)),
     onJsonlEntries: (listener) =>
       on('jsonl-entries', (tab, entries) =>
         listener(tab as TabId, Array.isArray(entries) ? (entries as JsonlEntry[]) : []),
@@ -449,9 +473,17 @@ export function createBridgeClient(options: BridgeClientOptions = {}): BridgeCli
       live().snd('elicitation-response', requestId, action, ...(tab !== undefined ? [content, tab] : content ? [content] : []))
     },
 
-    setModel(tab, model) {
-      live().snd('change-model', tab, model)
+    requestEngineModels(tab, engine) {
+      live().snd('engine:models', tab, engine)
     },
+    onEngineModels: (listener) => on('engine-models', (tab, data) => listener(tab as TabId, data as EngineModelsPayload)),
+    setModel(tab, model, engine) {
+      live().snd('change-model', tab, model, ...(engine === undefined ? [] : [engine]))
+    },
+    onEngineSwitchProgress: (listener) =>
+      on('engine-switch-progress', (tab, data) => listener(tab as TabId, data as EngineSwitchProgress)),
+    onSessionRestarted: (listener) =>
+      on('session-restarted', (tab, data) => listener(tab as TabId, data as SessionRestarted)),
     setEffort(tab, effort) {
       live().snd('change-effort', tab, effort)
     },

@@ -245,6 +245,24 @@ it('loads independent receipts concurrently within a bounded read budget and pre
   expect(active).toBe(0)
 })
 
+it('saves a complete UTF-8 prefix without encoding the entire oversized response', async () => {
+  const limit = Math.floor((EXECUTOR_LIMITS.resultBytes - 8192) / 6)
+  const prefix = 'x'.repeat(limit - 1)
+  const text = prefix + '😀' + 'я'.repeat(EXECUTOR_LIMITS.resultBytes)
+  const encode = vi.spyOn(TextEncoder.prototype, 'encode')
+  await journal.claim('owner', 'large')
+  const saved = await journal.complete('owner', { ...outcome('large'), result: text })
+  if (saved.type !== 'mcp:response') throw new Error('expected a completed response')
+  const result = saved.result as { content: { text: string }[] }
+  const head = result.content[0]!.text.split('\n')[0]!
+  expect(head.length).toBe(prefix.length)
+  expect(head.endsWith('x')).toBe(true)
+  expect(encode.mock.calls.some(([input]) => input === text)).toBe(false)
+  expect(Buffer.byteLength(JSON.stringify(saved))).toBeLessThan(EXECUTOR_LIMITS.resultBytes)
+  const restored = await new McpExecutorJournal(directory).claim('owner', 'large')
+  expect(restored).toMatchObject({ state: 'completed', outcome: saved })
+})
+
 it('releases result byte reservations on acknowledgement without forgetting stale offers', async () => {
   EXECUTOR_LIMITS.bytes = 2 * (EXECUTOR_LIMITS.resultBytes + 4096) + 1024
   await journal.claim('owner', 'a')

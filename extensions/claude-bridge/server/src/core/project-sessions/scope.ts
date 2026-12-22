@@ -1,10 +1,6 @@
-// Caller scope for the project session read tools (INC-2026-0072).
-//
-// The Bridge server is shared by several tokens (users). A CLI session may read
-// only the conversations of its OWN token AND its OWN project, so every path
-// here is derived from the authenticated session — never from a tool argument
-// except the conversation/agent id, which must be a plain token and is looked up
-// only inside the already-resolved directories.
+// Project session reads require both the authenticated token and its project.
+// Resolve roots from the session before looking up a plain conversation or
+// agent ID inside them (INC-2026-0072).
 //
 // Layout (session-core.ts createSession):
 //   <sessionsBase>/<tokenId>[-<sanitizeDirName(cwd)>]/<sessionId>   settings dirs
@@ -17,13 +13,12 @@
 // files must be plain (lstat, no symlink) and stay inside their real roots.
 
 import fs from 'node:fs'
-import fsp from 'node:fs/promises'
 import path from 'node:path'
 import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import { MANIFEST_FILE, readManifest, type ConversationManifest } from '../conversation/manifest'
 import { warnLog } from '../logging'
 import { computeProjectSlug } from '../conversation/native-paths'
-import { isPlainDir, isPlainFile, plainFileStat } from './plain-files'
+import { containedIn, isPlainDir, isPlainFile, plainFileStat } from './plain-files'
 
 export const CONVERSATION_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/
 const AGENT_ID_RE = /^[A-Za-z0-9_-]{1,128}$/
@@ -47,7 +42,9 @@ export interface CallerContext {
   settingsDir: string
   /** The caller's own conversation ids (current + compact aliases). */
   selfIds: string[]
-  /** Live sessions of the SAME token only. */
+  /** Logical ids in the exact project. A matching slug alone is insufficient. */
+  conversationIds: ReadonlySet<string>
+  /** Live sessions of the same token and project only. */
   live: LiveConversation[]
   sessionsBase: string
   projectsDir: string
@@ -71,27 +68,13 @@ export const NOT_FOUND = 'Conversation not found in this project'
 /** The CLI's project folder name of a settings directory (native-paths owns the rule). */
 export const slugOf = computeProjectSlug
 
-function inside(root: string, file: string): boolean {
-  const rel = path.relative(root, file)
-  return rel !== '' && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel)
-}
-
-/** Real path of `file` must stay under the real path of `root`. */
-export async function containedIn(root: string, file: string): Promise<boolean> {
-  try {
-    const [r, f] = await Promise.all([fsp.realpath(root), fsp.realpath(file)])
-    return inside(r, f)
-  } catch {
-    return false
-  }
-}
-
 export interface SegmentInfo {
   engine: AgentEngineId
   model: string | null
   startedAt: string
   /** Native transcript dir of the segment (its subagents hang off it). */
   slugDir: string
+  settingsDir: string
   nativeId: string | null
 }
 
@@ -104,7 +87,7 @@ export interface MixedConversation {
 
 export interface ProjectScope {
   /** Slug directory names under projectsDir owned by the caller's project. */
-  slugs: Set<string>
+  slugs: Map<string, string | null>
   /** Chats with an engine manifest, by logical id. */
   mixed: Map<string, MixedConversation>
   /** Native segment transcript id → logical id. Segment transcripts are copied
@@ -139,7 +122,7 @@ function projectDirs(ctx: CallerContext): string[] {
 }
 
 export function resolveScope(ctx: CallerContext): ProjectScope {
-  const slugs = new Set<string>()
+  const slugs = new Map<string, string | null>()
   const manifests: ConversationManifest[] = []
   for (const dir of projectDirs(ctx)) {
     let entries: fs.Dirent[]
@@ -152,7 +135,10 @@ export function resolveScope(ctx: CallerContext): ProjectScope {
       if (!e.isDirectory()) continue
       const settingsDir = path.join(dir, e.name)
       if (!isPlainDir(settingsDir)) continue
-      slugs.add(slugOf(settingsDir))
+      const slug = slugOf(settingsDir)
+      // Different settings directory names can normalize to the same CLI slug.
+      // Never resolve an upload by guessing between them.
+      slugs.set(slug, slugs.has(slug) ? null : settingsDir)
       if (isPlainFile(path.join(settingsDir, MANIFEST_FILE))) {
         let m: ReturnType<typeof readManifest> = null
         try {
@@ -162,7 +148,7 @@ export function resolveScope(ctx: CallerContext): ProjectScope {
           // offered to the tools; say so instead of hiding it silently.
           warnLog('Project sessions: conversation skipped', { settingsDir, error: String(err) })
         }
-        if (m && CONVERSATION_ID_RE.test(m.id)) manifests.push(m)
+        if (m && m.dir === settingsDir && CONVERSATION_ID_RE.test(m.id)) manifests.push(m)
       }
     }
   }
@@ -171,16 +157,17 @@ export function resolveScope(ctx: CallerContext): ProjectScope {
   for (const m of manifests) {
     // Only segments inside the caller's own project count; a manifest cannot
     // widen the scope.
-    if (!slugs.has(slugOf(m.dir))) continue
+    if (slugs.get(slugOf(m.dir)) !== m.dir) continue
     const segments: SegmentInfo[] = []
     for (const s of m.segments) {
       const slug = slugOf(s.settingsDir)
-      if (!slugs.has(slug)) continue
+      if (slugs.get(slug) !== s.settingsDir) continue
       segments.push({
         engine: s.engine,
         model: s.model ?? null,
         startedAt: s.startedAt,
         slugDir: path.join(ctx.projectsDir, slug),
+        settingsDir: s.settingsDir,
         nativeId: s.nativeId && CONVERSATION_ID_RE.test(s.nativeId) ? s.nativeId : null,
       })
       if (s.nativeId && s.nativeId !== m.id && CONVERSATION_ID_RE.test(s.nativeId)) aliases.set(s.nativeId, m.id)
@@ -199,6 +186,7 @@ export interface TranscriptRef {
   slugDir: string | null
   /** Set for a chat that ran on engine segments. */
   mixed?: MixedConversation
+  messageRoots?: readonly string[]
 }
 
 export function validConversationId(id: unknown): id is string {
@@ -206,9 +194,14 @@ export function validConversationId(id: unknown): id is string {
 }
 
 /** Live transcripts of the caller's project plus archive-only ones. */
-export function listTranscripts(ctx: CallerContext, scope: ProjectScope, includeArchived: boolean): TranscriptRef[] {
+export function listTranscripts(
+  ctx: CallerContext,
+  scope: ProjectScope,
+  includeArchived: boolean,
+  requested?: ReadonlySet<string> | null,
+): TranscriptRef[] {
   const out = new Map<string, TranscriptRef>()
-  for (const slug of scope.slugs) {
+  for (const slug of scope.slugs.keys()) {
     const slugDir = path.join(ctx.projectsDir, slug)
     if (!isPlainDir(slugDir)) continue
     let names: string[]
@@ -221,20 +214,19 @@ export function listTranscripts(ctx: CallerContext, scope: ProjectScope, include
       if (!name.endsWith('.jsonl')) continue
       const id = name.slice(0, -'.jsonl'.length)
       if (!CONVERSATION_ID_RE.test(id) || out.has(id) || scope.aliases.has(id)) continue
+      if (!ctx.conversationIds.has(id) || (requested && !requested.has(id))) continue
       const file = path.join(slugDir, name)
       const stat = plainFileStat(file)
-      if (stat) out.set(id, withMixed(scope, { conversationId: id, file, stat, source: 'live', slugDir }))
+      if (stat) out.set(id, withMixed(scope, slug, { conversationId: id, file, stat, source: 'live', slugDir }))
     }
   }
   if (includeArchived && ctx.archiveRoot && isPlainDir(ctx.archiveRoot)) {
-    let names: string[] = []
-    try {
-      names = fs.readdirSync(ctx.archiveRoot).slice(0, ARCHIVE_SCAN_LIMIT)
-    } catch {
-      /* no archive */
-    }
-    for (const id of names) {
-      if (!CONVERSATION_ID_RE.test(id) || out.has(id) || scope.aliases.has(id)) continue
+    // The archive is shared by every account. Only probe missing transcripts
+    // from this project's ownership index. A named query has at most 200 ids.
+    let examined = 0
+    for (const id of requested ?? ctx.conversationIds) {
+      if (!ctx.conversationIds.has(id) || !validConversationId(id) || out.has(id) || scope.aliases.has(id)) continue
+      if (++examined > ARCHIVE_SCAN_LIMIT) break
       const ref = archiveRef(ctx, scope, id)
       if (ref) out.set(id, ref)
     }
@@ -253,15 +245,19 @@ function archiveRef(ctx: CallerContext, scope: ProjectScope, id: string): Transc
   try {
     const meta = JSON.parse(fs.readFileSync(metaFile, 'utf8')) as { slug?: unknown }
     if (typeof meta.slug !== 'string' || !scope.slugs.has(meta.slug)) return null
+    return withMixed(scope, meta.slug, { conversationId: id, file, stat, source: 'archive', slugDir: null })
   } catch {
     return null
   }
-  return withMixed(scope, { conversationId: id, file, stat, source: 'archive', slugDir: null })
 }
 
-function withMixed(scope: ProjectScope, ref: TranscriptRef): TranscriptRef {
+function withMixed(scope: ProjectScope, slug: string, ref: TranscriptRef): TranscriptRef {
+  const root = scope.slugs.get(slug)
+  if (!root) return ref
   const mixed = scope.mixed.get(ref.conversationId)
-  return mixed ? { ...ref, mixed } : ref
+  const roots = new Set([root])
+  for (const segment of mixed?.segments ?? []) roots.add(segment.settingsDir)
+  return { ...ref, mixed, messageRoots: [...roots] }
 }
 
 /** Locate one conversation inside the caller's scope or throw NOT_FOUND. */
@@ -273,12 +269,13 @@ export async function locateTranscript(
   if (!validConversationId(requested)) throw new ScopeError(NOT_FOUND, 'invalid')
   // A segment's native id names the whole conversation it belongs to.
   const conversationId = scope.aliases.get(requested) ?? requested
-  for (const slug of scope.slugs) {
+  if (!ctx.conversationIds.has(conversationId)) throw new ScopeError(NOT_FOUND, 'not_found')
+  for (const slug of scope.slugs.keys()) {
     const slugDir = path.join(ctx.projectsDir, slug)
     const file = path.join(slugDir, `${conversationId}.jsonl`)
     const stat = isPlainDir(slugDir) && plainFileStat(file)
     if (stat && (await containedIn(ctx.projectsDir, file))) {
-      return withMixed(scope, { conversationId, file, stat, source: 'live', slugDir })
+      return withMixed(scope, slug, { conversationId, file, stat, source: 'live', slugDir })
     }
   }
   const ref = archiveRef(ctx, scope, conversationId)

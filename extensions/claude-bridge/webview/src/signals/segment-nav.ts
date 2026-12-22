@@ -1,7 +1,7 @@
 // The conversation-segment transition each tab is in, as a signal the strip
 // renders. The lifecycle (one record per tab, its timeout, which page settles
 // it) is the library's RangeTransitions; this file only publishes it.
-import { RangeTransitions, type RangeTransition } from '@kamin/bridge-client/session/range-transitions'
+import { RangeTransitions, type RangeTransition } from '@kamin/bridge-client/transcript'
 import type { HistoryRange } from '@kamin/bridge-contracts/history-range'
 import { signal } from '@preact/signals'
 import type { DisplaySegment } from './compact-segments'

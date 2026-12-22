@@ -15,6 +15,7 @@ import { unifiedLogPath } from '../conversation/conversation'
 import { computeProjectSlug } from '../conversation/native-paths'
 import { promptTitle, sanitizeSessionTitle, titleSnippet } from './session-title'
 import type { PtySession } from '../types/pty'
+import { restoreMessageFileEntry } from './message-file'
 
 /** Bound transcript reads so title derivation never loads multi-MB logs into memory. */
 const MAX_TRANSCRIPT_SCAN_BYTES = 64 * 1024
@@ -74,12 +75,12 @@ function titleFromEntries(
   return { title: all[index]!, source: index < prompts.length ? 'prompt' : 'fallback' }
 }
 
-function parseEntries(raw: string): JsonlEntry[] {
+function parseEntries(raw: string, root?: string): JsonlEntry[] {
   const entries: JsonlEntry[] = []
   for (const line of raw.split('\n')) {
     if (!line.trim()) continue
     try {
-      entries.push(JSON.parse(line) as JsonlEntry)
+      entries.push(restoreMessageFileEntry(JSON.parse(line) as JsonlEntry, root))
     } catch {
       /* skip malformed or truncated leading line */
     }
@@ -121,7 +122,10 @@ export async function transcriptTitleAsync(
     const len = Math.min(size, MAX_TRANSCRIPT_SCAN_BYTES)
     const buf = Buffer.allocUnsafe(len)
     await fh.read(buf, 0, len, 0)
-    return titleFromEntries(parseEntries(buf.toString('utf8')), session.sessionTitle)
+    return titleFromEntries(
+      parseEntries(buf.toString('utf8'), session.conversation?.dir ?? session.settingsDir),
+      session.sessionTitle,
+    )
   } catch {
     return null /* best-effort */
   } finally {
@@ -150,7 +154,8 @@ export function deriveSessionTitle(session: PtySession, fallbackHint?: string | 
         const len = Math.min(size, MAX_TRANSCRIPT_SCAN_BYTES)
         const buf = Buffer.allocUnsafe(len)
         fs.readSync(fd, buf, 0, len, 0)
-        const derived = deriveTitleFromEntries(parseEntries(buf.toString('utf8')), session.sessionTitle)
+        const entries = parseEntries(buf.toString('utf8'), session.conversation?.dir ?? session.settingsDir)
+        const derived = deriveTitleFromEntries(entries, session.sessionTitle)
         if (derived) return derived
       }
     } catch {

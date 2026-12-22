@@ -48,7 +48,12 @@ function isPrompt(row: Row): boolean {
  *  `replay`: history the page receives again (a reconnect) or for the first
  *  time (the journal's discovery, which carries the first prompt of a new
  *  session): it names the current turn but reports no message. */
-export function noteDisplayedMessages(session: PtySession, entries: readonly unknown[], replay = false): void {
+export function noteDisplayedMessages(
+  session: PtySession,
+  entries: readonly unknown[],
+  replay = false,
+  display?: (messageId: string, text: string) => void,
+): void {
   let state = shown.get(session)
   if (!state) shown.set(session, (state = { reported: new Set() }))
   for (const entry of entries) {
@@ -69,6 +74,11 @@ export function noteDisplayedMessages(session: PtySession, entries: readonly unk
     if (state.reported.has(key)) continue
     state.reported.add(key)
     if (state.reported.size > REMEMBERED) state.reported.delete(state.reported.values().next().value!)
-    void runObservedLifecycle(session, { event: 'MessageDisplay', turnId: state.turnId, messageId: row.uuid, text })
+    const messageId = row.uuid
+    void runObservedLifecycle(
+      session,
+      { event: 'MessageDisplay', turnId: state.turnId, messageId, text },
+      display && ((replacement) => display(messageId, replacement)),
+    )
   }
 }

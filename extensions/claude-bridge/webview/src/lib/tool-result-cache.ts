@@ -1,3 +1,4 @@
+import { prependedSince } from '../signals/jsonl-structure'
 import type { JsonlEntryData, ContentBlock } from '../types/jsonl'
 
 /** tool_use_id → the result that came back for it. */
@@ -37,9 +38,9 @@ function resultContent(value: ContentBlock['content']): ToolResult['content'] {
  *  single window doing exactly this, because a structure bump (every arriving
  *  entry) triggered a full rebuild. Appends can extend the map in place instead,
  *  which is what makes the cost proportional to what actually arrived. */
-function foldToolResultDelta(map: ToolResultMap, entries: JsonlEntryData[], from: number): number | undefined {
+function foldToolResultDelta(map: ToolResultMap, entries: JsonlEntryData[], from: number, end = entries.length): number | undefined {
   let delta: number | undefined
-  for (let i = from; i < entries.length; i++) {
+  for (let i = from; i < end; i++) {
     const entry = entries[i]
     if (!entry || entry.type !== 'user') continue
     const content = entry.message?.content
@@ -82,6 +83,7 @@ interface ToolResultsEntry {
   structureVersion: number
   map: ToolResultMap | undefined
   totalChars: number
+  capped: boolean
   revision: number
   /** How many entries are already folded in, and the identity of the last one.
    *  A new entries array whose prefix ends in that SAME object is an append, so
@@ -149,13 +151,14 @@ export function getToolResults(
   // unchanged and only the tail (new committed entries + skipped stubs) needs
   // folding. Anchoring on the last committed entry — not the literal last one —
   // is what makes a streaming boundary (which only swaps the trailing stub) reuse
-  // the map instead of rebuilding it. A reorder/replay/prepend moves the anchor
-  // object and correctly falls back to a full rebuild.
+  // the map instead of rebuilding it. A prepend moves the anchor and is
+  // handled below only when the store verified the old window stayed intact.
   if (hit?.map && hit.builtUpTo > 0 && currentEntries.length >= hit.builtUpTo
     && currentEntries[hit.builtUpTo - 1] === hit.lastEntry) {
     const delta = foldToolResultDelta(hit.map, currentEntries, hit.builtUpTo)
     // Zero also means a change: replacing text or flipping isError can cost no characters.
     if (delta !== undefined) {
+      hit.capped ||= hit.totalChars + delta > MAX_TOOL_RESULT_CHARS
       hit.totalChars = capToolResultMap(hit.map, hit.totalChars + delta)
       hit.revision = ++nextRevision
     }
@@ -166,14 +169,30 @@ export function getToolResults(
     toolResultsByTab.delete(tabId); toolResultsByTab.set(tabId, hit)
     return hit
   }
-  const map: ToolResultMap | undefined = currentEntries.length ? new Map() : undefined
-  const totalChars = map ? capToolResultMap(map, foldToolResultDelta(map, currentEntries, 0) ?? 0) : 0
+  // Keep chronological insertion order for eviction, with the latest value
+  // for repeated IDs. A capped cache cannot prove what an older ID replaced.
+  const added = hit?.map && !hit.capped ? prependedSince(tabId, hit.structureVersion, structureVersion) : 0
+  let map: ToolResultMap | undefined = currentEntries.length ? new Map() : undefined
+  let chars = map ? foldToolResultDelta(map, currentEntries, 0, added || currentEntries.length) ?? 0 : 0
+  if (added && map && hit?.map) {
+    chars += hit.totalChars
+    if (!map.size) map = hit.map
+    else {
+      for (const [id, result] of hit.map) {
+        const earlier = map.get(id)
+        if (earlier) chars -= resultChars(earlier.content)
+        map.set(id, result)
+      }
+    }
+  }
+  const totalChars = map ? capToolResultMap(map, chars) : 0
   const committed = committedCount(currentEntries)
   const entry: ToolResultsEntry = {
     structureVersion,
     map,
     totalChars,
-    revision: ++nextRevision,
+    capped: totalChars < chars,
+    revision: hit && map === hit.map ? hit.revision : ++nextRevision,
     builtUpTo: committed,
     lastEntry: committed > 0 ? currentEntries[committed - 1] : undefined,
   }

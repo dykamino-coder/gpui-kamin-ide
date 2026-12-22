@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createBridgeClient, type AgentEngine } from '../src/index'
-import { RECONNECT_BASE_MS } from '@kamin/bridge-client/transport/policy'
-import { WIRE } from '@kamin/bridge-client/transport/wire-versions'
+import { RECONNECT_BASE_MS, WIRE } from '@kamin/bridge-client/protocol'
 import { event, fakeHost, options } from './fake-host'
 
 // The first retry of the shared reconnect policy, and a little more.
@@ -34,6 +33,40 @@ for (const engine of [undefined, 'claude', 'codex', 'antigravity'] satisfies (Ag
     }
     client.disconnect()
   })
+
+test('catalog, switch progress and outcome stay with the originating chat', async () => {
+  const host = fakeHost()
+  const client = createBridgeClient(options(host))
+  const connected = client.connect()
+  const socket = host.sockets[0]
+  socket.open()
+  await connected
+  const seen: unknown[] = []
+  const off = [
+    client.onEngineModels((tab, data) => seen.push([tab, data.engine, data.signedOut])),
+    client.onEngineSwitchProgress((tab, data) => seen.push([tab, data.step])),
+    client.onSessionRestarted((tab, data) => seen.push([tab, data.engine ?? data.engineNotice])),
+  ]
+  for (const engine of ['claude', 'codex', 'antigravity'] as const) {
+    client.requestEngineModels('one', engine)
+    socket.push(event('engine-models', 'one', { engine, models: [], signedOut: engine === 'antigravity' ? 'login' : null }))
+  }
+  client.setModel('one', 'gpt-6.3-astra', 'codex')
+  socket.push(event('engine-switch-progress', 'one', { step: 'handover' }))
+  socket.push(event('session-restarted', 'two', { inPlace: true, engineNotice: 'refused' }))
+  socket.push(event('session-restarted', 'one', { sessionId: 'new', engine: 'codex' }))
+  off.forEach((dispose) => dispose())
+  socket.push(event('session-restarted', 'one', { engine: 'claude' }))
+  assert.deepEqual(seen, [
+    ['one', 'claude', null], ['one', 'codex', null], ['one', 'antigravity', 'login'],
+    ['one', 'handover'], ['two', 'refused'], ['one', 'codex'],
+  ])
+  assert.deepEqual(socket.sent.filter((f) => f.kind === 'send').map((f) => [f.channel, ...f.args]), [
+    ['engine:models', 'one', 'claude'], ['engine:models', 'one', 'codex'], ['engine:models', 'one', 'antigravity'],
+    ['change-model', 'one', 'gpt-6.3-astra', 'codex'],
+  ])
+  client.disconnect()
+})
 
 test('human phase frames keep the browser socket and its command alive until the result', async () => {
   const host = fakeHost()
@@ -151,6 +184,7 @@ test('chat controls, prompts, subagents and monitors map onto the host channels'
   await connected
   const socket = host.sockets[0]
   const seen: unknown[] = []
+  client.onMessageDisplay((tab, id, text) => seen.push(['display', tab, id, text]))
   client.onStreamingDelta((tab, delta) => seen.push(['delta', tab, delta.appendText]))
   client.onActivity((tab, activity) => seen.push(['activity', tab, activity.isWorking]))
   client.onUsage((tab, usage) => seen.push(['usage', tab, usage.model]))
@@ -172,6 +206,7 @@ test('chat controls, prompts, subagents and monitors map onto the host channels'
   const monitorEvents: unknown[] = []
   const stopMonitors = client.monitors.onEvent((event) => monitorEvents.push(event.type))
 
+  socket.push(event('jsonl-display', 'tab-1', 'row-1', 'visible text'))
   socket.push(event('streaming-delta', 'tab-1', { msgId: 'm', blockIdx: 0, appendText: 'Hel', kind: 'text' }))
   socket.push(event('session:activity', 'tab-1', { rawTitle: '', isWorking: true }))
   socket.push(event('session:usage', 'tab-1', { windows: [], contextPercent: 5, model: 'claude-haiku-5-5' }))
@@ -197,6 +232,7 @@ test('chat controls, prompts, subagents and monitors map onto the host channels'
   stopMonitors()
   socket.push(event('monitor:stopped', { id: 'late' }))
   assert.deepEqual(seen, [
+    ['display', 'tab-1', 'row-1', 'visible text'],
     ['delta', 'tab-1', 'Hel'],
     ['activity', 'tab-1', true],
     ['usage', 'tab-1', 'claude-haiku-5-5'],

@@ -1,5 +1,4 @@
-import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
-import type { WorkspaceDraft } from '@kamin/bridge-contracts/workspace-draft'
+import type { WorkspaceDraft } from './draft.js'
 
 /** What a view knows of a message it shows. */
 export interface ShownMessage {
@@ -15,7 +14,7 @@ export interface ShownMessage {
  *  the host. Undefined when the host cannot give it: the caller must not put a
  *  part of the text in its place. */
 export async function wholeDraft(
-  bridge: Pick<KaminBridgeApi, 'submissionDraft'>,
+  bridge: { submissionDraft?(tab: string, id: string): Promise<WorkspaceDraft | null> },
   tabId: string,
   message: ShownMessage,
 ): Promise<WorkspaceDraft | undefined> {

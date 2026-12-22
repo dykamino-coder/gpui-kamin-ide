@@ -2,6 +2,7 @@ import { expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { Hono } from 'hono'
 import { ADMIN_ENGINES } from '../../engine/engines'
 import { registerEngineRoutes } from './engines'
@@ -184,8 +185,9 @@ it.skipIf(process.env.BRIDGE_BROWSER_ACCEPTANCE !== '1')(
       }
       return route in fixtures ? c.json(fixtures[route]) : c.json({ error: 'No fixture data' }, 503)
     })
-    app.use('/ui/*', serveStatic({ root: './dist/dashboard', rewriteRequestPath: (p) => p.replace(/^\/ui/, '') }))
-    app.get('/ui/*', (c) => c.html(fs.readFileSync('dist/dashboard/index.html', 'utf8')))
+    const dashboard = fileURLToPath(new URL('../../../../dist/dashboard/', import.meta.url))
+    app.use('/ui/*', serveStatic({ root: dashboard, rewriteRequestPath: (p) => p.replace(/^\/ui/, '') }))
+    app.get('/ui/*', (c) => c.html(fs.readFileSync(path.join(dashboard, 'index.html'), 'utf8')))
     const server = serve({ fetch: app.fetch, hostname: '127.0.0.1', port: 0 })
     await new Promise<void>((resolve) => server.once('listening', resolve))
     const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`
@@ -407,7 +409,7 @@ it.skipIf(process.env.BRIDGE_BROWSER_ACCEPTANCE !== '1')(
           ).toBe(true)
           if (width === 1440) expect(await page.$eval('dialog', (el) => el.scrollHeight <= el.clientHeight)).toBe(true)
           await page.evaluate(
-            "[...document.querySelectorAll('dialog button')].find(b => b.textContent.trim() === 'Check').click()",
+            "[...document.querySelectorAll('dialog button')].find(b => !b.form && b.textContent.trim() === 'Check').click()",
           )
           await page.waitForFunction("document.querySelector('dialog')?.textContent?.includes('Retry')")
           expect(networkStarted).toBe(false)
@@ -453,8 +455,11 @@ it.skipIf(process.env.BRIDGE_BROWSER_ACCEPTANCE !== '1')(
             ).toBe(true)
             await page.click(selector)
             expect(await page.$eval(selector, (el) => el.getAttribute('aria-expanded'))).toBe('true')
+            // Details stay open while either the pointer or focus is still inside.
+            await page.hover('[aria-label="Close network check"]')
             await page.focus('[aria-label="Close network check"]')
-            expect(await page.evaluate(`getComputedStyle(document.querySelector('${tooltip}')).display`)).toBe('none')
+            await page.waitForSelector(tooltip, { hidden: true, timeout: 2_000 })
+            expect(await page.$eval(selector, (el) => el.getAttribute('aria-expanded'))).toBe('false')
           }
           await page.hover('dialog button[aria-describedby]')
           expect(await page.evaluate("getComputedStyle(document.querySelector('dialog [role=tooltip]')).display")).toBe(
@@ -475,6 +480,12 @@ it.skipIf(process.env.BRIDGE_BROWSER_ACCEPTANCE !== '1')(
             expect(await page.evaluate("document.querySelector('dialog').contains(document.activeElement)")).toBe(true)
           }
           if (artifacts) await page.screenshot({ path: path.join(artifacts, `network-${width}.png`) })
+          const address = `dialog button[aria-describedby="${engines[0]!.id}-0-detail"]`
+          await page.focus(address)
+          await page.waitForSelector(address + '[aria-expanded="true"]', { timeout: 2_000 })
+          await page.keyboard.press('Escape')
+          await page.waitForSelector(address + '[aria-expanded="false"]', { timeout: 2_000 })
+          expect(await page.evaluate("document.activeElement.closest('dialog')?.open")).toBe(true)
           await page.keyboard.press('Escape')
           await page.waitForFunction("!document.querySelector('dialog')")
           expect(await page.evaluate("document.activeElement.getAttribute('aria-label')")).toBe('Network check')

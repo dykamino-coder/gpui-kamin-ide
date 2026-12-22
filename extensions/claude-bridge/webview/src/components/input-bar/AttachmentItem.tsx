@@ -1,6 +1,6 @@
 import { FOLDER_EXT } from '../../lib/attach-folder'
 import { VerifiedUpload } from '../common/VerifiedUpload'
-import { isUploadedImage } from '../../lib/upload-reference'
+import { isUploadedImage } from '@kamin/bridge-client/composer'
 import { ChatImage } from '../common/ChatImage'
 import { attachmentLabel } from '@kamin/bridge-contracts/workspace-draft'
 import type { JSX } from 'preact'

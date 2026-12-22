@@ -64,7 +64,7 @@ describe('turn steps fold', () => {
     const { rows: out } = foldTurnSteps(rows, { working: true, toolResults: results })
     const [first, live] = out.filter(isTurnSteps)
     expect(first!._turnSteps.running).toBe(false)
-    expect(live!._turnSteps).toMatchObject({ running: true, failed: 1, current: 'Bash npm test' })
+    expect(live!._turnSteps).toMatchObject({ running: true, steps: 2, failed: 1, current: 'Bash' })
     // Progress prose stays visible even while the turn is running.
     const more = foldTurnSteps([...rows, say('note', 13, 'Now step 3.')], { working: true }).rows
     expect(keys(more).slice(-2)).toEqual(['[tool-group-a,tool-group-b]', 'note'])

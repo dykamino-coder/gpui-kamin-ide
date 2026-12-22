@@ -59,22 +59,23 @@ const GLYPHS = ['·', '✢', '✳', '✶', '✻', '✽', '✻', '✶', '✳', '�
 export function ActivityIndicator({ visible, text, thinking, color }: ActivityIndicatorProps): JSX.Element | null {
   const label = /^[\s.·…✢✳✶✻✽]*$/.test(text) ? '' : text.trim()
   const preview = thinking ? truncateThinking(thinking) : ''
-  const liveText = useLiveText(label, visible)
-  if (!visible || (!liveText && !preview)) return null
+  // Working can arrive before the first tool or between two status updates.
+  const liveText = useLiveText(label || (preview ? '' : 'Working…'), visible)
+  if (!visible) return null
   // CSS-module class still owns the spinner geometry/animation; we only
   // override the glyph colour inline so the indicator picks up the
   // active tab's accent (red/pink/orange/etc.) instead of the always-
   // blue --accent-primary fallback.
   const spinnerStyle = color ? `color:${color}` : undefined
   return (
-    <div class={styles.indicator}>
+    <span class={styles.indicator} role="status">
       <span class={styles.spinner} style={spinnerStyle} aria-hidden="true">
         <span class={styles.frames}>
           {GLYPHS.map((g, i) => <span key={i}>{g}</span>)}
         </span>
       </span>
       {liveText && <span class={styles.text}>{liveText}</span>}
-      {preview && <span class={styles.thinking} data-tooltip={thinking}>{liveText && '· '}{preview}</span>}
-    </div>
+      {preview && <span class={styles.thinking} aria-hidden="true" data-tooltip={thinking}>{liveText && '· '}{preview}</span>}
+    </span>
   )
 }

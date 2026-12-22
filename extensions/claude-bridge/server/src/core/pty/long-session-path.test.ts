@@ -64,7 +64,7 @@ function hideTokenInSlug(): void {
 
 /** A settings directory exactly as the server lays it out, with the CLI's transcript. */
 async function seed(): Promise<{ settingsDir: string; folder: string; jsonl: string }> {
-  const { SESSIONS_BASE } = await import('./session-settings')
+  const { SESSIONS_BASE } = await import('./session-paths')
   const settingsDir = path.join(SESSIONS_BASE, `${TOKEN}-${'w'.repeat(80)}`, SESSION)
   fs.mkdirSync(settingsDir, { recursive: true })
   const folder = cliProjectFolder(path.resolve(settingsDir))
@@ -79,7 +79,7 @@ describe('a session path whose project folder name the CLI hashes', () => {
   it('resume after a restart finds the existing settings directory and its transcript', async () => {
     const { settingsDir } = await seed()
     const helpers = await import('./session-resume-helpers')
-    const { SESSIONS_BASE } = await import('./session-settings')
+    const { SESSIONS_BASE } = await import('./session-paths')
 
     expect(await helpers.findOrRecreateSettingsDir(CONV, TOKEN)).toBe(settingsDir)
     // No settings directory was invented next to the real one.
@@ -105,7 +105,7 @@ describe('a session path whose project folder name the CLI hashes', () => {
 
   it('refuses a hashed folder shared by two settings directories', async () => {
     hideTokenInSlug()
-    const { SESSIONS_BASE } = await import('./session-settings')
+    const { SESSIONS_BASE } = await import('./session-paths')
     const { projectOwner } = await import('../conversation/project-owner')
     // These pairs have identical character sums under the CLI's base-31 hash.
     const first = path.join(SESSIONS_BASE, TOKEN, 'Aa')
@@ -139,7 +139,7 @@ describe('a session path whose project folder name the CLI hashes', () => {
   it("the project's session tools list the conversation", async () => {
     const { settingsDir } = await seed()
     const { resolveScope, listTranscripts } = await import('../project-sessions/scope')
-    const { SESSIONS_BASE } = await import('./session-settings')
+    const { SESSIONS_BASE } = await import('./session-paths')
     const ctx = {
       tokenId: TOKEN,
       cwd: 'w'.repeat(80),
@@ -149,6 +149,7 @@ describe('a session path whose project folder name the CLI hashes', () => {
       sessionsBase: SESSIONS_BASE,
       projectsDir: path.join(home, '.claude', 'projects'),
       archiveRoot: null,
+      conversationIds: new Set([CONV]),
       sanitizeDirName: (cwd: string) => cwd,
     }
 

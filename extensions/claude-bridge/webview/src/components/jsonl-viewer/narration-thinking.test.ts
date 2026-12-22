@@ -98,3 +98,13 @@ describe('INC-2026-0063 narration thinking between tool calls', () => {
     expect(out.map((e) => e.type)).toEqual(['tool_group'])
   })
 })
+
+it('keeps displayed progress summaries stable across updates to a later turn', () => {
+  const entries = turn('progress', 'Still checking', 'Read', 'summarized')
+  const before = getRenderModel('summary-identity', entries, [], 0, 1)
+  const after = getRenderModel('summary-identity', [...entries, ...turn('more', 'Next', 'Read', 'updates')], [], 0, 2)
+  const summary = before.merged.find(e => e.type === 'assistant')
+  expect(summary).toBeDefined()
+  expect(textsOf([summary!])).toEqual(['Still checking'])
+  expect(after.merged.find(e => e.type === 'assistant')).toBe(summary)
+})

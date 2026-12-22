@@ -1,6 +1,7 @@
 // The conversation side of a BridgeSession: the conversation it is bound to,
 // under the same identity rules as a KaminIDE tab (the SessionCore's
 // ConversationIdentity), and the shell's way out when resuming it fails.
+import { isAgentEngine } from './engine-description.js'
 import type { ConversationIdentity } from './identity.js'
 import type { BridgeSessionOptions } from './session-types.js'
 import { sessionStartFrame, type SessionStartFrame } from './start.js'
@@ -29,6 +30,17 @@ export const IDENTIFIED_WAIT_MS = 30_000
 
 export class SessionConversation implements ConversationView {
   private readonly named = new Channel<void>()
+  private engine: string | undefined
+  private model: string | null | undefined
+
+  // Only a server confirmation supersedes the shell's initial selection.
+  selected(engine: unknown, model: unknown): void {
+    if (isAgentEngine(engine)) {
+      this.engine = engine
+      this.model = null
+    }
+    if (typeof model === 'string' || model === null) this.model = model
+  }
 
   constructor(
     /** The identity state machine of the session's core. */
@@ -60,6 +72,8 @@ export class SessionConversation implements ConversationView {
   }
   /** Leave the stored conversation for a new one (after a refusal to resume or a park). */
   startNew(): void {
+    this.engine = undefined
+    this.model = undefined
     this.choose.startNew()
   }
   /** Resume the stored conversation again (after the session parked). */
@@ -76,6 +90,11 @@ export class SessionConversation implements ConversationView {
       ...(options.engine ? { engine: options.engine } : {}),
       ...(options.model && !conversationId ? { model: options.model } : {}),
       ...options.start?.(),
+    }
+    if (this.engine) fields.engine = this.engine
+    if (this.model !== undefined) {
+      if (this.model && !conversationId) fields.model = this.model
+      else delete fields.model
     }
     this.identity.starting()
     return sessionStartFrame({ token: options.token, cwd: options.cwd, conversationId, previousSessionId, fields })

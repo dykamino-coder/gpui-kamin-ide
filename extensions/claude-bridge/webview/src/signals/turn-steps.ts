@@ -1,5 +1,6 @@
 import { storage } from '@bridge/storage'
 import { signal } from '@preact/signals'
+import { activeTabId } from './tabs'
 
 /** How a turn's intermediate steps show: one folded row (default) or every
  *  row as before. A layout preference, read and written exactly like
@@ -27,7 +28,20 @@ export function readStoredTurnSteps(): TurnStepsMode {
 
 export const turnStepsMode = signal<TurnStepsMode>(readStoredTurnSteps())
 
-/** Per-turn choices of this page, by fold key: true = open. */
+// Replayed chats in separate tabs can share every transcript UUID.
+export function stepChoiceKey(row: string, part?: string): string {
+  return JSON.stringify([activeTabId.value, row, part])
+}
+
+const MAX_CHOICES = 5000
+
+export function rememberStepChoice(choices: Map<string, boolean>, key: string, open: boolean): void {
+  choices.delete(key)
+  choices.set(key, open)
+  if (choices.size > MAX_CHOICES) choices.delete(choices.keys().next().value!)
+}
+
+/** Per-tab choices of this page, by fold key: true = open. */
 export const turnStepsOpen = signal<ReadonlyMap<string, boolean>>(new Map())
 /** Explicit expand/collapse-all resets nested choices; ordinary replay does not. */
 export const turnStepsRevision = signal(0)
@@ -64,12 +78,12 @@ export function hydrateTurnSteps(mode: unknown): void {
 }
 
 export function isTurnStepsOpen(key: string): boolean {
-  return turnStepsOpen.value.get(key) ?? turnStepsMode.value === 'expanded'
+  return turnStepsOpen.value.get(stepChoiceKey(key)) ?? turnStepsMode.value === 'expanded'
 }
 
 export function toggleTurnSteps(key: string): void {
   const next = new Map(turnStepsOpen.value)
-  next.set(key, !isTurnStepsOpen(key))
+  rememberStepChoice(next, stepChoiceKey(key), !isTurnStepsOpen(key))
   turnStepsOpen.value = next
 }
 
@@ -88,7 +102,7 @@ export function revealEntry(uuid: string): boolean {
   const key = shownFolds?.(uuid)
   if (!key || isTurnStepsOpen(key)) return false
   const next = new Map(turnStepsOpen.value)
-  next.set(key, true)
+  rememberStepChoice(next, stepChoiceKey(key), true)
   turnStepsOpen.value = next
   return true
 }

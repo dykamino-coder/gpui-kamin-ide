@@ -34,9 +34,9 @@ export const CODEX_CLI_CELLS: Record<CliHookEvent, HookCell> = {
   UserPromptExpansion: bridge(
     "Bridge's own expansion of a typed user command",
     c.EXPANSION_FIELDS,
-    'no',
+    'blocks the expansion; additionalContext',
     c.UNIT_PENDING,
-    c.OBSERVED_EXPANSION,
+    c.EXPANSION_LIMIT,
   ),
   SessionStart: bridge('codex thread started or resumed', 'source (startup, resume or clear)', 'no', UNIT, NOT_APPLIED),
   SessionEnd: bridge("Bridge's session teardown", 'reason', 'no', UNIT),
@@ -72,7 +72,7 @@ export const CODEX_CLI_CELLS: Record<CliHookEvent, HookCell> = {
     c.PERMISSION_LIMIT,
   ),
   PermissionDenied: unavailable(c.NO_CLASSIFIER),
-  MessageDisplay: bridge(c.DISPLAY_SOURCE, c.DISPLAY_FIELDS, 'no', c.UNIT_PENDING, c.DISPLAY_LIMIT),
+  MessageDisplay: bridge(c.DISPLAY_SOURCE, c.DISPLAY_FIELDS, 'displayContent replaces live text', c.UNIT_PENDING, c.DISPLAY_LIMIT),
   Elicitation: bridge(
     `codex's mcpServer/elicitation/request (an MCP server or app that codex runs asks the person), and ${c.CLIENT_ELICITATION_SOURCE}`,
     c.ELICITATION_FIELDS,

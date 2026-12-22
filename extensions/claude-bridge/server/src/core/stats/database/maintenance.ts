@@ -16,7 +16,7 @@
 
 import fs from 'fs'
 import path from 'path'
-import { getDb, closeDb, getDbForMaintenance, withExclusiveDb, getDataDir, getDuckDbPath } from './lifecycle'
+import { getDb, getDbForMaintenance, withExclusiveDb, getDataDir, getDuckDbPath } from './lifecycle'
 import { infoLog, warnLog, errorLog } from '../../logging'
 import { pruneRequestsDedupeBackup } from './requests-dedupe'
 import { registeredTimers } from '../../utils/registered-timers'
@@ -245,7 +245,7 @@ export async function compactDatabase(): Promise<CompactResult> {
     // is open), new calls are parked and every in-flight call has finished —
     // a fixed sleep cannot prove that, and CHECKPOINT/close/swap under a live
     // writer is exactly what failed in production.
-    return await withExclusiveDb(async (conn) => {
+    return await withExclusiveDb(async (conn, closePool) => {
       // 1. Produce the compacted copy (original untouched).
       await conn.run(`CHECKPOINT`)
       const esc = (s: string) => s.replace(/'/g, "''")
@@ -260,7 +260,7 @@ export async function compactDatabase(): Promise<CompactResult> {
         try {
           await conn.run('DETACH clean')
         } catch (error) {
-          await closeDb()
+          closePool()
           detachFailure = { error }
         }
       }
@@ -268,7 +268,7 @@ export async function compactDatabase(): Promise<CompactResult> {
 
       // 2. Close the pool → releases the OS lock on proxy.duckdb. Lease handles
       //    held by other modules resolve to the reopened pool afterwards.
-      await closeDb()
+      closePool()
 
       // 3. Atomic three-step rename (see recover invariant).
       fs.renameSync(p.tmp, p.next)

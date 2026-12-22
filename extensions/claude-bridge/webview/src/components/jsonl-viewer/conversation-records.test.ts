@@ -9,6 +9,8 @@ const cases: [string, ConversationRecord, string, boolean][] = [
   ['bridge-delivered', { type: 'user', origin: { kind: 'plugin', name: 'kamin-bridge', asUser: true }, message: { content: 'Name three colors' } } as ConversationRecord, 'human', true],
   ['plugin text', { type: 'user', origin: { kind: 'plugin', name: 'other' }, message: { content: 'From a plugin' } } as ConversationRecord, 'system', false],
   ['main agent', { type: 'assistant', message: { content: [{ type: 'text', text: 'Progress report' }] } }, 'assistant', true],
+  ['API error', { type: 'assistant', isApiErrorMessage: true, message: { content: 'Try again' } }, 'assistant', false],
+  ['synthetic notice', { type: 'assistant', message: { model: '<synthetic>', content: 'Try again' } }, 'assistant', false],
   ['thought', { type: 'assistant', message: { content: [{ type: 'thinking', thinking: 'Consider the result' }] } }, 'thought', false],
   ['tool call', { type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Read' }] } }, 'tool', false],
   ['tool result', { type: 'user', message: { content: [{ type: 'tool_result', content: 'Result' }] } }, 'tool', false],

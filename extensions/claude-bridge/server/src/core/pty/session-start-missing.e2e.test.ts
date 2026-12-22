@@ -8,6 +8,8 @@ import { state, port, createChat, say, claudeMonitor } from './session-codex-fix
 import { Client, text } from '../../../test-support/session-client'
 
 vi.stubEnv('BRIDGE_SYNC_BASE', path.join(state.home, 'startup-sync'))
+// The runtime image sets NODE_ENV=production, which disables the fake CLIs.
+vi.stubEnv('NODE_ENV', 'test')
 vi.stubEnv('BRIDGE_DEV_FAKE_CLI', '1')
 vi.stubEnv('BRIDGE_FAKE_CLI_HOME', state.home)
 vi.mock('../engine/engine-enablement', async (original) => ({

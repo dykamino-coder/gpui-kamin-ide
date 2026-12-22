@@ -23,6 +23,12 @@ vi.mock('./session-manager', () => ({
   getSession: (id: string) => mock.sessions.find((s) => s.id === id),
   sendMcpCall: mock.call,
 }))
+// This fixture owns synthetic sessions without a CLI. Keep the real MCP HTTP
+// handler, delivery and cancellation, but don't start the three engine runtimes.
+vi.mock('./session-core', () => ({
+  get sessions() { return new Map(mock.sessions.map(s => [s.id, s])) },
+}))
+vi.mock('./engine-drivers', () => ({ engineDriver: () => ({ id: 'claude' }) }))
 vi.mock('./session-ws', () => ({ getSessionWs: vi.fn() }))
 vi.mock('./session-io', () => ({
   sendToClient: (ws: App['ws'], frame: Frame) => ws.readyState === 1 && (ws.frames.push(frame), true),
@@ -149,7 +155,7 @@ afterEach(() => {
 })
 afterAll(async () => {
   mock.sessions = []
-  calls.rejectAllPending('test cleanup')
+  calls?.rejectAllPending('test cleanup')
   if (!path.resolve(mock.home).startsWith(path.resolve(os.tmpdir()) + path.sep + 'kamin-mcp-lost-client-'))
     throw new Error('Unexpected test home')
   await fs.rm(mock.home, { recursive: true, force: true })

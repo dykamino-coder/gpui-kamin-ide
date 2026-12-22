@@ -3,7 +3,7 @@
 // session's bearer token. Fire-and-forget by design — never blocks the
 // caller, errors are swallowed (a missing emit should never crash the app).
 
-import { BridgeHttp, bridgeHttpBase } from '@kamin/bridge-client/transport/http'
+import { BridgeHttp, bridgeHttpBase } from '@kamin/bridge-client/http'
 import type { ConfigStore } from '../config/store'
 
 let configStoreRef: ConfigStore | null = null

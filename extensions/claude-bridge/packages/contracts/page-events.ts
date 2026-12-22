@@ -22,6 +22,7 @@ export const EVENT = {
   onPermissionRequest: 'permission-request',
   onPermissionResolved: 'permission-resolved',
   onMcpActivity: 'mcp-activity',
+  onMessageDisplay: 'jsonl-display',
   onJsonlEntries: 'jsonl-entries',
   onOlderPage: 'jsonl:older-page',
   onBoundaries: 'jsonl:boundaries-result',

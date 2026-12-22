@@ -18,11 +18,11 @@ export function agyAccountCommand(command: string, action: 'login' | 'logout' | 
           const answer = stripVTControlCharacters(tail).trim().split(/\r?\n/).at(-1) ?? ''
           tail = ''
           if (action !== 'status') {
-            if (code === 0) observeAntigravitySignIn(action === 'login', true)
+            if (code === 0) observeAntigravitySignIn(action === 'login', 'admin')
           } else if (code === 0 && /^Signed in as \S.+/i.test(answer)) {
-            observeAntigravitySignIn(true, true)
+            observeAntigravitySignIn(true, 'admin')
           } else if (code === 1 && /^Error: not signed in(?:;|$)/i.test(answer)) {
-            observeAntigravitySignIn(false, true)
+            observeAntigravitySignIn(false, 'admin')
           }
         },
       },

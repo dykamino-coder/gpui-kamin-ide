@@ -4,7 +4,7 @@ import { createHash } from 'crypto'
 import type { KaminSession } from 'kaminide'
 import type { TabManager } from '@kamin/bridge-host/main/tab-manager'
 import { hostGeneration } from '@kamin/bridge-host/main/host-generation'
-import { openSessionRecord, sessionRecordOf } from '@kamin/bridge-client/host/session-record'
+import { openSessionRecord, sessionRecordOf } from '@kamin/bridge-client/host'
 import type { ConnectionConfig, TabInfo } from '@kamin/bridge-host/shared/types'
 
 type RestoredTab = Pick<

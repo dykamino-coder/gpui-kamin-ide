@@ -1,6 +1,6 @@
 // Гонки страниц и потеря ответа не должны затирать текст или повторять записи.
-import { describe, expect, it } from 'vitest'
-import { WorkspaceDraftClient } from './workspace-draft-client'
+import { describe, expect, it, vi } from 'vitest'
+import { WorkspaceDraftClient } from '@kamin/bridge-client/composer'
 import type { WorkspaceDraft, WorkspaceDraftReply, WorkspaceDraftState, WorkspaceDraftUpdate } from '@kamin/bridge-contracts/workspace-draft'
 
 const value = (text: string) => ({ text, attachments: [] })
@@ -16,6 +16,22 @@ function fixture() {
   return { client, calls, rendered, saved: (next: WorkspaceDraftState) => { saved = next } }
 }
 describe('host-owned composer drafts', () => {
+  it('saves early typing once on a pristine host and asks before replacing any previous revision', async () => {
+    const first = fixture()
+    first.client.save('tab', value('during initial read'))
+    await tick()
+    expect(first.calls.map(write => write.text)).toEqual(['during initial read'])
+    first.calls[0].resolve({ accepted: true, state: state(1, 'during initial read') })
+    await tick()
+    expect(first.client.status('tab')).toBe('saved')
+
+    const update = vi.fn()
+    const client = new WorkspaceDraftClient({ get: async () => state(2, ''), update })
+    client.save('a', value('local'))
+    await tick()
+    expect(update).not.toHaveBeenCalled()
+    expect(client.status('a')).toBe('conflict')
+  })
   it('keeps local typing when an incomplete acknowledgement triggers a stale read', async () => {
     let saved = state(0, '')
     let writes = 0
@@ -69,6 +85,17 @@ describe('host-owned composer drafts', () => {
     expect(await f.client.restore('tab', original)).toBe(true)
     expect(f.rendered.at(-1)).toBe(original.text)
     expect(f.calls).toHaveLength(1)
+  })
+  it('keeps the navigation offer until its entire attachment manifest is confirmed', async () => {
+    const initial = state(0, '')
+    const client = new WorkspaceDraftClient({
+      get: async () => initial,
+      update: async () => ({
+        accepted: true, state: { revision: 1, manifest: 'unknown', value: { text: 'local' } },
+      }),
+    })
+    const offer = { text: 'local', attachments: [{ name: 'notes.txt', path: '/notes.txt', ext: 'txt' }] }
+    expect(await client.restore('a', offer)).toBe(false)
   })
   it('does not overwrite another window or local input while restoring a navigation offer', async () => {
     const f = fixture()

@@ -3,7 +3,7 @@ import { chromium } from 'playwright'
 import { serveShippedPage } from './shipped-page.mjs'
 
 // Только синтетические сообщения и скрытый Chromium, без рабочего стола.
-export async function userBubbleFixture(t, rows) {
+export async function userBubbleFixture(t, rows, requestPage) {
   const link = entries => entries.map((entry, i) => ({ ...entry, parentUuid: entries[i - 1]?.uuid ?? null }))
   let history = link(rows)
   const tab = { id: 'bubble-fixture', status: 'connected', engine: 'claude', cwd: '/workspace', sessionTitle: 'Bubble fixture' }
@@ -23,6 +23,7 @@ export async function userBubbleFixture(t, rows) {
   const browser = await chromium.launch({ headless: true })
   t.after(() => browser.close())
   const page = await browser.newPage({ viewport: { width: 1100, height: 800 }, locale: 'en-US' })
+  if (requestPage) await page.exposeFunction('requestHistoryPage', requestPage)
   await page.route('**/*', route => ['127.0.0.1', 'localhost'].includes(new URL(route.request().url()).hostname)
     ? route.continue() : route.abort())
   await page.addInitScript(({ replies, rows, tabId }) => {
@@ -31,6 +32,11 @@ export async function userBubbleFixture(t, rows) {
         if (frame.channel === 'write-clipboard') window.__bubbleCopied = frame.args[0]
         queueMicrotask(() => window.postMessage({ kind: 'invoke-reply', id: frame.id,
           generation: frame.generation, ok: true, result: replies[frame.channel] ?? null }, '*'))
+      }
+      if (frame.kind === 'send' && window.requestHistoryPage &&
+          ['jsonl:load-older', 'jsonl:load-segment', 'jsonl:boundaries'].includes(frame.channel)) {
+        void window.requestHistoryPage(frame.channel, frame.args).then(([channel, value]) =>
+          window.postMessage({ kind: 'event', channel, args: [tabId, value] }, '*'))
       }
       if (frame.kind === 'send' && frame.channel === 'jsonl:request-replay') {
         setTimeout(() => window.postMessage({ kind: 'event', channel: 'jsonl-entries', args: [tabId, rows] }, '*'), 100)

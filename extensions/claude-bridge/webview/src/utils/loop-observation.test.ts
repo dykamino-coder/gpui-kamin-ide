@@ -1,10 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { JsonlEntryData } from '../types/jsonl'
-import {
-  analyzeTurns,
-  loopSignal,
-  type TurnObservation,
-} from './loop-observation'
+import { analyzeTurns, loopSignal, type TurnObservation } from './loop-observation'
 
 const epoch = 1_700_000_000_000
 const timestamp = (ms = 0) => new Date(epoch + ms).toISOString()
@@ -43,6 +39,36 @@ const current = (extra: Partial<TurnObservation> = {}): TurnObservation => ({
 })
 
 describe('passive turn observations', () => {
+  it('never inspects earlier turns past the last prompt or a terminal event', () => {
+    const old = call('old')
+    Object.defineProperty(old, 'message', {
+      get() {
+        throw new Error('read a completed turn')
+      },
+    })
+    for (const boundary of [
+      end(),
+      { ...prompt(), interruptedByUser: true },
+      { ...prompt(), skippedByUser: true },
+      { ...end(), subtype: 'compact_boundary' },
+      { ...call('stop'), message: { stop_reason: 'end_turn' } },
+      { ...prompt(), timestamp: 'invalid' },
+    ]) {
+      expect(analyzeTurns([old, boundary as JsonlEntryData, call('orphan')]).current).toBeNull()
+    }
+    expect(analyzeTurns([old, prompt(), call('new')]).current).toEqual(current({ toolCalls: 1, repeatedCalls: 1 }))
+  })
+
+  it('ignores end markers off the main chain while scanning backwards', () => {
+    const ignored = [
+      { ...end(), isSidechain: true },
+      { ...end(), subagentId: 'child' },
+      { ...end(), __streaming: true },
+    ]
+    const rows = [prompt(), call('1'), ...ignored, call('2')]
+    expect(analyzeTurns(rows).current).toEqual(current({ toolCalls: 2, repeatedCalls: 2 }))
+  })
+
   it('compares canonical arguments while deduplicating repeated tool IDs', () => {
     const a = call('1', { path: 'a', options: { b: 2, a: 1 } })
     const b = call('2', { options: { a: 1, b: 2 }, path: 'a' })

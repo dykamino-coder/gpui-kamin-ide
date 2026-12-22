@@ -2,11 +2,10 @@ import path from 'path'
 import { randomUUID } from 'crypto'
 import type { BrowserWindow } from '@kaminide/host-compat'
 import { ConnectionManager } from './ws/kaminide-tab'
-import { TabHooks } from '@kamin/bridge-client/host/tab-hooks'
-import { closeSessionEndTransports } from '@kamin/bridge-client/host'
+import { TabHooks, closeSessionEndTransports } from '@kamin/bridge-client/host'
 import { closeOwnedNotices, tabNoticeOwner } from './notifications/owned-notices'
 import { syncUserData, syncProjectData } from './sync/sync-client'
-import { uniqueQuestionOwner } from '@kamin/bridge-client/session/question-ledger'
+import { uniqueQuestionOwner } from '@kamin/bridge-client/transcript'
 import { rememberResume, matchesResume } from './resume-identity'
 import { hostGeneration } from './host-generation'
 import { sessionSettings } from '@kamin/bridge-contracts/session-settings'
@@ -481,7 +480,7 @@ export class TabManager {
   submissionAction(
     tabId: string,
     id: string,
-    action: 'cancel' | 'push' | 'interrupt' | 'steer' | 'close-dialog' | 'dismiss',
+    action: import('@kamin/bridge-submissions').SubmissionAction,
     dialogEpoch?: string,
   ): void {
     this.tabs.get(tabId)?.connection.submissionAction(id, action, dialogEpoch)

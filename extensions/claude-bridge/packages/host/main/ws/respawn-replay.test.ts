@@ -79,17 +79,21 @@ it.each([true, false])('counts a live row and its file replay once, live first %
 describe('BR-04 replay from a replacement child', () => {
   it.each([
     { generation: 1, cached: false, cursorExpected: true, tool: 'Read' },
+    { generation: 1, cached: false, cursorExpected: false, file: 'receipt' },
+    { generation: 1, cached: false, cursorExpected: true, file: 'original' },
     { generation: 1, cached: false, cursorExpected: false, tool: 'Agent' },
     { generation: 1, cached: false, cursorExpected: false, tool: 'TeamCreate' },
     { generation: 1, cached: true, cursorExpected: true, tool: 'Agent' },
     { generation: 2, cached: false, cursorExpected: false },
     { generation: 2, cached: true, cursorExpected: true },
-  ])('seeds replacement-child history before using incremental resume: %j', async ({ generation, cached, cursorExpected, tool }) => {
+  ])('seeds replacement-child history before using incremental resume: %j', async ({ generation, cached, cursorExpected, tool, file }) => {
     const { manager, internal } = child()
     const cursor = { head: 'synthetic-head', pos: 100 }
     vi.spyOn(manager, 'getMirrorCursor').mockResolvedValue(cursor)
     internal.stateAuthorityGeneration = generation
-    const readTail = vi.fn(async () => [{ type: 'assistant', message: { content: [{ type: 'tool_use', name: tool }] } }])
+    const readTail = vi.fn(async () => file
+      ? [{ type: 'user', sentAsFile: file === 'original', message: { content: '<!-- bridge-message-file:' + 'f'.repeat(64) + ' -->' } }]
+      : [{ type: 'assistant', message: { content: [{ type: 'tool_use', name: tool }] } }])
     internal.mirror = { readTail }
     if (cached) internal.cachedJsonlEntries = [{ type: 'assistant', uuid: 'known' }]
     const socket = { readyState: 1 }

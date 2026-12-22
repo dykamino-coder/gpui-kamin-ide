@@ -2,6 +2,21 @@ import type { AgentPreferencesPayload, CodexAccountInfo, CodexModelsPayload, Con
 import type { SavedSession, TreeNode } from './mcp-types.js'
 import type { AgentEngine } from './engine-types.js'
 
+export interface SessionRestarted {
+  /** Absent when nothing restarted (a refused engine switch). */
+  sessionId?: string
+  effort?: string
+  model?: string
+  inPlace?: boolean
+  engine?: AgentEngine
+  engineSwitch?: import('./engine-switch-timing.js').EngineSwitchTiming
+  engineNotice?: string
+}
+
+export interface EngineSwitchProgress {
+  step: import('./engine-switch-timing.js').EngineSwitchStep
+}
+
 /** The chat's session: agent tree, resume, permission modes, effort, model and engine, team messages. */
 export interface SessionApi {
   // ─── Session Tree ──────────────────────────────────
@@ -39,25 +54,9 @@ export interface SessionApi {
   changeEffort(tabId: string, effort: string): void
   /** `inPlace` — горячая смена модели: PTY не перезапускался, консоль
    *  чистить нечего. Отсутствие признака означает настоящий перезапуск. */
-  onSessionRestarted(
-    callback: (
-      tabId: string,
-      data: {
-        /** Absent when nothing restarted (a refused engine switch). */
-        sessionId?: string
-        effort?: string
-        model?: string
-        inPlace?: boolean
-        engine?: AgentEngine
-        engineSwitch?: import('./engine-switch-timing.js').EngineSwitchTiming
-        engineNotice?: string
-      },
-    ) => void,
-  ): () => void
+  onSessionRestarted(callback: (tabId: string, data: SessionRestarted) => void): () => void
   /** A running engine switch reached a step (session:engine-switch-progress). */
-  onEngineSwitchProgress?(
-    callback: (tabId: string, data: { step: import('./engine-switch-timing.js').EngineSwitchStep }) => void,
-  ): () => void
+  onEngineSwitchProgress?(callback: (tabId: string, data: EngineSwitchProgress) => void): () => void
   // Fired when the user manually Reconnects a tab: the server ended the old
   // session and `--resume`s a BRAND-NEW PTY, so the console must wipe the dead
   // session's screen (broadcast → every iframe clears its own terminal).

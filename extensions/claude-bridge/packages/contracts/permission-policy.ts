@@ -6,9 +6,9 @@ export {
   workspacePermission,
   nativePermission,
   effectivePermission,
-} from '@kamin/bridge-client/session/permission-policy'
+} from '@kamin/bridge-client/protocol'
 export type {
   PermissionDecision,
   ChatPermissionPolicy,
   PermissionSelection,
-} from '@kamin/bridge-client/session/permission-policy'
+} from '@kamin/bridge-client/protocol'

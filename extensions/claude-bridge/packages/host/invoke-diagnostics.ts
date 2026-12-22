@@ -1,5 +1,5 @@
 import { createHmac, randomBytes } from 'node:crypto'
-import { WIRE } from '@kamin/bridge-client/transport/wire-versions'
+import { WIRE } from '@kamin/bridge-client/host'
 
 const key = randomBytes(32)
 const boot = randomBytes(8).toString('hex')

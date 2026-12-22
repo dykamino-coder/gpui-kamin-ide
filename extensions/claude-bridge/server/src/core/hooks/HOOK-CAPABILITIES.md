@@ -146,14 +146,16 @@ Evidence, checked against installed clients on 2026-12-05:
   nothing. The call has the form Claude Code uses without a terminal: one call
   per complete message (`index` 0, `final` true, `delta` = the whole text);
   `message_id` is the journal record, `turn_id` the journal record of the prompt
-  that opened the turn when this server run delivered it. `displayContent` is
-  not applied: the record has left for the page when the hook runs, and the
-  page renders the stored record. Subagent messages are not reported.
+  that opened the turn when this server run delivered it. The first successful
+  displayContent in declaration order replaces live text in the connected view.
+  The original can be visible until the hook finishes. Replay keeps the original.
+  Subagent messages are not reported.
   UserPromptExpansion (matcher = command name) runs when Bridge itself expands a
   typed user command for an engine without native user commands
-  (`../pty/user-components.ts`), once per delivered message. It is not awaited:
-  block and additionalContext are not applied, and Bridge's own prompt commands,
-  MCP prompts and the engine's own commands are not reported.
+  (`../pty/user-components.ts`). Bridge waits for matching hooks before delivery.
+  A block returns the original draft. Additional context travels only in the
+  hidden model input. Bridge prompt commands, MCP prompts and native commands
+  are excluded.
   Decisions of the other observed events are not applied. Bridge does not infer
   idle_prompt or model lifecycle from terminal text.
 
@@ -165,7 +167,7 @@ Evidence, checked against installed clients on 2026-12-05:
 | PostToolBatch          | Native `PostToolBatch` [C]                                        | Unavailable [X,B]                                                                              | Unavailable [A,B]                                                                |
 | Notification           | Native `Notification` [C]                                         | Bridge (question card, plan approval) [B]                                                      | Bridge (question card, plan approval) [B]                                        |
 | UserPromptSubmit       | Native `UserPromptSubmit` [C]                                     | Bridge (before the prompt goes to codex; block and context applied) [B]                        | Native `PreInvocation` [A,B]                                                     |
-| UserPromptExpansion    | Native `UserPromptExpansion` [C]                                  | Bridge (its own expansion of a user command; decision not applied) [B]                         | Bridge (its own expansion of a user command; decision not applied) [B]           |
+| UserPromptExpansion    | Native `UserPromptExpansion` [C]                                  | Bridge (typed user command, block and additionalContext) [B]                                   | Bridge (typed user command, block and additionalContext) [B]                     |
 | SessionStart           | Native `SessionStart` [C]                                         | Bridge (thread started/resumed) [B]                                                            | Native `SessionStart` [A,B]                                                      |
 | SessionEnd             | Native `SessionEnd` [C]                                           | Bridge [B]                                                                                     | Bridge [B]                                                                       |
 | Stop                   | Native `Stop` [C]                                                 | Bridge (`turn/completed`; decision not applied) [B]                                            | Native `Stop` [A,B]                                                              |
@@ -176,7 +178,7 @@ Evidence, checked against installed clients on 2026-12-05:
 | PostCompact            | Native `PostCompact` [C]                                          | Bridge (codex's compaction item completed) [B]                                                 | Bridge (agy's compaction step) [B]                                               |
 | PermissionRequest      | Native `PermissionRequest` [C]                                    | Bridge workspace prompt and plan approval [X,B]                                                | Bridge workspace prompt and plan approval [A,B]                                  |
 | PermissionDenied       | Native `PermissionDenied` [C]                                     | Unavailable [X,B]                                                                              | Unavailable [A,B]                                                                |
-| MessageDisplay         | Native `MessageDisplay` [C]                                       | Bridge (a complete message left for the page; output not applied) [B]                          | Bridge (a complete message left for the page; output not applied) [B]            |
+| MessageDisplay         | Native `MessageDisplay` [C]                                       | Bridge (live message text only, original retained for replay) [B]                              | Bridge (live message text only, original retained for replay) [B]                |
 | Elicitation            | Native `Elicitation` [C]; Bridge for the client's relay [B]       | Bridge (`mcpServer/elicitation/request` and the client's relay; answers before the card) [X,B] | Bridge (the client's relay of a gateway MCP server's question) [A,B]             |
 | ElicitationResult      | Native `ElicitationResult` [C]; Bridge for the client's relay [B] | Bridge (the card's answer; may replace or decline it) [B]                                      | Bridge (the card's answer; may replace or decline it) [A,B]                      |
 | TaskCreated            | Native `TaskCreated` [C]                                          | Bridge TodoWrite with stable taskId [X,B]                                                      | Bridge TodoWrite with stable taskId [A,B]                                        |
@@ -274,8 +276,8 @@ Generated from the capability table; `hook-table.test.ts` fails when it differs.
 ### UserPromptExpansion
 
 - **Claude** — native. Source: Claude Code CLI. Fields: expansion_type, command_name, command_args, command_source, prompt. Decides: blocks the expansion; additionalContext. Checked: run by the CLI; Bridge only relays the declaration.
-- **ChatGPT** — bridge. Source: Bridge's own expansion of a typed user command. Fields: expansion_type (slash_command), command_name, command_args, command_source, prompt. Decides: no. Checked: unit; pending live. Limit: run when Bridge expands the command, without waiting: block and additionalContext are not applied; Bridge's own prompt commands, MCP prompts and the engine's own commands are not reported.
-- **Antigravity** — bridge. Source: Bridge's own expansion of a typed user command. Fields: expansion_type (slash_command), command_name, command_args, command_source, prompt. Decides: no. Checked: unit; pending live. Limit: run when Bridge expands the command, without waiting: block and additionalContext are not applied; Bridge's own prompt commands, MCP prompts and the engine's own commands are not reported.
+- **ChatGPT** — bridge. Source: Bridge's own expansion of a typed user command. Fields: expansion_type (slash_command), command_name, command_args, command_source, prompt. Decides: blocks the expansion; additionalContext. Checked: unit; pending live. Limit: applies to typed user commands only, excluding Bridge prompt commands, MCP prompts and engine commands.
+- **Antigravity** — bridge. Source: Bridge's own expansion of a typed user command. Fields: expansion_type (slash_command), command_name, command_args, command_source, prompt. Decides: blocks the expansion; additionalContext. Checked: unit; pending live. Limit: applies to typed user commands only, excluding Bridge prompt commands, MCP prompts and engine commands.
 
 ### SessionStart
 
@@ -340,8 +342,8 @@ Generated from the capability table; `hook-table.test.ts` fails when it differs.
 ### MessageDisplay
 
 - **Claude** — native. Source: Claude Code CLI. Fields: turn_id, message_id, index, final, delta. Decides: displayContent replaces the text on screen. Checked: run by the CLI; Bridge only relays the declaration.
-- **ChatGPT** — bridge. Source: a complete assistant message of the chat's journal left for the page in the live tail; history, a restored chat and a reconnect are replay and are not reported. Fields: message_id (the journal record), index (0), final (true), delta (the whole text), turn_id (the journal record of the prompt that opened the turn, when this server run delivered it). Decides: no. Checked: unit; pending live. Limit: one call per message after it is complete, as Claude Code runs without a terminal, not per batch of streamed lines; displayContent is not applied: the record has left for the page when the hook runs and the page renders the stored record; a message that completes while no page is connected is reported only if the live tail delivers it once a page is back, and not when the page receives it as history; subagent messages are not reported; the default timeout is 600 s as for every hook Bridge runs, not 10 s.
-- **Antigravity** — bridge. Source: a complete assistant message of the chat's journal left for the page in the live tail; history, a restored chat and a reconnect are replay and are not reported. Fields: message_id (the journal record), index (0), final (true), delta (the whole text), turn_id (the journal record of the prompt that opened the turn, when this server run delivered it). Decides: no. Checked: unit; pending live. Limit: one call per message after it is complete, as Claude Code runs without a terminal, not per batch of streamed lines; displayContent is not applied: the record has left for the page when the hook runs and the page renders the stored record; a message that completes while no page is connected is reported only if the live tail delivers it once a page is back, and not when the page receives it as history; subagent messages are not reported; the default timeout is 600 s as for every hook Bridge runs, not 10 s.
+- **ChatGPT** — bridge. Source: a complete assistant message of the chat's journal left for the page in the live tail; history, a restored chat and a reconnect are replay and are not reported. Fields: message_id (the journal record), index (0), final (true), delta (the whole text), turn_id (the journal record of the prompt that opened the turn, when this server run delivered it). Decides: displayContent replaces live text. Checked: unit; pending live. Limit: one call per message after it is complete, as Claude Code runs without a terminal, not per batch of streamed lines; the first successful displayContent in declaration order updates the connected view only (up to 262144 UTF-16 units); the original can appear first and is retained for replay; a message that completes while no page is connected is reported only if the live tail delivers it once a page is back, and not when the page receives it as history; subagent messages are not reported; the default timeout is 600 s as for every hook Bridge runs, not 10 s.
+- **Antigravity** — bridge. Source: a complete assistant message of the chat's journal left for the page in the live tail; history, a restored chat and a reconnect are replay and are not reported. Fields: message_id (the journal record), index (0), final (true), delta (the whole text), turn_id (the journal record of the prompt that opened the turn, when this server run delivered it). Decides: displayContent replaces live text. Checked: unit; pending live. Limit: one call per message after it is complete, as Claude Code runs without a terminal, not per batch of streamed lines; the first successful displayContent in declaration order updates the connected view only (up to 262144 UTF-16 units); the original can appear first and is retained for replay; a message that completes while no page is connected is reported only if the live tail delivers it once a page is back, and not when the page receives it as history; subagent messages are not reported; the default timeout is 600 s as for every hook Bridge runs, not 10 s.
 
 ### Elicitation
 

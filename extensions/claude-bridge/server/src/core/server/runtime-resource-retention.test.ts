@@ -60,7 +60,7 @@ it('reports owned work and buffer sizes without reading retained output', () => 
       },
     },
     outputBufferBytes: 20,
-    ws: { bufferedAmount: 41 },
+    ws: { readyState: 1, bufferedAmount: 41 },
     pty: {
       onExit: (f: () => void) => {
         listeners.add(f)

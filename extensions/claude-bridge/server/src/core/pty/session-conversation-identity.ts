@@ -92,15 +92,38 @@ export function holdConversationIdentity(source: PtySession): { finish(target: P
   }
 }
 
+/** Only the public conversation id may leave the server, never a native journal id. */
+export function switchConversationIdentity(session: PtySession) {
+  const identity = identities.get(session)
+  if (identity) return identityFields(identity)
+  // The committed manifest may be ready before the watcher announces it.
+  // Its first announcement starts at revision 1. Do not mutate the driver's
+  // native journal id or consume its pending predecessor here.
+  const conversationId = session.conversation?.id
+  if (!conversationId) return {}
+  const previous = predecessors.get(session)
+  return {
+    conversationId,
+    revision: 1,
+    ...(previous && previous !== conversationId ? { continues: previous } : {}),
+  }
+}
+
+function identityFields(identity: ConversationIdentity) {
+  return {
+    conversationId: identity.conversationId,
+    revision: identity.revision,
+    ...(identity.continues ? { continues: identity.continues } : {}),
+  }
+}
+
 function announce(session: PtySession, identity: ConversationIdentity): void {
   if (identity.retry) clearTimeout(identity.retry)
   if (switchHeld(session)) return
   sendToClient(session.ws, {
     type: 'session:conversation-id',
     sessionId: session.id,
-    conversationId: identity.conversationId,
-    revision: identity.revision,
-    ...(identity.continues ? { continues: identity.continues } : {}),
+    ...identityFields(identity),
   })
   if (!identity.acknowledged && canAnnounce(session)) {
     identity.retry = setTimeout(() => {

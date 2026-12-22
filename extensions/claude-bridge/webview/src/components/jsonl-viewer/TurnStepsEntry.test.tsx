@@ -4,12 +4,14 @@ import { render } from 'preact'
 import { act } from 'preact/test-utils'
 import type { JsonlEntryData } from '../../types/jsonl'
 import { resetTurnStepsState, revealEntry, setShownFolds, setTurnStepsMode } from '../../signals/turn-steps'
+import { activeTabId } from '../../signals/tabs'
 import { JsonlEntry } from './JsonlEntry'
 import { foldHolding, foldTurnSteps, type TurnStepsEntry } from './turn-steps'
 
 const root = document.createElement('div')
 afterEach(() => {
   act(() => render(null, root))
+  activeTabId.value = null
   resetTurnStepsState()
 })
 
@@ -58,9 +60,49 @@ describe('TurnStepsEntry', () => {
     expect(root.querySelectorAll('.tool-group-header')).toHaveLength(2)
   })
 
-  it('names the current step of a running turn', () => {
+  it('collapses nested tools on the first click and restores that choice after a virtual remount', () => {
+    setTurnStepsMode('folded')
+    const show = () => act(() => render(<JsonlEntry entry={turn(false)} />, root))
+    const groups = () => Array.from(root.querySelectorAll<HTMLButtonElement>('.tool-group-header'))
+    const states = () => groups().map(button => button.getAttribute('aria-expanded'))
+    show()
+    act(() => root.querySelector<HTMLButtonElement>('.turn-steps-summary')!.click())
+    expect(states()).toEqual(['true', 'true'])
+    act(() => groups()[0]!.click())
+    expect(states()).toEqual(['false', 'true'])
+    act(() => render(null, root))
+    show()
+    expect(states()).toEqual(['false', 'true'])
+    act(() => groups()[0]!.click())
+    expect(states()).toEqual(['true', 'true'])
+    act(() => setTurnStepsMode('expanded'))
+    act(() => groups()[0]!.click())
+    expect(states()).toEqual(['false', 'true'])
+    act(() => setTurnStepsMode('expanded'))
+    expect(states()).toEqual(['true', 'true'])
+    act(() => setTurnStepsMode('folded'))
+  })
+
+  it('keeps identical row ids independent in different tabs', () => {
+    const entry = turn(false)
+    setTurnStepsMode('folded')
+    const summary = () => root.querySelector<HTMLButtonElement>('.turn-steps-summary')!
+    const group = () => root.querySelector<HTMLButtonElement>('.tool-group-header')!
+    act(() => { activeTabId.value = 'first' })
+    act(() => render(<JsonlEntry entry={entry} />, root))
+    act(() => summary().click())
+    act(() => group().click())
+    act(() => { activeTabId.value = 'second' })
+    expect(summary().getAttribute('aria-expanded')).toBe('false')
+    act(() => summary().click())
+    expect(group().getAttribute('aria-expanded')).toBe('true')
+    act(() => { activeTabId.value = 'first' })
+    expect(group().getAttribute('aria-expanded')).toBe('false')
+  })
+
+  it('names the running tool without putting its arguments into the summary', () => {
     act(() => render(<JsonlEntry entry={turn(true)} />, root))
-    expect(root.querySelector('.turn-steps-current')?.textContent).toBe('Read b.ts')
+    expect(root.querySelector('.turn-steps-current')?.textContent).toBe('Read')
     expect(root.querySelector('.turn-steps-time')).not.toBeNull()
   })
 

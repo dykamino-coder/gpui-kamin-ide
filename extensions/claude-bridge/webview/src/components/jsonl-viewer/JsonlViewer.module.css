@@ -94,3 +94,10 @@
   content-visibility: visible;
   contain-intrinsic-size: auto;
 }
+
+/* Keep the anchor boxes measurable. Only defer the markdown inside old
+   replies, and reuse its last measured height when scrolling back. */
+.reading .entryWrapper:not(.liveEntry) :global(.block-text) {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 100px;
+}

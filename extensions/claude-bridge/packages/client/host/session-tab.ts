@@ -21,7 +21,6 @@ import type {
 } from '@kamin/bridge-contracts/types'
 import { KNOWN_ENGINES, LEGACY_ENGINE, undescribedEngine } from '@kamin/bridge-contracts/types'
 import { draftOf } from '@kamin/bridge-contracts/workspace-draft'
-import { admits } from '../session/admission.js'
 import { ConfigHandshake } from '../session/config-handshake.js'
 import { SessionCore } from '../session/core.js'
 import type { CoreHost } from '../session/core-host.js'
@@ -34,7 +33,7 @@ import { RESUME_NOT_FOUND } from '../session/resume-not-found.js'
 import { sessionStartFrame } from '../session/start.js'
 import { TabEngine } from '../session/tab-engine.js'
 import { TabPermissions, type PermissionSelection } from '../session/tab-permissions.js'
-import { hasAgentCalls } from '../session/tools-projection.js'
+import { needsReplayPage } from '../session/tools-projection.js'
 import { socketError } from '../session/transport-failure.js'
 import { newId } from '../session/util.js'
 import { sessionEndpoint } from '../transport/endpoint.js'
@@ -436,6 +435,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
         this.unsentPick = null
       },
       adopted: () => this.ensureMirror(),
+      switchedConversation: (id, continues) => this.tabHooks.onConversationId?.(this.tabId, id, continues),
       detached: (id) => this.tabHooks.onDetachedConversation?.(this.tabId, id),
       disconnect: (opts) => this.disconnect(opts),
       rebinding: () => {
@@ -464,7 +464,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
     // open, whose working→idle would otherwise fire a bogus toast on session open.
     this.idleTracker.armSettle()
     // Only for the chat on screen: another one brings what it missed when it is shown.
-    if (this.resync.opened() && !this.rendererMuted) {
+    if (this.resync.opened(!this.rendererMuted)) {
       try { emitPageEvent(this.window.webContents, 'bridge:reconnected') } catch { /* window gone */ }
     }
     // Defer session:create/resume until the external MCP servers have settled (see whenExternalToolsReady).
@@ -509,11 +509,10 @@ export class SessionTab<S extends TabSocket = TabSocket> {
       this.hooks.synced(ready)
     }
     const host = catalog?.current
-    // The chat paints its mirror independently. A delta alone cannot seed the Agents panel.
     const cold = this.cachedJsonlEntries.length === 0
     const resume = this.conversationId && !this.pendingNewConversation && !(cold && this.stateAuthorityGeneration > 1)
     const cursor = resume ? await this.getMirrorCursor() : null
-    const needsPage = cold && cursor && hasAgentCalls(await this.mirror?.readTail(MIRROR_PAINT_RECORDS, isChatStoredEntry) ?? [])
+    const needsPage = cold && cursor && needsReplayPage(await this.mirror?.readTail(MIRROR_PAINT_RECORDS, isChatStoredEntry) ?? [])
     // A reconnect may have swapped the socket during the reads.
     if (this.ws !== sock || sock.readyState !== OPEN) return
     this.sessionHost = host
@@ -679,7 +678,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
     if (this.disposed) return
     this.disposed = true
     this.desk.returnHeld(CLOSED_WARNING)
-    if (this.handoffWait) this.desk.handoff.end([], false)
+    if (this.handoffWait) this.core.handoff.end([], false)
     this.commands.dispose()
     this.disconnect(opts)
     this.core.handoffWait = undefined
@@ -883,8 +882,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
     if (!own) return
     msg = own
     // One admission for every client (session/admission.ts); dropped stream frames are logged once per kind.
-    const gate = { authenticated: this.state.status === 'authenticated', sessionId: this.state.sessionId, held: !!this.identityHold }
-    if (!admits(msg, { ...gate, bound: (frame) => this.frameIdentity.accept(frame as never, this.state), holdsHistory: (frame) => this.core.holdsHistory(frame) })) return
+    if (!this.core.admit(msg, (frame) => this.frameIdentity.accept(frame as never, this.state))) return
 
     if (this.hooks.receive(msg as Parameters<ConfigHandshake<S>['receive']>[0])) return
     if (msg.type === 'session:created' || msg.type === 'session:started') this.sessionEndProtocol = msg.sessionEndProtocol === 1
@@ -897,7 +895,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
     if (msg.type === 'commands:request') { this.commandReporter.report(true); return }
     if (this.commands.receiveFrame(msg, this.state.sessionId) || this.mcp.receive(msg)) return
     handleTabFrame(msg as ServerFrame, createHandlerCtx(this.ctxHost(msg)))
-    if (msg.type === 'session:conversation-id') this.core.releaseHistory((frame) => this.dispatchMessage(frame))
+    if (msg.type === 'session:conversation-id' || msg.type === 'session:restarted') this.core.releaseHistory((frame) => this.dispatchMessage(frame))
   }
 
   private ctxHost(msg: ServerMessage): HandlerCtxHost {
@@ -1064,7 +1062,10 @@ export class SessionTab<S extends TabSocket = TabSocket> {
   /** Update internal state and notify renderer via IPC. */
   private setState(state: ExtendedConnectionState): void {
     state = nextState(this.state, state, this.identityHold !== null, this.link.intentional)
-    if (state.status !== 'authenticated' || state.sessionId !== this.state.sessionId) this.stopImageProgress()
+    if (state.status !== 'authenticated' || state.sessionId !== this.state.sessionId) {
+      this.stopImageProgress()
+      this.streams.clearCompaction()
+    }
     this.state = state
     this.stateRevision++
     if (state.status === 'authenticated') {

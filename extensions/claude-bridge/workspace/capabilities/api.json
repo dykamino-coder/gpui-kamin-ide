@@ -1675,6 +1675,17 @@
     }
   },
   {
+    "id": "api:onMessageDisplay",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "event:jsonl-display"
+    ],
+    "sources": {
+      "packages/contracts/api-history.ts": 1
+    }
+  },
+  {
     "id": "api:onMonitorError",
     "status": "supported-in-browser-host",
     "provider": "routes",

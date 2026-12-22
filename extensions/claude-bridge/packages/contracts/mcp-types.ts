@@ -124,7 +124,7 @@ export interface McpToolInfo {
 }
 
 // The client's report of each MCP server's start is a client frame: the packed client library carries no contracts.
-import type { McpServerStart } from '@kamin/bridge-client/session/client-frames-transfer'
+import type { McpServerStart } from '@kamin/bridge-client/protocol'
 export type { McpServerStart }
 
 export interface ExternalMcpServerInfo extends ExternalMcpServerConfig {

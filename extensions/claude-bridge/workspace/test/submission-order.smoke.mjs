@@ -23,6 +23,17 @@ test('an idle Codex send precedes a fast answer before and after the receipt', {
   send({ ...activity, isWorking: false, promptReady: true })
   await page.waitForFunction(() => !window.bridgeCmd.state().working && window.bridgeCmd.state().promptReady)
   const input = page.locator('#prompt-input')
+  // A hook can reject a submission before the CLI ever changes its activity.
+  // No further readiness event is guaranteed. The next send must still work.
+  await input.fill('refuse-this')
+  await input.press('Enter')
+  const refused = await fixture.wait(frame => frame.type === 'session:submitText' && frame.data === 'refuse-this')
+  send({ type: 'session:submission', id: refused.submissionId, state: 'cancelled',
+    rejected: true, text: refused.data, warning: 'Hook refused', restore: { text: refused.data, attachments: [] } })
+  await page.waitForFunction(() => {
+    const state = window.bridgeCmd.state()
+    return state.promptReady && !state.busy && document.querySelector('#prompt-input')?.value === 'refuse-this'
+  })
   await input.fill('hello-early')
   await input.press('Enter')
   const submitted = await fixture.wait(frame => frame.type === 'session:submitText' && frame.data === 'hello-early')

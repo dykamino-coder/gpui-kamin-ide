@@ -6,7 +6,7 @@ import http from 'node:http'
 import { afterEach, beforeEach, vi } from 'vitest'
 import type { PtySession } from '../types/pty'
 import { AntigravityTranscript } from './antigravity-transcript'
-import { stopRecordedRelays } from '../../../test-support/fake-relays'
+import { removeSessionHome } from '../../../test-support/session-home'
 
 const h = vi.hoisted(() => ({
   // Import-time MCP paths must already be absolute, before beforeEach runs.
@@ -84,7 +84,7 @@ function runFixtureCase(body: () => Promise<void>) {
 }
 
 beforeEach(() => {
-  root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-agy-'))
+  root = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-e2e-'))
   h.root = root
   h.watches.length = 0
   h.failEnter = false
@@ -105,13 +105,11 @@ afterEach(async () => {
   const core = sessions.length ? await import('./session-core') : null
   for (const session of sessions.splice(0)) {
     session.outputDebounce?.dispose()
-    if (session.state !== 'exited') {
-      session.pty.kill()
-      await exits.get(session)
-    }
+    // The CLI exit event can precede release of the Windows console and cwd.
+    const { killPtyAndWait } = await import('./session-stop')
+    await killPtyAndWait(session, { immediate: true })
     core!.sessions.delete(session.id)
   }
-  await stopRecordedRelays(root)
   await closeServers()
   ;(await import('./antigravity-home')).releaseAntigravityHomeForTests()
   ;(await import('./antigravity-catalog')).resetAntigravityModelsForTests()
@@ -119,8 +117,7 @@ afterEach(async () => {
   ;(await import('./antigravity-default-model')).resetAntigravityDefaultModelForTests()
   h.models.clear()
   vi.unstubAllEnvs()
-  // ConPTY can still hold the cwd and relay cleanup can finish during removal on Linux.
-  await fs.promises.rm(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 50 })
+  await removeSessionHome(root)
 }, 60_000)
 
 async function closeServers() {

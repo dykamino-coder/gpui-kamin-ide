@@ -48,6 +48,7 @@ it('skips a conversation of an unknown engine with a log line', () => {
     sessionsBase: base,
     projectsDir: path.join(root, 'projects'),
     archiveRoot: null,
+    conversationIds: new Set<string>(),
     sanitizeDirName: (cwd) => cwd,
   })
   expect(scope.mixed.size).toBe(0)

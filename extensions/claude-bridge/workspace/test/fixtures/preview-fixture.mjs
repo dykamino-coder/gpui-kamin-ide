@@ -53,6 +53,7 @@ export async function previewFixture(t, { sampleMemory = false, persistentAuth =
   const frames = [], events = new EventEmitter()
   ws.on('connection', socket => {
     peer = socket
+    socket.once('close', () => events.emit('disconnected'))
     let sessionId = 'preview-session'
     socket.on('message', raw => {
       const frame = JSON.parse(raw.toString())
@@ -178,6 +179,12 @@ export async function previewFixture(t, { sampleMemory = false, persistentAuth =
     async waitForPeer(id) {
       const signal = AbortSignal.timeout(5000)
       while (peers.get(id)?.readyState !== 1) await once(events, 'attached', { signal })
+    },
+    connections() { return ws.clients.size },
+    async waitForConnections(n) {
+      const signal = AbortSignal.timeout(10000)
+      while (ws.clients.size > n) await once(events, 'disconnected', { signal })
+      assert.equal(ws.clients.size, n)
     },
     receivedFrames() { return structuredClone(frames) },
     send(conversationId, frame) { assert.ok(peers.has(conversationId)); peers.get(conversationId).send(JSON.stringify(frame)) },

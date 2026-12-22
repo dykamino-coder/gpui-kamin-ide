@@ -42,6 +42,22 @@ it('refreshes the pages once when ten chats reconnect after a restart', () => {
   expect(refreshes()).toBe(1)
 })
 
+it('does not debounce the next visible reconnect against a skipped background refresh', () => {
+  const { connect, refreshes } = open(2)
+  connect()
+  vi.advanceTimersByTime(120_000)
+  connect()
+  expect(refreshes()).toBe(1)
+  managers[1]!.setRendererMuted(true)
+  managers[0]!.setRendererMuted(false)
+  vi.advanceTimersByTime(31_000)
+  connect()
+  expect(refreshes()).toBe(2)
+  vi.advanceTimersByTime(31_000)
+  connect()
+  expect(refreshes()).toBe(2)
+})
+
 it('a chat that reconnected off screen brings what it missed when it is shown', () => {
   const { connect } = open(2)
   connect()

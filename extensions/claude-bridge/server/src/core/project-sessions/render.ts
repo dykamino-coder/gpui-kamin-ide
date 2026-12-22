@@ -52,7 +52,7 @@ export function modelOf(entry: Entry): string | null {
   return typeof model === 'string' && model && model !== '<synthetic>' ? model : null
 }
 
-function blocks(entry: Entry): Block[] | null {
+export function blocks(entry: Entry): Block[] | null {
   const content = (entry.message as { content?: unknown } | undefined)?.content
   return Array.isArray(content) ? (content.filter((b) => b && typeof b === 'object') as Block[]) : null
 }

@@ -1,6 +1,6 @@
-import { agentReceipt, agentNotices, isAgentTerminal } from '@kamin/bridge-contracts/agent-receipt'
-import type { JsonlEntry, ToolResultBlock, ToolUseBlock } from '@kamin/bridge-contracts/jsonl-types'
-import { lineEngine } from '@kamin/bridge-contracts/engine-accounting'
+import { agentReceipt, agentNotices, isAgentTerminal } from './agent-receipt.js'
+import type { JsonlEntry, ToolResultBlock, ToolUseBlock } from './transcript-model.js'
+import { lineEngine } from './line-engine.js'
 
 // A bounded lifecycle projection for the Agents panel. No prompt, output,
 // image, thinking or parent transcript is retained by the background scan.
@@ -46,6 +46,17 @@ export class AgentHistoryIndex {
     next.followUps = new Set(this.followUps)
     next.dirty = next.runs.size > 0
     return next
+  }
+
+  /** Record the position only when this row changed the retained lifecycle.
+   * The watcher can then rebuild the links without caching any tool inputs. */
+  addTracked(entry: JsonlEntry): boolean {
+    const wasDirty = this.dirty
+    this.dirty = false
+    this.add(entry)
+    const changed = this.dirty
+    this.dirty ||= wasDirty
+    return changed
   }
 
   add(entry: JsonlEntry): void {

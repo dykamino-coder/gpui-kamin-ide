@@ -1,39 +1,13 @@
-// ============================================================================
-// Resume-time transcript repair, bounded to the transcript TAIL.
-//
-// Every corruption this repair exists for is produced at the END of the file:
-//  - a mid-write kill leaves a torn (unparseable) last line, and entries
-//    written after it may point at the torn entry's uuid;
-//  - a damaged stream persists an unmarked `assistant` with `stop_reason: null`,
-//    after which the CLI appends `<synthetic>` placeholders whose message.id is
-//    a UUID, not a `msg_*` id. The next request then sends that id as
-//    `previous_message_id` and the API rejects it forever.
-// A CLI-marked `isAbortedMidStream` response with a real message id is durable
-// conversation content, not that corruption: keep its bytes and null stop reason.
-//
-// The previous implementation read, split and JSON-parsed the WHOLE transcript
-// synchronously on the server's only JS thread, on every resume — 0.3–1 s of a
-// frozen server per 70–177 MiB transcript, with several full copies in memory —
-// and copied the whole file as a backup before writing it back in full.
-//
-// This version reads a bounded window from the end (asynchronously, so the
-// event loop keeps serving), analyses only that window, and rewrites only the
-// bytes from the first changed line onward:
-//   1. drop unparseable lines and `<synthetic>`-id entries;
-//   2. re-parent entries that pointed at a dropped entry to that entry's own
-//      (resolved) parent, which is the nearest preceding kept entry in the
-//      chain;
-//   3. truncate after the last completed / explicitly aborted real assistant / compaction
-//      checkpoint when a broken assistant follows it.
-// When step 3 needs an anchor that is older than the window, the window grows
-// (bounded); past the bound the tail is left alone rather than guessed.
-//
-// Safety: the original bytes of the rewritten range are backed up first; the
-// rewrite is skipped if the file changed while it was analysed (another writer
-// appended), so a concurrent append can never be overwritten.
-// ============================================================================
+// Repair only the bounded tail before resume. Torn writes orphan parent links.
+// A synthetic or broken assistant id can also poison the next API request.
+// Preserve real mid-stream aborts and compaction checkpoints. If a safe anchor
+// lies outside the window, grow up to the bound and then leave the file alone.
+// Back up only the bytes we replace and check for concurrent appends first.
+// Imported Claude images are repaired in the same pass.
 
 import fsp from 'fs/promises'
+import { claudeImageContext } from './claude-image-context'
+import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { debugLog, warnLog } from '../logging'
 import { readRange, yieldToEventLoop } from './jsonl-lines'
 
@@ -227,7 +201,16 @@ export async function analyseWindow(buf: Buffer, winStart: number, canGrow = tru
     return 'grow'
   }
 
-  const changed = droppedUnparseable > 0 || droppedSynthetic > 0 || relinkedParents > 0 || truncatedTail > 0
+  let repairedImages = false
+  for (const line of kept) {
+    if (truncateFrom !== null && line.start >= truncateFrom) break
+    const replacement = claudeImageContext(line.obj as unknown as JsonlEntry)
+    if (!replacement) continue
+    line.rewritten = replacement.map((row) => JSON.stringify(row)).join('\n')
+    repairedImages = true
+  }
+  const changed =
+    repairedImages || droppedUnparseable > 0 || droppedSynthetic > 0 || relinkedParents > 0 || truncatedTail > 0
   if (!changed) return null
 
   let changeStart = Infinity

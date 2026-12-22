@@ -16,7 +16,11 @@ export const FRAME_BUDGET = 4 * 1024 * 1024
 // Fit the default getViewSnapshot window in one render when its bytes allow.
 export const FRAME_ENTRIES = 200
 
-type Waiting = { frame: HostFrame; done: (ok: boolean) => void } | { frames: Iterator<HostFrame>; each?: (ok: boolean) => void }
+type Waiting = { frame: HostFrame; done: (ok: boolean) => void } | {
+  frames: Iterator<HostFrame>
+  each?: (ok: boolean) => void
+  current?: () => boolean
+}
 type Item = { frame: HostFrame; done?: (ok: boolean) => void; each?: (ok: boolean) => void }
 
 export class ViewOutbox {
@@ -39,10 +43,11 @@ export class ViewOutbox {
   }
 
   /** A lazily produced sequence (a snapshot); later posts wait behind it.
-   *  `each` hears whether the transport took each of its frames. */
-  stream(frames: Iterable<HostFrame>, each?: (ok: boolean) => void): void {
+   *  `each` hears whether the transport took each of its frames. When a
+   *  snapshot is superseded, discard the unsent tail before posting it. */
+  stream(frames: Iterable<HostFrame>, each?: (ok: boolean) => void, current?: () => boolean): void {
     if (this.closed) return
-    this.waiting.push({ frames: frames[Symbol.iterator](), each })
+    this.waiting.push({ frames: frames[Symbol.iterator](), each, current })
     this.pump()
   }
 
@@ -56,6 +61,7 @@ export class ViewOutbox {
     while (this.waiting.length) {
       const head = this.waiting[0]
       if ('frame' in head) { this.waiting.shift(); this.live--; return head }
+      if (head.current && !head.current()) { this.waiting.shift(); continue }
       const step = head.frames.next()
       if (!step.done) return { frame: step.value, each: head.each }
       this.waiting.shift()

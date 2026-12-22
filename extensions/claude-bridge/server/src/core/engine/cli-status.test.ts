@@ -51,7 +51,13 @@ it('supports the fixed Windows Claude shim without using a shell for other probe
   ])
 })
 
-it('uses only a bounded version probe, shares its cache and supports an explicit refresh', async () => {
+it('uses only a bounded version probe, shares its cache and supports an explicit refresh', async ({
+  onTestFinished,
+}) => {
+  vi.stubEnv('BRIDGE_AGY_CLI', undefined)
+  onTestFinished(() => {
+    vi.unstubAllEnvs()
+  })
   probes.exec.mockImplementation((_command, _args, _options, callback) =>
     callback(null, { stdout: 'fixture 1.2\n', stderr: '' }),
   )
