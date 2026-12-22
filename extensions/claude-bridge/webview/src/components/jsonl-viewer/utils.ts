@@ -2,6 +2,7 @@ import type { JsonlEntryData, ContentBlock } from '../../types/jsonl'
 import { stripMcpPrefix } from '../../lib/mcp-tool-name'
 import { assistantBlockDraws } from './entry-draws'
 import { contentWithThinkingDuration } from './thinking-duration'
+import { stableBurst, stableCopy, stablePair } from './stable-copies'
 
 /** JsonlEntry's rendering branches; unknown CLI telemetry draws no row. */
 export const RENDERABLE_ENTRY_TYPES: ReadonlySet<string> = new Set([
@@ -202,15 +203,6 @@ export function toolNamesInEntry(entry: JsonlEntryData): string[] {
 }
 
 /**
- * Group runs of 2+ consecutive tool-only assistant entries (plus their
- * immediately-following user tool_result entries) into a single synthetic
- * "tool_group" entry. The UI renders it as a collapsed summary with tool
- * counts and an "Expand" button that restores the original view inline.
- *
- * Why 2+: even two in a row already duplicate the same visual block, and
- * users want a tidy collapsed view whenever tools fire back-to-back.
- */
-/**
  * Split an assistant message that carries BOTH prose and tool_use into the
  * bubble part and the tool part; null when there's nothing to split.
  *
@@ -221,9 +213,7 @@ export function toolNamesInEntry(entry: JsonlEntryData): string[] {
  * Keep the original uuid for chain membership. The group has its own render key.
  * Safe to share `message.id` too: this runs on the render copy, never the store.
  */
-function splitProseFromTools(
-  e: JsonlEntryData,
-): { prose: JsonlEntryData; tools: JsonlEntryData } | null {
+const splitProseFromTools = stableCopy((e): { prose: JsonlEntryData; tools: JsonlEntryData } | null => {
   if (e.type !== 'assistant') return null
   const content = e.message?.content
   if (!Array.isArray(content)) return null
@@ -240,7 +230,7 @@ function splitProseFromTools(
     prose: clone((b) => b.type !== 'tool_use'),
     tools: clone((b) => b.type === 'tool_use'),
   }
-}
+})
 
 export function groupConsecutiveToolCalls(entries: JsonlEntryData[]): JsonlEntryData[] {
   // Wrap a tool burst around even a single tool call so the user always
@@ -296,7 +286,7 @@ export function groupConsecutiveToolCalls(entries: JsonlEntryData[]): JsonlEntry
           uuid: `tool-group-${groupEntries[0].uuid ?? i}`,
           _groupEntries: groupEntries,
         }
-        out.push(synthetic)
+        out.push(stableBurst(synthetic))
         i = j
         continue
       }
@@ -306,6 +296,18 @@ export function groupConsecutiveToolCalls(entries: JsonlEntryData[]): JsonlEntry
   }
   return out
 }
+
+const fuse = stablePair((target, e) => ({
+  ...target,
+  ...e,
+  message: {
+    ...target.message,
+    ...e.message,
+    // Only the thinking row knows its duration; keep it on its blocks.
+    content: contentWithThinkingDuration(target).concat(contentWithThinkingDuration(e)),
+  },
+  __assistantParts: [...(target.__assistantParts ?? [target]), ...(e.__assistantParts ?? [e])],
+}) as JsonlEntryData)
 
 /** Fuse consecutive assistant entries that share the same `message.id` into
  *  one entry by concatenating their `message.content` block arrays.
@@ -339,20 +341,7 @@ export function mergeAssistantEntriesByMessageId(entries: JsonlEntryData[]): Jso
       idxByMsgId.set(msgId, out.length - 1)
       continue
     }
-    const target = out[targetIdx]!
-    // Only the thinking row knows its duration; keep it on its blocks.
-    const targetContent = contentWithThinkingDuration(target)
-    const incomingContent = contentWithThinkingDuration(e)
-    out[targetIdx] = {
-      ...target,
-      ...e,
-      message: {
-        ...target.message,
-        ...e.message,
-        content: targetContent.concat(incomingContent),
-      },
-      __assistantParts: [...(target.__assistantParts ?? [target]), ...(e.__assistantParts ?? [e])],
-    } as JsonlEntryData
+    out[targetIdx] = fuse(out[targetIdx]!, e)
   }
   return out
 }
