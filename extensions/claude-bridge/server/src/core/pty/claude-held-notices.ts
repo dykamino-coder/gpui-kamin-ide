@@ -48,7 +48,8 @@ export function splitHeldNotices<T extends { role: string; meta?: boolean; conte
   turns: readonly T[],
 ): { written: T[]; held: HeldNotice[] } {
   const isNotice = (t: T) => t.role === 'user' && t.meta === true && typeof t.content === 'string'
-  const end = turns.findLastIndex((t) => !isNotice(t)) + 1
+  let end = turns.length
+  while (end > 0 && isNotice(turns[end - 1]!)) end--
   return { written: turns.slice(0, end), held: turns.slice(end) as unknown as HeldNotice[] }
 }
 
