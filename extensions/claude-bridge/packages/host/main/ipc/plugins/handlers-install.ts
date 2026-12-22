@@ -56,11 +56,27 @@ export async function getPendingHookApproval(pluginId: string, pluginRoot: strin
   return approval
 }
 
-export async function getHookApprovalReviewMarker(pluginId: string): Promise<string | null> {
+/** What a review showed when its button was pressed. */
+export interface SeenReview { hooks: string[]; approved: string[] }
+
+function assertSeen(pluginId: string, seen: readonly string[], now: readonly string[]): void {
+  const [a, b] = [new Set(seen), new Set(now)]
+  if (a.size === b.size && [...a].every(hash => b.has(hash))) return
+  throw new Error(`The hook review of ${pluginId} changed after it was opened. Nothing was saved.`)
+}
+
+export async function getHookApprovalReviewMarker(pluginId: string, seen?: SeenReview): Promise<string | null> {
   const plugin = (await listEnabledInstalledPlugins()).find(candidate => candidate.key === pluginId)
-  if (!plugin) return null
-  const approval = await collectHookApprovalEntries(pluginId, plugin.installPath)
-  return hookReviewMarker(approval.hooks.map(hook => hook.hash))
+  const hooks = plugin ? (await collectHookApprovalEntries(pluginId, plugin.installPath)).hooks.map(hook => hook.hash) : []
+  if (seen) assertSeen(pluginId, seen.hooks, hooks)
+  return plugin ? hookReviewMarker(hooks) : null
+}
+
+/** The record to store. Read, check and write happen in one step of the host, so
+ *  an answer given meanwhile in another page is never overwritten. */
+export function reviewedHashes(pluginId: string, stored: unknown, hashes: string[], seen?: SeenReview): string[] {
+  if (seen) assertSeen(pluginId, seen.approved, Array.isArray(stored) ? stored : [])
+  return [...new Set(hashes)]
 }
 
 export async function listPendingHookApprovals(): Promise<PendingPluginHookApproval[]> {

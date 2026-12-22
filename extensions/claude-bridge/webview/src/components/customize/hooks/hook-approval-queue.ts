@@ -4,8 +4,9 @@
 // and names them once in a toast; the Compatibility view marks their hooks
 // and asks for one plugin's review by name. Nothing of this goes to the model.
 import { signal } from '@preact/signals'
-import { useEffect, useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
+import { onPageShown } from '../../../lib/page-shown'
 import { showToast } from '../../../signals/toasts'
 import type { ApprovalHandler } from './hook-approval-display'
 
@@ -47,31 +48,41 @@ export function announceWaitingHooks(items: PendingApproval[]): void {
 export function useHookApprovalQueue(requestedOnly = false) {
   const bridge = useBridge()
   const [queue, setQueue] = useState<PendingApproval[]>([])
+  const reads = useRef(0)
+  /** Asked for since the last read began: its list may not have them yet. */
+  const arrived = useRef(new Set<string>())
+
+  /** Shows what waits on the host now: a review saved elsewhere leaves, one that
+   *  changed is shown as it is now, new ones follow. Only the last read counts. */
+  async function reread(): Promise<void> {
+    const read = ++reads.current
+    arrived.current.clear()
+    const items = await bridge.hooksListPendingPluginApprovals()
+    if (read !== reads.current) return
+    if (!requestedOnly) announceWaitingHooks(items)
+    setQueue((current) => {
+      const kept = current.flatMap((item) => {
+        const now = items.find(({ pluginId }) => pluginId === item.pluginId)
+        return now ? [now] : arrived.current.has(item.pluginId) ? [item] : []
+      })
+      const added = requestedOnly ? [] : items.filter(item => !current.some(({ pluginId }) => pluginId === item.pluginId))
+      return [...kept, ...added]
+    })
+  }
 
   useEffect(() => {
-    if (requestedOnly) return
-    const enqueue = (data: PendingApproval) => {
-      setQueue(current => [...current.filter(item => item.pluginId !== data.pluginId), data])
+    // A failed read keeps the queue; the host refuses a save of an outdated review.
+    const refresh = () => { void reread().catch(() => {}) }
+    const stops = [bridge.onPluginHooksReviewed(refresh), onPageShown(refresh)]
+    if (!requestedOnly) {
+      stops.push(bridge.onPluginHooksAwaitingApproval((data) => {
+        arrived.current.add(data.pluginId)
+        setQueue(current => [...current.filter(item => item.pluginId !== data.pluginId), data])
+      }))
+      refresh()
     }
-    const off = bridge.onPluginHooksAwaitingApproval(enqueue)
-    void bridge.hooksListPendingPluginApprovals().then((items) => {
-      announceWaitingHooks(items)
-      setQueue(current => {
-        const refreshed = new Set(items.map(item => item.pluginId))
-        return [...current.filter(item => !refreshed.has(item.pluginId)), ...items]
-      })
-    }).catch(() => { /* keep runtime event fallback */ })
-    return () => { try { off?.() } catch { /* ignore */ } }
+    return () => { for (const stop of stops) stop?.() }
   }, [])
-
-  // Reviewed here or in another page: the review leaves this queue too. A
-  // declaration that changed meanwhile waits again and stays.
-  useEffect(() => bridge.onPluginHooksReviewed((pluginId) => {
-    void bridge.hooksListPendingPluginApprovals().then((items) => {
-      if (items.some(item => item.pluginId === pluginId)) return
-      setQueue(current => current.filter(item => item.pluginId !== pluginId))
-    }).catch(() => { /* the review stays open; saving it again is harmless */ })
-  }), [])
 
   // The asked-for plugin goes first; the others keep their turn.
   useEffect(() => requestedHookApproval.subscribe((request) => {
@@ -83,5 +94,5 @@ export function useHookApprovalQueue(requestedOnly = false) {
     }).catch(() => { /* the view's Reload shows the current state */ })
   }), [])
 
-  return [queue, setQueue] as const
+  return [queue, setQueue, reread] as const
 }

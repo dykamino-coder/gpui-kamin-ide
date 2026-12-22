@@ -190,3 +190,19 @@ it('shows the approved hook without Reload, and never an older report over a new
   await settle()
   expect(root.querySelector('[data-plugin="kit@market"]')!.textContent).not.toContain('SessionStart')
 })
+it('reads the report again when its page is shown after a missed event', async () => {
+  const page = (shown: boolean) => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value: !shown })
+    document.dispatchEvent(new Event('visibilitychange'))
+  }
+  server.fetch.mockResolvedValue({ ok: true, status: 200, data: { ...report, plugins: [] } })
+  bridge.getMcpServers.mockResolvedValue([])
+  await show(() => root.textContent!.includes('No plugins are synced'))
+  page(false)
+  server.fetch.mockResolvedValue({ ok: true, status: 200, data: report })
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)) })
+  expect(root.querySelector('[data-plugin]')).toBeNull()
+  page(true)
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)) })
+  expect(root.querySelector('[data-plugin="kit@market"]')).not.toBeNull()
+})

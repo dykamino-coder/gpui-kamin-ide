@@ -10,7 +10,7 @@ import os from 'os'
 import path from 'path'
 import { readJsonObject, writeJsonAtomic } from '../json-settings'
 import { bridgeStatePath } from '../bridge-state'
-import { announceHookReview, getHookApprovalReviewMarker, listPendingHookApprovals } from './plugins/handlers-install'
+import { announceHookReview, getHookApprovalReviewMarker, listPendingHookApprovals, reviewedHashes, type SeenReview } from './plugins/handlers-install'
 import { readEffectivePluginManifestSync } from '../plugin-helpers'
 import { installedPluginsFile } from '../plugins/installed'
 import { findPluginManifest } from '../plugins/manifest-file'
@@ -330,12 +330,12 @@ export function registerHooksIPC(ctx: HooksIpcContext): void {
     return { approved: false, hashes: [] }
   })
 
-  ipcMain.handle('hooks:set-plugin-approval', async (_e, pluginId: string, hashes: string[]) => {
+  ipcMain.handle('hooks:set-plugin-approval', async (_e, pluginId: string, hashes: string[], seen?: SeenReview) => {
     try {
       const approvalsFile = bridgeStatePath('plugin-hook-approvals.json')
-      const reviewMarker = await getHookApprovalReviewMarker(pluginId)
+      const reviewMarker = await getHookApprovalReviewMarker(pluginId, seen)
       const parsed = readJsonObject(approvalsFile)
-      parsed[pluginId] = [...new Set([...hashes, ...(reviewMarker ? [reviewMarker] : [])])]
+      parsed[pluginId] = reviewedHashes(pluginId, parsed[pluginId], [...hashes, ...(reviewMarker ? [reviewMarker] : [])], seen)
       writeJsonAtomic(approvalsFile, parsed)
       announceHookReview(pluginId)
       // A previous upload can predate the review. Refresh both user and project snapshots.

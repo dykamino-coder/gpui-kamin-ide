@@ -87,6 +87,35 @@ describe('INC-2026-0111 profile-owned Bridge state', () => {
     expect(fs.existsSync(path.join(legacy, 'plugin-hook-approvals.json'))).toBe(false)
   })
 
+  it('refuses an answer to an outdated hook review and keeps the approval given meanwhile', async () => {
+    const hash = hashPluginHook('PreToolUse', 'Read', { type: 'command', command: 'synthetic-guard' })
+    initBridgeState(profile('a'))
+    registerHooksIPC({ configStore: new ConfigStore(profile('a')), getProjectPaths: () => [] })
+    const opened = { hooks: [hash], approved: [] } // both windows show the same waiting review
+    expect(await invoke('hooks:set-plugin-approval', 'sample@local', [hash], opened)).toEqual({ ok: true })
+    const approved = read(bridgeStatePath('plugin-hook-approvals.json'))
+
+    const rejectAll = (seen: unknown) => invoke('hooks:set-plugin-approval', 'sample@local', [], seen)
+    expect(await rejectAll(opened)).toMatchObject({ ok: false, error: expect.stringContaining('Nothing was saved') })
+    // Hooks the window did not show are not answered for either.
+    const current = approved['sample@local']
+    expect(await rejectAll({ hooks: ['other'], approved: current })).toMatchObject({ ok: false })
+    expect(read(bridgeStatePath('plugin-hook-approvals.json'))).toEqual(approved)
+
+    // A review of what is stored now still can withdraw it.
+    expect(await rejectAll({ hooks: [hash], approved: current })).toEqual({ ok: true })
+    expect(read(bridgeStatePath('plugin-hook-approvals.json'))['sample@local']).not.toContain(hash)
+  })
+
+  it('saves one of two answers given to the same review at once', async () => {
+    const hash = hashPluginHook('PreToolUse', 'Read', { type: 'command', command: 'synthetic-guard' })
+    initBridgeState(profile('a'))
+    registerHooksIPC({ configStore: new ConfigStore(profile('a')), getProjectPaths: () => [] })
+    const opened = { hooks: [hash], approved: [] }
+    const answers = await Promise.all([[hash], []].map(hashes => invoke('hooks:set-plugin-approval', 'sample@local', hashes, opened)))
+    expect(answers.map(answer => answer.ok).sort()).toEqual([false, true])
+  })
+
   it('imports legacy files only once for the default profile, preserving source and existing state', () => {
     const names = ['tabs-state.json', 'plugin-hook-approvals.json', 'mcp-servers.json', 'mcp-tool-schemas.json']
     for (const name of names) fs.writeFileSync(path.join(legacy, name), JSON.stringify({ legacy: name }))

@@ -33,10 +33,16 @@ beforeEach(() => {
   } as unknown as Window['kaminBridge']
 })
 afterEach(() => {
+  showPage(true)
   act(() => { render(null, container) })
   document.body.replaceChildren()
 })
 
+/** KaminIDE hides the chat while Customize is open, and the host drops the events of a hidden page. */
+function showPage(shown: boolean): void {
+  Object.defineProperty(document, 'hidden', { configurable: true, value: !shown })
+  document.dispatchEvent(new Event('visibilitychange'))
+}
 async function settle(): Promise<void> {
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 5)) })
 }
@@ -127,4 +133,56 @@ it('does not skip the next plugin when the event comes before the reply to its o
   await act(async () => { reply({ ok: true }) })
   await settle()
   expect(title()).toBe(`Allow hooks from ${second.pluginId}?`)
+})
+it('shows what waits now when its page is shown after a missed event', async () => {
+  const { PluginHookApprovalModal } = await import('./PluginHookApprovalModal')
+  act(() => { render(<PluginHookApprovalModal />, container) })
+  await settle()
+  const [first, second] = [listed[0]!, listed[1]!]
+  showPage(false)
+  listed = [second] // the first is approved on the Compatibility page; no event comes here
+  await settle()
+  expect(title()).toBe(`Allow hooks from ${first.pluginId}?`)
+  showPage(true)
+  await settle()
+  expect(title()).toBe(`Allow hooks from ${second.pluginId}?`)
+
+  showPage(false)
+  listed = [approval('new@local')]
+  showPage(true)
+  await settle()
+  expect(title()).toBe('Allow hooks from new@local?')
+  showPage(false)
+  listed = []
+  showPage(true)
+  await settle()
+  expect(title()).toBeNull()
+})
+
+it('sends what it showed with the answer, and shows the current review when the host refuses it', async () => {
+  const save = vi.fn(async () => ({ ok: false, error: 'changed' }))
+  window.kaminBridge.hooksSetPluginApproval = save
+  const { PluginHookApprovalModal } = await import('./PluginHookApprovalModal')
+  act(() => { render(<PluginHookApprovalModal />, container) })
+  await settle()
+  const [first, second] = [listed[0]!, listed[1]!]
+  listed = [second]
+  await act(async () => { button('Reject all').click() })
+  await settle()
+  expect(save).toHaveBeenCalledExactlyOnceWith(first.pluginId, [], { hooks: [`${first.pluginId}-h`], approved: [] })
+  expect(title()).toBe(`Allow hooks from ${second.pluginId}?`)
+})
+
+it('keeps a review asked for while the list is being read', async () => {
+  let ask!: (data: ReturnType<typeof approval>) => void
+  let answer!: (items: ReturnType<typeof approval>[]) => void
+  window.kaminBridge.onPluginHooksAwaitingApproval = (listener) => { ask = listener as typeof ask; return () => {} }
+  window.kaminBridge.hooksListPendingPluginApprovals = () => new Promise(resolve => { answer = resolve as typeof answer })
+  const { PluginHookApprovalModal } = await import('./PluginHookApprovalModal')
+  act(() => { render(<PluginHookApprovalModal />, container) })
+  await settle()
+  act(() => ask(approval('late@local')))
+  answer([]) // read before the plugin was installed
+  await settle()
+  expect(title()).toBe('Allow hooks from late@local?')
 })

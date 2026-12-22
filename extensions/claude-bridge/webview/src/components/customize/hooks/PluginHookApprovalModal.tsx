@@ -59,7 +59,7 @@ function showRestartNotice(pluginId: string): void {
  *  when asked by name. */
 export function PluginHookApprovalModal({ requestedOnly = false }: { requestedOnly?: boolean } = {}): JSX.Element | null {
   const bridge = useBridge()
-  const [queue, setQueue] = useHookApprovalQueue(requestedOnly)
+  const [queue, setQueue, reread] = useHookApprovalQueue(requestedOnly)
   const pending = queue[0] ?? null
   const [selection, setSelection] = useState<SelectionState>({ approvalKey: '', hashes: new Set() })
   const [savingId, setSavingId] = useState<string | null>(null)
@@ -108,11 +108,11 @@ export function PluginHookApprovalModal({ requestedOnly = false }: { requestedOn
 
   async function save(hashes: string[], failure: string): Promise<void> {
     if (!pending) return
-    const pluginId = pending.pluginId
+    const { pluginId, hooks, approvedHashes = [] } = pending
     const saved = () => setSavingId(id => (id === pluginId ? null : id))
     setSavingId(pluginId)
     try {
-      const result = await withSaveTimeout(bridge.hooksSetPluginApproval(pluginId, hashes))
+      const result = await withSaveTimeout(bridge.hooksSetPluginApproval(pluginId, hashes, { hooks: hooks.map(h => h.hash), approved: approvedHashes }))
       if (!result?.ok) throw new Error(result?.error || failure)
       if (result.restartRequired) showRestartNotice(pluginId)
       setQueue(current => current.filter(item => item.pluginId !== pluginId))
@@ -124,7 +124,7 @@ export function PluginHookApprovalModal({ requestedOnly = false }: { requestedOn
       // Re-read the pending set so a save that did land still closes the modal
       // instead of asking the user to redo a decision the bridge already has.
       try {
-        setQueue(await withSaveTimeout(bridge.hooksListPendingPluginApprovals()))
+        await withSaveTimeout(reread())
       } catch { /* keep the queue as-is — the toast already asked for a retry */ }
     }
   }

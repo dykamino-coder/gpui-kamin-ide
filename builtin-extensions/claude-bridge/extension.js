@@ -64965,11 +64965,20 @@ async function getPendingHookApproval(pluginId, pluginRoot, catalog) {
   if (approval.hooks.length === 0 || approved.has(marker) || approval.hooks.every((hook) => approved.has(hook.hash))) return null;
   return approval;
 }
-async function getHookApprovalReviewMarker(pluginId) {
+function assertSeen(pluginId, seen, now) {
+  const [a, b] = [new Set(seen), new Set(now)];
+  if (a.size === b.size && [...a].every((hash) => b.has(hash))) return;
+  throw new Error(`The hook review of ${pluginId} changed after it was opened. Nothing was saved.`);
+}
+async function getHookApprovalReviewMarker(pluginId, seen) {
   const plugin = (await listEnabledInstalledPlugins()).find((candidate) => candidate.key === pluginId);
-  if (!plugin) return null;
-  const approval = await collectHookApprovalEntries(pluginId, plugin.installPath);
-  return hookReviewMarker(approval.hooks.map((hook) => hook.hash));
+  const hooks = plugin ? (await collectHookApprovalEntries(pluginId, plugin.installPath)).hooks.map((hook) => hook.hash) : [];
+  if (seen) assertSeen(pluginId, seen.hooks, hooks);
+  return plugin ? hookReviewMarker(hooks) : null;
+}
+function reviewedHashes(pluginId, stored, hashes, seen) {
+  if (seen) assertSeen(pluginId, seen.approved, Array.isArray(stored) ? stored : []);
+  return [...new Set(hashes)];
 }
 async function listPendingHookApprovals() {
   const pending6 = await Promise.all((await listEnabledInstalledPlugins()).map((plugin) => getPendingHookApproval(plugin.key, plugin.installPath)));
@@ -65336,12 +65345,12 @@ function registerHooksIPC(ctx) {
     }
     return { approved: false, hashes: [] };
   });
-  ipcMain.handle("hooks:set-plugin-approval", async (_e, pluginId, hashes) => {
+  ipcMain.handle("hooks:set-plugin-approval", async (_e, pluginId, hashes, seen) => {
     try {
       const approvalsFile = bridgeStatePath("plugin-hook-approvals.json");
-      const reviewMarker = await getHookApprovalReviewMarker(pluginId);
+      const reviewMarker = await getHookApprovalReviewMarker(pluginId, seen);
       const parsed = readJsonObject(approvalsFile);
-      parsed[pluginId] = [.../* @__PURE__ */ new Set([...hashes, ...reviewMarker ? [reviewMarker] : []])];
+      parsed[pluginId] = reviewedHashes(pluginId, parsed[pluginId], [...hashes, ...reviewMarker ? [reviewMarker] : []], seen);
       writeJsonAtomic(approvalsFile, parsed);
       announceHookReview(pluginId);
       const cfg = ctx.configStore.get();

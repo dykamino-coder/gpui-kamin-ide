@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import type { CompatibilityReport } from '@kamin/bridge-contracts/plugin-compatibility'
 import type { ExternalMcpServerInfo } from '@kamin/bridge-contracts/types'
 import { useBridge } from '../../../hooks/useBridge'
+import { onPageShown } from '../../../lib/page-shown'
 import { serverFetch } from '../../../lib/server-fetch'
 import type { PendingApproval } from '../hooks/hook-approval-queue'
 
@@ -85,7 +86,8 @@ export function useCompatibility(cwd: string | undefined): CompatibilityState {
 
   useEffect(() => {
     void load()
-    return bridge.onPluginHooksReviewed(() => void load())
+    const stops = [bridge.onPluginHooksReviewed(() => void load()), onPageShown(() => void load())]
+    return () => { for (const stop of stops) stop() }
   }, [cwd])
   return { report, mcp, waiting, clientVersion, loading, error, load }
 }
