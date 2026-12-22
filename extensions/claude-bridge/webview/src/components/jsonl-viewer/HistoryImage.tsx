@@ -20,7 +20,7 @@ export function HistoryImage({ file, src, alt }: Source & { alt: string }) {
     })
   }, [])
   const releaseSpace = () => setSpace(undefined)
-  return <span ref={ref} title={file} class="history-image" style={space}
+  return <span ref={ref} title={file && alt} class="history-image" style={space}
     onLoadCapture={releaseSpace} onErrorCapture={releaseSpace}>
     {near || open
       ? file !== undefined
