@@ -59,6 +59,12 @@ No other backlog items enter this batch.
 
 Addendum to the Bridge memory and shared-client review at `b1dc04c0f`. [INC-2026-0190](runtime-issues/INC-2026-0190.md) is an independent change in [#1964](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1964). Duplicate delivery revealed retained message bodies and previews shared across tabs. The maintainer will check isolation, bounded retention, tab reuse and the JSON saved after a focus change. No dependency on the long-message delivery branch. Earlier batch scope stays unchanged.
 
+## Bridge chat continuity — 2026-12-23
+
+Addendum to bridge-1223, source `64c05e1c5`. [INC-2026-0193](runtime-issues/INC-2026-0193.md) covers the shared session contract, server delivery, chat view and browser adapter. The maintainer owns the native archive check, workspace MCP checks, packaged clients and Windows and Linux regression coverage. The native check uses the shell from [#2007](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2007). Merge after the shell and before the coordinated release. The live account and network checks on the reporting deployment stay with its operator.
+
+This change adapts the long-message transport from [#1969](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1969) and the live turn display explored in [#1988](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1988). Compare those branches before any later merge to avoid reintroducing an older version. Neither branch is changed by this registration.
+
 ## Bridge client and engine fixes — 2026-12-21
 
 Batch bridge-1221, source snapshot `8a2a17150`. The owner requested integration of five local patches and one coordinated release after passing CI. All five source heads and the combined tree passed CI. Merged through [#1953](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1953) with separate commits in main. No dependency on unrelated open work.
