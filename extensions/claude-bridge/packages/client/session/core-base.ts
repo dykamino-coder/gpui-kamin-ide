@@ -24,6 +24,8 @@ export class CoreBase<S extends SessionSocket, M extends { type: string }> {
   /** A rebind waits for the server to hand off the session's queue. */
   handoffWait?: { sessionId?: string | undefined; finish: (transferable?: string[], acknowledged?: boolean) => void } | undefined
   reconnectAfterHandoff = false
+  /** The current socket was dialed by the reconnect timer, not by a person or a view. */
+  automatic = false
   /** The server session the last confirmed socket belonged to (a create names it). */
   authenticatedSessionId: string | undefined
 
@@ -206,6 +208,7 @@ export class CoreBase<S extends SessionSocket, M extends { type: string }> {
       connecting: () => {
         // An explicit connect is the user's retry of a held refusal.
         this.heldRefusal = null
+        this.automatic = false
         host.connecting()
       },
       unreachable: (error) => host.socketError(error),
@@ -229,7 +232,9 @@ export class CoreBase<S extends SessionSocket, M extends { type: string }> {
       holds: () => this.held(),
       retrying: (plan) => host.retrying(plan),
       redial: () => {
-        if (host.mayRedial()) this.redial()
+        if (!host.mayRedial()) return
+        this.redial()
+        this.automatic = true // after connecting(); the socket opens later
       },
       // Failures while RESUMING keep the stored id and only offer a fresh conversation.
       establishTimedOut: (failures) => {

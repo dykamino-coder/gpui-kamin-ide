@@ -52541,6 +52541,9 @@ var SubmissionHandoff = class {
     if (!this.pending.has(id)) this.pending.set(id, { id, text: text5, original, state: "queued" });
     if (!this.confirmed.has(id)) this.inFlight.add(id);
   }
+  get empty() {
+    return this.pending.size === 0;
+  }
   /** The draft a remembered submission was sent from, while it is pending. */
   original(id) {
     const item = this.pending.get(id);
@@ -52681,6 +52684,9 @@ var ReconnectOutbox = class {
     this.held.set(message.id, { ...message });
     this.emit({ id: message.id, text: message.text, state: "queued", cancelable: true, warning: HOLD_WARNING });
   }
+  get empty() {
+    return this.held.size === 0;
+  }
   has(id) {
     return this.held.has(id);
   }
@@ -52715,6 +52721,10 @@ var SubmissionDesk = class {
   host;
   handoff;
   outbox;
+  /** No message is held, in flight or without its final receipt. */
+  get idle() {
+    return this.outbox.empty && this.handoff.empty;
+  }
   /** Send one message, hold it for its reconnecting conversation, or return it.
    *  False when it was returned (or the desk is closed). */
   submit(text5, id, original) {
@@ -53006,6 +53016,8 @@ var CoreBase = class {
   /** A rebind waits for the server to hand off the session's queue. */
   handoffWait;
   reconnectAfterHandoff = false;
+  /** The current socket was dialed by the reconnect timer, not by a person or a view. */
+  automatic = false;
   /** The server session the last confirmed socket belonged to (a create names it). */
   authenticatedSessionId;
   /** A frame for the server; refused while the identity is on hold (except a resume). */
@@ -53144,6 +53156,7 @@ var CoreBase = class {
       },
       connecting: () => {
         this.heldRefusal = null;
+        this.automatic = false;
         host.connecting();
       },
       unreachable: (error) => host.socketError(error),
@@ -53166,7 +53179,9 @@ var CoreBase = class {
       holds: () => this.held(),
       retrying: (plan) => host.retrying(plan),
       redial: () => {
-        if (host.mayRedial()) this.redial();
+        if (!host.mayRedial()) return;
+        this.redial();
+        this.automatic = true;
       },
       // Failures while RESUMING keep the stored id and only offer a fresh conversation.
       establishTimedOut: (failures) => {
@@ -53451,6 +53466,10 @@ var TabEngine = class {
   unsentPick = null;
   switchUndo = null;
   heldModelLists = /* @__PURE__ */ new Map();
+  /** A pick or a model list request waits for the session. */
+  get unsent() {
+    return !!this.unsentEffort || !!this.unsentPick || this.heldModelLists.size > 0;
+  }
   changeEffort(effort) {
     if (this.host.identityHeld() || this.host.pendingNewConversation() || this.switchUndo) return false;
     const sent = this.host.authenticated() && this.host.port.send({ type: "session:change-effort", effort });
@@ -56738,6 +56757,9 @@ var TabHooks = class {
   // Per-tab connection status + working state, mirrored onto the host's own
   // session metadata (in KaminIDE: the status dot, by SessionsBridge).
   onStatus = null;
+  // A tab off screen reconnected to a server that no longer runs its session.
+  // The tab closed its socket: the host marks it dormant until the user acts in it.
+  onNotRunning = null;
   onActivity = null;
 };
 
@@ -57096,6 +57118,7 @@ var SessionTab = class {
   }
   activity = new SessionActivity();
   hibernating = false;
+  turnRunning = false;
   permissionManager;
   tabId;
   get lastModel() {
@@ -57314,6 +57337,20 @@ var SessionTab = class {
     if (this.ws === sock) void Promise.resolve().then(() => this.ws === sock && this.ports.shells.prewarm()).catch(() => {
     });
   }
+  /** After an automatic reconnect of a tab off screen that nothing waits on, a session
+   *  the server no longer runs (it restarted) is not started again before the user acts. */
+  mayStayAsleep() {
+    return this.core.automatic && this.rendererMuted && !!this.tabHooks.onNotRunning && !this.turnRunning && this.desk.idle && !this.pendingMcpCalls.size && !this.tabEngine.unsent && !this.permissionPending() && !this.ports.shells.snapshot(this.tabId, this.mcpTaskOwner).some((shell2) => shell2.running);
+  }
+  noteNotRunning() {
+    if (this.mayStayAsleep()) {
+      this.disconnect();
+      this.tabHooks.onNotRunning?.(this.tabId);
+      return;
+    }
+    this.core.automatic = false;
+    if (this.ws) void this.startSession(this.ws);
+  }
   /** Send the initial session:create/resume once external MCP tools are ready,
    *  so the CLI builds its context with the complete tool set (no mid-turn
    *  deferred-tools churn). Bounded wait — instant on warm start / reconnect. */
@@ -57347,11 +57384,14 @@ var SessionTab = class {
     const { token, cwd } = this.config;
     const resumeId = this.identity.resumeTarget();
     if (resumeId) {
-      this.sendRaw(sessionStartFrame({ token, cwd, conversationId: resumeId, history: historyStart(cursor, !!needsPage), fields: {
-        ...policyFields,
-        ...configPending ? { configPending: true, configOnAttach: true } : this.prepareHookSnapshot ? this.hooks.fields() : {},
-        ...shared2
-      } }));
+      this.sendRaw({
+        ...this.mayStayAsleep() ? { attachOnly: true, taskOwner: this.mcpTaskOwner } : {},
+        ...sessionStartFrame({ token, cwd, conversationId: resumeId, history: historyStart(cursor, !!needsPage), fields: {
+          ...policyFields,
+          ...configPending ? { configPending: true, configOnAttach: true } : this.prepareHookSnapshot ? this.hooks.fields() : {},
+          ...shared2
+        } })
+      });
     } else {
       this.sendRaw(sessionStartFrame({ token, cwd, previousSessionId: this.core.authenticatedSessionId, fields: {
         ...policyFields,
@@ -57726,6 +57766,7 @@ var SessionTab = class {
     const helpInfo = (id = this.engine ?? LEGACY_ENGINE) => this.tabHooks.engines.find((info) => info.id === id) ?? KNOWN_ENGINES.find((info) => info.id === id) ?? undescribedEngine(id);
     const skills = () => this.ports.skills(this.window, this.tabId);
     if (this.helpSnapshots.intercept(msg, helpInfo, skills, (card) => this.dispatchMessage({ ...msg, ...card }))) return;
+    if (msg.type === "session:not-running") return this.noteNotRunning();
     const own = this.core.receive(msg);
     if (!own) return;
     msg = own;
@@ -57738,6 +57779,7 @@ var SessionTab = class {
       this.mcpTaskOwner = msg.mcpTaskOwner;
     }
     if (msg.type === "session:activity" && msg.hibernation) this.hibernating = msg.hibernation !== "awake";
+    if (msg.type === "session:activity" && typeof msg.isWorking === "boolean") this.turnRunning = msg.isWorking;
     if (msg.type === "commands:request") {
       this.commandReporter.report(true);
       return;
@@ -60225,6 +60267,10 @@ var TabManager = class {
   onTabCreated = null;
   constructor(window8) {
     this.window = window8;
+    this.hooks.onNotRunning = (tabId) => {
+      if (this.tabs.has(tabId)) this.dormant.add(tabId);
+      this.notifyTabListChanged();
+    };
   }
   openTab(config, opts, tabId, resume) {
     const folderName = config.cwd ? import_path7.default.basename(config.cwd) : "default";
@@ -60329,9 +60375,6 @@ var TabManager = class {
     emitPageEvent(this.window.webContents, "bridge:console-reset", tabId);
     tab.connection.reconnect();
   }
-  /**
-   * Close a tab and disconnect its session.
-   */
   /** Close every open tab. Used when the user swaps tokens — the in-memory
    *  tabs belong to the old token's server-side sessions and can't be reused. */
   closeAllTabs() {

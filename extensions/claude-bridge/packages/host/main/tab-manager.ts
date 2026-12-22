@@ -115,6 +115,10 @@ export class TabManager {
 
   constructor(window: BrowserWindow) {
     this.window = window
+    this.hooks.onNotRunning = (tabId) => {
+      if (this.tabs.has(tabId)) this.dormant.add(tabId)
+      this.notifyTabListChanged()
+    }
   }
 
   private openTab(config: ConnectionConfig, opts: TabCreationOptions, tabId: string,
@@ -248,9 +252,6 @@ export class TabManager {
     tab.connection.reconnect()
   }
 
-  /**
-   * Close a tab and disconnect its session.
-   */
   /** Close every open tab. Used when the user swaps tokens — the in-memory
    *  tabs belong to the old token's server-side sessions and can't be reused. */
   closeAllTabs(): void {
@@ -710,9 +711,7 @@ export class TabManager {
     this.notifyTabListChanged()
   }
 
-  getTabSessionTitle(tabId: string): string | undefined {
-    return this.tabs.get(tabId)?.sessionTitle
-  }
+  getTabSessionTitle(tabId: string): string | undefined { return this.tabs.get(tabId)?.sessionTitle }
 
   getTab(tabId: string): Tab | undefined {
     return this.tabs.get(tabId)
