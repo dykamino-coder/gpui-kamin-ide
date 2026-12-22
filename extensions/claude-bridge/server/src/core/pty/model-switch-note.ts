@@ -11,6 +11,7 @@ import type { PtySession } from '../types/pty'
 import { CONTEXT_TAG } from '../engine/handoff'
 import { getDataDir } from '../stats/database/lifecycle'
 import { warnLog } from '../logging'
+import { heldNoticesOf } from './claude-held-notices'
 
 const pendingNotes = new WeakMap<PtySession, string[]>()
 const MAX_ENTRIES = 500
@@ -114,7 +115,7 @@ export function forgetModelSwitchNotes(conversationIds: Iterable<string>): void 
   if (changed) writeStore(store)
 }
 
-/** Hidden `<bridge-context>` carrying pending in-place switches for this turn;
+/** Hidden `<bridge-context>` carrying the switches this turn's model was not told of;
  *  null for slash commands or when none are queued. */
 export function peekModelSwitchNote(
   session: PtySession,
@@ -124,13 +125,16 @@ export function peekModelSwitchNote(
   const key = noteKey(session)
   const persisted = key ? getStore()[key] : undefined
   const mem = pendingNotes.get(session)
-  const list = persisted?.length ? persisted : mem
-  if (!list?.length) return null
+  const list = (persisted?.length ? persisted : mem) ?? []
+  // Switches the transcript was resumed after come first: they are older.
+  const held = heldNoticesOf(session)
+  if (!list.length && !held.texts.length) return null
   const count = list.length
-  const text = [`<${CONTEXT_TAG}>`, ...list, `</${CONTEXT_TAG}>`].join('\n')
+  const text = [`<${CONTEXT_TAG}>`, ...held.texts, ...list, `</${CONTEXT_TAG}>`].join('\n')
   return {
     text,
     accepted: () => {
+      held.accepted()
       const current = pendingNotes.get(session)
       if (current) {
         current.splice(0, count)

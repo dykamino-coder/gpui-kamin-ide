@@ -52,6 +52,7 @@ import type { EngineDriver, EngineLaunch } from './engine-driver'
 import { claudeModelSwitch } from './claude-model-switch'
 import { changeClaudeSettings } from './claude-turn'
 import { claudeNativeCapacity, listClaudeModels } from './claude-models'
+import { carryHeldNotices } from './claude-held-notices'
 import { claudeContinuation } from './claude-journal'
 import { spawnInteractivePty, interactiveSession, wireInteractiveLifecycle } from './pty-launch'
 import { attachClaudeCommandReceipts } from './claude-command-receipts'
@@ -384,9 +385,7 @@ async function launchClaude(launch: EngineLaunch): Promise<PtySession> {
 
     signal?.throwIfAborted()
 
-    // ALWAYS use settingsDir as cwd on the server.
-    // User's real path (config.cwd) is written to CLAUDE.md for context only.
-    // Actual file operations go through MCP → Electron → user's machine.
+    // The CLI's cwd is always settingsDir: file operations go through MCP to the user's machine.
     // On Windows, node-pty needs .cmd extension for npm global binaries
     const claudeCmd = developmentCli?.command ?? (process.platform === 'win32' ? 'claude.cmd' : 'claude')
 
@@ -427,6 +426,7 @@ async function launchClaude(launch: EngineLaunch): Promise<PtySession> {
       streamingProxy,
     }
     recordInitialSyncedInstructions(session, syncedBaseline)
+    carryHeldNotices(session, config.resumeConversationId)
 
     const inputScreen = attachClaudeInputControl(session, cliMod)
     noteLaunchedClaudeMode(session, args)
