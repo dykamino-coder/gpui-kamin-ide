@@ -5,6 +5,7 @@ import path from 'path'
 import fs from 'fs'
 import os from 'os'
 import { extractFrontmatter, parseFrontmatter } from '../../plugin-helpers'
+import { installedPluginsFile } from '../../plugins/installed'
 import { findMarketplaceFile, hasPluginManifest } from '../../plugins/manifest-file'
 
 
@@ -47,7 +48,7 @@ export function countPluginContents(
         if (Array.isArray(m?.plugins)) counts.subPluginTotal = m.plugins.length
         if (typeof m?.name === 'string') counts.nestedMarketplaceName = m.name
         if (counts.nestedMarketplaceName && counts.subPluginTotal !== undefined) {
-          const installedPath = path.join(os.homedir(), '.claude', 'plugins', 'installed_plugins.json')
+          const installedPath = installedPluginsFile()
           if (fs.existsSync(installedPath)) {
             const inst = JSON.parse(fs.readFileSync(installedPath, 'utf-8'))
             if (inst?.version === 2 && inst?.plugins) {
