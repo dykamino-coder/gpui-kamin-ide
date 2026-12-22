@@ -14,6 +14,7 @@ import { parseUserFrontmatter } from '../user-frontmatter'
 import { engineDescriptor } from '../engine/engines'
 import { userConfigSnapshot } from '../pty/user-config-snapshot'
 import type { ConfigurationRejection } from '../pty/skills-snapshot'
+import { agentToolNames, type ToolLimit } from '../engine/agent-tool-names'
 import { renderToml, type TomlTable } from './config-toml'
 
 /** Where a session's role files live; codex reads a role's file when it spawns. */
@@ -31,12 +32,6 @@ const AGENTS_SETTINGS = new Set([
   'job_max_runtime_seconds',
   'interrupt_message',
 ])
-
-/** An agent's tool limit, as Bridge tool names: `allow` absent means every tool. */
-export interface ToolLimit {
-  allow?: string[]
-  deny: string[]
-}
 
 /** The limits of the roles last written into each settings folder, by role name. */
 const limits = new Map<string, Map<string, ToolLimit>>()
@@ -62,19 +57,9 @@ const NOT_CARRIED: Record<string, string> = {
   mcpServers: 'ChatGPT roles cannot add MCP servers',
   experimental: 'ChatGPT roles have no such options',
 }
+/** Every frontmatter field of a Claude agent besides its name, description and tools. */
+export const CLAUDE_AGENT_FIELDS = ['model', 'effort', ...Object.keys(NOT_CARRIED)]
 const EFFORTS = new Set(['low', 'medium', 'high', 'xhigh'])
-
-/** `Read, Bash(git *)` or a YAML list → Bridge tool names; a specifier removes the whole tool, as in Claude. */
-function toolNames(value: unknown, field: string, prefix: string): string[] | undefined {
-  if (value === undefined || value === null) return undefined
-  const entries = typeof value === 'string' ? value.split(',') : Array.isArray(value) ? value : undefined
-  if (!entries || entries.some((entry) => typeof entry !== 'string'))
-    throw new Error(`${field} must be a comma-separated string or a list of tool names`)
-  return (entries as string[])
-    .map((entry) => entry.replace(/\(.*$/s, '').trim())
-    .map((entry) => (entry.startsWith(prefix) ? entry.slice(prefix.length) : entry))
-    .filter(Boolean)
-}
 
 /** The fields this agent sets that its role does not carry, with the reason for each. */
 function notCarried(meta: Record<string, unknown>): string[] {
@@ -94,8 +79,8 @@ export function codexRoleReport(
   meta: Record<string, unknown>,
   prefix = engineDescriptor('codex').mcpToolPrefix,
 ): { limit?: ToolLimit; effort?: string; notCarried: string[] } {
-  const allow = toolNames(meta.tools, 'tools', prefix)
-  const deny = toolNames(meta.disallowedTools, 'disallowedTools', prefix) ?? []
+  const allow = agentToolNames(meta.tools, 'tools', [prefix])
+  const deny = agentToolNames(meta.disallowedTools, 'disallowedTools', [prefix]) ?? []
   if (allow && !allow.length) throw new Error('tools names no tool, so the agent would have none')
   return {
     ...(allow || deny.length ? { limit: { ...(allow ? { allow } : {}), deny } } : {}),

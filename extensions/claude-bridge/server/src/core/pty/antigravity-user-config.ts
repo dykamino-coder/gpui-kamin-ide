@@ -24,6 +24,7 @@ import type { SessionConfig } from '../types/pty'
 import { projectSnapshotMissing } from '../sync/storage'
 import { EngineConfigurationError } from './engine-driver'
 import { queueConfigurationNotice } from '../hooks/hook-notices'
+import { antigravityAgentTools } from './antigravity-agent'
 import { antigravitySubagents } from './antigravity-steps'
 
 /** A failed upload is not permission to launch against old data; sync turned off means server defaults. */
@@ -152,24 +153,7 @@ function convertAgent(
   if (!relative.endsWith('.md')) return
   const { meta, body } = markdown(source, file)
   const name = typeof meta.name === 'string' ? meta.name : nameOf(relative)
-  const tools =
-    typeof meta.tools === 'string'
-      ? meta.tools.split(/[,\s]+/)
-      : Array.isArray(meta.tools)
-        ? meta.tools
-        : availableTools
-  const excluded =
-    typeof meta.disallowedTools === 'string'
-      ? meta.disallowedTools.split(/[,\s]+/)
-      : Array.isArray(meta.disallowedTools)
-        ? meta.disallowedTools
-        : []
-  const bare = (tool: string) => tool.replace(/^mcp__user-tools__|^mcp_bridge_/, '')
-  const allowed = tools
-    .flatMap((tool) => (tool === '*' ? availableTools : [tool]))
-    .filter((tool): tool is string => typeof tool === 'string' && !!tool && !excluded.includes(tool))
-    .map(bare)
-    .filter((tool) => !excluded.some((item) => typeof item === 'string' && bare(item) === tool))
+  const allowed = antigravityAgentTools(meta, availableTools)
   // AgentFrontmatter.McpServers is a sequence of inline McpServerYaml values.
   // MCP names are not native component names in the tools field (agy 1.5.21).
   const native: Metadata = {
