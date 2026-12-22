@@ -35,6 +35,7 @@ beforeEach(() => {
   off = vi.fn()
   window.kaminBridge = {
     onPluginHooksAwaitingApproval: (listener: typeof enqueue) => { enqueue = listener; return off },
+    onPluginHooksReviewed: () => () => {},
     hooksListPendingPluginApprovals: () => new Promise<Approval[]>(resolve => { resolvePending = resolve }),
     hooksSetPluginApproval: save,
   } as unknown as Window['kaminBridge']

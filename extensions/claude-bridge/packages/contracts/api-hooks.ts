@@ -106,4 +106,6 @@ export interface HooksApi {
       approvedHashes?: string[]
     }) => void,
   ): () => void
+  /** A plugin's hook review was saved, in any page; sent again once the server has the plugins it allows. */
+  onPluginHooksReviewed(cb: (pluginId: string) => void): () => void
 }

@@ -1785,6 +1785,17 @@
     }
   },
   {
+    "id": "api:onPluginHooksReviewed",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "event:plugin-hooks:reviewed"
+    ],
+    "sources": {
+      "packages/contracts/api-hooks.ts": 1
+    }
+  },
+  {
     "id": "api:onPluginsBrowseProgress",
     "status": "supported-in-browser-host",
     "provider": "routes",

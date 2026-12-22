@@ -64,6 +64,15 @@ export function useHookApprovalQueue(requestedOnly = false) {
     return () => { try { off?.() } catch { /* ignore */ } }
   }, [])
 
+  // Reviewed here or in another page: the review leaves this queue too. A
+  // declaration that changed meanwhile waits again and stays.
+  useEffect(() => bridge.onPluginHooksReviewed((pluginId) => {
+    void bridge.hooksListPendingPluginApprovals().then((items) => {
+      if (items.some(item => item.pluginId === pluginId)) return
+      setQueue(current => current.filter(item => item.pluginId !== pluginId))
+    }).catch(() => { /* the review stays open; saving it again is harmless */ })
+  }), [])
+
   // The asked-for plugin goes first; the others keep their turn.
   useEffect(() => requestedHookApproval.subscribe((request) => {
     if (!request) return

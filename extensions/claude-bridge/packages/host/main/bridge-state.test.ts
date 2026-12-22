@@ -11,7 +11,7 @@ vi.mock('os', async importOriginal => {
   const original = await importOriginal<typeof import('os')>()
   return { ...original, default: { ...original, homedir: () => fixture.home }, homedir: () => fixture.home }
 })
-vi.mock('@kaminide/host-compat', () => ({ ipcMain: { handle: (name: string, handler: (...args: any[]) => any) => fixture.handlers.set(name, handler) } }))
+vi.mock('@kaminide/host-compat', () => ({ BrowserWindow: { getAllWindows: () => [] }, ipcMain: { handle: (name: string, handler: (...args: any[]) => any) => fixture.handlers.set(name, handler) } }))
 vi.mock('./plugin-helpers', async importOriginal => ({
   ...await importOriginal<typeof import('./plugin-helpers')>(),
   listEnabledInstalledPlugins: async () => [{ key: 'sample@local', name: 'sample', marketplace: 'local', installPath: fixture.pluginRoot }],

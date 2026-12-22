@@ -64877,10 +64877,12 @@ async function listPendingHookApprovals() {
 async function requestHookApproval(pluginId, pluginRoot, catalog) {
   const pending6 = await getPendingHookApproval(pluginId, pluginRoot, catalog);
   if (!pending6) return;
-  for (const win of BrowserWindow.getAllWindows()) {
-    if (!win.isDestroyed()) emitPageEvent(win.webContents, "plugin-hooks:awaiting-approval", pending6);
-  }
+  for (const page of livePages()) emitPageEvent(page, "plugin-hooks:awaiting-approval", pending6);
 }
+function announceHookReview(pluginId) {
+  for (const page of livePages()) emitPageEvent(page, "plugin-hooks:reviewed", pluginId);
+}
+var livePages = () => BrowserWindow.getAllWindows().filter((win) => !win.isDestroyed()).map((win) => win.webContents);
 async function requestDependencyHookApprovals(data, dependencyIds) {
   for (const dependencyId of dependencyIds) {
     const root = data?.plugins?.[dependencyId]?.[0]?.installPath;
@@ -65238,10 +65240,9 @@ function registerHooksIPC(ctx) {
     try {
       const hashes = readJsonObject(bridgeStatePath("plugin-hook-approvals.json"))[pluginId];
       if (Array.isArray(hashes)) return { approved: true, hashes };
-      return { approved: false, hashes: [] };
     } catch {
-      return { approved: false, hashes: [] };
     }
+    return { approved: false, hashes: [] };
   });
   ipcMain.handle("hooks:set-plugin-approval", async (_e, pluginId, hashes) => {
     try {
@@ -65250,10 +65251,12 @@ function registerHooksIPC(ctx) {
       const parsed = readJsonObject(approvalsFile);
       parsed[pluginId] = [.../* @__PURE__ */ new Set([...hashes, ...reviewMarker ? [reviewMarker] : []])];
       writeJsonAtomic(approvalsFile, parsed);
+      announceHookReview(pluginId);
       const cfg = ctx.configStore.get();
       if (!cfg?.serverUrl || !cfg.token) return { ok: true };
       const result = await forceSync(ctx);
       if (!result.ok) return { ok: false, error: "Saved locally. " + result.error };
+      announceHookReview(pluginId);
       const { enabled, off } = homeSyncSettings();
       return { ok: true, restartRequired: enabled && !off.includes("plugins") };
     } catch (err) {

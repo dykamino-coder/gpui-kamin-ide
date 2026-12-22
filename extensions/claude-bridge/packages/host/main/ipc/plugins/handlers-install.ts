@@ -72,12 +72,17 @@ export async function listPendingHookApprovals(): Promise<PendingPluginHookAppro
 export async function requestHookApproval(pluginId: string, pluginRoot: string, catalog?: PluginCatalog): Promise<void> {
   const pending = await getPendingHookApproval(pluginId, pluginRoot, catalog)
   if (!pending) return
-  // Chat and Customize can belong to different BridgeHost sinks. Registration
-  // order must not decide which approval UI receives a new request.
-  for (const win of BrowserWindow.getAllWindows()) {
-    if (!win.isDestroyed()) emitPageEvent(win.webContents, 'plugin-hooks:awaiting-approval', pending)
-  }
+  for (const page of livePages()) emitPageEvent(page, 'plugin-hooks:awaiting-approval', pending)
 }
+
+/** Every page drops this plugin's open review and re-reads what it shows of it. */
+export function announceHookReview(pluginId: string): void {
+  for (const page of livePages()) emitPageEvent(page, 'plugin-hooks:reviewed', pluginId)
+}
+
+// Chat and Customize can belong to different BridgeHost sinks. Registration
+// order must not decide which approval UI receives an event.
+const livePages = () => BrowserWindow.getAllWindows().filter(win => !win.isDestroyed()).map(win => win.webContents)
 
 async function requestDependencyHookApprovals(data: PluginRegistry, dependencyIds: readonly string[]): Promise<void> {
   for (const dependencyId of dependencyIds) {

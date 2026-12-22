@@ -38,8 +38,9 @@ test('workspace hooks retain settings, execute locally and report rejected clear
     },
     review: {
       ids: ['api:hooksListPendingPluginApprovals', 'invoke:hooks:list-pending-plugin-approvals',
-        'api:hooksGetPluginApproval', 'invoke:hooks:get-plugin-approval', 'api:hooksSetPluginApproval', 'invoke:hooks:set-plugin-approval'],
-      assertion: 'The pending installed plugin leaves the review queue after its exact handler hash is accepted',
+        'api:hooksGetPluginApproval', 'invoke:hooks:get-plugin-approval', 'api:hooksSetPluginApproval', 'invoke:hooks:set-plugin-approval',
+        'api:onPluginHooksReviewed', 'event:plugin-hooks:reviewed'],
+      assertion: 'The pending installed plugin leaves the review queue after its exact handler hash is accepted, and the page is told',
     },
     library: {
       ids: ['api:hooksGetLibrary', 'invoke:hooks:get-library', 'api:hooksInstallTemplate', 'invoke:hooks:install-template',
@@ -97,7 +98,12 @@ test('workspace hooks retain settings, execute locally and report rejected clear
     const item = pending.find(row => row.pluginId === pluginId)
     const hash = item.hooks[0].hash
     assert.ok(hash)
+    await page.evaluate(() => {
+      window.reviewed = []
+      window.kaminBridge.onPluginHooksReviewed(id => window.reviewed.push(id))
+    })
     assert.equal((await call('hooksSetPluginApproval', pluginId, [hash])).ok, true)
+    await page.waitForFunction(id => window.reviewed.includes(id), pluginId)
     assert.ok((await call('hooksGetPluginApproval', pluginId)).hashes.includes(hash))
     assert.deepEqual(await call('hooksListPendingPluginApprovals'), [])
   })

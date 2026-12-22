@@ -66,6 +66,7 @@ export const EVENT = {
   onMcpServersChanged: 'mcp-servers-changed',
   onSavedSessionsChanged: 'saved-sessions:changed',
   onPluginHooksAwaitingApproval: 'plugin-hooks:awaiting-approval',
+  onPluginHooksReviewed: 'plugin-hooks:reviewed',
   onPluginsBrowseProgress: 'plugins:browse-progress',
   onMarketplaceUpdated: 'marketplaces:updated',
   onMonitorError: 'monitor:error',
