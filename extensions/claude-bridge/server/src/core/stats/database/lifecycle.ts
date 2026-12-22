@@ -309,14 +309,14 @@ async function migrateFromSqlite(): Promise<void> {
        WHERE table_catalog = 'legacy' AND table_schema = 'main'`,
       )
     ).getRowObjects()
-    const sqliteTables = sqliteRows.map((r) => String((r as any).name))
+    const sqliteTables = sqliteRows.map((r) => String(r.name))
     const duckRows = (
       await conn.runAndReadAll(
         `SELECT table_name AS name FROM information_schema.tables
        WHERE table_catalog = current_catalog() AND table_schema = 'main'`,
       )
     ).getRowObjects()
-    const duckTables = new Set(duckRows.map((r) => String((r as any).name)))
+    const duckTables = new Set(duckRows.map((r) => String(r.name)))
 
     for (const t of sqliteTables) {
       if (!duckTables.has(t)) {
@@ -331,7 +331,7 @@ async function migrateFromSqlite(): Promise<void> {
           [t],
         )
       ).getRowObjects()
-      const duckCols = duckColsRows.map((r) => String((r as any).column_name))
+      const duckCols = duckColsRows.map((r) => String(r.column_name))
       const sqliteColsRows = (
         await conn.runAndReadAll(
           `SELECT column_name FROM information_schema.columns
@@ -339,7 +339,7 @@ async function migrateFromSqlite(): Promise<void> {
           [t],
         )
       ).getRowObjects()
-      const sqliteCols = new Set(sqliteColsRows.map((r) => String((r as any).column_name)))
+      const sqliteCols = new Set(sqliteColsRows.map((r) => String(r.column_name)))
       const sharedCols = duckCols.filter((c) => sqliteCols.has(c))
       if (sharedCols.length === 0) {
         debugLog(`skip "${t}" — no common columns with legacy`)
@@ -351,7 +351,7 @@ async function migrateFromSqlite(): Promise<void> {
       // may have its own row for the same key. Skip duplicates.
       await conn.run(`INSERT OR IGNORE INTO "${t}" (${colList}) SELECT ${colList} FROM legacy."${t}"`)
       const cReader = await conn.runAndReadAll(`SELECT COUNT(*) AS n FROM "${t}"`)
-      const n = (cReader.getRowObjects()[0] as any).n
+      const n = cReader.getRowObjects()[0]!.n
       debugLog(`migrated table "${t}"`, { rows: Number(n), cols: sharedCols.length })
     }
     await conn.run(`DETACH legacy`)
