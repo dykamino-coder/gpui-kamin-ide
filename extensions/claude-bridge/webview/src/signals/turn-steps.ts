@@ -73,6 +73,10 @@ export function toggleTurnSteps(key: string): void {
   turnStepsOpen.value = next
 }
 
+export function chooseTurnSteps(keys: readonly string[], open: boolean): void {
+  turnStepsOpen.value = new Map([...turnStepsOpen.value, ...keys.map((key): [string, boolean] => [key, open])])
+}
+
 /** Keep the active viewer's fold lookup only while it is mounted. */
 let shownFolds: ((uuid: string) => string | undefined) | undefined
 export function setShownFolds(find: (uuid: string) => string | undefined): () => void {

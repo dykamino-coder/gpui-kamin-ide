@@ -1535,7 +1535,7 @@ pre.hljs-block::-webkit-scrollbar-corner,
 
 /* Accessibility — honor the OS "reduce motion" setting (a11y + premium polish).
    Collapses the webview's transitions/keyframes to ~instant for users who opt
-   out of motion, while keeping loading spinners (fa-spin, ActivityIndicator,
+   out of motion, while keeping loading spinners (fa-spin, indicators,
    connector dots) alive so "working" never looks like "frozen". 0.01ms (not 0)
    keeps transitionend/animationend firing so awaiting JS can't hang. Vite CSS-
    module hashes preserve the source name, so [class*=…] matches scoped classes. */

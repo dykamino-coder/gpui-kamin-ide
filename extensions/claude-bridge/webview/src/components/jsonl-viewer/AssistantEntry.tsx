@@ -79,8 +79,8 @@ export function AssistantEntry({ entry: row, toolResults }: AssistantEntryProps)
   // message_start and the first content_block_delta we'd otherwise show a
   // bare assistant header on empty space, which the user reads as a stuck
   // "block with no body". Better to delay the bubble appearance until the
-  // first byte of real content arrives; the activity spinner under the
-  // input bar already covers that gap.
+  // first byte of real content arrives; the live line at the end of the
+  // feed already covers that gap.
   // Shared with JsonlEntry (entry-draws.ts) so the render window never counts
   // a row that mounts as nothing.
   if (!assistantHasVisibleContent(entry)) return null

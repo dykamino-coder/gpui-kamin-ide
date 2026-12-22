@@ -88,7 +88,7 @@ export function latestTime(rows: readonly JsonlEntryData[]): number | undefined 
 
 /** Tools that wait on the person: their call runs until the person answers,
  *  or until an Escape or the next message cancels it and stamps its result. */
-const WAITING_TOOLS = new Set(['AskUserQuestion', 'ExitPlanMode'])
+export const WAITING_TOOLS = new Set(['AskUserQuestion', 'ExitPlanMode'])
 
 /** How long a Bridge tool waited for the person's permission before it ran:
  *  its MCP result's `_meta`, which the CLI keeps on the result row. */

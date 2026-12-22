@@ -39,6 +39,9 @@ import { noteChatWindow } from './chat-window-diag'
 import { DeliveryAnnouncer } from './DeliveryAnnouncer'
 import { chatAtBottom, tabWorking } from '../../signals/ui'
 import { foldHolding } from './turn-steps'
+import { liveTurn } from './live-turn'
+import { LiveTurnLine } from './LiveTurnLine'
+import { thinkingExpandedByTab } from '../../signals/thinking-display'
 import { turnBoundaryContext } from './turn-boundary-context'
 import { setShownFolds } from '../../signals/turn-steps'
 import { hideSystemLines, setHideSystemLines } from '../../signals/system-lines'
@@ -426,16 +429,19 @@ export function JsonlViewer(): JSX.Element {
   const structureVersion = currentTabId ? getJsonlStructureVersion(currentTabId) : 0
   const model = getRenderModel(currentTabId ?? '', currentEntries, segs, segIdx, structureVersion)
   const { toolResults } = model
-  const receipts = currentTabId && segIdx >= segs.length - 1 ? submissions.value.get(currentTabId) : undefined
+  const latest = segIdx >= segs.length - 1
+  const receipts = currentTabId && latest ? submissions.value.get(currentTabId) : undefined
   const hideSys = hideSystemLines.value
-  const working = currentTabId ? (tabWorking.value.get(currentTabId) ?? false) : false
+  const working = currentTabId && latest ? (tabWorking.value.get(currentTabId) ?? false) : false
   const display = displayRows(
     model, currentEntries, receipts, hideSys, working, turnBoundaryContext(currentTabId), displayRef.current,
   )
   displayRef.current = display
   const { hiddenSystemCount, hasPending, ver } = display
   const timeline = useHistoryProjection(currentTabId ?? '', currentEntries, segs, segIdx, structureVersion, display, renderCap, segment?.toTs)
-  const { rows: displayedEntries, folds } = timeline
+  const { folds } = timeline
+  const live = working ? liveTurn(timeline.rows, toolResults, thinkingExpandedByTab.value.get(currentTabId!)) : undefined
+  const displayedEntries = live?.rows ?? timeline.rows
   const viewport = useHistoryWindow(containerRef, reader, currentTabId ?? '', shownSegment, displayedEntries, renderCap, atBottom)
   useLayoutEffect(() => setShownFolds(uuid => foldHolding(folds, uuid)), [folds])
 
@@ -474,6 +480,7 @@ export function JsonlViewer(): JSX.Element {
     bridge.requestJsonlReplay(currentTabId)
   }
   const loadingUnderway = replayPct !== undefined || replayingTab === currentTabId
+  const compacting = !!currentTabId && compactingTabs.value.has(currentTabId)
   const empty = currentEntries.length === 0 && !hasPending
   const showCover = empty && !missing && loadingUnderway
   // History still streaming in behind visible content — show only a thin
@@ -535,7 +542,7 @@ export function JsonlViewer(): JSX.Element {
           <HistoryLoadState key={currentTabId ?? ''} tabId={currentTabId} pct={replayPct}
             reason={showCover ? undefined : loadFailure} kind={loadKind} onAction={retryLoad} />
         ) : empty ? (
-          <EmptyState title="No messages yet." />
+          working ? null : <EmptyState title="No messages yet." />
         ) : (
           (() => {
             // `visibleMerged` (segment-scoped, visibility-filtered, interrupt/skip
@@ -692,7 +699,7 @@ export function JsonlViewer(): JSX.Element {
               }
             }
             if (prepared.length === 0) {
-              return (
+              return live ? null : (
                 <FilteredEmptyState hiddenCount={hiddenSystemCount} onShow={() => setHideSystemLines(false, bridge)} />
               )
             }
@@ -703,14 +710,8 @@ export function JsonlViewer(): JSX.Element {
           })()
         )}
         <ImageProgress tabId={currentTabId} />
-        {currentTabId && compactingTabs.value.has(currentTabId) && (
-          <div
-            role="status"
-            style="display:flex;align-items:center;gap:8px;padding:10px 4px 2px;color:var(--text-muted);font-size:var(--fs-xs)"
-          >
-            <i class="fas fa-spinner fa-spin" style="font-size:12px" aria-hidden="true" />
-            <span>Compacting conversation…</span>
-          </div>
+        {currentTabId && !showCover && (working || compacting) && (
+          <LiveTurnLine key={currentTabId} tabId={currentTabId} live={live} compacting={compacting} toolResults={toolResults} />
         )}
         {/* Tail spacer — gives the user a few extra pixels of scroll past the
           last message so the bottom card edge isn't pinned to the input bar

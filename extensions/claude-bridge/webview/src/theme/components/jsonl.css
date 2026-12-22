@@ -311,9 +311,9 @@
   padding: 2px 8px 2px 0; border: 0; border-radius: var(--radius-sm);
   background: transparent; color: inherit; font: inherit; text-align: left;
 }
-button.turn-steps-summary { cursor: pointer; }
-button.turn-steps-summary:hover { background: color-mix(in srgb, var(--text-primary) 6%, transparent); }
-button.turn-steps-summary:hover .turn-steps-note,
+button.turn-steps-summary:enabled { cursor: pointer; }
+button.turn-steps-summary:enabled:hover { background: color-mix(in srgb, var(--text-primary) 6%, transparent); }
+button.turn-steps-summary:enabled:hover .turn-steps-note,
 .turn-steps-summary:focus-visible .turn-steps-note { color: var(--text-primary); }
 .turn-steps-summary:focus-visible { outline: 2px solid var(--accent-blue); outline-offset: 2px; }
 .turn-steps-mark { flex: none; font-size: var(--fs-sm); color: var(--text-secondary); }
@@ -323,6 +323,7 @@ button.turn-steps-summary:hover .turn-steps-note,
 }
 .turn-steps-time, .turn-steps-count { font-variant-numeric: tabular-nums; }
 .turn-steps-failed { color: var(--accent-red); }
+.turn-steps-preview { font-style: italic; color: var(--text-muted); }
 .turn-steps-chevron { flex: none; font-size: 10px; color: var(--text-muted); transition: transform 0.12s ease; }
 .turn-steps-open .turn-steps-chevron { transform: rotate(90deg); }
 .turn-steps-body.asst-merge-container { margin-top: 2px; }

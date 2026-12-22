@@ -7,6 +7,7 @@ import { activeTabId } from '../../signals/tabs'
 import { chatAtBottom } from '../../signals/ui'
 import { rememberScroll, tabScrollMemory } from '../../signals/scroll-memory'
 import { captureAnchor, restoreAnchor, type ScrollReader } from './scroll-anchor'
+import { createScrollMotion, type ScrollMotion } from './scroll-motion'
 
 // Distance (px) from the bottom still counted as "at bottom".
 const AT_BOTTOM_PX = 80
@@ -20,8 +21,6 @@ export const NEAR_TOP_PX = 400
 export interface ScrollPinHandle {
   reader: { current: ScrollReader | null }
   containerRef: { current: HTMLDivElement | null }
-  /** Scroll the chat surface to the bottom (manual override — re-arms stick). */
-  scrollToBottom: () => void
 }
 
 export function useChatScrollPin(
@@ -58,28 +57,33 @@ export function useChatScrollPin(
     return el.scrollHeight - el.scrollTop - el.clientHeight
   }
 
-  function snap(): void {
+  // Records each landed position before the asynchronous scroll event. A
+  // boolean "ignore next scroll" guard outlives no-op snaps (no event is
+  // emitted), then swallows the reader's first upward scroll instead.
+  const motionRef = useRef<ScrollMotion | null>(null)
+  const motion = (motionRef.current ??= createScrollMotion(top => { prevTopRef.current = top }))
+  // The next snap lands at once: the view changed, not the conversation.
+  const jumpRef = useRef<boolean>(false)
+  function snap(jump: boolean): void {
     const el = host()
-    if (!el || !stickRef.current) return
-    el.scrollTop = el.scrollHeight
-    // Record the landed position before the asynchronous scroll event. A
-    // boolean "ignore next scroll" guard outlives no-op snaps (no event is
-    // emitted), then swallows the reader's first upward scroll instead.
-    prevTopRef.current = el.scrollTop
+    if (el && stickRef.current) motion.follow(el, jump || restoringRef.current)
   }
 
   // Two rAFs: the first lands the scroll, the second re-snaps after any late
   // layout (content-visibility entries measure their real height only once
   // near the viewport, so the first snap can stop a few px short).
-  function requestSnap(): void {
+  function requestSnap(jump = false): void {
+    if (jump) jumpRef.current = true
     if (pendingSnapRef.current) return
     pendingSnapRef.current = true
     const tab = tabRef.current
     requestAnimationFrame(() => {
       pendingSnapRef.current = false
       if (tab !== tabRef.current) return
-      snap()
-      requestAnimationFrame(() => { if (tab === tabRef.current) snap() })
+      const jump = jumpRef.current
+      jumpRef.current = false
+      snap(jump)
+      requestAnimationFrame(() => { if (tab === tabRef.current) snap(jump) })
     })
   }
 
@@ -95,6 +99,7 @@ export function useChatScrollPin(
     const saved = tabScrollMemory.get(currentTabId)
     if (saved && !saved.atBottom && !hasEntries) return
     restoringRef.current = true
+    motion.cancel()
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
         if (cancelled || tabRef.current !== currentTabId) return
@@ -133,7 +138,7 @@ export function useChatScrollPin(
     if (prev.tab !== currentTabId || prev.key === viewKey) return
     stickRef.current = true
     chatAtBottom.value = true
-    requestSnap()
+    requestSnap(true)
   }, [currentTabId, viewKey])
 
   // New entries arrived OR a streaming entry was replaced in place — snap if
@@ -152,11 +157,11 @@ export function useChatScrollPin(
     let upIntentAt = -Infinity
     let dragging = false
     const intendsUp = (): boolean => dragging || performance.now() - upIntentAt < USER_INTENT_MS
-    const markUp = (): void => { upIntentAt = performance.now() }
+    const markUp = (): void => { upIntentAt = performance.now(); motion.cancel() }
     function onWheel(e: WheelEvent): void { if (e.deltaY < 0) markUp() }
     function onKey(e: KeyboardEvent): void { if (UP_KEYS.has(e.key) || (e.key === ' ' && e.shiftKey)) markUp() }
     // Only a press on the scroll surface itself (its scrollbar), not on a row.
-    function onPointerDown(e: PointerEvent): void { if (e.target === h) dragging = true }
+    function onPointerDown(e: PointerEvent): void { if (e.target === h) { dragging = true; motion.cancel() } }
     function onPointerUp(): void { dragging = false }
     function onTouchMove(): void { markUp() }
     function onScroll(): void {
@@ -168,7 +173,7 @@ export function useChatScrollPin(
       // Chromium can shift the anchor by a whole row when a streaming turn
       // replaces an offscreen row. Let the pending snap settle that layout.
       // Reader input always wins, even inside the band or during a snap.
-      if (movedUp && (intendsUp() || (!atBottom && !pendingSnapRef.current))) stickRef.current = false
+      if (movedUp && (intendsUp() || (!atBottom && !pendingSnapRef.current && !motion.moving))) stickRef.current = false
       else if (atBottom && (stickRef.current || movedDown || distFromBottom(h) <= 1)) stickRef.current = true
       chatAtBottom.value = stickRef.current
       prevTopRef.current = top
@@ -196,15 +201,15 @@ export function useChatScrollPin(
     doc?.addEventListener('pointerup', onPointerUp)
     doc?.addEventListener('pointercancel', onPointerUp)
 
-    const follow = () => {
-      if (stickRef.current && !restoringRef.current) requestSnap()
+    const follow = (jump = false) => {
+      if (stickRef.current && !restoringRef.current) requestSnap(jump)
     }
     // Inner content can grow without resizing its flex box. The outer scroll
     // host shrinks when the composer gains attachments without changing rows.
     const target = containerRef.current
-    const mo = typeof MutationObserver !== 'undefined' ? new MutationObserver(follow) : null
+    const mo = typeof MutationObserver !== 'undefined' ? new MutationObserver(() => follow()) : null
     if (target) mo?.observe(target, { childList: true, subtree: true, characterData: true })
-    const resize = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(follow) : null
+    const resize = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => follow(true)) : null
     resize?.observe(h)
 
     // Replay completion respects a reader who scrolled up; a click always jumps.
@@ -212,16 +217,16 @@ export function useChatScrollPin(
       const el = host()
       if (!el) return
       if (opts?.onlyIfPinned && !stickRef.current) return
-      el.scrollTop = el.scrollHeight
+      motion.follow(el, true)
       stickRef.current = true
       chatAtBottom.value = true
-      prevTopRef.current = el.scrollTop
       const id = tabRef.current
       if (id) rememberScroll(id, { scrollTop: el.scrollTop, atBottom: true })
     }
     const page = window as Window & { __scrollChatToBottom?: typeof jumpToEnd }
     page.__scrollChatToBottom = jumpToEnd
     return () => {
+      motion.cancel()
       if (page.__scrollChatToBottom === jumpToEnd) delete page.__scrollChatToBottom
       h.removeEventListener('scroll', onScroll)
       h.removeEventListener('wheel', onWheel)
@@ -238,13 +243,5 @@ export function useChatScrollPin(
   // Mirror the active tab onto the ref each render.
   useEffect(() => { tabRef.current = activeTabId.value ?? null })
 
-  function scrollToBottom(): void {
-    const el = host()
-    if (!el) return
-    el.scrollTop = el.scrollHeight
-    stickRef.current = true
-    chatAtBottom.value = true
-  }
-
-  return { containerRef, scrollToBottom, reader }
+  return { containerRef, reader }
 }

@@ -111,13 +111,6 @@ export const filePanelVisible = signal<boolean>(false)
 export const filePanelBottomVisible = signal<boolean>(false)
 export const filePanelSplit = signal<number>(0.6)
 
-// User-pinned chat title colors. Key = sessionTitle (so the colour follows the
-// agent name across resume/reopen), value = hex from the agent palette. Persisted.
-const _pinnedTitleColorsRaw = storage.getItem('pinned-title-colors')
-let _pinnedTitleColors: Record<string, string> = {}
-try { _pinnedTitleColors = _pinnedTitleColorsRaw ? JSON.parse(_pinnedTitleColorsRaw) : {} } catch { /* ignore */ }
-export const pinnedTitleColors = signal<Record<string, string>>(_pinnedTitleColors)
-
 // Token gate: true only when bridge.getConfig returned a non-empty token.
 // Seeded as undefined (= "still loading") so the gate modal doesn't flash on
 // mount before useInit reads the config.
