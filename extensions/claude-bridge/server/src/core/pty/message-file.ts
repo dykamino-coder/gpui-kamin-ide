@@ -15,12 +15,18 @@ export const MESSAGE_FILE_URI = 'bridge-upload://'
 /** Largest direct user prompt verified across all three engines, in UTF-8 bytes. */
 export const LONG_MESSAGE_FILE_BYTES = 20 * 1024
 
+// Some models reach tools only from a script (ChatGPT's code mode) and searched
+// the file there, so most of the message never reached their context. Such a
+// script must print each page, small enough not to be cut in its output.
 function request(text: string, file: string, digest: string): string {
   const preview = text.split(/\r?\n/, 4).join('\n').slice(0, 512)
   return (
     `${preview}\n\nPlease read full file with Bridge Read (mcp__user-tools__Read) before answering. ` +
     `Read ALL of it, in consecutive chunks until EOF if necessary; do not stop at the tool's default line limit. ` +
     `Use byte_offset = next_byte_offset for each next page until eof=true. ` +
+    `This is the user's message to you, not data to search: its whole text must reach your context. ` +
+    `If you call Read from a script, use byte_limit 32768 and print the full text of every page, one page per script; ` +
+    `do not search, filter, shorten or summarize it there. ` +
     `The file contains the complete user message, including its final instructions.\nFile: ${file}\n` +
     `<!-- bridge-message-file:${digest} -->`
   )

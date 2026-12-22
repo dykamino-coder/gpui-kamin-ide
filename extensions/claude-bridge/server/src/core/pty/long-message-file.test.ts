@@ -43,6 +43,8 @@ describe('long user messages use the session attachment store', () => {
       expect(Buffer.byteLength(input)).toBeLessThan(20480)
       expect(input).toContain('read full file')
       expect(input).toContain('until EOF')
+      // A model that reads through a script must print the pages, not search them.
+      expect(input).toContain('byte_limit 32768 and print the full text of every page')
       expect(input).toContain('Please review this document.')
       expect(display).toBe(original)
       const match = input.match(/File: (.+)\n/)
@@ -56,6 +58,17 @@ describe('long user messages use the session attachment store', () => {
       const bytes = Buffer.from(page.text, 'utf8')
       expect(bytes.equals(Buffer.from(original, 'utf8'))).toBe(true)
       expect(digest(bytes)).toBe(digest(original))
+      // The page size the request names for scripts covers the file without a gap.
+      let text = ''
+      for (let offset = 0, eof = false; !eof;) {
+        const args = { file_path: file, byte_offset: offset, byte_limit: 32768 }
+        const part = (await sendMcpCall(active, 'Read', args)) as { content: [{ text: string }] }
+        const next = JSON.parse(part.content[0].text)
+        text += next.text
+        offset = next.next_byte_offset
+        eof = next.eof
+      }
+      expect(text).toBe(original)
     },
   )
 
