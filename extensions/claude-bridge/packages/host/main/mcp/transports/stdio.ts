@@ -22,6 +22,11 @@ function stderrFailure(line: string): boolean {
   return /\b(?:error|fatal|panic|exception|failed|refused|ENOENT|ECONNREFUSED|EPIPE|MODULE_NOT_FOUND)\b|cannot find module/i.test(line)
 }
 
+function missingProfile(line: string): boolean {
+  return /конфигурация не найдена|configuration (?:file )?not found/i.test(line)
+    || /(?:^|\s)(?:стенд|профиль)\s+.{1,120}?\s+не настроен(?:[.!,;:\s]|$)/i.test(line)
+}
+
 export async function connectStdio(ctx: TransportContext, id: string): Promise<void> {
   const state = ctx.servers.get(id)!
   const command = state.config.command
@@ -169,7 +174,7 @@ export async function connectStdio(ctx: TransportContext, id: string): Promise<v
         ctx.appendLog(id, 'stderr', line)
         // A launcher can print instructions after its actual error. Keep the
         // diagnosis without forwarding local paths or token setup links.
-        if (/конфигурация не найдена|configuration (?:file )?not found/i.test(line)) missingConfig = true
+        if (missingProfile(line)) missingConfig = true
         if (state.start) state.start.lastStderr = missingConfig
           ? 'Missing configuration. Set up this connector profile before retrying.'
           : line.trim()
