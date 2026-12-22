@@ -79,5 +79,8 @@ export class TabHooks<Tab extends HookTab = HookTab> {
   // Per-tab connection status + working state, mirrored onto the host's own
   // session metadata (in KaminIDE: the status dot, by SessionsBridge).
   onStatus: ((tabId: string, status: ConnectionState['status']) => void) | null = null
+  // A tab off screen reconnected to a server that no longer runs its session.
+  // The tab closed its socket: the host marks it dormant until the user acts in it.
+  onNotRunning: ((tabId: string) => void) | null = null
   onActivity: ((tabId: string, working: boolean, hookDriven: boolean) => void) | null = null
 }

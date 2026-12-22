@@ -58,19 +58,7 @@ const REQUEST_KINDS = new Set(['create', 'resume'])
 /** How a session:resume request ended: a session started or
 eused, or why
  *  it ended without one. superseded = a newer start of this socket took over. */
-export type ResumeEnd =
-  | 'started'
-  | 'reused'
-  | 'superseded'
-  | 'invalid_token'
-  | 'attach_refused'
-  | 'reattach_failed'
-  | 'configuration_error'
-  | 'not_found'
-  | 'engine_disabled'
-  | 'failed'
-  | 'auth_failed'
-const REQUEST_ENDS = new Set<string>([
+const RESUME_ENDS = [
   'started',
   'reused',
   'superseded',
@@ -78,11 +66,14 @@ const REQUEST_ENDS = new Set<string>([
   'attach_refused',
   'reattach_failed',
   'configuration_error',
+  'not_running',
   'not_found',
   'engine_disabled',
   'failed',
   'auth_failed',
-] satisfies ResumeEnd[])
+] as const
+export type ResumeEnd = (typeof RESUME_ENDS)[number]
+const REQUEST_ENDS = new Set<string>(RESUME_ENDS)
 // How createSession chose the settings directory: `found` = lookup located the
 // requested transcript, `fresh` = no resume requested, `fresh_not_found` =
 // resume requested but the transcript exists nowhere, `reuse` = restart.
