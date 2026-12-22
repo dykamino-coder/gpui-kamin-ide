@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vitest'
 import type { WebviewViewProvider } from 'vscode'
 import { activate } from './index'
+import manifest from '../../../../builtin-extensions/claude-bridge/package.json'
 
 const { providers, visible, reply } = vi.hoisted(() => ({
   providers: new Map<string, WebviewViewProvider>(),
@@ -37,7 +38,7 @@ vi.mock('./native-session-titles', () => ({ installNativeSessionTitles: vi.fn() 
 
 it('seeds visibility and tracks each retained Customize view until disposal', () => {
   activate({ subscriptions: [], globalStorageUri: { fsPath: '' } } as never)
-  for (const id of ['claudeBridgeCzSettings', 'claudeBridgeCzMcp', 'claudeBridgeChat', 'claudeBridgePlanView']) {
+  for (const id of ['claudeBridgeCzSettings', 'claudeBridgeCzCompatibility', 'claudeBridgeChat', 'claudeBridgePlanView']) {
     const webview = { asWebviewUri: () => 'fixture' }
     let change = () => {}
     let dispose = () => {}
@@ -58,4 +59,10 @@ it('seeds visibility and tracks each retained Customize view until disposal', ()
     dispose()
     expect(stop).toHaveBeenCalledOnce()
   }
+})
+
+it('registers a provider for every view the manifest declares', () => {
+  activate({ subscriptions: [], globalStorageUri: { fsPath: '' } } as never)
+  const declared = Object.values(manifest.contributes.views).flat().map(view => view.id)
+  expect([...providers.keys()].sort()).toEqual(declared.sort())
 })

@@ -79,7 +79,7 @@ pub(in crate::dom) fn scan_shadows(
                 scope: scope.clone(),
                 node: me.clone(),
                 path: path.clone(),
-                peers: all.clone(),
+                peers: all,
                 pos,
             });
         }

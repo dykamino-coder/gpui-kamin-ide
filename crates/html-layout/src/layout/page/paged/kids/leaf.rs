@@ -65,17 +65,13 @@ pub(super) fn eligible(e: &Element) -> bool {
     let mut flow = e.clone();
     flow.style.used_mut().reset_fragmentation.bdb_clone = false;
     // IFC и прочие FC принадлежат своим child consumers.
-    if !e.children.is_empty()
-        || !independent_copy(&flow)
-        || c.reset_box_layout.float.is_some_and(|side| side != 0)
-        || !matches!(c.reset_box_layout.display, None | Some(Display::Block))
-        || crate::layout::box_kind::replaced_tag(e)
-        || c.reset_shapes.aspect_ratio.is_some()
-        || c.reset_shapes.aspect_ratio_auto.is_some()
-    {
-        return false;
-    }
-    true
+    e.children.is_empty()
+        && independent_copy(&flow)
+        && c.reset_box_layout.float.is_none_or(|side| side == 0)
+        && matches!(c.reset_box_layout.display, None | Some(Display::Block))
+        && !crate::layout::box_kind::replaced_tag(e)
+        && c.reset_shapes.aspect_ratio.is_none()
+        && c.reset_shapes.aspect_ratio_auto.is_none()
 }
 
 #[cfg(test)]
