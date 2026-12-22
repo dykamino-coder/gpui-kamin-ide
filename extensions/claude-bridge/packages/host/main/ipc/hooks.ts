@@ -12,6 +12,7 @@ import { readJsonObject, writeJsonAtomic } from '../json-settings'
 import { bridgeStatePath } from '../bridge-state'
 import { announceHookReview, getHookApprovalReviewMarker, listPendingHookApprovals } from './plugins/handlers-install'
 import { readEffectivePluginManifestSync } from '../plugin-helpers'
+import { installedPluginsFile } from '../plugins/installed'
 import { findPluginManifest } from '../plugins/manifest-file'
 import { forceSync, type ForceSyncContext as HooksIpcContext } from '../sync/force-sync'
 import { homeSyncSettings } from '../sync/home-sync'
@@ -67,8 +68,7 @@ function readHooksAtPath(filePath: string): Record<string, MinimalMatcher[]> | n
 
 function loadEnabledPluginsHost(): Array<{ pluginId: string; installPath: string }> {
   try {
-    const installedFile = path.join(os.homedir(), '.claude', 'plugins', 'installed_plugins.json')
-    const parsed = readJsonObject(installedFile)
+    const parsed = readJsonObject(installedPluginsFile())
     let enabledMap: Record<string, boolean> = {}
     try {
       enabledMap = readJsonObject(USER_SETTINGS).enabledPlugins ?? {}
