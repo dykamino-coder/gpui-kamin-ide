@@ -162,6 +162,28 @@ describe('two-level model selector built from the engine registry', () => {
     expect(row(node, 'Claude').current).toBeNull()
   })
 
+  it.each([
+    ['opus', 'Claude Opus 5.5 (High)', 'Opus'],
+    ['sonnet', 'Sonnet 5.5', 'Sonnet'],
+    ['claude-opus-5-5', 'Custom model', 'Opus'],
+  ])('hides a retired catalog alias %s and its saved label', (id, displayName, family) => {
+    tab('claude', 'alias')
+    receiveEngineModels({ engine: 'claude', models: [
+      { ...gpt, id, model: 'alias', displayName },
+      { ...gpt, id: 'haiku', model: 'haiku', displayName: 'Haiku 5.5' },
+    ] })
+    for (const live of [true, false]) {
+      if (!live) engineCatalogs.value = {}
+      const node = render()
+      expect(node.props.trigger.props.label).toBe(family)
+      expect(row(node, 'Claude').current).toBeNull()
+      const choices = submenu(node, 'Claude').map(option => option.name)
+      expect(choices).toContain('Haiku 5.5')
+      expect(choices).not.toContain(displayName)
+      expect(choices).not.toContain(family)
+    }
+  })
+
   it('has one row per registered engine and a main-agent row, in registry order', () => {
     tab('claude', 'claude-opus-5-6')
     expect(rows(render()).map(r => r.name)).toEqual([...KNOWN_ENGINES.map(info => info.name), 'Effort level', 'Main agent for new chats'])

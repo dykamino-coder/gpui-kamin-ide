@@ -5,7 +5,7 @@
 //
 // A resumed session can still use a model absent from its engine's list;
 // it is shown as it is and never changed implicitly.
-import { CLAUDE_MODELS as FALLBACK_MODELS, isPreviousClaudeModel } from '@kamin/bridge-contracts/claude-models'
+import { CLAUDE_MODELS as FALLBACK_MODELS, previousClaudeFamily } from '@kamin/bridge-contracts/claude-models'
 export { CLAUDE_MODELS as FALLBACK_MODELS } from '@kamin/bridge-contracts/claude-models'
 export { historyModel } from '@kamin/bridge-client/session/model-label'
 import { bundledModelName, entryOf } from '@kamin/bridge-client/session/model-label'
@@ -19,6 +19,7 @@ export interface ModelOption {
   icon: string
   name: string
   description: string
+  retired?: boolean
 }
 
 export type ModelEngine = AgentEngine
@@ -70,8 +71,13 @@ function menuTier(engine: string, model: string): number {
   return tier == null || tier < 0 ? 4 : tier
 }
 
+// Older catalogs can name an alias only in the label or in the provider id.
+function retiredFamily(entry: CodexModelInfo) {
+  return previousClaudeFamily(entry.model) ?? previousClaudeFamily(entry.id) ?? previousClaudeFamily(entry.displayName)
+}
+
 export function modelOptions(models: readonly CodexModelInfo[], engine: AgentEngineInfo): ModelOption[] {
-  return models.filter(m => typeof m.model === 'string' && m.model && !isPreviousClaudeModel(m.model) && !isPreviousClaudeModel(m.id))
+  return models.filter(m => typeof m.model === 'string' && m.model && !retiredFamily(m))
     .sort((a, b) => menuTier(engine.id, a.model) - menuTier(engine.id, b.model))
     .map(m => modelOption(m, engine))
 }
@@ -80,10 +86,9 @@ export function modelOptions(models: readonly CodexModelInfo[], engine: AgentEng
 export function selectedOption(modelId: string | null | undefined, models: readonly CodexModelInfo[], engine: AgentEngineInfo): ModelOption {
   // During a switch the trigger still names the running model. Never advertise
   // a retired version there, even if the server still has its catalog entry.
-  if (modelId && isPreviousClaudeModel(modelId)) {
-    return { value: modelId, icon: engine.icon, name: /sonnet/i.test(modelId) ? 'Sonnet' : 'Opus', description: '' }
-  }
   const entry = modelId ? entryOf(modelId, models) : undefined
+  const retired = previousClaudeFamily(modelId ?? undefined) ?? (entry && retiredFamily(entry))
+  if (modelId && retired) return { value: modelId, icon: engine.icon, name: retired, description: '', retired: true }
   if (entry) return modelOption(entry, engine)
   return {
     value: modelId || '',

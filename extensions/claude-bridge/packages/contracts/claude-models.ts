@@ -2,8 +2,13 @@
 export const DEFAULT_MODEL_ID = 'claude-opus-5-6'
 
 /** Keep historical ids readable without offering superseded choices. */
+export function previousClaudeFamily(value?: string): 'Opus' | 'Sonnet' | undefined {
+  const family = value && /^(?:claude[- ])?(opus|sonnet)[- ]5[-.]5(?=$|[-[ (])/i.exec(value.trim())?.[1]
+  return family ? (family.toLowerCase() === 'opus' ? 'Opus' : 'Sonnet') : undefined
+}
+
 export function isPreviousClaudeModel(id: string): boolean {
-  return /^claude-(?:opus|sonnet)-5[-.]5(?:$|[-[])/i.test(id)
+  return previousClaudeFamily(id) !== undefined
 }
 
 /** Claude selector fallback until the connected driver reports its catalog. */
