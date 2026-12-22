@@ -2,6 +2,7 @@ import { ipcMain, type IpcMainInvokeEvent } from '@kaminide/host-compat'
 import type { McpServerManager } from '../mcp/manager'
 import type { ExternalMcpServerConfig } from '../../shared/types'
 import { listMcpRegistry } from '../mcp/registry'
+import { canonicalResource } from '../mcp/oauth-resource'
 
 export interface McpIpcContext {
   getMcpServerManager: () => McpServerManager | null
@@ -25,8 +26,16 @@ export function registerMcpIPC(ctx: McpIpcContext): void {
     return mgr() != null
   })
 
-  ipcMain.handle('mcp:add-server', (_event: IpcMainInvokeEvent, config: Omit<ExternalMcpServerConfig, 'id'>) => {
-    return mgr()?.addServer(config) ?? null
+  ipcMain.handle('mcp:add-server', async (_event: IpcMainInvokeEvent, config: Omit<ExternalMcpServerConfig, 'id'>) => {
+    const manager = mgr()
+    if (!manager) return null
+    if (config.type === 'stdio' && config.command === 'kamin:github-mcp-server') {
+      const { installGitHubMcp } = await import('../mcp/github-preset')
+      const command = await installGitHubMcp()
+      if (manager !== mgr()) throw new Error('Connector manager restarted. Please retry.')
+      return manager.addInstalledPreset({ ...config, command })
+    }
+    return manager.addServer(config)
   })
 
   ipcMain.handle('mcp:update-server', (_event: IpcMainInvokeEvent, id: string, config: Partial<Omit<ExternalMcpServerConfig, 'id'>>) => {
@@ -125,6 +134,7 @@ export function registerMcpIPC(ctx: McpIpcContext): void {
         scope: server.oauth.scope,
         callbackPort,
         serverId: id,
+        resource: canonicalResource(server.url),
         openAuthorizationUrl: async (url) => { await ctx.openUrlInBrowser(url) },
       })
       mcpServerManager.saveOAuthTokens(id, {

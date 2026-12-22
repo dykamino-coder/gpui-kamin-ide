@@ -62,13 +62,13 @@ describe('result size of forwarded tools', () => {
     expect(tools.map((tool) => tool.name)).toContain('external_dump')
   })
 
-  it('loads only the tools that wait for the person up front', async () => {
+  it('loads the tools that wait for the person and the core tools up front', async () => {
     // Claude's first turn offered no question tool; the model tried the disabled
     // native AskUserQuestion and found the Bridge one by ToolSearch 4 s later.
     const tools = (await rpc('tools/list')).result.tools as Array<{ name: string; _meta?: Record<string, unknown> }>
     const upfront = tools.filter((tool) => tool._meta?.['anthropic/alwaysLoad'] === true).map((tool) => tool.name)
     expect(upfront).toContain('AskUserQuestion')
-    expect(upfront).not.toContain('Read')
+    expect(upfront).toContain('Read')
     expect(upfront).not.toContain('external_dump')
   })
 

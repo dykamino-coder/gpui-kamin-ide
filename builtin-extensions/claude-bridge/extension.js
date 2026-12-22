@@ -278,7 +278,7 @@ async function whereOnPath(command, env4 = process.env, list = listFiles, cwd = 
   const lower = command.toLowerCase();
   const names = [...pathext.some((ext) => lower.endsWith(ext)) ? [lower] : [], ...pathext.map((ext) => lower + ext)];
   const dirs = [cwd, ...(envValue(env4, "PATH") ?? "").split(";")].map((dir) => dir.trim().replace(/^"(.*)"$/, "$1")).filter(Boolean);
-  const matches = [...new Set(dirs)].map(async (dir) => {
+  const matches2 = [...new Set(dirs)].map(async (dir) => {
     const entries2 = await sharedListing(list, dir);
     let best = names.length;
     let found;
@@ -291,7 +291,7 @@ async function whereOnPath(command, env4 = process.env, list = listFiles, cwd = 
     }
     return found === void 0 ? null : import_node_path3.default.win32.join(dir, found);
   });
-  for (const match of matches) {
+  for (const match of matches2) {
     const result = await match;
     if (result) return result;
   }
@@ -495,6 +495,43 @@ var init_command_runtime = __esm({
   }
 });
 
+// ../packages/host/main/utils/powershell-status.ts
+function powerShellStatusTrailer(scriptPath, scriptLength) {
+  return [
+    "",
+    "if (-not $?) {",
+    "$__kaminCode = $LASTEXITCODE",
+    "try {",
+    `$__kaminLast = [${LANGUAGE}.Parser]::ParseFile(${powerShellSingleQuote(scriptPath)}, [ref]$null, [ref]$null).EndBlock.Statements |`,
+    `  Microsoft.PowerShell.Core\\Where-Object { $_.Extent.StartOffset -lt ${scriptLength} } | Microsoft.PowerShell.Utility\\Select-Object -Last 1`,
+    `$__kaminCmd = $__kaminLast.FindAll({ param($n) $n -is [${LANGUAGE}.CommandAst] }, $true) | Microsoft.PowerShell.Utility\\Select-Object -Last 1`,
+    "$__kaminName = if ($__kaminCmd) { $__kaminCmd.GetCommandName() }",
+    "$__kaminText = @($__kaminLast.Extent.Text -split '\\r?\\n')[0]",
+    "if ($__kaminText.Length -gt 160) { $__kaminText = $__kaminText.Substring(0, 157) + '...' }",
+    "$__kaminWhy = $null",
+    "if ($__kaminName -and $__kaminCode -and (Microsoft.PowerShell.Core\\Get-Command -Name $__kaminName -CommandType Application -ErrorAction Ignore)) {",
+    "  $__kaminWhy = 'exited with code ' + $__kaminCode",
+    `} elseif ($__kaminLast.Extent.Text -match '-(ErrorAction|EA)\\s*:?\\s*(Ignore|SilentlyContinue)\\b|2>\\s*\\$null' -or "$ErrorActionPreference" -in 'Ignore', 'SilentlyContinue') {`,
+    "  $__kaminErr = if ($Error.Count -and $__kaminName -and $Error[0].InvocationInfo.MyCommand.Name -eq $__kaminName) { $Error[0] }",
+    "  $__kaminWhy = if ($__kaminErr) { 'failed with ' + $__kaminName + ': ' + $__kaminErr.Exception.Message + ' (its error output was suppressed)' }",
+    "    else { 'failed; its error was suppressed, so PowerShell kept no error record' }",
+    "}",
+    "if ($__kaminWhy) { [Console]::Error.WriteLine('[Exit code 1: the last statement ' + [char]96 + $__kaminText + [char]96 + ' ' + $__kaminWhy + '.]') }",
+    "} catch {}",
+    "exit 1",
+    "}",
+    ""
+  ].join("\n");
+}
+var LANGUAGE;
+var init_powershell_status = __esm({
+  "../packages/host/main/utils/powershell-status.ts"() {
+    "use strict";
+    init_command_runtime();
+    LANGUAGE = "System.Management.Automation.Language";
+  }
+});
+
 // ../packages/host/main/utils/script-file.ts
 function scriptDirectory() {
   return shellStorage("scripts");
@@ -561,7 +598,7 @@ function createFile(content, prefix, extension) {
   const fd = import_node_fs5.default.openSync(file, "wx", 384);
   try {
     try {
-      import_node_fs5.default.writeFileSync(fd, content, "utf8");
+      import_node_fs5.default.writeFileSync(fd, typeof content === "function" ? content(file) : content, "utf8");
     } finally {
       import_node_fs5.default.closeSync(fd);
     }
@@ -581,7 +618,7 @@ function createFile(content, prefix, extension) {
 }
 function scriptInvocation(kind, flags, script, platform = process.platform) {
   if (kind === "powershell") {
-    const file2 = writeScriptFile(script + POWERSHELL_STATUS_TRAILER, ".ps1");
+    const file2 = writeScriptFile((at2) => script + powerShellStatusTrailer(at2, script.length), ".ps1");
     const location = platform === "win32" ? "Set-Location -LiteralPath ([IO.Directory]::GetCurrentDirectory()) -ErrorAction Stop; " : "";
     const loader2 = location + `Invoke-Expression ([System.IO.File]::ReadAllText(${powerShellSingleQuote(file2.path)}))`;
     return { args: [...flags, loader2], loader: loader2, file: file2 };
@@ -600,7 +637,7 @@ function assertCmdLineFits(command, args = [], platform = process.platform, coms
     );
   }
 }
-var import_node_crypto, import_node_fs5, import_node_path5, STALE_MS, REMOVE_FIRST_PAUSE_MS, REMOVE_MAX_PAUSE_MS, REMOVE_DEADLINE_MS, swept, realRemoval, POWERSHELL_STATUS_TRAILER, CMD_LINE_LIMIT;
+var import_node_crypto, import_node_fs5, import_node_path5, STALE_MS, REMOVE_FIRST_PAUSE_MS, REMOVE_MAX_PAUSE_MS, REMOVE_DEADLINE_MS, swept, realRemoval, CMD_LINE_LIMIT;
 var init_script_file = __esm({
   "../packages/host/main/utils/script-file.ts"() {
     "use strict";
@@ -609,6 +646,7 @@ var init_script_file = __esm({
     init_shell_storage();
     import_node_path5 = __toESM(require("node:path"), 1);
     init_command_runtime();
+    init_powershell_status();
     STALE_MS = 24 * 36e5;
     REMOVE_FIRST_PAUSE_MS = 100;
     REMOVE_MAX_PAUSE_MS = 5e3;
@@ -620,7 +658,6 @@ var init_script_file = __esm({
       now: () => Date.now(),
       report: (file, code) => console.warn(`[script-file] could not remove ${file} within ${REMOVE_DEADLINE_MS} ms (${code})`)
     };
-    POWERSHELL_STATUS_TRAILER = "\nif (-not $?) { exit 1 }\n";
     CMD_LINE_LIMIT = 8191;
   }
 });
@@ -913,11 +950,11 @@ async function getOrCreateSnapshot(bashPath) {
   return (await capture.result)?.file ?? null;
 }
 async function disposeShellSnapshot() {
-  const pending5 = capture;
+  const pending6 = capture;
   capture = void 0;
-  if (!pending5) return;
-  pending5.owner.abort();
-  const snapshot2 = await pending5.result;
+  if (!pending6) return;
+  pending6.owner.abort();
+  const snapshot2 = await pending6.result;
   if (!snapshot2) return;
   process.removeListener("exit", snapshot2.remove);
   snapshot2.remove();
@@ -1018,6 +1055,117 @@ var init_ripgrep_path = __esm({
   }
 });
 
+// ../packages/contracts/plugin-manifest.ts
+function agentPluginSchemaStatus(value2) {
+  const schema2 = record(value2)?.$schema;
+  if (typeof schema2 !== "string") return "unrelated";
+  if (AGENT_PLUGIN_SCHEMAS.includes(schema2)) return "supported";
+  return schema2.startsWith(AGENT_PLUGIN_SCHEMA_PREFIX) ? "unsupported" : "unrelated";
+}
+function choosePluginManifest(read2) {
+  for (const candidate of PLUGIN_MANIFEST_CANDIDATES) {
+    const manifest = record(read2(candidate.path));
+    if (!manifest) continue;
+    if (candidate.format === "agent-plugins") {
+      const status = agentPluginSchemaStatus(manifest);
+      if (status === "unrelated") continue;
+      if (status === "unsupported") {
+        return { ...candidate, manifest, error: `unsupported Agent Plugins schema ${String(manifest.$schema)}; supported: ${AGENT_PLUGIN_SCHEMAS.join(", ")}` };
+      }
+    }
+    return { ...candidate, manifest };
+  }
+  return void 0;
+}
+function record(value2) {
+  return value2 && typeof value2 === "object" && !Array.isArray(value2) ? value2 : void 0;
+}
+var AGENT_PLUGIN_SCHEMAS, AGENT_PLUGIN_SCHEMA_PREFIX, PLUGIN_MANIFEST_CANDIDATES, PLUGIN_MARKETPLACE_CANDIDATES;
+var init_plugin_manifest = __esm({
+  "../packages/contracts/plugin-manifest.ts"() {
+    "use strict";
+    AGENT_PLUGIN_SCHEMAS = ["https://agent-plugins.org/schemas/1.0.0/plugin.schema.json"];
+    AGENT_PLUGIN_SCHEMA_PREFIX = "https://agent-plugins.org/schemas/";
+    PLUGIN_MANIFEST_CANDIDATES = [
+      { path: "plugin.json", format: "agent-plugins" },
+      { path: ".codex-plugin/plugin.json", format: "codex" },
+      { path: ".claude-plugin/plugin.json", format: "claude" },
+      { path: ".cursor-plugin/plugin.json", format: "cursor" }
+    ];
+    PLUGIN_MARKETPLACE_CANDIDATES = [
+      ".agents/plugins/marketplace.json",
+      ".agents/plugins/api_marketplace.json",
+      ".claude-plugin/marketplace.json",
+      ".cursor-plugin/marketplace.json"
+    ];
+  }
+});
+
+// ../packages/host/main/plugins/manifest-file.ts
+function parse(raw) {
+  try {
+    return JSON.parse(raw.replace(/^\uFEFF/, ""));
+  } catch {
+    return void 0;
+  }
+}
+function pluginFileReader(pluginRoot) {
+  const seen = /* @__PURE__ */ new Map();
+  return (relative) => {
+    if (!seen.has(relative)) {
+      const file = import_node_path7.default.join(pluginRoot, relative);
+      let value2;
+      if (import_node_fs7.default.existsSync(file)) {
+        try {
+          value2 = parse(import_node_fs7.default.readFileSync(file, "utf8"));
+        } catch {
+          value2 = void 0;
+        }
+      }
+      seen.set(relative, value2);
+    }
+    return seen.get(relative);
+  };
+}
+function findPluginManifest(pluginRoot, read2 = pluginFileReader(pluginRoot)) {
+  const choice = choosePluginManifest(read2);
+  return choice && { ...choice, file: import_node_path7.default.join(pluginRoot, choice.path) };
+}
+function pluginManifestObject(pluginRoot) {
+  const choice = findPluginManifest(pluginRoot);
+  return choice && !choice.error ? choice.manifest : void 0;
+}
+async function pluginManifestObjectAsync(pluginRoot) {
+  const values2 = /* @__PURE__ */ new Map();
+  for (const candidate of PLUGIN_MANIFEST_CANDIDATES) {
+    const file = import_node_path7.default.join(pluginRoot, candidate.path);
+    if (!import_node_fs7.default.existsSync(import_node_path7.default.dirname(file))) continue;
+    values2.set(candidate.path, parse(await import_node_fs7.default.promises.readFile(file, "utf8").catch(() => "")));
+    const choice = choosePluginManifest((relative) => values2.get(relative));
+    if (choice) return choice.error ? void 0 : choice.manifest;
+  }
+  return void 0;
+}
+function hasPluginManifest(pluginRoot) {
+  return PLUGIN_MANIFEST_CANDIDATES.some((c) => import_node_fs7.default.existsSync(import_node_path7.default.join(pluginRoot, c.path)));
+}
+function findMarketplaceFile(root) {
+  for (const relative of PLUGIN_MARKETPLACE_CANDIDATES) {
+    const file = import_node_path7.default.join(root, relative);
+    if (import_node_fs7.default.existsSync(file)) return file;
+  }
+  return void 0;
+}
+var import_node_fs7, import_node_path7;
+var init_manifest_file = __esm({
+  "../packages/host/main/plugins/manifest-file.ts"() {
+    "use strict";
+    import_node_fs7 = __toESM(require("node:fs"), 1);
+    import_node_path7 = __toESM(require("node:path"), 1);
+    init_plugin_manifest();
+  }
+});
+
 // ../packages/host/main/plugins/scan.ts
 async function read(file) {
   try {
@@ -1026,13 +1174,14 @@ async function read(file) {
     return null;
   }
 }
-var import_promises2, import_node_os3, import_node_path7, PluginScan;
+var import_promises2, import_node_os3, import_node_path8, PluginScan;
 var init_scan = __esm({
   "../packages/host/main/plugins/scan.ts"() {
     "use strict";
     import_promises2 = __toESM(require("node:fs/promises"), 1);
     import_node_os3 = __toESM(require("node:os"), 1);
-    import_node_path7 = __toESM(require("node:path"), 1);
+    import_node_path8 = __toESM(require("node:path"), 1);
+    init_manifest_file();
     PluginScan = class {
       constructor(signal) {
         this.signal = signal;
@@ -1042,12 +1191,12 @@ var init_scan = __esm({
       markets = /* @__PURE__ */ new Map();
       manifests = /* @__PURE__ */ new Map();
       async index(market) {
-        this.known ??= read(import_node_path7.default.join(import_node_os3.default.homedir(), ".claude", "plugins", "known_marketplaces.json"));
+        this.known ??= read(import_node_path8.default.join(import_node_os3.default.homedir(), ".claude", "plugins", "known_marketplaces.json"));
         const root = (await this.known)?.[market]?.installLocation;
         this.signal?.throwIfAborted();
         const entries2 = /* @__PURE__ */ new Map();
         if (typeof root !== "string") return entries2;
-        const catalog = await read(import_node_path7.default.join(root, ".claude-plugin", "marketplace.json"));
+        const catalog = await read(findMarketplaceFile(root) ?? "");
         for (const entry of Array.isArray(catalog?.plugins) ? catalog.plugins : []) {
           if (typeof entry?.name === "string" && !entries2.has(entry.name)) entries2.set(entry.name, entry);
         }
@@ -1065,53 +1214,6 @@ var init_scan = __esm({
         return result;
       }
     };
-  }
-});
-
-// ../packages/host/main/json-settings.ts
-function readJsonObject(file) {
-  let raw;
-  try {
-    raw = import_node_fs7.default.readFileSync(file, "utf8");
-  } catch (error) {
-    if (error.code === "ENOENT") return {};
-    throw error;
-  }
-  try {
-    const parsed = JSON.parse(raw.replace(/^\uFEFF/, ""));
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed;
-  } catch {
-  }
-  throw new Error("Expected a JSON object in " + import_node_path8.default.basename(file));
-}
-function writeJsonAtomic(file, value2) {
-  import_node_fs7.default.mkdirSync(import_node_path8.default.dirname(file), { recursive: true });
-  const target = import_node_fs7.default.lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink() ? import_node_fs7.default.realpathSync(file) : file;
-  const tmp = target + "." + (0, import_node_crypto2.randomUUID)() + ".tmp";
-  const json = JSON.stringify(value2, null, 2);
-  const fd = import_node_fs7.default.openSync(tmp, "wx", 384);
-  try {
-    try {
-      import_node_fs7.default.writeFileSync(fd, json);
-    } finally {
-      import_node_fs7.default.closeSync(fd);
-    }
-    import_node_fs7.default.renameSync(tmp, target);
-  } catch (error) {
-    try {
-      import_node_fs7.default.unlinkSync(tmp);
-    } catch {
-    }
-    throw error;
-  }
-}
-var import_node_fs7, import_node_path8, import_node_crypto2;
-var init_json_settings = __esm({
-  "../packages/host/main/json-settings.ts"() {
-    "use strict";
-    import_node_fs7 = __toESM(require("node:fs"), 1);
-    import_node_path8 = __toESM(require("node:path"), 1);
-    import_node_crypto2 = require("node:crypto");
   }
 });
 
@@ -2082,14 +2184,14 @@ var require_foldFlowLines = __commonJS({
     var FOLD_FLOW = "flow";
     var FOLD_BLOCK = "block";
     var FOLD_QUOTED = "quoted";
-    function foldFlowLines(text4, indent, mode = "flow", { indentAtStart, lineWidth = 80, minContentWidth = 20, onFold, onOverflow } = {}) {
+    function foldFlowLines(text5, indent, mode = "flow", { indentAtStart, lineWidth = 80, minContentWidth = 20, onFold, onOverflow } = {}) {
       if (!lineWidth || lineWidth < 0)
-        return text4;
+        return text5;
       if (lineWidth < minContentWidth)
         minContentWidth = 0;
       const endStep = Math.max(1 + minContentWidth, 1 + lineWidth - indent.length);
-      if (text4.length <= endStep)
-        return text4;
+      if (text5.length <= endStep)
+        return text5;
       const folds = [];
       const escapedFolds = {};
       let end = lineWidth - indent.length;
@@ -2106,14 +2208,14 @@ var require_foldFlowLines = __commonJS({
       let escStart = -1;
       let escEnd = -1;
       if (mode === FOLD_BLOCK) {
-        i = consumeMoreIndentedLines(text4, i, indent.length);
+        i = consumeMoreIndentedLines(text5, i, indent.length);
         if (i !== -1)
           end = i + endStep;
       }
-      for (let ch; ch = text4[i += 1]; ) {
+      for (let ch; ch = text5[i += 1]; ) {
         if (mode === FOLD_QUOTED && ch === "\\") {
           escStart = i;
-          switch (text4[i + 1]) {
+          switch (text5[i + 1]) {
             case "x":
               i += 3;
               break;
@@ -2130,12 +2232,12 @@ var require_foldFlowLines = __commonJS({
         }
         if (ch === "\n") {
           if (mode === FOLD_BLOCK)
-            i = consumeMoreIndentedLines(text4, i, indent.length);
+            i = consumeMoreIndentedLines(text5, i, indent.length);
           end = i + indent.length + endStep;
           split = void 0;
         } else {
           if (ch === " " && prev && prev !== " " && prev !== "\n" && prev !== "	") {
-            const next = text4[i + 1];
+            const next = text5[i + 1];
             if (next && next !== " " && next !== "\n" && next !== "	")
               split = i;
           }
@@ -2147,12 +2249,12 @@ var require_foldFlowLines = __commonJS({
             } else if (mode === FOLD_QUOTED) {
               while (prev === " " || prev === "	") {
                 prev = ch;
-                ch = text4[i += 1];
+                ch = text5[i += 1];
                 overflow = true;
               }
               const j = i > escEnd + 1 ? i - 2 : escStart - 1;
               if (escapedFolds[j])
-                return text4;
+                return text5;
               folds.push(j);
               escapedFolds[j] = true;
               end = j + endStep;
@@ -2167,39 +2269,39 @@ var require_foldFlowLines = __commonJS({
       if (overflow && onOverflow)
         onOverflow();
       if (folds.length === 0)
-        return text4;
+        return text5;
       if (onFold)
         onFold();
-      let res = text4.slice(0, folds[0]);
+      let res = text5.slice(0, folds[0]);
       for (let i2 = 0; i2 < folds.length; ++i2) {
         const fold = folds[i2];
-        const end2 = folds[i2 + 1] || text4.length;
+        const end2 = folds[i2 + 1] || text5.length;
         if (fold === 0)
           res = `
-${indent}${text4.slice(0, end2)}`;
+${indent}${text5.slice(0, end2)}`;
         else {
           if (mode === FOLD_QUOTED && escapedFolds[fold])
-            res += `${text4[fold]}\\`;
+            res += `${text5[fold]}\\`;
           res += `
-${indent}${text4.slice(fold + 1, end2)}`;
+${indent}${text5.slice(fold + 1, end2)}`;
         }
       }
       return res;
     }
-    function consumeMoreIndentedLines(text4, i, indent) {
+    function consumeMoreIndentedLines(text5, i, indent) {
       let end = i;
       let start = i + 1;
-      let ch = text4[start];
+      let ch = text5[start];
       while (ch === " " || ch === "	") {
         if (i < start + indent) {
-          ch = text4[++i];
+          ch = text5[++i];
         } else {
           do {
-            ch = text4[++i];
+            ch = text5[++i];
           } while (ch && ch !== "\n");
           end = i;
           start = i + 1;
-          ch = text4[start];
+          ch = text5[start];
         }
       }
       return end;
@@ -4834,11 +4936,11 @@ var require_errors = __commonJS({
         if (end?.line === line && end.col > col) {
           count = Math.max(1, Math.min(end.col - col, 80 - ci));
         }
-        const pointer = " ".repeat(ci) + "^".repeat(count);
+        const pointer2 = " ".repeat(ci) + "^".repeat(count);
         error.message += `:
 
 ${lineStr}
-${pointer}
+${pointer2}
 `;
       }
     };
@@ -7996,14 +8098,14 @@ var require_parser = __commonJS({
             case "scalar":
             case "single-quoted-scalar":
             case "double-quoted-scalar": {
-              const fs85 = this.flowScalar(this.type);
+              const fs86 = this.flowScalar(this.type);
               if (atNextItem || it.value) {
-                map.items.push({ start, key: fs85, sep: [] });
+                map.items.push({ start, key: fs86, sep: [] });
                 this.onKeyLine = true;
               } else if (it.sep) {
-                this.stack.push(fs85);
+                this.stack.push(fs86);
               } else {
-                Object.assign(it, { key: fs85, sep: [] });
+                Object.assign(it, { key: fs86, sep: [] });
                 this.onKeyLine = true;
               }
               return;
@@ -8131,13 +8233,13 @@ var require_parser = __commonJS({
             case "scalar":
             case "single-quoted-scalar":
             case "double-quoted-scalar": {
-              const fs85 = this.flowScalar(this.type);
+              const fs86 = this.flowScalar(this.type);
               if (!it || it.value)
-                fc.items.push({ start: [], key: fs85, sep: [] });
+                fc.items.push({ start: [], key: fs86, sep: [] });
               else if (it.sep)
-                this.stack.push(fs85);
+                this.stack.push(fs86);
               else
-                Object.assign(it, { key: fs85, sep: [] });
+                Object.assign(it, { key: fs86, sep: [] });
               return;
             }
             case "flow-map-end":
@@ -8345,7 +8447,7 @@ var require_public_api = __commonJS({
       }
       return doc;
     }
-    function parse(src, reviver, options) {
+    function parse2(src, reviver, options) {
       let _reviver = void 0;
       if (typeof reviver === "function") {
         _reviver = reviver;
@@ -8386,7 +8488,7 @@ var require_public_api = __commonJS({
         return value2.toString(options);
       return new Document.Document(value2, _replacer, options).toString(options);
     }
-    exports2.parse = parse;
+    exports2.parse = parse2;
     exports2.parseAllDocuments = parseAllDocuments;
     exports2.parseDocument = parseDocument;
     exports2.stringify = stringify;
@@ -8571,12 +8673,7 @@ function matchYamlField(fm, key2) {
   }
 }
 async function readPluginManifest(pluginRoot) {
-  const manifestPath = import_path.default.join(pluginRoot, ".claude-plugin", "plugin.json");
-  try {
-    return JSON.parse((await import_fs.default.promises.readFile(manifestPath, "utf-8")).replace(/^\uFEFF/, ""));
-  } catch {
-    return null;
-  }
+  return await pluginManifestObjectAsync(pluginRoot) ?? null;
 }
 function readMarketplacePluginEntry(pluginName, marketplace) {
   return new PluginScan().entry(pluginName, marketplace);
@@ -8624,10 +8721,7 @@ async function readEffectivePluginManifest(pluginRoot, pluginName, marketplace, 
 function readEffectivePluginManifestSync(pluginRoot, pluginName, marketplace) {
   let manifest = null;
   let entry = null;
-  try {
-    manifest = readJsonObject(import_path.default.join(pluginRoot, ".claude-plugin", "plugin.json"));
-  } catch {
-  }
+  manifest = pluginManifestObject(pluginRoot) ?? null;
   if (marketplace && marketplace !== "local") {
     try {
       const known = JSON.parse(import_fs.default.readFileSync(
@@ -8636,7 +8730,7 @@ function readEffectivePluginManifestSync(pluginRoot, pluginName, marketplace) {
       ));
       const root = known?.[marketplace]?.installLocation;
       if (typeof root === "string") {
-        const catalog = JSON.parse(import_fs.default.readFileSync(import_path.default.join(root, ".claude-plugin", "marketplace.json"), "utf-8"));
+        const catalog = JSON.parse(import_fs.default.readFileSync(findMarketplaceFile(root) ?? "", "utf-8"));
         const match = Array.isArray(catalog?.plugins) ? catalog.plugins.find((candidate) => candidate?.name === pluginName) : null;
         if (match && typeof match === "object" && !Array.isArray(match)) entry = match;
       }
@@ -8647,7 +8741,7 @@ function readEffectivePluginManifestSync(pluginRoot, pluginName, marketplace) {
 }
 function pluginSkillRefs(root, manifest) {
   const defaultSkills = import_path.default.join(root, "skills");
-  const marketplaceRootSource = import_fs.default.existsSync(import_path.default.join(root, ".claude-plugin", "marketplace.json"));
+  const marketplaceRootSource = findMarketplaceFile(root) !== void 0;
   const declared = typeof manifest.skills === "string" ? [manifest.skills] : manifest.skills;
   const skillsRefs = [
     ...import_fs.default.existsSync(defaultSkills) && !(marketplaceRootSource && manifest.skills !== void 0) ? ["skills"] : [],
@@ -8845,7 +8939,7 @@ var init_plugin_helpers = __esm({
     init_scan();
     import_fs = __toESM(require("fs"), 1);
     import_path = __toESM(require("path"), 1);
-    init_json_settings();
+    init_manifest_file();
     import_os = __toESM(require("os"), 1);
     import_yaml = __toESM(require_dist(), 1);
     FM_CACHE_CAP = 200;
@@ -8995,23 +9089,23 @@ var init_warm_search = __esm({
             }
           }
           const answer = this.header;
-          const pending5 = this.pending.get(answer.id);
+          const pending6 = this.pending.get(answer.id);
           const count = Math.min(chunk.length - offset, answer.stdoutLen - this.buffered);
-          if (pending5 && count) this.chunks.push(chunk.subarray(offset, offset + count));
+          if (pending6 && count) this.chunks.push(chunk.subarray(offset, offset + count));
           offset += count;
           this.buffered += count;
           if (this.buffered < answer.stdoutLen) return;
-          if (pending5 && answer.stdoutLen) answer.stdout = Buffer.concat(this.chunks, answer.stdoutLen);
+          if (pending6 && answer.stdoutLen) answer.stdout = Buffer.concat(this.chunks, answer.stdoutLen);
           this.chunks = [];
           this.buffered = 0;
           this.header = null;
-          if (!pending5) continue;
+          if (!pending6) continue;
           if (answer.progress === true) {
-            pending5.progress?.();
+            pending6.progress?.();
             continue;
           }
           this.pending.delete(answer.id);
-          pending5.settle(answer);
+          pending6.settle(answer);
         }
       }
       /** ripgrep's output for `args`, or null when ripgrep must run. */
@@ -9022,12 +9116,12 @@ var init_warm_search = __esm({
         const child = this.child;
         const id = this.nextId++;
         const stop = (timedOut) => {
-          const pending5 = this.pending.get(id);
-          if (!pending5) return;
+          const pending6 = this.pending.get(id);
+          if (!pending6) return;
           this.pending.delete(id);
           child.stdin?.write(`${JSON.stringify({ id, cancel: true })}
 `);
-          pending5.settle({ id, code: timedOut ? 2 : 1, stdoutLen: 0, timedOut });
+          pending6.settle({ id, code: timedOut ? 2 : 1, stdoutLen: 0, timedOut });
           if (timedOut && !this.pending.size && this.child === child) this.dispose();
         };
         const onAbort = () => {
@@ -9340,6 +9434,82 @@ var init_host_compat = __esm({
   }
 });
 
+// ../packages/contracts/page-events.ts
+function emitPageEvent(target, channel, ...args) {
+  target.send(channel, ...args);
+}
+function pageEventFrame(channel, ...args) {
+  return { kind: "event", channel, args };
+}
+function pageEventSender(target) {
+  return (channel, ...args) => target.send(channel, ...args);
+}
+function tabEventPublisher(target, tabId) {
+  return (channel, ...args) => target.send(channel, tabId, ...args);
+}
+var init_page_events = __esm({
+  "../packages/contracts/page-events.ts"() {
+    "use strict";
+  }
+});
+
+// ../packages/client/transport/wire-versions.ts
+function peerWire(value2) {
+  if (value2 === void 0 || value2 === null) return 1;
+  if (typeof value2 === "string" && /^[1-9][0-9]{0,8}$/.test(value2)) return Number(value2);
+  return typeof value2 === "number" && Number.isSafeInteger(value2) && value2 >= 1 ? value2 : null;
+}
+function wireRefusalPrefix(channel) {
+  return `Bridge ${channel} wire `;
+}
+function refused(channel, theirs, reason) {
+  const oldest = WIRE_OLDEST[channel], newest = WIRE[channel];
+  const speaks = oldest === newest ? `${newest}` : `${oldest}-${newest}`;
+  return {
+    ok: false,
+    refusal: { kind: "wire-refused", channel, oldest, newest, theirs, message: `${wireRefusalPrefix(channel)}${speaks} cannot talk to a peer that ${reason}. Update the older side.` }
+  };
+}
+function readWireAnswer(channel, answered) {
+  const theirs = peerWire(answered);
+  if (theirs === null) return refused(channel, answered, `answered wire ${JSON.stringify(answered)}`);
+  if (theirs < WIRE_OLDEST[channel] || theirs > WIRE[channel]) return refused(channel, answered, `answered wire ${theirs}`);
+  return { ok: true, version: theirs };
+}
+function readWireRefusal(value2) {
+  const r = value2;
+  return r && r.kind === "wire-refused" && typeof r.channel === "string" && r.channel in WIRE && typeof r.message === "string" && typeof r.oldest === "number" && typeof r.newest === "number" ? r : null;
+}
+var WIRE, WIRE_OLDEST, WIRE_HEADER;
+var init_wire_versions = __esm({
+  "../packages/client/transport/wire-versions.ts"() {
+    "use strict";
+    WIRE = {
+      /** The session socket (client library <-> server). */
+      session: 1,
+      /** The browser workspace socket (page <-> workspace host). */
+      workspace: 1,
+      /** The dashboard feed socket. */
+      dashboard: 1,
+      /** A dashboard console socket. */
+      console: 1,
+      /** The Bridge HTTP API (`X-Bridge-Wire` on a request and its answer). */
+      http: 1,
+      /** KaminIDE host <-> page IPC: one bundle, so the number is only reported. */
+      page: 1
+    };
+    WIRE_OLDEST = {
+      session: 1,
+      workspace: 1,
+      dashboard: 1,
+      console: 1,
+      http: 1,
+      page: 1
+    };
+    WIRE_HEADER = "X-Bridge-Wire";
+  }
+});
+
 // ../packages/contracts/shell-limits.ts
 function shellTimeoutMs(timeout, deadline2, now = Date.now()) {
   const requested = typeof timeout === "number" && Number.isFinite(timeout) ? Math.max(1, Math.min(timeout, SHELL_MAX_MS)) : SHELL_DEFAULT_MS;
@@ -9461,6 +9631,437 @@ var init_todo_view = __esm({
   }
 });
 
+// ../packages/client/transport/workspace-routes.ts
+var WORKSPACE_ROUTES;
+var init_workspace_routes = __esm({
+  "../packages/client/transport/workspace-routes.ts"() {
+    "use strict";
+    WORKSPACE_ROUTES = {
+      "workspace.session": { method: "GET", path: "/auth/session", host: "workspace" },
+      "workspace.login": { method: "POST", path: "/auth/login", host: "workspace" },
+      "workspace.logout": { method: "POST", path: "/auth/logout", host: "workspace" },
+      "workspace.preview.state": { method: "GET", path: "/preview/state", host: "workspace" },
+      "workspace.preview.unmount": { method: "POST", path: "/preview/unmount", host: "workspace" }
+    };
+  }
+});
+
+// ../packages/client/transport/http-routes.ts
+function routeTarget(name, ...[params, query]) {
+  const route = HTTP_ROUTES[name];
+  const filled = route.path.replace(/:([A-Za-z]+)/g, (_, key2) => {
+    const value2 = params?.[key2];
+    if (value2 === void 0) throw new Error(`Route ${name} needs ${key2}`);
+    return encodeURIComponent(value2);
+  });
+  const text5 = Object.entries(query ?? {}).filter((entry) => entry[1] !== void 0).map(([key2, value2]) => `${encodeURIComponent(key2)}=${encodeURIComponent(String(value2))}`).join("&");
+  return { method: route.method, path: text5 ? `${filled}?${text5}` : filled };
+}
+var get, post, HTTP_ROUTES;
+var init_http_routes = __esm({
+  "../packages/client/transport/http-routes.ts"() {
+    "use strict";
+    init_workspace_routes();
+    get = (path93) => ({ method: "GET", path: path93 });
+    post = (path93) => ({ method: "POST", path: path93 });
+    HTTP_ROUTES = {
+      // Dashboard sign-in
+      "dashboard.session": get("/api/dashboard/auth/session"),
+      "dashboard.login": post("/api/dashboard/auth/login"),
+      "dashboard.logout": post("/api/dashboard/auth/logout"),
+      // Server state
+      "server.version": get("/api/bridge-version"),
+      "server.health": get("/health"),
+      "download.check": get("/api/download/check"),
+      "dashboard.status": get("/api/dashboard/status"),
+      "dashboard.config": get("/api/dashboard/config"),
+      "dashboard.health.refresh": post("/api/dashboard/health/refresh"),
+      "dashboard.network.read": get("/api/dashboard/network-check"),
+      "dashboard.network.run": post("/api/dashboard/network-check"),
+      "dashboard.network.custom.read": get("/api/dashboard/network-check/custom"),
+      "dashboard.network.custom.run": post("/api/dashboard/network-check/custom"),
+      "dashboard.proxy.read": get("/api/dashboard/proxy-settings"),
+      "dashboard.proxy.update": { method: "PUT", path: "/api/dashboard/proxy-settings" },
+      "dashboard.proxy.reset": { method: "DELETE", path: "/api/dashboard/proxy-settings" },
+      "dashboard.proxy.cert": post("/api/dashboard/proxy-settings/cert"),
+      "dashboard.proxy.certInfo": get("/api/dashboard/proxy-settings/cert"),
+      // Engines and accounts
+      "dashboard.engines": get("/api/dashboard/engines"),
+      "dashboard.engine.set": { method: "PUT", path: "/api/dashboard/engines/:id" },
+      "engine.account": get("/api/engines/:id/account/status"),
+      "engine.limits": get("/api/engines/:id/account/limits"),
+      "engine.login": post("/api/engines/:id/account/login"),
+      "engine.login.cancel": post("/api/engines/:id/account/cancel"),
+      "engine.logout": post("/api/engines/:id/account/logout"),
+      "dashboard.account": get("/api/dashboard/account"),
+      "dashboard.usage": get("/api/dashboard/usage"),
+      "dashboard.auth-status": get("/api/dashboard/auth-status"),
+      "codex.limits": get("/api/dashboard/codex/limits"),
+      "codex.account": get("/api/dashboard/codex/account"),
+      "codex.login": post("/api/dashboard/codex/login"),
+      "codex.login.cancel": post("/api/dashboard/codex/login/cancel"),
+      "codex.logout": post("/api/dashboard/codex/logout"),
+      // Sessions, requests and statistics
+      "dashboard.sessions": get("/api/dashboard/sessions"),
+      "dashboard.session.kill": post("/api/dashboard/sessions/:id/kill"),
+      "dashboard.session.delete": { method: "DELETE", path: "/api/dashboard/sessions/:id" },
+      "dashboard.mcp-report": get("/api/dashboard/mcp-report"),
+      "dashboard.stats": get("/api/dashboard/stats"),
+      "dashboard.stats.timeseries": get("/api/dashboard/stats/timeseries"),
+      "dashboard.stats.users": get("/api/dashboard/stats/users-overview"),
+      "dashboard.requests": get("/api/dashboard/requests"),
+      "dashboard.requests.clear": { method: "DELETE", path: "/api/dashboard/requests" },
+      "dashboard.requests.delete": { method: "DELETE", path: "/api/dashboard/requests/filter" },
+      "dashboard.request": get("/api/dashboard/requests/:id"),
+      "dashboard.user-chat": get("/api/dashboard/user-chat/:user"),
+      "dashboard.users": get("/api/dashboard/users"),
+      "dashboard.user.requests": get("/api/dashboard/users/:user/requests"),
+      "dashboard.costs": get("/api/dashboard/costs"),
+      "dashboard.errors.count": get("/api/dashboard/errors/count"),
+      "dashboard.errors.timeseries": get("/api/dashboard/errors/timeseries"),
+      "dashboard.errors.recent": get("/api/dashboard/errors/recent"),
+      "dashboard.transcripts": get("/api/dashboard/transcripts"),
+      "dashboard.transcript": get("/api/dashboard/transcripts/:id"),
+      "conversation.delete": { method: "DELETE", path: "/api/conversations/:id" },
+      // API tokens
+      "tokens.list": get("/api/dashboard/tokens"),
+      "tokens.create": post("/api/dashboard/tokens"),
+      "tokens.resolve": post("/api/dashboard/tokens/resolve"),
+      "token.update": { method: "PATCH", path: "/api/dashboard/tokens/:id" },
+      "token.delete": { method: "DELETE", path: "/api/dashboard/tokens/:id" },
+      "token.sessions": get("/api/dashboard/tokens/:id/sessions"),
+      // Hooks
+      "hooks.library": get("/api/hooks/library"),
+      "hooks.log": get("/api/hooks/log"),
+      "hooks.log.clear": post("/api/hooks/log/clear"),
+      "hooks.active": get("/api/hooks/active/:sessionId"),
+      "hooks.test": post("/api/hooks/test"),
+      "hooks.emit": post("/api/hooks/emit/:event"),
+      // Customization sync, by the token's hash
+      "sync.user": post("/api/sync/:tokenId/user"),
+      "sync.project": post("/api/sync/:tokenId/project"),
+      "sync.remove": { method: "DELETE", path: "/api/sync/:tokenId" },
+      // Browser workspace host
+      ...WORKSPACE_ROUTES
+    };
+  }
+});
+
+// ../packages/client/transport/http-wire.ts
+function runtimeFetch() {
+  return (url, init) => {
+    const fetch2 = globalThis.fetch;
+    if (!fetch2) return Promise.reject(new Error("This runtime has no fetch; pass one"));
+    return fetch2(url, init);
+  };
+}
+function bridgeHttpBase(serverUrl) {
+  return serverUrl.trim().replace(/^ws/i, "http").replace(/\/+$/, "").replace(/\/ws(?:\/[a-z]+)?$/, "").replace(/\/\/localhost(?=[:/]|$)/i, "//127.0.0.1");
+}
+function deadline(ms, ...signals) {
+  const controller = new AbortController();
+  const sources = signals.filter((signal) => signal !== void 0);
+  let expired = false;
+  const clear = () => {
+    clearTimeout(timer);
+    for (const signal of sources) signal.removeEventListener("abort", abort);
+  };
+  const abort = () => {
+    clear();
+    controller.abort();
+  };
+  const timer = setTimeout(() => {
+    expired = true;
+    abort();
+  }, ms);
+  timer.unref?.();
+  if (sources.some((signal) => signal.aborted)) abort();
+  else for (const signal of sources) signal.addEventListener("abort", abort, { once: true });
+  return { signal: controller.signal, timedOut: () => expired, clear };
+}
+function boundedBy(response, limit) {
+  const body = response.body;
+  if (!body) {
+    limit.clear();
+    return response;
+  }
+  return {
+    ok: response.ok,
+    status: response.status,
+    headers: response.headers,
+    body: {
+      getReader: () => {
+        const reader = body.getReader();
+        return {
+          read: async () => {
+            try {
+              const next = await reader.read();
+              if (next.done) limit.clear();
+              return next;
+            } catch (error) {
+              limit.clear();
+              throw error;
+            }
+          },
+          cancel: async () => {
+            limit.clear();
+            await reader.cancel();
+          }
+        };
+      }
+    },
+    text: async () => {
+      try {
+        return await response.text();
+      } finally {
+        limit.clear();
+      }
+    }
+  };
+}
+async function responseText(response, maxBytes) {
+  if (!maxBytes || !response.body) return response.text();
+  const reader = response.body.getReader();
+  const decoder2 = new TextDecoder();
+  let text5 = "";
+  let size = 0;
+  try {
+    for (; ; ) {
+      const next = await reader.read();
+      if (next.done || !next.value) return text5 + decoder2.decode();
+      size += next.value.byteLength;
+      if (size > maxBytes) throw new Error(TOO_LARGE);
+      text5 += decoder2.decode(next.value, { stream: true });
+    }
+  } finally {
+    await reader.cancel().catch(() => {
+    });
+  }
+}
+function withSyncAuthorization(path93, init, token) {
+  if (!path93.startsWith("/api/sync/") || !token) return init;
+  return { ...init, headers: { ...init?.headers ?? {}, Authorization: `Bearer ${token}` } };
+}
+var TOO_LARGE;
+var init_http_wire = __esm({
+  "../packages/client/transport/http-wire.ts"() {
+    "use strict";
+    TOO_LARGE = "Bridge response exceeds the browser limit";
+  }
+});
+
+// ../packages/client/transport/http-client.ts
+var HttpError, HttpClient;
+var init_http_client = __esm({
+  "../packages/client/transport/http-client.ts"() {
+    "use strict";
+    init_wire_versions();
+    init_http_wire();
+    HttpError = class extends Error {
+      constructor(reason, message, status = 0, body = null, options) {
+        super(message, options);
+        this.reason = reason;
+        this.status = status;
+        this.body = body;
+      }
+      reason;
+      status;
+      body;
+      name = "HttpError";
+    };
+    HttpClient = class {
+      constructor(origin, token, options = {}) {
+        this.token = token;
+        this.options = options;
+        this.base = new URL(origin);
+        if (!["http:", "https:"].includes(this.base.protocol) || this.base.username || this.base.password) throw new Error("Invalid Bridge HTTP origin");
+        this.fetch = options.fetch ?? runtimeFetch();
+      }
+      token;
+      options;
+      base;
+      fetch;
+      /** The absolute URL of `route`. */
+      target(route) {
+        const pinned = this.options.pinned;
+        if (pinned && (!route.startsWith("/") || route.startsWith("//") || route.includes("\\"))) throw new Error("Expected a relative Bridge API path");
+        const url = new URL(`${this.base.href.replace(/\/$/, "")}${route}`);
+        if (pinned && url.origin !== this.base.origin) throw new Error("Bridge HTTP origin is pinned");
+        return url.href;
+      }
+      /** The response of `route`; `timeoutMs`, the request's own signal and the
+       *  caller's `signal` bound it until its body is read, and every listener
+       *  and timer goes when the body ends, fails or is cancelled. The request's
+       *  `redirect` is kept; a pinned origin always refuses redirects. */
+      async fetchResponse(route, init, timeoutMs = this.options.timeoutMs ?? 8e3, signal) {
+        const authenticated = withSyncAuthorization(route, init, this.token);
+        const bearer = this.options.bearer?.();
+        const headers = {
+          // Every request names this client's HTTP wire; the server echoes the agreed one.
+          [WIRE_HEADER]: String(WIRE.http),
+          ...typeof authenticated?.body === "string" ? { "Content-Type": "application/json" } : {},
+          ...bearer ? { Authorization: `Bearer ${bearer}` } : {},
+          ...authenticated?.headers ?? {}
+        };
+        const redirect = this.options.pinned ? "error" : authenticated?.redirect;
+        const limit = deadline(timeoutMs, authenticated?.signal, signal);
+        try {
+          const response = await this.fetch(this.target(route), {
+            method: authenticated?.method ?? "GET",
+            ...authenticated?.body !== void 0 ? { body: authenticated.body } : {},
+            ...Object.keys(headers).length ? { headers } : {},
+            signal: limit.signal,
+            ...redirect ? { redirect } : {},
+            ...this.options.session ? { credentials: "same-origin", cache: "no-store" } : {}
+          });
+          const echoed = response.headers?.get?.(WIRE_HEADER) ?? null;
+          const wire = echoed === null ? null : readWireAnswer("http", echoed);
+          if (wire && !wire.ok) {
+            void response.body?.getReader().cancel().catch(() => {
+            });
+            throw new HttpError("wire", wire.refusal.message, response.status, wire.refusal);
+          }
+          return boundedBy(response, limit);
+        } catch (error) {
+          limit.clear();
+          throw error;
+        }
+      }
+      /** `route` read whole: its JSON, or its text when it is not JSON. An error
+       *  status is an answer, not a failure; a failure to get one throws an
+       *  HttpError (`timeout`, `aborted`, `too-large` or `transport`). */
+      async request(route, init, signal, timeoutMs) {
+        let response;
+        let text5;
+        try {
+          response = await this.fetchResponse(route, init, timeoutMs, signal);
+          text5 = await responseText(response, this.options.maxBytes);
+        } catch (error) {
+          if (error instanceof HttpError) throw error;
+          const message = error instanceof Error ? error.message : String(error);
+          const reason = signal?.aborted || init?.signal?.aborted ? "aborted" : error?.name === "AbortError" ? "timeout" : message === TOO_LARGE ? "too-large" : "transport";
+          throw new HttpError(reason, message, 0, null, { cause: error });
+        }
+        let data = null;
+        try {
+          data = text5 ? JSON.parse(text5) : null;
+        } catch {
+          data = text5;
+        }
+        const refused2 = response.ok ? null : readWireRefusal(data?.wireRefused);
+        if (refused2) throw new HttpError("wire", refused2.message, response.status, refused2);
+        return { ok: response.ok, status: response.status, data };
+      }
+      /** request() that never throws: a transport failure is `status: 0` with its reason. */
+      async serverFetch(route, init, signal) {
+        try {
+          return await this.request(route, init, signal);
+        } catch (error) {
+          const reason = this.options.pinned ? "Bridge server request failed" : error instanceof Error ? error.message : String(error);
+          return { ok: false, status: 0, data: null, error: reason };
+        }
+      }
+    };
+  }
+});
+
+// ../packages/client/transport/http.ts
+function bridgeToken(data, asked) {
+  const token = data;
+  if (!token || token.name !== void 0 && !isText(token.name) || !isText(token.token) || !token.token) return null;
+  return {
+    name: token.name ?? asked,
+    token: token.token,
+    ...isText(token.id) ? { id: token.id } : {},
+    ...isText(token.createdAt) ? { createdAt: token.createdAt } : {}
+  };
+}
+function serverVersionOf(data) {
+  const answer = data;
+  if (!answer || !isText(answer.version) || !answer.version) return null;
+  return {
+    version: answer.version,
+    ...typeof answer.installerAvailable === "boolean" ? { installerAvailable: answer.installerAvailable } : {},
+    ...isText(answer.installerName) || answer.installerName === null ? { installerName: answer.installerName } : {},
+    ...isText(answer.feedUrl) ? { feedUrl: answer.feedUrl } : {}
+  };
+}
+function errorText(answer) {
+  const said = answer.data?.error;
+  return isText(said) && said ? said : `HTTP ${answer.status}`;
+}
+var isText, BridgeHttp;
+var init_http = __esm({
+  "../packages/client/transport/http.ts"() {
+    "use strict";
+    init_http_routes();
+    init_http_client();
+    init_http_wire();
+    init_http_client();
+    isText = (value2) => typeof value2 === "string";
+    BridgeHttp = class extends HttpClient {
+      /** The request of a declared route (./http-routes.ts). */
+      routeRequest(name, call) {
+        const { method, path: path93 } = routeTarget(name, ...[call.params, call.query]);
+        const body = call.form ?? call.body ?? (call.json === void 0 ? void 0 : JSON.stringify(call.json));
+        return {
+          path: path93,
+          init: {
+            method,
+            ...body !== void 0 ? { body } : {},
+            ...call.headers ? { headers: call.headers } : {},
+            ...call.redirect ? { redirect: call.redirect } : {}
+          }
+        };
+      }
+      /** A declared route read whole, as request() reads one. */
+      call(name, ...[call]) {
+        const { path: path93, init } = this.routeRequest(name, call ?? {});
+        return this.request(path93, init, call?.signal, call?.timeoutMs);
+      }
+      /** A declared route's response, for a caller that reads its headers or streams its body. */
+      callResponse(name, ...[call]) {
+        const { path: path93, init } = this.routeRequest(name, call ?? {});
+        return this.fetchResponse(path93, init, call?.timeoutMs, call?.signal);
+      }
+      /** A token named `name` (the existing one when the name is taken). Throws an
+       *  HttpError: `status` with the server's error text and body, `invalid-answer`
+       *  when the answer is not a token, or why no answer came. */
+      async createToken(name, signal) {
+        const result = await this.call("tokens.create", { json: { name }, ...signal ? { signal } : {} });
+        if (!result.ok) throw new HttpError("status", errorText(result), result.status, result.data);
+        const token = bridgeToken(result.data, name);
+        if (!token) throw new HttpError("invalid-answer", "The server did not answer with a token", result.status, result.data);
+        return token;
+      }
+      /** Whose token `token` is: its id, or null when the server refuses it (a
+       *  redirect or a 4xx: revoked, unknown, sign-in off). Throws an HttpError when
+       *  no answer came or the server failed (5xx): that is not a refusal. */
+      async resolveToken(token, signal) {
+        const result = await this.call("tokens.resolve", { json: { token }, redirect: "manual", ...signal ? { signal } : {} });
+        if (result.status >= 300 && result.status < 500) return null;
+        if (!result.ok) throw new HttpError("status", errorText(result), result.status, result.data);
+        const id = result.data?.id;
+        return typeof id === "string" && id ? { id } : null;
+      }
+      /** The server's version, or null when neither route answers with one (the
+       *  legacy /health is asked second; a cancel ends the search). */
+      async serverVersion(signal) {
+        for (const route of ["server.version", "server.health"]) {
+          if (signal?.aborted) return null;
+          try {
+            const result = await this.call(route, signal ? { signal } : {});
+            const version2 = result.ok ? serverVersionOf(result.data) : null;
+            if (version2) return version2;
+          } catch {
+          }
+        }
+        return null;
+      }
+    };
+  }
+});
+
 // ../packages/contracts/commands.ts
 function shellCommand(shell2, disconnected = false) {
   const status = shell2.running ? disconnected ? "disconnected" : shell2.stopped ? "stopping" : "running" : shell2.stopped ? "stopped" : shell2.exitCode === 0 ? "completed" : "failed";
@@ -9495,8 +10096,8 @@ var init_commands = __esm({
 function backgroundShellId(input) {
   const raw = input.bash_id ?? input.shell_id ?? input.id;
   if (typeof raw === "number") return Number.isSafeInteger(raw) && raw >= 0 ? raw : null;
-  const text4 = typeof raw === "string" ? raw.trim() : "";
-  return /^\d{1,15}$/.test(text4) ? Number(text4) : null;
+  const text5 = typeof raw === "string" ? raw.trim() : "";
+  return /^\d{1,15}$/.test(text5) ? Number(text5) : null;
 }
 var BASH_ID_REQUIRED;
 var init_shell_background_id = __esm({
@@ -9568,17 +10169,175 @@ var init_shell_output_tail = __esm({
   }
 });
 
+// ../packages/host/main/mcp/json-schema-check.ts
+function object2(value2) {
+  return !!value2 && typeof value2 === "object" && !Array.isArray(value2);
+}
+function typeOf(value2) {
+  if (value2 === null) return "null";
+  if (Array.isArray(value2)) return "array";
+  return typeof value2;
+}
+function hasType(type, value2) {
+  switch (type) {
+    case "integer":
+      return Number.isInteger(value2);
+    case "number":
+      return typeof value2 === "number" && Number.isFinite(value2);
+    case "object":
+      return object2(value2);
+    default:
+      return typeOf(value2) === type;
+  }
+}
+function equal(a, b) {
+  if (a === b) return true;
+  if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((item, i) => equal(item, b[i]));
+  if (object2(a) && object2(b)) {
+    const keys = Object.keys(a);
+    return keys.length === Object.keys(b).length && keys.every((key2) => key2 in b && equal(a[key2], b[key2]));
+  }
+  return false;
+}
+function pointer(root, ref2) {
+  if (!ref2.startsWith("#")) return void 0;
+  const parts = ref2.slice(1).split("/").slice(1).map((part) => decodeURIComponent(part).replace(/~1/g, "/").replace(/~0/g, "~"));
+  return parts.reduce((node, part) => object2(node) || Array.isArray(node) ? node[part] : void 0, root);
+}
+function matches(pattern, text5) {
+  if (typeof pattern !== "string") return true;
+  try {
+    return new RegExp(pattern, "u").test(text5);
+  } catch {
+    return true;
+  }
+}
+function schemaMismatch(schema2, value2) {
+  return check(schema2, value2, "", schema2, 0);
+}
+function check(schema2, value2, path93, root, depth) {
+  if (schema2 === false) return `${path93 || "/"}: no value is allowed here`;
+  if (!object2(schema2) || depth > MAX_DEPTH) return void 0;
+  const at2 = path93 || "/";
+  const s = schema2;
+  const nested = (next, item, where = path93) => check(next, item, where, root, depth + 1);
+  if (typeof s.$ref === "string") {
+    const failed = nested(pointer(root, s.$ref), value2);
+    if (failed) return failed;
+  }
+  if (s.type !== void 0) {
+    const types = Array.isArray(s.type) ? s.type : [s.type];
+    if (!types.some((type) => hasType(type, value2))) return `${at2}: expected ${types.join(" or ")}, got ${typeOf(value2)}`;
+  }
+  if ("const" in s && !equal(s.const, value2)) return `${at2}: expected ${JSON.stringify(s.const)}`;
+  if (Array.isArray(s.enum) && !s.enum.some((option) => equal(option, value2))) return `${at2}: not one of the allowed values`;
+  if (typeof value2 === "number") {
+    if (typeof s.minimum === "number" && value2 < s.minimum) return `${at2}: below the minimum ${s.minimum}`;
+    if (typeof s.maximum === "number" && value2 > s.maximum) return `${at2}: above the maximum ${s.maximum}`;
+    if (typeof s.exclusiveMinimum === "number" && value2 <= s.exclusiveMinimum) return `${at2}: not above ${s.exclusiveMinimum}`;
+    if (typeof s.exclusiveMaximum === "number" && value2 >= s.exclusiveMaximum) return `${at2}: not below ${s.exclusiveMaximum}`;
+    if (typeof s.multipleOf === "number" && s.multipleOf > 0 && !Number.isInteger(value2 / s.multipleOf)) return `${at2}: not a multiple of ${s.multipleOf}`;
+  }
+  if (typeof value2 === "string") {
+    const length = [...value2].length;
+    if (typeof s.minLength === "number" && length < s.minLength) return `${at2}: shorter than ${s.minLength}`;
+    if (typeof s.maxLength === "number" && length > s.maxLength) return `${at2}: longer than ${s.maxLength}`;
+    if (!matches(s.pattern, value2)) return `${at2}: does not match ${s.pattern}`;
+  }
+  if (Array.isArray(value2)) {
+    if (typeof s.minItems === "number" && value2.length < s.minItems) return `${at2}: fewer than ${s.minItems} items`;
+    if (typeof s.maxItems === "number" && value2.length > s.maxItems) return `${at2}: more than ${s.maxItems} items`;
+    if (s.uniqueItems === true && value2.some((item, i) => value2.findIndex((other) => equal(other, item)) !== i)) return `${at2}: items are not unique`;
+    const prefix = Array.isArray(s.prefixItems) ? s.prefixItems : Array.isArray(s.items) ? s.items : [];
+    const rest = Array.isArray(s.items) ? s.additionalItems : s.items;
+    for (let i = 0; i < value2.length; i++) {
+      const failed = nested(i < prefix.length ? prefix[i] : rest, value2[i], `${path93}/${i}`);
+      if (failed) return failed;
+    }
+    if (s.contains !== void 0) {
+      const count = value2.filter((item) => !nested(s.contains, item)).length;
+      const least = typeof s.minContains === "number" ? s.minContains : 1;
+      if (count < least) return `${at2}: fewer than ${least} matching items`;
+      if (typeof s.maxContains === "number" && count > s.maxContains) return `${at2}: more than ${s.maxContains} matching items`;
+    }
+  }
+  if (object2(value2)) {
+    const keys = Object.keys(value2);
+    for (const key2 of Array.isArray(s.required) ? s.required : []) {
+      if (!(key2 in value2)) return `${at2}: missing required property "${key2}"`;
+    }
+    if (typeof s.minProperties === "number" && keys.length < s.minProperties) return `${at2}: fewer than ${s.minProperties} properties`;
+    if (typeof s.maxProperties === "number" && keys.length > s.maxProperties) return `${at2}: more than ${s.maxProperties} properties`;
+    const properties = object2(s.properties) ? s.properties : {};
+    const patterns = object2(s.patternProperties) ? s.patternProperties : {};
+    for (const key2 of keys) {
+      const where = `${path93}/${key2.replace(/~/g, "~0").replace(/\//g, "~1")}`;
+      if (s.propertyNames !== void 0) {
+        const failed = nested(s.propertyNames, key2, where);
+        if (failed) return failed;
+      }
+      let known = key2 in properties;
+      if (known) {
+        const failed = nested(properties[key2], value2[key2], where);
+        if (failed) return failed;
+      }
+      for (const [pattern, next] of Object.entries(patterns)) {
+        if (!matches(pattern, key2)) continue;
+        known = true;
+        const failed = nested(next, value2[key2], where);
+        if (failed) return failed;
+      }
+      if (!known && s.additionalProperties !== void 0) {
+        if (s.additionalProperties === false) return `${at2}: property "${key2}" is not allowed`;
+        const failed = nested(s.additionalProperties, value2[key2], where);
+        if (failed) return failed;
+      }
+    }
+    for (const [key2, needed] of Object.entries(object2(s.dependentRequired) ? s.dependentRequired : {})) {
+      const missing2 = key2 in value2 && Array.isArray(needed) ? needed.find((other) => !(other in value2)) : void 0;
+      if (missing2 !== void 0) return `${at2}: "${key2}" requires "${missing2}"`;
+    }
+  }
+  for (const part of Array.isArray(s.allOf) ? s.allOf : []) {
+    const failed = nested(part, value2);
+    if (failed) return failed;
+  }
+  if (Array.isArray(s.anyOf) && !s.anyOf.some((part) => !nested(part, value2))) return `${at2}: matches none of anyOf`;
+  if (Array.isArray(s.oneOf) && s.oneOf.filter((part) => !nested(part, value2)).length !== 1) return `${at2}: does not match exactly one of oneOf`;
+  if (s.not !== void 0 && !nested(s.not, value2)) return `${at2}: matches a schema it must not`;
+  if (s.if !== void 0) {
+    const branch = nested(s.if, value2) ? s.else : s.then;
+    const failed = branch === void 0 ? void 0 : nested(branch, value2);
+    if (failed) return failed;
+  }
+  return void 0;
+}
+var MAX_DEPTH;
+var init_json_schema_check = __esm({
+  "../packages/host/main/mcp/json-schema-check.ts"() {
+    "use strict";
+    MAX_DEPTH = 64;
+  }
+});
+
 // ../packages/host/main/mcp/tool-result.ts
-function textResult(text4) {
-  return { content: [{ type: "text", text: text4 }] };
+function textResult(text5) {
+  return { content: [{ type: "text", text: text5 }] };
 }
 function errorResult(message) {
   return { isError: true, content: [{ type: "text", text: message.startsWith("Error:") ? message : `Error: ${message}` }] };
 }
-function externalToolResult(value2) {
+function outputMismatch(value2, tool2) {
+  if (!tool2 || tool2.outputSchema === void 0 || value2.isError === true) return void 0;
+  if (value2.structuredContent === void 0) return `MCP tool "${tool2.name}" declares an output schema but returned no structured content`;
+  const failed = schemaMismatch(tool2.outputSchema, value2.structuredContent);
+  return failed && `MCP tool "${tool2.name}" returned structured content that breaks its output schema: ${failed}`;
+}
+function externalToolResult(value2, tool2) {
   if (value2 === void 0) return errorResult("MCP server returned no result");
   if (value2 && typeof value2 === "object" && "content" in value2 && Array.isArray(value2.content)) {
-    return value2;
+    const mismatch = outputMismatch(value2, tool2);
+    return mismatch ? errorResult(mismatch) : value2;
   }
   const result = textResult(typeof value2 === "string" ? value2 : JSON.stringify(value2));
   if (value2 && typeof value2 === "object" && "isError" in value2 && value2.isError === true) result.isError = true;
@@ -9587,6 +10346,7 @@ function externalToolResult(value2) {
 var init_tool_result = __esm({
   "../packages/host/main/mcp/tool-result.ts"() {
     "use strict";
+    init_json_schema_check();
   }
 });
 
@@ -9643,11 +10403,11 @@ function decodeTail(tail3) {
   while (start < tail3.length && start < 4 && (tail3[start] & 192) === 128) start++;
   return tail3.subarray(start).toString("utf8");
 }
-var import_node_crypto8, import_node_fs17, import_node_path17, import_node_string_decoder, INLINE_BYTES, HEAD_BYTES, TAIL_BYTES, FILE_CAP_BYTES, STALE_MS2, DIRECTORY_CAP_BYTES, activeFiles, StreamCapture;
+var import_node_crypto7, import_node_fs17, import_node_path17, import_node_string_decoder, INLINE_BYTES, HEAD_BYTES, TAIL_BYTES, FILE_CAP_BYTES, STALE_MS2, DIRECTORY_CAP_BYTES, activeFiles, StreamCapture;
 var init_shell_output = __esm({
   "../packages/host/main/mcp/tools/shell-output.ts"() {
     "use strict";
-    import_node_crypto8 = require("node:crypto");
+    import_node_crypto7 = require("node:crypto");
     import_node_fs17 = __toESM(require("node:fs"), 1);
     init_shell_storage();
     import_node_path17 = __toESM(require("node:path"), 1);
@@ -9716,7 +10476,7 @@ var init_shell_output = __esm({
         try {
           ensurePrivateDirectory(this.directory);
           sweepOutputDirectory(this.directory);
-          this.file = import_node_path17.default.join(this.directory, `${this.label}-${process.pid}-${(0, import_node_crypto8.randomBytes)(6).toString("hex")}.txt`);
+          this.file = import_node_path17.default.join(this.directory, `${this.label}-${process.pid}-${(0, import_node_crypto7.randomBytes)(6).toString("hex")}.txt`);
           this.fd = import_node_fs17.default.openSync(this.file, "wx", 384);
           activeFiles.add(this.file);
         } catch (err) {
@@ -9795,8 +10555,8 @@ ${decodeTail(tail3)}
 });
 
 // ../packages/host/main/mcp/tools/shell-foreground.ts
-function normalizeOutput(text4) {
-  return text4.replace(/^(?:[ \t]*\r?\n)+/, "").trimEnd();
+function normalizeOutput(text5) {
+  return text5.replace(/^(?:[ \t]*\r?\n)+/, "").trimEnd();
 }
 function runForegroundCommand(command, shell2, timeout, shellFlags = ["-c"], env4 = process.env, signal, onOutput, cwd, prestarted, label = "Command") {
   if (signal?.aborted)
@@ -9912,16 +10672,16 @@ function runForegroundCommand(command, shell2, timeout, shellFlags = ["-c"], env
     const liveStderr = new import_node_string_decoder2.StringDecoder("utf8");
     child.stdout?.on("data", (chunk) => {
       if (onOutput) {
-        const text4 = liveStdout.write(chunk);
-        if (text4) onOutput(text4);
+        const text5 = liveStdout.write(chunk);
+        if (text5) onOutput(text5);
       }
       drainTimer?.refresh();
       stdoutCapture.push(chunk);
     });
     child.stderr?.on("data", (chunk) => {
       if (onOutput) {
-        const text4 = liveStderr.write(chunk);
-        if (text4) onOutput(text4);
+        const text5 = liveStderr.write(chunk);
+        if (text5) onOutput(text5);
       }
       drainTimer?.refresh();
       stderrCapture.push(chunk);
@@ -9976,9 +10736,9 @@ function disposeBackgroundProcess(child) {
   if (child.exitCode == null && child.signalCode == null && !stopJob(child)) void endProcessTree(child);
 }
 function afterBackgroundDrain(child, finish) {
-  const pending5 = draining.get(child);
-  if (pending5) {
-    pending5.push(finish);
+  const pending6 = draining.get(child);
+  if (pending6) {
+    pending6.push(finish);
     return;
   }
   const pipes = [child.stdout, child.stderr].filter((pipe) => pipe && !pipe.readableEnded && !pipe.destroyed);
@@ -10469,6 +11229,30 @@ var init_owned_notices = __esm({
   }
 });
 
+// ../packages/contracts/attention.ts
+function attentionFor(occurrence) {
+  switch (occurrence.kind) {
+    case "question":
+    case "approval":
+      return "decision";
+    // The person stopped it: nothing to tell them.
+    case "turn-end":
+      return occurrence.status === "interrupted" ? null : "turn-ended";
+    case "session-lost":
+    case "connection-lost":
+      return "connection-lost";
+    case "background-task":
+      return occurrence.startedByPerson && occurrence.finished ? "task-finished" : null;
+    case "tool-call":
+      return null;
+  }
+}
+var init_attention = __esm({
+  "../packages/contracts/attention.ts"() {
+    "use strict";
+  }
+});
+
 // ../packages/host/main/notifications/toast-window.ts
 function setToastRouteHandler(handler2) {
   routeHandler = handler2;
@@ -10476,39 +11260,40 @@ function setToastRouteHandler(handler2) {
 function configureTransientNotice(fn) {
   transientNotice = fn;
 }
-function showPlain(severity, text4, ...items) {
-  if (severity === "error") return humanWindow.showErrorMessage(text4, ...items);
-  if (severity === "warning") return humanWindow.showWarningMessage(text4, ...items);
-  return humanWindow.showInformationMessage(text4, ...items);
+function showPlain(severity, text5, ...items) {
+  if (severity === "error") return humanWindow.showErrorMessage(text5, ...items);
+  if (severity === "warning") return humanWindow.showWarningMessage(text5, ...items);
+  return humanWindow.showInformationMessage(text5, ...items);
 }
-function showTimedNotice(severity, text4, durationMs) {
+function showTimedNotice(severity, text5, durationMs) {
   if (transientNotice && typeof durationMs === "number" && durationMs > 0) {
-    void transientNotice(text4, { severity, durationMs });
+    void transientNotice(text5, { severity, durationMs });
     return;
   }
-  void showPlain(severity, text4);
+  void showPlain(severity, text5);
 }
-function showOwnedNotice(owner2, severity, text4, items = [], durationMs) {
+function showOwnedNotice(owner2, severity, text5, items = [], durationMs) {
   const host = getOwnedNoticeHost();
-  if (!host) return Promise.resolve(showPlain(severity, text4, ...items));
+  if (!host) return Promise.resolve(showPlain(severity, text5, ...items));
   const waits = items.length > 0 && !durationMs;
   const notify = waits ? invokeHumanWait() : null;
   notify?.(true);
   const options = durationMs ? { severity, owner: owner2, durationMs } : { severity, owner: owner2 };
-  return host.show(text4, options, ...items).finally(() => notify?.(false));
+  return host.show(text5, options, ...items).finally(() => notify?.(false));
 }
 function toastOwner(opts) {
   return opts.kind === "question" ? tabConditionOwner(opts.tabId, "question", opts.requestId ?? "") : tabConditionOwner(opts.tabId, "finished");
 }
 function spawnToast(opts, forceOpts) {
   if (!forceOpts?.bypassEnabledGate && !notificationsEnabled()) return false;
-  const text4 = opts.title ? `${opts.title} \u2014 ${opts.message}` : opts.message;
+  if (!attentionFor(opts.kind === "question" ? { kind: "question" } : { kind: "turn-end", status: "completed" })) return false;
+  const text5 = opts.title ? `${opts.title} \u2014 ${opts.message}` : opts.message;
   const owner2 = toastOwner(opts);
   let shown;
   if (opts.kind === "question") {
-    shown = getOwnedNoticeHost() ? showOwnedNotice(owner2, "info", text4, ["Open"]) : humanWindow.showInformationMessage(text4, "Open");
+    shown = getOwnedNoticeHost() ? showOwnedNotice(owner2, "info", text5, ["Open"]) : humanWindow.showInformationMessage(text5, "Open");
   } else {
-    shown = getOwnedNoticeHost() ? showOwnedNotice(owner2, "info", text4, ["Open"], FINISHED_TOAST_MS) : transientNotice ? transientNotice(text4, { severity: "info", durationMs: FINISHED_TOAST_MS }, "Open") : humanWindow.showInformationMessage(text4, "Open");
+    shown = getOwnedNoticeHost() ? showOwnedNotice(owner2, "info", text5, ["Open"], FINISHED_TOAST_MS) : transientNotice ? transientNotice(text5, { severity: "info", durationMs: FINISHED_TOAST_MS }, "Open") : humanWindow.showInformationMessage(text5, "Open");
   }
   liveToasts.set(owner2, opts);
   const settled = () => {
@@ -10537,6 +11322,7 @@ var init_toast_window = __esm({
     init_human_window();
     init_session_activation();
     init_owned_notices();
+    init_attention();
     init_owned_notices();
     routeHandler = null;
     notificationsEnabled = () => true;
@@ -10615,7 +11401,7 @@ var init_publication_budget = __esm({
         let bytes = Buffer.byteLength(body);
         let count = bytes < SYNC_MAX_NODES * 2 ? 0 : nodes(data);
         if (bytes <= SYNC_MAX_BODY_BYTES && count <= SYNC_MAX_NODES) return body;
-        const pending5 = [];
+        const pending6 = [];
         for (const { skills, componentSources } of [data, ...Object.values(data.plugins ?? {})]) {
           if (!componentSources) continue;
           for (const keys of this.groups.get(skills) ?? []) {
@@ -10625,13 +11411,13 @@ var init_publication_budget = __esm({
             }
             bytes -= size;
             count -= keys.length * 2;
-            pending5.push({ skills, componentSources, keys, size });
+            pending6.push({ skills, componentSources, keys, size });
           }
         }
         if (bytes > SYNC_MAX_BODY_BYTES || count > SYNC_MAX_NODES) {
           throw new Error("Sync snapshot exceeds server limits even without optional skill resources");
         }
-        for (const { skills, componentSources, keys, size } of pending5) {
+        for (const { skills, componentSources, keys, size } of pending6) {
           if (bytes + size <= SYNC_MAX_BODY_BYTES && count + keys.length * 2 <= SYNC_MAX_NODES) {
             bytes += size;
             count += keys.length * 2;
@@ -10805,9 +11591,9 @@ __export(plugin_monitors_exports, {
 function setMonitorsWindow(w) {
   mainWindow = w;
 }
-function broadcast(channel, payload) {
+function broadcast(channel, ...args) {
   if (!mainWindow || mainWindow.isDestroyed()) return;
-  mainWindow.webContents.send(channel, payload);
+  emitPageEvent(mainWindow.webContents, channel, ...args);
 }
 function flushClaudeNotifications(inst) {
   if (inst.notifyTimer) clearTimeout(inst.notifyTimer);
@@ -10830,10 +11616,10 @@ function flushClaudeNotifications(inst) {
   } catch {
   }
 }
-function queueClaudeNotification(inst, text4) {
+function queueClaudeNotification(inst, text5) {
   if (!inst.notifyClaude) return;
   const truncationMarker = "\n[monitor] line truncated";
-  const clipped = text4.length > MAX_NOTIFICATION_CHARS ? `${text4.slice(0, MAX_NOTIFICATION_CHARS - truncationMarker.length)}${truncationMarker}` : text4;
+  const clipped = text5.length > MAX_NOTIFICATION_CHARS ? `${text5.slice(0, MAX_NOTIFICATION_CHARS - truncationMarker.length)}${truncationMarker}` : text5;
   if (inst.pendingNotifications.length >= MAX_NOTIFICATION_LINES || inst.pendingNotificationChars + clipped.length > MAX_NOTIFICATION_CHARS) {
     inst.droppedNotifications += 1;
   } else {
@@ -10847,12 +11633,12 @@ function queueClaudeNotification(inst, text4) {
   );
   inst.notifyTimer = setTimeout(() => flushClaudeNotifications(inst), delay);
 }
-function appendLine(inst, stream, text4) {
+function appendLine(inst, stream, text5) {
   if (monitors.get(inst.id) !== inst) return;
-  const entry = { seq: ++nextLine, ts: Date.now(), stream, text: text4 };
+  const entry = { seq: ++nextLine, ts: Date.now(), stream, text: text5 };
   inst.ring.add(entry);
   broadcast("monitor:output", { id: inst.id, entry });
-  if (stream === "stdout" && text4) queueClaudeNotification(inst, text4);
+  if (stream === "stdout" && text5) queueClaudeNotification(inst, text5);
 }
 function consumeMonitorOutput(previous, chunk, emit2) {
   let buffer = previous + chunk;
@@ -11214,6 +12000,7 @@ var init_plugin_monitors = __esm({
     init_script_file();
     init_plugin_helpers();
     init_monitor_log();
+    init_page_events();
     nextLine = 0;
     MAX_PENDING_LINE_CHARS = 64 * 1024;
     MAX_NOTIFICATION_LINES = 50;
@@ -11334,11 +12121,12 @@ var init_plugin_modules = __esm({
     "use strict";
     import_fs3 = __toESM(require("fs"), 1);
     import_path3 = __toESM(require("path"), 1);
+    init_plugin_manifest();
     MAX_FILE_BYTES = 512 * 1024;
     MAX_TREE_BYTES = 4 * 1024 * 1024;
     MAX_TREE_FILES = 2e3;
     SKIPPED_FILES = /* @__PURE__ */ new Set([
-      ".claude-plugin/plugin.json",
+      ...PLUGIN_MANIFEST_CANDIDATES.map((candidate) => candidate.path),
       ".mcp.json",
       ".lsp.json",
       "hooks/hooks.json",
@@ -11538,16 +12326,16 @@ function decodeText(bytes) {
       return { text: bytes.toString("utf8"), encoding };
   }
 }
-function encodeText(text4, encoding) {
-  if (encoding === "utf8") return Buffer.from(text4, "utf8");
+function encodeText(text5, encoding) {
+  if (encoding === "utf8") return Buffer.from(text5, "utf8");
   const utf8 = encoding === "utf8bom";
   const offset = utf8 ? 3 : 2;
   const codec = utf8 ? "utf8" : "utf16le";
-  const size = Buffer.byteLength(text4, codec);
+  const size = Buffer.byteLength(text5, codec);
   const bytes = Buffer.allocUnsafe(size + offset);
   if (utf8) bytes.writeUIntBE(15711167, 0, 3);
   else bytes.writeUInt16LE(65279, 0);
-  if (bytes.write(text4, offset, codec) !== size) throw new Error("Incomplete text encoding");
+  if (bytes.write(text5, offset, codec) !== size) throw new Error("Incomplete text encoding");
   return encoding === "utf16be" ? bytes.swap16() : bytes;
 }
 var init_text_codec = __esm({
@@ -11605,29 +12393,29 @@ async function cachedRead(filePath, stat2, source) {
   }
   const active3 = pending3.get(filePath);
   if (active3 && active3.rendered === rendered && sameRevision(active3.stat, stat2)) return active3.read;
-  const read3 = loadText(filePath, stat2, source);
-  pending3.set(filePath, { stat: stat2, rendered, read: read3 });
+  const read2 = loadText(filePath, stat2, source);
+  pending3.set(filePath, { stat: stat2, rendered, read: read2 });
   try {
-    const entry = await read3;
-    if (pending3.get(filePath)?.read === read3) remember(filePath, entry);
+    const entry = await read2;
+    if (pending3.get(filePath)?.read === read2) remember(filePath, entry);
     return entry;
   } finally {
-    if (pending3.get(filePath)?.read === read3) pending3.delete(filePath);
+    if (pending3.get(filePath)?.read === read2) pending3.delete(filePath);
   }
 }
 async function loadText(filePath, stat2, source) {
   let binary = false;
-  let text4 = "";
+  let text5 = "";
   let encoding = "utf8";
-  if ("render" in source) text4 = await source.render();
+  if ("render" in source) text5 = await source.render();
   else {
     const raw = await (source.readBytes ? source.readBytes(filePath, stat2) : readSnapshot(filePath, stat2));
     binary = looksBinary(raw, detectEncoding(raw));
-    if (!binary) ({ text: text4, encoding } = decodeText(raw));
+    if (!binary) ({ text: text5, encoding } = decodeText(raw));
   }
   return {
     rendered: "render" in source,
-    content: text4,
+    content: text5,
     encoding,
     binary,
     mtimeMs: stat2.mtimeMs,
@@ -11635,7 +12423,7 @@ async function loadText(filePath, stat2, source) {
     ino: stat2.ino,
     dev: stat2.dev,
     size: stat2.size,
-    bytes: text4.length * 2
+    bytes: text5.length * 2
   };
 }
 function remember(filePath, entry) {
@@ -11731,13 +12519,13 @@ async function componentResources(root, entrypoint, budget, previous) {
         await previous;
         previous = void 0;
       }
-      const text4 = await componentText(source, stat2);
-      if (text4 === void 0) continue;
-      bytes += Buffer.byteLength(text4);
+      const text5 = await componentText(source, stat2);
+      if (text5 === void 0) continue;
+      bytes += Buffer.byteLength(text5);
       if (bytes > COMPONENT_MAX_BYTES) throw new Error(`more than ${COMPONENT_MAX_BYTES} bytes of text`);
       accepted++;
       if (budget && !budget.canFit(bytes, accepted)) throw new Error("publication resource budget exhausted");
-      result[relative] = { text: text4, source };
+      result[relative] = { text: text5, source };
     }
   } catch (error) {
     skippedComponent(`resources of ${root}`, error);
@@ -11754,9 +12542,9 @@ async function attachSkillResources(skills, sources, budget, prefix = "skills/")
     for (const key2 of keys.slice(i, i + width)) {
       const file = sources[prefix + key2];
       const root = import_node_path21.default.dirname(file);
-      const read3 = componentResources(root, import_node_path21.default.basename(file), budget, turns.at(-4));
+      const read2 = componentResources(root, import_node_path21.default.basename(file), budget, turns.at(-4));
       previous = previous.then(async () => {
-        const { files: files2, bytes } = await read3;
+        const { files: files2, bytes } = await read2;
         const entries2 = Object.entries(files2);
         if (!budget.reserve(bytes, entries2.length)) {
           skippedComponent(`resources of ${root}`, "publication resource budget exhausted");
@@ -11795,9 +12583,9 @@ function orderedFiles(files2) {
   return Object.fromEntries(Object.keys(files2).sort().map((key2) => [key2, files2[key2]]));
 }
 async function walkComponentTree(root, recursive, visit) {
-  const pending5 = [root];
-  while (pending5.length) {
-    const dirs = pending5.splice(-WIDTH);
+  const pending6 = [root];
+  while (pending6.length) {
+    const dirs = pending6.splice(-WIDTH);
     const batches = await Promise.all(dirs.map(async (dir) => {
       try {
         return await import_node_fs22.default.promises.readdir(dir, { withFileTypes: true });
@@ -11813,7 +12601,7 @@ async function walkComponentTree(root, recursive, visit) {
         if (entry.isDirectory() && skipComponentDirectory(entry.name)) continue;
         const full = import_node_path22.default.join(entry.parentPath, entry.name);
         if (recursive && entry.isDirectory()) {
-          pending5.push(full);
+          pending6.push(full);
           continue;
         }
         try {
@@ -12296,8 +13084,8 @@ function targetSpellings(p, base, homeDir, windowsNames) {
   const real = realTarget(lexical);
   return real && real !== lexical ? [lexical, real] : [lexical];
 }
-function escapeRegex(text4) {
-  return text4.replace(/[.+^${}()|[\]\\]/g, "\\$&");
+function escapeRegex(text5) {
+  return text5.replace(/[.+^${}()|[\]\\]/g, "\\$&");
 }
 function pathGlobRegex(pattern, ignoreCase) {
   let out = "^";
@@ -12417,14 +13205,14 @@ var init_user_deny_paths = __esm({
 function escapeChar(dialect) {
   return dialect === "powershell" ? "`" : "\\";
 }
-function findClose(text4, open, dialect) {
-  const openCh = text4[open];
+function findClose(text5, open, dialect) {
+  const openCh = text5[open];
   const closeCh = OPEN_TO_CLOSE[openCh];
   const esc = escapeChar(dialect);
   let depth = 0;
   let quote = null;
-  for (let i = open; i < text4.length; i++) {
-    const ch = text4[i];
+  for (let i = open; i < text5.length; i++) {
+    const ch = text5[i];
     if (quote !== "'" && ch === esc) {
       i++;
       continue;
@@ -12439,20 +13227,20 @@ function findClose(text4, open, dialect) {
   }
   return -1;
 }
-function findClosingBacktick(text4, open) {
-  for (let i = open + 1; i < text4.length; i++) {
-    if (text4[i] === "\\") i++;
-    else if (text4[i] === "`") return i;
+function findClosingBacktick(text5, open) {
+  for (let i = open + 1; i < text5.length; i++) {
+    if (text5[i] === "\\") i++;
+    else if (text5[i] === "`") return i;
   }
   return -1;
 }
-function isRedirectionOperator(text4, i) {
-  const prev = text4[i - 1];
-  if (text4[i] === "&") return prev === ">" || prev === "<" || text4[i + 1] === ">";
+function isRedirectionOperator(text5, i) {
+  const prev = text5[i - 1];
+  if (text5[i] === "&") return prev === ">" || prev === "<" || text5[i + 1] === ">";
   return prev === ">";
 }
 function extractShellSubcommands(command, dialect = "bash", depth = 0) {
-  if (depth > MAX_DEPTH) return [command.trim()].filter(Boolean);
+  if (depth > MAX_DEPTH2) return [command.trim()].filter(Boolean);
   const esc = escapeChar(dialect);
   const out = [];
   const nested = [];
@@ -12605,25 +13393,25 @@ function splitRedirections(words) {
 function expandBraces(word) {
   if (/['"]/.test(word.raw) || word.value.includes("${")) return [word];
   const out = [];
-  const expand = (text4) => {
+  const expand = (text5) => {
     if (out.length >= MAX_BRACE_WORDS) return;
-    const match = /\{([^{}]*,[^{}]*)\}/.exec(text4);
+    const match = /\{([^{}]*,[^{}]*)\}/.exec(text5);
     if (!match) {
-      out.push(text4);
+      out.push(text5);
       return;
     }
-    const head2 = text4.slice(0, match.index);
-    const tail3 = text4.slice(match.index + match[0].length);
+    const head2 = text5.slice(0, match.index);
+    const tail3 = text5.slice(match.index + match[0].length);
     for (const option of match[1].split(",")) expand(head2 + option + tail3);
   };
   expand(word.value);
   return out.length <= 1 ? [word] : out.filter(Boolean).map((value2) => ({ raw: value2, value: value2 }));
 }
-var MAX_DEPTH, OPEN_TO_CLOSE, REDIRECTION, NULL_TARGETS, MAX_BRACE_WORDS;
+var MAX_DEPTH2, OPEN_TO_CLOSE, REDIRECTION, NULL_TARGETS, MAX_BRACE_WORDS;
 var init_user_deny_shell = __esm({
   "../packages/host/main/mcp/user-deny-shell.ts"() {
     "use strict";
-    MAX_DEPTH = 8;
+    MAX_DEPTH2 = 8;
     OPEN_TO_CLOSE = { "(": ")", "{": "}" };
     REDIRECTION = /^(?:\d+|&|\*)?(>>|>\||>|<)(.*)$/;
     NULL_TARGETS = /* @__PURE__ */ new Set(["/dev/null", "nul", "$null"]);
@@ -12751,8 +13539,8 @@ function simpleCommand(segment3, dialect) {
 }
 function shellCommandCandidates(command, dialect, depth = 0) {
   const out = /* @__PURE__ */ new Set();
-  const add = (text4) => {
-    const trimmed = text4.trim();
+  const add = (text5) => {
+    const trimmed = text5.trim();
     if (trimmed) out.add(trimmed);
   };
   add(command);
@@ -12766,14 +13554,14 @@ function shellCommandCandidates(command, dialect, depth = 0) {
       add([programName(first), ...rest].join(" "));
       if (dialect === "powershell") add([canonicalPowerShellCommand(first), ...rest].join(" "));
     }
-    if (depth >= MAX_DEPTH2) continue;
+    if (depth >= MAX_DEPTH3) continue;
     for (const script of scripts)
       for (const inner of shellCommandCandidates(script.body, script.dialect, depth + 1)) add(inner);
   }
   return [...out];
 }
-function escapeRegex2(text4) {
-  return text4.replace(/[.+^${}()|[\]\\]/g, "\\$&");
+function escapeRegex2(text5) {
+  return text5.replace(/[.+^${}()|[\]\\]/g, "\\$&");
 }
 function shellRuleRegex(rule, ignoreCase) {
   const pattern = rule.endsWith(":*") ? `${rule.slice(0, -2)} *` : rule;
@@ -12801,12 +13589,12 @@ function shellCommandMatchesRule(specifier, command, dialect = "bash") {
   }
   return shellCommandCandidates(command, dialect).some((candidate) => patterns.some((p) => p.test(candidate)));
 }
-var MAX_DEPTH2, BASH_KEYWORDS, ASSIGNMENT, POWERSHELL_ALIASES, WRAPPERS, POSIX_SHELLS, POWERSHELLS, FIND_EXEC;
+var MAX_DEPTH3, BASH_KEYWORDS, ASSIGNMENT, POWERSHELL_ALIASES, WRAPPERS, POSIX_SHELLS, POWERSHELLS, FIND_EXEC;
 var init_user_deny_shell_commands = __esm({
   "../packages/host/main/mcp/user-deny-shell-commands.ts"() {
     "use strict";
     init_user_deny_shell();
-    MAX_DEPTH2 = 8;
+    MAX_DEPTH3 = 8;
     BASH_KEYWORDS = /* @__PURE__ */ new Set(["if", "then", "else", "elif", "do", "while", "until", "!", "coproc", "function"]);
     ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
     POWERSHELL_ALIASES = {
@@ -12920,30 +13708,30 @@ function mentions(word, dialect) {
   for (const m of word.raw.matchAll(QUOTED)) out.add(m[1] ?? m[2] ?? "");
   if (dialect === "powershell") for (const part of word.value.split(/[(),]/)) out.add(part);
   const candidates = /* @__PURE__ */ new Set();
-  for (const text4 of out) {
-    if (URL2.test(text4)) continue;
-    for (const tail3 of gluedTails(text4)) candidates.add(knownVariables(tail3.trim(), dialect));
+  for (const text5 of out) {
+    if (URL2.test(text5)) continue;
+    for (const tail3 of gluedTails(text5)) candidates.add(knownVariables(tail3.trim(), dialect));
   }
   return [...candidates].filter((m) => m !== "" && !m.startsWith("-") && !URL2.test(m));
 }
-function gluedTails(text4) {
-  const tails = [text4];
-  for (let i = 0; i < text4.length; i++) {
-    const ch = text4[i];
+function gluedTails(text5) {
+  const tails = [text5];
+  for (let i = 0; i < text5.length; i++) {
+    const ch = text5[i];
     if (ch !== "=" && ch !== "@" && ch !== ":") continue;
-    if (ch === ":" && i === 1 && /^[A-Za-z]$/.test(text4[0])) continue;
-    tails.push(text4.slice(i + 1));
+    if (ch === ":" && i === 1 && /^[A-Za-z]$/.test(text5[0])) continue;
+    tails.push(text5.slice(i + 1));
   }
-  const shortOption = /^-[A-Za-z](.+)$/.exec(text4);
-  if (shortOption && !text4.startsWith("--")) tails.push(shortOption[1]);
+  const shortOption = /^-[A-Za-z](.+)$/.exec(text5);
+  if (shortOption && !text5.startsWith("--")) tails.push(shortOption[1]);
   return tails;
 }
-function knownVariables(text4, dialect) {
+function knownVariables(text5, dialect) {
   const pwd = dialect === "powershell" ? POWERSHELL_PWD_PREFIX : PWD_PREFIX;
   const home = dialect === "powershell" ? POWERSHELL_HOME_PREFIX : HOME_PREFIX;
-  if (pwd.test(text4)) return `.${text4.replace(pwd, "")}`;
-  if (home.test(text4)) return `~${text4.replace(home, "")}`;
-  return text4;
+  if (pwd.test(text5)) return `.${text5.replace(pwd, "")}`;
+  if (home.test(text5)) return `~${text5.replace(home, "")}`;
+  return text5;
 }
 function argumentKinds(name, words) {
   const flags = words.map((w) => w.value);
@@ -13233,7 +14021,9 @@ function findMatchingUserDenyRule(toolName, input, cwd, options) {
     accesses: fileAccesses(tool2, input, cwd, homeDir, ignoreCase),
     pathCtx: { cwd, homeDir, ignoreCase }
   };
-  return rules.find((rule) => ruleMatches(rule, call))?.raw ?? null;
+  const original = /^connector_[a-zA-Z0-9_-]{1,16}_[a-f0-9]{10}__(.+)$/.exec(tool2)?.[1];
+  const alias = original && { ...call, tool: original, accesses: fileAccesses(original, input, cwd, homeDir, ignoreCase) };
+  return rules.find((rule) => ruleMatches(rule, call) || alias && ruleMatches(rule, alias))?.raw ?? null;
 }
 function windowsHost(cwd) {
   return process.platform === "win32" || isWindowsPath(cwd);
@@ -13297,7 +14087,7 @@ function drain(access) {
     if (waiter.mode === "write") break;
   }
 }
-function wait2(access, mode, signal) {
+function wait(access, mode, signal) {
   return new Promise((resolve2) => {
     const waiter = {
       mode,
@@ -13325,7 +14115,7 @@ async function withPathAccess(file, mode, task, cancel) {
     active2.set(key2, access);
   }
   if (access.writer || access.queue.size || mode === "write" && access.readers) {
-    if (!await wait2(access, mode, signal)) return cancel.result();
+    if (!await wait(access, mode, signal)) return cancel.result();
   } else acquire(access, mode);
   try {
     if (cancel?.signal.aborted) return cancel.result();
@@ -13547,30 +14337,30 @@ async function commitFileChange(file, handle, stat2, change, signal) {
     invalidateFileCache(file);
   }
 }
-async function createFile2(file, text4, signal) {
+async function createFile2(file, text5, signal) {
   await import_promises6.default.mkdir(import_node_path26.default.dirname(file), { recursive: true });
   signal?.throwIfAborted();
   try {
-    await import_promises6.default.writeFile(file, text4, { flag: "wx" });
+    await import_promises6.default.writeFile(file, text5, { flag: "wx" });
   } finally {
     invalidateFileCache(file);
   }
 }
-async function writeContents(file, text4, signal) {
+async function writeContents(file, text5, signal) {
   let handle;
   try {
     handle = await import_promises6.default.open(file, "r+");
   } catch (err) {
     if (err?.code !== "ENOENT") throw err;
-    await createFile2(file, text4, signal);
-    return Buffer.byteLength(text4);
+    await createFile2(file, text5, signal);
+    return Buffer.byteLength(text5);
   }
   try {
     const stat2 = await handle.stat();
     if (!stat2.isFile()) throw new Error("Not a file: " + file);
     const head2 = await readVersion(handle, Math.min(stat2.size, 3), signal);
     if (!head2) throw changed();
-    const bytes = encodeText(text4, detectEncoding(head2));
+    const bytes = encodeText(text5, detectEncoding(head2));
     await commitFileChange(file, handle, stat2, { bytes, offset: 0, size: bytes.length }, signal);
     return bytes.length;
   } finally {
@@ -13635,8 +14425,8 @@ async function parseNotebook(handle, stat2, signal) {
   if (!raw || !sameRevision(stat2, await handle.stat())) throw new Error("Notebook changed during read. Retry.");
   signal?.throwIfAborted();
   if (!(0, import_node_buffer2.isUtf8)(raw)) throw new Error("Invalid UTF-8 notebook");
-  const { text: text4, encoding } = decodeText(raw);
-  const notebook = JSON.parse(text4);
+  const { text: text5, encoding } = decodeText(raw);
+  const notebook = JSON.parse(text5);
   if (!Array.isArray(notebook?.cells)) throw new Error("Invalid notebook format: no cells array found");
   return { notebook, raw, encoding };
 }
@@ -13672,7 +14462,7 @@ async function notebookRead(input, signal) {
     signal?.throwIfAborted();
     const stat2 = await notebookStat(notebookPath);
     signal?.throwIfAborted();
-    const text4 = await readNotebookCached(notebookPath, stat2, async () => {
+    const text5 = await readNotebookCached(notebookPath, stat2, async () => {
       const handle = await import_promises7.default.open(notebookPath, "r");
       try {
         const { notebook } = await parseNotebook(handle, stat2);
@@ -13682,7 +14472,7 @@ async function notebookRead(input, signal) {
       }
     });
     signal?.throwIfAborted();
-    return textResult(text4);
+    return textResult(text5);
   } catch (err) {
     return failure2(err, notebookPath);
   }
@@ -13704,15 +14494,15 @@ function renderNotebook(notebookPath, notebook) {
       for (const output of cell.outputs) {
         const out = output;
         if (out.output_type === "stream") {
-          const text4 = Array.isArray(out.text) ? out.text.join("") : out.text;
+          const text5 = Array.isArray(out.text) ? out.text.join("") : out.text;
           lines.push(`[Output: ${out.name || "stdout"}]`);
-          lines.push(text4);
+          lines.push(text5);
         } else if (out.output_type === "execute_result" || out.output_type === "display_data") {
           const data = out.data;
           if (data?.["text/plain"]) {
-            const text4 = Array.isArray(data["text/plain"]) ? data["text/plain"].join("") : data["text/plain"];
+            const text5 = Array.isArray(data["text/plain"]) ? data["text/plain"].join("") : data["text/plain"];
             lines.push("[Output]");
-            lines.push(text4);
+            lines.push(text5);
           }
         } else if (out.output_type === "error") {
           lines.push(`[Error: ${out.ename}] ${out.evalue}`);
@@ -13771,7 +14561,7 @@ async function notebookEdit(input, context3) {
         delete cell.execution_count;
       }
       if (mode === "insert") {
-        if (notebook.nbformat === 4 && notebook.nbformat_minor >= 5) cell.id = (0, import_node_crypto10.randomUUID)();
+        if (notebook.nbformat === 4 && notebook.nbformat_minor >= 5) cell.id = (0, import_node_crypto9.randomUUID)();
         cells.splice(position3, 0, cell);
         message = "Inserted " + type + " cell at position " + position3 + " in " + file;
       } else message = "Replaced cell " + position3 + " in " + file;
@@ -13779,14 +14569,14 @@ async function notebookEdit(input, context3) {
     return textResult(message);
   })).catch((err) => failure2(err, file));
 }
-var import_promises7, import_node_buffer2, import_node_crypto10;
+var import_promises7, import_node_buffer2, import_node_crypto9;
 var init_notebook = __esm({
   "../packages/host/main/mcp/tools/notebook.ts"() {
     "use strict";
     import_promises7 = __toESM(require("node:fs/promises"), 1);
     init_working_directory();
     import_node_buffer2 = require("node:buffer");
-    import_node_crypto10 = require("node:crypto");
+    import_node_crypto9 = require("node:crypto");
     init_file_read_cache();
     init_file_access2();
     init_bounded_file();
@@ -13798,14 +14588,14 @@ var init_notebook = __esm({
 
 // ../packages/host/main/mcp/tools/read-seek.ts
 function seekLine(source, offset) {
-  const text4 = typeof source === "string" ? source : source.content;
+  const text5 = typeof source === "string" ? source : source.content;
   let pos = 0;
   let line = 0;
   let index;
-  if (typeof source !== "string" && offset >= STEP && text4.length >= STEP) {
+  if (typeof source !== "string" && offset >= STEP && text5.length >= STEP) {
     index = indexes.get(source);
     if (!index) {
-      index = { starts: new Uint32Array(Math.floor(text4.length / STEP)), last: 0 };
+      index = { starts: new Uint32Array(Math.floor(text5.length / STEP)), last: 0 };
       indexes.set(source, index);
     }
     if (index.total !== void 0 && offset >= index.total) return { pos: -1, line: index.total };
@@ -13814,7 +14604,7 @@ function seekLine(source, offset) {
     if (page) pos = index.starts[page - 1];
   }
   while (line < offset) {
-    const nl = text4.indexOf("\n", pos);
+    const nl = text5.indexOf("\n", pos);
     if (nl < 0) {
       if (index) index.total = line + 1;
       return { pos: -1, line: line + 1 };
@@ -13836,20 +14626,20 @@ var init_read_seek = __esm({
 
 // ../packages/host/main/mcp/tools/read-range.ts
 function lineWindow(source, offset, limit) {
-  const text4 = typeof source === "string" ? source : source.content;
+  const text5 = typeof source === "string" ? source : source.content;
   const start = seekLine(source, offset);
   if (start.pos < 0) return { lines: [], more: false, total: () => start.line };
   let pos = start.pos;
   const window8 = new ReadLines();
   const { lines } = window8;
   while (lines.length < limit) {
-    const nl = text4.indexOf("\n", pos);
+    const nl = text5.indexOf("\n", pos);
     if (nl < 0) {
-      window8.add(text4.slice(pos));
+      window8.add(text5.slice(pos));
       const count = offset + lines.length;
       return { lines, more: false, total: () => count };
     }
-    window8.add(text4.slice(pos, nl));
+    window8.add(text5.slice(pos, nl));
     pos = nl + 1;
   }
   const rest = pos;
@@ -13859,7 +14649,7 @@ function lineWindow(source, offset, limit) {
     more: true,
     total: () => {
       let count = shown + 1;
-      for (let at2 = text4.indexOf("\n", rest); at2 >= 0; at2 = text4.indexOf("\n", at2 + 1)) count++;
+      for (let at2 = text5.indexOf("\n", rest); at2 >= 0; at2 = text5.indexOf("\n", at2 + 1)) count++;
       return count;
     }
   };
@@ -13924,19 +14714,19 @@ async function readLineWindow(filePath, offset, limit, countAll, signal, expecte
     const { lines } = window8;
     let carry;
     let used = 0;
-    let read3 = from.byte;
+    let read2 = from.byte;
     let index = from.line;
     for (; ; ) {
       signal?.throwIfAborted();
-      if (read3 === MAX_READ_BYTES && stat2.size > read3) {
+      if (read2 === MAX_READ_BYTES && stat2.size > read2) {
         throw new RangeError("Range exceeds the Read scan limit. Use Bash with tail or sed for later lines.");
       }
-      if (read3 !== from.byte && read3 < stat2.size && buffer.length < CHUNK) buffer = Buffer.allocUnsafe(CHUNK);
-      const size = Math.min(buffer.length, stat2.size - read3, MAX_READ_BYTES - read3);
-      let bytes = await readInto(file, buffer, size, read3, signal);
+      if (read2 !== from.byte && read2 < stat2.size && buffer.length < CHUNK) buffer = Buffer.allocUnsafe(CHUNK);
+      const size = Math.min(buffer.length, stat2.size - read2, MAX_READ_BYTES - read2);
+      let bytes = await readInto(file, buffer, size, read2, signal);
       if (bytes.length !== size) throw new Error("File changed during Read. Read it again.");
       let pos = 0;
-      if (!read3) {
+      if (!read2) {
         encoding = detectEncoding(bytes);
         if (looksBinary(bytes, encoding)) return null;
         if (encoding === "utf8bom") pos = 3;
@@ -13945,8 +14735,8 @@ async function readLineWindow(filePath, offset, limit, countAll, signal, expecte
       const swap = encoding === "utf16be";
       const width = swap || encoding === "utf16le" ? 2 : 1;
       const codec = width === 2 ? "utf16le" : "utf8";
-      const base = read3;
-      read3 += size;
+      const base = read2;
+      read2 += size;
       if (width === 2 && size % 2) bytes = bytes.subarray(0, size - 1);
       if (swap) bytes.swap16();
       const bytesRead = bytes.length;
@@ -14029,11 +14819,11 @@ function formatKb(bytes) {
   return `${value2.toFixed(1).replace(/\.0$/, "")}${unit}`;
 }
 function displayLine(line) {
-  const text4 = line.endsWith("\r") ? line.slice(0, -1) : line;
-  if (text4.length <= READ_LINE_LENGTH) return text4;
-  const last = text4.charCodeAt(READ_LINE_LENGTH - 1);
+  const text5 = line.endsWith("\r") ? line.slice(0, -1) : line;
+  if (text5.length <= READ_LINE_LENGTH) return text5;
+  const last = text5.charCodeAt(READ_LINE_LENGTH - 1);
   const end = last >= 55296 && last <= 56319 ? READ_LINE_LENGTH - 1 : READ_LINE_LENGTH;
-  return text4.slice(0, end) + "... [truncated]";
+  return text5.slice(0, end) + "... [truncated]";
 }
 function formatRead(view, offset, showTotal) {
   if (!view.lines.length) {
@@ -14143,11 +14933,11 @@ function compare(a, b) {
 }
 function rankBatch(batch, newest) {
   return new Promise((resolve2) => {
-    let pending5 = batch.length;
+    let pending6 = batch.length;
     for (const file of batch) {
       const finish = (mtime) => {
         newest.add(file, mtime);
-        if (--pending5 === 0) resolve2();
+        if (--pending6 === 0) resolve2();
       };
       try {
         import_node_fs26.default.stat(file, (error, stats) => finish(error ? 0 : stats.mtimeMs));
@@ -14491,8 +15281,8 @@ function toRegex(tokens) {
   }
   return re;
 }
-function asBytes(text4) {
-  return /[^\x00-\x7f]/.test(text4) ? Buffer.from(text4).toString("latin1") : text4;
+function asBytes(text5) {
+  return /[^\x00-\x7f]/.test(text5) ? Buffer.from(text5).toString("latin1") : text5;
 }
 function buildGlob(actual, dirOnly) {
   let tokens;
@@ -14631,7 +15421,7 @@ function sortNames(list) {
     list.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
   }
 }
-function boundedDirectory(dir, remaining, deadline2) {
+function boundedDirectory(dir, remaining, deadline2, sortByPath) {
   checkTime(deadline2);
   const list = [];
   const bufferSize = Math.min(DIRECTORY_BATCH, remaining + 1);
@@ -14651,14 +15441,14 @@ function boundedDirectory(dir, remaining, deadline2) {
     throw new WalkAbort();
   }
   checkTime(deadline2);
-  if (process.platform !== "win32") sortNames(list);
+  if (sortByPath || process.platform !== "win32") sortNames(list);
   return list;
 }
 function walk(root, budget, visitor) {
   let entries2 = 0;
   let stopped = false;
   const visit = (dir, relDir) => {
-    const list = boundedDirectory(dir, budget.entries - entries2, budget.deadline);
+    const list = boundedDirectory(dir, budget.entries - entries2, budget.deadline, visitor.sortByPath);
     entries2 += list.length;
     visitor.enter?.(dir, relDir, list.map((d) => d.name));
     for (let i = 0; i < list.length; i++) {
@@ -14754,10 +15544,10 @@ function matchRules(rules, rel, isDir) {
   }
   return null;
 }
-function parseIgnoreFile(text4) {
-  if (text4.startsWith("\uFEFF")) return null;
+function parseIgnoreFile(text5) {
+  if (text5.startsWith("\uFEFF")) return null;
   const rules = [];
-  const lines = text4.split("\n");
+  const lines = text5.split("\n");
   for (let i = 0; i < lines.length; i++) {
     let line = lines[i];
     if (i < lines.length - 1 && line.endsWith("\r")) line = line.slice(0, -1);
@@ -14784,8 +15574,8 @@ function configText(file) {
   }
 }
 function readRules(file) {
-  const text4 = configText(file);
-  return text4 == null ? text4 : parseIgnoreFile(text4) ?? void 0;
+  const text5 = configText(file);
+  return text5 == null ? text5 : parseIgnoreFile(text5) ?? void 0;
 }
 function dirRules(dir, useGit, names) {
   const kinds = [];
@@ -14807,8 +15597,8 @@ function globalExcludes() {
   const home = import_node_os10.default.homedir();
   const xdg = process.env.XDG_CONFIG_HOME || import_node_path31.default.join(home, ".config");
   for (const cfg of [import_node_path31.default.join(home, ".gitconfig"), import_node_path31.default.join(xdg, "git", "config")]) {
-    const text4 = configText(cfg);
-    if (text4 === void 0 || text4 && /excludesfile/i.test(text4)) return void 0;
+    const text5 = configText(cfg);
+    if (text5 === void 0 || text5 && /excludesfile/i.test(text5)) return void 0;
   }
   const rules = readRules(import_node_path31.default.join(xdg, "git", "ignore"));
   if (rules === void 0) return void 0;
@@ -14954,14 +15744,14 @@ function paths(data, end, limit) {
   if (process.platform === "win32" && data.includes(92)) {
     for (let i = 0; i < end; i++) if (data[i] === 92) data[i] = 47;
   }
-  const text4 = data.toString("utf8", 0, end);
-  const batch = text4.split("\0", limit);
+  const text5 = data.toString("utf8", 0, end);
+  const batch = text5.split("\0", limit);
   if (!batch.includes("")) return batch;
   const files2 = [];
-  for (let start = 0; start < text4.length && files2.length < limit; ) {
-    const at2 = text4.indexOf("\0", start);
-    const stop = at2 < 0 ? text4.length : at2;
-    if (stop > start) files2.push(text4.slice(start, stop));
+  for (let start = 0; start < text5.length && files2.length < limit; ) {
+    const at2 = text5.indexOf("\0", start);
+    const stop = at2 < 0 ? text5.length : at2;
+    if (stop > start) files2.push(text5.slice(start, stop));
     start = stop + 1;
   }
   return files2;
@@ -15283,11 +16073,11 @@ var require_is_glob = __commonJS({
       if (isExtglob(str)) {
         return true;
       }
-      var check = strictCheck;
+      var check2 = strictCheck;
       if (options && options.strict === false) {
-        check = relaxedCheck;
+        check2 = relaxedCheck;
       }
-      return check(str);
+      return check2(str);
     };
   }
 });
@@ -16136,7 +16926,7 @@ var require_parse = __commonJS({
       CHAR_NO_BREAK_SPACE,
       CHAR_ZERO_WIDTH_NOBREAK_SPACE
     } = require_constants();
-    var parse = (input, options = {}) => {
+    var parse2 = (input, options = {}) => {
       if (typeof input !== "string") {
         throw new TypeError("Expected a string");
       }
@@ -16336,7 +17126,7 @@ var require_parse = __commonJS({
       push({ type: "eos" });
       return ast;
     };
-    module2.exports = parse;
+    module2.exports = parse2;
   }
 });
 
@@ -16347,7 +17137,7 @@ var require_braces = __commonJS({
     var stringify = require_stringify2();
     var compile = require_compile();
     var expand = require_expand();
-    var parse = require_parse();
+    var parse2 = require_parse();
     var braces = (input, options = {}) => {
       let output = [];
       if (Array.isArray(input)) {
@@ -16367,7 +17157,7 @@ var require_braces = __commonJS({
       }
       return output;
     };
-    braces.parse = (input, options = {}) => parse(input, options);
+    braces.parse = (input, options = {}) => parse2(input, options);
     braces.stringify = (input, options = {}) => {
       if (typeof input === "string") {
         return stringify(braces.parse(input, options), options);
@@ -17231,7 +18021,7 @@ var require_parse2 = __commonJS({
       }
       return { risky: false };
     };
-    var parse = (input, options) => {
+    var parse2 = (input, options) => {
       if (typeof input !== "string") {
         throw new TypeError("Expected a string");
       }
@@ -17402,7 +18192,7 @@ var require_parse2 = __commonJS({
             output = token.close = `)$))${extglobStar}`;
           }
           if (token.inner.includes("*") && (rest = remaining()) && /^\.[^\\/.]+$/.test(rest)) {
-            const expression = parse(rest, { ...options, fastpaths: false }).output;
+            const expression = parse2(rest, { ...options, fastpaths: false }).output;
             output = token.close = `)${expression})${extglobStar})`;
           }
           if (token.prev.type === "bos") {
@@ -17927,7 +18717,7 @@ var require_parse2 = __commonJS({
       }
       return state;
     };
-    parse.fastpaths = (input, options) => {
+    parse2.fastpaths = (input, options) => {
       const opts = { ...options };
       const max = typeof opts.maxLength === "number" ? Math.min(MAX_LENGTH, opts.maxLength) : MAX_LENGTH;
       const len = input.length;
@@ -17993,7 +18783,7 @@ var require_parse2 = __commonJS({
       }
       return source;
     };
-    module2.exports = parse;
+    module2.exports = parse2;
   }
 });
 
@@ -18003,7 +18793,7 @@ var require_picomatch = __commonJS({
     "use strict";
     var path93 = require("path");
     var scan2 = require_scan();
-    var parse = require_parse2();
+    var parse2 = require_parse2();
     var utils = require_utils2();
     var constants2 = require_constants2();
     var isObject = (val) => val && typeof val === "object" && !Array.isArray(val);
@@ -18091,7 +18881,7 @@ var require_picomatch = __commonJS({
     picomatch.isMatch = (str, patterns, options) => picomatch(patterns, options)(str);
     picomatch.parse = (pattern, options) => {
       if (Array.isArray(pattern)) return pattern.map((p) => picomatch.parse(p, options));
-      return parse(pattern, { ...options, fastpaths: false });
+      return parse2(pattern, { ...options, fastpaths: false });
     };
     picomatch.scan = (input, options) => scan2(input, options);
     picomatch.compileRe = (state, options, returnOutput = false, returnState = false) => {
@@ -18117,10 +18907,10 @@ var require_picomatch = __commonJS({
       }
       let parsed = { negated: false, fastpaths: true };
       if (options.fastpaths !== false && (input[0] === "." || input[0] === "*")) {
-        parsed.output = parse.fastpaths(input, options);
+        parsed.output = parse2.fastpaths(input, options);
       }
       if (!parsed.output) {
-        parsed = parse(input, options);
+        parsed = parse2(input, options);
       }
       return picomatch.compileRe(parsed, options, returnOutput, returnState);
     };
@@ -18189,8 +18979,8 @@ var require_micromatch = __commonJS({
         }
       }
       let result = negatives === patterns.length ? [...items] : [...keep];
-      let matches = result.filter((item) => !omit.has(item));
-      if (options && matches.length === 0) {
+      let matches2 = result.filter((item) => !omit.has(item));
+      if (options && matches2.length === 0) {
         if (options.failglob === true) {
           throw new Error(`No matches found for "${patterns.join(", ")}"`);
         }
@@ -18198,7 +18988,7 @@ var require_micromatch = __commonJS({
           return options.unescape ? patterns.map((p) => p.replace(/\\/g, "")) : patterns;
         }
       }
-      return matches;
+      return matches2;
     };
     micromatch2.match = micromatch2;
     micromatch2.matcher = (pattern, options) => picomatch(pattern, options);
@@ -18212,9 +19002,9 @@ var require_micromatch = __commonJS({
         if (options.onResult) options.onResult(state);
         items.push(state.output);
       };
-      let matches = new Set(micromatch2(list, patterns, { ...options, onResult }));
+      let matches2 = new Set(micromatch2(list, patterns, { ...options, onResult }));
       for (let item of items) {
-        if (!matches.has(item)) {
+        if (!matches2.has(item)) {
           result.add(item);
         }
       }
@@ -18641,8 +19431,8 @@ var require_utils3 = __commonJS({
     exports2.array = array;
     var errno = require_errno();
     exports2.errno = errno;
-    var fs85 = require_fs();
-    exports2.fs = fs85;
+    var fs86 = require_fs();
+    exports2.fs = fs86;
     var path93 = require_path();
     exports2.path = path93;
     var pattern = require_pattern();
@@ -18756,7 +19546,7 @@ var require_async = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.read = void 0;
-    function read3(path93, settings2, callback) {
+    function read2(path93, settings2, callback) {
       settings2.fs.lstat(path93, (lstatError, lstat) => {
         if (lstatError !== null) {
           callFailureCallback(callback, lstatError);
@@ -18782,7 +19572,7 @@ var require_async = __commonJS({
         });
       });
     }
-    exports2.read = read3;
+    exports2.read = read2;
     function callFailureCallback(callback, error) {
       callback(error);
     }
@@ -18798,7 +19588,7 @@ var require_sync = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.read = void 0;
-    function read3(path93, settings2) {
+    function read2(path93, settings2) {
       const lstat = settings2.fs.lstatSync(path93);
       if (!lstat.isSymbolicLink() || !settings2.followSymbolicLink) {
         return lstat;
@@ -18816,7 +19606,7 @@ var require_sync = __commonJS({
         throw error;
       }
     }
-    exports2.read = read3;
+    exports2.read = read2;
   }
 });
 
@@ -18826,12 +19616,12 @@ var require_fs2 = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.createFileSystemAdapter = exports2.FILE_SYSTEM_ADAPTER = void 0;
-    var fs85 = require("fs");
+    var fs86 = require("fs");
     exports2.FILE_SYSTEM_ADAPTER = {
-      lstat: fs85.lstat,
-      stat: fs85.stat,
-      lstatSync: fs85.lstatSync,
-      statSync: fs85.statSync
+      lstat: fs86.lstat,
+      stat: fs86.stat,
+      lstatSync: fs86.lstatSync,
+      statSync: fs86.statSync
     };
     function createFileSystemAdapter(fsMethods) {
       if (fsMethods === void 0) {
@@ -18848,12 +19638,12 @@ var require_settings = __commonJS({
   "node_modules/@nodelib/fs.stat/out/settings.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
-    var fs85 = require_fs2();
+    var fs86 = require_fs2();
     var Settings = class {
       constructor(_options = {}) {
         this._options = _options;
         this.followSymbolicLink = this._getValue(this._options.followSymbolicLink, true);
-        this.fs = fs85.createFileSystemAdapter(this._options.fs);
+        this.fs = fs86.createFileSystemAdapter(this._options.fs);
         this.markSymbolicLink = this._getValue(this._options.markSymbolicLink, false);
         this.throwErrorOnBrokenSymbolicLink = this._getValue(this._options.throwErrorOnBrokenSymbolicLink, true);
       }
@@ -18913,15 +19703,15 @@ var require_run_parallel = __commonJS({
     module2.exports = runParallel;
     var queueMicrotask2 = require_queue_microtask();
     function runParallel(tasks, cb) {
-      let results, pending5, keys;
+      let results, pending6, keys;
       let isSync = true;
       if (Array.isArray(tasks)) {
         results = [];
-        pending5 = tasks.length;
+        pending6 = tasks.length;
       } else {
         keys = Object.keys(tasks);
         results = {};
-        pending5 = keys.length;
+        pending6 = keys.length;
       }
       function done(err) {
         function end() {
@@ -18933,11 +19723,11 @@ var require_run_parallel = __commonJS({
       }
       function each(i, err, result) {
         results[i] = result;
-        if (--pending5 === 0 || err) {
+        if (--pending6 === 0 || err) {
           done(err);
         }
       }
-      if (!pending5) {
+      if (!pending6) {
         done(null);
       } else if (keys) {
         keys.forEach(function(key2) {
@@ -19008,8 +19798,8 @@ var require_utils4 = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.fs = void 0;
-    var fs85 = require_fs3();
-    exports2.fs = fs85;
+    var fs86 = require_fs3();
+    exports2.fs = fs86;
   }
 });
 
@@ -19040,14 +19830,14 @@ var require_async2 = __commonJS({
     var constants_1 = require_constants3();
     var utils = require_utils4();
     var common = require_common();
-    function read3(directory, settings2, callback) {
+    function read2(directory, settings2, callback) {
       if (!settings2.stats && constants_1.IS_SUPPORT_READDIR_WITH_FILE_TYPES) {
         readdirWithFileTypes(directory, settings2, callback);
         return;
       }
       readdir2(directory, settings2, callback);
     }
-    exports2.read = read3;
+    exports2.read = read2;
     function readdirWithFileTypes(directory, settings2, callback) {
       settings2.fs.readdir(directory, { withFileTypes: true }, (readdirError, dirents) => {
         if (readdirError !== null) {
@@ -19149,13 +19939,13 @@ var require_sync2 = __commonJS({
     var constants_1 = require_constants3();
     var utils = require_utils4();
     var common = require_common();
-    function read3(directory, settings2) {
+    function read2(directory, settings2) {
       if (!settings2.stats && constants_1.IS_SUPPORT_READDIR_WITH_FILE_TYPES) {
         return readdirWithFileTypes(directory, settings2);
       }
       return readdir2(directory, settings2);
     }
-    exports2.read = read3;
+    exports2.read = read2;
     function readdirWithFileTypes(directory, settings2) {
       const dirents = settings2.fs.readdirSync(directory, { withFileTypes: true });
       return dirents.map((dirent) => {
@@ -19204,14 +19994,14 @@ var require_fs4 = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.createFileSystemAdapter = exports2.FILE_SYSTEM_ADAPTER = void 0;
-    var fs85 = require("fs");
+    var fs86 = require("fs");
     exports2.FILE_SYSTEM_ADAPTER = {
-      lstat: fs85.lstat,
-      stat: fs85.stat,
-      lstatSync: fs85.lstatSync,
-      statSync: fs85.statSync,
-      readdir: fs85.readdir,
-      readdirSync: fs85.readdirSync
+      lstat: fs86.lstat,
+      stat: fs86.stat,
+      lstatSync: fs86.lstatSync,
+      statSync: fs86.statSync,
+      readdir: fs86.readdir,
+      readdirSync: fs86.readdirSync
     };
     function createFileSystemAdapter(fsMethods) {
       if (fsMethods === void 0) {
@@ -19230,12 +20020,12 @@ var require_settings2 = __commonJS({
     Object.defineProperty(exports2, "__esModule", { value: true });
     var path93 = require("path");
     var fsStat = require_out();
-    var fs85 = require_fs4();
+    var fs86 = require_fs4();
     var Settings = class {
       constructor(_options = {}) {
         this._options = _options;
         this.followSymbolicLinks = this._getValue(this._options.followSymbolicLinks, false);
-        this.fs = fs85.createFileSystemAdapter(this._options.fs);
+        this.fs = fs86.createFileSystemAdapter(this._options.fs);
         this.pathSegmentSeparator = this._getValue(this._options.pathSegmentSeparator, path93.sep);
         this.stats = this._getValue(this._options.stats, false);
         this.throwErrorOnBrokenSymbolicLink = this._getValue(this._options.throwErrorOnBrokenSymbolicLink, true);
@@ -19292,7 +20082,7 @@ var require_reusify = __commonJS({
     function reusify(Constructor) {
       var head2 = new Constructor();
       var tail3 = head2;
-      function get() {
+      function get2() {
         var current2 = head2;
         if (current2.next) {
           head2 = current2.next;
@@ -19308,7 +20098,7 @@ var require_reusify = __commonJS({
         tail3 = obj;
       }
       return {
-        get,
+        get: get2,
         release
       };
     }
@@ -20616,16 +21406,16 @@ var require_settings4 = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.DEFAULT_FILE_SYSTEM_ADAPTER = void 0;
-    var fs85 = require("fs");
+    var fs86 = require("fs");
     var os40 = require("os");
     var CPU_COUNT = Math.max(os40.cpus().length, 1);
     exports2.DEFAULT_FILE_SYSTEM_ADAPTER = {
-      lstat: fs85.lstat,
-      lstatSync: fs85.lstatSync,
-      stat: fs85.stat,
-      statSync: fs85.statSync,
-      readdir: fs85.readdir,
-      readdirSync: fs85.readdirSync
+      lstat: fs86.lstat,
+      lstatSync: fs86.lstatSync,
+      stat: fs86.stat,
+      statSync: fs86.statSync,
+      readdir: fs86.readdir,
+      readdirSync: fs86.readdirSync
     };
     var Settings = class {
       constructor(_options = {}) {
@@ -21367,14 +22157,14 @@ function searchFile(o, re, file, withName, search) {
     if (!exact) throw new WalkAbort();
     return search.emitFile(file, mtime);
   }
-  const text4 = buf.toString("utf8");
+  const text5 = buf.toString("utf8");
   let count = 0;
   let number = 0;
   const prefix = withName ? file + ":" : "";
-  for (let start = 0; start < text4.length; ) {
-    const end = text4.indexOf("\n", start);
-    const line = text4.slice(start, end < 0 ? text4.length : end);
-    start = end < 0 ? text4.length : end + 1;
+  for (let start = 0; start < text5.length; ) {
+    const end = text5.indexOf("\n", start);
+    const line = text5.slice(start, end < 0 ? text5.length : end);
+    start = end < 0 ? text5.length : end + 1;
     if ((number++ & 1023) === 0 && performance.now() > search.deadline) throw new WalkBudgetExceeded("time");
     if (!re.test(line)) continue;
     if (!exact) throw new WalkAbort();
@@ -21405,7 +22195,8 @@ function localGrep(o, budget = defaultBudget()) {
     return null;
   }
   let stdout = "";
-  const newest = o.outputMode === "files_with_matches" && o.fileWindow !== void 0 ? new NewestFiles(o.fileWindow) : void 0;
+  const filesOnly = o.outputMode === "files_with_matches";
+  const newest = filesOnly && o.fileWindow !== void 0 ? new NewestFiles(o.fileWindow) : void 0;
   function result() {
     if (!newest) return { stdout, code: stdout ? 0 : 1 };
     const ranked = newest.paths();
@@ -21419,17 +22210,17 @@ function localGrep(o, budget = defaultBudget()) {
     scratch: stat2.isDirectory() ? Buffer.allocUnsafe(Math.min(65536, budget.bytes) + 1) : void 0,
     bytes: budget.bytes,
     recordsLeft: o.contentLimit || Infinity,
-    wholeText: o.outputMode === "files_with_matches" && literal,
+    wholeText: filesOnly && literal,
     emitFile(file, mtime) {
       if (!newest) return search.emit(file + "\n");
       remaining -= Buffer.byteLength(file) + 1;
       if (remaining < 0) throw new WalkAbort();
       newest.add(file, mtime);
     },
-    emit(record3) {
-      remaining -= Buffer.byteLength(record3);
+    emit(record6) {
+      remaining -= Buffer.byteLength(record6);
       if (remaining < 0) throw new WalkAbort();
-      stdout += record3;
+      stdout += record6;
     }
   };
   try {
@@ -21446,6 +22237,7 @@ function localGrep(o, budget = defaultBudget()) {
     const skipDirs = excludedSubtrees(o.globs);
     const done = walk(o.searchPath, budget, {
       route: JSON.stringify(o.globs),
+      sortByPath: !filesOnly,
       retryBeforeSpawn: true,
       enter: (abs, rel, names) => {
         if (rel && names.includes(".git")) throw new WalkAbort();
@@ -21502,8 +22294,8 @@ function rankLiteral(regex, newest, expired) {
       const at2 = needle ? bytes.indexOf(needle) : 0;
       if (at2 >= 0) {
         regex.lastIndex = 0;
-        const text4 = needle ? bytes.toString("utf8", at2, at2 + needle.length) : bytes.toString("utf8");
-        if (regex.test(text4) && !expired()) newest.add(file, mtime);
+        const text5 = needle ? bytes.toString("utf8", at2, at2 + needle.length) : bytes.toString("utf8");
+        if (regex.test(text5) && !expired()) newest.add(file, mtime);
       }
     }
     return bytes.length;
@@ -21520,18 +22312,18 @@ function rankSmallTree(regex, root, limit, globs, expired, denied) {
   const newest = new NewestFiles(limit);
   const budget = defaultBudget();
   const rank = rankLiteral(regex, newest, expired);
-  const check = () => {
+  const check2 = () => {
     if (expired()) throw new WalkAbort();
     if (performance.now() > budget.deadline) throw new WalkBudgetExceeded("time");
   };
   const done = walk(root, budget, {
     route: JSON.stringify(globs),
     dir: (file) => {
-      check();
+      check2();
       return !skip2.has(import_node_path37.default.basename(file));
     },
     file: (file) => {
-      check();
+      check2();
       if (VCS_DIRECTORIES.includes(import_node_path37.default.basename(file)) || denied?.(file)) return;
       budget.bytes -= rank(file, budget.bytes);
     }
@@ -21596,8 +22388,8 @@ function orderedFilter(globs, root) {
     const parsed = parseRgGlobLine(glob);
     if (parsed && parsed !== "skip") {
       const { glob: pattern2, bang } = parsed;
-      const matches = (relative, directory) => (directory || !pattern2.dirOnly) && rgGlobMatch(pattern2, relative);
-      return { include: !bang, matches };
+      const matches2 = (relative, directory) => (directory || !pattern2.dirOnly) && rgGlobMatch(pattern2, relative);
+      return { include: !bang, matches: matches2 };
     }
     const include = !glob.startsWith("!");
     const pattern = fastGlobPattern(include ? glob : glob.slice(1));
@@ -21638,7 +22430,7 @@ async function* scanBatches(file, size, literal, signal, turn) {
   let buffer = Buffer.allocUnsafe(Math.min(chunk, size + 1));
   let carry = 0;
   const decoder2 = new import_node_string_decoder4.StringDecoder("utf8");
-  let pending5 = "";
+  let pending6 = "";
   let total = 0;
   let eof = false;
   while (!eof) {
@@ -21670,18 +22462,18 @@ async function* scanBatches(file, size, literal, signal, turn) {
       buffer.copyWithin(0, length - carry, length);
       continue;
     }
-    const text4 = decoder2.write(buffer.subarray(0, length)) + (eof ? decoder2.end() : "");
+    const text5 = decoder2.write(buffer.subarray(0, length)) + (eof ? decoder2.end() : "");
     if (literal) {
       const literalLength = literal.source.length;
-      const span = pending5 + text4;
-      if (text4) yield [span];
-      pending5 = literalLength > 1 ? span.slice(1 - literalLength) : "";
+      const span = pending6 + text5;
+      if (text5) yield [span];
+      pending6 = literalLength > 1 ? span.slice(1 - literalLength) : "";
       continue;
     }
-    const lines = text4.split("\n");
-    lines[0] = pending5 + lines[0];
-    pending5 = lines.pop();
-    if (eof && pending5) lines.push(pending5);
+    const lines = text5.split("\n");
+    lines[0] = pending6 + lines[0];
+    pending6 = lines.pop();
+    if (eof && pending6) lines.push(pending6);
     if (lines.length) yield lines;
   }
 }
@@ -21710,8 +22502,8 @@ async function matchFile(regex, file, outputMode, lineNumbers, withPath, limit, 
         }
         if (outputMode === "files_with_matches") return { lines: [file], mtime: stat2.mtimeMs };
         if (outputMode === "content") {
-          const text4 = line.length > MAX_GREP_COLUMNS ? "[Omitted long matching line]" : line;
-          lines.push(`${withPath ? `${file}:` : ""}${lineNumbers ? `${number}:` : ""}${text4}`);
+          const text5 = line.length > MAX_GREP_COLUMNS ? "[Omitted long matching line]" : line;
+          lines.push(`${withPath ? `${file}:` : ""}${lineNumbers ? `${number}:` : ""}${text5}`);
           if (limit > 0 && lines.length === limit) return { lines, mtime: stat2.mtimeMs };
         }
       }
@@ -21743,21 +22535,26 @@ var grep_fallback_walk_exports = {};
 __export(grep_fallback_walk_exports, {
   walkFallback: () => walkFallback
 });
-function fallbackEntries(searchPath, globs, singleFile, ordered, signal, onProgress) {
+function fallbackEntries(searchPath, globs, singleFile, ranked, ordered, signal, onProgress) {
   if (singleFile) return import_node_stream2.Readable.from([searchPath]);
-  const patterns = ordered ? [] : globs;
-  const include = patterns.filter((g) => !g.startsWith("!")).map(fastGlobPattern);
-  const exclude = patterns.filter((g) => g.startsWith("!")).map((g) => fastGlobPattern(g.slice(1)));
+  const include = [];
+  const ignore = VCS_DIRECTORIES.map((dir) => `**/${dir}/**`);
   const skippedDirs = /* @__PURE__ */ new Set();
   if (!requestsDependencies(globs)) skippedDirs.add("node_modules");
-  const ignores = exclude.map((pattern) => {
-    const name = excludedDirectory(pattern);
-    if (!name) return pattern;
-    skippedDirs.add(name);
-    return pattern + "/*";
-  });
+  for (const glob of ordered ? [] : globs) {
+    if (!glob.startsWith("!")) {
+      include.push(fastGlobPattern(glob));
+      continue;
+    }
+    const pattern = fastGlobPattern(glob.slice(1));
+    const dir = excludedDirectory(pattern);
+    if (dir) skippedDirs.add(dir);
+    ignore.push(dir ? pattern + "/*" : pattern);
+  }
   return import_fast_glob.default.stream(include.length ? include : ["**/*"], {
     cwd: searchPath,
+    // Only a file ranking can reorder parallel directory reads before pagination.
+    concurrency: ranked ? void 0 : 1,
     absolute: true,
     dot: true,
     onlyFiles: true,
@@ -21767,7 +22564,7 @@ function fallbackEntries(searchPath, globs, singleFile, ordered, signal, onProgr
     }),
     followSymbolicLinks: false,
     suppressErrors: true,
-    ignore: [...VCS_DIRECTORIES.map((d) => `**/${d}/**`), ...ignores]
+    ignore
   });
 }
 async function rankBatch2(files2, regex, newest, signal) {
@@ -21804,7 +22601,7 @@ async function walkFallback(regex, searchPath, outputMode, limit, timeoutMs, glo
     if (paths2) return { results: paths2, timedOut: expired() };
   }
   const ordered = singleFile ? null : orderedFilter(globs, searchPath);
-  const stream = fallbackEntries(searchPath, globs, singleFile, ordered, search, onProgress);
+  const stream = fallbackEntries(searchPath, globs, singleFile, !!newest, ordered, search, onProgress);
   const stop = () => {
     stream.destroy();
   };
@@ -21903,7 +22700,10 @@ function ripgrepArgs(o) {
   const args = ["--hidden", "--max-columns", String(MAX_GREP_COLUMNS)];
   for (const dir of VCS_DIRECTORIES) args.push("--glob", `!${dir}`);
   if (o.outputMode === "files_with_matches") args.push("--files-with-matches");
-  else if (o.outputMode === "count") args.push("--count");
+  else {
+    args.push("--sort", "path");
+    if (o.outputMode === "count") args.push("--count");
+  }
   if (o.caseInsensitive) args.push("-i");
   if (o.outputMode === "content" && o.showLineNumbers) args.push("-n");
   if (o.multiline) args.push("-U", "--multiline-dotall");
@@ -22187,8 +22987,8 @@ async function readFile3(input, context3) {
       return textResult("<system-reminder>Warning: File exists but has empty contents.</system-reminder>");
     }
     const result = formatRead(lineWindow(file, offset, limit), offset, showTotal);
-    const text4 = result.content[0]?.text;
-    if (!result.isError && text4) rememberRange(filePath, file, { offset, limit, showTotal, text: text4 });
+    const text5 = result.content[0]?.text;
+    if (!result.isError && text5) rememberRange(filePath, file, { offset, limit, showTotal, text: text5 });
     return result;
   }).catch((err) => fsError(err, filePath));
 }
@@ -23124,8 +23924,8 @@ var require_NodeUtils = __commonJS({
         return rawText;
       }
       const result = [...rawText];
-      const matches = rawText.matchAll(new RegExp(parentClosingTag, "ig"));
-      for (const match of matches) {
+      const matches2 = rawText.matchAll(new RegExp(parentClosingTag, "ig"));
+      for (const match of matches2) {
         result[match.index] = "&lt;";
       }
       return result.join("");
@@ -24737,8 +25537,8 @@ var require_select = __commonJS({
       // Non-standard, for compatibility purposes.
       ":contains": function(param) {
         return function(el) {
-          var text4 = el.innerText || el.textContent || el.value || "";
-          return text4.indexOf(param) !== -1;
+          var text5 = el.innerText || el.textContent || el.value || "";
+          return text5.indexOf(param) !== -1;
         };
       },
       ":has": function(param) {
@@ -25405,9 +26205,9 @@ var require_Element = __commonJS({
         position3 = utils.toASCIILowerCase(String(position3));
         this._insertAdjacent(position3, textNode);
       } },
-      insertAdjacentHTML: { value: function insertAdjacentHTML(position3, text4) {
+      insertAdjacentHTML: { value: function insertAdjacentHTML(position3, text5) {
         position3 = utils.toASCIILowerCase(String(position3));
-        text4 = String(text4);
+        text5 = String(text5);
         var context3;
         switch (position3) {
           case "beforebegin":
@@ -25431,7 +26231,7 @@ var require_Element = __commonJS({
           this.ownerDocument._address,
           context3
         );
-        parser.parse(text4, true);
+        parser.parse(text5, true);
         this._insertAdjacent(position3, parser._asDocumentFragment());
       } },
       children: { get: function() {
@@ -27423,7 +28223,7 @@ var require_style_parser = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.hyphenate = exports2.parse = void 0;
-    function parse(value2) {
+    function parse2(value2) {
       const styles = [];
       let i = 0;
       let parenDepth = 0;
@@ -27477,7 +28277,7 @@ var require_style_parser = __commonJS({
       }
       return styles;
     }
-    exports2.parse = parse;
+    exports2.parse = parse2;
     function hyphenate(value2) {
       return value2.replace(/[a-z][A-Z]/g, (v) => {
         return v.charAt(0) + "-" + v.charAt(1);
@@ -27491,7 +28291,7 @@ var require_style_parser = __commonJS({
 var require_CSSStyleDeclaration = __commonJS({
   "node_modules/@mixmark-io/domino/lib/CSSStyleDeclaration.js"(exports2, module2) {
     "use strict";
-    var { parse } = require_style_parser();
+    var { parse: parse2 } = require_style_parser();
     module2.exports = function(elt) {
       const style = new CSSStyleDeclaration(elt);
       const handler2 = {
@@ -27527,7 +28327,7 @@ var require_CSSStyleDeclaration = __commonJS({
       if (!value2) {
         return result;
       }
-      const styleValues = parse(value2);
+      const styleValues = parse2(value2);
       if (styleValues.length < 2) {
         return result;
       }
@@ -27550,9 +28350,9 @@ var require_CSSStyleDeclaration = __commonJS({
       // Note that the styles don't get parsed until they're actually needed
       _parsed: { get: function() {
         if (!this._parsedStyles || this.cssText !== this._lastParsedText) {
-          var text4 = this.cssText;
-          this._parsedStyles = parseStyles(text4);
-          this._lastParsedText = text4;
+          var text5 = this.cssText;
+          this._parsedStyles = parseStyles(text5);
+          this._lastParsedText = text5;
           delete this._names;
         }
         return this._parsedStyles;
@@ -33354,7 +34154,7 @@ var require_HTMLParser = __commonJS({
       var count = 0;
       for (var i = this.list.length - 1; i >= 0; i--) {
         if (this.list[i] === this.MARKER) break;
-        if (equal(elt, this.list[i], this.attrs[i])) {
+        if (equal2(elt, this.list[i], this.attrs[i])) {
           count++;
           if (count === 3) {
             this.list.splice(i, 1);
@@ -33369,7 +34169,7 @@ var require_HTMLParser = __commonJS({
         attrcopy[ii] = attrs[ii];
       }
       this.attrs.push(attrcopy);
-      function equal(newelt, oldelt, oldattrs) {
+      function equal2(newelt, oldelt, oldattrs) {
         if (newelt.localName !== oldelt.localName) return false;
         if (newelt._numattrs !== oldattrs.length) return false;
         for (var i2 = 0, n = oldattrs.length; i2 < n; i2++) {
@@ -39195,8 +39995,8 @@ var require_turndown_cjs = __commonJS({
         content = content.replace(/\r?\n|\r/g, " ");
         var extraSpace = /^`|^ .*?[^ ].* $|`$/.test(content) ? " " : "";
         var delimiter2 = "`";
-        var matches = content.match(/`+/gm) || [];
-        while (matches.indexOf(delimiter2) !== -1) delimiter2 = delimiter2 + "`";
+        var matches2 = content.match(/`+/gm) || [];
+        while (matches2.indexOf(delimiter2) !== -1) delimiter2 = delimiter2 + "`";
         return delimiter2 + extraSpace + content + extraSpace + delimiter2;
       }
     };
@@ -39297,15 +40097,15 @@ var require_turndown_cjs = __commonJS({
       var node = next(prev, element, isPre);
       while (node !== element) {
         if (node.nodeType === 3 || node.nodeType === 4) {
-          var text4 = node.data.replace(/[ \r\n\t]+/g, " ");
-          if ((!prevText || / $/.test(prevText.data)) && !keepLeadingWs && text4[0] === " ") {
-            text4 = text4.substr(1);
+          var text5 = node.data.replace(/[ \r\n\t]+/g, " ");
+          if ((!prevText || / $/.test(prevText.data)) && !keepLeadingWs && text5[0] === " ") {
+            text5 = text5.substr(1);
           }
-          if (!text4) {
+          if (!text5) {
             node = remove(node);
             continue;
           }
-          node.data = text4;
+          node.data = text5;
           prevText = node;
         } else if (node.nodeType === 1) {
           if (isBlock2(node) || node.nodeName === "BR") {
@@ -39686,29 +40486,29 @@ async function convertHtml(source, signal, maxBytes = Infinity) {
     if (!first) await (0, import_promises17.setImmediate)();
     first = false;
     signal?.throwIfAborted();
-    let text4;
+    let text5;
     try {
       if (dense || value2.length > 256 * 1024) {
-        text4 = plainText(value2);
+        text5 = plainText(value2);
       } else {
         if (!turndown) {
           const { default: Markdown } = await Promise.resolve().then(() => __toESM(require_turndown_cjs(), 1));
           signal?.throwIfAborted();
           turndown = new Markdown({ headingStyle: "atx", codeBlockStyle: "fenced" });
         }
-        text4 = turndown.turndown(value2);
+        text5 = turndown.turndown(value2);
       }
     } catch {
       signal?.throwIfAborted();
-      text4 = plainText(value2);
+      text5 = plainText(value2);
     }
-    if (!text4) continue;
+    if (!text5) continue;
     if (result) {
       result += "\n\n";
       bytes += 2;
     }
-    result += text4;
-    bytes += Buffer.byteLength(text4);
+    result += text5;
+    bytes += Buffer.byteLength(text5);
     if (bytes > maxBytes) break;
   }
   return result;
@@ -39856,19 +40656,19 @@ async function readCapped(resp, maxBytes, signal) {
   signal?.addEventListener("abort", cancel, { once: true });
   if (signal?.aborted) cancel();
   const decoder2 = new TextDecoder();
-  let text4 = "";
+  let text5 = "";
   let remaining = maxBytes;
   try {
     for (; ; ) {
       const { done, value: value2 } = await reader.read();
       signal?.throwIfAborted();
-      if (done) return { text: text4 + decoder2.decode(), truncated: false };
+      if (done) return { text: text5 + decoder2.decode(), truncated: false };
       const part = value2.subarray(0, remaining);
-      text4 += decoder2.decode(part, { stream: true });
+      text5 += decoder2.decode(part, { stream: true });
       remaining -= part.byteLength;
       if (!remaining) {
         cancel();
-        return { text: text4, truncated: true };
+        return { text: text5, truncated: true };
       }
     }
   } finally {
@@ -40061,7 +40861,7 @@ async function exitWorktree(input, context3) {
   }
 }
 async function enterWorktree(input, context3) {
-  const name = input.name === void 0 ? `worktree-${import_node_crypto11.default.randomBytes(4).toString("hex")}` : input.name;
+  const name = input.name === void 0 ? `worktree-${import_node_crypto10.default.randomBytes(4).toString("hex")}` : input.name;
   if (typeof name !== "string" || !validName.test(name)) {
     return errorResult("Invalid worktree name \u2014 only alphanumeric characters, hyphens, and underscores are allowed");
   }
@@ -40089,7 +40889,7 @@ Based on: HEAD`
     return errorResult(`Failed to create worktree: ${msg}`);
   }
 }
-var import_node_util, import_node_child_process10, import_node_path41, import_promises19, import_node_crypto11, git, validName;
+var import_node_util, import_node_child_process10, import_node_path41, import_promises19, import_node_crypto10, git, validName;
 var init_git = __esm({
   "../packages/host/main/mcp/tools/git.ts"() {
     "use strict";
@@ -40097,7 +40897,7 @@ var init_git = __esm({
     import_node_child_process10 = require("node:child_process");
     import_node_path41 = __toESM(require("node:path"), 1);
     import_promises19 = __toESM(require("node:fs/promises"), 1);
-    import_node_crypto11 = __toESM(require("node:crypto"), 1);
+    import_node_crypto10 = __toESM(require("node:crypto"), 1);
     init_tool_result();
     git = (0, import_node_util.promisify)(import_node_child_process10.execFile);
     validName = /^[a-zA-Z0-9_-]+$/;
@@ -40138,25 +40938,25 @@ function setupUiTools(win, getActiveTabId, planApprover, planEnterer) {
 function disposeUiTools(win) {
   if (mainWindow2 !== win) return;
   ipcMain.off("ask-user-response", receiveAnswer);
-  for (const pending5 of [...pendingQuestions.values()]) pending5.settle(null);
+  for (const pending6 of [...pendingQuestions.values()]) pending6.settle(null);
   mainWindow2 = null;
   activeTab = captureApproval = enterPlan = void 0;
 }
 function receiveAnswer(_event, requestId, answer, tabId) {
-  const pending5 = pendingQuestions.get(requestId);
-  if (!pending5) return publishResolved(typeof tabId === "string" ? tabId : null, requestId);
-  if (typeof tabId === "string" && pending5.tabId !== tabId) return;
-  pending5.settle(typeof answer === "string" ? answer.trim() : "");
+  const pending6 = pendingQuestions.get(requestId);
+  if (!pending6) return publishResolved(typeof tabId === "string" ? tabId : null, requestId);
+  if (typeof tabId === "string" && pending6.tabId !== tabId) return;
+  pending6.settle(typeof answer === "string" ? answer.trim() : "");
 }
 function publishResolved(tabId, requestId) {
   try {
-    if (mainWindow2 && !mainWindow2.isDestroyed()) mainWindow2.webContents.send("ask-user-resolved", tabId, { requestId });
+    if (mainWindow2 && !mainWindow2.isDestroyed()) emitPageEvent(mainWindow2.webContents, "ask-user-resolved", tabId, { requestId });
   } catch {
   }
 }
 function cancelTabQuestions(tabId) {
-  for (const pending5 of pendingQuestions.values()) {
-    if (pending5.tabId === tabId) pending5.settle(null);
+  for (const pending6 of pendingQuestions.values()) {
+    if (pending6.tabId === tabId) pending6.settle(null);
   }
 }
 function sourceTab(context3) {
@@ -40181,7 +40981,7 @@ function askInTab(tabId, card, signal) {
     pendingQuestions.set(requestId, entry);
     signal?.addEventListener("abort", stop, { once: true });
     try {
-      mainWindow2.webContents.send("ask-user-question", tabId, { requestId, ...card });
+      emitPageEvent(mainWindow2.webContents, "ask-user-question", tabId, { requestId, ...card });
     } catch (error) {
       reject(error);
       stop();
@@ -40265,8 +41065,8 @@ ${plan.slice(0, 500)}
 
 (No UI window available \u2014 approve via terminal)`);
   }
-  for (const pending5 of pendingQuestions.values()) {
-    if (pending5.plan && pending5.tabId === targetTabId) return errorResult("Another plan is awaiting approval.");
+  for (const pending6 of pendingQuestions.values()) {
+    if (pending6.plan && pending6.tabId === targetTabId) return errorResult("Another plan is awaiting approval.");
   }
   const approve = captureApproval?.(targetTabId);
   if (captureApproval && !approve) return errorResult("Enter plan mode before requesting approval.");
@@ -40293,6 +41093,7 @@ var init_ui_tools = __esm({
     init_tool_result();
     import_crypto2 = require("crypto");
     init_plan_approval();
+    init_page_events();
     pendingQuestions = /* @__PURE__ */ new Map();
     mainWindow2 = null;
     STOPPED = "The question was withdrawn before the user answered it.";
@@ -40520,7 +41321,7 @@ async function skillFiles(root, refs, recursive, metadata, budget, context3) {
   }
   async function visit(location, depth) {
     if (visited.has(location) || budget.remaining <= 0) return;
-    if (depth > MAX_DEPTH3) {
+    if (depth > MAX_DEPTH4) {
       budget.incomplete = true;
       return;
     }
@@ -40597,15 +41398,15 @@ async function describeSkill(file, source, metadata) {
   return description === void 0 ? { name } : { name, row: { name, source, description, file_path: file } };
 }
 function parseSummary(file, cached3) {
-  const text4 = componentContent(cached3)?.replace(/^\uFEFF/, "");
-  if (text4 === void 0) return null;
-  const front = extractFrontmatter(text4);
-  if (front === null && /^---/.test(text4)) return null;
+  const text5 = componentContent(cached3)?.replace(/^\uFEFF/, "");
+  if (text5 === void 0) return null;
+  const front = extractFrontmatter(text5);
+  if (front === null && /^---/.test(text5)) return null;
   const meta = (front ? import_yaml2.default.parse(front) : {}) ?? {};
   if (typeof meta !== "object" || Array.isArray(meta)) return null;
   const name = typeof meta.name === "string" && meta.name.trim() ? meta.name : import_node_path42.default.basename(import_node_path42.default.dirname(file));
   const requiresNativeRuntime = ["hooks", "allowed-tools", "disallowed-tools", "context", "agent", "paths", "shell", "model", "effort"];
-  if (requiresNativeRuntime.some((k) => k in meta) || /!`|^\s*```!/m.test(text4)) return { name };
+  if (requiresNativeRuntime.some((k) => k in meta) || /!`|^\s*```!/m.test(text5)) return { name };
   const disable = meta["disable-model-invocation"] ?? meta.disableModelInvocation;
   if (disable !== void 0 && parseYamlBool(String(disable)) !== false) return { name };
   const description = typeof meta.description === "string" ? meta.description : name;
@@ -40660,7 +41461,7 @@ async function listWorkspaceSkills(input, context3) {
   signal?.throwIfAborted();
   return textResult(JSON.stringify({ skills: [...skills.values()], incomplete: budget.incomplete }));
 }
-var import_promises22, import_node_path42, import_node_os11, import_yaml2, MAX_DEPTH3, MAX_ENTRIES, summaries;
+var import_promises22, import_node_path42, import_node_os11, import_yaml2, MAX_DEPTH4, MAX_ENTRIES, summaries;
 var init_workspace_skills = __esm({
   "../packages/host/main/mcp/tools/workspace-skills.ts"() {
     "use strict";
@@ -40674,7 +41475,7 @@ var init_workspace_skills = __esm({
     init_file_read_cache();
     init_component_resources();
     init_plugin_helpers();
-    MAX_DEPTH3 = 16;
+    MAX_DEPTH4 = 16;
     MAX_ENTRIES = 16384;
     summaries = /* @__PURE__ */ new WeakMap();
   }
@@ -40692,10 +41493,10 @@ async function toolSearch(input, context3) {
   const tools = getRegisteredTools().filter((name) => !available2 || available2.includes(name));
   if (!query) return textResult(`Available tools (${tools.length}):
 ${tools.join(", ")}`);
-  const matches = tools.filter((name) => name.toLowerCase().includes(query)).slice(0, limit);
-  if (!matches.length) return textResult(`No tools found matching "${query}". Available tools: ${tools.join(", ")}`);
-  return textResult(`Tools matching "${query}" (${matches.length}):
-${matches.join("\n")}`);
+  const matches2 = tools.filter((name) => name.toLowerCase().includes(query)).slice(0, limit);
+  if (!matches2.length) return textResult(`No tools found matching "${query}". Available tools: ${tools.join(", ")}`);
+  return textResult(`Tools matching "${query}" (${matches2.length}):
+${matches2.join("\n")}`);
 }
 var init_search_tools = __esm({
   "../packages/host/main/mcp/tools/search-tools.ts"() {
@@ -40706,12 +41507,12 @@ var init_search_tools = __esm({
 });
 
 // ../packages/host/main/plugin-lsp-documents.ts
-var import_promises23, import_node_crypto12, LARGE_DOCUMENT, LSP_MAX_OPEN_DOCUMENTS, LSP_DIAGNOSTICS_WAIT_MS, LspDocuments;
+var import_promises23, import_node_crypto11, LARGE_DOCUMENT, LSP_MAX_OPEN_DOCUMENTS, LSP_DIAGNOSTICS_WAIT_MS, LspDocuments;
 var init_plugin_lsp_documents = __esm({
   "../packages/host/main/plugin-lsp-documents.ts"() {
     "use strict";
     import_promises23 = __toESM(require("node:fs/promises"), 1);
-    import_node_crypto12 = require("node:crypto");
+    import_node_crypto11 = require("node:crypto");
     init_bounded_file();
     LARGE_DOCUMENT = 32 * 1024;
     LSP_MAX_OPEN_DOCUMENTS = 64;
@@ -40783,7 +41584,7 @@ var init_plugin_lsp_documents = __esm({
       sync(uri, content, languageId) {
         const out = [];
         const length = content.length;
-        const key2 = length > LARGE_DOCUMENT ? (0, import_node_crypto12.createHash)("sha256").update(content).digest("hex") : content;
+        const key2 = length > LARGE_DOCUMENT ? (0, import_node_crypto11.createHash)("sha256").update(content).digest("hex") : content;
         const previous = this.docs.get(uri);
         if (previous) this.docs.delete(uri);
         if (!previous) {
@@ -41606,8 +42407,8 @@ function rowsResult(values2, context3, format, errors = []) {
     }
     lines.push(line);
   }
-  const text4 = lines.join("\n");
-  return failure3 ? errorResult(text4 + failure3) : textResult(text4);
+  const text5 = lines.join("\n");
+  return failure3 ? errorResult(text5 + failure3) : textResult(text5);
 }
 function queryResult({ values: values2, errors }, empty4, format) {
   if (values2.length) return format(values2);
@@ -43973,7 +44774,7 @@ var require_extension = __commonJS({
       if (dest[name] === void 0) dest[name] = [elem];
       else dest[name].push(elem);
     }
-    function parse(header) {
+    function parse2(header) {
       const offers = /* @__PURE__ */ Object.create(null);
       let params = /* @__PURE__ */ Object.create(null);
       let mustUnescape = false;
@@ -44113,7 +44914,7 @@ var require_extension = __commonJS({
         }).join(", ");
       }).join(", ");
     }
-    module2.exports = { format, parse };
+    module2.exports = { format, parse: parse2 };
   }
 });
 
@@ -44127,7 +44928,7 @@ var require_websocket = __commonJS({
     var net2 = require("net");
     var querystring = require("querystring");
     var tls = require("tls");
-    var { randomBytes: randomBytes6, createHash: createHash16 } = require("crypto");
+    var { randomBytes: randomBytes6, createHash: createHash18 } = require("crypto");
     var { Duplex, Readable: Readable2 } = require("stream");
     var { URL: URL3 } = require("url");
     var PerMessageDeflate = require_permessage_deflate();
@@ -44148,7 +44949,7 @@ var require_websocket = __commonJS({
     var {
       EventTarget: { addEventListener, removeEventListener }
     } = require_event_target();
-    var { format, parse } = require_extension();
+    var { format, parse: parse2 } = require_extension();
     var { toBuffer } = require_buffer_util();
     var kAborted = /* @__PURE__ */ Symbol("kAborted");
     var protocolVersions = [8, 13];
@@ -44818,7 +45619,7 @@ var require_websocket = __commonJS({
           abortHandshake(websocket, socket, "Invalid Upgrade header");
           return;
         }
-        const digest2 = createHash16("sha1").update(key2 + GUID).digest("base64");
+        const digest2 = createHash18("sha1").update(key2 + GUID).digest("base64");
         if (res.headers["sec-websocket-accept"] !== digest2) {
           abortHandshake(websocket, socket, "Invalid Sec-WebSocket-Accept header");
           return;
@@ -44848,7 +45649,7 @@ var require_websocket = __commonJS({
           }
           let extensions;
           try {
-            extensions = parse(secWebSocketExtensions);
+            extensions = parse2(secWebSocketExtensions);
           } catch (err) {
             const message = "Invalid Sec-WebSocket-Extensions header";
             abortHandshake(websocket, socket, message);
@@ -45156,7 +45957,7 @@ var require_subprotocol = __commonJS({
   "node_modules/ws/lib/subprotocol.js"(exports2, module2) {
     "use strict";
     var { tokenChars } = require_validation();
-    function parse(header) {
+    function parse2(header) {
       const protocols = /* @__PURE__ */ new Set();
       let start = -1;
       let end = -1;
@@ -45192,7 +45993,7 @@ var require_subprotocol = __commonJS({
       protocols.add(protocol);
       return protocols;
     }
-    module2.exports = { parse };
+    module2.exports = { parse: parse2 };
   }
 });
 
@@ -45203,7 +46004,7 @@ var require_websocket_server = __commonJS({
     var EventEmitter2 = require("events");
     var http = require("http");
     var { Duplex } = require("stream");
-    var { createHash: createHash16 } = require("crypto");
+    var { createHash: createHash18 } = require("crypto");
     var extension = require_extension();
     var PerMessageDeflate = require_permessage_deflate();
     var subprotocol = require_subprotocol();
@@ -45513,7 +46314,7 @@ var require_websocket_server = __commonJS({
           );
         }
         if (this._state > RUNNING) return abortHandshake(socket, 503);
-        const digest2 = createHash16("sha1").update(key2 + GUID).digest("base64");
+        const digest2 = createHash18("sha1").update(key2 + GUID).digest("base64");
         const headers = [
           "HTTP/1.1 101 Switching Protocols",
           "Upgrade: websocket",
@@ -45899,11 +46700,11 @@ function nativeNodeCommand(command) {
 }
 function shellNodeShim(shell2) {
   if (shell2.kind === "powershell") {
-    const executable2 = powerShellSingleQuote(process.execPath);
-    return `function node { & ${executable2} @args }; function node.exe { & ${executable2} @args }; `;
+    const executable3 = powerShellSingleQuote(process.execPath);
+    return `function node { & ${executable3} @args }; function node.exe { & ${executable3} @args }; `;
   }
-  const executable = toPosixShellPath(process.execPath);
-  return `node() { ${shellSingleQuote(executable)} "$@"; }; node.exe() { node "$@"; }; `;
+  const executable2 = toPosixShellPath(process.execPath);
+  return `node() { ${shellSingleQuote(executable2)} "$@"; }; node.exe() { node "$@"; }; `;
 }
 function shellPluginEnvValue(value2, shell2) {
   return shell2.kind === "bash" || shell2.kind === "sh" || shell2.kind === "zsh" ? toPosixShellPath(value2) : value2;
@@ -46546,7 +47347,7 @@ var require_parse3 = __commonJS({
   "node_modules/semver/functions/parse.js"(exports2, module2) {
     "use strict";
     var SemVer = require_semver();
-    var parse = (version2, options, throwErrors = false) => {
+    var parse2 = (version2, options, throwErrors = false) => {
       if (version2 instanceof SemVer) {
         return version2;
       }
@@ -46559,7 +47360,7 @@ var require_parse3 = __commonJS({
         throw er;
       }
     };
-    module2.exports = parse;
+    module2.exports = parse2;
   }
 });
 
@@ -46567,9 +47368,9 @@ var require_parse3 = __commonJS({
 var require_valid = __commonJS({
   "node_modules/semver/functions/valid.js"(exports2, module2) {
     "use strict";
-    var parse = require_parse3();
+    var parse2 = require_parse3();
     var valid = (version2, options) => {
-      const v = parse(version2, options);
+      const v = parse2(version2, options);
       return v ? v.version : null;
     };
     module2.exports = valid;
@@ -46580,9 +47381,9 @@ var require_valid = __commonJS({
 var require_clean = __commonJS({
   "node_modules/semver/functions/clean.js"(exports2, module2) {
     "use strict";
-    var parse = require_parse3();
+    var parse2 = require_parse3();
     var clean = (version2, options) => {
-      const s = parse(version2.trim().replace(/^[=v]+/, ""), options);
+      const s = parse2(version2.trim().replace(/^[=v]+/, ""), options);
       return s ? s.version : null;
     };
     module2.exports = clean;
@@ -46617,10 +47418,10 @@ var require_inc = __commonJS({
 var require_diff = __commonJS({
   "node_modules/semver/functions/diff.js"(exports2, module2) {
     "use strict";
-    var parse = require_parse3();
+    var parse2 = require_parse3();
     var diff = (version1, version2) => {
-      const v1 = parse(version1, null, true);
-      const v2 = parse(version2, null, true);
+      const v1 = parse2(version1, null, true);
+      const v2 = parse2(version2, null, true);
       const comparison = v1.compare(v2);
       if (comparison === 0) {
         return null;
@@ -46691,9 +47492,9 @@ var require_patch = __commonJS({
 var require_prerelease = __commonJS({
   "node_modules/semver/functions/prerelease.js"(exports2, module2) {
     "use strict";
-    var parse = require_parse3();
+    var parse2 = require_parse3();
     var prerelease = (version2, options) => {
-      const parsed = parse(version2, options);
+      const parsed = parse2(version2, options);
       return parsed && parsed.prerelease.length ? parsed.prerelease : null;
     };
     module2.exports = prerelease;
@@ -46879,7 +47680,7 @@ var require_coerce = __commonJS({
   "node_modules/semver/functions/coerce.js"(exports2, module2) {
     "use strict";
     var SemVer = require_semver();
-    var parse = require_parse3();
+    var parse2 = require_parse3();
     var { safeRe: re, t } = require_re();
     var coerce = (version2, options) => {
       if (version2 instanceof SemVer) {
@@ -46914,7 +47715,7 @@ var require_coerce = __commonJS({
       const patch = match[4] || "0";
       const prerelease = options.includePrerelease && match[5] ? `-${match[5]}` : "";
       const build = options.includePrerelease && match[6] ? `+${match[6]}` : "";
-      return parse(`${major}.${minor}.${patch}${prerelease}${build}`, options);
+      return parse2(`${major}.${minor}.${patch}${prerelease}${build}`, options);
     };
     module2.exports = coerce;
   }
@@ -46924,7 +47725,7 @@ var require_coerce = __commonJS({
 var require_truncate = __commonJS({
   "node_modules/semver/functions/truncate.js"(exports2, module2) {
     "use strict";
-    var parse = require_parse3();
+    var parse2 = require_parse3();
     var constants2 = require_constants5();
     var SemVer = require_semver();
     var truncate2 = (version2, truncation, options) => {
@@ -46936,7 +47737,7 @@ var require_truncate = __commonJS({
     };
     var cloneInputVersion = (version2, options) => {
       const versionStringToParse = version2 instanceof SemVer ? version2.version : version2;
-      return parse(versionStringToParse, options);
+      return parse2(versionStringToParse, options);
     };
     var doTruncation = (version2, truncation) => {
       if (isPrerelease(truncation)) {
@@ -48171,7 +48972,7 @@ var require_semver2 = __commonJS({
     var constants2 = require_constants5();
     var SemVer = require_semver();
     var identifiers = require_identifiers();
-    var parse = require_parse3();
+    var parse2 = require_parse3();
     var valid = require_valid();
     var clean = require_clean();
     var inc = require_inc();
@@ -48210,7 +49011,7 @@ var require_semver2 = __commonJS({
     var simplifyRange = require_simplify();
     var subset = require_subset();
     module2.exports = {
-      parse,
+      parse: parse2,
       valid,
       clean,
       inc,
@@ -48272,23 +49073,171 @@ function setHookEmitConfigStore(cs) {
 function emitBridgeHookEvent(event, payload = {}) {
   const cfg = configStoreRef?.get();
   if (!cfg?.serverUrl || !cfg?.token) return;
-  const httpBase = cfg.serverUrl.replace(/^wss?:\/\//, (m) => m === "wss://" ? "https://" : "http://").replace(/\/ws.*$/, "");
-  const url = `${httpBase}/api/hooks/emit/${encodeURIComponent(event)}`;
-  fetch(url, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${cfg.token}`
-    },
-    body: JSON.stringify(payload)
-  }).catch(() => {
-  });
+  try {
+    void new BridgeHttp(bridgeHttpBase(cfg.serverUrl), void 0, { bearer: () => cfg.token }).call("hooks.emit", { params: { event }, json: payload }).catch(() => {
+    });
+  } catch {
+  }
 }
 var configStoreRef;
 var init_emit_bridge_event = __esm({
   "../packages/host/main/hooks/emit-bridge-event.ts"() {
     "use strict";
+    init_http();
     configStoreRef = null;
+  }
+});
+
+// ../packages/host/main/mcp/oauth-resource.ts
+function canonicalResource(serverUrl) {
+  if (!serverUrl) return void 0;
+  try {
+    const url = new URL(serverUrl);
+    url.hash = "";
+    return url.toString().replace(/\/$/, "");
+  } catch {
+    return void 0;
+  }
+}
+function metadataCandidates(issuerOrMetadataUrl) {
+  if (/\.well-known\/(oauth-authorization-server|openid-configuration)/.test(issuerOrMetadataUrl)) return [issuerOrMetadataUrl];
+  const issuer = new URL(issuerOrMetadataUrl);
+  const path93 = issuer.pathname.replace(/\/$/, "");
+  if (!path93) return [`${issuer.origin}/.well-known/oauth-authorization-server`, `${issuer.origin}/.well-known/openid-configuration`];
+  return [
+    `${issuer.origin}/.well-known/oauth-authorization-server${path93}`,
+    `${issuer.origin}/.well-known/openid-configuration${path93}`,
+    `${issuer.origin}${path93}/.well-known/openid-configuration`,
+    // Not in the specification's list; what this client used before, kept for servers that relied on it.
+    `${issuer.origin}${path93}/.well-known/oauth-authorization-server`
+  ];
+}
+var init_oauth_resource = __esm({
+  "../packages/host/main/mcp/oauth-resource.ts"() {
+    "use strict";
+  }
+});
+
+// ../packages/host/main/mcp/transports/github-release.ts
+async function downloadGithubArchive(arch) {
+  const asset = releases[arch];
+  const url = "https://github.com/github/github-mcp-server/releases/download/v" + githubVersion + "/" + asset.file;
+  const response = await fetch(url, { signal: AbortSignal.timeout(9e4) }).catch(() => {
+    throw new Error("GitHub MCP download failed. Check access to github.com and release-assets.githubusercontent.com and retry.");
+  });
+  if (!response.ok || !response.body) throw new Error("GitHub MCP download failed: HTTP " + response.status);
+  const reader = response.body.getReader();
+  const zip = Buffer.alloc(asset.size);
+  let offset = 0;
+  try {
+    for (; ; ) {
+      const { value: value2, done } = await reader.read();
+      if (done) break;
+      if (value2.length > zip.length - offset) throw new Error("GitHub MCP archive too large");
+      zip.set(value2, offset);
+      offset += value2.length;
+    }
+  } finally {
+    await reader.cancel().catch(() => {
+    });
+  }
+  if (offset !== asset.size || sha256(zip) !== asset.digest) throw new Error("GitHub MCP checksum mismatch");
+  return zip;
+}
+var import_node_crypto21, githubVersion, releases, sha256;
+var init_github_release = __esm({
+  "../packages/host/main/mcp/transports/github-release.ts"() {
+    "use strict";
+    import_node_crypto21 = require("node:crypto");
+    githubVersion = "2.4.1";
+    releases = {
+      arm64: {
+        file: "github-mcp-server_Windows_arm64.zip",
+        size: 9057507,
+        digest: "9f6a832917c337c781418643ff53ff4782dd2bc99e319c4d32c24d80f2cd5020"
+      },
+      ia32: {
+        file: "github-mcp-server_Windows_i386.zip",
+        size: 9745060,
+        digest: "82d78c248ad4480c833ee00309afc03e6e65414abc30bf3396eba457e4f50c6c"
+      },
+      x64: {
+        file: "github-mcp-server_Windows_x86_64.zip",
+        size: 10046136,
+        digest: "afd67ae06e307298d63335ff9621d2294e50bcdd05acf96f2437686593c87c99"
+      }
+    };
+    sha256 = (bytes) => (0, import_node_crypto21.createHash)("sha256").update(bytes).digest("hex");
+  }
+});
+
+// ../packages/host/main/mcp/github-preset.ts
+var github_preset_exports = {};
+__export(github_preset_exports, {
+  githubExecutable: () => githubExecutable,
+  installGitHubMcp: () => installGitHubMcp
+});
+function githubExecutable(zip) {
+  const end = zip.lastIndexOf(Buffer.from([80, 75, 5, 6]));
+  if (end < 0) throw new Error("Invalid GitHub MCP archive");
+  const entries2 = zip.readUInt16LE(end + 10);
+  let offset = zip.readUInt32LE(end + 16);
+  for (let i = 0; i < entries2; i++) {
+    if (zip.readUInt32LE(offset) !== 33639248) break;
+    const nameSize = zip.readUInt16LE(offset + 28);
+    const name = zip.toString("utf8", offset + 46, offset + 46 + nameSize);
+    if (import_node_path55.default.posix.basename(name) === executable) {
+      const local = zip.readUInt32LE(offset + 42);
+      const method = zip.readUInt16LE(offset + 10);
+      if (zip.readUInt32LE(local) !== 67324752 || method !== 8 && method !== 0) break;
+      const start = local + 30 + zip.readUInt16LE(local + 26) + zip.readUInt16LE(local + 28);
+      const bytes = zip.subarray(start, start + zip.readUInt32LE(offset + 20));
+      const image = method === 8 ? (0, import_node_zlib.inflateRawSync)(bytes, { maxOutputLength: 128 * 1024 * 1024 }) : bytes;
+      if (image.length !== zip.readUInt32LE(offset + 24) || image.toString("ascii", 0, 2) !== "MZ") break;
+      return image;
+    }
+    offset += 46 + nameSize + zip.readUInt16LE(offset + 30) + zip.readUInt16LE(offset + 32);
+  }
+  throw new Error("GitHub MCP executable missing or damaged");
+}
+async function install() {
+  const arch = process.arch;
+  if (process.platform !== "win32" || arch !== "x64" && arch !== "arm64" && arch !== "ia32")
+    throw new Error("The GitHub MCP preset requires Windows x64, ARM64 or x86");
+  const image = githubExecutable(await downloadGithubArchive(arch));
+  const directory = bridgeStatePath("connectors", "github", githubVersion, arch);
+  await import_promises26.default.mkdir(directory, { recursive: true });
+  const target = import_node_path55.default.join(directory, executable);
+  const temp = import_node_path55.default.join(directory, (0, import_node_crypto22.randomUUID)() + ".tmp");
+  await import_promises26.default.writeFile(temp, image, { flag: "wx" });
+  try {
+    try {
+      await import_promises26.default.link(temp, target);
+    } catch (error) {
+      if (error.code !== "EEXIST") throw error;
+      if (!(await import_promises26.default.readFile(target)).equals(image)) throw new Error("Existing GitHub MCP binary differs from release");
+    }
+  } finally {
+    await import_promises26.default.unlink(temp);
+  }
+  return target;
+}
+function installGitHubMcp() {
+  return pending5 ??= install().finally(() => {
+    pending5 = void 0;
+  });
+}
+var import_node_crypto22, import_promises26, import_node_path55, import_node_zlib, executable, pending5;
+var init_github_preset = __esm({
+  "../packages/host/main/mcp/github-preset.ts"() {
+    "use strict";
+    import_node_crypto22 = require("node:crypto");
+    import_promises26 = __toESM(require("node:fs/promises"), 1);
+    import_node_path55 = __toESM(require("node:path"), 1);
+    import_node_zlib = require("node:zlib");
+    init_bridge_state();
+    init_github_release();
+    executable = "github-mcp-server.exe";
   }
 });
 
@@ -48312,14 +49261,18 @@ function base64UrlEncode(buf) {
   return buf.toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 async function discoverAuthorizationServerMetadata(metadataOrIssuerUrl, fetchImpl = fetch) {
-  const url = /\.well-known\/(oauth-authorization-server|openid-configuration)/.test(metadataOrIssuerUrl) ? metadataOrIssuerUrl : metadataOrIssuerUrl.replace(/\/$/, "") + "/.well-known/oauth-authorization-server";
-  const res = await fetchImpl(url);
-  if (!res.ok) throw new Error(`OAuth metadata fetch failed: HTTP ${res.status} for ${url}`);
-  const data = await res.json();
-  if (!data.authorization_endpoint || !data.token_endpoint) {
-    throw new Error(`OAuth metadata missing required fields from ${url}`);
+  let failure3 = "";
+  for (const url of metadataCandidates(metadataOrIssuerUrl)) {
+    const res = await fetchImpl(url);
+    if (!res.ok) {
+      failure3 = `OAuth metadata fetch failed: HTTP ${res.status} for ${url}`;
+      continue;
+    }
+    const data = await res.json();
+    if (!data.authorization_endpoint || !data.token_endpoint) throw new Error(`OAuth metadata missing required fields from ${url}`);
+    return data;
   }
-  return data;
+  throw new Error(failure3);
 }
 async function authorize(params, fetchImpl = fetch) {
   const { metadata, clientId, clientSecret, scope, openAuthorizationUrl, signal } = params;
@@ -48336,7 +49289,8 @@ async function authorize(params, fetchImpl = fetch) {
       code_challenge: pkce.codeChallenge,
       code_challenge_method: pkce.method,
       state,
-      ...scope ? { scope } : {}
+      ...scope ? { scope } : {},
+      ...params.resource ? { resource: params.resource } : {}
     });
     await openAuthorizationUrl(authUrl);
     const { code } = await codePromise;
@@ -48346,7 +49300,8 @@ async function authorize(params, fetchImpl = fetch) {
       redirect_uri: redirectUri,
       client_id: clientId,
       code_verifier: pkce.codeVerifier,
-      ...clientSecret ? { client_secret: clientSecret } : {}
+      ...clientSecret ? { client_secret: clientSecret } : {},
+      ...params.resource ? { resource: params.resource } : {}
     }, fetchImpl);
     return tokens;
   } finally {
@@ -48370,8 +49325,8 @@ async function exchangeCodeForTokens(tokenEndpoint, body, fetchImpl = fetch) {
     body: form.toString()
   });
   if (!res.ok) {
-    const text4 = await res.text().catch(() => "");
-    throw new Error(`Token exchange failed: HTTP ${res.status} \u2014 ${text4.slice(0, 200)}`);
+    const text5 = await res.text().catch(() => "");
+    throw new Error(`Token exchange failed: HTTP ${res.status} \u2014 ${text5.slice(0, 200)}`);
   }
   const data = await res.json();
   if (typeof data.access_token !== "string" || data.access_token.length === 0) {
@@ -48458,12 +49413,13 @@ async function registerOAuthClient(registrationEndpoint, metadata, fetchImpl = f
   }
   throw new Error(`DCR failed at ${registrationEndpoint}: HTTP ${lastStatus} \u2014 ${lastError.slice(0, 500)}`);
 }
-async function refreshAccessToken(tokenEndpoint, clientId, refreshToken, clientSecret, fetchImpl = fetch) {
+async function refreshAccessToken(tokenEndpoint, clientId, refreshToken, clientSecret, fetchImpl = fetch, resource) {
   const tokens = await exchangeCodeForTokens(tokenEndpoint, {
     grant_type: "refresh_token",
     refresh_token: refreshToken,
     client_id: clientId,
-    ...clientSecret ? { client_secret: clientSecret } : {}
+    ...clientSecret ? { client_secret: clientSecret } : {},
+    ...resource ? { resource } : {}
   }, fetchImpl);
   if (!tokens.refresh_token) tokens.refresh_token = refreshToken;
   return tokens;
@@ -48476,7 +49432,7 @@ function startCallbackServer(port, expectedState, signal) {
       codeResolve = res;
       codeReject = rej;
     });
-    const server = (0, import_http3.createServer)((req, res) => {
+    const server = (0, import_http6.createServer)((req, res) => {
       try {
         if (!req.url || !req.url.startsWith("/callback")) {
           res.writeHead(404).end("Not found");
@@ -48545,12 +49501,13 @@ function renderCallbackHtml(message) {
 h1{margin:0 0 8px;font-size:18px}p{margin:0;color:#a6adc8;font-size:14px}</style>
 </head><body><div class="card"><h1>Open Claude Bridge</h1><p>${safe}</p></div></body></html>`;
 }
-var import_http3, import_crypto7;
+var import_http6, import_crypto7;
 var init_oauth_flow = __esm({
   "../packages/host/main/mcp/oauth-flow.ts"() {
     "use strict";
-    import_http3 = require("http");
+    import_http6 = require("http");
     import_crypto7 = require("crypto");
+    init_oauth_resource();
   }
 });
 
@@ -48560,10 +49517,10 @@ __export(claude_code_import_exports, {
   findClaudeCodeEntryByServerUrl: () => findClaudeCodeEntryByServerUrl
 });
 function readCredentialsFile() {
-  const file = import_path21.default.join(import_os12.default.homedir(), ".claude", ".credentials.json");
+  const file = import_path19.default.join(import_os12.default.homedir(), ".claude", ".credentials.json");
   let raw;
   try {
-    raw = import_fs18.default.readFileSync(file, "utf-8");
+    raw = import_fs17.default.readFileSync(file, "utf-8");
   } catch {
     return null;
   }
@@ -48587,12 +49544,12 @@ function findClaudeCodeEntryByServerUrl(serverUrl) {
   }
   return null;
 }
-var import_fs18, import_path21, import_os12;
+var import_fs17, import_path19, import_os12;
 var init_claude_code_import = __esm({
   "../packages/host/main/mcp/claude-code-import.ts"() {
     "use strict";
-    import_fs18 = __toESM(require("fs"), 1);
-    import_path21 = __toESM(require("path"), 1);
+    import_fs17 = __toESM(require("fs"), 1);
+    import_path19 = __toESM(require("path"), 1);
     import_os12 = __toESM(require("os"), 1);
   }
 });
@@ -48681,7 +49638,7 @@ function loadWebviewHtml(extensionPath, file, assetBase) {
 }
 
 // src/bridge-host.ts
-var import_node_crypto26 = require("node:crypto");
+var import_node_crypto30 = require("node:crypto");
 init_host_compat();
 
 // ../packages/host/main/mcp/startup.ts
@@ -48720,7 +49677,7 @@ function mcpStartup(initialize) {
 
 // ../packages/host/bridge-host.ts
 var vscode5 = __toESM(require("vscode"), 1);
-var import_node_path60 = __toESM(require("node:path"), 1);
+var import_node_path62 = __toESM(require("node:path"), 1);
 var import_node_console = require("node:console");
 
 // ../packages/host/resync-tracker.ts
@@ -48808,22 +49765,22 @@ var ViewResyncs = class {
   begin(view) {
     const state = this.state(view);
     state.running = true;
-    let pending5 = 0;
-    let refused = false;
+    let pending6 = 0;
+    let refused2 = false;
     let produced = false;
     let judged = false;
     const judge = () => {
-      if (judged || !produced || pending5 > 0) return;
+      if (judged || !produced || pending6 > 0) return;
       judged = true;
-      if (this.states.get(view) === state) this.finish(view, state, !refused);
+      if (this.states.get(view) === state) this.finish(view, state, !refused2);
     };
     return {
       sent: () => {
-        pending5++;
+        pending6++;
       },
       settled: (accepted) => {
-        pending5--;
-        if (!accepted) refused = true;
+        pending6--;
+        if (!accepted) refused2 = true;
         judge();
       },
       produced: () => {
@@ -48864,6 +49821,7 @@ var ViewResyncs = class {
 };
 
 // ../packages/host/folder-change.ts
+init_page_events();
 var FOLDER_CHANGED = "workspace:folder-changed";
 var FolderChanges = class {
   epoch = 0;
@@ -48879,13 +49837,13 @@ var FolderChanges = class {
   /** Tells `view` about the latest switch unless it already knows or is hidden.
    *  `post` resolves whether the view took the frame; a refused one is retried
    *  on the next call. */
-  deliver(view, hidden, post) {
+  deliver(view, hidden, post2) {
     const epoch = this.epoch;
     if (hidden || (this.seen.get(view) ?? 0) >= epoch) return;
     this.seen.set(view, epoch);
     let taken;
     try {
-      taken = Promise.resolve(post({ kind: "event", channel: FOLDER_CHANGED, args: [epoch] }));
+      taken = Promise.resolve(post2(pageEventFrame(FOLDER_CHANGED, epoch)));
     } catch {
       taken = Promise.resolve(false);
     }
@@ -49180,25 +50138,25 @@ init_host_compat();
 // ../packages/submission-contract/bridge-context.ts
 var OPEN = "<bridge-context>";
 var CLOSE = "</bridge-context>";
-function withoutBridgeContext(text4) {
-  const start = text4.indexOf(OPEN);
-  if (start < 0) return text4;
-  const end = text4.lastIndexOf(CLOSE);
-  if (end < start) return text4;
-  return `${text4.slice(0, start)}
-${text4.slice(end + CLOSE.length)}`.replace(SIGNATURE, "").trim();
+function withoutBridgeContext(text5) {
+  const start = text5.indexOf(OPEN);
+  if (start < 0) return text5;
+  const end = text5.lastIndexOf(CLOSE);
+  if (end < start) return text5;
+  return `${text5.slice(0, start)}
+${text5.slice(end + CLOSE.length)}`.replace(SIGNATURE, "").trim();
 }
 var SIGNATURE = /<!-- bridge-context hmac=[a-f0-9]{64} length=\d+ -->\n?/g;
 
 // ../packages/submission-contract/prompt-text.ts
 var WRAPPED = /<pasted_content id="([^"]*)">\n?([\s\S]*?)\n?<\/pasted_content id="\1">/g;
-function withoutPasteWrapper(text4) {
-  if (!text4.includes("<pasted_content")) return text4;
-  const unwrapped = text4.replace(WRAPPED, (_all, _id, inner) => inner);
-  return unwrapped === text4 ? text4 : unwrapped.trim();
+function withoutPasteWrapper(text5) {
+  if (!text5.includes("<pasted_content")) return text5;
+  const unwrapped = text5.replace(WRAPPED, (_all, _id, inner) => inner);
+  return unwrapped === text5 ? text5 : unwrapped.trim();
 }
-function normalizePrompt(text4) {
-  const visible = withoutPasteWrapper(withoutBridgeContext(text4)).trim();
+function normalizePrompt(text5) {
+  const visible = withoutPasteWrapper(withoutBridgeContext(text5)).trim();
   return /[^\S ]| {2}/.test(visible) ? visible.replace(/\s+/g, " ") : visible;
 }
 function isMainTranscriptRow(row) {
@@ -49236,14 +50194,14 @@ function attachmentOnly(content) {
   return lines.every((line) => /^(?:\/|[A-Za-z]:[\\/]).*\.(?:png|jpg|jpeg|gif|webp|svg|pdf)$/i.test(line.trim()));
 }
 var IMAGE_PLACEHOLDER = /^(?:\[Image #\d+\]\s*)+$/i;
-function typedCommand(text4) {
-  const match = /^\s*\/([A-Za-z][\w:-]*)(?:[ \t]+([^\n]*))?(?:\n|$)/.exec(text4);
+function typedCommand(text5) {
+  const match = /^\s*\/([A-Za-z][\w:-]*)(?:[ \t]+([^\n]*))?(?:\n|$)/.exec(text5);
   return match ? `${match[1].toLowerCase()} ${normalizePrompt(match[2] ?? "")}` : void 0;
 }
-function recordedCommand(text4) {
-  const name = /<command-name>\s*\/?([^<\s]+)\s*<\/command-name>/i.exec(text4)?.[1];
+function recordedCommand(text5) {
+  const name = /<command-name>\s*\/?([^<\s]+)\s*<\/command-name>/i.exec(text5)?.[1];
   if (!name) return void 0;
-  return `${name.toLowerCase()} ${normalizePrompt(/<command-args>([\s\S]*?)<\/command-args>/i.exec(text4)?.[1] ?? "")}`;
+  return `${name.toLowerCase()} ${normalizePrompt(/<command-args>([\s\S]*?)<\/command-args>/i.exec(text5)?.[1] ?? "")}`;
 }
 var COMMAND_OUTPUT = /^\s*<local-command-(?:stdout|stderr|caveat)>/i;
 function firstEligible(rows, cursor, item) {
@@ -49270,15 +50228,16 @@ function matchSubmissionQueue(items, entries2, consumed) {
   const rows = /* @__PURE__ */ new Map();
   const commands8 = /* @__PURE__ */ new Map();
   const attachments = [];
-  const pending5 = items.map((item) => {
-    const text4 = item.uuid ? "" : normalizePrompt(item.content);
+  const pending6 = items.map((item) => {
+    const text5 = item.uuid ? "" : normalizePrompt(item.content);
     const command = item.uuid ? void 0 : typedCommand(item.content);
-    rows.set(text4, []);
+    rows.set(text5, []);
     if (command !== void 0) commands8.set(command, []);
-    return { item, text: text4, command };
+    return { item, text: text5, command };
   });
+  const textLengths = new Set([...rows.keys()].map((text5) => text5.length));
   const identities = /* @__PURE__ */ new Map();
-  for (const { item } of pending5) identities.set(item.uuid ? `uuid:${item.uuid}` : `id:${item.id}`, []);
+  for (const { item } of pending6) identities.set(item.uuid ? `uuid:${item.uuid}` : `id:${item.id}`, []);
   const textFallback = items.some((item) => !item.uuid);
   const seen = /* @__PURE__ */ new Set();
   for (const [position3, entry] of entries2.entries()) {
@@ -49294,15 +50253,15 @@ function matchSubmissionQueue(items, entries2, consumed) {
       continue;
     }
     if (entry.submissionId || !textFallback) continue;
-    let text4;
+    let text5;
     let command;
     let repeated;
     if (entry.type === "attachment") {
       const prompt = mainPromptText(entry);
       if (prompt === void 0) continue;
-      text4 = normalizePrompt(prompt);
+      text5 = normalizePrompt(prompt);
     } else if (entry.type === "system" && isMainTranscriptRow(entry) && typeof entry.content === "string" && /<command-name>/i.test(entry.content)) {
-      text4 = normalizePrompt(entry.content);
+      text5 = normalizePrompt(entry.content);
       command = recordedCommand(entry.content);
     } else if (entry.type === "user") {
       const content = entry.message?.content;
@@ -49311,15 +50270,15 @@ function matchSubmissionQueue(items, entries2, consumed) {
       const visible = withoutBridgeContext(raw);
       if (COMMAND_OUTPUT.test(visible)) continue;
       command = recordedCommand(visible);
-      text4 = normalizePrompt(visible);
+      text5 = normalizePrompt(visible);
       if (!command && Array.isArray(content) && content.length > 1 && typeof content[0]?.text === "string" && content.every((block) => block?.type === "text" && block.text === content[0].text)) {
         repeated = normalizePrompt(content[0].text);
       }
     } else continue;
-    const exact = rows.get(text4);
+    const exact = textLengths.has(text5.length) ? rows.get(text5) : void 0;
     const echo = command && commands8.get(command);
-    const duplicate = repeated && rows.get(repeated);
-    const image = !command && IMAGE_PLACEHOLDER.test(text4);
+    const duplicate = repeated && textLengths.has(repeated.length) && rows.get(repeated);
+    const image = !command && IMAGE_PLACEHOLDER.test(text5);
     if (!exact && !echo && !duplicate && !image) continue;
     const row = { entry, position: position3, ord, ts: entry.timestamp ? Date.parse(entry.timestamp) : NaN };
     exact?.push(row);
@@ -49327,11 +50286,11 @@ function matchSubmissionQueue(items, entries2, consumed) {
     if (duplicate && duplicate !== exact) duplicate.push(row);
     if (image) attachments.push(row);
   }
-  const matches = [];
+  const matches2 = [];
   let cursor = 0;
   const used = /* @__PURE__ */ new Set();
   const directMatches = /* @__PURE__ */ new Map();
-  for (const { item } of pending5) {
+  for (const { item } of pending6) {
     const candidates = identities.get(item.uuid ? `uuid:${item.uuid}` : `id:${item.id}`) ?? [];
     const match = firstEligible(
       candidates.filter((row) => !used.has(row.position)),
@@ -49343,10 +50302,10 @@ function matchSubmissionQueue(items, entries2, consumed) {
       used.add(match.position);
     }
   }
-  for (const { item, text: text4, command } of pending5) {
+  for (const { item, text: text5, command } of pending6) {
     let match = directMatches.get(item);
     const available2 = (rows2) => rows2.filter((row) => !used.has(row.position));
-    if (!match && !item.uuid) match = firstEligible(available2(rows.get(text4)), cursor, item);
+    if (!match && !item.uuid) match = firstEligible(available2(rows.get(text5)), cursor, item);
     if (!match && !item.uuid && command !== void 0) {
       const echo = firstEligible(available2(commands8.get(command)), cursor, item);
       if (echo) match = echo;
@@ -49354,12 +50313,12 @@ function matchSubmissionQueue(items, entries2, consumed) {
     if (!match && !item.uuid && attachments.length && attachmentOnly(item.content))
       match = firstEligible(available2(attachments), cursor, item);
     if (match) {
-      matches.push({ item, entry: match.entry });
+      matches2.push({ item, entry: match.entry });
       used.add(match.position);
       if (!directMatches.has(item)) cursor = match.position + 1;
     }
   }
-  return matches;
+  return matches2;
 }
 
 // ../packages/submission-contract/submission-queue.ts
@@ -49380,9 +50339,9 @@ var SERVER_OWNED = /* @__PURE__ */ new Set(["queued", "sending", "native"]);
 var RECEIPT_PREVIEW_CHARS = 4096;
 function receiptForView(update) {
   if (typeof update.text !== "string" && update.restore === void 0) return update;
-  const { text: text4, restore: _restore, ...rest } = update;
-  if (typeof text4 !== "string") return rest;
-  const shown = withoutBridgeContext(text4);
+  const { text: text5, restore: _restore, ...rest } = update;
+  if (typeof text5 !== "string") return rest;
+  const shown = withoutBridgeContext(text5);
   return shown.length > RECEIPT_PREVIEW_CHARS ? { ...rest, preview: shown.slice(0, RECEIPT_PREVIEW_CHARS), truncated: true } : { ...rest, preview: shown };
 }
 function eventForView(channel, args) {
@@ -49507,11 +50466,11 @@ function withReturned(draft2, returned, block) {
     });
     if (fresh.length) attachments = [...attachments.slice(0, at2), ...fresh, ...attachments.slice(at2)];
   }
-  const text4 = join4(head2, returned.text);
+  const text5 = join4(head2, returned.text);
   return {
-    draft: { text: join4(text4, rest), attachments },
+    draft: { text: join4(text5, rest), attachments },
     block: {
-      text: text4,
+      text: text5,
       attachments: at2 + (attachments.length - draft2.attachments.length)
     }
   };
@@ -49626,14 +50585,14 @@ function strings(value2) {
   if (!Array.isArray(value2)) return invalid();
   return value2.map(string);
 }
-function required(read3) {
-  return { read: read3, required: true };
+function required(read2) {
+  return { read: read2, required: true };
 }
-function optional(read3) {
-  return { read: read3, required: false };
+function optional(read2) {
+  return { read: read2, required: false };
 }
-function droppable(read3) {
-  return { read: read3, required: false, dropInvalid: true };
+function droppable(read2) {
+  return { read: read2, required: false, dropInvalid: true };
 }
 function at(key2, error) {
   if (!(error instanceof SubmissionContractError)) throw error;
@@ -49758,7 +50717,8 @@ var receiptSchema = {
   rejected: optional(boolean),
   restore: optional(draft),
   snapshot: optional(boolean),
-  committed: optional(boolean)
+  committed: optional(boolean),
+  cutIn: optional(boolean)
 };
 function parseSubmissionRequest(value2) {
   return shape(value2, requestSchema);
@@ -49837,24 +50797,24 @@ function parseFrame(raw) {
   return frame;
 }
 function readFrame(raw, dispatch) {
-  const text4 = raw.toString();
+  const text5 = raw.toString();
   let msg;
   try {
-    msg = JSON.parse(text4);
+    msg = JSON.parse(text5);
   } catch (error) {
-    return { kind: "malformed", bytes: text4.length, error: error instanceof Error ? error.name : "Error" };
+    return { kind: "malformed", bytes: text5.length, error: error instanceof Error ? error.name : "Error" };
   }
   if (!msg || typeof msg !== "object" || Array.isArray(msg) || typeof msg.type !== "string") {
-    return { kind: "malformed", bytes: text4.length, error: "Not a message" };
+    return { kind: "malformed", bytes: text5.length, error: "Not a message" };
   }
-  const read3 = readSubmissionFrame(msg);
-  if (!read3.ok) return { kind: "skipped", type: msg.type, bytes: text4.length, field: read3.refusal.field };
-  msg = read3.frame;
+  const read2 = readSubmissionFrame(msg);
+  if (!read2.ok) return { kind: "skipped", type: msg.type, bytes: text5.length, field: read2.refusal.field };
+  msg = read2.frame;
   try {
     dispatch(msg);
-    return read3.dropped.length ? { kind: "ok", type: msg.type, dropped: read3.dropped } : { kind: "ok" };
+    return read2.dropped.length ? { kind: "ok", type: msg.type, dropped: read2.dropped } : { kind: "ok" };
   } catch (error) {
-    return { kind: "failed", type: msg.type, bytes: text4.length, error: error instanceof Error ? error.message : String(error) };
+    return { kind: "failed", type: msg.type, bytes: text5.length, error: error instanceof Error ? error.message : String(error) };
   }
 }
 function statedSubmissionWire(msg, current2) {
@@ -49957,13 +50917,13 @@ var CommandReporter = class {
 
 // ../packages/client/session/mcp-results.ts
 var MCP_RESULT_LIMITS = { count: 64, bytes: 16 * 1024 * 1024, frameBytes: 4 * 1024 * 1024, lifetimeMs: 12e4, retryMs: 1e3 };
-function utf8Length(text4) {
+function utf8Length(text5) {
   let bytes = 0;
-  for (let i = 0; i < text4.length; i++) {
-    const code = text4.charCodeAt(i);
+  for (let i = 0; i < text5.length; i++) {
+    const code = text5.charCodeAt(i);
     if (code < 128) bytes += 1;
     else if (code < 2048) bytes += 2;
-    else if (code >= 55296 && code < 56320 && i + 1 < text4.length && (text4.charCodeAt(i + 1) & 64512) === 56320) {
+    else if (code >= 55296 && code < 56320 && i + 1 < text5.length && (text5.charCodeAt(i + 1) & 64512) === 56320) {
       bytes += 4;
       i++;
     } else bytes += 3;
@@ -50054,6 +51014,10 @@ var McpResultOutbox = class {
     this.timer.unref?.();
     this.trySend(outcome.requestId, slot);
     return promise;
+  }
+  /** An outcome for `requestId` waits here for its acknowledgement. */
+  holds(requestId) {
+    return this.slots.has(requestId);
   }
   attach(sessionId, taskOwner) {
     this.taskOwner = taskOwner;
@@ -50218,6 +51182,7 @@ var TabElicitations = class {
 };
 
 // ../packages/client/host/mcp-permission.ts
+init_page_events();
 function checkToolPermission(ctx, requestId, toolName, input, permissionHook = false) {
   if (ctx.tools.catalogRelay(toolName)) return { allowed: true };
   const matchedDeny = ctx.tools.denyRule(toolName, input, ctx.workingDirectory?.());
@@ -50273,7 +51238,7 @@ function checkToolPermission(ctx, requestId, toolName, input, permissionHook = f
       ctx.pendingPermissions.delete(requestId);
       resolve2(outcome);
       try {
-        ctx.window.webContents.send("permission-resolved", ctx.tabId, { requestId, ...closed ? { closed } : {} });
+        emitPageEvent(ctx.window.webContents, "permission-resolved", ctx.tabId, { requestId, ...closed ? { closed } : {} });
       } catch {
       }
       return true;
@@ -50288,7 +51253,7 @@ function checkToolPermission(ctx, requestId, toolName, input, permissionHook = f
     };
     ctx.pendingPermissions.set(requestId, respond);
     try {
-      ctx.window.webContents.send("permission-request", ctx.tabId, { requestId, toolName, input, category });
+      emitPageEvent(ctx.window.webContents, "permission-request", ctx.tabId, { requestId, toolName, input, category });
     } catch (error) {
       settle({ allowed: false, reason: `Permission request delivery failed: ${error instanceof Error ? error.message : String(error)}` });
     }
@@ -50341,6 +51306,139 @@ function progressReporter(ctx, requestId, call) {
 }
 
 // ../packages/client/host/mcp-pipeline.ts
+init_page_events();
+
+// ../packages/contracts/hook-decision.ts
+var record2 = (value2) => value2 && typeof value2 === "object" && !Array.isArray(value2) ? value2 : void 0;
+var text = (value2) => typeof value2 === "string" && value2 ? value2 : void 0;
+function parseHookDecision(event, result) {
+  if (result.exitCode === 2) return { verdict: "deny", reason: text(result.stderr.trim()) ?? "blocked by the hook" };
+  if (result.outcome !== "success" || result.exitCode !== 0)
+    return { verdict: "pass", failed: `the hook failed (${result.outcome})` };
+  let output = result.jsonOutput;
+  const stdout = typeof result.stdout === "string" ? result.stdout.trim() : "";
+  if (!output && stdout.startsWith("{")) {
+    try {
+      output = JSON.parse(stdout);
+    } catch {
+      return { verdict: "pass", failed: "invalid hook output" };
+    }
+  }
+  if (!output) return { verdict: "pass" };
+  const fields2 = record2(output);
+  const detail = record2(fields2?.hookSpecificOutput);
+  if (!fields2 || fields2.hookSpecificOutput !== void 0 && !detail)
+    return { verdict: "pass", failed: "invalid hook output" };
+  if (fields2.continue !== void 0 && typeof fields2.continue !== "boolean")
+    return { verdict: "pass", failed: "invalid continuation decision" };
+  if (detail?.hookEventName !== void 0 && detail.hookEventName !== event)
+    return { verdict: "pass", failed: "unexpected hook event" };
+  const decision = { verdict: "pass" };
+  const permission = detail?.permissionDecision;
+  if (fields2.continue === false || fields2.decision === "block" || permission === "deny") decision.verdict = "deny";
+  else if (permission === "ask") decision.verdict = "ask";
+  else if (permission !== void 0 && permission !== "allow" || fields2.decision !== void 0 && fields2.decision !== "approve")
+    return { verdict: "pass", failed: "unknown hook decision" };
+  const reason = text(detail?.permissionDecisionReason) ?? text(fields2.reason) ?? text(fields2.stopReason);
+  if (reason) decision.reason = reason;
+  if (detail?.updatedInput !== void 0) {
+    const input = record2(detail.updatedInput);
+    if (!input) return { verdict: "pass", failed: "invalid updatedInput" };
+    decision.updatedInput = input;
+  }
+  const updated = detail?.updatedToolOutput !== void 0 ? detail.updatedToolOutput : detail?.updatedMCPToolOutput;
+  if (updated !== void 0) decision.updatedOutput = updated;
+  const context3 = text(detail?.additionalContext) ?? text(fields2.systemMessage);
+  if (context3) decision.additionalContext = context3;
+  return decision;
+}
+var RANK = { pass: 0, ask: 1, deny: 2 };
+function foldDecisions(decisions) {
+  const out = { verdict: "pass" };
+  const contexts = [];
+  for (const { decision, required: required2 } of decisions) {
+    if (decision.failed && required2) return { verdict: "deny", reason: decision.failed, failed: decision.failed };
+    if (RANK[decision.verdict] > RANK[out.verdict]) {
+      out.verdict = decision.verdict;
+      if (decision.reason) out.reason = decision.reason;
+    }
+    if (decision.updatedInput) out.updatedInput = decision.updatedInput;
+    if (decision.updatedOutput !== void 0) out.updatedOutput = decision.updatedOutput;
+    if (decision.additionalContext) contexts.push(decision.additionalContext);
+  }
+  if (contexts.length) out.additionalContext = contexts.join("\n\n");
+  return out;
+}
+function asToolResult(output) {
+  const value2 = record2(output);
+  if (value2 && Array.isArray(value2.content)) return value2;
+  return { content: [{ type: "text", text: typeof output === "string" ? output : JSON.stringify(output) }] };
+}
+function applyPostDecision(result, decision, refusal, context3 = []) {
+  if (decision.verdict === "deny") return { isError: true, content: [{ type: "text", text: refusal(decision.reason) }] };
+  const notes = [...context3, decision.additionalContext].filter(Boolean);
+  if (decision.updatedOutput === void 0 && !notes.length) return result;
+  const output = decision.updatedOutput !== void 0 ? asToolResult(decision.updatedOutput) : record2(result);
+  if (!notes.length || !Array.isArray(output?.content)) return output;
+  return { ...output, content: [...output.content, { type: "text", text: `Hook context: ${notes.join("\n\n")}` }] };
+}
+
+// ../packages/client/host/post-tool-hooks.ts
+var WITHHELD_OUTPUT = {
+  push() {
+  },
+  last: () => "Output withheld until the workspace hook has checked it."
+};
+async function runPostToolHooks(run2, hooks, call, result) {
+  const failed = result?.isError === true;
+  const event = failed ? "PostToolUseFailure" : "PostToolUse";
+  const ran = [];
+  const decisions = [];
+  let current2 = result;
+  for (const hook of hooks) {
+    if (hook.event !== event) continue;
+    const payload = {
+      ...hook.payload,
+      hook_event_name: event,
+      tool_use_id: call.requestId,
+      tool_input: call.input,
+      ...call.cwd && !hook.payload.cwd ? { cwd: call.cwd } : {},
+      ...failed ? { error: current2 } : { tool_response: current2 }
+    };
+    const started2 = Date.now();
+    let outcome;
+    try {
+      outcome = await run2({
+        type: "hook:execute",
+        requestId: `${call.requestId}:${hook.hookId}`,
+        hookId: hook.hookId,
+        event,
+        command: hook.command,
+        args: hook.args,
+        shell: hook.shell,
+        pluginId: hook.pluginId,
+        ...hook.codexToolHook ? { codexToolHook: hook.codexToolHook } : {},
+        cwd: payload.cwd,
+        env: { CLAUDE_BRIDGE_HOOK: "1" },
+        payload,
+        timeoutMs: hook.timeoutMs
+      });
+    } catch (error) {
+      outcome = { stdout: "", stderr: error instanceof Error ? error.message : String(error), exitCode: 1, outcome: "error" };
+    }
+    ran.push({ hookId: hook.hookId, outcome: outcome.outcome, exitCode: outcome.exitCode, durationMs: outcome.durationMs ?? Date.now() - started2 });
+    const decision = parseHookDecision(event, outcome);
+    decisions.push({ decision, required: hook.required });
+    if (decision.verdict === "deny" || decision.failed && hook.required) break;
+    if (decision.updatedOutput !== void 0) current2 = applyPostDecision(current2, { verdict: "pass", updatedOutput: decision.updatedOutput }, String);
+  }
+  if (!ran.length) return { result, ran };
+  const folded = foldDecisions(decisions);
+  const refusal = (reason) => `${event} (${call.toolName}): ${reason ?? "blocked by the hook"}. Tool already ran; its result was withheld.`;
+  return { result: applyPostDecision(current2, { ...folded, updatedOutput: void 0 }, refusal), ran };
+}
+
+// ../packages/client/host/mcp-pipeline.ts
 var EXECUTOR_LIMITS = { bytes: 64 * 1024 * 1024, resultBytes: 512 * 1024 };
 var DURABLE_RESULT_BYTES = EXECUTOR_LIMITS.resultBytes - 4096;
 function callTiming(receivedAt, toolStartedAt, toolEndedAt, sentAt, permissionWaitMs = 0, taskHookMs) {
@@ -50379,13 +51477,15 @@ async function handleMcpCall(ctx, msg, publishSkills) {
     executorId: msg.executorId,
     controller
   };
+  const postHooks = ctx.runHook && msg.postHooks?.length ? msg.postHooks : void 0;
+  if (postHooks) call.output = WITHHELD_OUTPUT;
   ctx.pendingMcpCalls.set(msg.requestId, call);
   ctx.commandsChanged?.();
   if (msg.executorId && msg.taskOwner) ctx.registerCancellation?.(msg.taskOwner, msg.requestId, () => cancelMcpCall(ctx, msg.requestId, msg.taskOwner));
   if (msg.cancelRequested) controller.abort();
   const activity = (value2) => {
     try {
-      ctx.window.webContents.send("mcp-activity", ctx.tabId, value2);
+      emitPageEvent(ctx.window.webContents, "mcp-activity", ctx.tabId, value2);
     } catch (error) {
       console.warn("[Bridge] MCP activity view unavailable", error);
     }
@@ -50396,8 +51496,8 @@ async function handleMcpCall(ctx, msg, publishSkills) {
   let waitedMs = 0;
   try {
     checkedMode = ctx.permissionMode();
-    const check = controller.signal.aborted ? { allowed: false, reason: "Execution cancelled before start" } : checkToolPermission(ctx, msg.requestId, msg.toolName, msg.input, msg.permissionHook);
-    permission = await check;
+    const check2 = controller.signal.aborted ? { allowed: false, reason: "Execution cancelled before start" } : checkToolPermission(ctx, msg.requestId, msg.toolName, msg.input, msg.permissionHook);
+    permission = await check2;
     if (call.askedAt !== void 0) waitedMs = performance.now() - call.askedAt;
   } catch (error) {
     permission = { allowed: false, reason: `Permission check failed: ${String(error)}` };
@@ -50452,13 +51552,20 @@ async function handleMcpCall(ctx, msg, publishSkills) {
   const toolEndedAt = performance.now();
   tools.diagnostic("execution-finished", { ...correlation, durationMs: Date.now() - start });
   if (ctx.pendingMcpCalls.get(msg.requestId) !== call) return;
+  let ran;
+  if (postHooks) {
+    const cwd = ctx.workingDirectory?.();
+    ({ result, ran } = await runPostToolHooks(ctx.runHook, postHooks, { ...correlation, input: msg.input, cwd }, result));
+    if (ctx.pendingMcpCalls.get(msg.requestId) !== call) return;
+  }
   try {
     const delivery = ctx.deliverResult({
       type: "mcp:response",
       requestId: msg.requestId,
       result: withUserWait(result, waitedMs),
       taskOwner: msg.taskOwner,
-      timing: callTiming(receivedAt, toolStartedAt, toolEndedAt, performance.now(), waitedMs, call.taskHookMs)
+      timing: callTiming(receivedAt, toolStartedAt, toolEndedAt, performance.now(), waitedMs, call.taskHookMs),
+      ...ran ? { postHooks: { ran } } : {}
     });
     result = void 0;
     const delivered = await delivery;
@@ -50476,15 +51583,23 @@ async function handleMcpCall(ctx, msg, publishSkills) {
   }
 }
 
+// ../packages/client/session/util.ts
+function newId() {
+  const crypto6 = globalThis.crypto;
+  if (crypto6?.randomUUID) return crypto6.randomUUID();
+  return `local-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+var CLIENT_INSTANCE = newId();
+
 // ../packages/client/host/tab-command-events.ts
-function commandSnapshot(pending5, owner2, shells) {
+function commandSnapshot(pending6, owner2, shells) {
   const calls2 = [];
-  for (const [id, call] of pending5) {
+  for (const [id, call] of pending6) {
     if (call.taskOwner && call.taskOwner !== owner2) continue;
     calls2.push({ id, output: call.output?.last() ?? "" });
     if (calls2.length === 128) break;
   }
-  return { calls: calls2, shells };
+  return { calls: calls2, shells, instance: CLIENT_INSTANCE };
 }
 function mcpActivity(requestId, call, ending) {
   return {
@@ -50564,7 +51679,7 @@ var ANTIGRAVITY = {
   network: {
     trust: "native",
     caEnv: ["AGY_CA_CERT"],
-    proxyEnv: ["HTTPS_PROXY", "https_proxy"],
+    proxyEnv: ["AGY_LLM_GATEWAY_PROXY_URL", "https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY"],
     loopbackNoProxy: false,
     interception: false
   }
@@ -50580,6 +51695,7 @@ function capabilitiesOf(engine) {
 }
 
 // ../packages/contracts/engine-switch-timing.ts
+var ENGINE_SWITCH_STEPS = ["handover", "stopping", "finishing"];
 function switchTimingFields(value2) {
   const valid = (n) => typeof n === "number" && Number.isFinite(n) && n >= 0;
   if (!value2 || !valid(value2.prepareMs) || !valid(value2.startMs)) return {};
@@ -50913,8 +52029,8 @@ var KNOWN_ENGINES = [
 var emptyDraft = () => ({ text: "", attachments: [] });
 function draftOf(value2) {
   if (!value2 || typeof value2 !== "object") return void 0;
-  const { text: text4, attachments } = value2;
-  if (typeof text4 !== "string") return void 0;
+  const { text: text5, attachments } = value2;
+  if (typeof text5 !== "string") return void 0;
   const kept2 = [];
   const paths2 = /* @__PURE__ */ new Set();
   const unrestored = [];
@@ -50928,7 +52044,7 @@ function draftOf(value2) {
     paths2.add(path93);
     kept2.push({ path: path93, name, ext, ...dataUri === void 0 ? {} : { dataUri } });
   }
-  return { draft: { text: text4, attachments: kept2 }, unrestored };
+  return { draft: { text: text5, attachments: kept2 }, unrestored };
 }
 function validAttachment(item) {
   const { path: path93, name, ext, dataUri } = item && typeof item === "object" ? item : {};
@@ -50960,16 +52076,16 @@ var STREAM_FRAMES = /* @__PURE__ */ new Set([
   "session:claude-permissions"
 ]);
 var HISTORY_FRAMES = /* @__PURE__ */ new Set(["jsonl:entries", "jsonl:status", "jsonl:subagent-entries"]);
-var text = (value2) => typeof value2 === "string" && value2.length > 0;
+var text2 = (value2) => typeof value2 === "string" && value2.length > 0;
 var optionalText = (value2) => value2 === void 0 || typeof value2 === "string";
 var revision = (value2) => value2 === void 0 || Number.isSafeInteger(value2) && value2 >= 1;
 function malformedField(frame) {
   switch (frame.type) {
     case "session:created":
     case "session:started":
-      return text(frame.sessionId) ? void 0 : "sessionId";
+      return text2(frame.sessionId) ? void 0 : "sessionId";
     case "session:conversation-id":
-      if (!text(frame.conversationId)) return "conversationId";
+      if (!text2(frame.conversationId)) return "conversationId";
       if (!revision(frame.revision)) return "revision";
       return optionalText(frame.sessionId) ? void 0 : "sessionId";
     case "session:exit":
@@ -50979,7 +52095,7 @@ function malformedField(frame) {
     case "session:submission":
       return typeof frame.id === "string" ? void 0 : "id";
     case "mcp:call":
-      return text(frame.requestId) ? void 0 : "requestId";
+      return text2(frame.requestId) ? void 0 : "requestId";
   }
   return void 0;
 }
@@ -50991,7 +52107,7 @@ function admits(frame, gate) {
   if (malformedField(msg) !== void 0) return false;
   if (msg.type === "session:output" && !gate.authenticated) return false;
   if (isStreamFrame(msg)) {
-    const bound2 = gate.bound ? gate.bound(frame) : gate.authenticated && text(msg.sessionId) && msg.sessionId === gate.sessionId;
+    const bound2 = gate.bound ? gate.bound(frame) : gate.authenticated && text2(msg.sessionId) && msg.sessionId === gate.sessionId;
     if (!bound2) return false;
   }
   if (gate.held && msg.type !== "session:created" && msg.type !== "session:error") return false;
@@ -51013,12 +52129,12 @@ var ConfigHandshake = class {
   }
   /** Upload now and answer the server when both the upload and its request are in. */
   await(sock) {
-    const wait3 = { sock };
-    this.wait = wait3;
+    const wait2 = { sock };
+    this.wait = wait2;
     void this.host.prepare().catch(() => false).then((ready) => {
-      if (this.wait !== wait3) return;
+      if (this.wait !== wait2) return;
       this.synced(ready);
-      wait3.result = { hookSyncFailed: !ready, codexHookProtocol: 1 };
+      wait2.result = { hookSyncFailed: !ready, codexHookProtocol: 1 };
       this.answer();
     });
   }
@@ -51034,20 +52150,20 @@ var ConfigHandshake = class {
     const socket = this.host.socket();
     const request = msg.type === "session:config-request";
     if (request && socket && (!this.wait || this.wait.attachId && this.wait.attachId !== msg.attachId)) this.await(socket);
-    const wait3 = this.wait;
-    if (wait3 && wait3.sock === socket && (request || msg.cliPending)) {
-      wait3.held = true;
-      if (request) wait3.attachId = msg.attachId;
+    const wait2 = this.wait;
+    if (wait2 && wait2.sock === socket && (request || msg.cliPending)) {
+      wait2.held = true;
+      if (request) wait2.attachId = msg.attachId;
       this.answer();
     } else if (!request && !msg.reattached) this.wait = null;
     return request;
   }
   answer() {
-    const wait3 = this.wait;
-    if (!wait3?.held || !wait3.result) return;
+    const wait2 = this.wait;
+    if (!wait2?.held || !wait2.result) return;
     this.wait = null;
-    if (!this.host.current(wait3.sock)) return;
-    this.host.send({ type: "session:config-ready", ...wait3.attachId ? { attachId: wait3.attachId } : {}, ...wait3.result });
+    if (!this.host.current(wait2.sock)) return;
+    this.host.send({ type: "session:config-ready", ...wait2.attachId ? { attachId: wait2.attachId } : {}, ...wait2.result });
   }
 };
 
@@ -51421,8 +52537,8 @@ var SubmissionHandoff = class {
   /** Sent ids the server answered for; the rest may have died with their socket. */
   confirmed = /* @__PURE__ */ new Set();
   /** A message went out on the socket; it is in flight until the server answers. */
-  remember(id, text4, original) {
-    if (!this.pending.has(id)) this.pending.set(id, { id, text: text4, original, state: "queued" });
+  remember(id, text5, original) {
+    if (!this.pending.has(id)) this.pending.set(id, { id, text: text5, original, state: "queued" });
     if (!this.confirmed.has(id)) this.inFlight.add(id);
   }
   /** The draft a remembered submission was sent from, while it is pending. */
@@ -51585,13 +52701,6 @@ var ReconnectOutbox = class {
   }
 };
 
-// ../packages/client/session/util.ts
-function newId() {
-  const crypto6 = globalThis.crypto;
-  if (crypto6?.randomUUID) return crypto6.randomUUID();
-  return `local-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-}
-
 // ../packages/client/session/desk.ts
 var RECONNECTING_REFUSAL = "Message not sent: the chat is reconnecting. Your text was returned to the composer.";
 var RETURNED_BY_ESCAPE = "Returned to your input: Escape stopped the turn before this message was sent.";
@@ -51608,9 +52717,9 @@ var SubmissionDesk = class {
   outbox;
   /** Send one message, hold it for its reconnecting conversation, or return it.
    *  False when it was returned (or the desk is closed). */
-  submit(text4, id, original) {
+  submit(text5, id, original) {
     if (this.host.closed()) return false;
-    const reject = () => this.refuse(id ?? newId(), text4, RECONNECTING_REFUSAL, original);
+    const reject = () => this.refuse(id ?? newId(), text5, RECONNECTING_REFUSAL, original);
     if (this.host.refusing()) {
       reject();
       return false;
@@ -51618,7 +52727,7 @@ var SubmissionDesk = class {
     if (!this.host.ready()) {
       const conversationId = this.host.holdFor();
       if (id && conversationId) {
-        this.outbox.hold({ id, text: text4, conversationId, original });
+        this.outbox.hold({ id, text: text5, conversationId, original });
         return true;
       }
       reject();
@@ -51627,24 +52736,24 @@ var SubmissionDesk = class {
     try {
       this.host.transmit({
         type: "session:submitText",
-        data: text4,
+        data: text5,
         submissionId: id,
         ...original === void 0 ? {} : { submissionContext: { original } }
       });
     } catch (error) {
-      if (error instanceof SubmissionContractError) this.refuse(id ?? newId(), text4, UNREADABLE_REFUSAL, original);
+      if (error instanceof SubmissionContractError) this.refuse(id ?? newId(), text5, UNREADABLE_REFUSAL, original);
       else reject();
       return false;
     }
-    if (id) this.handoff.remember(id, text4, original);
+    if (id) this.handoff.remember(id, text5, original);
     return true;
   }
   /** Refuse a message: its draft waits for a composer, and the views say why. */
-  refuse(id, text4, warning, original) {
-    this.host.keep(id, text4, [original]);
+  refuse(id, text5, warning, original) {
+    this.host.keep(id, text5, [original]);
     const update = {
       id,
-      text: text4,
+      text: text5,
       state: "cancelled",
       rejected: true,
       cancelable: false,
@@ -51670,7 +52779,7 @@ var SubmissionDesk = class {
   /** A socket was confirmed: re-send what an earlier socket may have lost (same
    *  session) or mark it uncertain (another session), then deliver handed-off messages. */
   reattach(sameSession) {
-    const resend = (text4, id, original) => this.host.resubmit(text4, id, original);
+    const resend = (text5, id, original) => this.host.resubmit(text5, id, original);
     this.handoff.reattached(sameSession, resend);
     this.handoff.resume(resend);
   }
@@ -51682,7 +52791,7 @@ var SubmissionDesk = class {
       if (held) this.host.emit({ id, text: held.text, state: "cancelled", cancelable: false });
       return;
     }
-    if (action !== "close-dialog" && action !== "dismiss" && this.handoff.action(id, action, connected, (text4, sid, original) => this.host.resubmit(text4, sid, original)))
+    if (action !== "close-dialog" && action !== "dismiss" && this.handoff.action(id, action, connected, (text5, sid, original) => this.host.resubmit(text5, sid, original)))
       return;
     if (!this.host.send({ type: "session:submission-action", id, action, ...dialogEpoch ? { dialogEpoch } : {} }) && connected)
       this.host.emit({ id, actionRejected: true, warning: ACTION_NOT_SENT });
@@ -51703,9 +52812,9 @@ var SubmissionDesk = class {
 var MAX_RESUME_FAILURES_BEFORE_FRESH = 3;
 var RESUME_LOOP_ALIVE_MS = 8e3;
 var ConversationIdentity = class {
-  constructor(id, record3 = () => {
+  constructor(id, record6 = () => {
   }, now = () => Date.now()) {
-    this.record = record3;
+    this.record = record6;
     this.now = now;
     this.id = id;
     this.log("bind", { reason: id ? "restored" : "none" });
@@ -51877,8 +52986,8 @@ var CoreBase = class {
     this.link = new SessionLink(socket, this.linkHost(), heartbeat);
     this.desk = new SubmissionDesk({
       emit: (update) => host.desk.emit(update),
-      keep: (id, text4, drafts) => host.desk.keep(id, text4, drafts),
-      resubmit: (text4, id, original) => host.desk.resubmit(text4, id, original),
+      keep: (id, text5, drafts) => host.desk.keep(id, text5, drafts),
+      resubmit: (text5, id, original) => host.desk.resubmit(text5, id, original),
       closed: () => host.desk.closed(),
       ready: () => host.desk.ready(),
       transmit: (frame) => this.link.transmit(frame),
@@ -52182,6 +53291,9 @@ var SessionCore = class extends CoreBase {
 // ../packages/client/session/resume-not-found.ts
 var RESUME_NOT_FOUND = "This conversation was not found on the Bridge server. Choose Retry or Start new conversation to continue.";
 
+// ../packages/client/session/start.ts
+init_wire_versions();
+
 // ../packages/client/session/history.ts
 function historyStart(cursor, proveFirst = false) {
   return { mode: "paged", ...!cursor ? {} : proveFirst ? { pageProof: cursor } : { cursor } };
@@ -52199,13 +53311,13 @@ function segmentRequest(fromTs, toTs) {
   return { type: "jsonl:segment-request", fromTs, toTs, paged: true };
 }
 var position = (value2) => value2 === void 0 || Number.isSafeInteger(value2) && value2 >= 0;
-var record = (value2) => typeof value2 === "object" && value2 !== null && !Array.isArray(value2);
+var record3 = (value2) => typeof value2 === "object" && value2 !== null && !Array.isArray(value2);
 function historyPage(frame) {
   const older = frame.beforePos !== void 0;
   const fromTs = typeof frame.fromTs === "string" ? frame.fromTs : "";
   const toTs = typeof frame.toTs === "string" ? frame.toTs : "";
   const beforePos = older && position(frame.beforePos) ? frame.beforePos : void 0;
-  const reason = typeof frame.fromTs !== "string" || typeof frame.toTs !== "string" ? "the page range is not a pair of strings" : !position(frame.beforePos) || !position(frame.nextPos) ? "a page position is not a whole number" : !Array.isArray(frame.records) ? "the records are not a list" : !frame.records.every(record) ? "a record is not an object" : null;
+  const reason = typeof frame.fromTs !== "string" || typeof frame.toTs !== "string" ? "the page range is not a pair of strings" : !position(frame.beforePos) || !position(frame.nextPos) ? "a page position is not a whole number" : !Array.isArray(frame.records) ? "the records are not a list" : !frame.records.every(record3) ? "a record is not an object" : null;
   if (reason) return { kind: "invalid", older, page: { fromTs, toTs, ...older ? { beforePos } : {}, reason: `Invalid history page: ${reason}` } };
   if (older) return { kind: "older", page: frame };
   return {
@@ -52232,7 +53344,7 @@ function historyStatus(frame) {
 var CLIENT_STREAM_PROTOCOL = 1;
 var START_COLUMNS = 120;
 var START_ROWS = 40;
-var PROTOCOL_FIELDS = ["type", "token", "cwd", "cols", "rows", "protocolVersion", "history", "noSpawnOnNotFound", "conversationId", "previousSessionId"];
+var PROTOCOL_FIELDS = ["type", "token", "cwd", "cols", "rows", "protocolVersion", "wire", "history", "noSpawnOnNotFound", "conversationId", "previousSessionId"];
 function sessionStartFrame(start) {
   const fields2 = { ...start.fields };
   for (const key2 of PROTOCOL_FIELDS) delete fields2[key2];
@@ -52243,6 +53355,8 @@ function sessionStartFrame(start) {
     cols: START_COLUMNS,
     rows: START_ROWS,
     protocolVersion: CLIENT_STREAM_PROTOCOL,
+    // The session wire; the server answers with the one both speak.
+    wire: WIRE.session,
     // Newest submission format this client reads; the server answers with its own.
     submissionWire: SUBMISSION_WIRE,
     history: start.history ?? historyStart()
@@ -52346,9 +53460,10 @@ var TabEngine = class {
   changeModel(model, picked, shownTurn) {
     const engine = picked ?? this.getEngine();
     const switching = engine !== this.getEngine();
+    if (switching && this.switchUndo) return;
     const basePrompt = this.host.basePrompt();
     const common = { model, ...basePrompt !== void 0 ? { basePrompt } : {} };
-    const sent = this.host.authenticated() && this.host.port.send(switching ? { type: "session:switch-engine", ...common, engine, ...shownTurn === void 0 ? {} : { shownTurn } } : { type: "session:change-model", ...common });
+    const sent = this.host.authenticated() && this.host.port.send(switching ? { type: "session:switch-engine", ...common, engine, keepHistory: true, ...shownTurn === void 0 ? {} : { shownTurn } } : { type: "session:change-model", ...common });
     if (!sent) {
       this.unsentPick = { model, picked, shownTurn };
       return;
@@ -52496,17 +53611,17 @@ function permissionSelection(value2) {
   const legacy = workspacePermission(value2);
   if (legacy) return { workspace: legacy, engine: legacy, origin: "manual" };
   if (!value2 || typeof value2 !== "object") return;
-  const record3 = value2;
-  const workspace3 = workspacePermission(record3.workspace);
-  if (!workspace3 || record3.origin !== "manual" && record3.origin !== "default") return;
+  const record6 = value2;
+  const workspace3 = workspacePermission(record6.workspace);
+  if (!workspace3 || record6.origin !== "manual" && record6.origin !== "default") return;
   return {
     workspace: workspace3,
-    engine: workspacePermission(record3.engine),
-    origin: record3.origin,
-    ...record3.beforePlan && workspacePermission(record3.beforePlan.workspace) ? {
+    engine: workspacePermission(record6.engine),
+    origin: record6.origin,
+    ...record6.beforePlan && workspacePermission(record6.beforePlan.workspace) ? {
       beforePlan: {
-        workspace: workspacePermission(record3.beforePlan.workspace),
-        engine: workspacePermission(record3.beforePlan.engine)
+        workspace: workspacePermission(record6.beforePlan.workspace),
+        engine: workspacePermission(record6.beforePlan.engine)
       }
     } : {}
   };
@@ -52912,8 +54027,8 @@ function transcriptStorage() {
   if (!installed) throw new Error("No transcript storage: import @kamin/bridge-client/node or call useTranscriptStorage()");
   return installed;
 }
-function byteLength(text4) {
-  return installed ? installed.byteLength(text4) : utf8Length(text4);
+function byteLength(text5) {
+  return installed ? installed.byteLength(text5) : utf8Length(text5);
 }
 var decoder = new TextDecoder();
 function utf8Text(bytes, start = 0, end = bytes.length) {
@@ -52973,7 +54088,7 @@ function readMirrorTail(file, limit, writing, keep) {
 async function scan(file, maxRecords, keep) {
   if (!Number.isSafeInteger(maxRecords) || maxRecords <= 0) return [];
   let start;
-  let text4;
+  let text5;
   try {
     const fh = await transcriptStorage().open(file);
     try {
@@ -52983,14 +54098,14 @@ async function scan(file, maxRecords, keep) {
       start = size - window8;
       const buf = new Uint8Array(window8);
       const { bytesRead } = await fh.read(buf, 0, window8, start);
-      text4 = utf8Text(buf, 0, bytesRead);
+      text5 = utf8Text(buf, 0, bytesRead);
     } finally {
       await fh.close();
     }
   } catch {
     return [];
   }
-  const lines = text4.split("\n");
+  const lines = text5.split("\n");
   if (start > 0 && lines.length) lines.shift();
   const recs = [];
   for (let i = lines.length - 1; i >= 0 && recs.length < maxRecords; i--) {
@@ -53026,16 +54141,16 @@ var MirrorRange = class {
   async readRangeWindow(beforePos, count, windowSize, localEnd) {
     const window8 = Math.min(localEnd, windowSize);
     const start = localEnd - window8;
-    let text4;
+    let text5;
     const fh = await transcriptStorage().open(this.file);
     try {
       const buf = new Uint8Array(window8);
       const { bytesRead } = await fh.read(buf, 0, window8, start);
-      text4 = utf8Text(buf, 0, bytesRead);
+      text5 = utf8Text(buf, 0, bytesRead);
     } finally {
       await fh.close();
     }
-    const lines = text4.split("\n");
+    const lines = text5.split("\n");
     if (start > 0 && lines.length) lines.shift();
     const out = [];
     for (const line of lines) {
@@ -53067,22 +54182,22 @@ var MirrorRange = class {
         let rowStart = mid;
         while (rowStart > low) {
           const from = Math.max(low, rowStart - buf.length);
-          const read3 = await fh.read(buf, 0, rowStart - from, from);
-          const nl = buf.subarray(0, read3.bytesRead).lastIndexOf(10);
+          const read2 = await fh.read(buf, 0, rowStart - from, from);
+          const nl = buf.subarray(0, read2.bytesRead).lastIndexOf(10);
           rowStart = nl >= 0 ? from + nl + 1 : from;
           if (nl >= 0) break;
         }
         let at2 = rowStart;
-        let text4 = "";
+        let text5 = "";
         let found = false;
         for (let n = 0; n < 256; n++) {
           const { bytesRead } = await fh.read(buf, 0, buf.length, at2);
           if (!bytesRead) break;
           const a = 0;
           const nl = buf.subarray(0, bytesRead).indexOf(10, a);
-          text4 += utf8Text(buf, a, nl < 0 ? bytesRead : nl);
+          text5 += utf8Text(buf, a, nl < 0 ? bytesRead : nl);
           if (nl >= 0) {
-            const row = JSON.parse(text4);
+            const row = JSON.parse(text5);
             if (typeof row._pos === "number" && row._pos < beforePos) low = at2 + nl + 1;
             else high = rowStart;
             found = true;
@@ -53162,11 +54277,11 @@ var TranscriptMirrorIO = class {
     if (this.resetting) return Promise.resolve(null);
     if (this.cursor) return Promise.resolve(this.cursor);
     if (this.readingCursor) return this.readingCursor;
-    const read3 = this.loadCursor(this.resetEpoch).finally(() => {
-      if (this.readingCursor === read3) this.readingCursor = void 0;
+    const read2 = this.loadCursor(this.resetEpoch).finally(() => {
+      if (this.readingCursor === read2) this.readingCursor = void 0;
     });
-    this.readingCursor = read3;
-    return read3;
+    this.readingCursor = read2;
+    return read2;
   }
   readingCursor;
   resetEpoch = 0;
@@ -53366,6 +54481,7 @@ var TranscriptMirror = class extends TranscriptMirrorIO {
 };
 
 // ../packages/client/host/chat-history-mirror.ts
+init_page_events();
 var MIRROR_PAINT_RECORDS = 200;
 async function replayFromMirror(maxRecords = MIRROR_PAINT_RECORDS, to) {
   this.ensureMirror();
@@ -53378,7 +54494,7 @@ async function replayFromMirror(maxRecords = MIRROR_PAINT_RECORDS, to) {
   if (!records2.length || stale() || this.memoryReaches(cursor.pos)) return 0;
   this.todos.restoreMirror(records2);
   if (to) to("jsonl-entries", this.tabId, records2);
-  else this.window.webContents.send("jsonl-entries", this.tabId, records2);
+  else emitPageEvent(this.window.webContents, "jsonl-entries", this.tabId, records2);
   return records2.length;
 }
 function memoryReaches(copyEnd) {
@@ -53422,7 +54538,7 @@ async function loadOlderPage(beforePos, count, range) {
     console.warn(`[transcript-mirror] older page unreadable: ${error instanceof Error ? error.message : String(error)}`);
   }
   if (this.disposed || this.mirror !== mirror || this.conversationId !== conversation) return;
-  this.window.webContents.send("jsonl:older-page", this.tabId, {
+  emitPageEvent(this.window.webContents, "jsonl:older-page", this.tabId, {
     beforePos,
     records: records2,
     ...records2.length === 0 && beforePos > 0 ? { unavailable: true } : {},
@@ -53515,6 +54631,7 @@ var EntryQueue = class {
 };
 
 // ../packages/client/host/jsonl-batcher.ts
+init_page_events();
 var BATCH_MS = 50;
 var JsonlBatcher = class {
   constructor(window8, tabId) {
@@ -53574,7 +54691,7 @@ var JsonlBatcher = class {
       return false;
     }
     const chunk = this.mainBatch.take();
-    if (chunk.length > 0) this.window.webContents.send("jsonl-entries", this.tabId, chunk);
+    if (chunk.length > 0) emitPageEvent(this.window.webContents, "jsonl-entries", this.tabId, chunk);
     return true;
   }
   /** Normal path: one chunk per turn, yielding so the renderer keeps pumping. */
@@ -53665,7 +54782,7 @@ var JsonlBatcher = class {
     const chunk = slot.entries.take();
     this.subagentBatch.delete(key2);
     if (slot.entries.length) this.subagentBatch.set(key2, slot);
-    this.window.webContents.send("jsonl-subagent-entries", this.tabId, slot.agentName, chunk, slot.agentId);
+    emitPageEvent(this.window.webContents, "jsonl-subagent-entries", this.tabId, slot.agentName, chunk, slot.agentId);
   }
   drainSubagent() {
     this.subagentTimer = null;
@@ -53819,6 +54936,7 @@ var LiveStreamCache = class {
 };
 
 // ../packages/client/host/chat-history-replay.ts
+init_page_events();
 var REPLAY_FRAME_ENTRIES = 150;
 function getViewSnapshot(maxRecords = 200) {
   const count = Math.max(1, Math.min(REPLAY_TAIL_MAX, maxRecords));
@@ -53839,7 +54957,7 @@ function getViewSnapshot(maxRecords = 200) {
   };
 }
 function replayJsonlToRenderer(opts = {}) {
-  const send = opts.to ?? ((channel, ...args) => this.window.webContents.send(channel, ...args));
+  const send = opts.to ?? pageEventSender(this.window.webContents);
   this.host.replayHandoff();
   this.batcher.flushMain();
   this.batcher.flushSubagent();
@@ -54174,6 +55292,7 @@ var TranscriptDownload = class {
 };
 
 // ../packages/client/host/chat-history-store.ts
+init_page_events();
 var ChatHistoryStore = class {
   constructor(host) {
     this.host = host;
@@ -54214,6 +55333,7 @@ var ChatHistoryStore = class {
     return this.host.permissions.permissionNotice();
   }
   lastUsage;
+  lastCost;
   cachedJsonlEntries = [];
   cachedSubagentEntries = new SubagentCache();
   jsonlKeys = new EntryKeyIndex();
@@ -54225,7 +55345,7 @@ var ChatHistoryStore = class {
   batcher;
   download = new TranscriptDownload(
     (msg) => this.host.sendRaw(msg),
-    (p) => this.window.webContents.send("jsonl:download-progress", this.tabId, p)
+    (p) => emitPageEvent(this.window.webContents, "jsonl:download-progress", this.tabId, p)
   );
   mirror = null;
   mirrorHead = null;
@@ -54266,7 +55386,7 @@ var ChatHistoryStore = class {
   stopImageProgress() {
     if (!this.streams.imageProgress?.__streaming) return;
     this.streams.set({ __imageGeneration: true, __streaming: false }, this.rendererMuted);
-    if (!this.rendererMuted && !this.window.isDestroyed()) this.window.webContents.send("streaming-entry", this.tabId, this.streams.imageProgress);
+    if (!this.rendererMuted && !this.window.isDestroyed()) emitPageEvent(this.window.webContents, "streaming-entry", this.tabId, this.streams.imageProgress);
   }
   clearJsonlCache() {
     if (!this.disposed) this.stopImageProgress();
@@ -54284,16 +55404,20 @@ var ChatHistoryStore = class {
     return recentToolUsage(this.cachedJsonlEntries, toolName, max, this.toolOrder);
   }
   resendUsage(to) {
-    if (!this.lastUsage) return;
     try {
-      if (to) to("session:usage", this.tabId, this.lastUsage);
-      else this.window.webContents.send("session:usage", this.tabId, this.lastUsage);
+      if (to) {
+        if (this.lastUsage) to("session:usage", this.tabId, this.lastUsage);
+        if (this.lastCost) to("session:cost", this.tabId, this.lastCost);
+        return;
+      }
+      if (this.lastUsage) emitPageEvent(this.window.webContents, "session:usage", this.tabId, this.lastUsage);
+      if (this.lastCost) emitPageEvent(this.window.webContents, "session:cost", this.tabId, this.lastCost);
     } catch {
     }
   }
   loadBoundaries() {
     const index = this.lastSegmentIndex ?? { boundaries: [], counts: [] };
-    this.window.webContents.send("jsonl:boundaries-result", this.tabId, index);
+    emitPageEvent(this.window.webContents, "jsonl:boundaries-result", this.tabId, index);
   }
   loadSegment(fromTs, toTs) {
     this.host.sendRaw(segmentRequest(fromTs, toTs));
@@ -54345,7 +55469,7 @@ var ChatHistoryStore = class {
     this.lastSegmentIndex = null;
     this.batcher.clear();
     if (!this.disposed && !this.window.isDestroyed())
-      this.window.webContents.send("jsonl-status", this.tabId, { status: "searching", compacted: true });
+      emitPageEvent(this.window.webContents, "jsonl-status", this.tabId, { status: "searching", compacted: true });
   }
 };
 
@@ -54501,6 +55625,9 @@ function createHandlerCtx(host) {
     noteUsage: (usage) => {
       history.lastUsage = usage;
     },
+    noteCost: (cost) => {
+      history.lastCost = cost;
+    },
     noteClaudePermissions: (value2, id) => permissions.noteClaudePermissions(value2, id),
     noteCollaboration: (value2) => permissions.noteCollaboration(value2),
     noteSessionEngine: (value2, model) => {
@@ -54535,12 +55662,12 @@ var McpTaskExecutor = class {
   deliver(outcome, transport) {
     const key2 = JSON.stringify([outcome.taskOwner, outcome.requestId]);
     if (!transport.current() || this.delivering.has(key2)) return;
-    const pending5 = transport.deliver(outcome).catch((error) => {
+    const pending6 = transport.deliver(outcome).catch((error) => {
       console.warn("[Bridge] MCP journal outcome delivery failed; announcement will retry", error);
     }).finally(() => {
-      if (this.delivering.get(key2) === pending5) this.delivering.delete(key2);
+      if (this.delivering.get(key2) === pending6) this.delivering.delete(key2);
     });
-    this.delivering.set(key2, pending5);
+    this.delivering.set(key2, pending6);
   }
   async reconcile(transport) {
     if (!transport.owner) return;
@@ -54560,7 +55687,7 @@ var McpTaskExecutor = class {
   }
   async offer(msg, transport) {
     if (!transport.current() || !msg.taskOwner || msg.taskOwner !== transport.owner || msg.executorId !== await this.id() || !transport.current()) return;
-    const claim = await this.journal.claim(msg.taskOwner, msg.requestId);
+    const claim = await this.journal.claim(msg.taskOwner, msg.requestId, msg.rerunLost === true);
     this.announce(msg, claim, transport);
     if (msg.cancelRequested) this.cancel(msg.taskOwner, msg.requestId);
     if (claim.state !== "new") return;
@@ -54589,7 +55716,7 @@ var McpTaskExecutor = class {
           taskOwner: msg.taskOwner,
           requestId: msg.requestId,
           executorId: msg.executorId,
-          state: claim.state === "indeterminate" ? "indeterminate" : claim.state === "acknowledged" ? "acknowledged" : "running"
+          state: claim.state === "indeterminate" || claim.state === "lost" || claim.state === "acknowledged" ? claim.state : "running"
         });
       } catch (error) {
         console.warn("[Bridge] MCP receipt delivery failed; next offer retries", error);
@@ -54954,6 +56081,7 @@ var SessionActivity = class {
 };
 
 // ../packages/client/host/info-frames.ts
+init_page_events();
 function infoFrame(msg, ctx) {
   const rules = ctx.rules;
   switch (msg.type) {
@@ -54963,17 +56091,17 @@ function infoFrame(msg, ctx) {
       const { type: _type, ...data } = msg;
       if (rules.isAgentEngine(data.defaultEngine)) ctx.notifyAgentPreferences?.(data.defaultEngine);
       if (Array.isArray(data.engines)) ctx.noteEngines?.(data.engines.filter((info) => rules.isAgentEngine(info?.id)));
-      ctx.window.webContents.send("agent-preferences", ctx.tabId, data);
+      emitPageEvent(ctx.window.webContents, "agent-preferences", ctx.tabId, data);
       break;
     }
     case "codex:models": {
       const { type: _type, ...data } = msg;
-      ctx.window.webContents.send("codex-models", ctx.tabId, { ...data, models: Array.isArray(data.models) ? data.models : [] });
+      emitPageEvent(ctx.window.webContents, "codex-models", ctx.tabId, { ...data, models: Array.isArray(data.models) ? data.models : [] });
       break;
     }
     case "engine:models": {
       const { type: _type, ...data } = msg;
-      ctx.window.webContents.send("engine-models", ctx.tabId, {
+      emitPageEvent(ctx.window.webContents, "engine-models", ctx.tabId, {
         ...data,
         engine: rules.isAgentEngine(data.engine) ? data.engine : null,
         models: Array.isArray(data.models) ? data.models : []
@@ -54982,7 +56110,7 @@ function infoFrame(msg, ctx) {
     }
     case "codex:auth": {
       const { type: _type, sessionId: _sessionId, ...data } = msg;
-      ctx.window.webContents.send("codex-auth", ctx.tabId, data);
+      emitPageEvent(ctx.window.webContents, "codex-auth", ctx.tabId, data);
       break;
     }
     case "mcp:call":
@@ -54996,7 +56124,7 @@ function infoFrame(msg, ctx) {
       const toolName = msg.toolName;
       const message = msg.message;
       if (ctx.notifyElicitationRequest({ requestId, toolName, message }) === false) break;
-      ctx.window.webContents.send("elicitation-request", ctx.tabId, {
+      emitPageEvent(ctx.window.webContents, "elicitation-request", ctx.tabId, {
         requestId,
         toolName,
         message,
@@ -55018,7 +56146,7 @@ function infoFrame(msg, ctx) {
       break;
     }
     case "session:agent-spawned":
-      ctx.window.webContents.send("agent-spawned", ctx.tabId, {
+      emitPageEvent(ctx.window.webContents, "agent-spawned", ctx.tabId, {
         parentSessionId: msg.parentSessionId,
         childSessionId: msg.childSessionId,
         agentName: msg.agentName,
@@ -55029,14 +56157,22 @@ function infoFrame(msg, ctx) {
       const usage = msg.usage;
       if (usage && typeof usage === "object") {
         ctx.noteUsage(usage);
-        ctx.window.webContents.send("session:usage", ctx.tabId, usage);
+        emitPageEvent(ctx.window.webContents, "session:usage", ctx.tabId, usage);
+      }
+      break;
+    }
+    case "session:cost": {
+      const cost = msg.cost;
+      if (cost && typeof cost === "object") {
+        ctx.noteCost(cost);
+        emitPageEvent(ctx.window.webContents, "session:cost", ctx.tabId, cost);
       }
       break;
     }
     case "session:title": {
       const title = msg.title;
       if (title) {
-        ctx.window.webContents.send("session:title", ctx.tabId, title);
+        emitPageEvent(ctx.window.webContents, "session:title", ctx.tabId, title);
         ctx.notifySessionTitle(title);
       }
       break;
@@ -55052,11 +56188,11 @@ function infoFrame(msg, ctx) {
       ctx.notifyTreeUpdate(msg.tree);
       break;
     case "session:submission":
-      ctx.window.webContents.send("session:submission", ctx.tabId, msg);
+      emitPageEvent(ctx.window.webContents, "session:submission", ctx.tabId, msg);
       break;
     case "session:activity": {
       const activity = (ctx.activity ??= new SessionActivity()).read(msg);
-      ctx.window.webContents.send("session:activity", ctx.tabId, activity);
+      emitPageEvent(ctx.window.webContents, "session:activity", ctx.tabId, activity);
       if (activity.hibernation || typeof msg.isWorking !== "boolean") break;
       ctx.trackActivityForIdle(activity.rawTitle, msg.isWorking, activity.hookDriven);
       ctx.notifyActivity(msg.isWorking, activity.hookDriven);
@@ -55091,13 +56227,33 @@ function infoFrame(msg, ctx) {
 }
 
 // ../packages/client/host/session-frames.ts
+init_page_events();
+init_wire_versions();
+
+// ../packages/client/session/session-error-frame.ts
+var SESSION_ERROR_FALLBACK = "Session error";
+function classifySessionError(received) {
+  const frame = received;
+  const error = typeof frame.error === "string" ? frame.error : SESSION_ERROR_FALLBACK;
+  if (frame.configurationRejected === true) return { kind: "configuration", error };
+  if (frame.fatal === false) return { kind: "action", error };
+  return { kind: "terminal", error, retry: frame.retry !== false, awaitClosed: frame.awaitClosed === true };
+}
+
+// ../packages/client/host/session-frames.ts
 function sessionFrame(msg, ctx) {
   const rules = ctx.rules;
   switch (msg.type) {
     case "session:created": {
+      const wire = readWireAnswer("session", msg.wire);
+      if (!wire.ok) {
+        ctx.holdRefusal(wire.refusal.message);
+        ctx.terminateSessionWithError(wire.refusal.message, false);
+        break;
+      }
       ctx.resetReconnectAttempt();
       ctx.noteSessionCreated();
-      ctx.window.webContents.send("jsonl-status", ctx.tabId, { status: "searching" });
+      emitPageEvent(ctx.window.webContents, "jsonl-status", ctx.tabId, { status: "searching" });
       ctx.noteIdentityConfirmed();
       const inputBytes = msg.inputBytes;
       ctx.setState({
@@ -55110,7 +56266,7 @@ function sessionFrame(msg, ctx) {
       const engine = rules.isAgentEngine(msg.engine) ? msg.engine : void 0;
       const engineNotice = typeof msg.engineNotice === "string" && msg.engineNotice ? msg.engineNotice : void 0;
       if (msg.effort || msg.model || engine || engineNotice) {
-        ctx.window.webContents.send("session-restarted", ctx.tabId, {
+        emitPageEvent(ctx.window.webContents, "session-restarted", ctx.tabId, {
           sessionId: msg.sessionId,
           effort: msg.effort,
           model: msg.model,
@@ -55132,7 +56288,7 @@ function sessionFrame(msg, ctx) {
       ctx.setState({ status: "authenticated", sessionId: msg.sessionId });
       if (msg.settingsDir) ctx.setSettingsDir(msg.settingsDir);
       const engine = rules.isAgentEngine(msg.engine) ? msg.engine : void 0;
-      ctx.window.webContents.send("session-restarted", ctx.tabId, {
+      emitPageEvent(ctx.window.webContents, "session-restarted", ctx.tabId, {
         sessionId: msg.sessionId,
         effort: msg.effort,
         model: msg.model,
@@ -55146,30 +56302,29 @@ function sessionFrame(msg, ctx) {
     }
     case "session:output": {
       const mark = ctx.markConsoleFrame?.(msg.total);
-      if (mark === void 0) ctx.window.webContents.send("pty-output", ctx.tabId, msg.data);
-      else ctx.window.webContents.send("pty-output", ctx.tabId, msg.data, mark);
+      if (mark === void 0) emitPageEvent(ctx.window.webContents, "pty-output", ctx.tabId, msg.data);
+      else emitPageEvent(ctx.window.webContents, "pty-output", ctx.tabId, msg.data, mark);
       break;
     }
     case "session:exit":
-      ctx.window.webContents.send("pty-exit", ctx.tabId, msg.code);
+      emitPageEvent(ctx.window.webContents, "pty-exit", ctx.tabId, msg.code);
       ctx.setState({ status: "disconnected" });
       ctx.noteSessionExit();
       if (!ctx.isIntentionallyDisconnected()) ctx.scheduleReconnect();
       break;
-    case "session:error":
-      if (msg.configurationRejected) {
-        ctx.rejectConfiguration(msg.error);
-        break;
-      }
-      if (msg.fatal === false)
-        ctx.window.webContents.send("session-restarted", ctx.tabId, { inPlace: true, engineNotice: msg.error });
+    case "session:error": {
+      const refused2 = classifySessionError(msg);
+      if (refused2.kind === "configuration") ctx.rejectConfiguration(refused2.error);
+      else if (refused2.kind === "action")
+        emitPageEvent(ctx.window.webContents, "session-restarted", ctx.tabId, { inPlace: true, engineNotice: refused2.error });
       else {
-        if (msg.retry === false) ctx.holdRefusal(msg.error);
-        ctx.terminateSessionWithError(msg.error, msg.awaitClosed === true);
+        if (!refused2.retry) ctx.holdRefusal(refused2.error);
+        ctx.terminateSessionWithError(refused2.error, refused2.awaitClosed);
       }
       break;
+    }
     case "session:model-changed":
-      ctx.window.webContents.send("session-restarted", ctx.tabId, {
+      emitPageEvent(ctx.window.webContents, "session-restarted", ctx.tabId, {
         sessionId: msg.sessionId,
         effort: msg.effort,
         model: msg.model,
@@ -55182,10 +56337,10 @@ function sessionFrame(msg, ctx) {
       break;
     case "session:restarted": {
       ctx.resetReconnectAttempt();
-      ctx.clearJsonlCache();
+      if (msg.historyKept !== true) ctx.clearJsonlCache();
       ctx.setState({ status: "authenticated", sessionId: msg.sessionId });
       const engine = rules.isAgentEngine(msg.engine) ? msg.engine : void 0;
-      ctx.window.webContents.send("session-restarted", ctx.tabId, {
+      emitPageEvent(ctx.window.webContents, "session-restarted", ctx.tabId, {
         sessionId: msg.sessionId,
         effort: msg.effort,
         model: msg.model,
@@ -55196,13 +56351,17 @@ function sessionFrame(msg, ctx) {
       if (engine) ctx.noteSessionEngine?.(engine, msg.model);
       ctx.noteClaudePermissions?.(void 0);
       ctx.noteCollaboration?.(rules.isCollaborationState(msg.codexCollaboration) ? msg.codexCollaboration : void 0);
-      if (msg.engineSwitch) ctx.settleEngineSwitch?.(true);
+      if (msg.engineSwitch || engine) ctx.settleEngineSwitch?.(true);
       ctx.notifySessionInfo(msg.effort, msg.model);
       break;
     }
+    case "session:engine-switch-progress":
+      if (ENGINE_SWITCH_STEPS.includes(msg.step))
+        emitPageEvent(ctx.window.webContents, "engine-switch-progress", ctx.tabId, { step: msg.step });
+      break;
     case "session:engine-switch-failed":
       ctx.settleEngineSwitch?.(false);
-      ctx.window.webContents.send("session-restarted", ctx.tabId, {
+      emitPageEvent(ctx.window.webContents, "session-restarted", ctx.tabId, {
         inPlace: true,
         engineNotice: `Could not switch the agent: ${msg.error}`
       });
@@ -55214,6 +56373,7 @@ function sessionFrame(msg, ctx) {
 }
 
 // ../packages/client/host/transcript-frames.ts
+init_page_events();
 var JSONL_CACHE_MAX = 2e4;
 var JSONL_CACHE_SLACK = 1e3;
 function trimJsonlCache(cached3) {
@@ -55237,7 +56397,7 @@ function transcriptFrame(msg, ctx) {
       if (entry) {
         const muted = !!ctx.isRendererMuted?.();
         ctx.streams?.set(entry, muted);
-        if (!muted) ctx.window.webContents.send("streaming-entry", ctx.tabId, entry);
+        if (!muted) emitPageEvent(ctx.window.webContents, "streaming-entry", ctx.tabId, entry);
       }
       break;
     }
@@ -55246,7 +56406,7 @@ function transcriptFrame(msg, ctx) {
       const muted = !!ctx.isRendererMuted?.();
       ctx.streams?.append(d, muted);
       if (muted) break;
-      ctx.window.webContents.send("streaming-delta", ctx.tabId, {
+      emitPageEvent(ctx.window.webContents, "streaming-delta", ctx.tabId, {
         msgId: d.msgId,
         blockIdx: d.blockIdx,
         appendText: d.appendText,
@@ -55255,7 +56415,7 @@ function transcriptFrame(msg, ctx) {
       break;
     }
     case "streaming:status": {
-      ctx.window.webContents.send("streaming-status", ctx.tabId, {
+      emitPageEvent(ctx.window.webContents, "streaming-status", ctx.tabId, {
         code: msg.code,
         retryAfterMs: msg.retryAfterMs
       });
@@ -55277,7 +56437,7 @@ function transcriptFrame(msg, ctx) {
         filePath: msg.filePath,
         error: msg.error,
         compacted: msg.compacted,
-        replayComplete,
+        ...replayComplete === void 0 ? {} : { replayComplete },
         // Live byte-progress of the historical replay → the renderer's "loading
         // history … N%". Transient like `compacted`: NOT cached below, or a
         // renderer reload would replay a frozen bar at whatever % it last saw.
@@ -55294,7 +56454,7 @@ function transcriptFrame(msg, ctx) {
       const segmentIndex = history.segmentIndex;
       if (segmentIndex) {
         ctx.setSegmentIndex(segmentIndex);
-        ctx.window.webContents.send("jsonl:boundaries-result", ctx.tabId, segmentIndex);
+        emitPageEvent(ctx.window.webContents, "jsonl:boundaries-result", ctx.tabId, segmentIndex);
       }
       if (statusData.replayComplete || statusData.compacted) {
         ctx.batcher.flushMain();
@@ -55304,14 +56464,14 @@ function transcriptFrame(msg, ctx) {
       if (statusData.status !== "watching" || replayComplete !== void 0) {
         ctx.setCachedJsonlStatus(cacheableStatus);
       }
-      ctx.window.webContents.send("jsonl-status", ctx.tabId, statusData);
+      emitPageEvent(ctx.window.webContents, "jsonl-status", ctx.tabId, statusData);
       break;
     }
     case "jsonl:segment-response": {
       const answer = historyPage(msg);
       if (answer.kind === "invalid") console.warn(`[Bridge] ${answer.page.reason}`);
-      else if (answer.kind === "older") ctx.window.webContents.send("jsonl:older-page", ctx.tabId, answer.page);
-      else ctx.window.webContents.send("jsonl:segment-page", ctx.tabId, answer.page);
+      else if (answer.kind === "older") emitPageEvent(ctx.window.webContents, "jsonl:older-page", ctx.tabId, answer.page);
+      else emitPageEvent(ctx.window.webContents, "jsonl:segment-page", ctx.tabId, answer.page);
       break;
     }
     case "jsonl:subagent-entries": {
@@ -55396,14 +56556,14 @@ var SessionHelpSnapshots = class {
   cards = /* @__PURE__ */ new Map();
   /** A read `/help` receipt without its card: resolve the card, then hand the
    *  receipt with it to `redispatch`. True when the receipt waits for it. */
-  intercept(msg, info, read3, redispatch) {
+  intercept(msg, info, read2, redispatch) {
     const receipt = msg;
     if (msg.type !== "session:submission" || receipt.localResponseKind !== "session-help") return false;
     if (receipt.state !== "read" || receipt.localResponseTitle) return false;
-    void this.resolve(receipt, info(receipt.localResponseEngine), read3).then(redispatch);
+    void this.resolve(receipt, info(receipt.localResponseEngine), read2).then(redispatch);
     return true;
   }
-  resolve(receipt, info, read3) {
+  resolve(receipt, info, read2) {
     const previous = this.cards.get(receipt.id);
     if (previous) return previous;
     const card = Promise.resolve().then(async () => {
@@ -55411,7 +56571,7 @@ var SessionHelpSnapshots = class {
       let error = "";
       if (info.supportsUserCommands) {
         try {
-          skills = await read3();
+          skills = await read2();
         } catch {
           error = "\n\nUser commands could not be read for this conversation. Try /help again.";
         }
@@ -55488,7 +56648,7 @@ var SessionIdleTracker = class {
       return;
     }
     if (!this.wasWorking) return;
-    const wait3 = this.hookSeen && !hookDriven ? OSC_CONFIRM_MS : DEBOUNCE_MS;
+    const wait2 = this.hookSeen && !hookDriven ? OSC_CONFIRM_MS : DEBOUNCE_MS;
     if (this.debounceTimer) clearTimeout(this.debounceTimer);
     this.debounceTimer = setTimeout(() => {
       this.debounceTimer = null;
@@ -55497,7 +56657,7 @@ var SessionIdleTracker = class {
       if (this.settleActive()) return;
       if (Date.now() - this.lastWorkingAt > RECENT_WORK_WINDOW_MS) return;
       this.onIdle(rawTitle ?? "");
-    }, wait3);
+    }, wait2);
   }
   /** Снять висящий debounce при закрытии таба/сессии: иначе таймер стрелял
    *  тостом «Session finished» для уже закрытого таба (клик вёл в никуда). */
@@ -55646,6 +56806,7 @@ var TerminalDrawnRelay = class {
 };
 
 // ../packages/client/host/session-tab.ts
+init_page_events();
 var MIRROR_PAINT_RECORDS2 = 200;
 var OPEN2 = 1;
 var CONNECTING = 0;
@@ -55733,7 +56894,7 @@ var SessionTab = class {
     });
     this.commands = ports.commands(
       tabId,
-      (event, value2) => window8.webContents.send(event, tabId, value2),
+      tabEventPublisher(window8.webContents, tabId),
       () => this.commandReporter.changed()
     );
     this.core = new SessionCore(this.coreHost(), ports.socket, conversationId ?? null, (entry) => ports.recordIdentity?.(this.tabId, entry));
@@ -55848,7 +57009,7 @@ var SessionTab = class {
     resolved: (requestId, closed) => {
       this.tabHooks.onElicitationResolved?.(this.tabId, requestId);
       try {
-        this.window.webContents.send("elicitation-resolved", this.tabId, { requestId, ...closed ? { closed } : {} });
+        emitPageEvent(this.window.webContents, "elicitation-resolved", this.tabId, { requestId, ...closed ? { closed } : {} });
       } catch {
       }
     }
@@ -55995,7 +57156,7 @@ var SessionTab = class {
     this.rendererShown = true;
     const withheld = this.streams.takeWithheld();
     if (returning && behind) this.replayJsonlToRenderer();
-    else if (returning) for (const entry of withheld) this.window.webContents.send("streaming-entry", this.tabId, entry);
+    else if (returning) for (const entry of withheld) emitPageEvent(this.window.webContents, "streaming-entry", this.tabId, entry);
   }
   getLastModel() {
     return this.tabEngine.getLastModel();
@@ -56115,7 +57276,7 @@ var SessionTab = class {
         this.history.resetForNewConversation();
         if (kind === "started-new") {
           this.tabHooks.onConversationId?.(this.tabId, null);
-          this.window.webContents.send("bridge:console-reset", this.tabId);
+          emitPageEvent(this.window.webContents, "bridge:console-reset", this.tabId);
           return;
         }
         this.unsentEffort = void 0;
@@ -56128,12 +57289,12 @@ var SessionTab = class {
         this.hibernating = false;
       },
       desk: {
-        emit: (update) => this.window.webContents.send("session:submission", this.tabId, update),
-        keep: (id, text4, drafts) => this.restores.note(
+        emit: (update) => emitPageEvent(this.window.webContents, "session:submission", this.tabId, update),
+        keep: (id, text5, drafts) => this.restores.note(
           id,
-          drafts.map((draft2) => draftOf(draft2)).find(Boolean) ?? { draft: { text: text4, attachments: [] }, unrestored: [] }
+          drafts.map((draft2) => draftOf(draft2)).find(Boolean) ?? { draft: { text: text5, attachments: [] }, unrestored: [] }
         ),
-        resubmit: (text4, id, original) => void this.submitText(text4, id, original),
+        resubmit: (text5, id, original) => void this.submitText(text5, id, original),
         closed: () => this.disposed,
         ready: () => this.state.status === "authenticated" && this.ws?.readyState === OPEN2
       }
@@ -56145,7 +57306,7 @@ var SessionTab = class {
     this.idleTracker.armSettle();
     if (this.resync.opened()) {
       try {
-        this.window.webContents.send("bridge:reconnected");
+        emitPageEvent(this.window.webContents, "bridge:reconnected");
       } catch {
       }
     }
@@ -56201,7 +57362,7 @@ var SessionTab = class {
     this.link.armEstablish();
   }
   publishState(state = this.getState()) {
-    this.window.webContents.send("connection-state-changed", this.tabId, state);
+    emitPageEvent(this.window.webContents, "connection-state-changed", this.tabId, state);
     this.tabHooks.onStatus?.(this.tabId, state.status);
   }
   noteSessionExit() {
@@ -56246,7 +57407,7 @@ var SessionTab = class {
       existingExecutor: () => this.executor,
       announce: () => this.mcp.announce(),
       run: (offer) => handleMcpCall(this.mcpCallCtx(), offer),
-      activity: (id, call, ending) => this.window.webContents.send("mcp-activity", this.tabId, mcpActivity(id, call, ending)),
+      activity: (id, call, ending) => emitPageEvent(this.window.webContents, "mcp-activity", this.tabId, mcpActivity(id, call, ending)),
       commandsChanged: () => this.commandReporter.changed(),
       deliveryFailed: () => this.reportMcpDeliveryFailure(),
       nextSession: () => {
@@ -56373,9 +57534,9 @@ var SessionTab = class {
   /** Submit a full user message — server wraps it in bracketed paste and
    *  times the Enter via a quiet-window gate. Replaces the renderer's manual
    *  paste+retry dance. */
-  submitText(text4, submissionId, original) {
-    if (/^\s*\//.test(text4)) this.refreshComponentsInBackground();
-    return this.desk.submit(text4, submissionId, original);
+  submitText(text5, submissionId, original) {
+    if (/^\s*\//.test(text5)) this.refreshComponentsInBackground();
+    return this.desk.submit(text5, submissionId, original);
   }
   refreshComponentsInBackground() {
     const config = this.config;
@@ -56663,7 +57824,7 @@ var SessionTab = class {
         },
         notifyTreeUpdate: (tree) => {
           this.tabHooks.lastTree = tree;
-          this.window.webContents.send("tree-update", this.tabHooks.currentTree());
+          emitPageEvent(this.window.webContents, "tree-update", this.tabHooks.currentTree());
         },
         trackActivityForIdle: (rawTitle, isWorking, hookDriven) => this.idleTracker.track(rawTitle, isWorking, hookDriven),
         noteReplayCompleteForIdle: () => this.idleTracker.noteReplayComplete(),
@@ -56704,6 +57865,7 @@ var SessionTab = class {
       registerCancellation: (owner2, id, cancel) => this.taskExecutor.attachCancellation(owner2, id, cancel),
       pendingMcpCalls: this.pendingMcpCalls,
       pendingPermissions: this.pendingPermissions,
+      runHook: (frame) => this.ports.runHook(frame, this.ports.workingDirectory(this.config.cwd), this.tabId),
       permissionMode: () => this.permissionMode,
       permissionManager: this.permissionManager,
       denyMcp: (requestId, reason) => void this.mcp.deliver({ type: "mcp:denied", requestId, reason })
@@ -56778,19 +57940,19 @@ var SessionTab = class {
 };
 
 // ../packages/client/node/transcript-storage.ts
-var import_node_crypto4 = require("node:crypto");
+var import_node_crypto3 = require("node:crypto");
 var import_node_fs12 = __toESM(require("node:fs"), 1);
 var import_promises3 = __toESM(require("node:fs/promises"), 1);
 var import_node_path13 = __toESM(require("node:path"), 1);
 
 // ../packages/client/node/transcript-file.ts
-var import_node_crypto3 = require("node:crypto");
+var import_node_crypto2 = require("node:crypto");
 var import_node_fs11 = require("node:fs");
 var import_node_path12 = __toESM(require("node:path"), 1);
 var TranscriptFile = class {
   constructor(target) {
     this.target = target;
-    this.temp = import_node_path12.default.join(import_node_path12.default.dirname(target), ".bridge-" + (0, import_node_crypto3.randomUUID)() + ".part");
+    this.temp = import_node_path12.default.join(import_node_path12.default.dirname(target), ".bridge-" + (0, import_node_crypto2.randomUUID)() + ".part");
     this.stream = (0, import_node_fs11.createWriteStream)(this.temp, { flags: "wx", mode: 384, highWaterMark: 2 * 1024 * 1024 });
     this.stream.once("open", () => {
       this.opened = true;
@@ -56835,21 +57997,21 @@ var nodeTranscriptStorage = {
   makeDirectory: (dir) => void import_node_fs12.default.mkdirSync(dir, { recursive: true }),
   open: (file) => import_promises3.default.open(file, "r"),
   readText: (file) => import_promises3.default.readFile(file, "utf8"),
-  writeText: (file, text4) => import_promises3.default.writeFile(file, text4, "utf8"),
-  appendText: (file, text4) => import_promises3.default.appendFile(file, text4, "utf8"),
+  writeText: (file, text5) => import_promises3.default.writeFile(file, text5, "utf8"),
+  appendText: (file, text5) => import_promises3.default.appendFile(file, text5, "utf8"),
   rename: (from, to) => import_promises3.default.rename(from, to),
   remove: (file) => import_promises3.default.rm(file, { force: true }),
   size: async (file) => (await import_promises3.default.stat(file)).size,
   appendSink: (file) => import_node_fs12.default.createWriteStream(file, { flags: "a" }),
   download: (target) => new TranscriptFile(target),
-  randomId: () => (0, import_node_crypto4.randomUUID)(),
-  byteLength: (text4) => Buffer.byteLength(text4)
+  randomId: () => (0, import_node_crypto3.randomUUID)(),
+  byteLength: (text5) => Buffer.byteLength(text5)
 };
 
 // ../packages/client/node/conversation-ref.ts
-var import_node_crypto5 = require("node:crypto");
+var import_node_crypto4 = require("node:crypto");
 function conversationRef(id) {
-  return (0, import_node_crypto5.createHash)("sha256").update(`kamin-conversation-ref-v1:${id}`).digest("hex").slice(0, 12);
+  return (0, import_node_crypto4.createHash)("sha256").update(`kamin-conversation-ref-v1:${id}`).digest("hex").slice(0, 12);
 }
 
 // ../packages/client/node/mcp-diagnostics.ts
@@ -56861,7 +58023,7 @@ function mcpDiagnostic(phase, metadata) {
 // ../packages/client/node/journal-store.ts
 var import_node_fs13 = require("node:fs");
 var import_node_path14 = __toESM(require("node:path"), 1);
-var import_node_crypto6 = require("node:crypto");
+var import_node_crypto5 = require("node:crypto");
 
 // ../packages/client/host/mcp-receipts.ts
 function reservationBytes() {
@@ -56910,15 +58072,15 @@ var ReceiptIndex = class {
     return this.records.get(key2)?.state;
   }
   get(key2) {
-    const record3 = this.records.get(key2);
-    return record3 && JSON.parse(record3.json);
+    const record6 = this.records.get(key2);
+    return record6 && JSON.parse(record6.json);
   }
   pending(owner2) {
-    const pending5 = [];
-    for (const record3 of this.records.values()) {
-      if (record3.owner === owner2 && record3.state !== "running") pending5.push(JSON.parse(record3.json));
+    const pending6 = [];
+    for (const record6 of this.records.values()) {
+      if (record6.owner === owner2 && record6.state !== "running") pending6.push(JSON.parse(record6.json));
     }
-    return pending5;
+    return pending6;
   }
 };
 
@@ -56927,7 +58089,7 @@ var McpExecutorJournal = class {
   constructor(store2, now = Date.now) {
     this.store = store2;
     this.now = now;
-    this.byteLength = store2.byteLength ? (text4) => store2.byteLength(text4) : utf8Length;
+    this.byteLength = store2.byteLength ? (text5) => store2.byteLength(text5) : utf8Length;
     this.entries = new ReceiptIndex(this.byteLength);
   }
   store;
@@ -57005,12 +58167,12 @@ var McpExecutorJournal = class {
       await this.retryReads([key2]);
       if (this.unreadable.has(key2)) return { state: "indeterminate" };
     }
-    const pending5 = this.unsaved.get(key2);
-    if (pending5) await this.saveOutcome(key2, pending5.taskOwner, pending5.requestId, pending5);
+    const pending6 = this.unsaved.get(key2);
+    if (pending6) await this.saveOutcome(key2, pending6.taskOwner, pending6.requestId, pending6);
     const existing = this.entries.get(key2);
     if (existing?.state === "acknowledged") return { state: "acknowledged" };
     if (existing?.state === "completed") return { state: "completed", outcome: existing.outcome };
-    if (existing) return { state: this.active.has(key2) ? "running" : "indeterminate" };
+    if (existing) return { state: this.active.has(key2) ? "running" : this.lost(existing) ? "lost" : "indeterminate" };
     return void 0;
   }
   status(owner2, requestId) {
@@ -57020,10 +58182,20 @@ var McpExecutorJournal = class {
       return await this.lookup(key2) ?? { state: "indeterminate" };
     });
   }
-  claim(owner2, requestId) {
+  /** A run another process claimed and that process is gone: nothing can finish it. */
+  lost(entry) {
+    return entry.state === "running" && entry.runner !== void 0 && entry.runner !== this.store.runner?.() && this.store.runnerGone?.(entry.runner) === true;
+  }
+  /** `rerunLost`: the server re-offers a lost run of a tool that only reads; it runs again here. */
+  claim(owner2, requestId, rerunLost = false) {
     return this.run(async () => {
       const key2 = this.key(owner2, requestId);
       const existing = await this.lookup(key2);
+      if (existing?.state === "lost" && rerunLost) {
+        await this.persist(key2, { owner: owner2, requestId, state: "running", ...this.runnerField() });
+        this.active.set(key2, void 0);
+        return { state: "new" };
+      }
       if (existing) return existing;
       const reservation = reservationBytes();
       let temporaryBytes = 0;
@@ -57032,7 +58204,7 @@ var McpExecutorJournal = class {
       }
       const reserved = this.entries.bytes + this.unreadable.size * reservation + temporaryBytes;
       if (reserved + reservation > EXECUTOR_LIMITS.bytes) throw new Error("MCP executor journal is full; awaiting acknowledgement or available storage");
-      const entry = { owner: owner2, requestId, state: "running" };
+      const entry = { owner: owner2, requestId, state: "running", ...this.runnerField() };
       if (!await this.persist(key2, entry, true)) {
         this.unreadable.add(key2);
         return await this.lookup(key2) ?? { state: "indeterminate" };
@@ -57040,6 +58212,9 @@ var McpExecutorJournal = class {
       this.active.set(key2, void 0);
       return { state: "new" };
     });
+  }
+  runnerField() {
+    return this.store.runner ? { runner: this.store.runner() } : {};
   }
   attachCancellation(owner2, id, cancel) {
     this.active.set(this.key(owner2, id), cancel);
@@ -57099,8 +58274,8 @@ function boundedOutcome(outcome, byteLength2) {
   if (outcome.type === "mcp:denied") return { ...outcome, reason: outcome.reason.slice(0, 1024) };
   if (byteLength2(JSON.stringify(outcome.result) ?? "") <= DURABLE_RESULT_BYTES) return outcome;
   const result = outcome.result;
-  const text4 = typeof outcome.result === "string" ? outcome.result : JSON.stringify(result.content ?? result);
-  const head2 = new TextDecoder().decode(new TextEncoder().encode(text4).subarray(0, (EXECUTOR_LIMITS.resultBytes - 8192) / 6));
+  const text5 = typeof outcome.result === "string" ? outcome.result : JSON.stringify(result.content ?? result);
+  const head2 = new TextDecoder().decode(new TextEncoder().encode(text5).subarray(0, (EXECUTOR_LIMITS.resultBytes - 8192) / 6));
   return { ...outcome, result: { isError: result.isError, exitCode: result.exitCode, outputTruncated: true, content: [{ type: "text", text: head2 + "\n[Output truncated; execution outcome preserved.]" }] } };
 }
 
@@ -57158,7 +58333,7 @@ function nodeJournalStore(directory) {
     },
     write: async (name, json, exclusive) => {
       const target = import_node_path14.default.join(directory, name);
-      const temporary = target + "." + process.pid + "." + (0, import_node_crypto6.randomUUID)() + ".tmp";
+      const temporary = target + "." + process.pid + "." + (0, import_node_crypto5.randomUUID)() + ".tmp";
       let renamed = false;
       const file = await import_node_fs13.promises.open(temporary, "wx", 384);
       try {
@@ -57193,9 +58368,19 @@ function nodeJournalStore(directory) {
       });
       await syncDirectory(directory);
     },
-    hash: (text4) => (0, import_node_crypto6.createHash)("sha256").update(text4).digest("hex"),
-    uuid: () => (0, import_node_crypto6.randomUUID)(),
-    byteLength: (text4) => Buffer.byteLength(text4)
+    hash: (text5) => (0, import_node_crypto5.createHash)("sha256").update(text5).digest("hex"),
+    uuid: () => (0, import_node_crypto5.randomUUID)(),
+    byteLength: (text5) => Buffer.byteLength(text5),
+    runner: () => process.pid,
+    // Only a process known to be absent is gone; a denial (EPERM) or anything unclear counts as alive.
+    runnerGone: (runner) => {
+      try {
+        process.kill(runner, 0);
+        return false;
+      } catch (error) {
+        return error.code === "ESRCH";
+      }
+    }
   };
 }
 var McpExecutorJournal2 = class extends McpExecutorJournal {
@@ -57250,7 +58435,7 @@ function head(raw) {
 }
 function relayQuestions(relays2, WebSocket3, socket, tabId) {
   const relay = relays2.attach(
-    { open: () => socket.readyState === WebSocket3.OPEN, closed: () => socket.readyState === WebSocket3.CLOSED, send: (text4) => socket.send(text4) },
+    { open: () => socket.readyState === WebSocket3.OPEN, closed: () => socket.readyState === WebSocket3.CLOSED, send: (text5) => socket.send(text5) },
     tabId
   );
   socket.on("message", (raw) => relay.frame(head(raw), () => Array.isArray(raw) ? Buffer.concat(raw).toString() : raw.toString()));
@@ -57355,7 +58540,7 @@ function sessionHelpCard(info, skills) {
 }
 
 // ../packages/host/incident-diagnostics.ts
-var import_node_crypto7 = require("node:crypto");
+var import_node_crypto6 = require("node:crypto");
 var import_node_fs15 = require("node:fs");
 var import_node_path15 = require("node:path");
 
@@ -57425,9 +58610,9 @@ var RollingLogWriter = class {
    * `false`) instead of weakening the retention cap; the caller decides what
    * bounded marker to emit instead.
    */
-  writeRecord(record3) {
+  writeRecord(record6) {
     if (this.permanentlyClosed) return false;
-    const data = Buffer.isBuffer(record3) ? record3 : Buffer.from(record3, "utf8");
+    const data = Buffer.isBuffer(record6) ? record6 : Buffer.from(record6, "utf8");
     if (data.length === 0) return true;
     if (data.length > this.options.maxBytes) return false;
     if (this.fd === null) this.open();
@@ -57523,7 +58708,7 @@ var MAX_COUNTER = 1e9;
 var MIN_SAMPLE_INTERVAL_MS = 1e4;
 var INCIDENT_LOG_MAX_BYTES = 1 * 1024 * 1024;
 var INCIDENT_LOG_BACKUPS = 3;
-var TAB_REF_KEY = (0, import_node_crypto7.randomBytes)(32);
+var TAB_REF_KEY = (0, import_node_crypto6.randomBytes)(32);
 var IDENTITY_ACTIONS = /* @__PURE__ */ new Set([
   "bind",
   "send-resume",
@@ -57563,17 +58748,17 @@ function classifyCause(value2, status, closeCode) {
   if (closeCode === 1006 || closeCode === 1012 || closeCode === 1013 || closeCode === 1014) return "network";
   if (typeof closeCode === "number") return "remote-close";
   if (typeof value2 !== "string" || value2.length === 0) return "unknown";
-  const text4 = value2.toLowerCase();
-  if (text4.includes("401") || text4.includes("403") || text4.includes("auth") || text4.includes("token")) return "auth";
-  if (text4.includes("timeout") || text4.includes("timed out")) return "timeout";
-  if (text4.includes("session")) return "session";
-  if (text4.includes("closed") || text4.includes("close code")) return "remote-close";
-  if (text4.includes("network") || text4.includes("socket") || text4.includes("econn") || text4.includes("dns")) return "network";
+  const text5 = value2.toLowerCase();
+  if (text5.includes("401") || text5.includes("403") || text5.includes("auth") || text5.includes("token")) return "auth";
+  if (text5.includes("timeout") || text5.includes("timed out")) return "timeout";
+  if (text5.includes("session")) return "session";
+  if (text5.includes("closed") || text5.includes("close code")) return "remote-close";
+  if (text5.includes("network") || text5.includes("socket") || text5.includes("econn") || text5.includes("dns")) return "network";
   return "unknown";
 }
 function tabRef(value2) {
   const id = typeof value2 === "string" ? value2 : "missing";
-  return (0, import_node_crypto7.createHmac)("sha256", TAB_REF_KEY).update(id).digest("hex").slice(0, 12);
+  return (0, import_node_crypto6.createHmac)("sha256", TAB_REF_KEY).update(id).digest("hex").slice(0, 12);
 }
 function normalizeConnectionTransition(tabId, raw) {
   const state = raw && typeof raw === "object" ? raw : {};
@@ -57617,25 +58802,25 @@ function debugAgentRetention(raw) {
 function normalizeConversationIdentity(tabId, raw) {
   const r = raw && typeof raw === "object" ? raw : {};
   if (typeof r.action !== "string" || !IDENTITY_ACTIONS.has(r.action)) return null;
-  const record3 = {
+  const record6 = {
     event: "conversation-identity",
     tabRef: tabRef(tabId),
     action: r.action,
     storedRef: convRef(r.stored)
   };
-  if ("next" in r) record3.nextRef = convRef(r.next);
-  if (typeof r.reason === "string" && IDENTITY_REASONS.has(r.reason)) record3.reason = r.reason;
-  if (r.count !== void 0) record3.count = boundedCount(r.count);
-  return record3;
+  if ("next" in r) record6.nextRef = convRef(r.next);
+  if (typeof r.reason === "string" && IDENTITY_REASONS.has(r.reason)) record6.reason = r.reason;
+  if (r.count !== void 0) record6.count = boundedCount(r.count);
+  return record6;
 }
-function formatIncidentLine(record3) {
+function formatIncidentLine(record6) {
   return `[incident] ${JSON.stringify({
     schema: 1,
     ts: (/* @__PURE__ */ new Date()).toISOString(),
     appVersion: process.env.KAMIN_APP_VERSION ?? "unknown",
     processRole: "extension-host",
     pid: process.pid,
-    ...record3
+    ...record6
   })}`;
 }
 var lastConnectionByTab = /* @__PURE__ */ new Map();
@@ -57643,47 +58828,47 @@ var lastSampleByRole = /* @__PURE__ */ new Map();
 var installed2 = false;
 var incidentLog = null;
 var dropMarked = false;
-function emit(record3) {
+function emit(record6) {
   const log = incidentLog;
   if (!log) return;
-  if (log.writeRecord(`${formatIncidentLine(record3)}
+  if (log.writeRecord(`${formatIncidentLine(record6)}
 `)) return;
   if (dropMarked) return;
   dropMarked = true;
-  log.writeRecord(`${formatIncidentLine({ event: "record-dropped", dropped: record3.event })}
+  log.writeRecord(`${formatIncidentLine({ event: "record-dropped", dropped: record6.event })}
 `);
 }
-function recordInvokeBoundary(record3) {
-  emit(record3);
+function recordInvokeBoundary(record6) {
+  emit(record6);
 }
 function recordConversationIdentity(tabId, fields2) {
-  const record3 = normalizeConversationIdentity(tabId, fields2);
-  if (record3) emit(record3);
+  const record6 = normalizeConversationIdentity(tabId, fields2);
+  if (record6) emit(record6);
 }
 function recordBridgeOutbound(channel, args) {
   if (channel !== "connection-state-changed") return;
-  const record3 = normalizeConnectionTransition(args[0], args[1]);
-  const signature = `${record3.status}:${record3.transportFailure ?? record3.cause}:${String(record3.retryAttempt)}`;
-  if (lastConnectionByTab.get(record3.tabRef) === signature) return;
-  lastConnectionByTab.set(record3.tabRef, signature);
+  const record6 = normalizeConnectionTransition(args[0], args[1]);
+  const signature = `${record6.status}:${record6.transportFailure ?? record6.cause}:${String(record6.retryAttempt)}`;
+  if (lastConnectionByTab.get(record6.tabRef) === signature) return;
+  lastConnectionByTab.set(record6.tabRef, signature);
   while (lastConnectionByTab.size > MAX_TRACKED_TABS) {
     const oldest = lastConnectionByTab.keys().next().value;
     if (oldest === void 0) break;
     lastConnectionByTab.delete(oldest);
   }
-  emit(record3);
+  emit(record6);
 }
 function recordRendererSample(raw, now = Date.now()) {
-  const record3 = normalizeRendererSample(raw);
-  const last = lastSampleByRole.get(record3.role) ?? 0;
+  const record6 = normalizeRendererSample(raw);
+  const last = lastSampleByRole.get(record6.role) ?? 0;
   if (now - last < MIN_SAMPLE_INTERVAL_MS) return;
-  lastSampleByRole.set(record3.role, now);
+  lastSampleByRole.set(record6.role, now);
   while (lastSampleByRole.size > MAX_TRACKED_RENDERERS) {
     const oldest = lastSampleByRole.keys().next().value;
     if (oldest === void 0) break;
     lastSampleByRole.delete(oldest);
   }
-  emit(record3);
+  emit(record6);
 }
 function installIncidentDiagnostics(logDir, subscribe) {
   if (installed2) return;
@@ -57703,9 +58888,6 @@ function installIncidentDiagnostics(logDir, subscribe) {
 
 // ../packages/host/shared/session-todos.ts
 init_todo_view();
-
-// ../packages/client/session/order-entries.ts
-var MAX = Number.MAX_SAFE_INTEGER;
 
 // ../packages/client/host/commands.ts
 var KEPT_ON_CLEAR = ["running", "stopping", "disconnected", "indeterminate"];
@@ -57742,7 +58924,7 @@ var TabCommands = class {
       return true;
     }
     if (msg.type !== "commands:output") return false;
-    this.publish("commands:output", { id: msg.id, output: msg.output });
+    if (typeof msg.id === "string" && typeof msg.output === "string") this.publish("commands:output", { id: msg.id, output: msg.output });
     return true;
   }
   /** The view's action: list (`id` 'refresh' after mount), clear, or stop/output of a row. */
@@ -57796,7 +58978,7 @@ var TabCommands = class {
     const shell2 = this.shells.snapshot(action === "output", id).find((s) => s.id === id);
     if (!shell2) return false;
     if (action === "stop") this.shells.stop(id);
-    else this.publish("commands:output", { id, output: shell2.output });
+    else this.publish("commands:output", { id, output: shell2.output ?? "" });
     return true;
   }
 };
@@ -57828,7 +59010,7 @@ var LIMITS = {
   schemaBytes: 256 * 1024
 };
 var isRecord = (value2) => !!value2 && typeof value2 === "object" && !Array.isArray(value2);
-var text2 = (value2, max) => typeof value2 === "string" && value2.length <= max ? value2 : void 0;
+var text3 = (value2, max) => typeof value2 === "string" && value2.length <= max ? value2 : void 0;
 function identity(value2, type) {
   if (!isRecord(value2) || value2.type !== type) return { error: "not a " + type + " message" };
   const id = typeof value2.id === "string" && value2.id && value2.id.length <= LIMITS.id ? value2.id : void 0;
@@ -57837,7 +59019,7 @@ function identity(value2, type) {
   return { id };
 }
 function httpUrl(value2) {
-  const candidate = text2(value2, LIMITS.url);
+  const candidate = text3(value2, LIMITS.url);
   if (!candidate) return void 0;
   try {
     const protocol = new URL(candidate).protocol;
@@ -57860,11 +59042,11 @@ function parseClientElicitationRequest(value2) {
   if ("error" in head2) return head2;
   const msg = value2;
   const { id } = head2;
-  const serverName = text2(msg.serverName, LIMITS.serverName);
-  const message = text2(msg.message, LIMITS.message);
+  const serverName = text3(msg.serverName, LIMITS.serverName);
+  const message = text3(msg.message, LIMITS.message);
   if (!serverName) return { error: "missing or invalid serverName", id };
   if (message === void 0) return { error: "missing or invalid message", id };
-  const elicitationId = msg.elicitationId === void 0 ? void 0 : text2(msg.elicitationId, LIMITS.elicitationId);
+  const elicitationId = msg.elicitationId === void 0 ? void 0 : text3(msg.elicitationId, LIMITS.elicitationId);
   if (msg.elicitationId !== void 0 && elicitationId === void 0) return { error: "invalid elicitationId", id };
   const common = { type: CLIENT_ELICITATION_REQUEST, v: CLIENT_ELICITATION_VERSION, id, serverName, message };
   const extra = { ...elicitationId ? { elicitationId } : {}, ...msg.reconnect === true ? { reconnect: true } : {} };
@@ -57914,8 +59096,8 @@ var ElicitationRelays = class {
     const link = { socket, supported: false, keeps: false, questions: earlier?.questions ?? { pending: /* @__PURE__ */ new Map(), cancels: /* @__PURE__ */ new Set() } };
     this.links.set(tabId, link);
     return {
-      frame: (head2, text4) => {
-        if (this.links.get(tabId) === link && RELAY_WATCHED.some((marker) => head2.includes(marker))) this.receive(link, text4);
+      frame: (head2, text5) => {
+        if (this.links.get(tabId) === link && RELAY_WATCHED.some((marker) => head2.includes(marker))) this.receive(link, text5);
       },
       // A cut link keeps its questions for the reconnect when the server does;
       // the caller's own end (its tool call, the tab's disposal) still cancels them.
@@ -57966,8 +59148,8 @@ var ElicitationRelays = class {
       return false;
     }
   }
-  receive(link, text4) {
-    const frame = parseFrame(text4());
+  receive(link, text5) {
+    const frame = parseFrame(text5());
     if (!frame) return;
     if (frame.type === "session:created" || frame.type === "session:started") {
       link.supported = advertisesClientElicitation(frame);
@@ -57985,241 +59167,11 @@ var ElicitationRelays = class {
   }
 };
 
-// ../packages/client/transport/http.ts
-function runtimeFetch() {
-  return (url, init) => {
-    const fetch2 = globalThis.fetch;
-    if (!fetch2) return Promise.reject(new Error("This runtime has no fetch; pass one"));
-    return fetch2(url, init);
-  };
-}
-function bridgeHttpBase(serverUrl) {
-  return serverUrl.trim().replace(/^ws/i, "http").replace(/\/+$/, "").replace(/\/ws\/session$/, "").replace(/\/\/localhost(?=[:/]|$)/i, "//127.0.0.1");
-}
-function deadline(ms, ...signals) {
-  const controller = new AbortController();
-  const sources = signals.filter((signal) => signal !== void 0);
-  let expired = false;
-  const clear = () => {
-    clearTimeout(timer);
-    for (const signal of sources) signal.removeEventListener("abort", abort);
-  };
-  const abort = () => {
-    clear();
-    controller.abort();
-  };
-  const timer = setTimeout(() => {
-    expired = true;
-    abort();
-  }, ms);
-  timer.unref?.();
-  if (sources.some((signal) => signal.aborted)) abort();
-  else for (const signal of sources) signal.addEventListener("abort", abort, { once: true });
-  return { signal: controller.signal, timedOut: () => expired, clear };
-}
-function boundedBy(response, limit) {
-  const body = response.body;
-  if (!body) {
-    limit.clear();
-    return response;
-  }
-  return {
-    ok: response.ok,
-    status: response.status,
-    headers: response.headers,
-    body: {
-      getReader: () => {
-        const reader = body.getReader();
-        return {
-          read: async () => {
-            try {
-              const next = await reader.read();
-              if (next.done) limit.clear();
-              return next;
-            } catch (error) {
-              limit.clear();
-              throw error;
-            }
-          },
-          cancel: async () => {
-            limit.clear();
-            await reader.cancel();
-          }
-        };
-      }
-    },
-    text: async () => {
-      try {
-        return await response.text();
-      } finally {
-        limit.clear();
-      }
-    }
-  };
-}
-var TOO_LARGE = "Bridge response exceeds the browser limit";
-async function responseText(response, maxBytes) {
-  if (!maxBytes || !response.body) return response.text();
-  const reader = response.body.getReader();
-  const decoder2 = new TextDecoder();
-  let text4 = "";
-  let size = 0;
-  try {
-    for (; ; ) {
-      const next = await reader.read();
-      if (next.done || !next.value) return text4 + decoder2.decode();
-      size += next.value.byteLength;
-      if (size > maxBytes) throw new Error(TOO_LARGE);
-      text4 += decoder2.decode(next.value, { stream: true });
-    }
-  } finally {
-    await reader.cancel().catch(() => {
-    });
-  }
-}
-function withSyncAuthorization(path93, init, token) {
-  if (!path93.startsWith("/api/sync/") || !token) return init;
-  return { ...init, headers: { ...init?.headers ?? {}, Authorization: `Bearer ${token}` } };
-}
-var HttpError = class extends Error {
-  constructor(reason, message, status = 0, body = null, options) {
-    super(message, options);
-    this.reason = reason;
-    this.status = status;
-    this.body = body;
-  }
-  reason;
-  status;
-  body;
-  name = "HttpError";
-};
-var isText = (value2) => typeof value2 === "string";
-function bridgeToken(data) {
-  const token = data;
-  if (!token || !isText(token.name) || !isText(token.token) || !token.token) return null;
-  return {
-    name: token.name,
-    token: token.token,
-    ...isText(token.id) ? { id: token.id } : {},
-    ...isText(token.createdAt) ? { createdAt: token.createdAt } : {}
-  };
-}
-function serverVersionOf(data) {
-  const answer = data;
-  if (!answer || !isText(answer.version) || !answer.version) return null;
-  return {
-    version: answer.version,
-    ...typeof answer.installerAvailable === "boolean" ? { installerAvailable: answer.installerAvailable } : {},
-    ...isText(answer.installerName) || answer.installerName === null ? { installerName: answer.installerName } : {},
-    ...isText(answer.feedUrl) ? { feedUrl: answer.feedUrl } : {}
-  };
-}
-function errorText(answer) {
-  const said = answer.data?.error;
-  return isText(said) && said ? said : `HTTP ${answer.status}`;
-}
-var BridgeHttp = class {
-  constructor(origin, token, options = {}) {
-    this.token = token;
-    this.options = options;
-    this.base = new URL(origin);
-    if (!["http:", "https:"].includes(this.base.protocol) || this.base.username || this.base.password) throw new Error("Invalid Bridge HTTP origin");
-    this.fetch = options.fetch ?? runtimeFetch();
-  }
-  token;
-  options;
-  base;
-  fetch;
-  /** The absolute URL of `route`. */
-  target(route) {
-    const pinned = this.options.pinned;
-    if (pinned && (!route.startsWith("/") || route.startsWith("//") || route.includes("\\"))) throw new Error("Expected a relative Bridge API path");
-    const url = new URL(`${this.base.href.replace(/\/$/, "")}${route}`);
-    if (pinned && url.origin !== this.base.origin) throw new Error("Bridge HTTP origin is pinned");
-    return url.href;
-  }
-  /** The response of `route`; `timeoutMs`, the request's own signal and the
-   *  caller's `signal` bound it until its body is read, and every listener
-   *  and timer goes when the body ends, fails or is cancelled. The request's
-   *  `redirect` is kept; a pinned origin always refuses redirects. */
-  async fetchResponse(route, init, timeoutMs = 8e3, signal) {
-    const authenticated = withSyncAuthorization(route, init, this.token);
-    const headers = authenticated?.headers ?? (authenticated?.body ? { "Content-Type": "application/json" } : void 0);
-    const redirect = this.options.pinned ? "error" : authenticated?.redirect;
-    const limit = deadline(timeoutMs, authenticated?.signal, signal);
-    try {
-      const response = await this.fetch(this.target(route), {
-        method: authenticated?.method ?? "GET",
-        ...authenticated?.body !== void 0 ? { body: authenticated.body } : {},
-        ...headers ? { headers } : {},
-        signal: limit.signal,
-        ...redirect ? { redirect } : {}
-      });
-      return boundedBy(response, limit);
-    } catch (error) {
-      limit.clear();
-      throw error;
-    }
-  }
-  /** `route` read whole: its JSON, or its text when it is not JSON. An error
-   *  status is an answer, not a failure; a failure to get one throws an
-   *  HttpError (`timeout`, `aborted`, `too-large` or `transport`). */
-  async request(route, init, signal) {
-    let response;
-    let text4;
-    try {
-      response = await this.fetchResponse(route, init, void 0, signal);
-      text4 = await responseText(response, this.options.maxBytes);
-    } catch (error) {
-      if (error instanceof HttpError) throw error;
-      const message = error instanceof Error ? error.message : String(error);
-      const reason = signal?.aborted || init?.signal?.aborted ? "aborted" : error?.name === "AbortError" ? "timeout" : message === TOO_LARGE ? "too-large" : "transport";
-      throw new HttpError(reason, message, 0, null, { cause: error });
-    }
-    let data = null;
-    try {
-      data = text4 ? JSON.parse(text4) : null;
-    } catch {
-      data = text4;
-    }
-    return { ok: response.ok, status: response.status, data };
-  }
-  /** A token named `name` (the existing one when the name is taken). Throws an
-   *  HttpError: `status` with the server's error text and body, `invalid-answer`
-   *  when the answer is not a token, or why no answer came. */
-  async createToken(name, signal) {
-    const result = await this.request("/api/dashboard/tokens", { method: "POST", body: JSON.stringify({ name }) }, signal);
-    if (!result.ok) throw new HttpError("status", errorText(result), result.status, result.data);
-    const token = bridgeToken(result.data);
-    if (!token) throw new HttpError("invalid-answer", "The server did not answer with a token", result.status, result.data);
-    return token;
-  }
-  /** The server's version, or null when neither route answers with one (the
-   *  legacy /health is asked second; a cancel ends the search). */
-  async serverVersion(signal) {
-    for (const route of ["/api/bridge-version", "/health"]) {
-      if (signal?.aborted) return null;
-      try {
-        const result = await this.request(route, void 0, signal);
-        const version2 = result.ok ? serverVersionOf(result.data) : null;
-        if (version2) return version2;
-      } catch {
-      }
-    }
-    return null;
-  }
-  /** request() that never throws: a transport failure is `status: 0` with its reason. */
-  async serverFetch(route, init, signal) {
-    try {
-      return await this.request(route, init, signal);
-    } catch (error) {
-      const reason = this.options.pinned ? "Bridge server request failed" : error instanceof Error ? error.message : String(error);
-      return { ok: false, status: 0, data: null, error: reason };
-    }
-  }
-};
+// ../packages/client/host.ts
+init_http();
 
 // ../packages/client/session/conversation-delete.ts
+init_http();
 var HTTP_DELETION_TIMEOUT_MS = 45e3;
 var LEGACY_NOT_FOUND = "Conversation not found in caller token namespace";
 async function deleteConversationOnServer(server, conversationId, connection = () => null, fetch2 = runtimeFetch()) {
@@ -58229,59 +59181,49 @@ async function deleteConversationOnServer(server, conversationId, connection = (
   return result;
 }
 async function deleteConversation(serverUrl, token, conversationId, connection, fetch2) {
-  const limit = deadline(HTTP_DELETION_TIMEOUT_MS);
-  let status;
-  let body = null;
+  let result;
   try {
-    const response = await fetch2(`${bridgeHttpBase(serverUrl)}/api/conversations/${encodeURIComponent(conversationId)}`, {
-      method: "DELETE",
-      headers: { Authorization: `Bearer ${token}` },
-      signal: limit.signal
-    });
-    status = response.status;
-    try {
-      body = JSON.parse(await response.text());
-    } catch {
-      body = null;
-    }
-    if (response.ok && body?.ok === true) return { ok: true };
+    const http = new BridgeHttp(bridgeHttpBase(serverUrl), void 0, { fetch: fetch2 });
+    result = await http.call("conversation.delete", { params: { id: conversationId }, headers: { Authorization: `Bearer ${token}` }, timeoutMs: HTTP_DELETION_TIMEOUT_MS });
   } catch (error) {
-    if (limit.timedOut() || error?.name === "TimeoutError") return { ok: false, error: "The server did not confirm the deletion in time; try again." };
+    const cause = error instanceof HttpError ? error.cause : error;
+    if (error instanceof HttpError && error.reason === "timeout" || cause?.name === "TimeoutError") return { ok: false, error: "The server did not confirm the deletion in time; try again." };
     return { ok: false, error: "The Bridge server could not be reached; the conversation was not deleted." };
-  } finally {
-    limit.clear();
   }
+  const { status, data: body } = result;
+  if (result.ok && body?.ok === true) return { ok: true };
   const answer = body && typeof body === "object" ? body : {};
   if (status === 404 && answer.code === "not-found") return { ok: true };
   if (typeof answer.error === "string") return { ok: false, error: answer.error };
   if (status === 404) {
     const conn = connection();
     if (!conn) return { ok: false, error: "This Bridge server deletes only from an open chat; open one or update the server." };
-    const result = await conn.deleteConversationData(conversationId);
-    return result.error === LEGACY_NOT_FOUND ? { ok: true } : result;
+    const result2 = await conn.deleteConversationData(conversationId);
+    return result2.error === LEGACY_NOT_FOUND ? { ok: true } : result2;
   }
   return { ok: false, error: `The server refused the deletion (HTTP ${String(status)}); the conversation was not deleted.` };
 }
 async function forgetConversationStats(serverUrl, token, conversationId, fetch2) {
-  const route = `/api/dashboard/sessions/${encodeURIComponent(conversationId)}?rmFile=1`;
   try {
-    await new BridgeHttp(bridgeHttpBase(serverUrl), token, { pinned: true, fetch: fetch2 }).serverFetch(route, { method: "DELETE", headers: { Authorization: `Bearer ${token}` } });
+    const http = new BridgeHttp(bridgeHttpBase(serverUrl), token, { pinned: true, fetch: fetch2 });
+    await http.call("dashboard.session.delete", { params: { id: conversationId }, query: { rmFile: 1 }, headers: { Authorization: `Bearer ${token}` } });
   } catch {
   }
 }
 
 // ../packages/client/session/transcript-export.ts
-var TRANSCRIPTS_ROUTE = "/api/dashboard/transcripts";
+init_http_routes();
+var TRANSCRIPTS_ROUTE = HTTP_ROUTES["dashboard.transcripts"].path;
 var TRANSCRIPT_RANGE_BYTES = 4 * 1024 * 1024;
 function validTranscript(item) {
   const id = item?.conversationId;
   return typeof id === "string" && /^[a-zA-Z0-9_-]{1,200}$/.test(id) && !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(id) && Number.isSafeInteger(item.size) && item.size >= 0;
 }
-async function* transcriptRanges(state, get, report) {
+async function* transcriptRanges(state, get2, report) {
   do {
     const offset = state.bytes;
     const len = offset === 0 ? TRANSCRIPT_RANGE_BYTES : Math.min(TRANSCRIPT_RANGE_BYTES, state.size - offset);
-    const response = await get(offset, len);
+    const response = await get2(offset, len);
     const reader = response.body?.getReader();
     try {
       if (!response.ok) throw new Error("HTTP " + response.status + " at offset " + offset);
@@ -58308,7 +59250,7 @@ async function* transcriptRanges(state, get, report) {
 }
 async function exportTranscripts(http, token, sink, report) {
   const headers = { Authorization: "Bearer " + token };
-  const listed = await http.serverFetch(TRANSCRIPTS_ROUTE, { headers });
+  const listed = await http.call("dashboard.transcripts", { headers }).catch(() => ({ ok: false, status: 0, data: null }));
   if (!listed.ok) return { success: false, error: "List failed (HTTP " + listed.status + ")" };
   const items = listed.data?.transcripts;
   if (!Array.isArray(items)) return { success: false, error: "Invalid transcript list" };
@@ -58323,8 +59265,8 @@ async function exportTranscripts(http, token, sink, report) {
     const { conversationId, size } = item;
     seen.add(conversationId.toLowerCase());
     const state = { fileIndex, fileTotal: items.length, conversationId, size, bytes: 0 };
-    const get = (offset, len) => http.fetchResponse(TRANSCRIPTS_ROUTE + "/" + conversationId + "?offset=" + offset + "&len=" + len, { headers }, 3e4);
-    const error = await exportOne(state, transcriptRanges(state, get, report), sink);
+    const get2 = (offset, len) => http.callResponse("dashboard.transcript", { params: { id: conversationId }, query: { offset, len }, headers, timeoutMs: 3e4 });
+    const error = await exportOne(state, transcriptRanges(state, get2, report), sink);
     if (error) errors.push(conversationId + ": " + error);
     else done += 1;
     report({ ...state, fileIndex: fileIndex + 1 });
@@ -58601,12 +59543,13 @@ var import_path5 = __toESM(require("path"), 1);
 var import_os4 = __toESM(require("os"), 1);
 
 // ../packages/host/main/sync/sync-publication.ts
+init_http();
 init_publication_budget();
 
 // ../packages/host/sync-namespace.ts
-var import_node_crypto9 = require("node:crypto");
+var import_node_crypto8 = require("node:crypto");
 function tokenHash(token) {
-  return (0, import_node_crypto9.createHash)("sha256").update(token).digest("hex").slice(0, 16);
+  return (0, import_node_crypto8.createHash)("sha256").update(token).digest("hex").slice(0, 16);
 }
 
 // ../packages/host/main/sync/home-sync.ts
@@ -58623,7 +59566,7 @@ var HOME_SYNC_CATEGORIES = [
 ];
 function fileHomeSyncStore(storageDir) {
   const file = import_node_path19.default.join(storageDir, "home-sync.json");
-  const read3 = () => {
+  const read2 = () => {
     try {
       const value2 = JSON.parse(import_node_fs18.default.readFileSync(file, "utf8"));
       return value2 && typeof value2 === "object" ? value2 : {};
@@ -58632,10 +59575,10 @@ function fileHomeSyncStore(storageDir) {
     }
   };
   return {
-    section: (key2) => read3()[key2],
+    section: (key2) => read2()[key2],
     setSection: (key2, value2) => {
       import_node_fs18.default.mkdirSync(storageDir, { recursive: true });
-      import_node_fs18.default.writeFileSync(file, JSON.stringify({ ...read3(), [key2]: value2 }, null, 2));
+      import_node_fs18.default.writeFileSync(file, JSON.stringify({ ...read2(), [key2]: value2 }, null, 2));
     }
   };
 }
@@ -58706,13 +59649,13 @@ function explainHomeSyncOnce(base) {
   if (settings2.noticeShown || !bound) return;
   saveHomeSyncSettings({ ...settings2, noticeShown: true });
   const categories = HOME_SYNC_CATEGORIES.map((category) => category.label).join(", ");
-  const text4 = `Bridge uploads your ~/.claude folder and each chat's project .claude folder to ${serverHost(base)} when a chat connects: ${categories}. Turn it off or choose what is sent in Customize \u2192 Synced data.`;
-  void notices().then((window8) => window8.showInformationMessage(text4)).catch((error) => console.warn("[sync] The upload notice could not be shown", String(error)));
+  const text5 = `Bridge uploads your ~/.claude folder and each chat's project .claude folder to ${serverHost(base)} when a chat connects: ${categories}. Turn it off or choose what is sent in Customize \u2192 Synced data.`;
+  void notices().then((window8) => window8.showInformationMessage(text5)).catch((error) => console.warn("[sync] The upload notice could not be shown", String(error)));
 }
 function reportSyncFailure(base, error) {
   if (!bound) return;
   const now = Date.now();
-  for (const [text4, at2] of reported) if (now - at2 >= REPEAT_MS) reported.delete(text4);
+  for (const [text5, at2] of reported) if (now - at2 >= REPEAT_MS) reported.delete(text5);
   if (reported.has(error)) return;
   reported.set(error, now);
   void notices().then((window8) => window8.showWarningMessage(`Bridge could not upload your .claude settings to ${serverHost(base)}: ${error}`)).catch(() => {
@@ -58721,8 +59664,17 @@ function reportSyncFailure(base, error) {
 
 // ../packages/host/main/sync/sync-publication.ts
 function syncTarget(serverUrl, token) {
-  const http = serverUrl.replace(/^ws(s?):\/\//, "http$1://");
-  return { base: `${http}/api/sync/${tokenHash(token)}`, token };
+  const origin = serverUrl.replace(/^ws(s?):\/\//, "http$1://");
+  const tokenId = tokenHash(token);
+  return { base: `${origin}/api/sync/${tokenId}`, token, origin, tokenId };
+}
+function syncCall(target, route, body) {
+  const http = new BridgeHttp(bridgeHttpBase(target.origin), void 0, { timeoutMs: 1e4 });
+  return http.call(route, {
+    params: { tokenId: target.tokenId },
+    headers: { Authorization: `Bearer ${target.token}` },
+    ...body !== void 0 ? { body } : {}
+  });
 }
 var DEBOUNCE_MS2 = 6e4;
 var published = /* @__PURE__ */ new Map();
@@ -58759,13 +59711,8 @@ function publishSync(target, request) {
     const data = withoutDisabled(collected, off);
     const scope = user2 ? "User" : "Project";
     try {
-      const resp = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${target.token}` },
-        body: budget.serialize(data),
-        signal: AbortSignal.timeout(1e4)
-      });
-      if (!resp.ok) return failure(target, `${scope} sync failed: ${resp.status} ${await resp.text()}`);
+      const resp = await syncCall(target, user2 ? "sync.user" : "sync.project", budget.serialize(data));
+      if (!resp.ok) return failure(target, `${scope} sync failed: ${resp.status} ${typeof resp.data === "string" ? resp.data : JSON.stringify(resp.data)}`);
       published.set(key2, now);
       return { ok: true };
     } catch (err) {
@@ -58773,10 +59720,10 @@ function publishSync(target, request) {
     }
   };
   if (force) queued.add(key2);
-  const pending5 = previous ? previous.then(upload, upload) : force ? Promise.resolve().then(upload) : upload();
-  inFlight.set(key2, pending5);
-  return pending5.finally(() => {
-    if (inFlight.get(key2) === pending5) inFlight.delete(key2);
+  const pending6 = previous ? previous.then(upload, upload) : force ? Promise.resolve().then(upload) : upload();
+  inFlight.set(key2, pending6);
+  return pending6.finally(() => {
+    if (inFlight.get(key2) === pending6) inFlight.delete(key2);
   });
 }
 async function kept(target, user2, key2, now) {
@@ -58788,11 +59735,7 @@ async function kept(target, user2, key2, now) {
 }
 async function removeSnapshots(target) {
   try {
-    const response = await fetch(target.base, {
-      method: "DELETE",
-      headers: { Authorization: `Bearer ${target.token}` },
-      signal: AbortSignal.timeout(1e4)
-    });
+    const response = await syncCall(target, "sync.remove");
     return response.ok ? void 0 : `the server did not remove its copy: ${response.status}`;
   } catch (error) {
     return `the server did not remove its copy: ${error instanceof Error ? error.message : String(error)}`;
@@ -58993,6 +59936,16 @@ var ClientCommands = class extends TabCommands {
   }
 };
 
+// ../packages/contracts/hook-operations.ts
+var HOOK_OPERATIONS = [
+  /** Runs a PreToolUse or PermissionRequest command before the call (`codexHookProtocol: 1`). */
+  "pre-tool",
+  /** Runs offered post hooks before delivering a Bridge tool's result, applies their decision, reports them (PP-1). */
+  "post-tool",
+  /** Checks task creation and completion (`taskCreationProtocol`, `taskCompletionProtocol`). */
+  "task-hooks"
+];
+
 // ../packages/host/main/mcp/host-declaration.ts
 var import_node_os7 = require("node:os");
 init_command_runtime();
@@ -59016,7 +59969,7 @@ async function probeHostDeclaration(registered, traits, lookup2 = {}) {
   ]);
   const available2 = { always: true, bash, powershell: powerShell, shell: bash || powerShell, git: git2, preview: traits.preview };
   const tools = registered.filter((name) => available2[clientTool(name)?.requires ?? "always"]);
-  return { tools, platform, place: traits.place, home: (0, import_node_os7.homedir)(), taskCompletionProtocol: 1, taskCreationProtocol: 1 };
+  return { tools, platform, place: traits.place, home: (0, import_node_os7.homedir)(), taskCompletionProtocol: 1, taskCreationProtocol: 1, hookOperations: [...HOOK_OPERATIONS] };
 }
 var HostToolCatalog = class {
   constructor(probe2) {
@@ -59202,6 +60155,7 @@ function sessionSettings(current2, report) {
 }
 
 // ../packages/host/main/tab-manager.ts
+init_page_events();
 var TabManager = class {
   /** What this host's tabs report and receive (tab-hooks.ts); every tab gets this object. */
   hooks = new TabHooks();
@@ -59237,7 +60191,7 @@ var TabManager = class {
     return { tabId: this.activeTabId, seq: this.switchSeq, generation: this.generation };
   }
   emitSwitched(tabId) {
-    this.window.webContents.send("tab:switched", tabId, ++this.switchSeq, this.generation);
+    emitPageEvent(this.window.webContents, "tab:switched", tabId, ++this.switchSeq, this.generation);
     this.publishState();
   }
   window;
@@ -59299,7 +60253,7 @@ var TabManager = class {
     };
     if (resume) rememberResume(tab, resume.conversationId);
     this.registerTab(tab, opts);
-    this.window.webContents.send("tab:created", this.getTabInfo(tab));
+    emitPageEvent(this.window.webContents, "tab:created", this.getTabInfo(tab));
     if (!opts.background) this.emitSwitched(tabId);
     this.notifyTabListChanged();
     try {
@@ -59372,7 +60326,7 @@ var TabManager = class {
     if (!tab) return;
     this.pendingConnect.delete(tabId);
     this.dormant.delete(tabId);
-    this.window.webContents.send("bridge:console-reset", tabId);
+    emitPageEvent(this.window.webContents, "bridge:console-reset", tabId);
     tab.connection.reconnect();
   }
   /**
@@ -59392,7 +60346,7 @@ var TabManager = class {
   closeTab(tabId) {
     const tab = this.tabs.get(tabId);
     if (!tab) {
-      if (typeof tabId === "string" && tabId) this.window.webContents.send("tab:closed", tabId);
+      if (typeof tabId === "string" && tabId) emitPageEvent(this.window.webContents, "tab:closed", tabId);
       return;
     }
     this.pendingConnect.delete(tabId);
@@ -59412,7 +60366,7 @@ var TabManager = class {
         this.emitSwitched(null);
       }
     }
-    this.window.webContents.send("tab:closed", tabId);
+    emitPageEvent(this.window.webContents, "tab:closed", tabId);
     this.notifyTabListChanged();
     if (closedCwd) {
       const stillOpen = [...this.tabs.values()].some((t) => t.config.cwd === closedCwd);
@@ -59515,9 +60469,9 @@ var TabManager = class {
     return this.tabs.get(tabId)?.connection.sendInput(data) ?? false;
   }
   /** Submit a user message via the server-side quiet-window Enter gate. */
-  submitText(tabId, text4, submissionId, original) {
+  submitText(tabId, text5, submissionId, original) {
     this.wake(tabId);
-    return this.tabs.get(tabId)?.connection.submitText(text4, submissionId, original) ?? false;
+    return this.tabs.get(tabId)?.connection.submitText(text5, submissionId, original) ?? false;
   }
   isDormant(tabId) {
     return this.dormant.has(tabId);
@@ -59589,8 +60543,8 @@ var TabManager = class {
   }
   settleQuestion(kind, tabId, requestId) {
     try {
-      if (kind === "permission") this.window.webContents.send("permission-resolved", tabId, { requestId });
-      else this.window.webContents.send("elicitation-resolved", tabId, { requestId });
+      if (kind === "permission") emitPageEvent(this.window.webContents, "permission-resolved", tabId, { requestId });
+      else emitPageEvent(this.window.webContents, "elicitation-resolved", tabId, { requestId });
     } catch {
     }
   }
@@ -59775,7 +60729,7 @@ var TabManager = class {
     this.publishState();
     this.listRevision++;
     if (this.window.isDestroyed()) return;
-    this.window.webContents.send("tab:list-changed", this.listTabs(), this.listRevision);
+    emitPageEvent(this.window.webContents, "tab:list-changed", this.listTabs(), this.listRevision);
   }
   /** Public version for external callers (e.g. onConversationId, onSessionInfo) */
   notifyTabListChangedPublic() {
@@ -59869,9 +60823,9 @@ var ConfigStore = class {
   getBasePrompt() {
     return (this.data.basePromptByToken ?? {})[this.currentKey()] ?? "";
   }
-  setBasePrompt(text4) {
+  setBasePrompt(text5) {
     const map = { ...this.data.basePromptByToken ?? {} };
-    const trimmed = text4.trim();
+    const trimmed = text5.trim();
     if (trimmed) map[this.currentKey()] = trimmed;
     else delete map[this.currentKey()];
     this.data.basePromptByToken = map;
@@ -60140,6 +61094,7 @@ function loadTabsState(token) {
 }
 
 // ../packages/host/main/ipc/sessions.ts
+init_page_events();
 function tabConfigProblem(config) {
   if (!config || typeof config !== "object") return "a connection config is required";
   const { serverUrl, token } = config;
@@ -60264,8 +61219,8 @@ function registerSessionsIPC(ctx) {
   });
   ipcMain.on(
     "pty-submit-text",
-    (_event, tabId, text4, submissionId, original) => {
-      tm()?.submitText(tabId, text4, submissionId, original);
+    (_event, tabId, text5, submissionId, original) => {
+      tm()?.submitText(tabId, text5, submissionId, original);
     }
   );
   ipcMain.on(
@@ -60380,7 +61335,7 @@ function registerSessionsIPC(ctx) {
   });
   ipcMain.on("tree:request", (event) => {
     const tree = tm()?.hooks.currentTree();
-    if (tree) event.sender.send("tree-update", tree);
+    if (tree) emitPageEvent(event.sender, "tree-update", tree);
   });
   ipcMain.on("jsonl:request-replay", (event, tabId) => {
     const mgr = tm();
@@ -60397,7 +61352,7 @@ function registerSessionsIPC(ctx) {
         }
         const win = ctx.getMainWindow();
         if (win && !win.isDestroyed()) {
-          win.webContents.send("jsonl-status", id, status);
+          emitPageEvent(win.webContents, "jsonl-status", id, status);
         }
         continue;
       }
@@ -60462,7 +61417,7 @@ function registerSessionsIPC(ctx) {
       cfg.serverUrl,
       cfg.token,
       picked.filePaths[0],
-      (progress) => win.webContents.send("jsonl:download-all-progress", progress)
+      (progress) => emitPageEvent(win.webContents, "jsonl:download-all-progress", progress)
     );
   });
   ipcMain.handle("diag:save", async (_event, fileName, content) => {
@@ -60486,8 +61441,8 @@ init_toast_window();
 function registerConfigIPC(ctx) {
   ipcMain.handle("get-config", () => ctx.configStore.get());
   ipcMain.handle("base-prompt:get", () => ctx.configStore.getBasePrompt());
-  ipcMain.handle("base-prompt:set", (_e, text4) => {
-    ctx.configStore.setBasePrompt(text4);
+  ipcMain.handle("base-prompt:set", (_e, text5) => {
+    ctx.configStore.setBasePrompt(text5);
     const tm = ctx.getTabManager();
     if (tm) {
       for (const info of tm.listTabs()) {
@@ -60586,12 +61541,12 @@ function registerTabsIPC(ctx) {
 }
 
 // ../packages/host/main/ipc/drafts.ts
-var import_node_crypto17 = require("node:crypto");
+var import_node_crypto16 = require("node:crypto");
 init_host_compat();
 
 // ../packages/host/draft-recovery.ts
-var import_node_crypto13 = require("node:crypto");
-var digest = (id) => (0, import_node_crypto13.createHash)("sha256").update(id).digest("base64url");
+var import_node_crypto12 = require("node:crypto");
+var digest = (id) => (0, import_node_crypto12.createHash)("sha256").update(id).digest("base64url");
 var ReturnMarker = class _ReturnMarker {
   constructor(hashes) {
     this.hashes = hashes;
@@ -60632,9 +61587,9 @@ var ReturnMarker = class _ReturnMarker {
   }
 };
 var PendingReturns = class extends Map {
-  constructor(read3) {
+  constructor(read2) {
     super();
-    this.read = read3;
+    this.read = read2;
   }
   read;
   track(tabId) {
@@ -60651,12 +61606,12 @@ var PendingReturns = class extends Map {
 // ../packages/host/draft-state.ts
 var import_node_fs42 = __toESM(require("node:fs"), 1);
 var import_node_path51 = __toESM(require("node:path"), 1);
-var import_node_crypto16 = require("node:crypto");
+var import_node_crypto15 = require("node:crypto");
 
 // ../packages/host/atomic-state.ts
 var import_node_fs41 = __toESM(require("node:fs"), 1);
 var import_node_path50 = __toESM(require("node:path"), 1);
-var import_node_crypto14 = require("node:crypto");
+var import_node_crypto13 = require("node:crypto");
 function syncDirectory2(directory) {
   if (process.platform === "win32" || !import_node_fs41.default.existsSync(directory)) return;
   const fd = import_node_fs41.default.openSync(directory, "r");
@@ -60667,7 +61622,7 @@ function syncDirectory2(directory) {
   }
 }
 function replaceState(file, data) {
-  const temp = file + "." + (0, import_node_crypto14.randomUUID)() + ".tmp";
+  const temp = file + "." + (0, import_node_crypto13.randomUUID)() + ".tmp";
   const fd = import_node_fs41.default.openSync(temp, "wx", 384);
   try {
     try {
@@ -60685,20 +61640,20 @@ function replaceState(file, data) {
 }
 
 // ../packages/host/workspace-credentials.ts
-var import_node_crypto15 = require("node:crypto");
+var import_node_crypto14 = require("node:crypto");
 function workspaceScope(root, serverUrl, token) {
-  return (0, import_node_crypto15.createHash)("sha256").update(JSON.stringify([root, serverUrl, token])).digest("hex");
+  return (0, import_node_crypto14.createHash)("sha256").update(JSON.stringify([root, serverUrl, token])).digest("hex");
 }
 
 // ../packages/host/draft-state.ts
 var MAX_DRAFT = MAX_DRAFT_BYTES;
 var MAX_STORE = 32 * 1024 * 1024;
-var object2 = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+var object3 = (v) => !!v && typeof v === "object" && !Array.isArray(v);
 var idValid = (id) => /^[\w-]{1,128}$/.test(id) && !["__proto__", "constructor", "prototype"].includes(id);
 function value(input) {
-  if (!object2(input) || typeof input.text !== "string" || Buffer.byteLength(input.text) > MAX_DRAFT_BYTES || !Array.isArray(input.attachments) || input.attachments.length > 32 || Object.keys(input).some((key2) => !["text", "attachments"].includes(key2))) throw new Error("Invalid workspace draft");
+  if (!object3(input) || typeof input.text !== "string" || Buffer.byteLength(input.text) > MAX_DRAFT_BYTES || !Array.isArray(input.attachments) || input.attachments.length > 32 || Object.keys(input).some((key2) => !["text", "attachments"].includes(key2))) throw new Error("Invalid workspace draft");
   const attachments = input.attachments.map((item) => {
-    if (!object2(item) || !validAttachment(item) || ![item.path, item.name, item.ext].every((field) => field.length <= 4096) || Object.keys(item).some((key2) => !["path", "name", "ext", "dataUri"].includes(key2))) throw new Error("Invalid draft attachment");
+    if (!object3(item) || !validAttachment(item) || ![item.path, item.name, item.ext].every((field) => field.length <= 4096) || Object.keys(item).some((key2) => !["path", "name", "ext", "dataUri"].includes(key2))) throw new Error("Invalid draft attachment");
     return { path: item.path, name: item.name, ext: item.ext, ...item.dataUri === void 0 ? {} : { dataUri: item.dataUri } };
   });
   const draft2 = { text: input.text, attachments };
@@ -60732,7 +61687,7 @@ var WorkspaceDrafts = class {
         const file = import_node_path51.default.join(this.manifests, hash + ".json");
         if (import_node_fs42.default.statSync(file).size > MAX_DRAFT) throw new Error("Workspace draft exceeds 8 MiB");
         const json = import_node_fs42.default.readFileSync(file, "utf8");
-        if ((0, import_node_crypto16.createHash)("sha256").update(json).digest("hex") !== hash) throw new Error("Invalid draft manifest digest");
+        if ((0, import_node_crypto15.createHash)("sha256").update(json).digest("hex") !== hash) throw new Error("Invalid draft manifest digest");
         attachments = value({ text: "", attachments: JSON.parse(json) }).attachments;
         loaded.set(hash, attachments);
         this.persisted.add(hash);
@@ -60756,12 +61711,12 @@ var WorkspaceDrafts = class {
     if (this.legacyPresent) {
       if (import_node_fs42.default.statSync(this.legacy).size > MAX_STORE) throw new Error("Workspace draft store exceeds 32 MiB");
       const saved = JSON.parse(import_node_fs42.default.readFileSync(this.legacy, "utf8"));
-      if (!object2(saved) || ![1, 2].includes(saved.version) || typeof saved.scope !== "string") throw new Error("Invalid workspace draft store");
+      if (!object3(saved) || ![1, 2].includes(saved.version) || typeof saved.scope !== "string") throw new Error("Invalid workspace draft store");
       this.legacyPresent = saved.scope === this.scope;
       if (this.legacyPresent) {
-        if (!object2(saved.states) || Object.keys(saved.states).length > 128) throw new Error("Invalid workspace draft sessions");
+        if (!object3(saved.states) || Object.keys(saved.states).length > 128) throw new Error("Invalid workspace draft sessions");
         for (const [id, state] of Object.entries(saved.states)) {
-          if (!object2(state)) throw new Error("Invalid draft revision");
+          if (!object3(state)) throw new Error("Invalid draft revision");
           accept(id, state, saved.version, 0);
         }
       }
@@ -60772,14 +61727,14 @@ var WorkspaceDrafts = class {
       const physical = import_node_fs42.default.statSync(file).size;
       if (physical > MAX_STORE) throw new Error("Workspace draft store exceeds 32 MiB");
       const saved = JSON.parse(import_node_fs42.default.readFileSync(file, "utf8"));
-      if (!object2(saved) || saved.version !== 3 || typeof saved.id !== "string" || this.fileName(saved.id) !== name) throw new Error("Invalid workspace draft store");
+      if (!object3(saved) || saved.version !== 3 || typeof saved.id !== "string" || this.fileName(saved.id) !== name) throw new Error("Invalid workspace draft store");
       accept(saved.id, saved, 3, physical);
     }
     if (Object.keys(this.states).length > 128) throw new Error("Invalid workspace draft sessions");
     if (this.total("bytes") > MAX_STORE || this.total("physical") > MAX_STORE) throw new Error("Workspace draft store exceeds 32 MiB");
   }
   fileName(id) {
-    return (0, import_node_crypto16.createHash)("sha256").update(id).digest("hex") + ".json";
+    return (0, import_node_crypto15.createHash)("sha256").update(id).digest("hex") + ".json";
   }
   total(kind, except) {
     let sum = 0;
@@ -60802,7 +61757,7 @@ var WorkspaceDrafts = class {
     if (!idValid(id)) throw new Error("Invalid draft session");
     const before = this.states[id] ?? { revision: 0, value: emptyDraft() };
     if (!Number.isSafeInteger(revision3) || revision3 < 0) throw new Error("Invalid draft revision");
-    if (!object2(input) || typeof input.text !== "string" || Buffer.byteLength(input.text) > MAX_DRAFT_BYTES || Object.keys(input).some((key2) => !["text", "attachments"].includes(key2))) throw new Error("Invalid workspace draft");
+    if (!object3(input) || typeof input.text !== "string" || Buffer.byteLength(input.text) > MAX_DRAFT_BYTES || Object.keys(input).some((key2) => !["text", "attachments"].includes(key2))) throw new Error("Invalid workspace draft");
     const next = {
       text: input.text,
       attachments: "attachments" in input ? value({ text: "", attachments: input.attachments }).attachments : before.value.attachments
@@ -60821,7 +61776,7 @@ var WorkspaceDrafts = class {
     let encoded = this.encoded.get(attachments);
     if (!encoded) {
       const json = JSON.stringify(attachments);
-      const hash = (0, import_node_crypto16.createHash)("sha256").update(json).digest("hex");
+      const hash = (0, import_node_crypto15.createHash)("sha256").update(json).digest("hex");
       encoded = { hash, json: this.persisted.has(hash) ? void 0 : json, bytes: Buffer.byteLength(json) };
       for (const item of attachments) Object.freeze(item);
       Object.freeze(attachments);
@@ -60897,7 +61852,7 @@ var WorkspaceDrafts = class {
     import_node_fs42.default.mkdirSync(this.manifests, { recursive: true, mode: 448 });
     const file = import_node_path51.default.join(this.manifests, manifest.hash + ".json");
     if (import_node_fs42.default.existsSync(file)) {
-      if ((0, import_node_crypto16.createHash)("sha256").update(import_node_fs42.default.readFileSync(file)).digest("hex") !== manifest.hash) throw new Error("Invalid draft manifest digest");
+      if ((0, import_node_crypto15.createHash)("sha256").update(import_node_fs42.default.readFileSync(file)).digest("hex") !== manifest.hash) throw new Error("Invalid draft manifest digest");
     } else replaceState(file, manifest.json ?? JSON.stringify(draft2.attachments));
     this.persisted.add(manifest.hash);
     manifest.json = void 0;
@@ -60980,9 +61935,9 @@ var WorkspaceRefusalRestores = class {
   /** One draft write for the entire fallback queue, before dismissing any row. */
   returnQueue(tabId, items, ids) {
     try {
-      const text4 = items.map((item) => item.text).filter(Boolean).join("\n");
+      const text5 = items.map((item) => item.text).filter(Boolean).join("\n");
       const attachments = items.flatMap((item) => item.attachments);
-      if (this.put(tabId, { text: text4, attachments }, { kind: "queue", ids }, true) === "put") return true;
+      if (this.put(tabId, { text: text5, attachments }, { kind: "queue", ids }, true) === "put") return true;
     } catch (error) {
       console.warn("[bridge] Could not restore queued messages", error);
     }
@@ -61000,8 +61955,8 @@ var WorkspaceRefusalRestores = class {
     if (!checked) return "missing";
     if (action === "restore") {
       try {
-        const { text: text4, attachments } = checked;
-        if (this.put(tabId, { text: withoutBridgeContext(text4), attachments }, { kind: "refusal", ids: [id] }, true) !== "put")
+        const { text: text5, attachments } = checked;
+        if (this.put(tabId, { text: withoutBridgeContext(text5), attachments }, { kind: "refusal", ids: [id] }, true) !== "put")
           throw new Error("The draft changed while restoring the message");
       } catch (error) {
         this.kept.keep(tabId, id, checked);
@@ -61070,14 +62025,14 @@ var WorkspaceRefusalRestores = class {
 // ../packages/host/main/ipc/drafts.ts
 function sentSource(message, draft2) {
   if (draft2 && typeof draft2 === "object") {
-    const { text: text4, attachments } = draft2;
-    if (typeof text4 === "string" && Array.isArray(attachments) && attachments.every((item) => !!item && typeof item.path === "string")) {
-      return { text: text4, attachments };
+    const { text: text5, attachments } = draft2;
+    if (typeof text5 === "string" && Array.isArray(attachments) && attachments.every((item) => !!item && typeof item.path === "string")) {
+      return { text: text5, attachments };
     }
   }
   return { text: message, attachments: [] };
 }
-var draftDigest = (draft2) => (0, import_node_crypto17.createHash)("sha256").update(JSON.stringify([draft2.text, draft2.attachments.map((item) => item.path)])).digest("hex");
+var draftDigest = (draft2) => (0, import_node_crypto16.createHash)("sha256").update(JSON.stringify([draft2.text, draft2.attachments.map((item) => item.path)])).digest("hex");
 var NATIVE_ROOT = "kaminide-native";
 var IN_FLIGHT_MS = 5e3;
 function registerDraftsIPC(ctx) {
@@ -61116,7 +62071,7 @@ function registerDraftsIPC(ctx) {
     byTab,
     (tabId, id) => ctx.claimRestore?.(tabId, id),
     (tabId, state) => ctx.published(tabId, state),
-    (tabId, text4) => ctx.notice?.(tabId, text4),
+    (tabId, text5) => ctx.notice?.(tabId, text5),
     // Only a host that can keep a refusal and tell its views may hold one back
     // from the draft; without both it joins the draft instead of being lost.
     ctx.keepRestore && ctx.keptNotice && { saved: ctx.savedRestore, keep: ctx.keepRestore, notice: ctx.keptNotice },
@@ -61245,8 +62200,8 @@ function boundClaims(groups) {
   return recent;
 }
 var TranscriptClaims = class extends Map {
-  remember(tab, matches) {
-    this.rememberIdentities(tab, matches.map(({ entry }) => queueRowIdentity(entry)));
+  remember(tab, matches2) {
+    this.rememberIdentities(tab, matches2.map(({ entry }) => queueRowIdentity(entry)));
   }
   rememberIdentities(tab, identities) {
     const rows = this.get(tab) ?? /* @__PURE__ */ new Set();
@@ -61274,7 +62229,7 @@ var TranscriptClaims = class extends Map {
 };
 
 // ../packages/host/presentation.ts
-var import_node_crypto18 = require("node:crypto");
+var import_node_crypto17 = require("node:crypto");
 
 // ../packages/host/submission-window.ts
 var DEFAULT_WINDOW_LIMITS = {
@@ -61344,15 +62299,15 @@ var SubmissionWindow = class {
     return this.matching.get(tabId);
   }
   stopMatching(held) {
-    const pending5 = this.matching.get(held.tabId);
-    if (pending5?.delete(held) && !pending5.size) this.matching.delete(held.tabId);
+    const pending6 = this.matching.get(held.tabId);
+    if (pending6?.delete(held) && !pending6.size) this.matching.delete(held.tabId);
   }
   update(held, receipt) {
     held.receipt = receipt;
     if (!receipt.committed && receipt.uuid || unresolvedReceipt(receipt) || receipt.state === "fallback" && receipt.fallbackQueue && !receipt.fallbackQueue.consumed) {
-      let pending5 = this.matching.get(held.tabId);
-      if (!pending5) this.matching.set(held.tabId, pending5 = /* @__PURE__ */ new Set());
-      pending5.add(held);
+      let pending6 = this.matching.get(held.tabId);
+      if (!pending6) this.matching.set(held.tabId, pending6 = /* @__PURE__ */ new Set());
+      pending6.add(held);
     } else this.stopMatching(held);
     const open = !finished2(receipt) || !!(held.digest && receipt.kept);
     if (open !== held.open) {
@@ -61455,7 +62410,7 @@ function trackPending(tabs, tabId, id) {
   if (ids) ids.add(id);
   else tabs.set(tabId, /* @__PURE__ */ new Set([id]));
 }
-var TAB_EVENTS = /* @__PURE__ */ new Set(["session:activity", "session:usage", "session:title", "connection-state-changed"]);
+var TAB_EVENTS = /* @__PURE__ */ new Set(["session:activity", "session:usage", "session:cost", "session:title", "connection-state-changed"]);
 var GLOBAL_EVENTS = /* @__PURE__ */ new Set(["tree-update", "mcp-servers-changed", "mcp-loading", "mcp-ready", "config-ready"]);
 var PERSIST_DELAY_MS = 200;
 var STORAGE_REFUSED_WARNING = "Not sent: the workspace could not save this message first (check its disk space and permissions). Your text is back in the input; send it again once storage works.";
@@ -61536,7 +62491,7 @@ var WorkspacePresentation = class {
     const ids = this.unsettled.get(tabId);
     if (!known || !ids || this.awaitsDisk(tabId)) return;
     this.reconcileTranscript(tabId, this.entries(tabId));
-    let refused = false;
+    let refused2 = false;
     this.unsettled.delete(tabId);
     for (const id of ids) {
       const held = this.submissions.get(tabId, id);
@@ -61547,9 +62502,9 @@ var WorkspacePresentation = class {
         { end: "returned", warning: NEVER_SENT_WARNING, restore: held.source }
       ));
       if (!held.receipt.kept) this.submissions.retire(held);
-      refused = true;
+      refused2 = true;
     }
-    if (refused) this.save();
+    if (refused2) this.save();
   }
   /** Restored messages of this tab wait for the server's list (its chat has
    *  not attached since the restart): the embedder attaches it to settle them. */
@@ -61635,8 +62590,8 @@ var WorkspacePresentation = class {
         drafts.observe(frame);
         held = this.submissions.get(args[0], args[1].id);
       }
-      const pending5 = this.awaitingDisk.get(args[0]);
-      if (pending5?.delete(args[1].id) && pending5.size === 0) this.awaitingDisk.delete(args[0]);
+      const pending6 = this.awaitingDisk.get(args[0]);
+      if (pending6?.delete(args[1].id) && pending6.size === 0) this.awaitingDisk.delete(args[0]);
       const previous = held?.receipt;
       const engine = this.engines.get(args[0]);
       const receipt = { ...engine ? { engine } : {}, ...previous, ...args[1] };
@@ -61721,10 +62676,10 @@ var WorkspacePresentation = class {
     if (!entries2.length || !this.awaitingText(tabId)) return;
     const receipts = this.pendingFor(tabId);
     const used = this.consumedQueueRows.get(tabId) ?? /* @__PURE__ */ new Set();
-    const matches = matchReceiptsToTranscript(receipts, entries2, this.claimedRows(receipts, used), "host");
-    if (!matches.length) return;
-    this.consumedQueueRows.remember(tabId, matches);
-    for (const { id } of matches) {
+    const matches2 = matchReceiptsToTranscript(receipts, entries2, this.claimedRows(receipts, used), "host");
+    if (!matches2.length) return;
+    this.consumedQueueRows.remember(tabId, matches2);
+    for (const { id } of matches2) {
       const held = this.submissions.get(tabId, id);
       if (!held) continue;
       if (held.receipt.state === "fallback")
@@ -61778,7 +62733,7 @@ var WorkspacePresentation = class {
     }
     if (channel === "pty-submit-text" && typeof args[0] === "string" && typeof args[1] === "string" && typeof args[2] === "string") {
       if (!args[2] || args[2].length > 1024) throw new Error("Expected a submission identity");
-      const digest2 = (0, import_node_crypto18.createHash)("sha256").update(args[1]).digest("hex");
+      const digest2 = (0, import_node_crypto17.createHash)("sha256").update(args[1]).digest("hex");
       const prior = this.submissions.identity(args[0], args[2]);
       if (prior !== void 0) {
         if (prior !== digest2) throw new Error("Submission identity already used for different text");
@@ -61826,8 +62781,8 @@ var WorkspacePresentation = class {
    *  items can no longer be matched. Every page drops them from its queue. */
   endQueueOnEngineSwitch(tabId) {
     this.consumedQueueRows.delete(tabId);
-    const pending5 = this.submissions.of(tabId).filter(({ receipt }) => receipt.state === "fallback" && receipt.fallbackQueue && !receipt.fallbackQueue.consumed && !receipt.fallbackQueue.dismissed);
-    for (const held of pending5) {
+    const pending6 = this.submissions.of(tabId).filter(({ receipt }) => receipt.state === "fallback" && receipt.fallbackQueue && !receipt.fallbackQueue.consumed && !receipt.fallbackQueue.dismissed);
+    for (const held of pending6) {
       held.receipt.fallbackQueue = { ...held.receipt.fallbackQueue, dismissed: true };
       this.changed(held);
     }
@@ -61896,14 +62851,14 @@ var WorkspacePresentation = class {
 };
 
 // ../packages/host/submission-state.ts
-var import_node_crypto19 = require("node:crypto");
+var import_node_crypto18 = require("node:crypto");
 var import_node_fs43 = __toESM(require("node:fs"), 1);
 var import_node_path52 = __toESM(require("node:path"), 1);
 var MAX_TEXT = 32 * 1024 * 1024;
 var MAX_SETTLED = 2e4;
 var MAX_FILE = 256 * 1024 * 1024;
 var STATES = /* @__PURE__ */ new Set(["queued", "sending", "native", "read", "cancelled", "uncertain", "fallback"]);
-var text3 = (value2, max) => typeof value2 === "string" && value2.length > 0 && value2.length <= max;
+var text4 = (value2, max) => typeof value2 === "string" && value2.length > 0 && value2.length <= max;
 var boolean2 = (value2) => value2 === void 0 || typeof value2 === "boolean";
 var WorkspaceSubmissionState = class {
   // Status updates reuse most receipts. Keep hashes only as long as their receipts live.
@@ -61952,7 +62907,7 @@ var WorkspaceSubmissionState = class {
     if (typeof value2 !== "string" || value2.length > MAX_TEXT) return false;
     const known = this.verified.get(receipt);
     if (known?.text === value2) return known.bytes === bytes && known.digest === digest2;
-    if (bytes !== Buffer.byteLength(value2) || bytes > MAX_TEXT || digest2 !== (0, import_node_crypto19.createHash)("sha256").update(value2).digest("hex")) return false;
+    if (bytes !== Buffer.byteLength(value2) || bytes > MAX_TEXT || digest2 !== (0, import_node_crypto18.createHash)("sha256").update(value2).digest("hex")) return false;
     this.verified.set(receipt, { text: value2, bytes, digest: digest2 });
     return true;
   }
@@ -61963,12 +62918,12 @@ var WorkspaceSubmissionState = class {
     let bytes = 0;
     const submissions = state.submissions.map((item) => {
       const receipt = item?.receipt;
-      if (!text3(item?.tabId, 128) || !receipt || !text3(receipt.id, 1024) || !this.validContent(item) || receipt.state !== void 0 && !STATES.has(receipt.state) || !boolean2(receipt.cancelable) || !boolean2(receipt.committed) || !(receipt.uuid === void 0 || text3(receipt.uuid, 1024)) || !(receipt.warning === void 0 || typeof receipt.warning === "string" && receipt.warning.length <= 4096) || !(receipt.createdAt === void 0 || Number.isSafeInteger(receipt.createdAt) && receipt.createdAt >= 0)) throw new Error("Invalid submission");
+      if (!text4(item?.tabId, 128) || !receipt || !text4(receipt.id, 1024) || !this.validContent(item) || receipt.state !== void 0 && !STATES.has(receipt.state) || !boolean2(receipt.cancelable) || !boolean2(receipt.committed) || !(receipt.uuid === void 0 || text4(receipt.uuid, 1024)) || !(receipt.warning === void 0 || typeof receipt.warning === "string" && receipt.warning.length <= 4096) || !(receipt.createdAt === void 0 || Number.isSafeInteger(receipt.createdAt) && receipt.createdAt >= 0)) throw new Error("Invalid submission");
       const draft2 = item.draft;
       if (draft2 !== void 0 && (draft2 === null || typeof draft2 !== "object" || !Number.isSafeInteger(draft2.revision) || draft2.revision < 0 || typeof draft2.digest !== "string" || !/^[a-f0-9]{64}$/.test(draft2.digest))) throw new Error("Invalid submission draft");
       const source = item.source;
       const field = (value2) => typeof value2 === "string" && value2.length <= 4096;
-      if (source !== void 0 && (source === null || typeof source !== "object" || typeof source.text !== "string" || !Array.isArray(source.attachments) || source.attachments.length > 256 || source.attachments.some((a) => !a || !text3(a.path, 4096) || !field(a.name) || !field(a.ext)))) throw new Error("Invalid submission source");
+      if (source !== void 0 && (source === null || typeof source !== "object" || typeof source.text !== "string" || !Array.isArray(source.attachments) || source.attachments.length > 256 || source.attachments.some((a) => !a || !text4(a.path, 4096) || !field(a.name) || !field(a.ext)))) throw new Error("Invalid submission source");
       const key2 = identity2(item.tabId, receipt.id);
       bytes += item.bytes + (source ? Buffer.byteLength(source.text) : 0);
       if (ids.has(key2) || bytes > MAX_TEXT) throw new Error("Invalid submission identities");
@@ -62003,13 +62958,13 @@ var WorkspaceSubmissionState = class {
     const tabs = /* @__PURE__ */ new Set();
     let rows = 0;
     const consumedRows = state.consumedRows.map((item) => {
-      if (!Array.isArray(item) || item.length !== 2 || !text3(item[0], 128) || tabs.has(item[0]) || !Array.isArray(item[1]) || item[1].some((row) => !text3(row, 2048)) || new Set(item[1]).size !== item[1].length || (rows += item[1].length) > MAX_CLAIM_ROWS) throw new Error("Invalid consumed rows");
+      if (!Array.isArray(item) || item.length !== 2 || !text4(item[0], 128) || tabs.has(item[0]) || !Array.isArray(item[1]) || item[1].some((row) => !text4(row, 2048)) || new Set(item[1]).size !== item[1].length || (rows += item[1].length) > MAX_CLAIM_ROWS) throw new Error("Invalid consumed rows");
       tabs.add(item[0]);
       return [item[0], [...item[1]]];
     });
     if (state.settled !== void 0 && (!Array.isArray(state.settled) || state.settled.length > MAX_SETTLED)) throw new Error("Invalid settled identities");
     const settled = (state.settled ?? []).map((item) => {
-      if (!Array.isArray(item) || item.length !== 3 || !text3(item[0], 128) || !text3(item[1], 1024) || typeof item[2] !== "string" || !/^[a-f0-9]{64}$/.test(item[2]) || ids.has(identity2(item[0], item[1]))) throw new Error("Invalid settled identity");
+      if (!Array.isArray(item) || item.length !== 3 || !text4(item[0], 128) || !text4(item[1], 1024) || typeof item[2] !== "string" || !/^[a-f0-9]{64}$/.test(item[2]) || ids.has(identity2(item[0], item[1]))) throw new Error("Invalid settled identity");
       ids.add(identity2(item[0], item[1]));
       return [item[0], item[1], item[2]];
     });
@@ -62113,19 +63068,19 @@ var NativeSubmissions = class {
     return sent;
   }
   settleFromDisk(tabId) {
-    const read3 = this.ctx.transcriptOnDisk;
-    if (!read3 || !this.presentation.awaitsDisk(tabId)) return;
+    const read2 = this.ctx.transcriptOnDisk;
+    if (!read2 || !this.presentation.awaitsDisk(tabId)) return;
     const settle = (entries2) => {
       this.presentation.settleRestored(tabId, entries2);
       if (this.presentation.awaitsServer(tabId)) this.ctx.attach?.(tabId);
     };
-    let pending5;
+    let pending6;
     try {
-      pending5 = read3(tabId);
+      pending6 = read2(tabId);
     } catch {
-      pending5 = Promise.resolve([]);
+      pending6 = Promise.resolve([]);
     }
-    void pending5.then(settle, () => settle([]));
+    void pending6.then(settle, () => settle([]));
   }
   keptDraft(tabId, id) {
     return this.presentation.keptDraft(tabId, id);
@@ -62185,6 +63140,11 @@ var NativeSubmissions = class {
     this.presentation.flush();
   }
 };
+
+// ../packages/contracts/workspace-protocol.ts
+function invokeReply(invoke, outcome) {
+  return { kind: "invoke-reply", id: invoke.id, generation: invoke.generation, ...outcome };
+}
 
 // ../packages/host/view-outbox.ts
 var SEND_WINDOW = 8;
@@ -62288,14 +63248,15 @@ var NEUTRAL = /* @__PURE__ */ new Set([
   "jsonl-status",
   "jsonl:boundaries-result",
   "jsonl:older-page",
-  "session:usage"
+  "session:usage",
+  "session:cost"
 ]);
 var CAPABILITY_FIELDS = /* @__PURE__ */ new Set(["type", "sessionId", "id", "capable", "retryable"]);
-function record2(value2) {
+function record4(value2) {
   return value2 && typeof value2 === "object" && !Array.isArray(value2) ? value2 : void 0;
 }
 function stateKind(channel, payload) {
-  const p = record2(payload);
+  const p = record4(payload);
   if (!p) return void 0;
   if (channel === "session:activity") return p.hookDriven === true ? "activity" : void 0;
   if (channel !== "session:submission" || p.id !== "" || typeof p.capable !== "boolean") return void 0;
@@ -62310,7 +63271,7 @@ var ViewFrames = class {
   observe(channel, args) {
     const tabId = args[0];
     if (typeof tabId !== "string") return;
-    const payload = record2(args[1]);
+    const payload = record4(args[1]);
     if (channel === "session:activity" && payload?.hookDriven === true) this.hooked.add(tabId);
     else if (channel === "pty-exit" || channel === "tab:closed" || channel === "session-restarted" && payload?.inPlace !== true) {
       this.hooked.delete(tabId);
@@ -62353,6 +63314,7 @@ var ViewFrames = class {
 };
 
 // ../packages/host/catch-up.ts
+init_page_events();
 function receiptChat(frame) {
   const receipt = frame.args[1];
   return frame.channel === "session:submission" && typeof receipt?.id === "string" ? frame.args[0] : void 0;
@@ -62393,7 +63355,7 @@ function catchUp(host, views, parts, sink) {
 }
 function* windowFrames(tabs, id) {
   const state = tabs.getConnection(id)?.getViewSnapshot();
-  const event = (channel, ...args) => ({ kind: "event", channel, args });
+  const event = pageEventFrame;
   yield event("jsonl-status", id, { status: "watching", replayComplete: false });
   const slices = (entries2, frame) => entryFrames(entries2, frame);
   yield* slices(state?.entries ?? [], (slice) => event("jsonl-entries", id, slice));
@@ -62415,8 +63377,8 @@ function looksLikeImage(s) {
 }
 function trimText(s) {
   if (s.length <= KEEP_PREFIX || looksLikeImage(s)) return null;
-  const text4 = [s.slice(0, 1), s.slice(1, KEEP_PREFIX)].join("");
-  return { text: text4, full: s.length };
+  const text5 = [s.slice(0, 1), s.slice(1, KEEP_PREFIX)].join("");
+  return { text: text5, full: s.length };
 }
 function previewBlock(block) {
   if (block?.type !== "tool_result" || block._fullLen !== void 0) return block;
@@ -62561,6 +63523,7 @@ function deleteSkillFile(roots, skillPath) {
 }
 
 // ../packages/host/main/ipc/skills-agents.ts
+init_manifest_file();
 var skillsCache;
 function invalidateSkillsCache() {
   skillsCache = void 0;
@@ -62731,7 +63694,7 @@ function registerSkillsAgentsIPC(ctx) {
             })
           );
           for (const r of scanRows) if (r) rows.push(r);
-          const marketplaceRootSource = import_fs10.default.existsSync(import_path11.default.join(pluginRoot, ".claude-plugin", "marketplace.json"));
+          const marketplaceRootSource = findMarketplaceFile(pluginRoot) !== void 0;
           const skillRefs = [
             ...!(marketplaceRootSource && manifest.skills !== void 0) ? ["skills"] : [],
             ...(Array.isArray(manifest.skills) ? manifest.skills : [manifest.skills]).filter(
@@ -63003,9 +63966,9 @@ function registerSkillsAgentsIPC(ctx) {
     async function readMdMeta(p) {
       let content;
       try {
-        const text4 = await readCatalogText(p);
-        if (text4 === null) return null;
-        content = text4;
+        const text5 = await readCatalogText(p);
+        if (text5 === null) return null;
+        content = text5;
       } catch {
         return null;
       }
@@ -63099,8 +64062,8 @@ function registerSkillsAgentsIPC(ctx) {
 }
 
 // ../packages/host/main/ipc/hooks.ts
+init_http();
 init_host_compat();
-var import_fs17 = __toESM(require("fs"), 1);
 
 // ../packages/host/main/ipc/hook-edit.ts
 var import_node_util3 = require("node:util");
@@ -63132,26 +64095,64 @@ function editHook(hooks, draft2) {
 
 // ../packages/host/main/ipc/hooks.ts
 var import_os11 = __toESM(require("os"), 1);
-var import_path20 = __toESM(require("path"), 1);
-init_json_settings();
+var import_path18 = __toESM(require("path"), 1);
+
+// ../packages/host/main/json-settings.ts
+var import_node_fs46 = __toESM(require("node:fs"), 1);
+var import_node_path54 = __toESM(require("node:path"), 1);
+var import_node_crypto19 = require("node:crypto");
+function readJsonObject(file) {
+  let raw;
+  try {
+    raw = import_node_fs46.default.readFileSync(file, "utf8");
+  } catch (error) {
+    if (error.code === "ENOENT") return {};
+    throw error;
+  }
+  try {
+    const parsed = JSON.parse(raw.replace(/^\uFEFF/, ""));
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed;
+  } catch {
+  }
+  throw new Error("Expected a JSON object in " + import_node_path54.default.basename(file));
+}
+function writeJsonAtomic(file, value2) {
+  import_node_fs46.default.mkdirSync(import_node_path54.default.dirname(file), { recursive: true });
+  const target = import_node_fs46.default.lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink() ? import_node_fs46.default.realpathSync(file) : file;
+  const tmp = target + "." + (0, import_node_crypto19.randomUUID)() + ".tmp";
+  const json = JSON.stringify(value2, null, 2);
+  const fd = import_node_fs46.default.openSync(tmp, "wx", 384);
+  try {
+    try {
+      import_node_fs46.default.writeFileSync(fd, json);
+    } finally {
+      import_node_fs46.default.closeSync(fd);
+    }
+    import_node_fs46.default.renameSync(tmp, target);
+  } catch (error) {
+    try {
+      import_node_fs46.default.unlinkSync(tmp);
+    } catch {
+    }
+    throw error;
+  }
+}
+
+// ../packages/host/main/ipc/hooks.ts
 init_bridge_state();
 
 // ../packages/host/main/ipc/plugins/handlers-install.ts
 init_host_compat();
 
 // ../packages/host/main/plugins/publish.ts
-var import_node_fs46 = __toESM(require("node:fs"), 1);
-init_json_settings();
-var import_path19 = __toESM(require("path"), 1);
+var import_node_fs47 = __toESM(require("node:fs"), 1);
+var import_path17 = __toESM(require("path"), 1);
 
 // ../packages/host/main/plugins/registry.ts
 var import_fs12 = __toESM(require("fs"), 1);
-var import_path15 = __toESM(require("path"), 1);
+var import_path14 = __toESM(require("path"), 1);
 var import_os9 = __toESM(require("os"), 1);
 var import_node_crypto20 = require("node:crypto");
-
-// ../packages/host/main/plugins/catalog.ts
-var import_path13 = __toESM(require("path"), 1);
 
 // ../packages/host/main/marketplace/known-store.ts
 var import_os7 = __toESM(require("os"), 1);
@@ -63176,7 +64177,7 @@ function updateKnownMarketplaces(change) {
 }
 
 // ../packages/host/main/plugins/catalog.ts
-init_json_settings();
+init_manifest_file();
 var PluginCatalog = class {
   known;
   indexes = /* @__PURE__ */ new Map();
@@ -63189,7 +64190,7 @@ var PluginCatalog = class {
     const cached3 = this.indexes.get(market);
     if (cached3) return cached3;
     const root = this.root(market);
-    const file = root ? readJsonObject(import_path13.default.join(root, ".claude-plugin", "marketplace.json")) : {};
+    const file = root ? readJsonObject(findMarketplaceFile(root) ?? "") : {};
     const entries2 = /* @__PURE__ */ new Map();
     for (const row of Array.isArray(file.plugins) ? file.plugins : []) {
       if (typeof row?.name === "string" && !entries2.has(row.name)) entries2.set(row.name, row);
@@ -63209,33 +64210,32 @@ var PluginCatalog = class {
 
 // ../packages/host/main/plugins/cache-paths.ts
 var import_fs11 = __toESM(require("fs"), 1);
-var import_path14 = __toESM(require("path"), 1);
+var import_path13 = __toESM(require("path"), 1);
 var import_os8 = __toESM(require("os"), 1);
 function cacheParent(name, marketplace) {
   for (const part of [name, marketplace]) {
     if (!part || /[\\/:]/.test(part) || /^[. ]+$/.test(part)) throw new Error("Invalid plugin cache name");
   }
-  const home = import_path14.default.join(import_os8.default.homedir(), ".claude");
-  const parent = import_path14.default.join(home, "plugins", "cache", marketplace, name);
-  for (let p = parent; p !== home; p = import_path14.default.dirname(p)) {
+  const home = import_path13.default.join(import_os8.default.homedir(), ".claude");
+  const parent = import_path13.default.join(home, "plugins", "cache", marketplace, name);
+  for (let p = parent; p !== home; p = import_path13.default.dirname(p)) {
     if (import_fs11.default.lstatSync(p, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error("Linked plugin cache directory");
   }
   return parent;
 }
 function ownedCache(name, market, target) {
-  if (typeof target !== "string" || !import_path14.default.isAbsolute(target)) return false;
+  if (typeof target !== "string" || !import_path13.default.isAbsolute(target)) return false;
   try {
-    return import_path14.default.dirname(import_path14.default.resolve(target)) === cacheParent(name, market) && !!import_fs11.default.lstatSync(target, { throwIfNoEntry: false })?.isDirectory();
+    return import_path13.default.dirname(import_path13.default.resolve(target)) === cacheParent(name, market) && !!import_fs11.default.lstatSync(target, { throwIfNoEntry: false })?.isDirectory();
   } catch {
     return false;
   }
 }
 
 // ../packages/host/main/plugins/registry.ts
-init_json_settings();
 var skip = /* @__PURE__ */ new Set(["node_modules", ".git", "__pycache__", ".venv"]);
 async function copyTree(source, destination) {
-  const pending5 = [{ source, destination }];
+  const pending6 = [{ source, destination }];
   const batch = [];
   async function flush() {
     const results = await Promise.allSettled(batch.map((file) => import_fs12.default.promises.copyFile(file.from, file.to)));
@@ -63243,14 +64243,14 @@ async function copyTree(source, destination) {
     if (failure3) throw failure3.reason;
     batch.length = 0;
   }
-  while (pending5.length) {
-    const dir = pending5.pop();
+  while (pending6.length) {
+    const dir = pending6.pop();
     if (dir.destination !== destination) await import_fs12.default.promises.mkdir(dir.destination);
     for (const entry of await import_fs12.default.promises.readdir(dir.source, { withFileTypes: true })) {
       if (skip.has(entry.name)) continue;
-      const from = import_path15.default.join(dir.source, entry.name);
-      const to = import_path15.default.join(dir.destination, entry.name);
-      if (entry.isDirectory()) pending5.push({ source: from, destination: to });
+      const from = import_path14.default.join(dir.source, entry.name);
+      const to = import_path14.default.join(dir.destination, entry.name);
+      if (entry.isDirectory()) pending6.push({ source: from, destination: to });
       else if (entry.isFile() || entry.isSymbolicLink() && (await import_fs12.default.promises.stat(from)).isFile()) {
         batch.push({ from, to });
         if (batch.length === 16) await flush();
@@ -63271,9 +64271,9 @@ function settings(settingsFile) {
 }
 var PluginRegistry = class {
   catalog = new PluginCatalog();
-  home = import_path15.default.join(import_os9.default.homedir(), ".claude");
-  installed = import_path15.default.join(this.home, "plugins", "installed_plugins.json");
-  settingsFile = import_path15.default.join(this.home, "settings.json");
+  home = import_path14.default.join(import_os9.default.homedir(), ".claude");
+  installed = import_path14.default.join(this.home, "plugins", "installed_plugins.json");
+  settingsFile = import_path14.default.join(this.home, "settings.json");
   before = revision2(this.installed);
   initial = readJsonObject(this.installed);
   enabled;
@@ -63290,14 +64290,14 @@ var PluginRegistry = class {
     const from = await import_fs12.default.promises.realpath(source);
     if (!(await import_fs12.default.promises.stat(from)).isDirectory()) throw new Error("Expected a plugin directory");
     await import_fs12.default.promises.mkdir(parent, { recursive: true });
-    const relative = import_path15.default.relative(from, await import_fs12.default.promises.realpath(parent));
-    if (!import_path15.default.isAbsolute(relative) && relative !== ".." && !relative.startsWith(".." + import_path15.default.sep)) {
+    const relative = import_path14.default.relative(from, await import_fs12.default.promises.realpath(parent));
+    if (!import_path14.default.isAbsolute(relative) && relative !== ".." && !relative.startsWith(".." + import_path14.default.sep)) {
       throw new Error("Cannot copy a plugin into its own source");
     }
-    const staging = await import_fs12.default.promises.mkdtemp(import_path15.default.join(parent, ".staging-"));
+    const staging = await import_fs12.default.promises.mkdtemp(import_path14.default.join(parent, ".staging-"));
     const slot = this.pending.push(staging) - 1;
     await copyTree(from, staging);
-    const dir = import_path15.default.join(parent, "cache-" + (0, import_node_crypto20.randomUUID)());
+    const dir = import_path14.default.join(parent, "cache-" + (0, import_node_crypto20.randomUUID)());
     import_fs12.default.renameSync(staging, dir);
     this.pending[slot] = dir;
     const now = (/* @__PURE__ */ new Date()).toISOString();
@@ -63383,26 +64383,24 @@ function changePlugins(run2) {
 }
 
 // ../packages/host/main/plugins/dependencies.ts
-init_json_settings();
 var import_fs15 = __toESM(require("fs"), 1);
-var import_path18 = __toESM(require("path"), 1);
 var import_semver = __toESM(require_semver2(), 1);
 init_plugin_helpers();
 
 // ../packages/host/main/plugins/source.ts
-var import_path17 = __toESM(require("path"), 1);
+var import_path16 = __toESM(require("path"), 1);
 var import_fs14 = __toESM(require("fs"), 1);
 var import_os10 = __toESM(require("os"), 1);
 
 // ../packages/host/main/marketplace/checkout.ts
 var import_fs13 = __toESM(require("fs"), 1);
-var import_path16 = __toESM(require("path"), 1);
+var import_path15 = __toESM(require("path"), 1);
 async function publishCheckout(target, populate) {
-  const parent = import_path16.default.dirname(target);
+  const parent = import_path15.default.dirname(target);
   await import_fs13.default.promises.mkdir(parent, { recursive: true });
   if (import_fs13.default.lstatSync(parent).isSymbolicLink()) throw new Error("Linked checkout directory");
   if (import_fs13.default.lstatSync(target, { throwIfNoEntry: false })) throw new Error("Checkout directory already exists");
-  const temporary = await import_fs13.default.promises.mkdtemp(import_path16.default.join(parent, ".bridge-clone-"));
+  const temporary = await import_fs13.default.promises.mkdtemp(import_path15.default.join(parent, ".bridge-clone-"));
   try {
     await populate(temporary);
     if (import_fs13.default.lstatSync(target, { throwIfNoEntry: false })) throw new Error("Checkout appeared during clone");
@@ -63435,8 +64433,8 @@ function redactUrl(url) {
     return redactUrlsInText(url);
   }
 }
-function redactUrlsInText(text4) {
-  return text4.replace(/(https?:\/\/)([^@\s/]*):([^@\s/]*)@/gi, "$1$2:***@");
+function redactUrlsInText(text5) {
+  return text5.replace(/(https?:\/\/)([^@\s/]*):([^@\s/]*)@/gi, "$1$2:***@");
 }
 function displaySource(source) {
   return typeof source.url === "string" ? { ...source, url: redactUrl(source.url) } : source;
@@ -63508,7 +64506,7 @@ function propagateMarketplaceAuth(pluginUrl, marketplaceName) {
   try {
     const plug = new URL(pluginUrl);
     if (plug.protocol !== "http:" && plug.protocol !== "https:") return pluginUrl;
-    const knownFile = import_path17.default.join(import_os10.default.homedir(), ".claude", "plugins", "known_marketplaces.json");
+    const knownFile = import_path16.default.join(import_os10.default.homedir(), ".claude", "plugins", "known_marketplaces.json");
     if (!import_fs14.default.existsSync(knownFile)) return pluginUrl;
     const known = JSON.parse(import_fs14.default.readFileSync(knownFile, "utf-8"));
     const entry = known[marketplaceName];
@@ -63528,13 +64526,13 @@ function propagateMarketplaceAuth(pluginUrl, marketplaceName) {
 var cloning = /* @__PURE__ */ new Map();
 async function resolvePluginSource(p, marketplaceName, baseDir) {
   if (typeof p?.source === "string") {
-    const abs = import_path17.default.resolve(baseDir, p.source);
+    const abs = import_path16.default.resolve(baseDir, p.source);
     return import_fs14.default.existsSync(abs) ? { dir: abs } : { dir: null, error: `Source path "${p.source}" not found inside marketplace` };
   }
   const src = p?.source;
   if (!src || typeof src !== "object") return import_fs14.default.existsSync(baseDir) ? { dir: baseDir } : { dir: null, error: "Plugin has no source field" };
   if (src.source === "directory" && typeof src.path === "string") {
-    const dir = import_path17.default.resolve(baseDir, src.path);
+    const dir = import_path16.default.resolve(baseDir, src.path);
     return import_fs14.default.existsSync(dir) ? { dir } : { dir: null, error: `Directory ${src.path} does not exist` };
   }
   const isGitSource = src.source === "url" || src.source === "git" || src.source === "github";
@@ -63544,8 +64542,8 @@ async function resolvePluginSource(p, marketplaceName, baseDir) {
     if (typeof pluginName !== "string" || !pluginName || /[\\/:]/.test(pluginName) || /^[. ]+$/.test(pluginName)) {
       return { dir: null, error: "Invalid plugin name" };
     }
-    const targetDir = import_path17.default.join(baseDir, "plugins", pluginName);
-    if (import_fs14.default.existsSync(import_path17.default.join(targetDir, ".git"))) return { dir: targetDir };
+    const targetDir = import_path16.default.join(baseDir, "plugins", pluginName);
+    if (import_fs14.default.existsSync(import_path16.default.join(targetDir, ".git"))) return { dir: targetDir };
     if (import_fs14.default.existsSync(targetDir)) return { dir: targetDir };
     const refRaw = (typeof src.ref === "string" ? src.ref : typeof src.revision === "string" ? src.revision : typeof src.commit === "string" ? src.commit : "").trim();
     const ref2 = refRaw || void 0;
@@ -63564,12 +64562,12 @@ async function resolvePluginSource(p, marketplaceName, baseDir) {
       }
     };
     try {
-      let pending5 = cloning.get(targetDir);
-      if (!pending5) {
-        pending5 = publishCheckout(targetDir, populate).finally(() => cloning.delete(targetDir));
-        cloning.set(targetDir, pending5);
+      let pending6 = cloning.get(targetDir);
+      if (!pending6) {
+        pending6 = publishCheckout(targetDir, populate).finally(() => cloning.delete(targetDir));
+        cloning.set(targetDir, pending6);
       }
-      await pending5;
+      await pending6;
       return { dir: targetDir };
     } catch (err) {
       const stderrRaw = typeof err?.stderr === "string" ? err.stderr : "";
@@ -63582,6 +64580,7 @@ async function resolvePluginSource(p, marketplaceName, baseDir) {
 }
 
 // ../packages/host/main/plugins/dependencies.ts
+init_manifest_file();
 function pluginDependencies(manifest, marketplace) {
   if (!Array.isArray(manifest?.dependencies)) return [];
   const out = [];
@@ -63622,7 +64621,7 @@ function installedManifest(data, pluginId) {
   const root = data?.plugins?.[pluginId]?.[0]?.installPath;
   if (typeof root !== "string") return null;
   try {
-    return readJsonObject(import_path18.default.join(root, ".claude-plugin", "plugin.json"));
+    return pluginManifestObject(root) ?? {};
   } catch {
     return {};
   }
@@ -63759,14 +64758,14 @@ async function assertCanEnablePlugins(data, pluginIds) {
 function publishPlugin(input) {
   const { source, marketplace, preserveEnabled, update } = input;
   return changePlugins(async (data) => {
-    const folder = import_path19.default.join(source, ".claude-plugin");
-    const file = import_path19.default.join(folder, "plugin.json");
-    if (!import_node_fs46.default.existsSync(file) && import_node_fs46.default.existsSync(import_path19.default.join(folder, "marketplace.json"))) {
+    const folder = import_path17.default.join(source, ".claude-plugin");
+    const file = import_path17.default.join(folder, "plugin.json");
+    if (!import_node_fs47.default.existsSync(file) && import_node_fs47.default.existsSync(import_path17.default.join(folder, "marketplace.json"))) {
       throw new Error('This folder is a marketplace. Use "Add Marketplace" and select a plugin.');
     }
     const manifest = update?.manifest ?? readJsonObject(file);
     const declared = typeof manifest.name === "string" ? manifest.name.trim() : "";
-    const pluginName = input.name ?? (declared || import_path19.default.basename(source));
+    const pluginName = input.name ?? (declared || import_path17.default.basename(source));
     const version2 = String(input.version || manifest.version || marketplace !== "local" && data.catalog.entry(pluginName, marketplace)?.version || "1.0.0");
     const key2 = pluginName + "@" + marketplace;
     if (update) {
@@ -63789,6 +64788,7 @@ init_bridge_state();
 init_plugin_snapshot();
 init_plugin_helpers();
 var import_crypto6 = __toESM(require("crypto"), 1);
+init_page_events();
 function hookReviewMarker(hashes) {
   const digest2 = import_crypto6.default.createHash("sha256").update([...hashes].sort().join(","), "utf-8").digest("hex").slice(0, 16);
   return `reviewed:${digest2}`;
@@ -63828,14 +64828,14 @@ async function getHookApprovalReviewMarker(pluginId) {
   return hookReviewMarker(approval.hooks.map((hook) => hook.hash));
 }
 async function listPendingHookApprovals() {
-  const pending5 = await Promise.all((await listEnabledInstalledPlugins()).map((plugin) => getPendingHookApproval(plugin.key, plugin.installPath)));
-  return pending5.filter((entry) => entry !== null);
+  const pending6 = await Promise.all((await listEnabledInstalledPlugins()).map((plugin) => getPendingHookApproval(plugin.key, plugin.installPath)));
+  return pending6.filter((entry) => entry !== null);
 }
 async function requestHookApproval(pluginId, pluginRoot, catalog) {
-  const pending5 = await getPendingHookApproval(pluginId, pluginRoot, catalog);
-  if (!pending5) return;
+  const pending6 = await getPendingHookApproval(pluginId, pluginRoot, catalog);
+  if (!pending6) return;
   for (const win of BrowserWindow.getAllWindows()) {
-    if (!win.isDestroyed()) win.webContents.send("plugin-hooks:awaiting-approval", pending5);
+    if (!win.isDestroyed()) emitPageEvent(win.webContents, "plugin-hooks:awaiting-approval", pending6);
   }
 }
 async function requestDependencyHookApprovals(data, dependencyIds) {
@@ -63932,7 +64932,27 @@ function registerInstallHandlers(reloadMcp) {
 
 // ../packages/host/main/ipc/hooks.ts
 init_plugin_helpers();
-var USER_SETTINGS = import_path20.default.join(import_os11.default.homedir(), ".claude", "settings.json");
+init_manifest_file();
+
+// ../packages/host/main/sync/force-sync.ts
+async function forceSync(ctx) {
+  const cfg = ctx.configStore.get();
+  if (!cfg?.serverUrl || !cfg?.token) {
+    return { ok: false, error: "Server URL or token not configured" };
+  }
+  resetSyncTimers();
+  const user2 = await syncUserData(cfg.serverUrl, cfg.token, { force: true });
+  if (!user2.ok) return { ok: false, error: user2.error ?? "User sync failed" };
+  const projectPaths = [...new Set(ctx.getProjectPaths().filter(Boolean))];
+  for (const projectPath of projectPaths) {
+    const project = await syncProjectData(cfg.serverUrl, cfg.token, projectPath, { force: true });
+    if (!project.ok) return { ok: false, error: project.error ?? "Project sync failed", projectPath };
+  }
+  return { ok: true, projectPath: projectPaths[0] ?? null };
+}
+
+// ../packages/host/main/ipc/hooks.ts
+var USER_SETTINGS = import_path18.default.join(import_os11.default.homedir(), ".claude", "settings.json");
 function readSettings() {
   const settings2 = readJsonObject(USER_SETTINGS);
   if (settings2.hooks !== void 0 && (!settings2.hooks || typeof settings2.hooks !== "object" || Array.isArray(settings2.hooks))) {
@@ -63950,15 +64970,11 @@ function readHooksAtPath(filePath) {
 }
 function loadEnabledPluginsHost() {
   try {
-    const installedFile = import_path20.default.join(import_os11.default.homedir(), ".claude", "plugins", "installed_plugins.json");
-    if (!import_fs17.default.existsSync(installedFile)) return [];
-    const parsed = JSON.parse(import_fs17.default.readFileSync(installedFile, "utf-8"));
-    const settingsFile = USER_SETTINGS;
+    const installedFile = import_path18.default.join(import_os11.default.homedir(), ".claude", "plugins", "installed_plugins.json");
+    const parsed = readJsonObject(installedFile);
     let enabledMap = {};
     try {
-      if (import_fs17.default.existsSync(settingsFile)) {
-        enabledMap = JSON.parse(import_fs17.default.readFileSync(settingsFile, "utf-8")).enabledPlugins ?? {};
-      }
+      enabledMap = readJsonObject(USER_SETTINGS).enabledPlugins ?? {};
     } catch {
     }
     const out = [];
@@ -63980,46 +64996,35 @@ function loadEnabledPluginsHost() {
   }
 }
 function readPluginHooksHost(installPath) {
-  for (const cand of [
-    import_path20.default.join(installPath, ".claude-plugin", "plugin.json"),
-    // CLI supports a legacy `<dir>/plugin.json` fallback when the
-    // .claude-plugin directory is absent.
-    import_path20.default.join(installPath, "plugin.json"),
-    import_path20.default.join(installPath, "hooks.json"),
-    import_path20.default.join(installPath, ".claude-plugin", "hooks.json"),
-    // Canonical CLI convention — most plugins (redact, etc.) ship hooks here.
-    import_path20.default.join(installPath, "hooks", "hooks.json")
+  const manifest = findPluginManifest(installPath)?.file;
+  const manifests = [...manifest ? [manifest] : [], import_path18.default.join(installPath, "plugin.json")];
+  const refs = [];
+  for (const file of [
+    ...manifests,
+    import_path18.default.join(installPath, "hooks.json"),
+    import_path18.default.join(installPath, ".claude-plugin", "hooks.json"),
+    import_path18.default.join(installPath, "hooks", "hooks.json")
   ]) {
-    const hooks = readHooksAtPath(cand);
-    if (hooks && Object.keys(hooks).length > 0) return hooks;
-  }
-  for (const mp of [
-    import_path20.default.join(installPath, ".claude-plugin", "plugin.json"),
-    import_path20.default.join(installPath, "plugin.json")
-  ]) {
-    if (!import_fs17.default.existsSync(mp)) continue;
     try {
-      const m = JSON.parse(import_fs17.default.readFileSync(mp, "utf-8"));
-      const hooksField = m?.hooks;
-      if (typeof hooksField === "string") {
-        const refPath = import_path20.default.isAbsolute(hooksField) ? hooksField : import_path20.default.join(installPath, hooksField);
-        const hooks = readHooksAtPath(refPath);
-        if (hooks && Object.keys(hooks).length > 0) return hooks;
-      } else if (Array.isArray(hooksField)) {
-        const merged = {};
-        for (const ref2 of hooksField) {
-          if (typeof ref2 !== "string") continue;
-          const refPath = import_path20.default.isAbsolute(ref2) ? ref2 : import_path20.default.join(installPath, ref2);
-          const hooks = readHooksAtPath(refPath);
-          if (!hooks) continue;
-          for (const [evt, matchers] of Object.entries(hooks)) {
-            merged[evt] = (merged[evt] ?? []).concat(matchers);
-          }
-        }
-        if (Object.keys(merged).length > 0) return merged;
+      const { hooks } = readJsonObject(file);
+      if (hooks && typeof hooks === "object" && !Array.isArray(hooks) && Object.keys(hooks).length) return hooks;
+      if (manifests.includes(file)) {
+        if (typeof hooks === "string") refs.push([hooks]);
+        else if (Array.isArray(hooks)) refs.push(hooks);
       }
     } catch {
     }
+  }
+  for (const group of refs) {
+    const merged = {};
+    for (const ref2 of group) {
+      if (typeof ref2 !== "string") continue;
+      const hooks = readHooksAtPath(import_path18.default.resolve(installPath, ref2));
+      for (const [event, matchers] of Object.entries(hooks ?? {})) {
+        if (Array.isArray(matchers)) (merged[event] ??= []).push(...matchers);
+      }
+    }
+    if (Object.keys(merged).length) return merged;
   }
   return null;
 }
@@ -64039,32 +65044,30 @@ function mergeHooksOnHost(cwd) {
   const userHooks = readHooksAtPath(USER_SETTINGS);
   if (userHooks) pushAll(userHooks, { kind: "user" });
   if (cwd) {
-    const projectHooks = readHooksAtPath(import_path20.default.join(cwd, ".claude", "settings.json"));
+    const projectHooks = readHooksAtPath(import_path18.default.join(cwd, ".claude", "settings.json"));
     if (projectHooks) pushAll(projectHooks, { kind: "project", projectPath: cwd });
   }
   for (const p of loadEnabledPluginsHost()) {
     const hooks = readPluginHooksHost(p.installPath);
     if (!hooks) continue;
-    const manifestPath = import_path20.default.join(p.installPath, ".claude-plugin", "plugin.json");
+    const manifestPath = findPluginManifest(p.installPath)?.file ?? import_path18.default.join(p.installPath, ".claude-plugin", "plugin.json");
     pushAll(hooks, { kind: "plugin", pluginId: p.pluginId, manifestPath });
   }
   return { hooks: flat };
 }
-async function bridgeFetch(ctx, suffix, init) {
+function bridgeCall(ctx, name, ...args) {
   const cfg = ctx.configStore.get();
   if (!cfg?.serverUrl || !cfg?.token) throw new Error("Server URL or token not configured");
-  const httpBase = cfg.serverUrl.replace(/^wss?:\/\//, (m) => m === "wss://" ? "https://" : "http://").replace(/\/ws.*$/, "");
-  return fetch(`${httpBase}${suffix}`, {
-    signal: AbortSignal.timeout(15e3),
-    ...init,
-    headers: { ...init?.headers ?? {}, Authorization: `Bearer ${cfg.token}` }
-  });
+  const token = cfg.token;
+  return new BridgeHttp(bridgeHttpBase(cfg.serverUrl), void 0, { bearer: () => token, timeoutMs: 15e3 }).call(name, ...args);
+}
+function hookFailure(err) {
+  return { ok: false, error: err instanceof Error ? err.message : String(err) };
 }
 function registerHooksIPC(ctx) {
   const syncHookConfig = async () => {
-    resetSyncTimers();
     const cfg = ctx.configStore.get();
-    if (cfg?.serverUrl && cfg?.token) await syncUserData(cfg.serverUrl, cfg.token);
+    if (cfg?.serverUrl && cfg?.token) await refreshComponents(cfg.serverUrl, cfg.token);
   };
   ipcMain.handle("hooks:list", async () => {
     const settings2 = readSettings();
@@ -64079,36 +65082,33 @@ function registerHooksIPC(ctx) {
   });
   ipcMain.handle("hooks:get-library", async () => {
     try {
-      const r = await bridgeFetch(ctx, "/api/hooks/library");
-      if (!r.ok) return { templates: [] };
-      return await r.json();
+      const r = await bridgeCall(ctx, "hooks.library");
+      return r.ok ? r.data : { templates: [] };
     } catch {
       return { templates: [] };
     }
   });
   ipcMain.handle("hooks:get-log", async (_e, limit = 200) => {
     try {
-      const r = await bridgeFetch(ctx, `/api/hooks/log?limit=${limit}`);
-      if (!r.ok) return { entries: [] };
-      return await r.json();
+      const r = await bridgeCall(ctx, "hooks.log", { query: { limit } });
+      return r.ok ? r.data : { entries: [] };
     } catch {
       return { entries: [] };
     }
   });
   ipcMain.handle("hooks:clear-log", async () => {
     try {
-      const response = await bridgeFetch(ctx, "/api/hooks/log/clear", { method: "POST" });
+      const response = await bridgeCall(ctx, "hooks.log.clear");
       if (!response.ok) throw new Error("Bridge returned " + response.status);
       return { ok: true };
     } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+      return hookFailure(err);
     }
   });
   ipcMain.handle("hooks:active", async (_e, sessionId) => {
     try {
-      const r = await bridgeFetch(ctx, `/api/hooks/active/${sessionId}`);
-      if (!r.ok) return { hooks: [] };
-      return await r.json();
+      const r = await bridgeCall(ctx, "hooks.active", { params: { sessionId } });
+      return r.ok ? r.data : { hooks: [] };
     } catch {
       return { hooks: [] };
     }
@@ -64117,11 +65117,8 @@ function registerHooksIPC(ctx) {
     try {
       let templates = [];
       try {
-        const lib = await bridgeFetch(ctx, "/api/hooks/library");
-        if (lib.ok) {
-          const j = await lib.json();
-          templates = j?.templates ?? [];
-        }
+        const lib = await bridgeCall(ctx, "hooks.library");
+        if (lib.ok) templates = lib.data?.templates ?? [];
       } catch {
       }
       if (templates.length === 0) {
@@ -64140,7 +65137,7 @@ function registerHooksIPC(ctx) {
       await syncHookConfig();
       return { ok: true, restartRequired: true };
     } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+      return hookFailure(err);
     }
   });
   ipcMain.handle("hooks:save", async (_e, draft2) => {
@@ -64152,7 +65149,7 @@ function registerHooksIPC(ctx) {
       await syncHookConfig();
       return { ok: true, restartRequired: true };
     } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+      return hookFailure(err);
     }
   });
   ipcMain.handle("hooks:test", async (_e, draft2) => {
@@ -64181,27 +65178,24 @@ function registerHooksIPC(ctx) {
           result: { ...result, durationMs: result.durationMs ?? Date.now() - start }
         };
       }
-      const r = await bridgeFetch(ctx, "/api/hooks/test", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(draft2),
-        signal: AbortSignal.timeout(Math.min(2147483647, Math.ceil((handler2.timeout ?? 60) * 1e3) + 5e3))
+      const r = await bridgeCall(ctx, "hooks.test", {
+        json: draft2,
+        timeoutMs: Math.min(2147483647, Math.ceil((handler2.timeout ?? 60) * 1e3) + 5e3)
       });
       if (!r.ok) {
         return { ok: false, error: `Bridge returned ${r.status}` };
       }
-      return await r.json();
+      return r.data;
     } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+      return hookFailure(err);
     }
   });
   ipcMain.handle("hooks:list-pending-plugin-approvals", async () => listPendingHookApprovals());
   ipcMain.handle("hooks:get-plugin-approval", async (_e, pluginId) => {
     try {
-      const approvalsFile = bridgeStatePath("plugin-hook-approvals.json");
-      if (!import_fs17.default.existsSync(approvalsFile)) return { approved: false, hashes: [] };
-      const parsed = JSON.parse(import_fs17.default.readFileSync(approvalsFile, "utf-8"));
-      return { approved: !!parsed[pluginId], hashes: parsed[pluginId] ?? [] };
+      const hashes = readJsonObject(bridgeStatePath("plugin-hook-approvals.json"))[pluginId];
+      if (Array.isArray(hashes)) return { approved: true, hashes };
+      return { approved: false, hashes: [] };
     } catch {
       return { approved: false, hashes: [] };
     }
@@ -64213,10 +65207,14 @@ function registerHooksIPC(ctx) {
       const parsed = readJsonObject(approvalsFile);
       parsed[pluginId] = [.../* @__PURE__ */ new Set([...hashes, ...reviewMarker ? [reviewMarker] : []])];
       writeJsonAtomic(approvalsFile, parsed);
-      await syncHookConfig();
-      return { ok: true, restartRequired: true };
+      const cfg = ctx.configStore.get();
+      if (!cfg?.serverUrl || !cfg.token) return { ok: true };
+      const result = await forceSync(ctx);
+      if (!result.ok) return { ok: false, error: "Saved locally. " + result.error };
+      const { enabled, off } = homeSyncSettings();
+      return { ok: true, restartRequired: enabled && !off.includes("plugins") };
     } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+      return hookFailure(err);
     }
   });
   ipcMain.handle("hooks:delete", async (_e, event, matcherIdx, handlerIdx) => {
@@ -64233,7 +65231,7 @@ function registerHooksIPC(ctx) {
       await syncHookConfig();
       return { ok: true, restartRequired: true };
     } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+      return hookFailure(err);
     }
   });
 }
@@ -64248,6 +65246,7 @@ init_circular_buffer();
 var LOG_CAPACITY = 500;
 
 // ../packages/host/main/error-log.ts
+init_page_events();
 var entries = new CircularBuffer(LOG_CAPACITY);
 var targetWindow = null;
 var sequence = 0;
@@ -64257,7 +65256,7 @@ function pushLog(level, source, message, stack) {
   const win = targetWindow;
   if (win && !win.isDestroyed()) {
     try {
-      win.webContents.send("logs:entry", entry);
+      emitPageEvent(win.webContents, "logs:entry", entry);
     } catch {
     }
   }
@@ -64270,7 +65269,7 @@ function clearLogs() {
   const win = targetWindow;
   if (win && !win.isDestroyed()) {
     try {
-      win.webContents.send("logs:cleared", sequence);
+      emitPageEvent(win.webContents, "logs:cleared", sequence);
     } catch {
     }
   }
@@ -64381,8 +65380,8 @@ function packageInstall(packages) {
   }
   return void 0;
 }
-function toRegistryEntry(record3) {
-  const server = isRegistryObject(record3) && isRegistryObject(record3.server) ? record3.server : record3;
+function toRegistryEntry(record6) {
+  const server = isRegistryObject(record6) && isRegistryObject(record6.server) ? record6.server : record6;
   if (!isRegistryObject(server)) return null;
   const name = registryText(server.name);
   if (!name) return null;
@@ -64395,8 +65394,8 @@ function toRegistryEntry(record3) {
   if (repository) entry.repository = repository;
   const homepage = registryText(server.websiteUrl) ?? registryText(server.homepage);
   if (homepage) entry.homepage = homepage;
-  const install = remoteInstall(server.remotes) ?? packageInstall(server.packages);
-  if (install) entry.install = install;
+  const install2 = remoteInstall(server.remotes) ?? packageInstall(server.packages);
+  if (install2) entry.install = install2;
   return entry;
 }
 async function listMcpRegistry(fetchPage = fetch) {
@@ -64420,8 +65419,8 @@ async function listMcpRegistry(fetchPage = fetch) {
       }
       const data = await res.json();
       const records2 = Array.isArray(data) ? data : isRegistryObject(data) && Array.isArray(data.servers) ? data.servers : [];
-      for (const record3 of records2) {
-        const entry = toRegistryEntry(record3);
+      for (const record6 of records2) {
+        const entry = toRegistryEntry(record6);
         if (entry) servers.push(entry);
       }
       const next = isRegistryObject(data) && isRegistryObject(data.metadata) ? registryText(data.metadata.nextCursor) : void 0;
@@ -64436,6 +65435,7 @@ async function listMcpRegistry(fetchPage = fetch) {
 }
 
 // ../packages/host/main/ipc/mcp.ts
+init_oauth_resource();
 function registerMcpIPC(ctx) {
   const mgr = () => ctx.getMcpServerManager();
   ipcMain.handle("mcp:get-servers", () => {
@@ -64444,8 +65444,16 @@ function registerMcpIPC(ctx) {
   ipcMain.handle("mcp:status", () => {
     return mgr() != null;
   });
-  ipcMain.handle("mcp:add-server", (_event, config) => {
-    return mgr()?.addServer(config) ?? null;
+  ipcMain.handle("mcp:add-server", async (_event, config) => {
+    const manager = mgr();
+    if (!manager) return null;
+    if (config.type === "stdio" && config.command === "kamin:github-mcp-server") {
+      const { installGitHubMcp: installGitHubMcp2 } = await Promise.resolve().then(() => (init_github_preset(), github_preset_exports));
+      const command = await installGitHubMcp2();
+      if (manager !== mgr()) throw new Error("Connector manager restarted. Please retry.");
+      return manager.addInstalledPreset({ ...config, command });
+    }
+    return manager.addServer(config);
   });
   ipcMain.handle("mcp:update-server", (_event, id, config) => {
     return mgr()?.updateServer(id, config) ?? null;
@@ -64529,6 +65537,7 @@ function registerMcpIPC(ctx) {
         scope: server.oauth.scope,
         callbackPort,
         serverId: id,
+        resource: canonicalResource(server.url),
         openAuthorizationUrl: async (url) => {
           await ctx.openUrlInBrowser(url);
         }
@@ -64581,33 +65590,27 @@ function registerMcpIPC(ctx) {
 
 // ../packages/host/main/ipc/plugins/handlers-content.ts
 init_host_compat();
-var import_path23 = __toESM(require("path"), 1);
-var import_fs20 = __toESM(require("fs"), 1);
+var import_path21 = __toESM(require("path"), 1);
+var import_fs19 = __toESM(require("fs"), 1);
 var import_os14 = __toESM(require("os"), 1);
 
 // ../packages/host/main/ipc/plugins/plugin-metadata.ts
-var import_node_fs47 = __toESM(require("node:fs"), 1);
-var import_node_path54 = __toESM(require("node:path"), 1);
+init_manifest_file();
 function fields(value2) {
   return value2 && typeof value2 === "object" && !Array.isArray(value2) ? value2 : void 0;
 }
-function read2(file) {
-  if (!import_node_fs47.default.existsSync(file)) return;
-  try {
-    return fields(JSON.parse(import_node_fs47.default.readFileSync(file, "utf8")));
-  } catch {
-    return;
-  }
-}
 function pluginMetadata(dir) {
-  const primary = read2(import_node_path54.default.join(dir, ".claude-plugin", "plugin.json"));
-  const manifest = primary ?? read2(import_node_path54.default.join(dir, "plugin.json"));
+  const file = pluginFileReader(dir);
+  const read2 = (relative) => fields(file(relative));
+  const found = findPluginManifest(dir, file);
+  const primary = found && !found.error ? found.manifest : void 0;
+  const manifest = primary ?? read2("plugin.json");
   let servers = Object.keys(fields(manifest?.mcpServers) ?? {});
-  if (!servers.length) servers = Object.keys(fields(read2(import_node_path54.default.join(dir, ".mcp.json"))?.mcpServers) ?? {});
+  if (!servers.length) servers = Object.keys(fields(read2(".mcp.json")?.mcpServers) ?? {});
   let hooks = fields(manifest?.hooks);
   if (!hooks || !Object.keys(hooks).length) {
     for (const name of [...primary ? ["plugin.json"] : [], "hooks.json", ".claude-plugin/hooks.json", "hooks/hooks.json"]) {
-      hooks = fields(read2(import_node_path54.default.join(dir, name))?.hooks);
+      hooks = fields(read2(name)?.hooks);
       if (hooks && Object.keys(hooks).length) break;
     }
   }
@@ -64631,30 +65634,31 @@ function hookSummary(handler2) {
 }
 
 // ../packages/host/main/ipc/plugins/content-scan.ts
-var import_path22 = __toESM(require("path"), 1);
-var import_fs19 = __toESM(require("fs"), 1);
+var import_path20 = __toESM(require("path"), 1);
+var import_fs18 = __toESM(require("fs"), 1);
 var import_os13 = __toESM(require("os"), 1);
 init_plugin_helpers();
+init_manifest_file();
 function countPluginContents(pluginDir, { marketplaceRoot, name = "", marketplace = "" } = {}) {
   const counts = { commands: 0, agents: 0, skills: 0, lspServers: 0, mcpServers: 0, hooks: 0 };
-  if (!pluginDir || !import_fs19.default.existsSync(pluginDir)) {
+  if (!pluginDir || !import_fs18.default.existsSync(pluginDir)) {
     counts.lspServers = countPluginLspServers(name, marketplace, "", void 0);
     return counts;
   }
   try {
     let countMdFiles2 = function(dir) {
       let n = 0;
-      if (!import_fs19.default.existsSync(dir)) return 0;
-      for (const e of import_fs19.default.readdirSync(dir, { withFileTypes: true })) {
-        if (e.isDirectory()) n += countMdFiles2(import_path22.default.join(dir, e.name));
+      if (!import_fs18.default.existsSync(dir)) return 0;
+      for (const e of import_fs18.default.readdirSync(dir, { withFileTypes: true })) {
+        if (e.isDirectory()) n += countMdFiles2(import_path20.default.join(dir, e.name));
         else if (e.name.endsWith(".md")) n++;
       }
       return n;
     }, countSkillsRecursive2 = function(dir) {
       let n = 0;
-      if (!import_fs19.default.existsSync(dir)) return 0;
-      for (const e of import_fs19.default.readdirSync(dir, { withFileTypes: true })) {
-        const full = import_path22.default.join(dir, e.name);
+      if (!import_fs18.default.existsSync(dir)) return 0;
+      for (const e of import_fs18.default.readdirSync(dir, { withFileTypes: true })) {
+        const full = import_path20.default.join(dir, e.name);
         if (e.isDirectory()) {
           n += countSkillsRecursive2(full);
         } else if (e.isFile()) {
@@ -64664,20 +65668,20 @@ function countPluginContents(pluginDir, { marketplaceRoot, name = "", marketplac
       return n;
     };
     var countMdFiles = countMdFiles2, countSkillsRecursive = countSkillsRecursive2;
-    const isSameAsMarketplaceRoot = !!marketplaceRoot && import_path22.default.resolve(pluginDir) === import_path22.default.resolve(marketplaceRoot);
-    const hasPluginJson = import_fs19.default.existsSync(import_path22.default.join(pluginDir, ".claude-plugin", "plugin.json"));
-    const hasMarketplaceJson = import_fs19.default.existsSync(import_path22.default.join(pluginDir, ".claude-plugin", "marketplace.json"));
+    const isSameAsMarketplaceRoot = !!marketplaceRoot && import_path20.default.resolve(pluginDir) === import_path20.default.resolve(marketplaceRoot);
+    const hasPluginJson = hasPluginManifest(pluginDir);
+    const hasMarketplaceJson = findMarketplaceFile(pluginDir) !== void 0;
     if (!hasPluginJson && hasMarketplaceJson && !isSameAsMarketplaceRoot) {
       counts.isBrokenMarketplace = true;
       try {
-        const raw = import_fs19.default.readFileSync(import_path22.default.join(pluginDir, ".claude-plugin", "marketplace.json"), "utf-8");
+        const raw = import_fs18.default.readFileSync(findMarketplaceFile(pluginDir) ?? "", "utf-8");
         const m2 = JSON.parse(raw);
         if (Array.isArray(m2?.plugins)) counts.subPluginTotal = m2.plugins.length;
         if (typeof m2?.name === "string") counts.nestedMarketplaceName = m2.name;
         if (counts.nestedMarketplaceName && counts.subPluginTotal !== void 0) {
-          const installedPath = import_path22.default.join(import_os13.default.homedir(), ".claude", "plugins", "installed_plugins.json");
-          if (import_fs19.default.existsSync(installedPath)) {
-            const inst = JSON.parse(import_fs19.default.readFileSync(installedPath, "utf-8"));
+          const installedPath = import_path20.default.join(import_os13.default.homedir(), ".claude", "plugins", "installed_plugins.json");
+          if (import_fs18.default.existsSync(installedPath)) {
+            const inst = JSON.parse(import_fs18.default.readFileSync(installedPath, "utf-8"));
             if (inst?.version === 2 && inst?.plugins) {
               const keys = Object.keys(inst.plugins);
               const prefix = `@${counts.nestedMarketplaceName}`;
@@ -64693,13 +65697,13 @@ function countPluginContents(pluginDir, { marketplaceRoot, name = "", marketplac
       }
       return counts;
     }
-    counts.commands = countMdFiles2(import_path22.default.join(pluginDir, "commands"));
-    counts.agents = countMdFiles2(import_path22.default.join(pluginDir, "agents"));
-    if (import_fs19.default.existsSync(import_path22.default.join(pluginDir, "SKILL.md"))) counts.skills = 1;
-    const skillsDir = import_path22.default.join(pluginDir, "skills");
-    if (import_fs19.default.existsSync(skillsDir)) {
+    counts.commands = countMdFiles2(import_path20.default.join(pluginDir, "commands"));
+    counts.agents = countMdFiles2(import_path20.default.join(pluginDir, "agents"));
+    if (import_fs18.default.existsSync(import_path20.default.join(pluginDir, "SKILL.md"))) counts.skills = 1;
+    const skillsDir = import_path20.default.join(pluginDir, "skills");
+    if (import_fs18.default.existsSync(skillsDir)) {
       counts.skills += countSkillsRecursive2(skillsDir);
-      for (const e of import_fs19.default.readdirSync(skillsDir, { withFileTypes: true })) {
+      for (const e of import_fs18.default.readdirSync(skillsDir, { withFileTypes: true })) {
         if (e.isFile() && e.name.endsWith(".md") && e.name.toUpperCase() !== "README.MD") {
           counts.skills++;
         }
@@ -64719,18 +65723,18 @@ function countPluginContents(pluginDir, { marketplaceRoot, name = "", marketplac
           if (typeof field === "object") return Object.keys(field);
           return [];
         };
-        const resolvePath = (rel) => import_path22.default.isAbsolute(rel) ? rel : import_path22.default.join(pluginDir, rel);
+        const resolvePath = (rel) => import_path20.default.isAbsolute(rel) ? rel : import_path20.default.join(pluginDir, rel);
         for (const rel of addPaths(m?.commands)) {
           const p = resolvePath(rel);
-          if (import_fs19.default.existsSync(p)) counts.commands += import_fs19.default.statSync(p).isDirectory() ? countMdFiles2(p) : 1;
+          if (import_fs18.default.existsSync(p)) counts.commands += import_fs18.default.statSync(p).isDirectory() ? countMdFiles2(p) : 1;
         }
         for (const rel of addPaths(m?.agents)) {
           const p = resolvePath(rel);
-          if (import_fs19.default.existsSync(p)) counts.agents += import_fs19.default.statSync(p).isDirectory() ? countMdFiles2(p) : 1;
+          if (import_fs18.default.existsSync(p)) counts.agents += import_fs18.default.statSync(p).isDirectory() ? countMdFiles2(p) : 1;
         }
         for (const rel of addPaths(m?.skills)) {
           const p = resolvePath(rel);
-          if (import_fs19.default.existsSync(p)) counts.skills += import_fs19.default.statSync(p).isDirectory() ? countSkillsRecursive2(p) : 1;
+          if (import_fs18.default.existsSync(p)) counts.skills += import_fs18.default.statSync(p).isDirectory() ? countSkillsRecursive2(p) : 1;
         }
       }
     } catch {
@@ -64740,11 +65744,11 @@ function countPluginContents(pluginDir, { marketplaceRoot, name = "", marketplac
   return counts;
 }
 function countPluginLspServers(pluginName, marketplace, pluginDir, spec) {
-  if (pluginDir && import_fs19.default.existsSync(pluginDir)) {
-    const lspJson = import_path22.default.join(pluginDir, ".lsp.json");
-    if (import_fs19.default.existsSync(lspJson)) {
+  if (pluginDir && import_fs18.default.existsSync(pluginDir)) {
+    const lspJson = import_path20.default.join(pluginDir, ".lsp.json");
+    if (import_fs18.default.existsSync(lspJson)) {
       try {
-        const data = JSON.parse(import_fs19.default.readFileSync(lspJson, "utf-8"));
+        const data = JSON.parse(import_fs18.default.readFileSync(lspJson, "utf-8"));
         if (data && typeof data === "object" && !Array.isArray(data)) return Object.keys(data).length;
       } catch {
       }
@@ -64754,9 +65758,9 @@ function countPluginLspServers(pluginName, marketplace, pluginDir, spec) {
         if (spec && typeof spec === "object" && !Array.isArray(spec)) return Object.keys(spec).length;
         if (Array.isArray(spec)) return spec.length;
         if (typeof spec === "string") {
-          const resolved = import_path22.default.isAbsolute(spec) ? spec : import_path22.default.join(pluginDir, spec);
-          if (import_fs19.default.existsSync(resolved)) {
-            const lsp = JSON.parse(import_fs19.default.readFileSync(resolved, "utf-8"));
+          const resolved = import_path20.default.isAbsolute(spec) ? spec : import_path20.default.join(pluginDir, spec);
+          if (import_fs18.default.existsSync(resolved)) {
+            const lsp = JSON.parse(import_fs18.default.readFileSync(resolved, "utf-8"));
             if (lsp && typeof lsp === "object" && !Array.isArray(lsp)) return Object.keys(lsp).length;
           }
         }
@@ -64766,9 +65770,9 @@ function countPluginLspServers(pluginName, marketplace, pluginDir, spec) {
   }
   if (marketplace) {
     try {
-      const mktJson = import_path22.default.join(import_os13.default.homedir(), ".claude", "plugins", "marketplaces", marketplace, ".claude-plugin", "marketplace.json");
-      if (import_fs19.default.existsSync(mktJson)) {
-        const mkt = JSON.parse(import_fs19.default.readFileSync(mktJson, "utf-8"));
+      const mktJson = findMarketplaceFile(import_path20.default.join(import_os13.default.homedir(), ".claude", "plugins", "marketplaces", marketplace)) ?? "";
+      if (import_fs18.default.existsSync(mktJson)) {
+        const mkt = JSON.parse(import_fs18.default.readFileSync(mktJson, "utf-8"));
         const found = mkt.plugins?.find((p) => p.name === pluginName);
         if (found?.lspServers && typeof found.lspServers === "object" && !Array.isArray(found.lspServers)) {
           return Object.keys(found.lspServers).length;
@@ -64782,7 +65786,7 @@ function countPluginLspServers(pluginName, marketplace, pluginDir, spec) {
 }
 function listPluginContents(pluginDir) {
   const out = { skills: [], agents: [], commands: [], mcpServers: [], hooks: [] };
-  if (!pluginDir || !import_fs19.default.existsSync(pluginDir)) return out;
+  if (!pluginDir || !import_fs18.default.existsSync(pluginDir)) return out;
   function extractFmField(fm, key2) {
     const lines = fm.replace(/\r/g, "").split("\n");
     const re = new RegExp(`^(\\s*)${key2}:\\s*(.*)$`);
@@ -64819,12 +65823,12 @@ function listPluginContents(pluginDir) {
   function readDescription(filePath) {
     try {
       const buf = Buffer.allocUnsafe(16384);
-      const fd = import_fs19.default.openSync(filePath, "r");
+      const fd = import_fs18.default.openSync(filePath, "r");
       let n;
       try {
-        n = import_fs19.default.readSync(fd, buf, 0, buf.length, 0);
+        n = import_fs18.default.readSync(fd, buf, 0, buf.length, 0);
       } finally {
-        import_fs19.default.closeSync(fd);
+        import_fs18.default.closeSync(fd);
       }
       const head2 = buf.toString("utf8", 0, n);
       const fm = extractFrontmatter(head2);
@@ -64837,48 +65841,48 @@ function listPluginContents(pluginDir) {
       }
       if (raw == null) raw = extractFmField(fm, "description");
       if (raw == null) return void 0;
-      const text4 = typeof raw === "string" ? raw : String(raw);
-      return text4.replace(/\s+/g, " ").trim().slice(0, 200);
+      const text5 = typeof raw === "string" ? raw : String(raw);
+      return text5.replace(/\s+/g, " ").trim().slice(0, 200);
     } catch {
       return void 0;
     }
   }
   function listMd(dir, cap) {
-    if (!import_fs19.default.existsSync(dir)) return [];
+    if (!import_fs18.default.existsSync(dir)) return [];
     const acc = [];
     try {
-      for (const e of import_fs19.default.readdirSync(dir, { withFileTypes: true })) {
+      for (const e of import_fs18.default.readdirSync(dir, { withFileTypes: true })) {
         if (acc.length >= cap) break;
         if (e.isFile() && e.name.endsWith(".md")) {
-          acc.push({ name: e.name.replace(/\.md$/, ""), description: readDescription(import_path22.default.join(dir, e.name)) });
+          acc.push({ name: e.name.replace(/\.md$/, ""), description: readDescription(import_path20.default.join(dir, e.name)) });
         }
       }
     } catch {
     }
     return acc;
   }
-  out.commands = listMd(import_path22.default.join(pluginDir, "commands"), 50);
-  out.agents = listMd(import_path22.default.join(pluginDir, "agents"), 50);
-  if (import_fs19.default.existsSync(import_path22.default.join(pluginDir, "SKILL.md"))) {
+  out.commands = listMd(import_path20.default.join(pluginDir, "commands"), 50);
+  out.agents = listMd(import_path20.default.join(pluginDir, "agents"), 50);
+  if (import_fs18.default.existsSync(import_path20.default.join(pluginDir, "SKILL.md"))) {
     out.skills.push({
-      name: import_path22.default.basename(pluginDir),
-      description: readDescription(import_path22.default.join(pluginDir, "SKILL.md"))
+      name: import_path20.default.basename(pluginDir),
+      description: readDescription(import_path20.default.join(pluginDir, "SKILL.md"))
     });
   }
-  const skillsDir = import_path22.default.join(pluginDir, "skills");
-  if (import_fs19.default.existsSync(skillsDir)) {
+  const skillsDir = import_path20.default.join(pluginDir, "skills");
+  if (import_fs18.default.existsSync(skillsDir)) {
     try {
-      for (const e of import_fs19.default.readdirSync(skillsDir, { withFileTypes: true })) {
+      for (const e of import_fs18.default.readdirSync(skillsDir, { withFileTypes: true })) {
         if (out.skills.length >= 50) break;
         if (e.isDirectory()) {
-          const skillMd = import_path22.default.join(skillsDir, e.name, "SKILL.md");
-          if (import_fs19.default.existsSync(skillMd)) {
+          const skillMd = import_path20.default.join(skillsDir, e.name, "SKILL.md");
+          if (import_fs18.default.existsSync(skillMd)) {
             out.skills.push({ name: e.name, description: readDescription(skillMd) });
           }
         } else if (e.isFile() && e.name.endsWith(".md") && e.name.toUpperCase() !== "README.MD") {
           out.skills.push({
             name: e.name.replace(/\.md$/i, ""),
-            description: readDescription(import_path22.default.join(skillsDir, e.name))
+            description: readDescription(import_path20.default.join(skillsDir, e.name))
           });
         }
       }
@@ -64894,16 +65898,17 @@ function listPluginContents(pluginDir) {
 }
 
 // ../packages/host/main/ipc/plugins/handlers-content.ts
+init_manifest_file();
 function registerContentHandlers() {
   ipcMain.handle("plugins:get-contents", (_event, pluginDir) => {
     if (typeof pluginDir !== "string" || !pluginDir) return null;
     return listPluginContents(pluginDir);
   });
   ipcMain.handle("plugins:list-installed", () => {
-    const pluginsFile = import_path23.default.join(import_os14.default.homedir(), ".claude", "plugins", "installed_plugins.json");
+    const pluginsFile = import_path21.default.join(import_os14.default.homedir(), ".claude", "plugins", "installed_plugins.json");
     const enabledMap = /* @__PURE__ */ new Map();
     try {
-      const settings2 = JSON.parse(import_fs20.default.readFileSync(import_path23.default.join(import_os14.default.homedir(), ".claude", "settings.json"), "utf-8"));
+      const settings2 = JSON.parse(import_fs19.default.readFileSync(import_path21.default.join(import_os14.default.homedir(), ".claude", "settings.json"), "utf-8"));
       const ep = settings2?.enabledPlugins;
       if (ep && typeof ep === "object") {
         for (const [k, v] of Object.entries(ep)) {
@@ -64913,7 +65918,7 @@ function registerContentHandlers() {
     } catch {
     }
     try {
-      const data = JSON.parse(import_fs20.default.readFileSync(pluginsFile, "utf-8"));
+      const data = JSON.parse(import_fs19.default.readFileSync(pluginsFile, "utf-8"));
       if (data.version === 2 && data.plugins) {
         const installedKeys = new Set(Object.keys(data.plugins));
         const installedBareNames = new Set(
@@ -64926,9 +65931,9 @@ function registerContentHandlers() {
           let rawDeps = null;
           if (entry?.installPath) {
             try {
-              const pj = import_path23.default.join(entry.installPath, ".claude-plugin", "plugin.json");
-              if (import_fs20.default.existsSync(pj)) {
-                const manifest = JSON.parse(import_fs20.default.readFileSync(pj, "utf-8"));
+              const pj = findPluginManifest(entry.installPath)?.file ?? "";
+              if (import_fs19.default.existsSync(pj)) {
+                const manifest = JSON.parse(import_fs19.default.readFileSync(pj, "utf-8"));
                 description = manifest.description || "";
                 rawDeps = manifest.dependencies;
               }
@@ -64936,9 +65941,9 @@ function registerContentHandlers() {
             }
             if (!description && marketplace) {
               try {
-                const mktJson = import_path23.default.join(import_os14.default.homedir(), ".claude", "plugins", "marketplaces", marketplace, ".claude-plugin", "marketplace.json");
-                if (import_fs20.default.existsSync(mktJson)) {
-                  const mkt = JSON.parse(import_fs20.default.readFileSync(mktJson, "utf-8"));
+                const mktJson = findMarketplaceFile(import_path21.default.join(import_os14.default.homedir(), ".claude", "plugins", "marketplaces", marketplace)) ?? "";
+                if (import_fs19.default.existsSync(mktJson)) {
+                  const mkt = JSON.parse(import_fs19.default.readFileSync(mktJson, "utf-8"));
                   const found = mkt.plugins?.find((p) => p.name === name);
                   if (found) {
                     description = found.description || "";
@@ -64950,16 +65955,16 @@ function registerContentHandlers() {
             }
           }
           const installPath = entry?.installPath || "";
-          const isCached = installPath ? import_fs20.default.existsSync(installPath) : false;
+          const isCached = installPath ? import_fs19.default.existsSync(installPath) : false;
           let contentDir = isCached ? installPath : "";
           if (!contentDir && marketplace) {
-            const mktRoot = import_path23.default.join(import_os14.default.homedir(), ".claude", "plugins", "marketplaces", marketplace);
+            const mktRoot = import_path21.default.join(import_os14.default.homedir(), ".claude", "plugins", "marketplaces", marketplace);
             for (const candidate of [
-              import_path23.default.join(mktRoot, "plugins", name),
-              import_path23.default.join(mktRoot, "plugins", "mcp", name),
-              import_path23.default.join(mktRoot, "external_plugins", name)
+              import_path21.default.join(mktRoot, "plugins", name),
+              import_path21.default.join(mktRoot, "plugins", "mcp", name),
+              import_path21.default.join(mktRoot, "external_plugins", name)
             ]) {
-              if (import_fs20.default.existsSync(candidate)) {
+              if (import_fs19.default.existsSync(candidate)) {
                 contentDir = candidate;
                 break;
               }
@@ -65002,9 +66007,8 @@ function registerContentHandlers() {
 
 // ../packages/host/main/ipc/plugins/handlers-options.ts
 init_host_compat();
-var import_path24 = __toESM(require("path"), 1);
-init_json_settings();
-var import_fs21 = __toESM(require("fs"), 1);
+var import_path22 = __toESM(require("path"), 1);
+var import_fs20 = __toESM(require("fs"), 1);
 var import_os15 = __toESM(require("os"), 1);
 init_plugin_helpers();
 function validateOption(key2, value2, spec) {
@@ -65035,10 +66039,10 @@ function registerOptionsHandlers(reloadRuntime) {
     if (typeof pluginId !== "string" || !pluginId.includes("@")) {
       return { schema: {}, values: {}, sensitiveKeys: [] };
     }
-    const pluginsFile = import_path24.default.join(import_os15.default.homedir(), ".claude", "plugins", "installed_plugins.json");
+    const pluginsFile = import_path22.default.join(import_os15.default.homedir(), ".claude", "plugins", "installed_plugins.json");
     let installPath = "";
     try {
-      const data = JSON.parse(import_fs21.default.readFileSync(pluginsFile, "utf-8"));
+      const data = JSON.parse(import_fs20.default.readFileSync(pluginsFile, "utf-8"));
       installPath = data?.plugins?.[pluginId]?.[0]?.installPath || "";
     } catch {
     }
@@ -65048,7 +66052,7 @@ function registerOptionsHandlers(reloadRuntime) {
     const schema2 = manifest?.userConfig && typeof manifest.userConfig === "object" ? manifest.userConfig : {};
     const nonSensitive = {};
     try {
-      const settings2 = JSON.parse(import_fs21.default.readFileSync(import_path24.default.join(import_os15.default.homedir(), ".claude", "settings.json"), "utf-8"));
+      const settings2 = JSON.parse(import_fs20.default.readFileSync(import_path22.default.join(import_os15.default.homedir(), ".claude", "settings.json"), "utf-8"));
       const opts = settings2?.pluginConfigs?.[pluginId]?.options;
       if (opts && typeof opts === "object") Object.assign(nonSensitive, opts);
     } catch {
@@ -65070,10 +66074,10 @@ function registerOptionsHandlers(reloadRuntime) {
       throw new Error("Invalid pluginId");
     }
     if (!values2 || typeof values2 !== "object") throw new Error("Invalid values");
-    const pluginsFile = import_path24.default.join(import_os15.default.homedir(), ".claude", "plugins", "installed_plugins.json");
+    const pluginsFile = import_path22.default.join(import_os15.default.homedir(), ".claude", "plugins", "installed_plugins.json");
     let installPath = "";
     try {
-      const data = JSON.parse(import_fs21.default.readFileSync(pluginsFile, "utf-8"));
+      const data = JSON.parse(import_fs20.default.readFileSync(pluginsFile, "utf-8"));
       installPath = data?.plugins?.[pluginId]?.[0]?.installPath || "";
     } catch {
     }
@@ -65087,14 +66091,14 @@ function registerOptionsHandlers(reloadRuntime) {
       if (!Object.prototype.hasOwnProperty.call(schema2, key2)) throw new Error(`Unknown plugin option: ${key2}`);
       validateOption(key2, values2[key2], schema2[key2] ?? {});
     }
-    const settingsPath = import_path24.default.join(import_os15.default.homedir(), ".claude", "settings.json");
-    const credsPath = import_path24.default.join(import_os15.default.homedir(), ".claude", ".credentials.json");
+    const settingsPath = import_path22.default.join(import_os15.default.homedir(), ".claude", "settings.json");
+    const credsPath = import_path22.default.join(import_os15.default.homedir(), ".claude", ".credentials.json");
     const settings2 = readJsonObject(settingsPath);
     const creds = readJsonObject(credsPath);
     const existingOptions = settings2.pluginConfigs?.[pluginId]?.options ?? {};
     const existingSecrets = creds.pluginSecrets?.[pluginId] ?? {};
-    for (const record3 of [settings2.pluginConfigs, settings2.pluginConfigs?.[pluginId], existingOptions, creds.pluginSecrets, existingSecrets]) {
-      if (record3 !== void 0 && (!record3 || typeof record3 !== "object" || Array.isArray(record3))) {
+    for (const record6 of [settings2.pluginConfigs, settings2.pluginConfigs?.[pluginId], existingOptions, creds.pluginSecrets, existingSecrets]) {
+      if (record6 !== void 0 && (!record6 || typeof record6 !== "object" || Array.isArray(record6))) {
         throw new Error("Invalid plugin configuration");
       }
     }
@@ -65145,18 +66149,20 @@ function registerOptionsHandlers(reloadRuntime) {
 
 // ../packages/host/main/ipc/plugins/handlers-browse.ts
 init_host_compat();
-var import_path25 = __toESM(require("path"), 1);
-var import_fs22 = __toESM(require("fs"), 1);
+var import_path23 = __toESM(require("path"), 1);
+var import_fs21 = __toESM(require("fs"), 1);
 var import_os16 = __toESM(require("os"), 1);
+init_page_events();
+init_manifest_file();
 function registerBrowseHandlers() {
   ipcMain.handle("plugins:browse-marketplace", async (event, marketplaceName) => {
-    const knownFile = import_path25.default.join(import_os16.default.homedir(), ".claude", "plugins", "known_marketplaces.json");
+    const knownFile = import_path23.default.join(import_os16.default.homedir(), ".claude", "plugins", "known_marketplaces.json");
     try {
       let scanPluginDir2 = function(dir, pluginDirName) {
-        const manifestPath = import_path25.default.join(dir, ".claude-plugin", "plugin.json");
-        const commandsDir = import_path25.default.join(dir, "commands");
-        const hasManifest = import_fs22.default.existsSync(manifestPath);
-        const hasCommands = import_fs22.default.existsSync(commandsDir) && import_fs22.default.statSync(commandsDir).isDirectory();
+        const manifestPath = findPluginManifest(dir)?.file ?? "";
+        const commandsDir = import_path23.default.join(dir, "commands");
+        const hasManifest = import_fs21.default.existsSync(manifestPath);
+        const hasCommands = import_fs21.default.existsSync(commandsDir) && import_fs21.default.statSync(commandsDir).isDirectory();
         if (!hasManifest && !hasCommands) return;
         let name = pluginDirName;
         let version2 = "";
@@ -65165,7 +66171,7 @@ function registerBrowseHandlers() {
         let keywords = [];
         if (hasManifest) {
           try {
-            const manifest = JSON.parse(import_fs22.default.readFileSync(manifestPath, "utf-8"));
+            const manifest = JSON.parse(import_fs21.default.readFileSync(manifestPath, "utf-8"));
             name = manifest.name || pluginDirName;
             version2 = manifest.version || "";
             description = manifest.description || "";
@@ -65179,7 +66185,7 @@ function registerBrowseHandlers() {
         let isCached = false;
         if (installedKeys.has(key2)) {
           const ie = installedPluginsMap[key2]?.[0];
-          if (ie?.installPath && import_fs22.default.existsSync(ie.installPath)) isCached = true;
+          if (ie?.installPath && import_fs21.default.existsSync(ie.installPath)) isCached = true;
         }
         results.push({
           name,
@@ -65196,17 +66202,17 @@ function registerBrowseHandlers() {
         });
       };
       var scanPluginDir = scanPluginDir2;
-      if (!import_fs22.default.existsSync(knownFile)) return [];
-      const known = JSON.parse(import_fs22.default.readFileSync(knownFile, "utf-8"));
+      if (!import_fs21.default.existsSync(knownFile)) return [];
+      const known = JSON.parse(import_fs21.default.readFileSync(knownFile, "utf-8"));
       const marketplace = known[marketplaceName];
       if (!marketplace?.installLocation) return [];
       const baseDir = marketplace.installLocation;
       let installedKeys = /* @__PURE__ */ new Set();
       let installedPluginsMap = {};
-      const installedFile = import_path25.default.join(import_os16.default.homedir(), ".claude", "plugins", "installed_plugins.json");
-      if (import_fs22.default.existsSync(installedFile)) {
+      const installedFile = import_path23.default.join(import_os16.default.homedir(), ".claude", "plugins", "installed_plugins.json");
+      if (import_fs21.default.existsSync(installedFile)) {
         try {
-          const instData = JSON.parse(import_fs22.default.readFileSync(installedFile, "utf-8"));
+          const instData = JSON.parse(import_fs21.default.readFileSync(installedFile, "utf-8"));
           if (instData.version === 2 && instData.plugins) {
             installedKeys = new Set(Object.keys(instData.plugins));
             installedPluginsMap = instData.plugins;
@@ -65215,10 +66221,10 @@ function registerBrowseHandlers() {
         }
       }
       const results = [];
-      const marketplaceJsonPath = import_path25.default.join(baseDir, ".claude-plugin", "marketplace.json");
-      if (import_fs22.default.existsSync(marketplaceJsonPath)) {
+      const marketplaceJsonPath = findMarketplaceFile(baseDir) ?? "";
+      if (import_fs21.default.existsSync(marketplaceJsonPath)) {
         try {
-          const mktData = JSON.parse(import_fs22.default.readFileSync(marketplaceJsonPath, "utf-8"));
+          const mktData = JSON.parse(import_fs21.default.readFileSync(marketplaceJsonPath, "utf-8"));
           if (Array.isArray(mktData.plugins)) {
             const seenNames = /* @__PURE__ */ new Set();
             const uniquePlugins = mktData.plugins.filter((pl) => {
@@ -65229,7 +66235,7 @@ function registerBrowseHandlers() {
             });
             const total = uniquePlugins.length;
             const progressChannel = "plugins:browse-progress";
-            event.sender.send(progressChannel, { marketplace: marketplaceName, done: 0, total, current: null });
+            emitPageEvent(event.sender, progressChannel, { marketplace: marketplaceName, done: 0, total, current: null });
             const buildPluginRow = async (p, pluginName) => {
               const resolved = await resolvePluginSource(p, marketplaceName, baseDir);
               if (!resolved.dir) {
@@ -65259,14 +66265,14 @@ function registerBrowseHandlers() {
                 };
               }
               const pluginDir = resolved.dir;
-              const hasCommands = import_fs22.default.existsSync(import_path25.default.join(pluginDir, "commands"));
+              const hasCommands = import_fs21.default.existsSync(import_path23.default.join(pluginDir, "commands"));
               const key2 = `${pluginName}@${marketplaceName}`;
               let author = "";
               let keywords = [];
-              const pluginJsonPath = import_path25.default.join(pluginDir, ".claude-plugin", "plugin.json");
-              if (import_fs22.default.existsSync(pluginJsonPath)) {
+              const pluginJsonPath = findPluginManifest(pluginDir)?.file ?? "";
+              if (import_fs21.default.existsSync(pluginJsonPath)) {
                 try {
-                  const pj = JSON.parse(import_fs22.default.readFileSync(pluginJsonPath, "utf-8"));
+                  const pj = JSON.parse(import_fs21.default.readFileSync(pluginJsonPath, "utf-8"));
                   author = pj.author?.name || (typeof pj.author === "string" ? pj.author : "");
                   keywords = Array.isArray(pj.keywords) ? pj.keywords : [];
                 } catch {
@@ -65284,7 +66290,7 @@ function registerBrowseHandlers() {
               let isCached = false;
               if (installedKeys.has(key2)) {
                 const instEntry = installedPluginsMap[key2]?.[0];
-                if (instEntry?.installPath && import_fs22.default.existsSync(instEntry.installPath)) isCached = true;
+                if (instEntry?.installPath && import_fs21.default.existsSync(instEntry.installPath)) isCached = true;
               }
               const srcTag = typeof p?.source === "object" ? p.source?.source : void 0;
               const isRemoteSource = srcTag === "url" || srcTag === "git" || srcTag === "github";
@@ -65313,17 +66319,17 @@ function registerBrowseHandlers() {
                 if (idx >= total) return;
                 const p = uniquePlugins[idx];
                 const pluginName = p.name || "unknown";
-                event.sender.send(progressChannel, { marketplace: marketplaceName, done, total, current: pluginName });
+                emitPageEvent(event.sender, progressChannel, { marketplace: marketplaceName, done, total, current: pluginName });
                 rows[idx] = await buildPluginRow(p, pluginName);
                 done++;
-                event.sender.send(progressChannel, { marketplace: marketplaceName, done, total, current: pluginName });
+                emitPageEvent(event.sender, progressChannel, { marketplace: marketplaceName, done, total, current: pluginName });
               }
             };
             await Promise.all(
               Array.from({ length: Math.min(CLONE_CONCURRENCY, total || 1) }, () => worker())
             );
             for (const row of rows) if (row) results.push(row);
-            event.sender.send(progressChannel, { marketplace: marketplaceName, done: total, total, current: null });
+            emitPageEvent(event.sender, progressChannel, { marketplace: marketplaceName, done: total, total, current: null });
             const seen = /* @__PURE__ */ new Set();
             const deduped = results.filter((p) => {
               if (seen.has(p.name)) return false;
@@ -65337,23 +66343,23 @@ function registerBrowseHandlers() {
       }
       let scanDir;
       if (marketplaceName === "anthropic-agent-skills") {
-        scanDir = import_path25.default.join(baseDir, "skills");
+        scanDir = import_path23.default.join(baseDir, "skills");
       } else {
-        scanDir = import_path25.default.join(baseDir, "plugins");
+        scanDir = import_path23.default.join(baseDir, "plugins");
       }
-      if (!import_fs22.default.existsSync(scanDir)) return results;
-      const entries2 = import_fs22.default.readdirSync(scanDir, { withFileTypes: true }).filter((e) => e.isDirectory());
+      if (!import_fs21.default.existsSync(scanDir)) return results;
+      const entries2 = import_fs21.default.readdirSync(scanDir, { withFileTypes: true }).filter((e) => e.isDirectory());
       for (const entry of entries2) {
-        const entryPath = import_path25.default.join(scanDir, entry.name);
-        const hasManifest = import_fs22.default.existsSync(import_path25.default.join(entryPath, ".claude-plugin", "plugin.json"));
-        const hasCommands = import_fs22.default.existsSync(import_path25.default.join(entryPath, "commands"));
+        const entryPath = import_path23.default.join(scanDir, entry.name);
+        const hasManifest = hasPluginManifest(entryPath);
+        const hasCommands = import_fs21.default.existsSync(import_path23.default.join(entryPath, "commands"));
         if (hasManifest || hasCommands) {
           scanPluginDir2(entryPath, entry.name);
         } else {
           try {
-            const subEntries = import_fs22.default.readdirSync(entryPath, { withFileTypes: true }).filter((e) => e.isDirectory());
+            const subEntries = import_fs21.default.readdirSync(entryPath, { withFileTypes: true }).filter((e) => e.isDirectory());
             for (const sub of subEntries) {
-              scanPluginDir2(import_path25.default.join(entryPath, sub.name), sub.name);
+              scanPluginDir2(import_path23.default.join(entryPath, sub.name), sub.name);
             }
           } catch {
           }
@@ -65366,17 +66372,17 @@ function registerBrowseHandlers() {
   });
   ipcMain.handle("plugins:browse-nested-marketplace", (_event, pluginPath) => {
     try {
-      if (!pluginPath || !import_fs22.default.existsSync(pluginPath)) return [];
-      const mktJson = import_path25.default.join(pluginPath, ".claude-plugin", "marketplace.json");
-      if (!import_fs22.default.existsSync(mktJson)) return [];
-      const mktData = JSON.parse(import_fs22.default.readFileSync(mktJson, "utf-8"));
-      const nestedName = typeof mktData?.name === "string" ? mktData.name : import_path25.default.basename(pluginPath);
+      if (!pluginPath || !import_fs21.default.existsSync(pluginPath)) return [];
+      const mktJson = findMarketplaceFile(pluginPath) ?? "";
+      if (!import_fs21.default.existsSync(mktJson)) return [];
+      const mktData = JSON.parse(import_fs21.default.readFileSync(mktJson, "utf-8"));
+      const nestedName = typeof mktData?.name === "string" ? mktData.name : import_path23.default.basename(pluginPath);
       const plugins = Array.isArray(mktData?.plugins) ? mktData.plugins : [];
-      const installedFile = import_path25.default.join(import_os16.default.homedir(), ".claude", "plugins", "installed_plugins.json");
+      const installedFile = import_path23.default.join(import_os16.default.homedir(), ".claude", "plugins", "installed_plugins.json");
       let installedKeys = /* @__PURE__ */ new Set();
-      if (import_fs22.default.existsSync(installedFile)) {
+      if (import_fs21.default.existsSync(installedFile)) {
         try {
-          const inst = JSON.parse(import_fs22.default.readFileSync(installedFile, "utf-8"));
+          const inst = JSON.parse(import_fs21.default.readFileSync(installedFile, "utf-8"));
           if (inst?.version === 2 && inst?.plugins) installedKeys = new Set(Object.keys(inst.plugins));
         } catch {
         }
@@ -65386,22 +66392,22 @@ function registerBrowseHandlers() {
         const name = p.name || "unknown";
         let childDir = null;
         const src = p.source;
-        if (typeof src === "string") childDir = import_path25.default.isAbsolute(src) ? src : import_path25.default.join(pluginPath, src);
+        if (typeof src === "string") childDir = import_path23.default.isAbsolute(src) ? src : import_path23.default.join(pluginPath, src);
         else if (src && typeof src === "object" && src.source === "directory" && typeof src.path === "string") {
-          childDir = import_path25.default.isAbsolute(src.path) ? src.path : import_path25.default.join(pluginPath, src.path);
+          childDir = import_path23.default.isAbsolute(src.path) ? src.path : import_path23.default.join(pluginPath, src.path);
         }
-        if (!childDir || !import_fs22.default.existsSync(childDir)) {
-          const guess = import_path25.default.join(pluginPath, "plugins", name);
-          if (import_fs22.default.existsSync(guess)) childDir = guess;
+        if (!childDir || !import_fs21.default.existsSync(childDir)) {
+          const guess = import_path23.default.join(pluginPath, "plugins", name);
+          if (import_fs21.default.existsSync(guess)) childDir = guess;
         }
         const key2 = `${name}@${nestedName}`;
         const counts = childDir ? countPluginContents(childDir, { marketplaceRoot: pluginPath, name, marketplace: nestedName }) : { commands: 0, agents: 0, skills: 0, lspServers: 0, mcpServers: 0, hooks: 0 };
         let isCached = false;
         if (installedKeys.has(key2)) {
           try {
-            const instData = JSON.parse(import_fs22.default.readFileSync(installedFile, "utf-8"));
+            const instData = JSON.parse(import_fs21.default.readFileSync(installedFile, "utf-8"));
             const ie = instData.plugins?.[key2]?.[0];
-            if (ie?.installPath && import_fs22.default.existsSync(ie.installPath)) isCached = true;
+            if (ie?.installPath && import_fs21.default.existsSync(ie.installPath)) isCached = true;
           } catch {
           }
         }
@@ -65415,7 +66421,7 @@ function registerBrowseHandlers() {
           pluginPath: childDir || "",
           isInstalled: installedKeys.has(key2),
           isCached,
-          hasCommands: !!childDir && import_fs22.default.existsSync(import_path25.default.join(childDir, "commands")),
+          hasCommands: !!childDir && import_fs21.default.existsSync(import_path23.default.join(childDir, "commands")),
           counts
         });
       }
@@ -65428,20 +66434,20 @@ function registerBrowseHandlers() {
 
 // ../packages/host/main/ipc/plugins/handlers-source.ts
 init_host_compat();
-var import_path27 = __toESM(require("path"), 1);
-var import_fs24 = __toESM(require("fs"), 1);
+var import_path25 = __toESM(require("path"), 1);
+var import_fs23 = __toESM(require("fs"), 1);
 
 // ../packages/host/main/plugins/sub-clone.ts
-var import_fs23 = __toESM(require("fs"), 1);
-var import_path26 = __toESM(require("path"), 1);
-init_json_settings();
+var import_fs22 = __toESM(require("fs"), 1);
+var import_path24 = __toESM(require("path"), 1);
+init_manifest_file();
 async function pullSubClone(baseDir, pluginName) {
   if (!pluginName || /[\\/:]/.test(pluginName) || /^[. ]+$/.test(pluginName)) return { pluginName, ok: false, error: "Invalid plugin name" };
-  const pluginDir = import_path26.default.join(baseDir, "plugins", pluginName);
-  if (!import_fs23.default.existsSync(pluginDir)) {
+  const pluginDir = import_path24.default.join(baseDir, "plugins", pluginName);
+  if (!import_fs22.default.existsSync(pluginDir)) {
     return { pluginName, ok: true, skipped: "not-present" };
   }
-  if (!import_fs23.default.existsSync(import_path26.default.join(pluginDir, ".git"))) {
+  if (!import_fs22.default.existsSync(import_path24.default.join(pluginDir, ".git"))) {
     return { pluginName, ok: true, skipped: "no-git" };
   }
   try {
@@ -65457,11 +66463,11 @@ async function pullSubClone(baseDir, pluginName) {
   }
 }
 async function pullAllSubClones(baseDir) {
-  const pluginsDir = import_path26.default.join(baseDir, "plugins");
-  if (!import_fs23.default.existsSync(pluginsDir)) return [];
+  const pluginsDir = import_path24.default.join(baseDir, "plugins");
+  if (!import_fs22.default.existsSync(pluginsDir)) return [];
   let entries2 = [];
   try {
-    entries2 = import_fs23.default.readdirSync(pluginsDir, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith(".bridge-clone-")).map((e) => e.name);
+    entries2 = import_fs22.default.readdirSync(pluginsDir, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith(".bridge-clone-")).map((e) => e.name);
   } catch {
     return [];
   }
@@ -65474,9 +66480,9 @@ async function pullAllSubClones(baseDir) {
 async function syncPluginCacheFromSubClone(pluginName, marketplace, baseDir, revision3) {
   try {
     if (!revision3) throw new Error("Missing plugin revision");
-    const source = import_path26.default.join(baseDir, "plugins", pluginName);
-    const manifest = readJsonObject(import_path26.default.join(source, ".claude-plugin", "plugin.json"));
-    const market = manifest.version ? void 0 : readJsonObject(import_path26.default.join(baseDir, ".claude-plugin", "marketplace.json"));
+    const source = import_path24.default.join(baseDir, "plugins", pluginName);
+    const manifest = pluginManifestObject(source) ?? {};
+    const market = manifest.version ? void 0 : readJsonObject(findMarketplaceFile(baseDir) ?? "");
     const entry = market?.plugins?.find((p) => p.name === pluginName);
     const version2 = String(manifest.version ?? entry?.version ?? "1.0.0");
     const publication = await publishPlugin({ name: pluginName, marketplace, version: version2, source, preserveEnabled: true, update: { revision: revision3, manifest } });
@@ -65497,8 +66503,8 @@ async function pluginSource(pluginName, marketplace) {
     if (!result.dir) throw new Error(result.error ?? "Plugin source unavailable");
     return result.dir;
   }
-  const child = import_path27.default.join(root, pluginName);
-  return import_fs24.default.existsSync(child) ? child : root;
+  const child = import_path25.default.join(root, pluginName);
+  return import_fs23.default.existsSync(child) ? child : root;
 }
 function registerSourceHandlers(reloadMcp) {
   ipcMain.handle("plugins:get-source-path", async (_event, name, marketplace) => pluginSource(name, marketplace).catch(() => null));
@@ -65582,12 +66588,12 @@ function listMarketplaces() {
 }
 
 // ../packages/host/main/marketplace/clone.ts
-var import_fs25 = __toESM(require("fs"), 1);
+var import_fs24 = __toESM(require("fs"), 1);
 var import_os17 = __toESM(require("os"), 1);
-var import_path29 = __toESM(require("path"), 1);
+var import_path27 = __toESM(require("path"), 1);
 
 // ../packages/host/main/validators.ts
-var import_path28 = __toESM(require("path"), 1);
+var import_path26 = __toESM(require("path"), 1);
 var VALID_NAME = /^[A-Za-z0-9._-]{1,64}$/;
 var VALID_GIT_URL = /^(https?:\/\/|git@|ssh:\/\/|git:\/\/)[A-Za-z0-9._\-\/:@+%~]{4,512}(\.git)?$/;
 function assertValidName(s, field) {
@@ -65597,7 +66603,7 @@ function assertValidGitUrl(u) {
   if (typeof u !== "string" || !VALID_GIT_URL.test(u)) throw new Error("Invalid git URL");
 }
 function assertAbsolutePath(p, field) {
-  if (typeof p !== "string" || !import_path28.default.isAbsolute(p)) throw new Error(`Invalid ${field}: ${p}`);
+  if (typeof p !== "string" || !import_path26.default.isAbsolute(p)) throw new Error(`Invalid ${field}: ${p}`);
 }
 
 // ../packages/host/main/marketplace/clone.ts
@@ -65614,7 +66620,7 @@ async function cloneMarketplace({ name, rawInput, auth }) {
   if (SHORTFORM.test(input)) {
     sourceBlock = { source: "github", repo: input };
     cloneUrl = `https://github.com/${input}.git`;
-  } else if (import_path29.default.isAbsolute(input) && import_fs25.default.existsSync(input) && import_fs25.default.statSync(input).isDirectory()) {
+  } else if (import_path27.default.isAbsolute(input) && import_fs24.default.existsSync(input) && import_fs24.default.statSync(input).isDirectory()) {
     sourceBlock = { source: "directory", path: input };
     localPath = input;
   } else {
@@ -65622,7 +66628,7 @@ async function cloneMarketplace({ name, rawInput, auth }) {
     sourceBlock = { source: "git", url: input };
     cloneUrl = input;
   }
-  const installLocation = sourceBlock.source === "directory" ? localPath : import_path29.default.join(import_os17.default.homedir(), ".claude", "plugins", "marketplaces", name);
+  const installLocation = sourceBlock.source === "directory" ? localPath : import_path27.default.join(import_os17.default.homedir(), ".claude", "plugins", "marketplaces", name);
   const token = auth?.token?.trim() || "";
   const username = auth?.username?.trim() || "oauth2";
   const hasToken = Boolean(token && cloneUrl && /^https?:\/\//i.test(cloneUrl));
@@ -65679,9 +66685,10 @@ ${stdout}`
 }
 
 // ../packages/host/main/marketplace/refresh.ts
-var import_fs26 = __toESM(require("fs"), 1);
+var import_fs25 = __toESM(require("fs"), 1);
+init_page_events();
 async function refreshMarketplaceOnce(name, onPublish) {
-  if (!import_fs26.default.existsSync(knownMarketplacesPath())) return { ok: false, error: "known_marketplaces.json not found" };
+  if (!import_fs25.default.existsSync(knownMarketplacesPath())) return { ok: false, error: "known_marketplaces.json not found" };
   assertValidName(name, "marketplace name");
   const known = readKnownMarketplaces();
   const entry = known[name];
@@ -65747,7 +66754,7 @@ ${stderr}`
   }
 }
 async function refreshAllMarketplaces(window8, reloadPlugins, review) {
-  if (!import_fs26.default.existsSync(knownMarketplacesPath())) return { ok: true, results: [] };
+  if (!import_fs25.default.existsSync(knownMarketplacesPath())) return { ok: true, results: [] };
   const known = readKnownMarketplaces();
   const names = Object.keys(known).filter((n) => known[n]?.autoUpdate !== false);
   const results = [];
@@ -65766,7 +66773,7 @@ async function refreshAllMarketplaces(window8, reloadPlugins, review) {
     if (!outcome.ok) console.warn(`[marketplaces] ${name}: refresh failed \u2014 ${outcome.error ?? ""}`);
     results.push(outcome);
     if (window8 && !window8.isDestroyed()) {
-      window8.webContents.send("marketplaces:updated", {
+      emitPageEvent(window8.webContents, "marketplaces:updated", {
         name,
         ok: outcome.ok,
         ...outcome.error === void 0 ? {} : { error: outcome.error }
@@ -65784,11 +66791,11 @@ async function refreshAllMarketplaces(window8, reloadPlugins, review) {
 }
 
 // ../packages/host/main/marketplace/auth.ts
-var import_fs27 = __toESM(require("fs"), 1);
-var import_path30 = __toESM(require("path"), 1);
+var import_fs26 = __toESM(require("fs"), 1);
+var import_path28 = __toESM(require("path"), 1);
 async function setMarketplaceAuth(name, auth) {
   assertValidName(name, "marketplace name");
-  if (!import_fs27.default.existsSync(knownMarketplacesPath())) return { ok: false, error: "known_marketplaces.json not found" };
+  if (!import_fs26.default.existsSync(knownMarketplacesPath())) return { ok: false, error: "known_marketplaces.json not found" };
   let known;
   try {
     known = readKnownMarketplaces();
@@ -65825,7 +66832,7 @@ async function setMarketplaceAuth(name, auth) {
     lastUpdated: (/* @__PURE__ */ new Date()).toISOString()
   };
   writeKnownMarketplaces(known);
-  if (entry.installLocation && import_fs27.default.existsSync(import_path30.default.join(entry.installLocation, ".git"))) {
+  if (entry.installLocation && import_fs26.default.existsSync(import_path28.default.join(entry.installLocation, ".git"))) {
     try {
       await runGit(["remote", "set-url", "origin", newUrl], { cwd: entry.installLocation, timeoutMs: 15e3 });
     } catch (err) {
@@ -65837,17 +66844,16 @@ async function setMarketplaceAuth(name, auth) {
 }
 
 // ../packages/host/main/marketplace/remove.ts
-var import_fs28 = __toESM(require("fs"), 1);
+var import_fs27 = __toESM(require("fs"), 1);
 var import_os18 = __toESM(require("os"), 1);
-var import_path31 = __toESM(require("path"), 1);
-init_json_settings();
+var import_path29 = __toESM(require("path"), 1);
 function removeMarketplace(name) {
   assertValidName(name, "marketplace name");
   const known = readKnownMarketplaces();
   if (!Object.hasOwn(known, name)) return false;
   const entry = known[name];
-  const root = import_path31.default.join(import_os18.default.homedir(), ".claude", "plugins");
-  const installedFile = import_path31.default.join(root, "installed_plugins.json");
+  const root = import_path29.default.join(import_os18.default.homedir(), ".claude", "plugins");
+  const installedFile = import_path29.default.join(root, "installed_plugins.json");
   const data = readJsonObject(installedFile);
   const rows = data.plugins === void 0 ? {} : data.plugins;
   if (!rows || typeof rows !== "object" || Array.isArray(rows)) throw new Error("Invalid plugin registry");
@@ -65856,7 +66862,7 @@ function removeMarketplace(name) {
   const retained = /* @__PURE__ */ new Set();
   const identity2 = (dir) => process.platform === "win32" ? dir.toLowerCase() : dir;
   function retain(dir) {
-    for (let current2 = import_path31.default.resolve(dir); !retained.has(identity2(current2)); current2 = import_path31.default.dirname(current2)) {
+    for (let current2 = import_path29.default.resolve(dir); !retained.has(identity2(current2)); current2 = import_path29.default.dirname(current2)) {
       retained.add(identity2(current2));
     }
   }
@@ -65874,8 +66880,8 @@ function removeMarketplace(name) {
   for (const other of Object.values(known)) {
     if (other.installLocation) retain(other.installLocation);
   }
-  const clone = import_path31.default.join(root, "marketplaces", name);
-  if (["git", "github"].includes(String(entry.source?.source)) && entry.installLocation === clone && [root, import_path31.default.dirname(clone), clone].every((dir) => import_fs28.default.lstatSync(dir, { throwIfNoEntry: false })?.isDirectory())) {
+  const clone = import_path29.default.join(root, "marketplaces", name);
+  if (["git", "github"].includes(String(entry.source?.source)) && entry.installLocation === clone && [root, import_path29.default.dirname(clone), clone].every((dir) => import_fs27.default.lstatSync(dir, { throwIfNoEntry: false })?.isDirectory())) {
     candidates.add(clone);
   }
   const changed2 = Object.keys(keep).length !== Object.keys(rows).length;
@@ -65887,15 +66893,15 @@ function removeMarketplace(name) {
     throw error;
   }
   for (const dir of candidates) {
-    if (!retained.has(identity2(import_path31.default.resolve(dir)))) import_fs28.default.rmSync(dir, { recursive: true, force: true });
+    if (!retained.has(identity2(import_path29.default.resolve(dir)))) import_fs27.default.rmSync(dir, { recursive: true, force: true });
   }
   return changed2;
 }
 
 // ../packages/host/main/marketplace/autoupdate.ts
-var import_fs29 = __toESM(require("fs"), 1);
+var import_fs28 = __toESM(require("fs"), 1);
 function setMarketplaceAutoUpdate(name, autoUpdate) {
-  if (!import_fs29.default.existsSync(knownMarketplacesPath())) return { ok: false, error: "no known_marketplaces.json" };
+  if (!import_fs28.default.existsSync(knownMarketplacesPath())) return { ok: false, error: "no known_marketplaces.json" };
   assertValidName(name, "marketplace name");
   try {
     const known = readKnownMarketplaces();
@@ -65974,6 +66980,7 @@ init_ui_tools();
 init_toast_window();
 
 // ../packages/host/main/mcp/content-catalog.ts
+var import_node_crypto23 = require("node:crypto");
 function toolScopePart(value2) {
   return value2.trim().replace(/[^a-zA-Z0-9_-]/g, "_") || "server";
 }
@@ -65981,6 +66988,13 @@ function contentScope(config) {
   return config.sourceType === "plugin" && config.pluginName ? `plugin_${toolScopePart(config.pluginName)}_${toolScopePart(config.pluginServerName ?? config.name)}` : toolScopePart(config.name);
 }
 function exposedToolName(state, raw) {
+  const name = primaryToolName(state, raw);
+  if (!state.sharedToolNames?.has(name) && !/^connector_.*_[a-f0-9]{10}__/.test(name)) return name;
+  const scope = contentScope(state.config).replace(/_+/g, "_").slice(0, 16);
+  const key2 = (0, import_node_crypto23.createHash)("sha256").update(state.config.name).digest("hex").slice(0, 10);
+  return `connector_${scope}_${key2}__${name}`;
+}
+function primaryToolName(state, raw) {
   const { config } = state;
   return config.sourceType === "plugin" && config.pluginName ? contentScope(config) + "__" + raw : raw;
 }
@@ -66056,21 +67070,50 @@ function publishedPrompt(servers, name) {
   }
 }
 
+// ../packages/host/main/mcp/start-report.ts
+var REASON_CHARS = 300;
+function beginStart(state) {
+  const stdio = state.config.type === "stdio" || !state.config.type;
+  state.start = { stage: stdio ? "spawn" : "initialize" };
+}
+function reachStage(state, stage) {
+  state.start = { stage };
+}
+function failStart(state, error) {
+  const message = error instanceof Error ? error.message : String(error);
+  const detail = state.permanentFailure ?? state.start?.lastStderr;
+  const reason = detail && !message.includes(detail) ? `${message}: ${detail}` : message;
+  state.start = { ...state.start, stage: state.start?.stage ?? "spawn", failed: reason.slice(0, REASON_CHARS) };
+}
+function startReport(state, cachedTools) {
+  const start = state.start;
+  const pluginId = state.config.pluginId;
+  return {
+    id: state.config.id,
+    name: state.config.name,
+    ...pluginId ? { pluginId } : {},
+    stage: start?.stage ?? "spawn",
+    ok: !start || !start.failed && (start.stage !== "ready" || state.status === "connected"),
+    ...start?.failed ? { reason: start.failed } : {},
+    tools: start ? state.tools.length : cachedTools ?? 0
+  };
+}
+
 // ../packages/host/main/mcp/manager.ts
 var import_crypto11 = require("crypto");
-var import_path35 = __toESM(require("path"), 1);
+var import_path33 = __toESM(require("path"), 1);
 var import_os22 = __toESM(require("os"), 1);
 
 // ../packages/host/main/mcp/state-persistence.ts
-var import_path32 = __toESM(require("path"), 1);
-var import_fs30 = __toESM(require("fs"), 1);
+var import_path30 = __toESM(require("path"), 1);
+var import_fs29 = __toESM(require("fs"), 1);
 var import_os19 = __toESM(require("os"), 1);
 init_bridge_state();
 var McpLegacyStore = class {
   constructor(file) {
     this.file = file;
     try {
-      this.data = JSON.parse(import_fs30.default.readFileSync(this.file, "utf8"));
+      this.data = JSON.parse(import_fs29.default.readFileSync(this.file, "utf8"));
       if (!Array.isArray(this.data.mcpServers)) this.data.mcpServers = [];
     } catch {
       this.data = { mcpServers: [] };
@@ -66084,10 +67127,10 @@ var McpLegacyStore = class {
   set(key2, value2) {
     this.data[key2] = value2;
     try {
-      import_fs30.default.mkdirSync(import_path32.default.dirname(this.file), { recursive: true });
+      import_fs29.default.mkdirSync(import_path30.default.dirname(this.file), { recursive: true });
       const tmp = `${this.file}.tmp`;
-      import_fs30.default.writeFileSync(tmp, JSON.stringify(this.data, null, 2), "utf8");
-      import_fs30.default.renameSync(tmp, this.file);
+      import_fs29.default.writeFileSync(tmp, JSON.stringify(this.data, null, 2), "utf8");
+      import_fs29.default.renameSync(tmp, this.file);
     } catch {
     }
   }
@@ -66112,24 +67155,33 @@ function configToClaudeJsonEntry(config) {
   return entry;
 }
 async function mutateClaudeJson(mutate) {
-  const claudeJsonPath = import_path32.default.join(import_os19.default.homedir(), ".claude.json");
+  const claudeJsonPath = import_path30.default.join(import_os19.default.homedir(), ".claude.json");
   let parsed = {};
   try {
-    const raw = await import_fs30.default.promises.readFile(claudeJsonPath, "utf-8");
+    const raw = await import_fs29.default.promises.readFile(claudeJsonPath, "utf-8");
     parsed = JSON.parse(raw);
-  } catch {
+  } catch (error) {
+    if (error.code !== "ENOENT") throw new Error("Cannot safely read ~/.claude.json");
   }
-  if (!parsed || typeof parsed !== "object") parsed = {};
-  if (!parsed.mcpServers || typeof parsed.mcpServers !== "object") parsed.mcpServers = {};
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("Invalid ~/.claude.json");
+  if (parsed.mcpServers === void 0) parsed.mcpServers = {};
+  if (!parsed.mcpServers || typeof parsed.mcpServers !== "object" || Array.isArray(parsed.mcpServers))
+    throw new Error("Invalid mcpServers in ~/.claude.json");
   mutate(parsed.mcpServers, parsed);
-  await import_fs30.default.promises.writeFile(claudeJsonPath, JSON.stringify(parsed, null, 2), "utf-8");
+  await import_fs29.default.promises.writeFile(claudeJsonPath, JSON.stringify(parsed, null, 2), "utf-8");
 }
 function loadToolSchemaCache() {
   try {
     const toolSchemaCacheFile = bridgeStatePath("mcp-tool-schemas.json");
-    const parsed = JSON.parse(import_fs30.default.readFileSync(toolSchemaCacheFile, "utf8"));
+    const parsed = JSON.parse(import_fs29.default.readFileSync(toolSchemaCacheFile, "utf8"));
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-      return parsed;
+      const valid = /* @__PURE__ */ Object.create(null);
+      for (const [key2, tools] of Object.entries(parsed)) {
+        if (Array.isArray(tools) && tools.length && tools.every(
+          (t) => t && typeof t.name === "string" && t.name.trim() && typeof t.description === "string" && t.inputSchema && typeof t.inputSchema === "object" && !Array.isArray(t.inputSchema)
+        )) valid[key2] = tools;
+      }
+      return valid;
     }
   } catch {
   }
@@ -66138,24 +67190,24 @@ function loadToolSchemaCache() {
 function saveToolSchemaCache(cache2) {
   try {
     const toolSchemaCacheFile = bridgeStatePath("mcp-tool-schemas.json");
-    import_fs30.default.mkdirSync(import_path32.default.dirname(toolSchemaCacheFile), { recursive: true });
+    import_fs29.default.mkdirSync(import_path30.default.dirname(toolSchemaCacheFile), { recursive: true });
     const tmp = `${toolSchemaCacheFile}.tmp`;
-    import_fs30.default.writeFileSync(tmp, JSON.stringify(cache2, null, 2), "utf8");
-    import_fs30.default.renameSync(tmp, toolSchemaCacheFile);
+    import_fs29.default.writeFileSync(tmp, JSON.stringify(cache2, null, 2), "utf8");
+    import_fs29.default.renameSync(tmp, toolSchemaCacheFile);
   } catch {
   }
 }
 
 // ../packages/host/main/mcp/oauth-store.ts
-var import_fs31 = __toESM(require("fs"), 1);
-var import_path33 = __toESM(require("path"), 1);
+var import_fs30 = __toESM(require("fs"), 1);
+var import_path31 = __toESM(require("path"), 1);
 var import_os20 = __toESM(require("os"), 1);
 var import_crypto8 = __toESM(require("crypto"), 1);
 init_host_compat();
-var CREDS_PATH = import_path33.default.join(import_os20.default.homedir(), ".claude", ".credentials.json");
+var CREDS_PATH = import_path31.default.join(import_os20.default.homedir(), ".claude", ".credentials.json");
 function readCreds() {
   try {
-    const raw = import_fs31.default.readFileSync(CREDS_PATH, "utf-8");
+    const raw = import_fs30.default.readFileSync(CREDS_PATH, "utf-8");
     const parsed = JSON.parse(raw);
     if (parsed && typeof parsed === "object") return parsed;
   } catch {
@@ -66163,10 +67215,10 @@ function readCreds() {
   return {};
 }
 function writeCreds(data) {
-  import_fs31.default.mkdirSync(import_path33.default.dirname(CREDS_PATH), { recursive: true });
-  import_fs31.default.writeFileSync(CREDS_PATH, JSON.stringify(data, null, 2), "utf-8");
+  import_fs30.default.mkdirSync(import_path31.default.dirname(CREDS_PATH), { recursive: true });
+  import_fs30.default.writeFileSync(CREDS_PATH, JSON.stringify(data, null, 2), "utf-8");
   try {
-    import_fs31.default.chmodSync(CREDS_PATH, 384);
+    import_fs30.default.chmodSync(CREDS_PATH, 384);
   } catch {
   }
 }
@@ -66233,10 +67285,10 @@ function deleteTokens(serverUrl) {
   writeCreds(creds);
 }
 function migrateLegacyStore(resolver) {
-  const legacyPath = import_path33.default.join(app.getPath("userData"), "mcp-oauth-tokens.json");
+  const legacyPath = import_path31.default.join(app.getPath("userData"), "mcp-oauth-tokens.json");
   let raw;
   try {
-    raw = import_fs31.default.readFileSync(legacyPath, "utf-8");
+    raw = import_fs30.default.readFileSync(legacyPath, "utf-8");
   } catch {
     return 0;
   }
@@ -66275,7 +67327,7 @@ function migrateLegacyStore(resolver) {
     moved++;
   }
   try {
-    import_fs31.default.renameSync(legacyPath, legacyPath + ".migrated");
+    import_fs30.default.renameSync(legacyPath, legacyPath + ".migrated");
   } catch {
   }
   return moved;
@@ -66283,6 +67335,7 @@ function migrateLegacyStore(resolver) {
 
 // ../packages/host/main/mcp/oauth-bridge.ts
 init_oauth_flow();
+init_oauth_resource();
 function buildTokenCtx(state) {
   if (!state?.config.url) return null;
   return {
@@ -66358,7 +67411,9 @@ async function doRefreshTokens(state) {
       metadata.token_endpoint,
       state.config.oauth.clientId,
       current2.refresh_token,
-      state.config.oauth.clientSecret
+      state.config.oauth.clientSecret,
+      fetch,
+      canonicalResource(state.config.url)
     );
     const next = {
       ...current2,
@@ -66381,9 +67436,11 @@ var import_ws2 = __toESM(require_ws(), 1);
 
 // ../packages/host/main/mcp/discovery.ts
 var import_crypto9 = require("crypto");
-var import_path34 = __toESM(require("path"), 1);
-var import_fs32 = __toESM(require("fs"), 1);
+var import_path32 = __toESM(require("path"), 1);
+var import_fs31 = __toESM(require("fs"), 1);
 var import_os21 = __toESM(require("os"), 1);
+init_plugin_manifest();
+init_manifest_file();
 init_plugin_helpers();
 function resolveEnvVars(value2) {
   return value2.replace(/\$\{([^}:]+)(?::-([^}]*))?\}/g, (_m, name, fallback) => {
@@ -66395,25 +67452,25 @@ function resolveEnvVars(value2) {
 function expandHome(value2) {
   if (value2 === "~") return import_os21.default.homedir();
   if (value2.startsWith("~/") || value2.startsWith("~\\")) {
-    return import_path34.default.join(import_os21.default.homedir(), value2.slice(2));
+    return import_path32.default.join(import_os21.default.homedir(), value2.slice(2));
   }
   return value2;
 }
 function parseMcpJson(parsed, sourcePath, pluginId) {
   const configs = [];
   const root = parsed.mcpServers ?? parsed;
-  let pluginRoot = import_path34.default.dirname(sourcePath);
-  if (import_path34.default.basename(pluginRoot) === ".claude-plugin") {
-    pluginRoot = import_path34.default.dirname(pluginRoot);
+  let pluginRoot = import_path32.default.dirname(sourcePath);
+  if (PLUGIN_MANIFEST_CANDIDATES.some((c) => c.path.includes("/") && c.path.split("/")[0] === import_path32.default.basename(pluginRoot))) {
+    pluginRoot = import_path32.default.dirname(pluginRoot);
   }
   const userConfig = pluginId ? loadPluginOptions(pluginId) : null;
-  const pluginDataDir = pluginId ? import_path34.default.join(import_os21.default.homedir(), ".claude", "plugins", "data", pluginId.replace(/[^a-zA-Z0-9\-_]/g, "-")) : null;
+  const pluginDataDir = pluginId ? import_path32.default.join(import_os21.default.homedir(), ".claude", "plugins", "data", pluginId.replace(/[^a-zA-Z0-9\-_]/g, "-")) : null;
   let dataDirEnsured = false;
   const ensureDataDir = () => {
     if (!pluginDataDir) return null;
     if (!dataDirEnsured) {
       try {
-        import_fs32.default.mkdirSync(pluginDataDir, { recursive: true });
+        import_fs31.default.mkdirSync(pluginDataDir, { recursive: true });
       } catch {
       }
       dataDirEnsured = true;
@@ -66473,15 +67530,15 @@ async function loadMarketplaceDescriptionsAsync(pluginsDir) {
   const descriptions = /* @__PURE__ */ new Map();
   let marketplaces;
   try {
-    marketplaces = await import_fs32.default.promises.readdir(pluginsDir);
+    marketplaces = await import_fs31.default.promises.readdir(pluginsDir);
   } catch {
     return descriptions;
   }
   await Promise.allSettled(marketplaces.map(async (marketplace) => {
-    const manifestPath = import_path34.default.join(pluginsDir, marketplace, ".claude-plugin", "marketplace.json");
+    const manifestPath = findMarketplaceFile(import_path32.default.join(pluginsDir, marketplace)) ?? "";
     let raw;
     try {
-      raw = await import_fs32.default.promises.readFile(manifestPath, "utf-8");
+      raw = await import_fs31.default.promises.readFile(manifestPath, "utf-8");
     } catch {
       return;
     }
@@ -66507,10 +67564,10 @@ async function discoverPluginConfigs(pluginsDir) {
   ]);
   const nested = await Promise.all(plugins.map(async ({ name, marketplace, installPath }) => {
     const sources = [];
-    const mcpJson = import_path34.default.join(installPath, ".mcp.json");
-    const mcpRaw = await import_fs32.default.promises.readFile(mcpJson, "utf-8").catch(() => null);
+    const mcpJson = import_path32.default.join(installPath, ".mcp.json");
+    const mcpRaw = await import_fs31.default.promises.readFile(mcpJson, "utf-8").catch(() => null);
     if (mcpRaw !== null) sources.push({ path: mcpJson, raw: mcpRaw });
-    const manifestJson = import_path34.default.join(installPath, ".claude-plugin", "plugin.json");
+    const manifestJson = findPluginManifest(installPath)?.file ?? import_path32.default.join(installPath, ".claude-plugin", "plugin.json");
     const effectiveManifest = await readEffectivePluginManifest(installPath, name, marketplace);
     let manifestDescription;
     try {
@@ -66525,13 +67582,13 @@ async function discoverPluginConfigs(pluginsDir) {
             console.warn(`[MCP] ${name}: .mcpb bundles not supported (${item})`);
             continue;
           }
-          const resolved = import_path34.default.resolve(installPath, item);
-          const relative = import_path34.default.relative(installPath, resolved);
-          if (relative === ".." || relative.startsWith(".." + import_path34.default.sep) || import_path34.default.isAbsolute(relative)) {
+          const resolved = import_path32.default.resolve(installPath, item);
+          const relative = import_path32.default.relative(installPath, resolved);
+          if (relative === ".." || relative.startsWith(".." + import_path32.default.sep) || import_path32.default.isAbsolute(relative)) {
             console.warn(`[MCP] ${name}: refusing config path outside plugin root (${item})`);
             continue;
           }
-          const raw = await import_fs32.default.promises.readFile(resolved, "utf-8").catch(() => null);
+          const raw = await import_fs31.default.promises.readFile(resolved, "utf-8").catch(() => null);
           if (raw !== null) sources.push({ path: resolved, raw });
         } else if (item && typeof item === "object" && !Array.isArray(item)) {
           sources.push({ path: manifestJson, raw: JSON.stringify({ mcpServers: item }) });
@@ -66569,10 +67626,10 @@ async function discoverPluginConfigs(pluginsDir) {
 async function discoverProjectConfigs(projectRoots) {
   const roots = [...projectRoots];
   const nested = await Promise.all(roots.map(async (root) => {
-    const mcpJson = import_path34.default.join(root, ".mcp.json");
+    const mcpJson = import_path32.default.join(root, ".mcp.json");
     let raw;
     try {
-      raw = await import_fs32.default.promises.readFile(mcpJson, "utf-8");
+      raw = await import_fs31.default.promises.readFile(mcpJson, "utf-8");
     } catch {
       return [];
     }
@@ -66586,19 +67643,19 @@ async function discoverProjectConfigs(projectRoots) {
     for (const config of configs) {
       config.sourceType = "project";
       config.projectRoot = root;
-      config.description = `From ${import_path34.default.basename(root)}/.mcp.json`;
+      config.description = `From ${import_path32.default.basename(root)}/.mcp.json`;
     }
     return configs;
   }));
   return nested.flat();
 }
 async function discoverFromClaudeJsonAsync(claudeDir) {
-  const claudeJsonPath = import_path34.default.join(claudeDir, ".claude.json");
-  const homeClaudeJson = import_path34.default.join(import_os21.default.homedir(), ".claude.json");
+  const claudeJsonPath = import_path32.default.join(claudeDir, ".claude.json");
+  const homeClaudeJson = import_path32.default.join(import_os21.default.homedir(), ".claude.json");
   const collected = [];
   const reads = await Promise.all([claudeJsonPath, homeClaudeJson].map(async (jsonPath) => {
     try {
-      return { path: jsonPath, raw: await import_fs32.default.promises.readFile(jsonPath, "utf-8") };
+      return { path: jsonPath, raw: await import_fs31.default.promises.readFile(jsonPath, "utf-8") };
     } catch {
       return null;
     }
@@ -66626,7 +67683,7 @@ async function discoverFromClaudeJsonAsync(claudeDir) {
         autoDiscovered: true,
         sourcePath: r.path,
         sourceType: "claude-config",
-        description: `From ${import_path34.default.basename(r.path)}`
+        description: `From ${import_path32.default.basename(r.path)}`
       };
       if (serverType === "http" || serverType === "sse" || serverType === "ws") {
         config.url = typeof e.url === "string" ? resolveEnvVars(e.url) : e.url;
@@ -66718,9 +67775,9 @@ function withProgressToken(method, requestId, params) {
   return { ...params, _meta: { ...meta, progressToken: requestId } };
 }
 function rejectPendingMcpRequests(state, error) {
-  for (const pending5 of state.pendingRequests.values()) {
-    if (pending5.timer) clearTimeout(pending5.timer);
-    pending5.reject(error);
+  for (const pending6 of state.pendingRequests.values()) {
+    if (pending6.timer) clearTimeout(pending6.timer);
+    pending6.reject(error);
   }
   state.pendingRequests.clear();
   state.elicitations?.forEach((cancel) => cancel());
@@ -66775,14 +67832,14 @@ function awaitMcpReply(state, requestId, options) {
   });
 }
 function noteMcpActivity(state) {
-  for (const pending5 of [...state.pendingRequests.values()]) pending5.onProgress?.();
+  for (const pending6 of [...state.pendingRequests.values()]) pending6.onProgress?.();
 }
 function noteMcpProgress(state, progressToken) {
   if (typeof progressToken !== "number") return;
-  const pending5 = state.pendingRequests.get(progressToken);
-  if (pending5?.progressToken !== progressToken) return;
-  pending5.onProgress?.();
-  pending5.reportProgress?.();
+  const pending6 = state.pendingRequests.get(progressToken);
+  if (pending6?.progressToken !== progressToken) return;
+  pending6.onProgress?.();
+  pending6.reportProgress?.();
 }
 function endMcpStream(ctx, id, state, error) {
   rejectPendingMcpRequests(state, error);
@@ -66798,6 +67855,94 @@ function endMcpStream(ctx, id, state, error) {
   ctx.notifyChanged();
   ctx.onToolsChanged?.();
   ctx.onUnexpectedDisconnect?.(id, error.message);
+}
+
+// ../packages/contracts/mcp-revisions.ts
+var MCP_HANDSHAKE_REVISIONS = ["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"];
+var MCP_STATELESS_REVISIONS = ["2026-07-28"];
+var MCP_OLDEST_REVISION = "2024-11-05";
+var MCP_HTTP_VERSION_HEADER_SINCE = "2025-06-18";
+var MCP_CLIENT_STATELESS_REVISIONS = MCP_STATELESS_REVISIONS;
+var MCP_CLIENT_STATELESS_OFFER = "2026-07-28";
+var MCP_CLIENT_REVISIONS = MCP_HANDSHAKE_REVISIONS;
+var MCP_CLIENT_OFFER = "2025-11-25";
+function isMcpStatelessRevision(value2) {
+  return MCP_STATELESS_REVISIONS.includes(value2);
+}
+function mcpRevisionAtLeast(revision3, floor) {
+  return revision3 >= floor;
+}
+function acceptMcpInitialize(server, answered, offered = MCP_CLIENT_OFFER) {
+  if (answered === void 0 || answered === null) return { ok: true, revision: MCP_OLDEST_REVISION };
+  if (MCP_CLIENT_REVISIONS.includes(answered)) return { ok: true, revision: answered };
+  const shown = typeof answered === "string" ? answered.slice(0, 64) : String(JSON.stringify(answered)).slice(0, 64);
+  return {
+    ok: false,
+    refusal: {
+      kind: "mcp-revision-refused",
+      server,
+      offered,
+      answered: shown,
+      supported: MCP_CLIENT_REVISIONS,
+      message: `MCP server "${server}" answered protocol ${shown}; this client offered ${offered} and speaks ${MCP_CLIENT_REVISIONS.join(", ")}.`
+    }
+  };
+}
+function pickMcpStatelessRevision(server, supported2, offered = MCP_CLIENT_STATELESS_OFFER) {
+  const listed = Array.isArray(supported2) ? supported2.filter((value2) => typeof value2 === "string") : [];
+  const revision3 = [...MCP_CLIENT_STATELESS_REVISIONS].reverse().find((candidate) => listed.includes(candidate));
+  if (revision3) return { ok: true, revision: revision3 };
+  const speaks = [...MCP_CLIENT_REVISIONS, ...MCP_CLIENT_STATELESS_REVISIONS];
+  const shown = listed.join(", ").slice(0, 128) || "none";
+  return {
+    ok: false,
+    handshake: listed.some((value2) => MCP_CLIENT_REVISIONS.includes(value2)),
+    refusal: {
+      kind: "mcp-revision-refused",
+      server,
+      offered,
+      answered: shown,
+      supported: speaks,
+      message: `MCP server "${server}" supports protocol ${shown}; this client offered ${offered} and speaks ${speaks.join(", ")}.`
+    }
+  };
+}
+
+// ../packages/host/main/mcp/transports/handshake.ts
+var MCP_CLIENT_INFO = { name: "open-claude-bridge", version: "4.0.0" };
+var MCP_CLIENT_CAPABILITIES = { elicitation: {} };
+function initializeRequest(requestId) {
+  return {
+    jsonrpc: "2.0",
+    id: requestId,
+    method: "initialize",
+    params: { protocolVersion: MCP_CLIENT_OFFER, capabilities: MCP_CLIENT_CAPABILITIES, clientInfo: MCP_CLIENT_INFO }
+  };
+}
+var McpRevisionError = class extends Error {
+  constructor(refusal) {
+    super(refusal.message);
+    this.refusal = refusal;
+  }
+  refusal;
+  name = "McpRevisionError";
+};
+function acceptInitialize(ctx, id, transport, result) {
+  const state = ctx.servers.get(id);
+  const accepted = acceptMcpInitialize(state.config.name, result?.protocolVersion);
+  if (!accepted.ok) {
+    state.revisionRefusal = accepted.refusal;
+    state.permanentFailure = accepted.refusal.message;
+    ctx.appendLog(id, "error", `[${transport}] ${accepted.refusal.message}`);
+    throw new McpRevisionError(accepted.refusal);
+  }
+  reachStage(state, "tools");
+  state.protocolVersion = accepted.revision;
+  state.revisionRefusal = void 0;
+  state.capabilities = result?.capabilities ?? {};
+  const info = result?.serverInfo;
+  const server = info?.name ? `server "${info.name}" v${info.version ?? "?"}, ` : "";
+  ctx.appendLog(id, "info", `[${transport}] \u2190 initialize ok: ${server}protocol ${accepted.revision} (offered ${MCP_CLIENT_OFFER})`);
 }
 
 // ../packages/host/main/mcp/transports/ws.ts
@@ -66851,18 +67996,7 @@ async function connectWs(ctx, id) {
     });
   });
   ctx.appendLog(id, "info", "[ws] \u2192 initialize");
-  const initResult = await wsJsonRpc(ctx, id, {
-    jsonrpc: "2.0",
-    id: state.nextRequestId++,
-    method: "initialize",
-    params: {
-      protocolVersion: "2024-11-05",
-      capabilities: { sampling: {}, elicitation: {} },
-      clientInfo: { name: "open-claude-bridge", version: "4.0.0" }
-    }
-  });
-  state.capabilities = initResult?.capabilities ?? {};
-  ctx.appendLog(id, "info", initResult?.serverInfo?.name ? `[ws] \u2190 initialize ok: server "${initResult.serverInfo.name}" v${initResult.serverInfo.version ?? "?"}` : "[ws] \u2190 initialize ok");
+  acceptInitialize(ctx, id, "ws", await wsJsonRpc(ctx, id, initializeRequest(state.nextRequestId++)));
   state.ws.send(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }));
   ctx.appendLog(id, "info", "[ws] \u2192 tools/list");
   const tools = await collectMcpList((method, params) => wsJsonRpc(ctx, id, {
@@ -66885,7 +68019,7 @@ async function callWsTool(ctx, id, toolName, input) {
       method: "tools/call",
       params: { name: toolName, arguments: input }
     });
-    return externalToolResult(result);
+    return externalToolResult(result, state.toolSchemas.get(toolName));
   } catch (err) {
     return errorResult(err instanceof Error ? err.message : String(err));
   }
@@ -66930,7 +68064,7 @@ async function wsJsonRpc(ctx, id, body) {
 
 // ../packages/host/main/mcp/transports/sse-events.ts
 var MAX_EVENT_BYTES = 16 * 1024 * 1024;
-async function* sseEvents(response) {
+async function* sseEvents(response, cursor) {
   if (!response.body) throw new Error("Missing MCP event stream");
   const reader = response.body.getReader();
   const decoder2 = new TextDecoder();
@@ -66945,13 +68079,13 @@ async function* sseEvents(response) {
     while (!ended) {
       const chunk = await reader.read();
       ended = chunk.done;
-      const text4 = ended ? decoder2.decode() + "\n\n" : decoder2.decode(chunk.value, { stream: true });
+      const text5 = ended ? decoder2.decode() + "\n\n" : decoder2.decode(chunk.value, { stream: true });
       let start = 0;
-      for (const match of text4.matchAll(/[\r\n]/g)) {
+      for (const match of text5.matchAll(/[\r\n]/g)) {
         const end = match.index;
         const skip2 = afterCR && end === start && match[0] === "\n";
         afterCR = match[0] === "\r";
-        const part = text4.slice(start, end);
+        const part = text5.slice(start, end);
         start = end + 1;
         if (skip2) continue;
         size += Buffer.byteLength(part) + 1;
@@ -66970,14 +68104,16 @@ async function* sseEvents(response) {
         const name = colon < 0 ? field : field.slice(0, colon);
         const value2 = colon < 0 ? "" : field.slice(colon + (field[colon + 1] === " " ? 2 : 1));
         if (name === "event") event = value2;
+        if (name === "id" && cursor && !value2.includes("\0")) cursor.id = value2;
+        if (name === "retry" && cursor && /^\d+$/.test(value2)) cursor.retryMs = Number(value2);
         if (name === "data") {
           data += (hasData ? "\n" : "") + value2;
           hasData = true;
         }
       }
-      if (start < text4.length) {
+      if (start < text5.length) {
         afterCR = false;
-        const tail3 = text4.slice(start);
+        const tail3 = text5.slice(start);
         size += Buffer.byteLength(tail3);
         if (size > MAX_EVENT_BYTES) throw new Error("MCP SSE event exceeds size limit");
         line += tail3;
@@ -66988,6 +68124,274 @@ async function* sseEvents(response) {
     });
     reader.releaseLock();
   }
+}
+
+// ../packages/host/main/mcp/server-elicitation.ts
+var import_crypto10 = require("crypto");
+init_elicitation_callers();
+init_page_events();
+var CANCELLED = /* @__PURE__ */ Symbol("cancelled MCP request");
+function relayed(state, params, signal) {
+  const caller = callerOf((name) => state.tools.some((raw) => exposedToolName(state, raw) === name));
+  if (!caller) return void 0;
+  const stopper = new AbortController();
+  const stop = () => stopper.abort();
+  signal.addEventListener("abort", stop, { once: true });
+  caller.ended.addEventListener("abort", stop, { once: true });
+  const release = () => {
+    caller.release();
+    signal.removeEventListener("abort", stop);
+  };
+  const url = params?.mode === "url";
+  const answer = relayToTab(caller.tabId, {
+    serverName: state.config.name,
+    mode: url ? "url" : "form",
+    message: typeof params?.message === "string" ? params.message : "",
+    ...url ? { url: params?.url } : params?.requestedSchema ? { requestedSchema: params.requestedSchema } : {},
+    ...typeof params?.elicitationId === "string" ? { elicitationId: params.elicitationId } : {}
+  }, stopper.signal);
+  if (!answer) release();
+  return answer?.finally(release);
+}
+function elicit(ctx, serverId, state, msg, signal) {
+  const pending6 = state.elicitations ??= /* @__PURE__ */ new Map();
+  const id = msg.id;
+  if (pending6.has(id) || signal?.aborted) return Promise.resolve(CANCELLED);
+  return new Promise((resolve2) => {
+    const requestId = (0, import_crypto10.randomUUID)();
+    const channel = `mcp-elicitation-response:${requestId}`;
+    const relay = new AbortController();
+    let detach;
+    let timer;
+    const cancel = () => settle(CANCELLED);
+    function settle(value2) {
+      if (pending6.get(id) !== cancel) return;
+      pending6.delete(id);
+      signal?.removeEventListener("abort", cancel);
+      if (timer) clearTimeout(timer);
+      relay.abort();
+      if (detach) {
+        try {
+          detach();
+        } catch {
+        }
+        try {
+          emitPageEvent(ctx.window.webContents, "mcp-elicitation-resolved", requestId);
+        } catch {
+        }
+      }
+      if (value2 !== CANCELLED) noteMcpActivity(state);
+      resolve2(value2);
+    }
+    pending6.set(id, cancel);
+    signal?.addEventListener("abort", cancel, { once: true });
+    noteMcpActivity(state);
+    const answer = relayed(state, msg.params, relay.signal);
+    if (answer) {
+      timer = setTimeout(() => settle({ action: "cancel" }), MCP_ELICITATION_TIMEOUT_MS);
+      timer.unref?.();
+      void answer.then(settle);
+      return;
+    }
+    const dismiss = () => settle({ action: "dismiss" });
+    void Promise.resolve().then(() => (init_host_compat(), host_compat_exports)).then(({ ipcMain: ipcMain2 }) => {
+      if (pending6.get(id) !== cancel || ctx.servers.get(serverId) !== state) return cancel();
+      const listener = (_event, payload) => settle(payload);
+      ipcMain2.on(channel, listener);
+      detach = () => ipcMain2.removeListener(channel, listener);
+      timer = setTimeout(dismiss, MCP_ELICITATION_TIMEOUT_MS);
+      timer.unref?.();
+      emitPageEvent(ctx.window.webContents, "mcp-elicitation-request", {
+        requestId,
+        serverId,
+        serverName: state.config.name,
+        message: msg.params?.message,
+        requestedSchema: msg.params?.requestedSchema
+      });
+    }).catch(dismiss);
+  });
+}
+
+// ../packages/host/main/mcp/server-message-handlers.ts
+init_page_events();
+function handleServerMessage2(ctx, serverId, msg, sendResponse, signal) {
+  const state = ctx.servers.get(serverId);
+  if (!state) return;
+  if (msg.id !== void 0 && typeof msg.method === "string") {
+    handleServerRequest(ctx, serverId, msg, signal).then((result) => {
+      if (result === CANCELLED) return;
+      sendResponse({ jsonrpc: "2.0", id: msg.id, result });
+    }).catch((err) => {
+      sendResponse({ jsonrpc: "2.0", id: msg.id, error: { code: -32603, message: err instanceof Error ? err.message : String(err) } });
+    });
+    return;
+  }
+  if (msg.id === void 0 && typeof msg.method === "string") {
+    handleServerNotification(ctx, serverId, msg);
+    return;
+  }
+  if (msg.id !== void 0) {
+    const pending6 = state.pendingRequests.get(msg.id);
+    if (pending6) {
+      state.pendingRequests.delete(msg.id);
+      if (pending6.timer) clearTimeout(pending6.timer);
+      pending6.resolve(msg);
+    }
+  }
+}
+async function handleServerRequest(ctx, serverId, msg, signal) {
+  const method = msg.method;
+  const state = ctx.servers.get(serverId);
+  if (method === "elicitation/create") {
+    return elicit(ctx, serverId, state, msg, signal);
+  }
+  if (method === "sampling/createMessage") {
+    throw new Error("sampling/createMessage is not implemented by open-claude-bridge");
+  }
+  if (method === "ping") {
+    return {};
+  }
+  throw new Error(`Unsupported server request: ${method}`);
+}
+var catalogGenerations = /* @__PURE__ */ new WeakMap();
+var catalogFailures = /* @__PURE__ */ new WeakMap();
+function startCatalogRefresh(state, kind) {
+  const generations = catalogGenerations.get(state) ?? { tools: 0, resources: 0, prompts: 0 };
+  catalogGenerations.set(state, generations);
+  const generation3 = ++generations[kind];
+  return () => generations[kind] === generation3;
+}
+function describeCatalogFailures(failures) {
+  return failures.size ? `Catalog refresh failed: ${[...failures].map(([kind, error]) => `${kind}: ${error}`).join("; ")}` : void 0;
+}
+function reportCatalog(ctx, state, kind, error) {
+  const failures = catalogFailures.get(state) ?? /* @__PURE__ */ new Map();
+  catalogFailures.set(state, failures);
+  const before = describeCatalogFailures(failures);
+  if (error === void 0) failures.delete(kind);
+  else {
+    const message = error instanceof Error ? error.message : String(error);
+    failures.set(kind, message);
+    console.warn(`[MCP ${state.config.name}] ${kind} list refresh failed: ${message}`);
+  }
+  const after = describeCatalogFailures(failures);
+  if (after !== before && (state.error === void 0 || state.error === before)) {
+    state.error = after;
+    ctx.notifyChanged();
+  }
+}
+function handleServerNotification(ctx, serverId, msg) {
+  const method = msg.method;
+  const state = ctx.servers.get(serverId);
+  if (method === "notifications/cancelled") {
+    state.elicitations?.get(msg.params?.requestId)?.();
+    return;
+  }
+  if (method === "notifications/progress") {
+    noteMcpProgress(state, msg.params?.progressToken);
+    try {
+      emitPageEvent(ctx.window.webContents, "mcp-progress", {
+        serverId,
+        serverName: state.config.name,
+        progressToken: msg.params?.progressToken,
+        progress: msg.params?.progress,
+        total: msg.params?.total,
+        message: msg.params?.message
+      });
+    } catch {
+    }
+    return;
+  }
+  if (method === "notifications/tools/list_changed") {
+    const current2 = startCatalogRefresh(state, "tools");
+    void collectMcpList(
+      (listMethod, params) => ctx.rpcRequest(serverId, listMethod, params),
+      "tools/list",
+      "tools"
+    ).then((tools) => {
+      if (!current2()) return;
+      state.tools = tools.map((tool2) => tool2.name);
+      state.toolSchemas.clear();
+      for (const tool2 of tools) state.toolSchemas.set(tool2.name, tool2);
+      reportCatalog(ctx, state, "tools");
+      ctx.notifyChanged();
+      ctx.onToolsChanged?.();
+    }, (error) => {
+      if (current2()) reportCatalog(ctx, state, "tools", error);
+    });
+    return;
+  }
+  if (method === "notifications/resources/list_changed") {
+    const request = (listMethod, params) => ctx.rpcRequest(serverId, listMethod, params);
+    const current2 = startCatalogRefresh(state, "resources");
+    void Promise.allSettled([
+      collectMcpList(request, "resources/list", "resources"),
+      collectMcpList(request, "resources/templates/list", "resourceTemplates")
+    ]).then(([resourcesResult, templatesResult]) => {
+      if (!current2()) return;
+      const failed = [resourcesResult, templatesResult].find((result) => result.status === "rejected");
+      reportCatalog(ctx, state, "resources", failed ? failed.reason ?? "unknown error" : void 0);
+      let changed2 = false;
+      if (resourcesResult.status === "fulfilled") {
+        state.resources = resourcesResult.value.map((resource) => ({
+          uri: String(resource.uri ?? ""),
+          name: String(resource.name ?? resource.uri ?? ""),
+          description: resource.description,
+          mimeType: resource.mimeType
+        })).filter((resource) => resource.uri);
+        changed2 = true;
+      }
+      if (templatesResult.status === "fulfilled") {
+        state.resourceTemplates = templatesResult.value.map((template) => ({
+          uriTemplate: String(template.uriTemplate ?? ""),
+          name: String(template.name ?? template.uriTemplate ?? ""),
+          description: template.description,
+          mimeType: template.mimeType
+        })).filter((template) => template.uriTemplate);
+        changed2 = true;
+      }
+      if (changed2) {
+        ctx.notifyChanged();
+        ctx.onToolsChanged?.();
+      }
+    });
+    return;
+  }
+  if (method === "notifications/prompts/list_changed") {
+    const current2 = startCatalogRefresh(state, "prompts");
+    void collectMcpList(
+      (listMethod, params) => ctx.rpcRequest(serverId, listMethod, params),
+      "prompts/list",
+      "prompts"
+    ).then((prompts) => {
+      if (!current2()) return;
+      state.prompts = prompts.map((prompt) => ({
+        name: String(prompt.name ?? ""),
+        description: prompt.description,
+        arguments: Array.isArray(prompt.arguments) ? prompt.arguments : void 0
+      })).filter((prompt) => prompt.name);
+      reportCatalog(ctx, state, "prompts");
+      ctx.notifyChanged();
+      ctx.onToolsChanged?.();
+    }, (error) => {
+      if (current2()) reportCatalog(ctx, state, "prompts", error);
+    });
+    return;
+  }
+  if (method === "notifications/message" || method === "notifications/logMessage") {
+    const level = msg.params?.level ?? "info";
+    const data = msg.params?.data ?? msg.params?.message ?? "";
+    console.log(`[MCP ${state.config.name}] ${level}:`, typeof data === "string" ? data : JSON.stringify(data));
+    return;
+  }
+}
+
+// ../packages/host/main/mcp/server-frames.ts
+function mcpFrames(parsed) {
+  return (Array.isArray(parsed) ? parsed : [parsed]).filter((m) => !!m && typeof m === "object" && !Array.isArray(m));
+}
+function handleServerFrame(ctx, serverId, frame, sendResponse, signal) {
+  for (const message of mcpFrames(frame)) handleServerMessage2(ctx, serverId, message, sendResponse, signal);
 }
 
 // ../packages/host/main/mcp/transports/sse-legacy.ts
@@ -67027,17 +68431,7 @@ async function connectSseLegacy(ctx, id) {
   abort.signal.throwIfAborted();
   state.sseMessageEndpoint = endpoint.startsWith("http") ? endpoint : new URL(endpoint, url).toString();
   ctx.appendLog(id, "info", `[sse] message endpoint: ${state.sseMessageEndpoint}`);
-  const initResult = await sseJsonRpcRequest(ctx, id, {
-    jsonrpc: "2.0",
-    id: state.nextRequestId++,
-    method: "initialize",
-    params: {
-      protocolVersion: "2024-11-05",
-      capabilities: { sampling: {}, elicitation: {} },
-      clientInfo: { name: "open-claude-bridge", version: "4.0.0" }
-    }
-  });
-  state.capabilities = initResult?.capabilities ?? {};
+  acceptInitialize(ctx, id, "sse", await sseJsonRpcRequest(ctx, id, initializeRequest(state.nextRequestId++)));
   await ssePostMessage(ctx, id, { jsonrpc: "2.0", method: "notifications/initialized" });
   const tools = await collectMcpList((method, params) => sseJsonRpcRequest(ctx, id, {
     jsonrpc: "2.0",
@@ -67059,25 +68453,26 @@ async function sseReaderLoop(ctx, id, res, owner2, endpoint) {
       continue;
     }
     if (event !== "message" || !data) continue;
-    let msg;
+    let parsed;
     try {
-      msg = JSON.parse(data);
+      parsed = JSON.parse(data);
     } catch {
       continue;
     }
-    if (!msg || typeof msg !== "object") continue;
-    if (msg.method) {
-      ctx.handleServerMessage(id, msg, (reply) => {
-        if (owner2.signal.aborted || ctx.servers.get(id)?.sseAbort !== owner2) return;
-        void ssePostMessage(ctx, id, reply).catch(() => {
-          if (!owner2.signal.aborted) ctx.appendLog(id, "error", "[sse] failed to send server response");
+    for (const msg of mcpFrames(parsed)) {
+      if (msg.method) {
+        ctx.handleServerMessage(id, msg, (reply) => {
+          if (owner2.signal.aborted || ctx.servers.get(id)?.sseAbort !== owner2) return;
+          void ssePostMessage(ctx, id, reply).catch(() => {
+            if (!owner2.signal.aborted) ctx.appendLog(id, "error", "[sse] failed to send server response");
+          });
         });
-      });
-      continue;
+        continue;
+      }
+      const pending6 = state.pendingRequests.get(msg.id);
+      if (msg.error) pending6?.reject(new Error(msg.error.message));
+      else if ("result" in msg) pending6?.resolve(msg.result);
     }
-    const pending5 = state.pendingRequests.get(msg.id);
-    if (msg.error) pending5?.reject(new Error(msg.error.message));
-    else if ("result" in msg) pending5?.resolve(msg.result);
   }
   throw new Error("MCP SSE stream closed");
 }
@@ -67110,8 +68505,8 @@ async function sseJsonRpcRequest(ctx, id, body) {
     }
   });
   const params = body.params ?? {};
-  const post = new AbortController();
-  const signals = [post.signal, AbortSignal.timeout(mcpRequestDeadline(method).maxMs)];
+  const post2 = new AbortController();
+  const signals = [post2.signal, AbortSignal.timeout(mcpRequestDeadline(method).maxMs)];
   if (ctx.shutdownSignal) signals.push(ctx.shutdownSignal);
   const signal = AbortSignal.any(signals);
   const posted = fetch(endpoint, {
@@ -67126,7 +68521,7 @@ async function sseJsonRpcRequest(ctx, id, body) {
     const [result] = await Promise.all([responsePromise, posted]);
     return result;
   } finally {
-    post.abort();
+    post2.abort();
     state.pendingRequests.get(reqId)?.reject(new Error("MCP request abandoned"));
   }
 }
@@ -67240,7 +68635,228 @@ async function fetchDispatcher(deadline2) {
   return dispatcher;
 }
 
-// ../packages/host/main/mcp/transports/http.ts
+// ../packages/host/main/mcp/transports/stateless.ts
+var META2 = "io.modelcontextprotocol/";
+var STATELESS_ERRORS = /* @__PURE__ */ new Set([-32020, -32021, -32022]);
+var DISCOVER_PROBE_MS = 5e3;
+var MAX_INPUT_ROUNDS = 8;
+var McpStreamLostError = class extends Error {
+  name = "McpStreamLostError";
+};
+function record5(value2) {
+  return value2 && typeof value2 === "object" && !Array.isArray(value2) ? value2 : void 0;
+}
+function isStateless(state) {
+  return isMcpStatelessRevision(state?.protocolVersion);
+}
+function statelessBody(state, body) {
+  if (!isStateless(state) || typeof body.method !== "string") return body;
+  const params = record5(body.params) ?? {};
+  const meta = {
+    ...record5(params._meta),
+    [`${META2}protocolVersion`]: state.protocolVersion,
+    [`${META2}clientCapabilities`]: MCP_CLIENT_CAPABILITIES,
+    [`${META2}clientInfo`]: MCP_CLIENT_INFO
+  };
+  return { ...body, params: { ...params, _meta: meta } };
+}
+function mcpHeaderValue(value2) {
+  const plain = /^[\x21-\x7e](?:[\x20-\x7e\t]*[\x21-\x7e])?$/.test(value2) && !(value2.startsWith("=?base64?") && value2.endsWith("?="));
+  return plain ? value2 : `=?base64?${Buffer.from(value2, "utf8").toString("base64")}?=`;
+}
+function mirroredParams(schema2) {
+  const params = [];
+  const seen = /* @__PURE__ */ new Set();
+  const walk2 = (node, path93) => {
+    for (const [key2, property] of Object.entries(record5(node?.properties) ?? {})) {
+      const prop = record5(property);
+      const name = prop?.["x-mcp-header"];
+      if (name !== void 0) {
+        if (typeof name !== "string" || !/^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/.test(name)) return `x-mcp-header of "${key2}" is not a header name`;
+        if (seen.has(name.toLowerCase())) return `x-mcp-header "${name}" is repeated`;
+        if (!["string", "integer", "boolean"].includes(prop?.type)) return `x-mcp-header "${name}" is on a ${String(prop?.type ?? "untyped")} property`;
+        seen.add(name.toLowerCase());
+        params.push([name, [...path93, key2]]);
+      }
+      const nested = walk2(prop, [...path93, key2]);
+      if (nested) return nested;
+    }
+    return void 0;
+  };
+  const error = walk2(record5(schema2), []);
+  if (error) return { error };
+  const total = (JSON.stringify(schema2 ?? null).match(/"x-mcp-header":/g) ?? []).length;
+  return total === params.length ? { params } : { error: "x-mcp-header is on a property not reachable through properties" };
+}
+function statelessHeaders(state, body) {
+  const method = String(body.method);
+  const params = record5(body.params);
+  const headers = { "MCP-Protocol-Version": String(state.protocolVersion), "Mcp-Method": method };
+  const name = method === "resources/read" ? params?.uri : method === "tools/call" || method === "prompts/get" ? params?.name : void 0;
+  if (typeof name === "string") headers["Mcp-Name"] = mcpHeaderValue(name);
+  const mirrored = method === "tools/call" && typeof name === "string" ? mirroredParams(state.toolSchemas.get(name)?.inputSchema) : void 0;
+  for (const [header, path93] of mirrored && "params" in mirrored ? mirrored.params : []) {
+    const value2 = path93.reduce((node, key2) => record5(node)?.[key2], params?.arguments);
+    if (typeof value2 === "string" || typeof value2 === "boolean" || Number.isSafeInteger(value2)) {
+      headers[`Mcp-Param-${header}`] = mcpHeaderValue(String(value2));
+    }
+  }
+  return headers;
+}
+function statelessTools(ctx, id, tools) {
+  if (!isStateless(ctx.servers.get(id))) return tools;
+  return tools.filter((tool2) => {
+    const mirrored = mirroredParams(tool2.inputSchema);
+    if ("params" in mirrored) return true;
+    ctx.appendLog(id, "warn", `[http] tool "${tool2.name}" left out: ${mirrored.error}`);
+    return false;
+  });
+}
+async function discoverStateless(ctx, id, transport, send, probeFailure) {
+  const state = ctx.servers.get(id);
+  const c = state.config;
+  const connection = JSON.stringify([c.type, c.url, c.command, c.args]);
+  if (state.mcpHandshakeOnly === connection) return false;
+  const handshake = (why, remember2 = true) => {
+    state.protocolVersion = void 0;
+    if (remember2) state.mcpHandshakeOnly = connection;
+    ctx.appendLog(id, "info", `[${transport}] server/discover: ${why}; using initialize`);
+    return false;
+  };
+  for (let offered = MCP_CLIENT_STATELESS_OFFER, round = 0; ; round++) {
+    state.protocolVersion = offered;
+    ctx.appendLog(id, "info", `[${transport}] \u2192 server/discover (protocol ${offered})`);
+    let reply;
+    try {
+      reply = await send({ jsonrpc: "2.0", id: state.nextRequestId++, method: "server/discover", params: {} });
+    } catch (error2) {
+      state.protocolVersion = void 0;
+      const why = error2 instanceof Error ? error2.message : String(error2);
+      const failure3 = probeFailure(error2);
+      if (failure3) return handshake(why, failure3 === "answer");
+      if (transport === "stdio") state.mcpHandshakeOnly = connection;
+      throw error2;
+    }
+    const error = reply?.error;
+    if (!reply) return handshake("no answer");
+    if (error && !STATELESS_ERRORS.has(error.code)) return handshake(`error ${error.code} ${error.message}`);
+    if (error && error.code !== -32022) {
+      state.protocolVersion = void 0;
+      throw new Error(`MCP server "${c.name}" refused server/discover: ${error.message}`);
+    }
+    const supported2 = error ? record5(error.data)?.supported : reply.result?.supportedVersions;
+    if (!error && !Array.isArray(supported2)) return handshake("not a discover result");
+    const picked = pickMcpStatelessRevision(c.name, supported2, offered);
+    if (!picked.ok) {
+      if (picked.handshake) return handshake(`stateless revisions in common: none (server: ${picked.refusal.answered})`);
+      state.protocolVersion = void 0;
+      state.revisionRefusal = picked.refusal;
+      state.permanentFailure = picked.refusal.message;
+      ctx.appendLog(id, "error", `[${transport}] ${picked.refusal.message}`);
+      throw new McpRevisionError(picked.refusal);
+    }
+    if (error || picked.revision !== offered) {
+      if (round > 0) throw new Error(`MCP server "${c.name}" refused protocol ${picked.revision} it listed as supported`);
+      offered = picked.revision;
+      continue;
+    }
+    state.protocolVersion = picked.revision;
+    state.revisionRefusal = void 0;
+    state.capabilities = record5(reply.result?.capabilities) ?? {};
+    const info = record5(record5(reply.result?._meta)?.[`${META2}serverInfo`]) ?? record5(reply.result?.serverInfo);
+    const server = info?.name ? `server "${info.name}" v${info.version ?? "?"}, ` : "";
+    ctx.appendLog(id, "info", `[${transport}] \u2190 server/discover ok: ${server}protocol ${picked.revision} (stateless)`);
+    return true;
+  }
+}
+async function openStdio(ctx, id, send) {
+  const state = ctx.servers.get(id);
+  const request = (body, waitMs) => new Promise((resolve2, reject) => {
+    const requestId = body.id;
+    const timer = waitMs ? setTimeout(() => {
+      state.pendingRequests.delete(requestId);
+      resolve2(void 0);
+    }, waitMs) : void 0;
+    state.pendingRequests.set(requestId, {
+      resolve: (reply) => {
+        clearTimeout(timer);
+        resolve2(reply);
+      },
+      reject: (error) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+      timer
+    });
+    send(statelessBody(state, body));
+  });
+  if (await discoverStateless(ctx, id, "stdio", (body) => request(body, DISCOVER_PROBE_MS), () => false)) return;
+  ctx.appendLog(id, "info", "[stdio] \u2192 initialize");
+  const init = await request(initializeRequest(state.nextRequestId++));
+  if (init?.error) {
+    ctx.appendLog(id, "error", `[stdio] initialize error: ${init.error.message}`);
+    throw new Error(init.error.message);
+  }
+  acceptInitialize(ctx, id, "stdio", init?.result);
+  send({ jsonrpc: "2.0", method: "notifications/initialized" });
+}
+function reissuable(state, body) {
+  if (body.method !== "tools/call") return true;
+  const annotations = record5(record5(state.toolSchemas.get(record5(body.params)?.name))?.annotations);
+  return annotations?.readOnlyHint === true || annotations?.idempotentHint === true;
+}
+function retryBody(state, body, params) {
+  const id = state.nextRequestId++;
+  const meta = record5(params._meta);
+  return { ...body, id, params: meta && "progressToken" in meta ? { ...params, _meta: { ...meta, progressToken: id } } : params };
+}
+async function answerInputs(ctx, id, requests) {
+  const answers = {};
+  for (const [key2, request] of Object.entries(record5(requests) ?? {})) {
+    answers[key2] = await new Promise((resolve2, reject) => {
+      const signal = ctx.shutdownSignal;
+      const cancelled = () => reject(new Error("MCP request cancelled"));
+      if (signal?.aborted) return cancelled();
+      signal?.addEventListener("abort", cancelled, { once: true });
+      const message = { jsonrpc: "2.0", id: `input:${key2}`, method: record5(request)?.method, params: record5(request)?.params };
+      ctx.handleServerMessage(id, message, (reply) => {
+        signal?.removeEventListener("abort", cancelled);
+        if (reply?.error) reject(new Error(`MCP input request "${key2}" (${String(message.method)}) failed: ${reply.error.message}`));
+        else resolve2(reply?.result);
+      }, signal);
+    });
+  }
+  return answers;
+}
+function statelessRounds(ctx, state, body, send) {
+  return isStateless(state) && body.id !== void 0 ? rounds(ctx, state, body, send) : send(body);
+}
+async function rounds(ctx, state, body, send) {
+  const base = { ...record5(body.params) };
+  let reply;
+  try {
+    reply = await send(body);
+  } catch (error) {
+    if (!(error instanceof McpStreamLostError) || !reissuable(state, body)) throw error;
+    reply = await send(retryBody(state, body, base));
+  }
+  for (let round = 0; reply.result?.resultType === "input_required"; round++) {
+    if (round >= MAX_INPUT_ROUNDS) throw new Error(`MCP server "${state.config.name}" asked for input more than ${MAX_INPUT_ROUNDS} times`);
+    const { inputRequests, requestState } = reply.result;
+    const serverId = [...ctx.servers].find(([, candidate]) => candidate === state)?.[0];
+    const params = { ...base };
+    if (inputRequests !== void 0 && serverId) params.inputResponses = await answerInputs(ctx, serverId, inputRequests);
+    if (requestState !== void 0) params.requestState = requestState;
+    reply = await send(retryBody(state, body, params));
+  }
+  const type = reply.result?.resultType;
+  if (type !== void 0 && type !== "complete") {
+    throw new Error(`MCP server "${state.config.name}" answered result type "${String(type)}", which this client does not handle`);
+  }
+  return reply;
+}
+
+// ../packages/host/main/mcp/transports/http-session.ts
 var HttpStatusError = class extends Error {
   constructor(status, detail) {
     super(`HTTP ${status}: ${detail}`);
@@ -67248,6 +68864,71 @@ var HttpStatusError = class extends Error {
   }
   status;
 };
+async function httpFailure(state, res) {
+  const text5 = await res.text();
+  if (res.status === 400 && isStateless(state)) {
+    try {
+      const parsed = JSON.parse(text5);
+      if (typeof parsed?.error?.code === "number") return { error: parsed.error };
+    } catch {
+    }
+  }
+  if (res.status === 421 && /invalid host header/i.test(text5)) {
+    throw new HttpStatusError(421, "Invalid Host header. Check the connector URL and the allowed hosts on the MCP service or reverse proxy.");
+  }
+  throw new HttpStatusError(res.status, text5);
+}
+var MAX_STREAM_RESUMES = 20;
+function httpSessionHeaders(state, body) {
+  if (isStateless(state)) return statelessHeaders(state, body);
+  if (body.method === "initialize") return {};
+  return {
+    ...state.httpSessionId ? { "Mcp-Session-Id": state.httpSessionId } : {},
+    ...state.protocolVersion && mcpRevisionAtLeast(state.protocolVersion, MCP_HTTP_VERSION_HEADER_SINCE) ? { "MCP-Protocol-Version": state.protocolVersion } : {}
+  };
+}
+function noteHttpSession(state, method, response, headers) {
+  if (method === "initialize") {
+    const session = response.headers.get("mcp-session-id");
+    state.httpSessionId = session && /^[\x21-\x7e]{1,256}$/.test(session) ? session : void 0;
+  }
+  if (state.httpSessionId) state.httpSessionHeaders = headers;
+}
+function endHttpSession(state) {
+  const session = state.httpSessionId;
+  const headers = { ...state.httpSessionHeaders, ...httpSessionHeaders(state, { method: "DELETE" }) };
+  state.httpSessionId = void 0;
+  state.httpSessionHeaders = void 0;
+  if (state.config.type !== "http" || !state.config.url || !session) return;
+  void fetch(state.config.url, { method: "DELETE", headers: { ...headers, "Mcp-Session-Id": session }, signal: AbortSignal.timeout(5e3) }).then((res) => res.body?.cancel()).catch(() => {
+  });
+}
+function httpSessionExpired(state, method, status) {
+  return status === 404 && method !== "initialize" && !!state.httpSessionId;
+}
+async function resumeHttpStream(url, headers, cursor, signal, dispatcher) {
+  await new Promise((resolve2, reject) => {
+    const timer = setTimeout(resolve2, cursor.retryMs ?? 1e3);
+    signal.addEventListener("abort", () => {
+      clearTimeout(timer);
+      reject(signal.reason);
+    }, { once: true });
+  });
+  const res = await fetch(url, {
+    method: "GET",
+    headers: { ...headers, Accept: "text/event-stream", "Last-Event-ID": cursor.id },
+    signal,
+    ...dispatcher ? { dispatcher } : {}
+  });
+  if (!res.ok || !(res.headers.get("content-type") ?? "").includes("text/event-stream")) {
+    void res.body?.cancel().catch(() => {
+    });
+    throw new Error(`MCP event stream could not be resumed: HTTP ${res.status}`);
+  }
+  return res;
+}
+
+// ../packages/host/main/mcp/transports/http.ts
 function retryableHttpHandshake(error) {
   if (error instanceof HttpStatusError) return [502, 503, 504].includes(error.status);
   const temporary = ["ECONNREFUSED", "ECONNRESET", "ETIMEDOUT", "EAI_AGAIN", "ENETUNREACH", "UND_ERR_CONNECT_TIMEOUT", "UND_ERR_SOCKET"];
@@ -67256,34 +68937,33 @@ function retryableHttpHandshake(error) {
   }
   return false;
 }
+function httpProbeFailure(error) {
+  if (error instanceof HttpStatusError)
+    return retryableHttpHandshake(error) || error.status === 401 || error.status === 403 ? "unsure" : "answer";
+  const unreachable = ["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "ENETUNREACH", "UND_ERR_CONNECT_TIMEOUT"];
+  for (const candidate of [error, error instanceof Error ? error.cause : null]) {
+    if (candidate instanceof Error && unreachable.includes(candidate.code ?? "")) return false;
+  }
+  return "unsure";
+}
 async function connectHttp(ctx, id) {
   const state = ctx.servers.get(id);
   const url = state.config.url;
   if (!url) throw new Error("HTTP server URL is required");
-  ctx.appendLog(id, "info", `[http] POST ${url} \u2192 initialize`);
-  const initResult = await httpJsonRpcAuth(ctx, id, {
-    jsonrpc: "2.0",
-    id: state.nextRequestId++,
-    method: "initialize",
-    params: {
-      protocolVersion: "2024-11-05",
-      capabilities: { sampling: {}, elicitation: {} },
-      clientInfo: { name: "open-claude-bridge", version: "4.0.0" }
+  state.httpSessionId = void 0;
+  state.protocolVersion = void 0;
+  if (!await discoverStateless(ctx, id, "http", (body) => httpJsonRpcAuth(ctx, id, body), httpProbeFailure)) {
+    ctx.appendLog(id, "info", `[http] POST ${url} \u2192 initialize`);
+    const initResult = await httpJsonRpcAuth(ctx, id, initializeRequest(state.nextRequestId++));
+    if (initResult.error) {
+      ctx.appendLog(id, "error", `[http] initialize error: ${initResult.error.message}`);
+      throw new Error(initResult.error.message);
     }
-  });
-  if (initResult.error) {
-    ctx.appendLog(id, "error", `[http] initialize error: ${initResult.error.message}`);
-    throw new Error(initResult.error.message);
+    acceptInitialize(ctx, id, "http", initResult.result);
+    await httpJsonRpcAuth(ctx, id, { jsonrpc: "2.0", method: "notifications/initialized" });
   }
-  state.capabilities = initResult.result?.capabilities ?? {};
-  const serverInfo = initResult.result?.serverInfo;
-  ctx.appendLog(id, "info", serverInfo?.name ? `[http] \u2190 initialize ok: server "${serverInfo.name}" v${serverInfo.version ?? "?"}` : "[http] \u2190 initialize ok");
-  await httpJsonRpcAuth(ctx, id, {
-    jsonrpc: "2.0",
-    method: "notifications/initialized"
-  });
   ctx.appendLog(id, "info", "[http] \u2192 tools/list");
-  const tools = await collectMcpList(async (method, params) => {
+  const tools = statelessTools(ctx, id, await collectMcpList(async (method, params) => {
     const response = await httpJsonRpcAuth(ctx, id, {
       jsonrpc: "2.0",
       id: state.nextRequestId++,
@@ -67292,7 +68972,7 @@ async function connectHttp(ctx, id) {
     });
     if (response.error) throw new Error(response.error.message);
     return response.result;
-  }, "tools/list", "tools");
+  }, "tools/list", "tools"));
   state.tools = tools.map((tool2) => tool2.name);
   state.toolSchemas.clear();
   for (const tool2 of tools) {
@@ -67309,17 +68989,21 @@ async function callHttpTool(ctx, id, toolName, input) {
     method: "tools/call",
     params: withProgressToken("tools/call", reqId, { name: toolName, arguments: input })
   });
-  return result.error ? errorResult(result.error.message) : externalToolResult(result.result);
+  return result.error ? errorResult(result.error.message) : externalToolResult(result.result, state.toolSchemas.get(toolName));
 }
-async function httpJsonRpcAuth(ctx, id, body) {
+function httpJsonRpcAuth(ctx, id, body, renewed = false) {
+  return statelessRounds(ctx, ctx.servers.get(id), body, (next) => httpJsonRpcOnce(ctx, id, next, renewed));
+}
+async function httpJsonRpcOnce(ctx, id, request, renewed) {
   const state = ctx.servers.get(id);
   const url = state.config.url;
+  const body = statelessBody(state, request);
   const method = String(body.method);
   const deadline2 = fetchDeadline(method);
   const dispatcher = await fetchDispatcher(deadline2);
   const total = AbortSignal.timeout(mcpRequestDeadline(method).maxMs);
   const signal = ctx.shutdownSignal ? AbortSignal.any([ctx.shutdownSignal, total]) : total;
-  let headers = await ctx.buildHttpHeaders(id);
+  let headers = { ...await ctx.buildHttpHeaders(id), ...httpSessionHeaders(state, body) };
   let res = await httpFetch(url, headers, body, signal, dispatcher);
   if (res.status === 401) {
     if (!state.config.oauth) {
@@ -67333,53 +69017,64 @@ async function httpJsonRpcAuth(ctx, id, body) {
     if (!refreshed) {
       throw new Error("OAuth authorization required \u2014 please reconnect this server");
     }
-    headers = await ctx.buildHttpHeaders(id);
+    headers = { ...await ctx.buildHttpHeaders(id), ...httpSessionHeaders(state, body) };
     res = await httpFetch(url, headers, body, signal, dispatcher);
     if (res.status === 401) {
       throw new Error("OAuth authorization expired \u2014 please reconnect this server");
     }
   }
+  if (httpSessionExpired(state, method, res.status) && !renewed) {
+    void res.body?.cancel().catch(() => {
+    });
+    ctx.appendLog(id, "warn", "[http] session expired (404); initializing a new one");
+    await connectHttp(ctx, id);
+    return httpJsonRpcOnce(ctx, id, request, true);
+  }
+  noteHttpSession(state, method, res, headers);
   if (res.status === 202) {
     void res.body?.cancel().catch(() => {
     });
     return {};
   }
-  if (!res.ok) {
-    throw new HttpStatusError(res.status, await res.text());
-  }
+  if (!res.ok) return httpFailure(state, res);
   const contentType = res.headers.get("content-type") || "";
   if (contentType.includes("text/event-stream")) {
     let prompts;
+    const cursor = {};
     try {
-      for await (const { data } of sseEvents(res)) {
-        let message;
-        try {
-          message = JSON.parse(data);
-        } catch {
-          continue;
+      for (let resumed = 0, stream = res; ; resumed++, stream = await resumeHttpStream(url, headers, cursor, signal, dispatcher)) {
+        for await (const { data } of sseEvents(stream, cursor)) {
+          let parsed;
+          try {
+            parsed = JSON.parse(data);
+          } catch {
+            continue;
+          }
+          for (const message of mcpFrames(parsed)) {
+            if (message.method) {
+              if (method === "tools/call" && body.id !== void 0 && message.method === "notifications/progress" && message.params?.progressToken === body.id) ctx.onProgress?.();
+              if (message.method === "elicitation/create") prompts ??= new AbortController();
+              ctx.handleServerMessage(id, message, (reply) => {
+                if (signal.aborted || ctx.servers.get(id) !== state || state.config.url !== url) return;
+                void httpFetch(url, headers, reply, signal, dispatcher).then((ack) => {
+                  void ack.body?.cancel().catch(() => {
+                  });
+                  if (!ack.ok) ctx.appendLog(id, "error", "[http] reply rejected: " + ack.status);
+                }).catch(() => {
+                  if (!signal.aborted) ctx.appendLog(id, "error", "[http] failed to send server response");
+                });
+              }, prompts?.signal);
+            } else if (body.id !== void 0 && message.id === body.id && ("result" in message || "error" in message)) {
+              return message;
+            }
+          }
         }
-        if (!message || typeof message !== "object") continue;
-        if (message.method) {
-          if (method === "tools/call" && body.id !== void 0 && message.method === "notifications/progress" && message.params?.progressToken === body.id) ctx.onProgress?.();
-          if (message.method === "elicitation/create") prompts ??= new AbortController();
-          ctx.handleServerMessage(id, message, (reply) => {
-            if (signal.aborted || ctx.servers.get(id) !== state || state.config.url !== url) return;
-            void httpFetch(url, headers, reply, signal, dispatcher).then((ack) => {
-              void ack.body?.cancel().catch(() => {
-              });
-              if (!ack.ok) ctx.appendLog(id, "error", "[http] reply rejected: " + ack.status);
-            }).catch(() => {
-              if (!signal.aborted) ctx.appendLog(id, "error", "[http] failed to send server response");
-            });
-          }, prompts?.signal);
-        } else if (body.id !== void 0 && message.id === body.id && ("result" in message || "error" in message)) {
-          return message;
-        }
+        if (body.id === void 0 || !cursor.id || resumed >= MAX_STREAM_RESUMES) break;
       }
     } finally {
       prompts?.abort();
     }
-    if (body.id !== void 0) throw new Error("MCP event stream closed before the matching reply");
+    if (body.id !== void 0) throw new McpStreamLostError("MCP event stream closed before the matching reply");
     return {};
   }
   return res.json();
@@ -67422,7 +69117,7 @@ init_tool_result();
 
 // ../packages/host/main/mcp/transports/stdio-launch.ts
 var import_node_fs48 = __toESM(require("node:fs"), 1);
-var import_node_path55 = __toESM(require("node:path"), 1);
+var import_node_path56 = __toESM(require("node:path"), 1);
 init_script_file();
 function envValue2(env4, name) {
   const key2 = Object.keys(env4).find((key3) => key3.toLowerCase() === name.toLowerCase());
@@ -67430,9 +69125,9 @@ function envValue2(env4, name) {
 }
 function windowsCommand(command, cwd, env4) {
   const directories = /[\\/]/.test(command) ? [""] : [cwd, ...(envValue2(env4, "PATH") ?? "").split(";")];
-  const extensions = import_node_path55.default.win32.extname(command) ? [""] : (envValue2(env4, "PATHEXT") ?? ".COM;.EXE;.BAT;.CMD").split(";");
+  const extensions = import_node_path56.default.win32.extname(command) ? [""] : (envValue2(env4, "PATHEXT") ?? ".COM;.EXE;.BAT;.CMD").split(";");
   for (const directory of directories) {
-    const base = import_node_path55.default.win32.resolve(cwd, directory.replace(/^"(.*)"$/, "$1"), command);
+    const base = import_node_path56.default.win32.resolve(cwd, directory.replace(/^"(.*)"$/, "$1"), command);
     for (const extension of extensions) {
       const file = base + extension;
       try {
@@ -67543,7 +69238,9 @@ async function connectStdio(ctx, id) {
     proc.stdout?.setEncoding("utf8");
     proc.stderr?.setEncoding("utf8");
     ctx.appendLog(id, "info", `[stdio] spawned pid=${proc.pid ?? "n/a"}`);
+    if (proc.pid !== void 0) reachStage(state, "initialize");
     let stderrBuf = "";
+    let missingConfig = false;
     const STDERR_BURST_LIMIT = 20;
     const STDERR_BURST_WINDOW = 1e4;
     const STDERR_REPEAT_LIMIT = 8;
@@ -67570,8 +69267,8 @@ async function connectStdio(ctx, id) {
     };
     proc.stderr?.on("data", (data) => {
       if (circuitTripped || state.process !== proc) return;
-      const text4 = data;
-      stderrBuf += text4;
+      const text5 = data;
+      stderrBuf += text5;
       let idx;
       while ((idx = stderrBuf.indexOf("\n")) !== -1) {
         const line = stderrBuf.slice(0, idx).replace(/\r$/, "");
@@ -67609,6 +69306,8 @@ async function connectStdio(ctx, id) {
           console.info(`[MCP ${state.config.name}] stderr: \u2026\u0434\u0430\u043B\u044C\u0448\u0435 \u0442\u043E\u043B\u044C\u043A\u043E \u0432 \u043F\u0430\u043D\u0435\u043B\u044C \u043B\u043E\u0433\u043E\u0432`);
         }
         ctx.appendLog(id, "stderr", line);
+        if (/конфигурация не найдена|configuration (?:file )?not found/i.test(line)) missingConfig = true;
+        if (state.start) state.start.lastStderr = missingConfig ? "Missing configuration. Set up this connector profile before retrying." : line.trim();
       }
     });
     proc.stdout?.on("data", (data) => {
@@ -67658,35 +69357,7 @@ async function connectStdio(ctx, id) {
         circuitTripped ? "stderr-flood" : void 0
       );
     });
-    const initId = state.nextRequestId++;
-    const initPromise = new Promise((res, rej) => {
-      state.pendingRequests.set(initId, { resolve: res, reject: rej });
-    });
-    ctx.appendLog(id, "info", "[stdio] \u2192 initialize");
-    stdioSend(state, {
-      jsonrpc: "2.0",
-      id: initId,
-      method: "initialize",
-      params: {
-        protocolVersion: "2024-11-05",
-        capabilities: {},
-        clientInfo: { name: "open-claude-bridge", version: "4.0.0" }
-      }
-    });
-    initPromise.then(async (initResult) => {
-      if (initResult.error) {
-        ctx.appendLog(id, "error", `[stdio] initialize error: ${initResult.error.message}`);
-        finish(false, new Error(initResult.error.message));
-        return;
-      }
-      state.capabilities = initResult.result?.capabilities ?? {};
-      const serverInfo = initResult.result?.serverInfo;
-      if (serverInfo?.name) {
-        ctx.appendLog(id, "info", `[stdio] \u2190 initialize ok: server "${serverInfo.name}" v${serverInfo.version ?? "?"}`);
-      } else {
-        ctx.appendLog(id, "info", "[stdio] \u2190 initialize ok");
-      }
-      stdioSend(state, { jsonrpc: "2.0", method: "notifications/initialized" });
+    openStdio(ctx, id, (message) => stdioSend(state, message)).then(async () => {
       ctx.appendLog(id, "info", "[stdio] \u2192 tools/list");
       const tools = await collectMcpList(
         (method, params) => stdioJsonRpc(ctx, id, method, params),
@@ -67713,7 +69384,7 @@ async function callStdioTool(ctx, id, toolName, input) {
     return errorResult('Server "' + state.config.name + '" process not running');
   }
   const result = await stdioRequest(ctx, state, "tools/call", { name: toolName, arguments: input });
-  return result.error ? errorResult(result.error.message) : externalToolResult(result.result);
+  return result.error ? errorResult(result.error.message) : externalToolResult(result.result, state.toolSchemas.get(toolName));
 }
 function stdioSend(state, msg) {
   if (state.process?.stdin?.writable) {
@@ -67728,6 +69399,9 @@ async function stdioJsonRpc(ctx, id, method, params) {
   return msg.result;
 }
 function stdioRequest(ctx, state, method, params) {
+  return statelessRounds(ctx, state, { id: 0, method, params }, (body) => stdioRequestOnce(ctx, state, method, body.params));
+}
+function stdioRequestOnce(ctx, state, method, params) {
   if (ctx.shutdownSignal?.aborted) return Promise.reject(new Error("MCP request cancelled"));
   if (!state.process?.stdin?.writable) return Promise.reject(new Error("MCP server stdin is closed"));
   const reqId = state.nextRequestId++;
@@ -67735,14 +69409,14 @@ function stdioRequest(ctx, state, method, params) {
     method,
     signal: ctx.shutdownSignal,
     onProgress: ctx.onProgress,
-    cancel: (requestId, reason) => stdioSend(state, {
+    cancel: (requestId, reason) => stdioSend(state, statelessBody(state, {
       jsonrpc: "2.0",
       method: "notifications/cancelled",
       params: { requestId, reason }
-    })
+    }))
   });
   try {
-    stdioSend(state, { jsonrpc: "2.0", id: reqId, method, params: withProgressToken(method, reqId, params) });
+    stdioSend(state, statelessBody(state, { jsonrpc: "2.0", id: reqId, method, params: withProgressToken(method, reqId, params) }));
   } catch (error) {
     state.pendingRequests.get(reqId)?.reject(error instanceof Error ? error : new Error(String(error)));
   }
@@ -67752,6 +69426,7 @@ function stdioRequest(ctx, state, method, params) {
 // ../packages/host/main/mcp/connection-lifecycle.ts
 function teardownServer(state) {
   if (!state) return;
+  endHttpSession(state);
   if (state.process) {
     const peer = state.process;
     state.process = void 0;
@@ -67792,6 +69467,7 @@ function teardownServer(state) {
 async function dispatchRpcRequest(ctx, id, method, params) {
   ctx.shutdownSignal?.throwIfAborted();
   const state = ctx.servers.get(id);
+  if (method === "ping" && isStateless(state)) method = "server/discover";
   if (!state.config.type || state.config.type === "stdio") return stdioJsonRpc(ctx, id, method, params);
   const body = { jsonrpc: "2.0", id: state.nextRequestId++, method, params };
   if (state.config.type === "ws") return wsJsonRpc(ctx, id, body);
@@ -67804,265 +69480,8 @@ async function dispatchRpcRequest(ctx, id, method, params) {
   throw new Error("Unsupported MCP transport");
 }
 
-// ../packages/host/main/mcp/server-elicitation.ts
-var import_crypto10 = require("crypto");
-init_elicitation_callers();
-var CANCELLED = /* @__PURE__ */ Symbol("cancelled MCP request");
-function relayed(state, params, signal) {
-  const caller = callerOf((name) => state.tools.some((raw) => exposedToolName(state, raw) === name));
-  if (!caller) return void 0;
-  const stopper = new AbortController();
-  const stop = () => stopper.abort();
-  signal.addEventListener("abort", stop, { once: true });
-  caller.ended.addEventListener("abort", stop, { once: true });
-  const release = () => {
-    caller.release();
-    signal.removeEventListener("abort", stop);
-  };
-  const url = params?.mode === "url";
-  const answer = relayToTab(caller.tabId, {
-    serverName: state.config.name,
-    mode: url ? "url" : "form",
-    message: typeof params?.message === "string" ? params.message : "",
-    ...url ? { url: params?.url } : params?.requestedSchema ? { requestedSchema: params.requestedSchema } : {},
-    ...typeof params?.elicitationId === "string" ? { elicitationId: params.elicitationId } : {}
-  }, stopper.signal);
-  if (!answer) release();
-  return answer?.finally(release);
-}
-function elicit(ctx, serverId, state, msg, signal) {
-  const pending5 = state.elicitations ??= /* @__PURE__ */ new Map();
-  const id = msg.id;
-  if (pending5.has(id) || signal?.aborted) return Promise.resolve(CANCELLED);
-  return new Promise((resolve2) => {
-    const requestId = (0, import_crypto10.randomUUID)();
-    const channel = `mcp-elicitation-response:${requestId}`;
-    const relay = new AbortController();
-    let detach;
-    let timer;
-    const cancel = () => settle(CANCELLED);
-    function settle(value2) {
-      if (pending5.get(id) !== cancel) return;
-      pending5.delete(id);
-      signal?.removeEventListener("abort", cancel);
-      if (timer) clearTimeout(timer);
-      relay.abort();
-      if (detach) {
-        try {
-          detach();
-        } catch {
-        }
-        try {
-          ctx.window.webContents.send("mcp-elicitation-resolved", requestId);
-        } catch {
-        }
-      }
-      if (value2 !== CANCELLED) noteMcpActivity(state);
-      resolve2(value2);
-    }
-    pending5.set(id, cancel);
-    signal?.addEventListener("abort", cancel, { once: true });
-    noteMcpActivity(state);
-    const answer = relayed(state, msg.params, relay.signal);
-    if (answer) {
-      timer = setTimeout(() => settle({ action: "cancel" }), MCP_ELICITATION_TIMEOUT_MS);
-      timer.unref?.();
-      void answer.then(settle);
-      return;
-    }
-    const dismiss = () => settle({ action: "dismiss" });
-    void Promise.resolve().then(() => (init_host_compat(), host_compat_exports)).then(({ ipcMain: ipcMain2 }) => {
-      if (pending5.get(id) !== cancel || ctx.servers.get(serverId) !== state) return cancel();
-      const listener = (_event, payload) => settle(payload);
-      ipcMain2.on(channel, listener);
-      detach = () => ipcMain2.removeListener(channel, listener);
-      timer = setTimeout(dismiss, MCP_ELICITATION_TIMEOUT_MS);
-      timer.unref?.();
-      ctx.window.webContents.send("mcp-elicitation-request", {
-        requestId,
-        serverId,
-        serverName: state.config.name,
-        message: msg.params?.message,
-        requestedSchema: msg.params?.requestedSchema
-      });
-    }).catch(dismiss);
-  });
-}
-
-// ../packages/host/main/mcp/server-message-handlers.ts
-function handleServerMessage2(ctx, serverId, msg, sendResponse, signal) {
-  const state = ctx.servers.get(serverId);
-  if (!state) return;
-  if (msg.id !== void 0 && typeof msg.method === "string") {
-    handleServerRequest(ctx, serverId, msg, signal).then((result) => {
-      if (result === CANCELLED) return;
-      sendResponse({ jsonrpc: "2.0", id: msg.id, result });
-    }).catch((err) => {
-      sendResponse({ jsonrpc: "2.0", id: msg.id, error: { code: -32603, message: err instanceof Error ? err.message : String(err) } });
-    });
-    return;
-  }
-  if (msg.id === void 0 && typeof msg.method === "string") {
-    handleServerNotification(ctx, serverId, msg);
-    return;
-  }
-  if (msg.id !== void 0) {
-    const pending5 = state.pendingRequests.get(msg.id);
-    if (pending5) {
-      state.pendingRequests.delete(msg.id);
-      if (pending5.timer) clearTimeout(pending5.timer);
-      pending5.resolve(msg);
-    }
-  }
-}
-async function handleServerRequest(ctx, serverId, msg, signal) {
-  const method = msg.method;
-  const state = ctx.servers.get(serverId);
-  if (method === "elicitation/create") {
-    return elicit(ctx, serverId, state, msg, signal);
-  }
-  if (method === "sampling/createMessage") {
-    throw new Error("sampling/createMessage is not implemented by open-claude-bridge");
-  }
-  if (method === "ping") {
-    return {};
-  }
-  throw new Error(`Unsupported server request: ${method}`);
-}
-var catalogGenerations = /* @__PURE__ */ new WeakMap();
-var catalogFailures = /* @__PURE__ */ new WeakMap();
-function startCatalogRefresh(state, kind) {
-  const generations = catalogGenerations.get(state) ?? { tools: 0, resources: 0, prompts: 0 };
-  catalogGenerations.set(state, generations);
-  const generation3 = ++generations[kind];
-  return () => generations[kind] === generation3;
-}
-function describeCatalogFailures(failures) {
-  return failures.size ? `Catalog refresh failed: ${[...failures].map(([kind, error]) => `${kind}: ${error}`).join("; ")}` : void 0;
-}
-function reportCatalog(ctx, state, kind, error) {
-  const failures = catalogFailures.get(state) ?? /* @__PURE__ */ new Map();
-  catalogFailures.set(state, failures);
-  const before = describeCatalogFailures(failures);
-  if (error === void 0) failures.delete(kind);
-  else {
-    const message = error instanceof Error ? error.message : String(error);
-    failures.set(kind, message);
-    console.warn(`[MCP ${state.config.name}] ${kind} list refresh failed: ${message}`);
-  }
-  const after = describeCatalogFailures(failures);
-  if (after !== before && (state.error === void 0 || state.error === before)) {
-    state.error = after;
-    ctx.notifyChanged();
-  }
-}
-function handleServerNotification(ctx, serverId, msg) {
-  const method = msg.method;
-  const state = ctx.servers.get(serverId);
-  if (method === "notifications/cancelled") {
-    state.elicitations?.get(msg.params?.requestId)?.();
-    return;
-  }
-  if (method === "notifications/progress") {
-    noteMcpProgress(state, msg.params?.progressToken);
-    try {
-      ctx.window.webContents.send("mcp-progress", {
-        serverId,
-        serverName: state.config.name,
-        progressToken: msg.params?.progressToken,
-        progress: msg.params?.progress,
-        total: msg.params?.total,
-        message: msg.params?.message
-      });
-    } catch {
-    }
-    return;
-  }
-  if (method === "notifications/tools/list_changed") {
-    const current2 = startCatalogRefresh(state, "tools");
-    void collectMcpList(
-      (listMethod, params) => ctx.rpcRequest(serverId, listMethod, params),
-      "tools/list",
-      "tools"
-    ).then((tools) => {
-      if (!current2()) return;
-      state.tools = tools.map((tool2) => tool2.name);
-      state.toolSchemas.clear();
-      for (const tool2 of tools) state.toolSchemas.set(tool2.name, tool2);
-      reportCatalog(ctx, state, "tools");
-      ctx.notifyChanged();
-      ctx.onToolsChanged?.();
-    }, (error) => {
-      if (current2()) reportCatalog(ctx, state, "tools", error);
-    });
-    return;
-  }
-  if (method === "notifications/resources/list_changed") {
-    const request = (listMethod, params) => ctx.rpcRequest(serverId, listMethod, params);
-    const current2 = startCatalogRefresh(state, "resources");
-    void Promise.allSettled([
-      collectMcpList(request, "resources/list", "resources"),
-      collectMcpList(request, "resources/templates/list", "resourceTemplates")
-    ]).then(([resourcesResult, templatesResult]) => {
-      if (!current2()) return;
-      const failed = [resourcesResult, templatesResult].find((result) => result.status === "rejected");
-      reportCatalog(ctx, state, "resources", failed ? failed.reason ?? "unknown error" : void 0);
-      let changed2 = false;
-      if (resourcesResult.status === "fulfilled") {
-        state.resources = resourcesResult.value.map((resource) => ({
-          uri: String(resource.uri ?? ""),
-          name: String(resource.name ?? resource.uri ?? ""),
-          description: resource.description,
-          mimeType: resource.mimeType
-        })).filter((resource) => resource.uri);
-        changed2 = true;
-      }
-      if (templatesResult.status === "fulfilled") {
-        state.resourceTemplates = templatesResult.value.map((template) => ({
-          uriTemplate: String(template.uriTemplate ?? ""),
-          name: String(template.name ?? template.uriTemplate ?? ""),
-          description: template.description,
-          mimeType: template.mimeType
-        })).filter((template) => template.uriTemplate);
-        changed2 = true;
-      }
-      if (changed2) {
-        ctx.notifyChanged();
-        ctx.onToolsChanged?.();
-      }
-    });
-    return;
-  }
-  if (method === "notifications/prompts/list_changed") {
-    const current2 = startCatalogRefresh(state, "prompts");
-    void collectMcpList(
-      (listMethod, params) => ctx.rpcRequest(serverId, listMethod, params),
-      "prompts/list",
-      "prompts"
-    ).then((prompts) => {
-      if (!current2()) return;
-      state.prompts = prompts.map((prompt) => ({
-        name: String(prompt.name ?? ""),
-        description: prompt.description,
-        arguments: Array.isArray(prompt.arguments) ? prompt.arguments : void 0
-      })).filter((prompt) => prompt.name);
-      reportCatalog(ctx, state, "prompts");
-      ctx.notifyChanged();
-      ctx.onToolsChanged?.();
-    }, (error) => {
-      if (current2()) reportCatalog(ctx, state, "prompts", error);
-    });
-    return;
-  }
-  if (method === "notifications/message" || method === "notifications/logMessage") {
-    const level = msg.params?.level ?? "info";
-    const data = msg.params?.data ?? msg.params?.message ?? "";
-    console.log(`[MCP ${state.config.name}] ${level}:`, typeof data === "string" ? data : JSON.stringify(data));
-    return;
-  }
-}
-
 // ../packages/host/main/mcp/test-log.ts
+init_page_events();
 var TEST_LOG_CAP = 300;
 function appendLog(window8, state, id, level, msg) {
   if (!state) return;
@@ -68072,7 +69491,7 @@ function appendLog(window8, state, id, level, msg) {
     state.testLog.shift();
   }
   if (!window8.isDestroyed()) {
-    window8.webContents.send("mcp:test-log", { id, entry });
+    emitPageEvent(window8.webContents, "mcp:test-log", { id, entry });
   }
 }
 function getTestLog(state) {
@@ -68082,12 +69501,68 @@ function clearTestLog(window8, state, id) {
   if (!state) return;
   state.testLog = [];
   if (!window8.isDestroyed()) {
-    window8.webContents.send("mcp:test-log-cleared", { id });
+    emitPageEvent(window8.webContents, "mcp:test-log-cleared", { id });
+  }
+}
+
+// ../packages/host/main/mcp/plugin-bootstrap.ts
+var import_promises27 = __toESM(require("node:fs/promises"), 1);
+var import_node_path57 = __toESM(require("node:path"), 1);
+var import_node_crypto24 = require("node:crypto");
+async function incompleteInstall(state) {
+  const c = state.config;
+  if (c.sourceType !== "plugin" || !c.pluginName || !c.marketplace || !c.sourcePath || c.command !== "node" || c.args?.length !== 1 || !c.args[0]) return;
+  const root = import_node_path57.default.resolve(import_node_path57.default.dirname(c.args[0]));
+  if (!import_node_path57.default.isAbsolute(c.args[0]) || !ownedCache(c.pluginName, c.marketplace, root) || !/^cache-[a-f0-9-]{36}$/i.test(import_node_path57.default.basename(root)) || import_node_path57.default.basename(c.args[0]) !== "boot.cjs" || import_node_path57.default.resolve(c.sourcePath) !== import_node_path57.default.join(root, ".mcp.json")) return;
+  const modules = import_node_path57.default.join(root, "node_modules");
+  const failure3 = state.permanentFailure?.replaceAll("\\", "/");
+  const missing2 = failure3?.match(/Cannot find module ['"]([^'"]+)['"]/)?.[1];
+  if (!missing2 || !import_node_path57.default.isAbsolute(missing2)) return;
+  const relative = import_node_path57.default.relative(modules, missing2);
+  if (!relative || relative === ".." || relative.startsWith(".." + import_node_path57.default.sep) || import_node_path57.default.isAbsolute(relative)) return;
+  const regular = async (file) => (await import_promises27.default.lstat(import_node_path57.default.join(root, file)).catch(() => null))?.isFile();
+  if (!await regular("boot.cjs") || !await regular("package-lock.json") || !await regular("package.json") || !await regular("boot-logic.cjs")) return;
+  if (!(await import_promises27.default.lstat(modules).catch(() => null))?.isDirectory()) return;
+  try {
+    await import_promises27.default.lstat(missing2);
+    return;
+  } catch (error) {
+    if (error.code !== "ENOENT") return;
+  }
+  try {
+    await import_promises27.default.lstat(import_node_path57.default.join(modules, ".package-lock.json"));
+    return;
+  } catch (error) {
+    if (error.code !== "ENOENT") return;
+  }
+  return modules;
+}
+async function connectPluginStdio(ctx, id, signal) {
+  const state = ctx.servers.get(id);
+  try {
+    await connectStdio(ctx, id);
+  } catch (error) {
+    if (!state.permanentFailure || signal.aborted || state.process?.exitCode !== 1) throw error;
+    const modules = await incompleteInstall(state);
+    if (!modules || signal.aborted || ctx.servers.get(id) !== state) throw error;
+    const backup = modules + ".incomplete-" + (0, import_node_crypto24.randomUUID)();
+    await import_promises27.default.rename(modules, backup);
+    ctx.appendLog(id, "warn", "[stdio] incomplete dependencies preserved as " + import_node_path57.default.basename(backup));
+    if (signal.aborted || ctx.servers.get(id) !== state) throw error;
+    teardownServer(state);
+    beginStart(state);
+    state.status = "connecting";
+    state.expectedDisconnect = false;
+    state.error = void 0;
+    state.permanentFailure = void 0;
+    ctx.notifyChanged();
+    await connectStdio(ctx, id);
   }
 }
 
 // ../packages/host/main/mcp/manager.ts
 init_tool_result();
+init_page_events();
 var MAX_RECONNECT_ATTEMPTS = 10;
 function mcpConnectionFingerprint(c) {
   return JSON.stringify([
@@ -68110,6 +69585,7 @@ var McpServerManager = class _McpServerManager {
   shutdown = new AbortController();
   /** @internal */
   servers = /* @__PURE__ */ new Map();
+  sharedToolNames = /* @__PURE__ */ new Set();
   /** @internal */
   window;
   /** Project roots to scan for `<cwd>/.mcp.json` — injected by the app. */
@@ -68278,16 +69754,16 @@ var McpServerManager = class _McpServerManager {
     const coldStdio = [];
     for (const [id, state] of this.servers) {
       if (!state.permanentFailure && state.config.enabled && (state.reconnectAttempts ?? 0) < MAX_RECONNECT_ATTEMPTS) {
-        if (LAZY_STDIO_MCP && isStdio(state.config) && state.status !== "connected" && this.lazySchemaCache[mcpConnectionFingerprint(state.config)]) {
+        if (LAZY_STDIO_MCP && isStdio(state.config) && state.status !== "connected" && this.lazySchemaCache[mcpConnectionFingerprint(state.config)]?.length) {
           continue;
         }
         if (isStdio(state.config)) coldStdio.push(id);
         else network.push(this.connectServer(id));
       }
     }
-    const pending5 = coldStdio.values();
+    const pending6 = coldStdio.values();
     const startStdio = async () => {
-      for (const id of pending5) {
+      for (const id of pending6) {
         if (this.disposed) break;
         const state = this.servers.get(id);
         if (state?.config.enabled && state.status !== "connected") await this.connectServer(id);
@@ -68306,7 +69782,7 @@ var McpServerManager = class _McpServerManager {
   // blocking the main process when the user has many plugins or projects.
   async discoverLocalMcpConfigs() {
     if (this.disposed) return;
-    const claudeDir = import_path35.default.join(import_os22.default.homedir(), ".claude");
+    const claudeDir = import_path33.default.join(import_os22.default.homedir(), ".claude");
     const existingNames = /* @__PURE__ */ new Set();
     for (const state of this.servers.values()) {
       if (!state.config.autoDiscovered) {
@@ -68366,7 +69842,7 @@ var McpServerManager = class _McpServerManager {
         }
       }
     };
-    const pluginsDir = import_path35.default.join(claudeDir, "plugins", "marketplaces");
+    const pluginsDir = import_path33.default.join(claudeDir, "plugins", "marketplaces");
     const [pluginConfigs, claudeJsonConfigs, projectConfigs] = await Promise.all([
       discoverPluginConfigs(pluginsDir),
       discoverFromClaudeJsonAsync(claudeDir),
@@ -68403,6 +69879,16 @@ var McpServerManager = class _McpServerManager {
    * Used to register external tools with the server so Claude CLI can see them.
    */
   getExternalToolSchemas() {
+    const owners = /* @__PURE__ */ new Map();
+    for (const state of this.servers.values()) {
+      state.sharedToolNames = this.sharedToolNames;
+      const names = state.status === "connected" ? state.tools : this.lazyCachedSchemasFor(state)?.map((t) => t.name);
+      for (const raw of names ?? []) {
+        const name = primaryToolName(state, raw);
+        if (owners.has(name) && owners.get(name) !== state) this.sharedToolNames.add(name);
+        owners.set(name, state);
+      }
+    }
     const schemas = [];
     const seen = /* @__PURE__ */ new Set();
     for (const state of this.servers.values()) {
@@ -68452,24 +69938,37 @@ var McpServerManager = class _McpServerManager {
   lazyCachedSchemasFor(state) {
     if (!LAZY_STDIO_MCP) return null;
     if (state.permanentFailure || !state.config.enabled || !isStdio(state.config)) return null;
-    if (state.status === "connected" || state.status === "connecting") return null;
+    if (state.status !== "disconnected" || state.error) return null;
     return this.lazySchemaCache[mcpConnectionFingerprint(state.config)] ?? null;
   }
   // ─── Public API ───────────────────────────────────────
+  serverTools(s) {
+    const cached3 = this.lazyCachedSchemasFor(s);
+    if (cached3?.length) {
+      return {
+        onDemand: true,
+        tools: cached3.map((t) => t.name),
+        toolInfos: cached3.map(({ name, description }) => ({ name, description }))
+      };
+    }
+    return {
+      tools: s.tools,
+      toolInfos: s.tools.map((name) => ({ name, description: s.toolSchemas.get(name)?.description }))
+    };
+  }
   /** Get all servers with their status */
   getServers() {
     return Array.from(this.servers.values()).map((s) => ({
       ...s.config,
       status: s.status,
-      tools: s.tools,
-      toolInfos: s.tools.map((name) => ({
-        name,
-        description: s.toolSchemas.get(name)?.description
-      })),
+      ...this.serverTools(s),
       resources: s.resources,
       resourceTemplates: s.resourceTemplates,
       prompts: s.prompts,
-      error: s.error
+      error: s.error,
+      protocolVersion: s.protocolVersion,
+      revisionRefusal: s.revisionRefusal,
+      start: startReport(s, this.lazyCachedSchemasFor(s)?.length)
     }));
   }
   /** Get the resources advertised by a connected server. */
@@ -68494,17 +69993,39 @@ var McpServerManager = class _McpServerManager {
   getPromptContent(id, name, args, signal) {
     return this.catalogRequest(id, "prompts/get", { name, ...args ? { arguments: args } : {} }, signal);
   }
+  /** Save the resolved preset before launching it. Avoid replacing an existing
+   *  user connector when discovery and Add run concurrently. */
+  async addInstalledPreset(config) {
+    const name = config.name.trim();
+    const conflict = (other) => other.trim().toLowerCase() === name.toLowerCase();
+    const write = this.saveChain.then(() => mutateClaudeJson((servers) => {
+      if (this.disposed || !name) throw new Error("Connector unavailable");
+      if (Object.keys(servers).some(conflict) || this.getServers().some((s) => conflict(s.name)))
+        throw new Error("A connector with that name already exists");
+      Object.defineProperty(servers, name, {
+        value: configToClaudeJsonEntry({ ...config, id: "" }),
+        enumerable: true,
+        configurable: true,
+        writable: true
+      });
+    }));
+    this.saveChain = write.catch(() => {
+    });
+    await write;
+    if (this.disposed) throw new Error("Connector saved. Reopen settings after restart.");
+    return this.addServer({ ...config, name }, true);
+  }
   /** Add a new external MCP server */
-  addServer(config) {
+  addServer(config, saved = false) {
     const id = (0, import_crypto11.randomUUID)();
-    const claudeJsonPath = import_path35.default.join(import_os22.default.homedir(), ".claude.json");
+    const claudeJsonPath = import_path33.default.join(import_os22.default.homedir(), ".claude.json");
     const fullConfig = {
       ...config,
       id,
       autoDiscovered: config.autoDiscovered ?? true,
       sourceType: config.sourceType ?? "claude-config",
       sourcePath: config.sourcePath ?? claudeJsonPath,
-      description: config.description ?? `From ${import_path35.default.basename(claudeJsonPath)}`
+      description: config.description ?? `From ${import_path33.default.basename(claudeJsonPath)}`
     };
     const state = {
       config: fullConfig,
@@ -68521,7 +70042,7 @@ var McpServerManager = class _McpServerManager {
       testLog: []
     };
     this.servers.set(id, state);
-    this.saveConfigs();
+    if (!saved) this.saveConfigs();
     if (fullConfig.enabled) {
       this.connectServer(id).catch((err) => {
         console.error(`[MCP] Failed to connect "${fullConfig.name}":`, err instanceof Error ? err.message : err);
@@ -68650,7 +70171,7 @@ var McpServerManager = class _McpServerManager {
     }
     if (LAZY_STDIO_MCP) {
       for (const state of this.servers.values()) {
-        if (state.permanentFailure || !state.config.enabled || !isStdio(state.config)) continue;
+        if (state.permanentFailure || !state.config.enabled || !isStdio(state.config) || state.status === "connected" || state.status === "error") continue;
         const cached3 = this.lazySchemaCache[mcpConnectionFingerprint(state.config)];
         if (cached3?.some((t) => exposedToolName(state, t.name) === toolName)) return true;
       }
@@ -68670,7 +70191,7 @@ var McpServerManager = class _McpServerManager {
     }
     if (!hasLive && LAZY_STDIO_MCP) {
       for (const [id, state] of this.servers) {
-        if (!state.config.enabled || !isStdio(state.config) || state.status === "connected") continue;
+        if (state.permanentFailure || !state.config.enabled || !isStdio(state.config) || state.status === "connected" || state.status === "error") continue;
         const cached3 = this.lazySchemaCache[mcpConnectionFingerprint(state.config)];
         if (cached3?.some((t) => exposedToolName(state, t.name) === toolName)) {
           console.log(`[MCP] lazy start "${state.config.name}" for tool "${toolName}"`);
@@ -68694,7 +70215,7 @@ var McpServerManager = class _McpServerManager {
             method: "tools/call",
             params: { name: rawToolName, arguments: input }
           });
-          return externalToolResult(result);
+          return externalToolResult(result, state.toolSchemas.get(rawToolName));
         } else if (state.config.type === "http") {
           return callHttpTool(ctx, id, rawToolName, input);
         } else if (state.config.type === "ws") {
@@ -68748,6 +70269,7 @@ var McpServerManager = class _McpServerManager {
     const state = this.servers.get(id);
     if (!state) return;
     state.status = "connecting";
+    beginStart(state);
     state.expectedDisconnect = false;
     state.error = void 0;
     state.permanentFailure = void 0;
@@ -68771,13 +70293,14 @@ var McpServerManager = class _McpServerManager {
       } else if (state.config.type === "ws") {
         await connectWs(c, id);
       } else {
-        await connectStdio(c, id);
+        await connectPluginStdio(c, id, signal);
       }
       if (signal.aborted || this.disposed) {
         teardownServer(state);
         return;
       }
       state.status = "connected";
+      reachStage(state, "ready");
       state.connectedAt = Date.now();
       try {
         const { emitBridgeHookEvent: emitBridgeHookEvent2 } = await Promise.resolve().then(() => (init_emit_bridge_event(), emit_bridge_event_exports));
@@ -68801,6 +70324,7 @@ var McpServerManager = class _McpServerManager {
       }
       if (state.process || state.config.type === "ws" || state.config.type === "sse") teardownServer(state);
       state.status = "error";
+      failStart(state, err);
       try {
         const { emitBridgeHookEvent: emitBridgeHookEvent2 } = await Promise.resolve().then(() => (init_emit_bridge_event(), emit_bridge_event_exports));
         if (signal.aborted || this.disposed) return;
@@ -68820,7 +70344,7 @@ var McpServerManager = class _McpServerManager {
       if (cause instanceof Error && cause.message && !baseMsg.includes(cause.message)) {
         extras.push(`cause="${cause.message}"`);
       }
-      const fullMsg = state.error ?? state.permanentFailure ?? (extras.length ? `${baseMsg} [${extras.join(" \xB7 ")}]` : baseMsg);
+      const fullMsg = state.error ?? state.permanentFailure ?? (state.start?.lastStderr?.startsWith("Missing configuration.") ? state.start.lastStderr : void 0) ?? (extras.length ? `${baseMsg} [${extras.join(" \xB7 ")}]` : baseMsg);
       state.error = fullMsg;
       if (state.config.type === "http" && !state.reconnectTimer && retryableHttpHandshake(err)) {
         this.scheduleReconnect(id, baseMsg);
@@ -68841,7 +70365,8 @@ var McpServerManager = class _McpServerManager {
     this.onToolsChanged();
   }
   catalogKey() {
-    return JSON.stringify([this.getExternalToolSchemas(), this.getExternalContentCatalog()]);
+    const reports = [...this.servers.values()].map((s) => startReport(s, this.lazyCachedSchemasFor(s)?.length));
+    return JSON.stringify([this.getExternalToolSchemas(), this.getExternalContentCatalog(), reports]);
   }
   /** Публикация изменений без собственного callback (remove/discovery/warm
    *  cache). Пока какой-то сервер в 'connecting', его тулы временно выпадают из
@@ -69003,7 +70528,7 @@ var McpServerManager = class _McpServerManager {
   /** Top-level inbound dispatcher (request / notification / response).
    *  Implementation lives in `server-message-handlers.ts`. */
   handleServerMessage(serverId, msg, sendResponse, signal) {
-    handleServerMessage2(this.msgCtx(), serverId, msg, sendResponse, signal);
+    handleServerFrame(this.msgCtx(), serverId, msg, sendResponse, signal);
   }
   // ─── Persistence ────────────────────────────────────
   /** Serializes concurrent `.claude.json` writes — losing a write here would
@@ -69037,8 +70562,15 @@ var McpServerManager = class _McpServerManager {
   harvestSchemaCache() {
     let dirty = false;
     for (const state of this.servers.values()) {
-      if (state.status !== "connected" || !isStdio(state.config) || state.toolSchemas.size === 0) continue;
+      if (state.status !== "connected" || !isStdio(state.config)) continue;
       const fp = mcpConnectionFingerprint(state.config);
+      if (state.toolSchemas.size === 0) {
+        if (this.lazySchemaCache[fp]) {
+          delete this.lazySchemaCache[fp];
+          dirty = true;
+        }
+        continue;
+      }
       const schemas = [...state.toolSchemas.values()].map((t) => ({
         name: t.name,
         description: t.description || `Tool from ${state.config.name}`,
@@ -69054,15 +70586,15 @@ var McpServerManager = class _McpServerManager {
   notifyChanged() {
     if (this.disposed || this.window.isDestroyed()) return;
     if (this.notifyTimer) return;
-    const wait3 = Math.max(0, _McpServerManager.NOTIFY_MIN_INTERVAL_MS - (Date.now() - this.notifyLastAt));
+    const wait2 = Math.max(0, _McpServerManager.NOTIFY_MIN_INTERVAL_MS - (Date.now() - this.notifyLastAt));
     this.notifyTimer = setTimeout(() => {
       this.notifyTimer = null;
       this.notifyLastAt = Date.now();
       this.harvestSchemaCache();
       if (this.window.isDestroyed()) return;
-      this.window.webContents.send("mcp-servers-changed", this.getServers());
+      emitPageEvent(this.window.webContents, "mcp-servers-changed", this.getServers());
       this.publishToolsIfChanged();
-    }, wait3);
+    }, wait2);
   }
   // ─── Test log ───────────────────────────────────────
   /** Append a line to the per-server ring buffer AND broadcast it to the
@@ -69092,13 +70624,13 @@ init_emit_bridge_event();
 // ../packages/host/core-ipc.ts
 var vscode4 = __toESM(require("vscode"), 1);
 init_human_window();
-var import_fs33 = __toESM(require("fs"), 1);
-var import_path36 = __toESM(require("path"), 1);
+var import_fs32 = __toESM(require("fs"), 1);
+var import_path34 = __toESM(require("path"), 1);
 
 // ../packages/host/folder-receiver.ts
-var import_promises26 = __toESM(require("node:fs/promises"), 1);
-var import_node_path56 = __toESM(require("node:path"), 1);
-var import_node_crypto21 = require("node:crypto");
+var import_promises28 = __toESM(require("node:fs/promises"), 1);
+var import_node_path58 = __toESM(require("node:path"), 1);
+var import_node_crypto25 = require("node:crypto");
 
 // ../packages/host/base64.ts
 function isBase64(value2, maxLength = Infinity) {
@@ -69116,12 +70648,12 @@ function segment2(name) {
   return name;
 }
 function folderReceiver(storage) {
-  const pending5 = /* @__PURE__ */ new Map();
-  const base = import_node_path56.default.join(storage, "chat-folders");
+  const pending6 = /* @__PURE__ */ new Map();
+  const base = import_node_path58.default.join(storage, "chat-folders");
   async function discard2(id, upload) {
-    pending5.delete(id);
+    pending6.delete(id);
     clearTimeout(upload.timer);
-    await import_promises26.default.rm(upload.staging, { recursive: true, force: true });
+    await import_promises28.default.rm(upload.staging, { recursive: true, force: true });
   }
   function idle(id, upload) {
     upload.busy = false;
@@ -69134,23 +70666,23 @@ function folderReceiver(storage) {
   return async (request) => {
     if (request.op === "begin") {
       const name = segment2(request.name);
-      const id2 = (0, import_node_crypto21.randomUUID)();
-      await import_promises26.default.mkdir(base, { recursive: true, mode: 448 });
-      const staging = await import_promises26.default.mkdtemp(import_node_path56.default.join(base, ".pending-"));
-      const root = import_node_path56.default.join(staging, name);
+      const id2 = (0, import_node_crypto25.randomUUID)();
+      await import_promises28.default.mkdir(base, { recursive: true, mode: 448 });
+      const staging = await import_promises28.default.mkdtemp(import_node_path58.default.join(base, ".pending-"));
+      const root = import_node_path58.default.join(staging, name);
       const upload2 = { staging, root, directory: root, busy: true };
       try {
-        await import_promises26.default.mkdir(upload2.root);
+        await import_promises28.default.mkdir(upload2.root);
       } catch (error) {
         await discard2(id2, upload2);
         throw error;
       }
-      pending5.set(id2, upload2);
+      pending6.set(id2, upload2);
       idle(id2, upload2);
       return id2;
     }
     const { id } = request;
-    const upload = pending5.get(id);
+    const upload = pending6.get(id);
     if (!upload || upload.busy) throw new Error("Folder upload expired or in progress");
     clearTimeout(upload.timer);
     upload.busy = true;
@@ -69160,22 +70692,22 @@ function folderReceiver(storage) {
         return "";
       }
       if (request.op === "finish") {
-        const target = import_node_path56.default.join(base, id);
-        await import_promises26.default.rename(upload.staging, target);
-        pending5.delete(id);
-        return import_node_path56.default.join(target, import_node_path56.default.basename(upload.root));
+        const target = import_node_path58.default.join(base, id);
+        await import_promises28.default.rename(upload.staging, target);
+        pending6.delete(id);
+        return import_node_path58.default.join(target, import_node_path58.default.basename(upload.root));
       }
       if (request.op !== "write" || !Array.isArray(request.items) || request.items.length > FOLDER_BATCH)
         throw new Error("Invalid folder batch");
       const ensureDirectory = async (directory) => {
-        await import_promises26.default.mkdir(directory, { recursive: true });
+        await import_promises28.default.mkdir(directory, { recursive: true });
         upload.directory = directory;
       };
       let remaining = FOLDER_CHUNK_BYTES;
       for (const item of request.items) {
         if (!Array.isArray(item.path) || !item.path.length || item.path.length > 512)
           throw new Error("Invalid folder path");
-        const file = import_node_path56.default.join(upload.root, ...item.path.map(segment2));
+        const file = import_node_path58.default.join(upload.root, ...item.path.map(segment2));
         if (item.data === void 0) {
           if (file !== upload.directory) await ensureDirectory(file);
           continue;
@@ -69187,11 +70719,11 @@ function folderReceiver(storage) {
         const offset = item.offset ?? 0;
         if (offset !== 0) {
           if (upload.last?.file !== file || upload.last.size !== offset) throw new Error("Unexpected folder chunk");
-          await import_promises26.default.appendFile(file, bytes);
+          await import_promises28.default.appendFile(file, bytes);
         } else {
-          const directory = import_node_path56.default.dirname(file);
+          const directory = import_node_path58.default.dirname(file);
           if (directory !== upload.directory) await ensureDirectory(directory);
-          await import_promises26.default.writeFile(file, bytes, { flag: "wx", mode: 384 });
+          await import_promises28.default.writeFile(file, bytes, { flag: "wx", mode: 384 });
         }
         upload.last = { file, size: offset + bytes.length };
       }
@@ -69205,7 +70737,7 @@ function folderReceiver(storage) {
 }
 
 // ../packages/host/core-ipc.ts
-var import_node_crypto24 = require("node:crypto");
+var import_node_crypto28 = require("node:crypto");
 
 // ../packages/contracts/attachment-formats.ts
 var MAX_REOPEN_IMAGE_BYTES = 16 * 1024 * 1024;
@@ -69240,12 +70772,12 @@ function clipboardImageName(mime) {
 }
 
 // ../packages/host/upload-image.ts
-var import_node_crypto22 = require("node:crypto");
-var import_promises27 = __toESM(require("node:fs/promises"), 1);
+var import_node_crypto26 = require("node:crypto");
+var import_promises29 = __toESM(require("node:fs/promises"), 1);
 var import_node_os16 = __toESM(require("node:os"), 1);
-var import_node_path57 = __toESM(require("node:path"), 1);
+var import_node_path59 = __toESM(require("node:path"), 1);
 function imageRoot(storage, name) {
-  return imageMime(name) ? import_node_path57.default.join(storage, "chat-images") : void 0;
+  return imageMime(name) ? import_node_path59.default.join(storage, "chat-images") : void 0;
 }
 async function uploadImage(file, storage, workspace3) {
   const mime = typeof file === "string" && imageMime(file);
@@ -69254,26 +70786,26 @@ async function uploadImage(file, storage, workspace3) {
   return bytes && "data:" + mime + ";base64," + bytes.toString("base64");
 }
 async function readCommittedUpload(file, storage, workspace3) {
-  if (typeof file !== "string" || !import_node_path57.default.isAbsolute(file) || file !== import_node_path57.default.normalize(file)) return null;
-  const name = import_node_path57.default.basename(file);
-  const dir = import_node_path57.default.dirname(import_node_path57.default.dirname(file));
-  const root = import_node_path57.default.dirname(dir);
-  if (/[:\\/\x00-\x1f]/.test(name) || !/^bridge-upload-[a-f0-9]{64}$/.test(import_node_path57.default.basename(dir))) return null;
-  if (file !== import_node_path57.default.join(dir, "payload", name)) return null;
-  if (root !== imageRoot(storage, file) && root !== import_node_os16.default.tmpdir() && (!workspace3 || root !== import_node_path57.default.join(workspace3, ".bridge-uploads"))) return null;
+  if (typeof file !== "string" || !import_node_path59.default.isAbsolute(file) || file !== import_node_path59.default.normalize(file)) return null;
+  const name = import_node_path59.default.basename(file);
+  const dir = import_node_path59.default.dirname(import_node_path59.default.dirname(file));
+  const root = import_node_path59.default.dirname(dir);
+  if (/[:\\/\x00-\x1f]/.test(name) || !/^bridge-upload-[a-f0-9]{64}$/.test(import_node_path59.default.basename(dir))) return null;
+  if (file !== import_node_path59.default.join(dir, "payload", name)) return null;
+  if (root !== imageRoot(storage, file) && root !== import_node_os16.default.tmpdir() && (!workspace3 || root !== import_node_path59.default.join(workspace3, ".bridge-uploads"))) return null;
   try {
-    const meta = import_node_path57.default.join(dir, "result.json");
-    for (const location of [root, dir, import_node_path57.default.dirname(file)]) {
-      if (!(await import_promises27.default.lstat(location)).isDirectory()) return null;
+    const meta = import_node_path59.default.join(dir, "result.json");
+    for (const location of [root, dir, import_node_path59.default.dirname(file)]) {
+      if (!(await import_promises29.default.lstat(location)).isDirectory()) return null;
     }
-    const record3 = await import_promises27.default.lstat(meta);
-    if (!record3.isFile() || record3.size > 2048) return null;
-    const manifest = JSON.parse(await import_promises27.default.readFile(meta, "utf8"));
+    const record6 = await import_promises29.default.lstat(meta);
+    if (!record6.isFile() || record6.size > 2048) return null;
+    const manifest = JSON.parse(await import_promises29.default.readFile(meta, "utf8"));
     if (manifest.name !== name) return null;
-    const info = await import_promises27.default.lstat(file);
+    const info = await import_promises29.default.lstat(file);
     if (!info.isFile() || info.size > MAX_REOPEN_IMAGE_BYTES) return null;
-    const bytes = await import_promises27.default.readFile(file);
-    if ((0, import_node_crypto22.createHash)("sha256").update(bytes).digest("hex") !== manifest.digest) return null;
+    const bytes = await import_promises29.default.readFile(file);
+    if ((0, import_node_crypto26.createHash)("sha256").update(bytes).digest("hex") !== manifest.digest) return null;
     return bytes;
   } catch {
     return null;
@@ -69281,11 +70813,11 @@ async function readCommittedUpload(file, storage, workspace3) {
 }
 
 // ../packages/host/attachments.ts
-var import_promises28 = __toESM(require("node:fs/promises"), 1);
+var import_promises30 = __toESM(require("node:fs/promises"), 1);
 var import_node_fs49 = require("node:fs");
 var import_node_os17 = __toESM(require("node:os"), 1);
-var import_node_path58 = __toESM(require("node:path"), 1);
-var import_node_crypto23 = require("node:crypto");
+var import_node_path60 = __toESM(require("node:path"), 1);
+var import_node_crypto27 = require("node:crypto");
 function attachmentName(name) {
   let safe = String(name || "attachment").replace(/[/\\\x00-\x1f<>:"|?*]/g, "_").replace(/[. ]+$/, "").slice(-120);
   if (/^[\uDC00-\uDFFF]/.test(safe)) safe = safe.slice(1);
@@ -69300,13 +70832,13 @@ async function saveAttachment(base64, name, root = import_node_os17.default.tmpd
   return saveAttachmentBytes(Buffer.from(base64, "base64"), name, root, operationId);
 }
 function savePickedFile(source, root = import_node_os17.default.tmpdir()) {
-  return publish(root, attachmentName(import_node_path58.default.basename(source)), (0, import_node_crypto23.randomUUID)(), async (output) => {
-    const input = await import_promises28.default.open(source, "r");
+  return publish(root, attachmentName(import_node_path60.default.basename(source)), (0, import_node_crypto27.randomUUID)(), async (output) => {
+    const input = await import_promises30.default.open(source, "r");
     try {
       const before = await input.stat();
       if (!before.isFile()) throw new Error("Expected a regular file");
       const buffer = Buffer.allocUnsafe(Math.min(before.size, 512 * 1024));
-      const hash = (0, import_node_crypto23.createHash)("sha256");
+      const hash = (0, import_node_crypto27.createHash)("sha256");
       let remaining = before.size;
       while (remaining > 0) {
         const { bytesRead } = await input.read(buffer, 0, Math.min(remaining, buffer.length), null);
@@ -69327,15 +70859,15 @@ function savePickedFile(source, root = import_node_os17.default.tmpdir()) {
 async function saveAttachmentBytes(bytes, name, root = import_node_os17.default.tmpdir(), operationId) {
   const filename = attachmentName(name);
   if (operationId !== void 0 && !/^[\w-]{1,128}$/.test(operationId)) throw new Error("Invalid attachment operation");
-  const digest2 = (0, import_node_crypto23.createHash)("sha256").update(bytes).digest("hex");
+  const digest2 = (0, import_node_crypto27.createHash)("sha256").update(bytes).digest("hex");
   return publish(root, filename, operationId, async (handle) => {
     await handle.writeFile(bytes);
     return digest2;
   }, async (committed) => {
-    const record3 = JSON.parse(await import_promises28.default.readFile(import_node_path58.default.join(committed, "result.json"), "utf8"));
-    if (record3.name !== filename || record3.digest !== digest2) throw new Error("Attachment operation was already committed with different data");
-    const file = import_node_path58.default.join(committed, "payload", filename);
-    const info = await import_promises28.default.lstat(file);
+    const record6 = JSON.parse(await import_promises30.default.readFile(import_node_path60.default.join(committed, "result.json"), "utf8"));
+    if (record6.name !== filename || record6.digest !== digest2) throw new Error("Attachment operation was already committed with different data");
+    const file = import_node_path60.default.join(committed, "payload", filename);
+    const info = await import_promises30.default.lstat(file);
     if (!info.isFile() || info.size !== bytes.length) throw new Error("Saved attachment has changed");
     let offset = 0;
     for await (const part of (0, import_node_fs49.createReadStream)(file)) {
@@ -69347,8 +70879,8 @@ async function saveAttachmentBytes(bytes, name, root = import_node_os17.default.
   });
 }
 async function publish(root, filename, operationId, write, existing) {
-  await import_promises28.default.mkdir(root, { recursive: true });
-  const committed = operationId === void 0 ? void 0 : import_node_path58.default.join(root, "bridge-upload-" + (0, import_node_crypto23.createHash)("sha256").update(operationId).digest("hex"));
+  await import_promises30.default.mkdir(root, { recursive: true });
+  const committed = operationId === void 0 ? void 0 : import_node_path60.default.join(root, "bridge-upload-" + (0, import_node_crypto27.createHash)("sha256").update(operationId).digest("hex"));
   if (committed && existing) {
     try {
       return await existing(committed);
@@ -69356,12 +70888,12 @@ async function publish(root, filename, operationId, write, existing) {
       if (error.code !== "ENOENT") throw error;
     }
   }
-  const directory = await import_promises28.default.mkdtemp(import_node_path58.default.join(root, "bridge-upload-"));
-  const file = import_node_path58.default.join(directory, "payload", filename);
+  const directory = await import_promises30.default.mkdtemp(import_node_path60.default.join(root, "bridge-upload-"));
+  const file = import_node_path60.default.join(directory, "payload", filename);
   let retained = false;
   try {
-    await import_promises28.default.mkdir(import_node_path58.default.join(directory, "payload"));
-    const handle = await import_promises28.default.open(file, "wx", 384);
+    await import_promises30.default.mkdir(import_node_path60.default.join(directory, "payload"));
+    const handle = await import_promises30.default.open(file, "wx", 384);
     let digest2;
     try {
       digest2 = await write(handle);
@@ -69373,7 +70905,7 @@ async function publish(root, filename, operationId, write, existing) {
       retained = true;
       return file;
     }
-    const metadata = await import_promises28.default.open(import_node_path58.default.join(directory, "result.json"), "wx", 384);
+    const metadata = await import_promises30.default.open(import_node_path60.default.join(directory, "result.json"), "wx", 384);
     try {
       await metadata.writeFile(JSON.stringify({ name: filename, digest: digest2 }));
       await metadata.sync();
@@ -69381,14 +70913,14 @@ async function publish(root, filename, operationId, write, existing) {
       await metadata.close();
     }
     try {
-      await import_promises28.default.rename(directory, committed);
+      await import_promises30.default.rename(directory, committed);
     } catch (error) {
       if (!existing || !["EEXIST", "ENOTEMPTY", "EPERM"].includes(error.code ?? "")) throw error;
       return await existing(committed);
     }
-    return import_node_path58.default.join(committed, "payload", filename);
+    return import_node_path60.default.join(committed, "payload", filename);
   } finally {
-    if (!retained) await import_promises28.default.rm(directory, { recursive: true, force: true });
+    if (!retained) await import_promises30.default.rm(directory, { recursive: true, force: true });
   }
 }
 
@@ -69436,8 +70968,8 @@ async function transcribeAudio(config, base64, mimeType) {
 init_host_compat();
 
 // ../packages/host/workspace-location.ts
-var import_promises29 = require("node:fs/promises");
-var import_node_path59 = __toESM(require("node:path"), 1);
+var import_promises31 = require("node:fs/promises");
+var import_node_path61 = __toESM(require("node:path"), 1);
 function parseWorkspaceLocation(destination) {
   if (typeof destination !== "string" || destination.length > 4096 || /[\r\n]/.test(destination)) return null;
   const url = /^file:/i.test(destination);
@@ -69461,14 +70993,14 @@ function parseWorkspaceLocation(destination) {
   return { path: file, line, column };
 }
 function contained2(root, target) {
-  const relative = import_node_path59.default.relative(root, target);
-  return !!relative && relative !== ".." && !relative.startsWith(".." + import_node_path59.default.sep) && !import_node_path59.default.isAbsolute(relative);
+  const relative = import_node_path61.default.relative(root, target);
+  return !!relative && relative !== ".." && !relative.startsWith(".." + import_node_path61.default.sep) && !import_node_path61.default.isAbsolute(relative);
 }
 async function projectTextFile(root, file) {
-  if (!import_node_path59.default.isAbsolute(root) || !import_node_path59.default.isAbsolute(file) || !contained2(root, file)) return null;
+  if (!import_node_path61.default.isAbsolute(root) || !import_node_path61.default.isAbsolute(file) || !contained2(root, file)) return null;
   try {
-    const [project, target] = await Promise.all([(0, import_promises29.realpath)(root), (0, import_promises29.realpath)(file)]);
-    return contained2(project, target) && (await (0, import_promises29.stat)(target)).isFile() ? target : null;
+    const [project, target] = await Promise.all([(0, import_promises31.realpath)(root), (0, import_promises31.realpath)(file)]);
+    return contained2(project, target) && (await (0, import_promises31.stat)(target)).isFile() ? target : null;
   } catch {
     return null;
   }
@@ -69536,8 +71068,8 @@ function registerCoreIpc(context3, configStore, tabs) {
   });
   ipcMain.on("theme:set", () => {
   });
-  ipcMain.handle("write-clipboard", async (_e, text4) => {
-    await vscode4.env.clipboard.writeText(String(text4 ?? ""));
+  ipcMain.handle("write-clipboard", async (_e, text5) => {
+    await vscode4.env.clipboard.writeText(String(text5 ?? ""));
     return true;
   });
   ipcMain.handle("read-clipboard", async () => {
@@ -69582,14 +71114,14 @@ function registerCoreIpc(context3, configStore, tabs) {
     const out = [];
     for (const uri of picked) {
       const p = uri.fsPath;
-      const ext = import_path36.default.extname(p).replace(/^\./, "").toLowerCase();
+      const ext = import_path34.default.extname(p).replace(/^\./, "").toLowerCase();
       const isImage = imageExtensions.includes(ext);
       const uploaded = await readCommittedUpload(p, storage, vscode4.workspace.workspaceFolders?.[0]?.uri.fsPath);
-      const bytes = uploaded ?? (isImage ? await import_fs33.default.promises.readFile(p) : null);
-      const saved = uploaded ? p : bytes ? await saveAttachmentBytes(bytes, import_path36.default.basename(p), imageRoot(storage, p), (0, import_node_crypto24.randomUUID)()) : await savePickedFile(p);
+      const bytes = uploaded ?? (isImage ? await import_fs32.default.promises.readFile(p) : null);
+      const saved = uploaded ? p : bytes ? await saveAttachmentBytes(bytes, import_path34.default.basename(p), imageRoot(storage, p), (0, import_node_crypto28.randomUUID)()) : await savePickedFile(p);
       const base64 = isImage && bytes ? bytes.toString("base64") : "";
       const mimeType = isImage ? imageMime(p) ?? "application/octet-stream" : "";
-      out.push({ path: saved, name: import_path36.default.basename(p), ext, base64, mimeType, isImage });
+      out.push({ path: saved, name: import_path34.default.basename(p), ext, base64, mimeType, isImage });
     }
     return out;
   };
@@ -69598,10 +71130,10 @@ function registerCoreIpc(context3, configStore, tabs) {
   ipcMain.handle("attachment:image", (_e, file) => uploadImage(file, storage, vscode4.workspace.workspaceFolders?.[0]?.uri.fsPath));
   ipcMain.handle("save-clipboard-image", async (_e, base64Data, mimeType) => {
     const name = clipboardImageName(mimeType);
-    return saveAttachment(base64Data, name, imageRoot(storage, name), (0, import_node_crypto24.randomUUID)());
+    return saveAttachment(base64Data, name, imageRoot(storage, name), (0, import_node_crypto28.randomUUID)());
   });
   ipcMain.handle("save-dropped-file", async (_e, base64Data, name, operationId) => {
-    return saveAttachment(base64Data, name, imageRoot(storage, name), operationId ?? (0, import_node_crypto24.randomUUID)());
+    return saveAttachment(base64Data, name, imageRoot(storage, name), operationId ?? (0, import_node_crypto28.randomUUID)());
   });
   const revealInOs = (_e, p) => {
     void vscode4.commands.executeCommand("revealFileInOS", vscode4.Uri.file(p)).then(void 0, () => {
@@ -69611,7 +71143,7 @@ function registerCoreIpc(context3, configStore, tabs) {
   ipcMain.on("reveal-in-explorer", revealInOs);
   ipcMain.handle("fs:path-exists", async (_e, p) => {
     try {
-      await import_fs33.default.promises.access(p);
+      await import_fs32.default.promises.access(p);
       return true;
     } catch {
       return false;
@@ -69619,7 +71151,7 @@ function registerCoreIpc(context3, configStore, tabs) {
   });
   ipcMain.handle("fs:read-base64", async (_e, filePath) => {
     try {
-      const buf = await import_fs33.default.promises.readFile(filePath);
+      const buf = await import_fs32.default.promises.readFile(filePath);
       return { ok: true, base64: buf.toString("base64"), mimeType: imageMime(filePath) ?? "application/octet-stream" };
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) };
@@ -69640,7 +71172,7 @@ function registerCoreIpc(context3, configStore, tabs) {
         defaultUri: opts.defaultName ? vscode4.Uri.file(opts.defaultName) : void 0
       });
       if (!uri) return { ok: false, error: "Cancelled" };
-      await import_fs33.default.promises.writeFile(uri.fsPath, opts.text ?? "", "utf8");
+      await import_fs32.default.promises.writeFile(uri.fsPath, opts.text ?? "", "utf8");
       return { ok: true, filePath: uri.fsPath };
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) };
@@ -69718,23 +71250,6 @@ function wireConnectionCallbacks(tabManager, configStore) {
 // ../packages/host/main/ipc/sync.ts
 init_host_compat();
 
-// ../packages/host/main/sync/force-sync.ts
-async function forceSync(ctx) {
-  const cfg = ctx.configStore.get();
-  if (!cfg?.serverUrl || !cfg?.token) {
-    return { ok: false, error: "Server URL or token not configured" };
-  }
-  resetSyncTimers();
-  const user2 = await syncUserData(cfg.serverUrl, cfg.token, { force: true });
-  if (!user2.ok) return { ok: false, error: user2.error ?? "User sync failed" };
-  const projectPaths = [...new Set(ctx.getProjectPaths().filter(Boolean))];
-  for (const projectPath of projectPaths) {
-    const project = await syncProjectData(cfg.serverUrl, cfg.token, projectPath, { force: true });
-    if (!project.ok) return { ok: false, error: project.error ?? "Project sync failed", projectPath };
-  }
-  return { ok: true, projectPath: projectPaths[0] ?? null };
-}
-
 // ../packages/host/main/sync/home-sync-control.ts
 var context2 = null;
 function bindHomeSync(ctx) {
@@ -69786,9 +71301,10 @@ function registerSyncIPC(ctx) {
 }
 
 // ../packages/host/invoke-diagnostics.ts
-var import_node_crypto25 = require("node:crypto");
-var key = (0, import_node_crypto25.randomBytes)(32);
-var boot = (0, import_node_crypto25.randomBytes)(8).toString("hex");
+var import_node_crypto29 = require("node:crypto");
+init_wire_versions();
+var key = (0, import_node_crypto29.randomBytes)(32);
+var boot = (0, import_node_crypto29.randomBytes)(8).toString("hex");
 var MAX_INPUT_CHARS = 256;
 var MAX_ID = Number.MAX_SAFE_INTEGER;
 var rendererStages = /* @__PURE__ */ new Set(["renderer-sent", "renderer-received", "renderer-duplicate", "renderer-unknown", "renderer-other-document", "renderer-ended", "renderer-send-threw"]);
@@ -69808,7 +71324,7 @@ var knownChannels = /* @__PURE__ */ new Set([
 ]);
 function ref(domain, value2) {
   const input = typeof value2 === "string" && value2.length <= MAX_INPUT_CHARS ? value2 : "unavailable";
-  return (0, import_node_crypto25.createHmac)("sha256", key).update(domain).update(input).digest("hex").slice(0, 24);
+  return (0, import_node_crypto29.createHmac)("sha256", key).update(domain).update(input).digest("hex").slice(0, 24);
 }
 function safeId(value2) {
   return typeof value2 === "number" && Number.isSafeInteger(value2) && value2 >= 0 && value2 <= MAX_ID ? value2 : 0;
@@ -69851,6 +71367,7 @@ var InvokeDiagnostics = class {
         stage,
         hidden: state.hidden,
         count,
+        wire: WIRE.page,
         elapsedMs: Math.min(1e9, Math.max(0, Math.trunc(elapsedMs)))
       });
     } catch {
@@ -69870,29 +71387,29 @@ var InvokeDiagnostics = class {
     const documentRef = ref("document", generation3);
     state.documentRef = documentRef;
     const started2 = Date.now();
-    const record3 = (stage) => this.record(state, documentRef, channel, id, stage, Date.now() - started2);
-    record3("host-received");
+    const record6 = (stage) => this.record(state, documentRef, channel, id, stage, Date.now() - started2);
+    record6("host-received");
     return {
-      handler: (outcome) => record3(`handler-${outcome}`),
+      handler: (outcome) => record6(`handler-${outcome}`),
       /** `refused` = postMessage returned false (hidden view); the caller may
        *  hold the reply and send it on reveal (`DeferredReplies`). */
       reply: async (send) => {
-        if (state.detached) record3("reply-source-disposed");
-        if (state.documentRef !== documentRef) record3("reply-document-replaced");
+        if (state.detached) record6("reply-source-disposed");
+        if (state.documentRef !== documentRef) record6("reply-document-replaced");
         try {
           const accepted = await send();
-          record3(accepted ? "reply-accepted" : "reply-false");
+          record6(accepted ? "reply-accepted" : "reply-false");
           return accepted ? "accepted" : "refused";
         } catch {
-          record3("reply-rejected");
+          record6("reply-rejected");
           return "rejected";
         }
       },
       /** A refused reply is being held until the view is shown; the returned
        *  callback records the outcome of that later send. */
       deferred: () => {
-        record3("reply-deferred");
-        return (accepted) => record3(accepted ? "reply-flushed" : "reply-flush-false");
+        record6("reply-deferred");
+        return (accepted) => record6(accepted ? "reply-flushed" : "reply-flush-false");
       }
     };
   }
@@ -70071,8 +71588,8 @@ var BridgeHost = class {
     setPluginLspProjectResolver((tabId, file) => {
       const direct = tabId ? this.tabManager.getTab(tabId)?.config.cwd : void 0;
       if (direct) return direct;
-      const resolvedFile = import_node_path60.default.resolve(file);
-      return this.tabManager.getDistinctCwds().map((cwd) => import_node_path60.default.resolve(cwd)).filter((cwd) => resolvedFile === cwd || resolvedFile.startsWith(cwd + import_node_path60.default.sep)).sort((a, b) => b.length - a.length)[0] ?? vscode5.workspace.workspaceFolders?.[0]?.uri.fsPath;
+      const resolvedFile = import_node_path62.default.resolve(file);
+      return this.tabManager.getDistinctCwds().map((cwd) => import_node_path62.default.resolve(cwd)).filter((cwd) => resolvedFile === cwd || resolvedFile.startsWith(cwd + import_node_path62.default.sep)).sort((a, b) => b.length - a.length)[0] ?? vscode5.workspace.workspaceFolders?.[0]?.uri.fsPath;
     });
     const getUserCwd = () => vscode5.workspace.workspaceFolders?.[0]?.uri.fsPath ?? null;
     const keptNotice = (tabId, update) => this.broadcast("session:submission", tabId, update);
@@ -70103,7 +71620,7 @@ var BridgeHost = class {
       tabIds: () => this.tabManager.listTabs().map((tab) => tab.id),
       savedRestore: (tabId, id) => this.submissions?.keptDraft(tabId, id),
       claimRestore: (tabId, id) => this.tabManager.claimRestores(tabId, [id])[0],
-      notice: (tabId, text4) => this.broadcast("workspace:draft:notice", tabId, text4),
+      notice: (tabId, text5) => this.broadcast("workspace:draft:notice", tabId, text5),
       keepRestore: (tabId, id, draft2) => this.tabManager.keepRestore(tabId, id, draft2),
       keptNotice,
       root: opts.ledgers?.root
@@ -70128,7 +71645,11 @@ var BridgeHost = class {
     });
     ipcMain.handle("submission:draft", (_event, tabId, id) => typeof tabId === "string" && typeof id === "string" ? submissions.submissionDraft(tabId, id) ?? null : null);
     registerSkillsAgentsIPC({ getTabManager: () => this.tabManager, getUserCwd });
-    registerHooksIPC({ configStore: this.configStore });
+    const getProjectPaths = () => {
+      const cwd = getUserCwd();
+      return [...this.tabManager.getDistinctCwds(), ...cwd ? [cwd] : []];
+    };
+    registerHooksIPC({ configStore: this.configStore, getProjectPaths });
     registerMcpIPC({
       getMcpServerManager: () => this.mcpManager,
       openUrlInBrowser: async (url) => {
@@ -70184,12 +71705,9 @@ var BridgeHost = class {
     this.releaseLogs = registerLogsIPC(this.sink);
     registerSyncIPC({
       configStore: this.configStore,
+      getProjectPaths,
       storageDir: context3.globalStorageUri.fsPath,
-      notices: !!opts.ownMachine,
-      getProjectPaths: () => {
-        const cwd = getUserCwd();
-        return [...this.tabManager.getDistinctCwds(), ...cwd ? [cwd] : []];
-      }
+      notices: !!opts.ownMachine
     });
     registerCoreIpc(context3, this.configStore, this.tabManager);
     const buildPayload = () => this.mcpManager.getExternalToolSchemas().map((s) => ({
@@ -70197,6 +71715,7 @@ var BridgeHost = class {
       description: s.description,
       inputSchema: s.inputSchema
     }));
+    const startReports = () => this.mcpManager.getServers().flatMap((s) => s.enabled && s.start ? [s.start] : []);
     const sendMcpCatalog = (connection) => {
       const catalog = this.mcpManager.getExternalContentCatalog();
       connection.sendRaw({ type: "mcp:register-external-content", ...catalog });
@@ -70221,8 +71740,7 @@ var BridgeHost = class {
         }
         break;
       }
-      const schemas = buildPayload();
-      if (schemas.length > 0) connection.sendRaw({ type: "mcp:register-external-tools", tools: schemas });
+      connection.sendRaw({ type: "mcp:register-external-tools", tools: buildPayload(), servers: startReports() });
       sendMcpCatalog(connection);
     };
     this.mcpManager.onToolsChanged = () => {
@@ -70230,7 +71748,7 @@ var BridgeHost = class {
       for (const tab of this.tabManager.listTabs()) {
         const conn = this.tabManager.getConnection(tab.id);
         if (conn && conn.getExtendedState().status === "authenticated") {
-          conn.sendRaw({ type: "mcp:register-external-tools", tools });
+          conn.sendRaw({ type: "mcp:register-external-tools", tools, servers: startReports() });
           sendMcpCatalog(conn);
         }
       }
@@ -70397,21 +71915,21 @@ var BridgeHost = class {
    *  first. A reply the view still refuses stays held for the next reveal. */
   async flushDeferredReplies(webview) {
     for (const ticket of this.deferredReplies.phases(webview)) await this.deliverPhase(webview, ticket);
-    const pending5 = this.deferredReplies.take(webview);
-    for (let i = 0; i < pending5.length; i++) {
-      if (!this.deferredReplies.isCurrent(webview, pending5[i].ticket)) continue;
+    const pending6 = this.deferredReplies.take(webview);
+    for (let i = 0; i < pending6.length; i++) {
+      if (!this.deferredReplies.isCurrent(webview, pending6[i].ticket)) continue;
       let accepted = false;
       try {
-        accepted = await this.sendTo(webview, pending5[i].frame);
+        accepted = await this.sendTo(webview, pending6[i].frame);
       } catch {
       }
-      pending5[i].flushed(accepted);
-      if (!this.deferredReplies.isCurrent(webview, pending5[i].ticket)) continue;
+      pending6[i].flushed(accepted);
+      if (!this.deferredReplies.isCurrent(webview, pending6[i].ticket)) continue;
       if (!accepted) {
-        this.deferredReplies.restore(webview, pending5.slice(i));
+        this.deferredReplies.restore(webview, pending6.slice(i));
         return;
       }
-      this.deferredReplies.release(webview, pending5[i].ticket);
+      this.deferredReplies.release(webview, pending6[i].ticket);
     }
   }
   async deliverPhase(view, ticket) {
@@ -70549,7 +72067,7 @@ var BridgeHost = class {
     if (!before && posts.length === 1) return this.postOne(view, frame, posts[0], posts.length);
     const run2 = (async () => {
       await before;
-      for (const post of posts) if (!await this.postOne(view, frame, post, posts.length)) return false;
+      for (const post2 of posts) if (!await this.postOne(view, frame, post2, posts.length)) return false;
       return true;
     })();
     const tail3 = run2.then(() => {
@@ -70564,9 +72082,9 @@ var BridgeHost = class {
   /** One post to a page; a refusal is logged with what it was and why, so a
    *  page left without its frames is explained by the log (10.12: a reloaded
    *  chat stayed on "Restoring your session..." with 20 refusals and no reason). */
-  async postOne(view, frame, post, parts) {
+  async postOne(view, frame, post2, parts) {
     const started2 = Date.now();
-    const accepted = await view.postMessage(post);
+    const accepted = await view.postMessage(post2);
     if (!accepted) {
       const waitMs = Date.now() - started2;
       try {
@@ -70575,7 +72093,7 @@ var BridgeHost = class {
           channel: frame.kind === "event" ? frame.channel : void 0,
           kind: frame.kind,
           parts,
-          chars: JSON.stringify(post)?.length,
+          chars: JSON.stringify(post2)?.length,
           waitMs,
           reason: this.refusalReason(view, waitMs)
         })}`);
@@ -70743,19 +72261,16 @@ var BridgeHost = class {
       const trace = this.invokeDiagnostics.begin(source, msg.id, msg.channel, msg.generation);
       const ticket = this.deferredReplies.reserve(source, msg.generation, msg.id);
       if (!ticket) {
-        await trace.reply(() => this.sendTo(source, {
-          kind: "invoke-reply",
-          id: msg.id,
-          generation: msg.generation,
+        await trace.reply(() => this.sendTo(source, invokeReply(msg, {
           ok: false,
           errorCode: "INVOKE_CAPACITY",
           error: "Invoke rejected before execution: document, request ID or capacity unavailable"
-        }));
+        })));
         return;
       }
       const reply = async (frame) => {
         if (!this.deferredReplies.isCurrent(source, ticket)) return;
-        const full = { kind: "invoke-reply", id: msg.id, generation: msg.generation, ...frame };
+        const full = invokeReply(msg, frame);
         const outcome = await trace.reply(() => this.sendTo(source, full));
         if (outcome === "refused") this.deferredReplies.defer(source, { ticket, frame: full, flushed: trace.deferred() });
         else this.deferredReplies.release(source, ticket);
@@ -70831,10 +72346,10 @@ var BridgeHost2 = class extends BridgeHost {
     const id = this.activeTarget(expectedTabId);
     return id ? { id, conn: this.getTabManager().getConnection(id) } : null;
   }
-  cmdSendMessage(text4, expectedTabId) {
+  cmdSendMessage(text5, expectedTabId) {
     const a = this.activeConn(expectedTabId);
     if (!a?.conn || a.conn.isIdentityHeld()) return false;
-    return this.getTabManager().submitText(a.id, text4, (0, import_node_crypto26.randomUUID)());
+    return this.getTabManager().submitText(a.id, text5, (0, import_node_crypto30.randomUUID)());
   }
   cmdChangeModel(model, engine, expectedTabId) {
     const a = this.activeConn(expectedTabId);
@@ -70922,7 +72437,7 @@ function snapshot() {
   if (!ed || ed.document.uri.scheme !== "file") return null;
   const s = ed.selection;
   const raw = ed.document.getText(s);
-  const text4 = raw.length > MAX_SELECTION_TEXT ? `${raw.slice(0, MAX_SELECTION_TEXT)}
+  const text5 = raw.length > MAX_SELECTION_TEXT ? `${raw.slice(0, MAX_SELECTION_TEXT)}
 \u2026 [truncated]` : raw;
   return {
     path: ed.document.uri.fsPath,
@@ -70930,7 +72445,7 @@ function snapshot() {
     // is 1-based inclusive line numbers.
     startLine: s.start.line + 1,
     endLine: s.end.line + 1,
-    text: text4
+    text: text5
   };
 }
 function installEditorContext(host) {
@@ -71071,10 +72586,33 @@ var SessionIndicators = class {
   }
 };
 
+// src/display-gap.ts
+var DisplayGap = class {
+  constructor(report) {
+    this.report = report;
+  }
+  report;
+  last = "";
+  /** The session was made active (again): the switch is taken, not shown yet. */
+  activated(sessionId) {
+    this.emit(sessionId, false, true);
+  }
+  /** What the chat shows now, for the active session. */
+  changed(sessionId, showing) {
+    this.emit(sessionId, showing, false);
+  }
+  emit(sessionId, showing, always) {
+    const key2 = `${sessionId}:${String(showing)}`;
+    if (!always && key2 === this.last) return;
+    this.last = key2;
+    this.report(sessionId, showing);
+  }
+};
+
 // src/session-menu.ts
 var kaminide2 = __toESM(require("kaminide"), 1);
 var import_node_child_process13 = require("node:child_process");
-var import_node_path61 = require("node:path");
+var import_node_path63 = require("node:path");
 async function sessionMenu(id, action) {
   const session = kaminide2.sessions.all.find((s) => s.id === id);
   if (!session) return { ok: false, error: "Session no longer available." };
@@ -71086,16 +72624,16 @@ async function sessionMenu(id, action) {
     return updated?.pinned === pinned ? { ok: true, pinned } : { ok: false, error: "Could not update pinned state." };
   }
   if (action !== "terminal" && action !== "explorer") return { ok: false, error: "Unknown session action." };
-  if (!cwd || !(0, import_node_path61.isAbsolute)(cwd)) return { ok: false, error: "This session has no project folder." };
+  if (!cwd || !(0, import_node_path63.isAbsolute)(cwd)) return { ok: false, error: "This session has no project folder." };
   const windows = process.env.SystemRoot || "C:\\Windows";
   const terminal = action === "terminal";
   const launchConsole = process.platform === "win32" && terminal;
-  const [program, args] = process.platform === "win32" ? terminal ? [(0, import_node_path61.join)(windows, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"), [
+  const [program, args] = process.platform === "win32" ? terminal ? [(0, import_node_path63.join)(windows, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"), [
     "-NoProfile",
     "-NonInteractive",
     "-Command",
     'Start-Process -FilePath "$PSHOME\\powershell.exe" -ArgumentList "-NoProfile" -WorkingDirectory $PWD.ProviderPath -ErrorAction Stop'
-  ]] : [(0, import_node_path61.join)(windows, "explorer.exe"), [cwd]] : process.platform === "darwin" ? ["/usr/bin/open", terminal ? ["-a", "Terminal", cwd] : [cwd]] : terminal ? ["x-terminal-emulator", []] : ["xdg-open", [cwd]];
+  ]] : [(0, import_node_path63.join)(windows, "explorer.exe"), [cwd]] : process.platform === "darwin" ? ["/usr/bin/open", terminal ? ["-a", "Terminal", cwd] : [cwd]] : terminal ? ["x-terminal-emulator", []] : ["xdg-open", [cwd]];
   return new Promise((resolve2) => {
     const child = (0, import_node_child_process13.spawn)(program, args, { cwd, detached: !launchConsole, windowsHide: launchConsole, stdio: "ignore", shell: false });
     child.once("error", (error) => resolve2({ ok: false, error: error.message }));
@@ -71129,9 +72667,9 @@ function readBridgeMeta(metadata) {
     ...typeof meta.model === "string" && meta.model ? { model: meta.model } : {}
   };
 }
-function agentForNewChat(meta, pending5, defaultEngine) {
+function agentForNewChat(meta, pending6, defaultEngine) {
   if (meta?.engine) return { engine: meta.engine, ...meta.model ? { model: meta.model } : {} };
-  if (pending5) return pending5;
+  if (pending6) return pending6;
   return { engine: defaultEngine };
 }
 function bridgeMetaFor(conversationId, cwd, engine) {
@@ -71169,8 +72707,8 @@ async function deleteNativeSession(host, kaminSessionId, tabId, forgetTab) {
 init_session_activation();
 
 // src/native-respawn-state.ts
-var import_fs34 = __toESM(require("fs"), 1);
-var import_path37 = __toESM(require("path"), 1);
+var import_fs33 = __toESM(require("fs"), 1);
+var import_path35 = __toESM(require("path"), 1);
 var import_crypto12 = require("crypto");
 
 // ../packages/client/host/session-record.ts
@@ -71204,15 +72742,15 @@ function sessionRecordOf(saved, choice, cwd = (dir) => dir) {
     permissionSelection: saved.permissionSelection
   };
 }
-function openSessionRecord(tabs, base, record3, creation = {}) {
-  const config = { ...base, cwd: record3.cwd };
-  for (const key2 of ["engine", "model", "effort"]) if (key2 in record3) Object.assign(config, { [key2]: record3[key2] });
+function openSessionRecord(tabs, base, record6, creation = {}) {
+  const config = { ...base, cwd: record6.cwd };
+  for (const key2 of ["engine", "model", "effort"]) if (key2 in record6) Object.assign(config, { [key2]: record6[key2] });
   const opts = {
     ...creation,
-    workspacePermission: record3.workspacePermission,
-    permissionSelection: record3.permissionSelection
+    workspacePermission: record6.workspacePermission,
+    permissionSelection: record6.permissionSelection
   };
-  return record3.conversationId ? tabs.resumeSession({ ...config, conversationId: record3.conversationId, sessionLabel: record3.title }, opts) : tabs.createTab(config, opts);
+  return record6.conversationId ? tabs.resumeSession({ ...config, conversationId: record6.conversationId, sessionLabel: record6.title }, opts) : tabs.createTab(config, opts);
 }
 
 // src/native-respawn-state.ts
@@ -71223,7 +72761,7 @@ var NativeRespawnState = class {
     this.tabToNative = tabToNative;
     this.nativeToTab = nativeToTab;
     this.nativeActive = nativeActive;
-    this.file = import_path37.default.join(storageDir, "native-child-tabs.json");
+    this.file = import_path35.default.join(storageDir, "native-child-tabs.json");
   }
   tm;
   config;
@@ -71242,7 +72780,7 @@ var NativeRespawnState = class {
    *  names a tab of that run (tab ids are new at every cold start). */
   previousTabs() {
     try {
-      const saved = JSON.parse(import_fs34.default.readFileSync(this.file, "utf8"));
+      const saved = JSON.parse(import_fs33.default.readFileSync(this.file, "utf8"));
       return new Map(
         (Array.isArray(saved.tabs) ? saved.tabs : []).filter((tab) => typeof tab?.id === "string" && typeof tab.nativeId === "string").map((tab) => [tab.id, tab.nativeId])
       );
@@ -71255,7 +72793,7 @@ var NativeRespawnState = class {
     if (this.generation <= 1 || !this.config().token) return false;
     let saved;
     try {
-      saved = JSON.parse(import_fs34.default.readFileSync(this.file, "utf8"));
+      saved = JSON.parse(import_fs33.default.readFileSync(this.file, "utf8"));
     } catch {
       return false;
     }
@@ -71330,9 +72868,9 @@ var NativeRespawnState = class {
     const data = JSON.stringify(snapshot2);
     if (data === this.lastSaved) return;
     try {
-      import_fs34.default.mkdirSync(import_path37.default.dirname(this.file), { recursive: true });
-      import_fs34.default.writeFileSync(`${this.file}.tmp`, data, "utf8");
-      import_fs34.default.renameSync(`${this.file}.tmp`, this.file);
+      import_fs33.default.mkdirSync(import_path35.default.dirname(this.file), { recursive: true });
+      import_fs33.default.writeFileSync(`${this.file}.tmp`, data, "utf8");
+      import_fs33.default.renameSync(`${this.file}.tmp`, this.file);
       this.lastSaved = data;
     } catch {
     }
@@ -71436,6 +72974,7 @@ var SessionsBridge = class {
     this.subs.push(
       kaminide5.sessions.onDidChangeActiveSession((s) => {
         this.onActive(s, true);
+        if (s) this.displayGap.activated(s.id);
         this.publishDisplayGap();
       })
     );
@@ -71652,21 +73191,19 @@ var SessionsBridge = class {
       permissionSelection: s.metadata?.bridgePermissionSelection
     };
   }
-  /** Mark the ACTIVE session as showing-or-not. Only the active one can be in
-   *  the gap: every other session's chat is not on screen at all, so a stale
-   *  flag left on it would render as a permanent spinner nothing would clear. */
+  /** Mark the ACTIVE session as showing-or-not (display-gap.ts). Only it can be in the gap:
+   *  a stale flag left on an off-screen session would be a spinner nothing clears. */
   publishDisplayGap() {
     const tm = this.host.getTabManager();
     const activeTab2 = tm.getActiveTabId();
     if (!activeTab2) return;
     const kid = this.tabToKamin.get(activeTab2);
     if (!kid) return;
-    const showing = getDisplayedTab() === activeTab2;
-    if (this.lastPublishedGap === `${kid}:${String(showing)}`) return;
-    this.lastPublishedGap = `${kid}:${String(showing)}`;
-    void kaminide5.sessions.updateSession(kid, { metadata: { bridgeShowing: showing } });
+    this.displayGap.changed(kid, getDisplayedTab() === activeTab2);
   }
-  lastPublishedGap = "";
+  displayGap = new DisplayGap((kid, showing) => {
+    void kaminide5.sessions.updateSession(kid, { metadata: { bridgeShowing: showing } });
+  });
   /** Native sessions whose chat tab was closed. Only the user opening the
    *  session again brings the tab back; the warm pool and a config change do not. */
   closedSessions = /* @__PURE__ */ new Set();
@@ -71769,14 +73306,14 @@ var SessionsBridge = class {
       return;
     }
     const meta = readBridgeMeta(s.metadata);
-    let record3 = this.record(s);
+    let record6 = this.record(s);
     if (!meta?.conversationId) {
       const draft2 = isAgentEngine(s.metadata?.bridgeEngine) ? { engine: s.metadata.bridgeEngine } : meta;
       const choice = agentForNewChat(draft2, this.pendingChoice, this.host.getConfigStore().getDefaultEngine());
       if (!draft2?.engine) this.pendingChoice = null;
-      record3 = { ...record3, ...choice };
+      record6 = { ...record6, ...choice };
     }
-    const tabId = openSessionRecord(tm, { serverUrl: cfg.serverUrl, token: cfg.token }, record3);
+    const tabId = openSessionRecord(tm, { serverUrl: cfg.serverUrl, token: cfg.token }, record6);
     const reused = this.tabToKamin.has(tabId);
     if (reused) this.forgetTab(tabId, true);
     this.bind(s.id, tabId);
@@ -72036,7 +73573,7 @@ function activate(context3) {
       if (choice === "Reload") panel.reload();
     });
   });
-  const registerView = (viewId, htmlFile, role, trackVisibility = false) => {
+  const registerView = (viewId, htmlFile, role) => {
     const provider = {
       resolveWebviewView(view) {
         console.log(`[bridge] resolveWebviewView ${viewId}`);
@@ -72056,14 +73593,9 @@ function activate(context3) {
         });
         if (viewId === "claudeBridgeConsoleView") permissionConsole.attach(view);
         const owned = [attached];
-        if (trackVisibility) {
-          host.setWebviewVisible(view.webview, view.visible);
-          owned.push(view.onDidChangeVisibility(() => host.setWebviewVisible(view.webview, view.visible)));
-        } else {
-          owned.push(view.onDidChangeVisibility(() => {
-            if (view.visible) void host.flushDeferredReplies(view.webview);
-          }));
-        }
+        const visibility = () => host.setWebviewVisible(view.webview, view.visible);
+        visibility();
+        owned.push(view.onDidChangeVisibility(visibility));
         viewLifetimes.bind(view, ...owned);
       }
     };
@@ -72072,8 +73604,8 @@ function activate(context3) {
     );
   };
   host.setResyncHandler((views) => sessionsBridge.resyncActive(views));
-  registerView(CHAT_VIEW_ID, "chat.html", "chat", true);
-  for (const id of TOOLS_VIEW_IDS) registerView(id, "tools.html", "tools", true);
+  registerView(CHAT_VIEW_ID, "chat.html", "chat");
+  for (const id of TOOLS_VIEW_IDS) registerView(id, "tools.html", "tools");
   for (const id of CUSTOMIZE_VIEW_IDS) registerView(id, "customize.html", "customize");
   context3.subscriptions.push(
     vscode8.commands.registerCommand("claude-bridge.openChat", openChat),
@@ -72086,7 +73618,7 @@ function activate(context3) {
     // Системные команды (правило тестируемости: ВСЁ системное доступно через
     // executeCommand — e2e зовут их вместо эмуляции кликов).
     // Automation can pass getSessionInfo().tabId last to reject a changed active chat.
-    vscode8.commands.registerCommand("claude-bridge.sendMessage", (text4, expectedTabId) => typeof text4 === "string" && host.cmdSendMessage(text4, expectedTabId)),
+    vscode8.commands.registerCommand("claude-bridge.sendMessage", (text5, expectedTabId) => typeof text5 === "string" && host.cmdSendMessage(text5, expectedTabId)),
     vscode8.commands.registerCommand("claude-bridge.changeModel", (model, engine, expectedTabId) => typeof model === "string" && host.cmdChangeModel(model, engine, expectedTabId)),
     vscode8.commands.registerCommand("claude-bridge.changeEffort", (effort, expectedTabId) => typeof effort === "string" && host.cmdChangeEffort(effort, expectedTabId)),
     vscode8.commands.registerCommand("claude-bridge.interrupt", (expectedTabId) => host.cmdInterrupt(expectedTabId)),

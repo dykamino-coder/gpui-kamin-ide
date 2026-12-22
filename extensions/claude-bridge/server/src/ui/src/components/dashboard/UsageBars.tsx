@@ -1,5 +1,5 @@
 import type { UsageData } from '../../services/api-client'
-import type { UsageWindow } from '../../../../shared/plan-usage'
+import type { UsageWindow } from '@kamin/bridge-contracts/plan-usage'
 import styles from './UsageBars.module.css'
 
 interface UsageBarsProps {

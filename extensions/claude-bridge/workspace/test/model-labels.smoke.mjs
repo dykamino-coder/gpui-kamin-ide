@@ -12,7 +12,7 @@ const engines = [
   { id: 'antigravity', name: 'Antigravity', icon: 'fa-rocket' },
 ]
 const models = {
-  claude: ['claude-opus-5-5', 'Opus 5.5'],
+  claude: ['claude-opus-5-6', 'Opus 5.6'],
   codex: ['gpt-6.3-astra', 'GPT-6.3-Astra'],
   antigravity: ['gemini-4-hydrogen-medium', 'Gemini 4 Hydrogen'],
 }
@@ -96,6 +96,18 @@ test('model selector during delayed lists', { timeout: 30000 }, async t => {
     await page.locator('.ws-sidebar-frame').waitFor()
     await select('Toggle sessions sidebar')
     await trigger.waitFor()
+    for (const family of ['Opus', 'Sonnet']) {
+      const model = 'claude-' + family.toLowerCase() + '-5-5'
+      send({ type: 'session:started', sessionId: id, engine: 'claude', model })
+      await expectLabel(family)
+      await trigger.click()
+      await page.locator('[data-menu-row="claude"]').click()
+      const menu = page.locator('.perm-menu.visible')
+      await menu.getByText(family + ' 5.6', { exact: true }).waitFor()
+      assert.doesNotMatch(await menu.innerText(), /(?:Opus|Sonnet) 5\.5/)
+      await page.keyboard.press('Escape')
+      if (await menu.isVisible()) await page.keyboard.press('Escape')
+    }
     for (const [engine, [, name]] of Object.entries(models)) {
       show(engine)
       await expectLabel(name)
@@ -135,6 +147,18 @@ test('model selector during delayed lists', { timeout: 30000 }, async t => {
     await page.getByRole('menuitemradio').first().waitFor()
   }
   await evidence.prove('pick', async () => {
+    // A resumed chat can report an alias, with the old version only in the driver label.
+    send({ type: 'session:started', sessionId: id, engine: 'claude', model: 'opus' })
+    send({ type: 'engine:models', engine: 'claude', models: [
+      { id: 'opus', model: 'opus', displayName: 'Claude Opus 5.5 (High)' },
+      { id: 'sonnet', model: 'sonnet', displayName: 'Sonnet 5.5' },
+      { id: models.claude[0], model: models.claude[0], displayName: models.claude[1] },
+    ] })
+    await expectLabel('Opus')
+    await openRow('claude')
+    assert.deepEqual(await page.locator('[role=menuitemradio]:visible .perm-option-name').allTextContents(), ['Opus 5.6'])
+    await page.keyboard.press('Escape')
+    if (await page.locator('.perm-menu.visible').isVisible()) await page.keyboard.press('Escape')
     const sol = 'gpt-6.2-sol', astra = models.codex[0]
     const entry = (model, displayName) => ({ id: model, model, displayName, isDefault: model === sol,
       defaultReasoningEffort: 'high', reasoningEfforts: ['medium', 'high'] })

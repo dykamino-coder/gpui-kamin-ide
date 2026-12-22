@@ -16,6 +16,7 @@ const h = vi.hoisted(() => ({
   apiErrors: vi.fn(async () => {}),
   models: new Map<string, string>(),
   failEnter: false,
+  afterSpawn: undefined as ((pty: import('node-pty').IPty) => void) | undefined,
 }))
 vi.mock('./pty-launch', async (original) => {
   const real = await original<typeof import('./pty-launch')>()
@@ -28,6 +29,7 @@ vi.mock('./pty-launch', async (original) => {
         if (h.failEnter && data === '\r') throw new Error('injected Enter failure')
         write(data)
       }
+      h.afterSpawn?.(pty)
       return pty
     },
   }
@@ -86,6 +88,7 @@ beforeEach(() => {
   h.root = root
   h.watches.length = 0
   h.failEnter = false
+  h.afterSpawn = undefined
   vi.stubEnv('NODE_ENV', 'test')
   vi.stubEnv('BRIDGE_DEV_FAKE_CLI', '1')
   vi.stubEnv('BRIDGE_FAKE_CLI_HOME', root)
@@ -116,7 +119,8 @@ afterEach(async () => {
   ;(await import('./antigravity-default-model')).resetAntigravityDefaultModelForTests()
   h.models.clear()
   vi.unstubAllEnvs()
-  fs.rmSync(root, { recursive: true, force: true })
+  // ConPTY can still hold the cwd and relay cleanup can finish during removal on Linux.
+  await fs.promises.rm(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 50 })
 }, 60_000)
 
 async function closeServers() {

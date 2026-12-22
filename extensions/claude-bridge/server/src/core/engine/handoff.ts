@@ -17,6 +17,18 @@
 // follow-up change.
 // ============================================================================
 
+import {
+  appendPiece,
+  bytes,
+  label,
+  renderTurns,
+  requestLine,
+  retainTail,
+  tailBytes,
+  turnBytes,
+  type HandoffTurn,
+  type KeptTurn,
+} from './handoff-turn'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -42,12 +54,7 @@ export const HANDOFF_BUDGET_BYTES = 64_000
 /** Share of an over-budget history kept for the newest turns, verbatim. */
 const RECENT_SHARE = 0.8
 
-export interface HandoffTurn {
-  role: 'user' | 'assistant' | 'system'
-  text: string
-  /** Authoring engine/model for assistant turns (e.g. "Claude (claude-opus-4-6)"). */
-  author?: string
-}
+export type { HandoffTurn } from './handoff-turn'
 
 /** Hidden context Bridge adds to a user turn. The chat does not show it, and
  *  later handoffs leave it out (it repeats what the log already holds). */
@@ -164,26 +171,27 @@ function resultText(content: string | ContentBlock[]): string {
     .join('\n')
 }
 
-type TurnPiece = { role: HandoffTurn['role']; text: string; author?: string }
+// An answer can repeat its prompt with the hidden block: never carry it on.
+function ownText(text: string): string {
+  return flat(withoutContextBlocks(text))
+}
 
 /** The turn pieces one transcript entry contributes, in order. Side chains
  *  (sub-agents), CLI meta lines, thinking and Bridge's own hidden context
  *  blocks are left out; switch markers become system turns; assistant turns
  *  carry authoring engine/model; tool calls and results are previews. */
-function entryPieces(e: JsonlEntry, toolNames: Map<string, string>, tracked: AgentIdentity | null): TurnPiece[] {
+function entryPieces(e: JsonlEntry, toolNames: Map<string, string>, tracked: AgentIdentity | null): HandoffTurn[] {
   if (isSwitchEntry(e)) {
     return [{ role: 'system', text: formatSwitchNotice(e, tracked) }]
   }
   if (e.isSidechain || e.isMeta || (e.type !== 'user' && e.type !== 'assistant')) return []
   const content = e.message?.content
   if (content === undefined) return []
-  // An answer can repeat its prompt with the hidden block: never carry it on.
-  const own = (text: string) => flat(withoutContextBlocks(text))
   const author = e.type === 'assistant' ? resolveAssistantAuthor(e, tracked).label : undefined
-  if (typeof content === 'string') return [{ role: e.type, text: own(content), ...(author ? { author } : {}) }]
-  const out: TurnPiece[] = []
+  if (typeof content === 'string') return [{ role: e.type, text: ownText(content), ...(author ? { author } : {}) }]
+  const out: HandoffTurn[] = []
   for (const block of content) {
-    if (block.type === 'text') out.push({ role: e.type, text: own(block.text), ...(author ? { author } : {}) })
+    if (block.type === 'text') out.push({ role: e.type, text: ownText(block.text), ...(author ? { author } : {}) })
     else if (block.type === 'tool_use') {
       if (block.id) toolNames.set(block.id, block.name)
       const toolAuthor = author ?? resolveAssistantAuthor(e, tracked).label
@@ -226,32 +234,6 @@ export function transcriptTurns(entries: readonly JsonlEntry[]): HandoffTurn[] {
   }
   return turns
 }
-
-const bytes = (text: string) => Buffer.byteLength(text, 'utf8')
-
-/** The last `limit` bytes of `text`, cut on a character boundary. */
-function tailBytes(text: string, limit: number): string {
-  const buf = Buffer.from(text, 'utf8')
-  if (buf.length <= limit) return text
-  let start = buf.length - limit
-  while (start < buf.length && (buf[start]! & 0xc0) === 0x80) start++
-  return buf.subarray(start).toString('utf8')
-}
-
-const label = (role: HandoffTurn['role'], author?: string) =>
-  role === 'user' ? 'User' : role === 'system' ? '' : author ? `Assistant [${author}]` : 'Assistant'
-
-function renderTurn(t: HandoffTurn): string {
-  const prefix = label(t.role, t.author)
-  return prefix ? `${prefix}: ${t.text}` : t.text
-}
-
-function renderTurns(turns: readonly HandoffTurn[]): string {
-  return turns.map(renderTurn).join('\n\n')
-}
-
-/** Rendered size of one turn plus its separator, as the budget counts it. */
-const turnBytes = (t: HandoffTurn) => bytes(renderTurn(t)) + 2
 
 /** Whole-block budget in bytes (frame, history and note). */
 function blockBudget(options: { budgetBytes?: number }): number {
@@ -333,19 +315,6 @@ const noteBound = (id: string, engine: AgentEngineId) =>
     }),
   )
 
-interface KeptTurn extends HandoffTurn {
-  index: number
-  /** Log line of the turn's first entry, and that entry's uuid. */
-  line: number
-  uuid: string | null
-  /** Timestamp of the turn's first entry. */
-  ts: string | null
-  /** turnBytes once the turn is complete; null while it may still grow. */
-  size: number | null
-  /** turnBytes so far, kept up to date while the turn grows. */
-  running: number
-}
-
 /**
  * Everything the block needs from a conversation of any length, collected one
  * entry at a time: the newest turns (as many as can appear verbatim, plus the
@@ -423,6 +392,7 @@ export class TurnDigest {
     d.doneBytes = s.doneBytes
     d.keptDone = s.keptDone
     d.kept = s.kept.map((t) => ({ ...t }))
+    for (const turn of d.kept) retainTail(turn, s.budget)
     d.requests = s.requests.slice()
     d.requestBytes = s.requestBytes
     d.switches = (s.switches ?? []).slice()
@@ -462,8 +432,7 @@ export class TurnDigest {
         last.role === piece.role &&
         last.author === piece.author
       ) {
-        last.text += `\n${t}`
-        last.running += bytes(t) + 1
+        appendPiece(last, t, this.budget)
         continue
       }
       if (last) this.complete(last)
@@ -474,7 +443,7 @@ export class TurnDigest {
       if (isSwitch) {
         this.switches.push({ index, line: `- ${formatSwitchCompact(e, this.tracked)}`, uuid })
       }
-      this.kept.push({
+      const next: KeptTurn = {
         role: piece.role,
         text: t,
         ...(piece.author ? { author: piece.author } : {}),
@@ -483,8 +452,11 @@ export class TurnDigest {
         uuid,
         ts,
         size: null,
-        running: turnBytes({ role: piece.role, text: t, ...(piece.author ? { author: piece.author } : {}) }),
-      })
+        running: 0,
+      }
+      next.running = turnBytes(next)
+      retainTail(next, this.budget)
+      this.kept.push(next)
       if (piece.role === 'user') this.users++
       this.trim()
     }
@@ -497,7 +469,7 @@ export class TurnDigest {
     this.doneBytes += t.size
     this.keptDone += t.size
     if (t.role === 'user' && this.requestBytes <= this.budget) {
-      const line = `- ${preview(t.text, 200)}`
+      const line = requestLine(t)
       this.requests.push({ index: t.index, line })
       this.requestBytes += bytes(line) + 1
     }
@@ -537,9 +509,10 @@ function requestList(d: TurnDigest, start: number, maxBytes: number): string {
   for (const { index, line } of d.requests) {
     if (index >= start || out.length === userCount) break
     // Room for the "… N more" line stays.
-    if (used + bytes(line) + 1 > maxBytes - 24) break
+    const cost = bytes(line) + 1
+    if (used + cost > maxBytes - 24) break
     out.push(line)
-    used += bytes(line) + 1
+    used += cost
   }
   if (out.length < userCount) out.push(`- … ${userCount - out.length} more`)
   return `Earlier in the conversation (${start} turns, not included in full) the user asked:\n${out.join('\n')}`
@@ -635,7 +608,7 @@ export function fromDigest(digest: TurnDigest, source: HandoffSource, total: num
     if (start > 0 && left > 1_000) {
       const prev = kept[i - 1]!
       const keep = left - 80
-      const cut = bytes(prev.text) - keep
+      const cut = bytes(prev.text) + (prev.omitted ?? 0) - keep
       const prefix = label(prev.role, prev.author)
       const headLabel = prefix ? `${prefix}: ` : ''
       recent = `${headLabel}[… first ${cut} bytes cut …]${tailBytes(prev.text, keep)}${recent ? `\n\n${recent}` : ''}`
@@ -643,7 +616,7 @@ export function fromDigest(digest: TurnDigest, source: HandoffSource, total: num
     }
     // One newest turn can exceed the share alone (a pasted log): keep its end.
     if (bytes(recent) > recentBudget) {
-      const cut = bytes(recent) - recentBudget
+      const cut = bytes(recent) + (kept.at(-1)?.omitted ?? 0) - recentBudget
       recent = `[… ${cut} bytes cut …]${tailBytes(recent, recentBudget)}`
     }
     // The request list gets what the recent turns left (its header and the

@@ -1,13 +1,14 @@
-import type { ComponentChildren, JSX } from 'preact'
+import type { JSX } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
 import { Dropdown } from './Dropdown'
 import { EngineIcon } from '../common/EngineIcon'
 import { DropdownTrigger } from './DropdownTrigger'
 import { DropdownOption } from './DropdownOption'
 import { MenuKeys } from './MenuKeys'
-import { SubmenuPanel, submenuInline } from './SubmenuPanel'
+import { EngineRow } from './EngineRow'
+import { submenuInline } from './SubmenuPanel'
 import styles from './ModelDropdown.module.css'
-import { currentEffort, currentModel } from '../../signals/ui'
+import { currentEffort, currentModel, modelMenuRequest } from '../../signals/ui'
 import { useBridge } from '../../hooks/useBridge'
 import {
   effortMenuOptions,
@@ -18,6 +19,7 @@ import {
 import { activeTabId, tabs } from '../../signals/tabs'
 import { jsonlEntriesByTab } from '../../signals/jsonl'
 import { switchChatEngine } from '../../lib/switch-chat-engine'
+import { engineSwitchByTab, engineSwitchLabel } from '../../signals/engine-switch'
 import {
   catalogRequest,
   catalogsLoading,
@@ -68,14 +70,14 @@ export function ModelDropdown(): JSX.Element {
   const engines = offeredEngines.value
   const catalogs = engineCatalogs.value
   const models = (engine: ModelEngine) => modelsOf(engine, catalogs[engine]?.models)
-  // An engine the server cannot run (signed out, not installed) stays visible
-  // but inert, with the reason; null = it runs (or the server has not said yet).
+  // An engine the server cannot run (signed out, not installed) stays visible but inert, with the reason;
+  // null = it runs (or the server has not said yet).
   const blocked = (engine: ModelEngine): string | null => engineBlock(engine, engineAuth.value, catalogs[engine])
   const noEngine = engines.length > 0 && engines.every(info => blocked(info.id) !== null)
+  const running = tabId ? engineSwitchByTab.value.get(tabId) : undefined // a switch shows its pick and step at once
 
-  // Per-tab model wins — the session's own history (JSONL → lastModel →
-  // tab.model) is authoritative. A dormant chat reports none: its history's
-  // last answer or switch names it. A fresh chat without either shows its engine's
+  // Per-tab model wins — the session's own history (JSONL → lastModel → tab.model) is authoritative. A dormant
+  // chat reports none: its history's last answer or switch names it. A fresh chat without either shows its engine's
   // default; `currentModel` is only consulted when there is no active tab.
   const shownModels = models(shownEngine)
   const model = activeTab
@@ -83,9 +85,11 @@ export function ModelDropdown(): JSX.Element {
       shownModels.find(m => m.isDefault)?.model || (shownEngine === LEGACY_ENGINE ? DEFAULT_MODEL_ID : ''))
     : currentModel.value
   const shownEngineInfo = engineInfo(shownEngine, engines)
-  // Named by the engine's list, or its last one while the list is not here
-  // (a reopened chat, a read that failed): a name, not an internal id.
+  // Named by the engine's list, or its last one while it is not here (a reopened chat, a failed read).
   const current = selectedOption(model, namingModels(shownEngine), shownEngineInfo)
+  const retired = current.retired
+  const runningInfo = running && engineInfo(running.engine, engines)
+  const runningNote = running && runningInfo ? engineSwitchLabel(running.step, runningInfo.name, shownEngineInfo.name) : null
   const currentEntry = model ? entryOf(model, shownModels) : undefined
   const effortEntry = currentEntry ?? shownModels.find(m => m.isDefault)
   const effortCurrent = effortShown(activeTab, pickedEffortFor(tabId), effortEntry)
@@ -127,10 +131,10 @@ export function ModelDropdown(): JSX.Element {
     }
   }
 
-  function close(): void {
-    setOpen(false)
-    setExpanded(null)
-  }
+  function close(): void { setOpen(false); setExpanded(null) }
+  // Taken once, so a menu mounted later does not open on an old request.
+  const menuRequest = modelMenuRequest.value
+  useEffect(() => { if (menuRequest) { modelMenuRequest.value = null; if (!open) toggle() } }, [menuRequest])
 
   function handleSelect(value: string, engine: ModelEngine): void {
     if (blocked(engine)) return close()
@@ -139,9 +143,8 @@ export function ModelDropdown(): JSX.Element {
     const picked = entry ? pickedModel(entry, activeTab?.effort) : value
     const plan = planModelSelection(tabEngine, picked, engine)
     close()
-    // Another engine's model continues this chat on that engine at once, for
-    // every engine alike: the submenu says so above its models, the switch can
-    // be undone the same way, and the transcript marks where it happened.
+    // Another engine's model continues this chat on that engine at once, for every engine alike: the submenu
+    // says so above its models, the switch can be undone the same way, and the transcript marks where it happened.
     if (plan.kind === 'switch') {
       if (tabId) switchChatEngine(bridge, tabId, picked, engine)
       return
@@ -198,8 +201,7 @@ export function ModelDropdown(): JSX.Element {
     bridge.changeEffort(tabId, value)
   }
 
-  // What a pick in an engine's submenu does when it is not the chat's own
-  // engine: said once, at the top of the submenu, not under every model.
+  // What a pick in another engine's submenu does: said once, at the top of the submenu, not under every model.
   const pickNote = (info: AgentEngineInfo): string | null =>
     tabEngine === null ? (info.id === LEGACY_ENGINE ? null : `A pick opens a new ${info.name} chat.`)
       : tabEngine !== info.id ? `A pick continues this chat on ${info.name}.`
@@ -215,17 +217,17 @@ export function ModelDropdown(): JSX.Element {
       align="right"
       trigger={
         <DropdownTrigger
-          icon={<EngineIcon engine={shownEngine} />}
-          // Which engine runs the chat, named beside its model whenever there
-          // is a choice: two engines can list the same model.
-          owner={engines.length > 1 ? shownEngineInfo.name : null}
-          label={current.name}
-          secondaryLabel={showEffort ? effortCurrent.name : null}
+          icon={<EngineIcon engine={running?.engine ?? shownEngine} />}
+          // Which engine runs the chat, named beside its model whenever there is a choice (two engines list one model).
+          owner={engines.length > 1 ? (runningInfo ?? shownEngineInfo).name : null}
+          label={running && runningInfo ? selectedOption(running.model, namingModels(running.engine), runningInfo).name : current.name}
+          secondaryLabel={runningNote ?? (showEffort ? effortCurrent.name : null)}
           open={open}
         />
       }
     >
       <MenuKeys open={open} expanded={expanded !== null} onExpand={setExpanded}>
+        {runningNote && <div class={styles.notice} role="status">{runningNote} The chat stays on {shownEngineInfo.name} until then.</div>}
         {noEngine && (
           <div class={styles.notice} role="status">
             {noEngineNotice(engines.map(info => info.name))}{' '}
@@ -237,7 +239,7 @@ export function ModelDropdown(): JSX.Element {
           const options = modelOptions(models(info.id), info)
           const isTabEngine = info.id === shownEngine
           // A chat on a model its engine does not list still shows it, checked.
-          const outside = isTabEngine && model && !options.some(option => option.value === current.value)
+          const outside = isTabEngine && !retired && model && !options.some(option => option.value === current.value)
           const empty = options.length === 0 && !reason
             ? (catalogsLoading.value.has(info.id) || (!catalogs[info.id] && catalogRequest(info.id) !== null)
               ? `Loading ${info.name} models…`
@@ -250,7 +252,7 @@ export function ModelDropdown(): JSX.Element {
               icon={<EngineIcon info={info} muted={blocked(info.id) !== null} />}
               name={info.name}
               detail={reason}
-              current={isTabEngine ? current.name : null}
+              current={isTabEngine && !retired ? current.name : null}
               expanded={expanded === info.id}
               inline={inline}
               onExpand={() => setExpanded(info.id)}
@@ -268,7 +270,7 @@ export function ModelDropdown(): JSX.Element {
                   name={option.name}
                   description={option.description}
                   selected={isTabEngine && option.value === current.value}
-                  disabled={blocked(info.id) !== null}
+                  disabled={blocked(info.id) !== null || !!running}
                   onClick={() => handleSelect(option.value, info.id)}
                 />
               ))}
@@ -330,51 +332,5 @@ export function ModelDropdown(): JSX.Element {
         </EngineRow>
       </MenuKeys>
     </Dropdown>
-  )
-}
-
-interface EngineRowProps {
-  id: string
-  icon: JSX.Element
-  name: string
-  /** Why the engine cannot run, under its name. */
-  detail: string | null
-  /** The chat's model, right-aligned, on the row of the chat's engine. */
-  current: string | null
-  expanded: boolean
-  inline: boolean
-  onExpand: () => void
-  onToggle: () => void
-  children: ComponentChildren
-}
-
-/** A first-level row and its submenu. Hover opens the submenu beside the menu,
- *  a click or Enter / → opens it (in place on a narrow screen). */
-function EngineRow({ id, icon, name, detail, current, expanded, inline, onExpand, onToggle, children }: EngineRowProps): JSX.Element {
-  return (
-    <>
-      <div
-        class={`perm-option ${styles.engineRow}`}
-        role="menuitem"
-        aria-haspopup="menu"
-        aria-expanded={expanded ? 'true' : 'false'}
-        tabIndex={-1}
-        data-menu-row={id}
-        // Hover opens the submenu and takes the focus, so one row is current.
-        onMouseEnter={inline ? undefined : (event: MouseEvent) => { onExpand(); (event.currentTarget as HTMLElement).focus() }}
-        onClick={onToggle}
-      >
-        <span class="perm-option-icon">{icon}</span>
-        <div class="perm-option-info">
-          <div class="perm-option-name">{name}</div>
-          {detail && <div class="perm-option-desc">{detail}</div>}
-        </div>
-        {current && <span class={styles.current}>{current}</span>}
-        <i class={`fas ${inline ? (expanded ? 'fa-chevron-down' : 'fa-chevron-right') : 'fa-chevron-right'} ${styles.chevron}`} />
-      </div>
-      <SubmenuPanel open={expanded} inline={inline} label={name}>
-        {children}
-      </SubmenuPanel>
-    </>
   )
 }

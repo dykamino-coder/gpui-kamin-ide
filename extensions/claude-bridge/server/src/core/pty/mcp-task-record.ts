@@ -1,3 +1,14 @@
+/** Who stopped a task. It is reported to the CLI so a cancelled notice names its cause. */
+export type TaskCancelReason = 'interrupt' | 'agent' | 'cli' | 'session-ended' | 'deadline'
+export const TASK_CANCEL_REASON: Record<TaskCancelReason, string> = {
+  interrupt: 'Stopped by the user: the turn was interrupted while the command ran.',
+  agent: 'Stopped by the agent (KillShell).',
+  cli: 'Cancelled at the CLI request (tasks/cancel).',
+  'session-ended':
+    'Stopped because its chat session ended (the tab was closed, or the CLI was replaced by a restart or an engine switch).',
+  deadline: 'Not started before its execution deadline.',
+}
+
 export interface TaskRecord {
   taskId: string
   owner: string
@@ -14,6 +25,8 @@ export interface TaskRecord {
   description?: string
   hiddenFromCommands?: boolean
   cancelRequested?: boolean
+  /** The first cancellation request's cause; later requests keep it. */
+  cancelReason?: TaskCancelReason
   delivered?: boolean
   /** A legacy host's command is being sent: set before the send, cleared after it. */
   legacySending?: boolean
@@ -77,7 +90,9 @@ export function taskView(task: TaskRecord): Record<string, unknown> {
     ...view,
     ...(task.status === 'indeterminate'
       ? { statusMessage: 'Executor restarted before recording an outcome; execution remains unresolved.' }
-      : {}),
+      : task.status === 'cancelled' && task.cancelReason
+        ? { statusMessage: TASK_CANCEL_REASON[task.cancelReason] }
+        : {}),
   }
 }
 

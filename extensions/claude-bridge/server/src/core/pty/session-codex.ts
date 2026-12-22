@@ -1,3 +1,5 @@
+import { firstPrompt } from './codex-resume-first-prompt'
+import { startupStep } from './session-startup'
 import { interruptCodexInput, showCodexStatus } from './codex-local-status'
 import { sessionPolicyChanged } from './session-policy'
 import { CodexUploads } from '../codex/prompt-input'
@@ -13,6 +15,7 @@ import { CodexNavigationProjection } from './codex-navigation-projection'
 // while Codex resumes from its own rollout.
 import { createHash, randomUUID } from 'crypto'
 import { sessionUsagePublisher } from './usage-publisher'
+import { codexPlanUsage } from './session-codex-usage'
 import fs from 'fs'
 import path from 'path'
 import type { WebSocket as WS } from 'ws'
@@ -31,7 +34,6 @@ import {
   loginRequired,
 } from '../codex/codex-errors'
 import { codexUnavailableReason, type CodexRuntime } from '../codex/codex-runtime'
-import { codexLimitView, type EngineRateLimits } from '../../shared/engine-rate-limits'
 import { bridgeMcpThreadConfig, mergeTables } from '../codex/config-toml'
 import { codexAgentRoles } from '../codex/agent-roles'
 import { continueHookNotices, queueConfigurationNotice } from '../hooks/hook-notices'
@@ -62,13 +64,12 @@ import { declareConversationIdentity } from './session-conversation-identity'
 import { askPlanApproval } from './plan-approval'
 import { elicitInChat } from './mcp-elicitation'
 import { CodexHeldSubmissions, type HeldSubmission } from './codex-held-submissions'
+import { SteerRefused } from '../codex/steer-refusal'
 import { CODEX_CHAT_COMMANDS } from '@kamin/bridge-contracts/codex-chat-commands'
 import { costCommand, mcpCommand, reviewCommand, skillsCommand, type CommandTarget } from '../codex/app-server-commands'
 import { codexModelCommand } from './codex-model-command'
 import { copyChoiceRecord, copyThreadTranscript } from './codex-thread-branch'
 import { describeSessionHooks } from '../hooks/session-hooks-list'
-import type { SessionUsage, SessionUsageWindow } from './session-statusline'
-import { engineContextUsage } from './session-statusline-snapshot'
 import { developerInstructions } from './codex-instructions'
 import { codexEffort } from './codex-effort'
 export { codexEffort } from './codex-effort'
@@ -304,47 +305,6 @@ export function codexModel(model: string | null | undefined): string | undefined
   return model && !/^claude/i.test(model) ? model : undefined
 }
 
-/** ChatGPT plan windows (`account/rateLimits/read`, account-wide bucket) as a
- *  `session:usage` snapshot tagged `engine: 'codex'`. 5-hour and weekly
- *  windows take the ids the Claude status line uses, so the row labels them
- *  alike. The context fields are codex's own count from its last token report
- *  (codexContextFact), as every engine's snapshot carries it; none yet: unknown. */
-export function codexPlanUsage(
-  limits: EngineRateLimits | null,
-  model: string | null,
-  effort: string | null,
-  context: { fact: EngineContextFact; at: string } | null = null,
-): SessionUsage {
-  const account = limits
-    ? (limits.buckets.find((b) => b.id === 'codex') ??
-      (limits.buckets.length === 1 && limits.buckets[0]?.id === null ? limits.buckets[0] : undefined))
-    : undefined
-  const view = limits ? codexLimitView({ ...limits, buckets: account ? [account] : [] }) : null
-  const windows: SessionUsageWindow[] = view
-    ? view.windows.map((window) => ({
-        id: window.chatId,
-        label: window.label,
-        scope: window.scope,
-        percent: window.usedPercent,
-        resetsAt: window.resetsAt,
-      }))
-    : []
-  const limitsAt = limits ? new Date(limits.readAt).toISOString() : null
-  const observed = [limitsAt, context?.at].filter((at): at is string => !!at).sort()
-  return {
-    windows,
-    ...engineContextUsage(context?.fact ?? null),
-    autoCompactAt: null,
-    model,
-    effort,
-    // The newest of what it reports: a context count after the limits read.
-    observedAt: observed.at(-1) ?? new Date().toISOString(),
-    limitsObservedAt: limitsAt,
-    ...(view ? { plan: view.plan } : {}),
-    engine: 'codex',
-  }
-}
-
 /** What codex's own TUI sends in Default mode when its plan is approved
  *  (codex-rs tui chatwidget/plan_implementation.rs). */
 export const PLAN_IMPLEMENTATION_MESSAGE = 'Implement the plan.'
@@ -405,40 +365,6 @@ export function codexChatCommand(text: string): { run: CodexCommandRun; args: st
   return run ? { run, args: match![2] ?? '' } : null
 }
 
-/** The first thing the user asked in a projected transcript (for /resume). */
-function firstPrompt(file: string): string {
-  const fd = fs.openSync(file, 'r')
-  try {
-    const buffer = Buffer.alloc(256 * 1024)
-    const read = fs.readSync(fd, buffer, 0, buffer.length, 0)
-    for (const line of buffer.subarray(0, read).toString('utf8').split('\n')) {
-      try {
-        const entry = JSON.parse(line) as { type?: unknown; message?: { content?: unknown } }
-        if (entry.type !== 'user') continue
-        const content = entry.message?.content
-        const text =
-          typeof content === 'string'
-            ? content
-            : Array.isArray(content)
-              ? content
-                  .map((block: { type?: unknown; text?: unknown }) =>
-                    block.type === 'text' ? String(block.text ?? '') : '',
-                  )
-                  .join(' ')
-              : ''
-        const prompt = text.replace(/\s+/g, ' ').trim()
-        if (prompt && !prompt.startsWith(SESSION_CONTEXT_OPEN))
-          return prompt.length > 80 ? `${prompt.slice(0, 79)}…` : prompt
-      } catch {
-        /* torn or partial line */
-      }
-    }
-  } finally {
-    fs.closeSync(fd)
-  }
-  return ''
-}
-
 export async function createCodexSession(
   ws: WS,
   userName: string,
@@ -456,14 +382,13 @@ export async function createCodexSession(
   const { settingsDir } = placement
   let resumeNotFound = placement.resumeNotFound
   fs.mkdirSync(settingsDir, { recursive: true })
-  const mcpEndpoint = await mcpIdentity(tokenId, settingsDir)
+  const mcpEndpoint = await startupStep(signal, 'Preparing MCP', () => mcpIdentity(tokenId, settingsDir))
   signal?.throwIfAborted()
-
   // A server without a working codex refuses the chat with the reason instead
   // of a raw spawn error (the selector already shows the group as unavailable).
-  const availability = await deps.runtime.availability()
+  const availability = await startupStep(signal, 'Checking Codex availability', () => deps.runtime.availability())
   if (!availability.available) throw new Error(`ChatGPT is unavailable: ${availability.reason}`)
-  const host = await deps.runtime.host().catch((error: unknown) => {
+  const host = await startupStep(signal, 'Starting Codex host', () => deps.runtime.host()).catch((error: unknown) => {
     throw new Error(`ChatGPT is unavailable: ${codexUnavailableReason(error)}`, { cause: error })
   })
   signal?.throwIfAborted()
@@ -491,20 +416,23 @@ export async function createCodexSession(
     writeCodexChoice(settingsDir, placement.resumeThreadId, saved!)
   const previousMessages =
     config.conversation && !config.deferTranscript
-      ? await recentConsoleMessages(unifiedLogPath(config.conversation), null)
+      ? await startupStep(signal, 'Reading conversation', () =>
+          recentConsoleMessages(unifiedLogPath(config.conversation!), null),
+        )
       : placement.resumeThreadId
-        ? await recentConsoleMessages(
-            codexTranscriptPath(settingsDir, placement.resumeThreadId, projectsDir(deps)),
-            placement.resumeThreadId,
+        ? await startupStep(signal, 'Reading Codex history', () =>
+            recentConsoleMessages(
+              codexTranscriptPath(settingsDir, placement.resumeThreadId!, projectsDir(deps)),
+              placement.resumeThreadId!,
+            ),
           )
         : ''
   const instructions = developerInstructions(config)
   // A chat on the default model still learns which model and effort that is
   // (the catalog names the default; no model call).
-  const [catalog, availableModes] = await Promise.all([
-    deps.runtime.recentModels().catch(() => []),
-    collaborationModes(host),
-  ])
+  const [catalog, availableModes] = await startupStep(signal, 'Loading Codex models', () =>
+    Promise.all([deps.runtime.recentModels().catch(() => []), collaborationModes(host)]),
+  )
   const lineModel = codexModel(saved?.model) ?? codexModel(config.model) ?? catalog.find((m) => m.isDefault)?.model
   const configuredDefault = process.env.BRIDGE_CODEX_DEFAULT_EFFORT?.trim()
   // Only an explicitly advertised level may override the native default for a new chat.
@@ -535,7 +463,7 @@ export async function createCodexSession(
   }
   // The binding is created below; the virtual PTY always drives its current
   // agent, which changes when the thread is resumed on a restarted app-server.
-  let binding: CodexSessionBinding
+  let binding!: CodexSessionBinding
   const vpty = new VirtualPty(
     {
       interrupt: () => void binding.agent.interrupt().catch(() => undefined),
@@ -599,14 +527,20 @@ export async function createCodexSession(
     launchConfig: { ...config, carryRegistrations: undefined },
     ...(config.conversation ? { conversation: config.conversation } : {}),
   }
-  await refreshCodexToolHooks(session, signal)
+  await startupStep(signal, 'Syncing Codex hooks', () => refreshCodexToolHooks(session, signal))
   const releaseEndpoint = holdMcpEndpoint(session)
-  let agent: CodexAgentSession
+  let agent!: CodexAgentSession
   let freshThread = false
   try {
     try {
-      agent = await CodexAgentSession.start({ ...startOptions, resumeThreadId: placement.resumeThreadId })
+      agent = await startupStep(
+        signal,
+        'Opening Codex thread',
+        () => CodexAgentSession.start({ ...startOptions, resumeThreadId: placement.resumeThreadId }),
+        (late) => late.stop('startup_aborted'),
+      )
     } catch (error) {
+      signal?.throwIfAborted()
       // The transcript survived but codex no longer has the thread's rollout:
       // only codex's own "no rollout found" says so. Any other failure (a
       // thread another Codex process writes, sign-in, a transient app-server
@@ -625,174 +559,178 @@ export async function createCodexSession(
       })
       if (empty) freshThread = true
       else resumeNotFound = true
-      agent = await CodexAgentSession.start(startOptions)
+      agent = await startupStep(
+        signal,
+        'Starting Codex thread',
+        () => CodexAgentSession.start(startOptions),
+        (late) => late.stop('startup_aborted'),
+      )
       // The choice moves with the chat to its new thread.
       const fresh = agent.conversationId()
       if (saved && fresh) writeCodexChoice(settingsDir, fresh, saved)
     }
     if (signal?.aborted) {
-      await agent.stop('startup_aborted')
+      void agent.stop('startup_aborted').catch(() => {})
       signal.throwIfAborted()
     }
+    const threadId = agent.conversationId()!
+    const transcript = codexTranscriptPath(settingsDir, threadId, projectsDir(deps))
+    const resumed = Boolean(placement.resumeThreadId) && !resumeNotFound && !freshThread
+    session.model = agent.model
+    // A chat that chose no effort runs on ONE level that the selector shows, the model line names and every
+    // turn/start sends: the engine's for the thread, else the model's catalog default (a real app-server can
+    // answer `reasoningEffort: null`, REAL-121). With neither, no level is sent and the chat shows none.
+    const resolved = effectiveEffort(agent.model ?? lineModel, agent.reasoningEffort, deps.runtime)
+    agent.setEffort(resolved)
+    session.effort = resolved ?? null
+    session.cliConversationId = resumed ? threadId : null
+    // A new thread's initial context holds the instructions and the start line,
+    // as does that of a thread which has not run a turn yet (one Bridge wrote
+    // the conversation into, pty/codex-continuation.ts): codex builds it with the
+    // first turn. A resumed one keeps what its record says it was given.
+    if (!resumed || !transcriptHasTurns(transcript)) {
+      const choice = loadCodexChoice(settingsDir, threadId)
+      writeCodexChoice(settingsDir, threadId, {
+        ...choice,
+        ...(defaultEffort && resolved ? { effort: resolved } : {}),
+        context: startedContext(instructions, startLine),
+      })
+    }
+    session.resumeNotFound = resumeNotFound
+    if (freshThread) session.resumedOnFreshThread = true
+    binding = new CodexSessionBinding(session, agent, deps.runtime, transcript, config.cwd, {
+      // Same thread, same MCP endpoint and Bearer, on whichever app-server the
+      // runtime has now (a crashed one is restarted within its restart limits).
+      reopen: async (threadId, model, on) => {
+        const host = on ?? (await deps.runtime.host())
+        return CodexAgentSession.start({
+          ...startOptions,
+          host,
+          workspacePermission: session.launchConfig?.workspacePermission ?? startOptions.workspacePermission,
+          availableModes: await collaborationModes(host),
+          collaborationMode: loadCodexChoice(settingsDir, threadId)?.collaborationMode,
+          resumeThreadId: threadId,
+          model: model ?? undefined,
+          effort: session.effort ?? undefined,
+        })
+      },
+      // A new thread gets the chat's instructions and model line as they are now
+      // and keeps its collaboration mode; a resumed one keeps what it was given
+      // (the next turn brings what changed, turnContext).
+      open: async (threadId, model) => {
+        const host = await deps.runtime.host()
+        const instructionsNow = developerInstructions(session.launchConfig ?? config)
+        const picked = codexModel(model ?? undefined) ?? startOptions.model
+        const line = modelLine(picked ?? lineModel, effectiveEffort(picked ?? lineModel, session.effort, deps.runtime))
+        const collaborationMode = threadId
+          ? loadCodexChoice(settingsDir, threadId)?.collaborationMode
+          : binding.agent.collaboration.selected
+        const next = await CodexAgentSession.start({
+          ...startOptions,
+          host,
+          workspacePermission: session.launchConfig?.workspacePermission ?? startOptions.workspacePermission,
+          availableModes: await collaborationModes(host),
+          collaborationMode,
+          resumeThreadId: threadId,
+          model: picked,
+          effort: session.effort ?? undefined,
+          developerInstructions: [instructionsNow, line].filter(Boolean).join('\n\n'),
+        })
+        const id = next.conversationId()
+        if (!threadId && id)
+          writeCodexChoice(settingsDir, id, {
+            ...(picked ? { model: picked } : {}),
+            ...(session.effort ? { effort: session.effort } : {}),
+            ...(collaborationMode ? { collaborationMode } : {}),
+            context: startedContext(instructionsNow, line),
+          })
+        return next
+      },
+      onDead: (code) => vpty.markExited(code),
+      console: (data) => vpty.emit(data),
+      stallMs: deps.stallMs,
+      instructions,
+    })
+    session.agentInput = binding
+    codexBindings.set(session, binding)
+
+    deps.register(session)
+    releaseEndpoint()
+    // The thread is live: Bridge saw the start the CLI cannot report to hooks.
+    void runObservedLifecycle(session, { event: 'SessionStart', source: resumed ? 'resume' : 'startup' })
+    // Bridge Console: the thread's live log through the virtual PTY, buffered
+    // for reattach like CLI output. The banner is the console's first frame.
+    attachOutputDebounce(session)
+    vpty.emit(consoleBanner({ threadId, model: session.model, resumed, cwd: config.cwd || undefined }))
+    if (
+      previousMessages &&
+      shouldEmitInitialConsoleHistory({
+        hasConversation: Boolean(config.conversation),
+        deferTranscript: Boolean(config.deferTranscript),
+        resumedSameThread: Boolean(resumed && threadId === placement.resumeThreadId),
+      })
+    )
+      vpty.emit(previousMessages)
+
+    // A resumed transcript exists already (epoch 0 finds it); a fresh one
+    // appears with the first projected entry.
+    attachSessionJsonlWatcher(session, config, resumed ? 0 : Date.now(), {
+      recordCompactLink: deps.recordCompactLink,
+      engine: 'codex',
+      fixedTranscript: transcript,
+    })
+    // On an engine switch (`deferTranscript`), the unified log is committed just
+    // before `attachTranscript` runs; replay transferred turns into the console.
+    if (config.conversation && config.deferTranscript && session.attachTranscript) {
+      const attach = session.attachTranscript
+      const convRef = config.conversation
+      session.attachTranscript = () => {
+        attach()
+        void recentConsoleMessages(unifiedLogPath(convRef), null).then((history) => {
+          if (history) vpty.emit(history)
+        })
+      }
+    }
+
+    vpty.onExit(({ exitCode }) => {
+      lifecycleLog('pty_exit', { sessionId, exitCode, suppressed: false })
+      session.state = 'exited'
+      binding.dispose()
+      // An engine switch ends this engine on purpose; the chat goes on.
+      if (session.isRestarting) return
+      deps.finalizeExit(sessionId, exitCode)
+    })
+
+    eventBus.emit('session:created', {
+      sessionId,
+      engine: 'codex',
+      tokenId,
+      userName,
+      cwd: config.cwd || '',
+      state: 'running' as const,
+      createdAt: session.createdAt.toISOString(),
+      lastActivityAt: session.lastActivityAt.toISOString(),
+      mcpCallCount: 0,
+      inputCount: 0,
+    })
+    lifecycleLog('session_create', {
+      sessionId,
+      isSubAgent: Boolean(session.isSubAgent),
+      resumeRequested: Boolean(placement.resumeThreadId),
+      resumeConversationId: placement.resumeThreadId,
+      resumeNotFound,
+      settingsDirFound: Boolean(placement.resumeThreadId) && !placement.resumeNotFound,
+      settingsDirSource: placement.resumeThreadId ? 'found' : 'fresh',
+    })
+    debugLog('codex session created', { sessionId, threadId, resumed })
+    return session
   } catch (error) {
     releaseEndpoint()
+    binding?.dispose()
+    void agent?.stop('startup_failed').catch(() => {})
     clearHooks(session.id)
     throw error
   }
-  const threadId = agent.conversationId()!
-  const transcript = codexTranscriptPath(settingsDir, threadId, projectsDir(deps))
-  const resumed = Boolean(placement.resumeThreadId) && !resumeNotFound && !freshThread
-  session.model = agent.model
-  // A chat that chose no effort runs on ONE level that the selector shows, the
-  // model line names and every turn/start sends: the one the engine reports
-  // for the thread, else the model's default from the catalog (a real
-  // app-server can answer thread/start with `reasoningEffort: null`, and a
-  // turn without effort ran on a level nobody showed, REAL-121). With neither,
-  // no level is sent and the chat shows none.
-  const resolved = effectiveEffort(agent.model ?? lineModel, agent.reasoningEffort, deps.runtime)
-  agent.setEffort(resolved)
-  session.effort = resolved ?? null
-  session.cliConversationId = resumed ? threadId : null
-  // A new thread's initial context holds the instructions and the start line,
-  // as does that of a thread which has not run a turn yet (one Bridge wrote
-  // the conversation into, pty/codex-continuation.ts): codex builds it with the
-  // first turn. A resumed one keeps what its record says it was given.
-  if (!resumed || !transcriptHasTurns(transcript)) {
-    const choice = loadCodexChoice(settingsDir, threadId)
-    writeCodexChoice(settingsDir, threadId, {
-      ...choice,
-      ...(defaultEffort && resolved ? { effort: resolved } : {}),
-      context: startedContext(instructions, startLine),
-    })
-  }
-  session.resumeNotFound = resumeNotFound
-  if (freshThread) session.resumedOnFreshThread = true
-  binding = new CodexSessionBinding(session, agent, deps.runtime, transcript, config.cwd, {
-    // Same thread, same MCP endpoint and Bearer, on whichever app-server the
-    // runtime has now (a crashed one is restarted within its restart limits).
-    reopen: async (threadId, model, on) => {
-      const host = on ?? (await deps.runtime.host())
-      return CodexAgentSession.start({
-        ...startOptions,
-        host,
-        workspacePermission: session.launchConfig?.workspacePermission ?? startOptions.workspacePermission,
-        availableModes: await collaborationModes(host),
-        collaborationMode: loadCodexChoice(settingsDir, threadId)?.collaborationMode,
-        resumeThreadId: threadId,
-        model: model ?? undefined,
-        effort: session.effort ?? undefined,
-      })
-    },
-    // A new thread gets the chat's instructions and model line as they are now
-    // and keeps its collaboration mode; a resumed one keeps what it was given
-    // (the next turn brings what changed, turnContext).
-    open: async (threadId, model) => {
-      const host = await deps.runtime.host()
-      const instructionsNow = developerInstructions(session.launchConfig ?? config)
-      const picked = codexModel(model ?? undefined) ?? startOptions.model
-      const line = modelLine(picked ?? lineModel, effectiveEffort(picked ?? lineModel, session.effort, deps.runtime))
-      const collaborationMode = threadId
-        ? loadCodexChoice(settingsDir, threadId)?.collaborationMode
-        : binding.agent.collaboration.selected
-      const next = await CodexAgentSession.start({
-        ...startOptions,
-        host,
-        workspacePermission: session.launchConfig?.workspacePermission ?? startOptions.workspacePermission,
-        availableModes: await collaborationModes(host),
-        collaborationMode,
-        resumeThreadId: threadId,
-        model: picked,
-        effort: session.effort ?? undefined,
-        developerInstructions: [instructionsNow, line].filter(Boolean).join('\n\n'),
-      })
-      const id = next.conversationId()
-      if (!threadId && id)
-        writeCodexChoice(settingsDir, id, {
-          ...(picked ? { model: picked } : {}),
-          ...(session.effort ? { effort: session.effort } : {}),
-          ...(collaborationMode ? { collaborationMode } : {}),
-          context: startedContext(instructionsNow, line),
-        })
-      return next
-    },
-    onDead: (code) => vpty.markExited(code),
-    console: (data) => vpty.emit(data),
-    stallMs: deps.stallMs,
-    instructions,
-  })
-  session.agentInput = binding
-  codexBindings.set(session, binding)
-
-  deps.register(session)
-  releaseEndpoint()
-  // The thread is live: Bridge saw the start the CLI cannot report to hooks.
-  void runObservedLifecycle(session, { event: 'SessionStart', source: resumed ? 'resume' : 'startup' })
-  // Bridge Console: the thread's live log through the virtual PTY, buffered
-  // for reattach like CLI output. The banner is the console's first frame.
-  attachOutputDebounce(session)
-  vpty.emit(consoleBanner({ threadId, model: session.model, resumed, cwd: config.cwd || undefined }))
-  if (
-    previousMessages &&
-    shouldEmitInitialConsoleHistory({
-      hasConversation: Boolean(config.conversation),
-      deferTranscript: Boolean(config.deferTranscript),
-      resumedSameThread: Boolean(resumed && threadId === placement.resumeThreadId),
-    })
-  )
-    vpty.emit(previousMessages)
-
-  // A resumed transcript exists already (epoch 0 finds it); a fresh one
-  // appears with the first projected entry.
-  attachSessionJsonlWatcher(session, config, resumed ? 0 : Date.now(), {
-    recordCompactLink: deps.recordCompactLink,
-    engine: 'codex',
-    fixedTranscript: transcript,
-  })
-  // On an engine switch (`deferTranscript`), the unified log is committed just
-  // before `attachTranscript` runs; replay transferred turns into the console.
-  if (config.conversation && config.deferTranscript && session.attachTranscript) {
-    const attach = session.attachTranscript
-    const convRef = config.conversation
-    session.attachTranscript = () => {
-      attach()
-      void recentConsoleMessages(unifiedLogPath(convRef), null).then((history) => {
-        if (history) vpty.emit(history)
-      })
-    }
-  }
-
-  vpty.onExit(({ exitCode }) => {
-    lifecycleLog('pty_exit', { sessionId, exitCode, suppressed: false })
-    session.state = 'exited'
-    binding.dispose()
-    // An engine switch ends this engine on purpose; the chat goes on.
-    if (session.isRestarting) return
-    deps.finalizeExit(sessionId, exitCode)
-  })
-
-  eventBus.emit('session:created', {
-    sessionId,
-    engine: 'codex',
-    tokenId,
-    userName,
-    cwd: config.cwd || '',
-    state: 'running' as const,
-    createdAt: session.createdAt.toISOString(),
-    lastActivityAt: session.lastActivityAt.toISOString(),
-    mcpCallCount: 0,
-    inputCount: 0,
-  })
-  lifecycleLog('session_create', {
-    sessionId,
-    isSubAgent: Boolean(session.isSubAgent),
-    resumeRequested: Boolean(placement.resumeThreadId),
-    resumeConversationId: placement.resumeThreadId,
-    resumeNotFound,
-    settingsDirFound: Boolean(placement.resumeThreadId) && !placement.resumeNotFound,
-    settingsDirSource: placement.resumeThreadId ? 'found' : 'fresh',
-  })
-  debugLog('codex session created', { sessionId, threadId, resumed })
-  return session
 }
 
 /** Whether initial Codex console history should be emitted immediately on
@@ -1207,23 +1145,24 @@ export class CodexSessionBinding {
       () => this.turnOpen || this.agent.running || this.delivering > 0 || !!this.recovering,
       (item) => this.send(item),
       () => this.agent.running && !this.delivering && !this.recovering && !this.navigation.blocked,
-      () => {
-        void this.agent.interrupt()
-      },
+      // A reason when the turn could not be asked to end: codex's refusal, or none to end yet.
+      () => this.agent.interrupt().catch((refused: Error) => refused.message || 'ChatGPT refused to end the turn'),
     ))
   }
 
   private send(item: HeldSubmission): void {
     this.delivering++
-    void this.deliver(item.text, item.id || undefined, item.userText, item.accepted).finally(() => {
-      this.delivering--
-      this.held.next()
-    })
+    void this.deliver(item.text, item.id || undefined, item.userText, item.accepted)
+      .catch((refused: SteerRefused) => this.held.requeue(item, refused.message))
+      .finally(() => {
+        this.delivering--
+        this.held.next()
+      })
   }
 
   /** Server-advertised actions on an addressed waiting message. */
-  action(id: string, action: string): void {
-    this.held.action(id, action)
+  action(id: string, action: string): string | undefined {
+    return this.held.action(id, action)
   }
 
   /** Escape: the messages that still wait go back to their senders. */
@@ -1281,7 +1220,9 @@ export class CodexSessionBinding {
       .then((limits) => {
         // Without plan data a known context count still goes to the row.
         if (this.disposed || (!limits && !this.context)) return
-        const usage = codexPlanUsage(limits, this.session.model ?? null, this.session.effort ?? null, this.context)
+        const model = this.session.model ?? null
+        const compactAt = this.runtime.knownModel(model)?.autoCompactAt
+        const usage = codexPlanUsage(limits, model, this.session.effort ?? null, this.context, compactAt)
         sessionUsagePublisher(this.session).publish(usage, { deduplicate: false })
       })
   }
@@ -1344,9 +1285,10 @@ export class CodexSessionBinding {
       accepted?.()
       this.receipt(userText, submissionId, 'read', undefined, typeof answer === 'string' ? answer : undefined)
     } catch (error) {
+      // codex said no to the steer: not delivered, it waits for the next turn (send).
+      if (error instanceof SteerRefused && submissionId) throw error
       const info = classifyCodexError((error as Error).message)
-      // A chat command that failed started no turn: its failure is the answer,
-      // and the chat is free. A message's fate stays unconfirmed.
+      // A failed chat command started no turn: its failure is the answer. A message's fate stays unconfirmed.
       if (command) this.receipt(userText, submissionId, 'read', undefined, describeCodexError(info))
       else this.receipt(userText, submissionId, 'uncertain', describeCodexError(info))
     }
@@ -1354,8 +1296,7 @@ export class CodexSessionBinding {
 
   /** The session context the thread has not seen yet, recorded once codex took it. */
   private turnContext(): TurnContext | null {
-    // Recompute live from launchConfig + synced files so mid-conversation Base
-    // Prompt or CLAUDE.md/AGENTS.md edits reach the model on the very next turn.
+    // Recomputed live, so Base Prompt or CLAUDE.md/AGENTS.md edits reach the very next turn.
     const instructions = this.session.launchConfig
       ? developerInstructions(this.session.launchConfig)
       : this.hooks?.instructions

@@ -11,6 +11,7 @@ import { publishPlugin } from './publish'
 import { readJsonObject } from '../json-settings'
 import { redactUrlsInText } from '../marketplace/url-auth'
 import { runGit } from '../lib/git-async'
+import { findMarketplaceFile, pluginManifestObject } from './manifest-file'
 
 export interface SubClonePullResult {
   pluginName: string
@@ -77,8 +78,8 @@ export async function syncPluginCacheFromSubClone(
   try {
     if (!revision) throw new Error('Missing plugin revision')
     const source = path.join(baseDir, 'plugins', pluginName)
-    const manifest = readJsonObject(path.join(source, '.claude-plugin', 'plugin.json'))
-    const market = manifest.version ? undefined : readJsonObject(path.join(baseDir, '.claude-plugin', 'marketplace.json'))
+    const manifest = pluginManifestObject(source) ?? {}
+    const market = manifest.version ? undefined : readJsonObject(findMarketplaceFile(baseDir) ?? '')
     const entry = market?.plugins?.find((p: { name: string }) => p.name === pluginName)
     const version = String(manifest.version ?? entry?.version ?? '1.0.0')
     const publication = await publishPlugin({ name: pluginName, marketplace, version, source, preserveEnabled: true, update: { revision, manifest } })

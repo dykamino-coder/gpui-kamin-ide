@@ -136,6 +136,12 @@ describe('Fable 5.1 estimates', () => {
   })
 })
 
+it.each(['opus', 'sonnet'])('preserves pricing and 1M context for %s 5.6', family => {
+  const id = 'claude-' + family + '-5-6'
+  expect(tierForModel(id)).toEqual(tierForModel('claude-' + family + '-5-5'))
+  expect(contextLimitForModel(id)).toBe(1_000_000)
+})
+
 describe('Sonnet 5.5 estimates', () => {
   it('uses the published Sonnet 5 rates without repricing older Sonnet logs', () => {
     expect(tierForModel('claude-sonnet-5-5')).toEqual({ input: 2, output: 10, cacheWrite: 2.5, cacheRead: 0.1 })
@@ -305,6 +311,8 @@ describe('ChatGPT (codex) responses in the cost and context chip', () => {
     expect(stats.engineCosts).toEqual([{ engine: 'codex', usd: 0, unpricedTokens: 2000 }])
     expect(costDisplay(stats).parts).toEqual([{ engine: 'codex', text: '2.0K tok' }])
     // A chat of one engine shows that engine's icon before its one amount.
+    // No engine reported usage: no amount and no engine icon, the chip says so.
+    expect(costDisplay({ cost: 0, engineCosts: [] })).toMatchObject({ parts: [], text: 'no data' })
     expect(costDisplay({ cost: 0.5, engineCosts: [] }).parts).toEqual([
       { engine: 'claude', text: formatCost(0.5) },
     ])

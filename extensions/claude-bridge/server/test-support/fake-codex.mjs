@@ -330,7 +330,17 @@ const handlers = {
   },
   'turn/steer': (p) => {
     const t = threads.get(p?.threadId)
-    if (!t?.active || t.active.id !== p.expectedTurnId) throw new RpcError(-32600, 'no active turn')
+    // codex's own answers (app-server turn_processor). A test writes
+    // fake-state/steer-refusal to have the next steer refused with that text.
+    const refusal = path.join(stateDir, 'steer-refusal')
+    if (fs.existsSync(refusal)) {
+      const message = fs.readFileSync(refusal, 'utf8')
+      fs.rmSync(refusal)
+      throw new RpcError(-32600, message)
+    }
+    if (!t?.active) throw new RpcError(-32600, 'no active turn to steer')
+    if (t.active.id !== p.expectedTurnId)
+      throw new RpcError(-32600, `expected active turn id \`${p.expectedTurnId}\` but found \`${t.active.id}\``)
     const text = (p.input ?? []).map((i) => i.text ?? '').join('\n')
     userMessage(t, t.active.id, text)
     return { turnId: t.active.id }

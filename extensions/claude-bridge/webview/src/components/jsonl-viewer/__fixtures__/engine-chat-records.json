@@ -1,0 +1,2266 @@
+{
+ "claude": [
+  {
+   "parentUuid": null,
+   "isSidechain": false,
+   "promptId": "9168d9b4-2d15-4315-8d2e-f65e5271a7e0",
+   "type": "user",
+   "message": {
+    "role": "user",
+    "content": "PROMPT-1"
+   },
+   "uuid": "25b8d331-4ac9-4d50-af44-36d04e8dd167",
+   "timestamp": "2026-11-19T07:22:05.500Z",
+   "permissionMode": "bypassPermissions",
+   "origin": {
+    "kind": "plugin",
+    "name": "kamin-bridge",
+    "asUser": true
+   },
+   "promptSource": "system",
+   "turnOrigin": "system",
+   "turnPosition": {
+    "promptIndex": 0,
+    "turnIndex": 1
+   },
+   "queuePriority": "later",
+   "userType": "external",
+   "entrypoint": "cli",
+   "cwd": "/work/project",
+   "sessionId": "session-1",
+   "version": "2.1.327",
+   "gitBranch": "main"
+  },
+  {
+   "parentUuid": "25b8d331-4ac9-4d50-af44-36d04e8dd167",
+   "isSidechain": false,
+   "attachment": {
+    "type": "instructions"
+   },
+   "type": "attachment",
+   "uuid": "47f51007-0214-4643-bf31-3118dd8c478a",
+   "timestamp": "2026-11-19T07:22:05.623Z",
+   "rendered": [
+    {
+     "content": "RENDERED"
+    }
+   ],
+   "renderedRole": "user",
+   "session_id": "session-1",
+   "userType": "external",
+   "entrypoint": "cli",
+   "cwd": "/work/project",
+   "sessionId": "session-1",
+   "version": "2.1.327",
+   "gitBranch": "main"
+  },
+  {
+   "parentUuid": "47f51007-0214-4643-bf31-3118dd8c478a",
+   "isSidechain": false,
+   "attachment": {
+    "type": "session_context"
+   },
+   "type": "attachment",
+   "uuid": "90f90263-2d51-4b95-85c8-85fda81640d9",
+   "timestamp": "2026-11-19T07:22:05.623Z",
+   "rendered": [
+    {
+     "content": "RENDERED"
+    }
+   ],
+   "renderedRole": "user",
+   "session_id": "session-1",
+   "userType": "external",
+   "entrypoint": "cli",
+   "cwd": "/work/project",
+   "sessionId": "session-1",
+   "version": "2.1.327",
+   "gitBranch": "main"
+  },
+  {
+   "parentUuid": "90f90263-2d51-4b95-85c8-85fda81640d9",
+   "isSidechain": false,
+   "attachment": {
+    "type": "date"
+   },
+   "type": "attachment",
+   "uuid": "b7259abd-6234-477b-9bb2-87273cbaa4de",
+   "timestamp": "2026-11-19T07:22:05.624Z",
+   "rendered": [
+    {
+     "content": "RENDERED"
+    }
+   ],
+   "renderedRole": "system",
+   "session_id": "session-1",
+   "userType": "external",
+   "entrypoint": "cli",
+   "cwd": "/work/project",
+   "sessionId": "session-1",
+   "version": "2.1.327",
+   "gitBranch": "main"
+  },
+  {
+   "parentUuid": "b7259abd-6234-477b-9bb2-87273cbaa4de",
+   "isSidechain": false,
+   "attachment": {
+    "type": "credential_org"
+   },
+   "type": "attachment",
+   "uuid": "e70de4ac-a0a3-44b5-b195-f1d76e92bd37",
+   "timestamp": "2026-11-19T07:22:05.628Z",
+   "session_id": "session-1",
+   "userType": "external",
+   "entrypoint": "cli",
+   "cwd": "/work/project",
+   "sessionId": "session-1",
+   "version": "2.1.327",
+   "gitBranch": "main"
+  },
+  {
+   "parentUuid": "e70de4ac-a0a3-44b5-b195-f1d76e92bd37",
+   "isSidechain": false,
+   "attachment": {
+    "type": "prompt_snapshot"
+   },
+   "type": "attachment",
+   "uuid": "722d6c5f-84fb-43e8-9a20-ab5a4dbbf441",
+   "timestamp": "2026-11-19T07:22:05.630Z",
+   "session_id": "session-1",
+   "userType": "external",
+   "entrypoint": "cli",
+   "cwd": "/work/project",
+   "sessionId": "session-1",
+   "version": "2.1.327",
+   "gitBranch": "main"
+  },
+  {
+   "parentUuid": "722d6c5f-84fb-43e8-9a20-ab5a4dbbf441",
+   "isSidechain": false,
+   "message": {
+    "model": "claude-opus-5-5",
+    "id": "msg_011ChBtENLo4V7tNBkSjwFav",
+    "type": "message",
+    "role": "assistant",
+    "content": [
+     {
+      "type": "thinking",
+      "thinking": "THOUGHT-2"
+     }
+    ],
+    "stop_reason": "tool_use",
+    "stop_sequence": null,
+    "stop_details": null,
+    "input_transformations": [],
+    "diagnostics": null,
+    "context_management": null
+   },
+   "thinkingDurationMs": 2487,
+   "thinkingDisplay": "summarized",
+   "apiBlockIndex": 0,
+   "requestId": "req_011ChBtEN1hKLrGViZ3PYz5p",
+   "requestRef": "829c04e1-d662-4099-8de5-1ff494306b84",
+   "requestedModel": "claude-opus-5-5",
+   "promptCacheRequested": "1h",
+   "type": "assistant",
+   "uuid": "6ca26a4a-1e25-4ee3-a6fb-aab2dc232893",
+   "timestamp": "2026-11-19T07:22:10.739Z",
+   "effort": "high",
+   "perTurnEffort": "high",
+   "madeBy": "model",
+   "session_id": "session-1",
+   "userType": "external",
+   "entrypoint": "cli",
+   "cwd": "/work/project",
+   "sessionId": "session-1",
+   "version": "2.1.327",
+   "gitBranch": "main"
+  },
+  {
+   "parentUuid": "6ca26a4a-1e25-4ee3-a6fb-aab2dc232893",
+   "isSidechain": false,
+   "message": {
+    "model": "claude-opus-5-5",
+    "id": "msg_011ChBtENLo4V7tNBkSjwFav",
+    "type": "message",
+    "role": "assistant",
+    "content": [
+     {
+      "type": "tool_use",
+      "id": "toolu_01VavT5Y1AsUFgrVs5iwNt4B",
+      "name": "ToolSearch",
+      "input": {
+       "command": "echo step-3"
+      }
+     }
+    ],
+    "stop_reason": "tool_use",
+    "stop_sequence": null,
+    "stop_details": null,
+    "input_transformations": [],
+    "diagnostics": null,
+    "context_management": null
+   },
+   "toolInputStreamMs": 1,
+   "apiBlockIndex": 1,
+   "requestId": "req_011ChBtEN1hKLrGViZ3PYz5p",
+   "requestRef": "829c04e1-d662-4099-8de5-1ff494306b84",
+   "requestedModel": "claude-opus-5-5",
+   "promptCacheRequested": "1h",
+   "type": "assistant",
+   "uuid": "e9664f22-6f4b-481a-b541-22a26f710e6e",
+   "timestamp": "2026-11-19T07:22:10.746Z",
+   "effort": "high",
+   "perTurnEffort": "high",
+   "madeBy": "model",
+   "session_id": "session-1",
+   "userType": "external",
+   "entrypoint": "cli",
+   "cwd": "/work/project",
+   "sessionId": "session-1",
+   "version": "2.1.327",
+   "gitBranch": "main"
+  },
+  {
+   "parentUuid": "e9664f22-6f4b-481a-b541-22a26f710e6e",
+   "isSidechain": false,
+   "attachment": {
+    "type": "hook_success"
+   },
+   "type": "attachment",
+   "uuid": "e44ccdfc-970c-44be-9290-bc1863466d05",
+   "timestamp": "2026-11-19T07:22:10.938Z",
+   "session_id": "session-1",
+   "userType": "external",
+   "entrypoint": "cli",
+   "cwd": "/work/project",
+   "sessionId": "session-1",
+   "version": "2.1.327",
+   "gitBranch": "main"
+  },
+  {
+   "parentUuid": "e9664f22-6f4b-481a-b541-22a26f710e6e",
+   "isSidechain": false,
+   "promptId": "9168d9b4-2d15-4315-8d2e-f65e5271a7e0",
+   "type": "user",
+   "message": {
+    "role": "user",
+    "content": [
+     {
+      "type": "tool_result",
+      "tool_use_id": "toolu_01VavT5Y1AsUFgrVs5iwNt4B",
+      "content": "ok"
+     }
+    ]
+   },
+   "uuid": "2e1d20bf-32b8-4ede-b524-1690d6a5b722",
+   "timestamp": "2026-11-19T07:22:11.093Z",
+   "toolUseResult": {},
+   "sourceToolAssistantUUID": "e9664f22-6f4b-481a-b541-22a26f710e6e",
+   "permissionDecision": {
+    "decision": "accept",
+    "source": "config",
+    "reasonType": "mode"
+   },
+   "session_id": "session-1",
+   "userType": "external",
+   "entrypoint": "cli",
+   "cwd": "/work/project",
+   "sessionId": "session-1",
+   "version": "2.1.327",
+   "gitBranch": "main"
+  },
+  {
+   "parentUuid": "2e1d20bf-32b8-4ede-b524-1690d6a5b722",
+   "isSidechain": false,
+   "attachment": {
+    "type": "hook_success"
+   },
+   "type": "attachment",
+   "uuid": "c77b4077-b338-4e16-a3f3-a197b35bc944",
+   "timestamp": "2026-11-19T07:22:11.092Z",
+   "session_id": "session-1",
+   "userType": "external",
+   "entrypoint": "cli",
+   "cwd": "/work/project",
+   "sessionId": "session-1",
+   "version": "2.1.327",
+   "gitBranch": "main"
+  },
+  {
+   "parentUuid": "c77b4077-b338-4e16-a3f3-a197b35bc944",
+   "isSidechain": false,
+   "attachment": {
+    "type": "prompt_snapshot"
+   },
+   "type": "attachment",
+   "uuid": "1fcab130-fa3c-4058-9c2b-f4b4196fdd00",
+   "timestamp": "2026-11-19T07:22:11.102Z",
+   "session_id": "session-1",
+   "userType": "external",
+   "entrypoint": "cli",
+   "cwd": "/work/project",
+   "sessionId": "session-1",
+   "version": "2.1.327",
+   "gitBranch": "main"
+  },
+  {
+   "parentUuid": "1fcab130-fa3c-4058-9c2b-f4b4196fdd00",
+   "isSidechain": false,
+   "attachment": {
+    "type": "environment"
+   },
+   "type": "attachment",
+   "uuid": "9d6881e9-ef42-4cc6-8a30-109157ce34fd",
+   "timestamp": "2026-11-19T07:22:11.121Z",
+   "rendered": [
+    {
+     "content": "RENDERED"
+    }
+   ],
+   "renderedRole": "system",
+   "session_id": "session-1",
+   "userType": "external",
+   "entrypoint": "cli",
+   "cwd": "/work/project",
+   "sessionId": "session-1",
+   "version": "2.1.327",
+   "gitBranch": "main"
+  },
+  {
+   "parentUuid": "9d6881e9-ef42-4cc6-8a30-109157ce34fd",
+   "isSidechain": false,
+   "attachment": {
+    "type": "model"
+   },
+   "type": "attachment",
+   "uuid": "6e7eea54-7f45-4319-bc57-219ffa36a92d",
+   "timestamp": "2026-11-19T07:22:11.122Z",
+   "rendered": [
+    {
+     "content": "RENDERED"
+    }
+   ],
+   "renderedRole": "system",
+   "session_id": "session-1",
+   "userType": "external",
+   "entrypoint": "cli",
+   "cwd": "/work/project",
+   "sessionId": "session-1",
+   "version": "2.1.327",
+   "gitBranch": "main"
+  },
+  {
+   "parentUuid": "6e7eea54-7f45-4319-bc57-219ffa36a92d",
+   "isSidechain": false,
+   "attachment": {
+    "type": "deferred_tools_delta"
+   },
+   "type": "attachment",
+   "uuid": "5b6debff-f0c4-4ce3-824f-39857481b349",
+   "timestamp": "2026-11-19T07:22:11.124Z",
+   "rendered": [
+    {
+     "content": "RENDERED"
+    }
+   ],
+   "renderedRole": "system",
+   "session_id": "session-1",
+   "userType": "external",
+   "entrypoint": "cli",
+   "cwd": "/work/project",
+   "sessionId": "session-1",
+   "version": "2.1.327",
+   "gitBranch": "main"
+  },
+  {
+   "parentUuid": "5b6debff-f0c4-4ce3-824f-39857481b349",
+   "isSidechain": false,
+   "attachment": {
+    "type": "agent_listing_delta"
+   },
+   "type": "attachment",
+   "uuid": "cef70290-812d-49b9-bbb4-30ecb7f6c09b",
+   "timestamp": "2026-11-19T07:22:11.125Z",
+   "rendered": [
+    {
+     "content": "RENDERED"
+    }
+   ],
+   "renderedRole": "system",
+   "session_id": "session-1",
+   "userType": "external",
+   "entrypoint": "cli",
+   "cwd": "/work/project",
+   "sessionId": "session-1",
+   "version": "2.1.327",
+   "gitBranch": "main"
+  },
+  {
+   "parentUuid": "cef70290-812d-49b9-bbb4-30ecb7f6c09b",
+   "isSidechain": false,
+   "attachment": {
+    "type": "mcp_instructions_delta"
+   },
+   "type": "attachment",
+   "uuid": "5c5e585d-37ad-4833-9375-9acd0b067c2c",
+   "timestamp": "2026-11-19T07:22:11.126Z",
+   "rendered": [
+    {
+     "content": "RENDERED"
+    }
+   ],
+   "renderedRole": "system",
+   "session_id": "session-1",
+   "userType": "external",
+   "entrypoint": "cli",
+   "cwd": "/work/project",
+   "sessionId": "session-1",
+   "version": "2.1.327",
+   "gitBranch": "main"
+  },
+  {
+   "parentUuid": "5c5e585d-37ad-4833-9375-9acd0b067c2c",
+   "isSidechain": false,
+   "attachment": {
+    "type": "skill_listing"
+   },
+   "type": "attachment",
+   "uuid": "b7c832d3-0b30-487d-aecc-e0a944590970",
+   "timestamp": "2026-11-19T07:22:11.127Z",
+   "rendered": [
+    {
+     "content": "RENDERED"
+    }
+   ],
+   "renderedRole": "system",
+   "session_id": "session-1",
+   "userType": "external",
+   "entrypoint": "cli",
+   "cwd": "/work/project",
+   "sessionId": "session-1",
+   "version": "2.1.327",
+   "gitBranch": "main"
+  },
+  {
+   "parentUuid": "b7c832d3-0b30-487d-aecc-e0a944590970",
+   "isSidechain": false,
+   "attachment": {
+    "type": "deferred_tools_record"
+   },
+   "type": "attachment",
+   "uuid": "47a115df-cbb8-483f-9404-d39b05046046",
+   "timestamp": "2026-11-19T07:22:14.274Z",
+   "session_id": "session-1",
+   "userType": "external",
+   "entrypoint": "cli",
+   "cwd": "/work/project",
+   "sessionId": "session-1",
+   "version": "2.1.327",
+   "gitBranch": "main"
+  },
+  {
+   "parentUuid": "47a115df-cbb8-483f-9404-d39b05046046",
+   "isSidechain": false,
+   "message": {
+    "model": "claude-opus-5-5",
+    "id": "msg_011ChBtEk5W5nN1GesiEYxpo",
+    "type": "message",
+    "role": "assistant",
+    "content": [
+     {
+      "type": "tool_use",
+      "id": "toolu_01WjP3WmajULSHq8chWbNZjX",
+      "name": "mcp__user-tools__Bash",
+      "input": {
+       "command": "echo step-4"
+      }
+     }
+    ],
+    "stop_reason": "tool_use",
+    "stop_sequence": null,
+    "stop_details": null,
+    "input_transformations": [],
+    "diagnostics": null,
+    "context_management": null
+   },
+   "toolInputStreamMs": 84,
+   "apiBlockIndex": 0,
+   "requestId": "req_011ChBtEjivXpZE8juqJ3oQk",
+   "requestRef": "642e38fd-b972-4b4f-a71a-9de30c0144bb",
+   "requestedModel": "claude-opus-5-5",
+   "promptCacheRequested": "1h",
+   "type": "assistant",
+   "uuid": "16c9c07a-4c95-4fcd-aa91-bcece85b75be",
+   "timestamp": "2026-11-19T07:22:14.274Z",
+   "effort": "high",
+   "perTurnEffort": "high",
+   "madeBy": "model",
+   "session_id": "session-1",
+   "userType": "external",
+   "entrypoint": "cli",
+   "cwd": "/work/project",
+   "sessionId": "session-1",
+   "version": "2.1.327",
+   "gitBranch": "main"
+  },
+  {
+   "parentUuid": "16c9c07a-4c95-4fcd-aa91-bcece85b75be",
+   "isSidechain": false,
+   "attachment": {
+    "type": "hook_success"
+   },
+   "type": "attachment",
+   "uuid": "736f45ff-a240-4755-91bd-6ccf0a5c63ef",
+   "timestamp": "2026-11-19T07:22:14.409Z",
+   "session_id": "session-1",
+   "userType": "external",
+   "entrypoint": "cli",
+   "cwd": "/work/project",
+   "sessionId": "session-1",
+   "version": "2.1.327",
+   "gitBranch": "main"
+  },
+  {
+   "parentUuid": "16c9c07a-4c95-4fcd-aa91-bcece85b75be",
+   "isSidechain": false,
+   "promptId": "9168d9b4-2d15-4315-8d2e-f65e5271a7e0",
+   "type": "user",
+   "message": {
+    "role": "user",
+    "content": [
+     {
+      "type": "tool_result",
+      "tool_use_id": "toolu_01WjP3WmajULSHq8chWbNZjX",
+      "content": "ok"
+     }
+    ]
+   },
+   "uuid": "c262cc6f-2519-4e95-b37e-9369b6f848cc",
+   "timestamp": "2026-11-19T07:22:17.677Z",
+   "toolUseResult": [],
+   "mcpMeta": {},
+   "mcpCallNotReadOnly": "no_hint",
+   "sourceToolAssistantUUID": "16c9c07a-4c95-4fcd-aa91-bcece85b75be",
+   "permissionDecision": {
+    "decision": "accept",
+    "source": "config",
+    "reasonType": "mode"
+   },
+   "session_id": "session-1",
+   "userType": "external",
+   "entrypoint": "cli",
+   "cwd": "/work/project",
+   "sessionId": "session-1",
+   "version": "2.1.327",
+   "gitBranch": "main"
+  },
+  {
+   "parentUuid": "c262cc6f-2519-4e95-b37e-9369b6f848cc",
+   "isSidechain": false,
+   "attachment": {
+    "type": "hook_success"
+   },
+   "type": "attachment",
+   "uuid": "1a3497b5-c315-4218-9e62-e73427b9a917",
+   "timestamp": "2026-11-19T07:22:17.676Z",
+   "session_id": "session-1",
+   "userType": "external",
+   "entrypoint": "cli",
+   "cwd": "/work/project",
+   "sessionId": "session-1",
+   "version": "2.1.327",
+   "gitBranch": "main"
+  },
+  {
+   "parentUuid": "1a3497b5-c315-4218-9e62-e73427b9a917",
+   "isSidechain": false,
+   "message": {
+    "model": "claude-opus-5-5",
+    "id": "msg_011ChBtFEDRPmhkGzjdy2NCv",
+    "type": "message",
+    "role": "assistant",
+    "content": [
+     {
+      "type": "tool_use",
+      "id": "toolu_011M7qk5LXiBL1FpgomYTNJ1",
+      "name": "mcp__user-tools__Bash",
+      "input": {
+       "command": "echo step-5"
+      }
+     }
+    ],
+    "stop_reason": "tool_use",
+    "stop_sequence": null,
+    "stop_details": null,
+    "input_transformations": [],
+    "diagnostics": null,
+    "context_management": null
+   },
+   "toolInputStreamMs": 526,
+   "apiBlockIndex": 0,
+   "requestId": "req_011ChBtFDmt14T6KZfvXY288",
+   "requestRef": "554aa6fb-30d1-445e-97f7-1a27d1425522",
+   "requestedModel": "claude-opus-5-5",
+   "promptCacheRequested": "1h",
+   "attributionMcpServer": "user-tools",
+   "attributionMcpTool": "Bash",
+   "type": "assistant",
+   "uuid": "db846b99-2a1f-470f-9488-8c15089124e2",
+   "timestamp": "2026-11-19T07:22:20.357Z",
+   "effort": "high",
+   "perTurnEffort": "high",
+   "madeBy": "model",
+   "session_id": "session-1",
+   "userType": "external",
+   "entrypoint": "cli",
+   "cwd": "/work/project",
+   "sessionId": "session-1",
+   "version": "2.1.327",
+   "gitBranch": "main"
+  },
+  {
+   "parentUuid": "db846b99-2a1f-470f-9488-8c15089124e2",
+   "isSidechain": false,
+   "attachment": {
+    "type": "hook_success"
+   },
+   "type": "attachment",
+   "uuid": "e7941442-6cf0-4e7f-abe6-9ab72c4e579a",
+   "timestamp": "2026-11-19T07:22:20.515Z",
+   "session_id": "session-1",
+   "userType": "external",
+   "entrypoint": "cli",
+   "cwd": "/work/project",
+   "sessionId": "session-1",
+   "version": "2.1.327",
+   "gitBranch": "main"
+  },
+  {
+   "parentUuid": "db846b99-2a1f-470f-9488-8c15089124e2",
+   "isSidechain": false,
+   "promptId": "9168d9b4-2d15-4315-8d2e-f65e5271a7e0",
+   "type": "user",
+   "message": {
+    "role": "user",
+    "content": [
+     {
+      "type": "tool_result",
+      "tool_use_id": "toolu_011M7qk5LXiBL1FpgomYTNJ1",
+      "content": "ok"
+     }
+    ]
+   },
+   "uuid": "f52e5deb-ac70-4155-b494-93d0b36b26f3",
+   "timestamp": "2026-11-19T07:22:23.732Z",
+   "toolUseResult": [],
+   "mcpMeta": {},
+   "mcpCallNotReadOnly": "no_hint",
+   "sourceToolAssistantUUID": "db846b99-2a1f-470f-9488-8c15089124e2",
+   "permissionDecision": {
+    "decision": "accept",
+    "source": "config",
+    "reasonType": "mode"
+   },
+   "session_id": "session-1",
+   "userType": "external",
+   "entrypoint": "cli",
+   "cwd": "/work/project",
+   "sessionId": "session-1",
+   "version": "2.1.327",
+   "gitBranch": "main"
+  },
+  {
+   "parentUuid": "f52e5deb-ac70-4155-b494-93d0b36b26f3",
+   "isSidechain": false,
+   "attachment": {
+    "type": "hook_success"
+   },
+   "type": "attachment",
+   "uuid": "5ca2a828-eb35-4fe1-88e7-5ad90a97d975",
+   "timestamp": "2026-11-19T07:22:23.731Z",
+   "session_id": "session-1",
+   "userType": "external",
+   "entrypoint": "cli",
+   "cwd": "/work/project",
+   "sessionId": "session-1",
+   "version": "2.1.327",
+   "gitBranch": "main"
+  },
+  {
+   "parentUuid": "5ca2a828-eb35-4fe1-88e7-5ad90a97d975",
+   "isSidechain": false,
+   "message": {
+    "model": "claude-opus-5-5",
+    "id": "msg_011ChBtFgE6jsA95zpaQcdcS",
+    "type": "message",
+    "role": "assistant",
+    "content": [
+     {
+      "type": "tool_use",
+      "id": "toolu_01WB5W4XrdzBUiJzn8p46Xnp",
+      "name": "mcp__user-tools__Bash",
+      "input": {
+       "command": "echo step-6"
+      }
+     }
+    ],
+    "stop_reason": "tool_use",
+    "stop_sequence": null,
+    "stop_details": null,
+    "input_transformations": [],
+    "diagnostics": null,
+    "context_management": null
+   },
+   "toolInputStreamMs": 483,
+   "apiBlockIndex": 0,
+   "requestId": "req_011ChBtFfceFUKuFcmtMuXjH",
+   "requestRef": "f516d528-ec64-4c7e-a0ec-d6d5921a47ca",
+   "requestedModel": "claude-opus-5-5",
+   "promptCacheRequested": "1h",
+   "attributionMcpServer": "user-tools",
+   "attributionMcpTool": "Bash",
+   "type": "assistant",
+   "uuid": "aa2c05af-c0b5-4772-9ce5-e02ca898c8e6",
+   "timestamp": "2026-11-19T07:22:26.321Z",
+   "effort": "high",
+   "perTurnEffort": "high",
+   "madeBy": "model",
+   "session_id": "session-1",
+   "userType": "external",
+   "entrypoint": "cli",
+   "cwd": "/work/project",
+   "sessionId": "session-1",
+   "version": "2.1.327",
+   "gitBranch": "main"
+  },
+  {
+   "parentUuid": "aa2c05af-c0b5-4772-9ce5-e02ca898c8e6",
+   "isSidechain": false,
+   "attachment": {
+    "type": "hook_success"
+   },
+   "type": "attachment",
+   "uuid": "e4cdaab2-dd28-4307-a969-df52bd60a307",
+   "timestamp": "2026-11-19T07:22:26.436Z",
+   "session_id": "session-1",
+   "userType": "external",
+   "entrypoint": "cli",
+   "cwd": "/work/project",
+   "sessionId": "session-1",
+   "version": "2.1.327",
+   "gitBranch": "main"
+  },
+  {
+   "parentUuid": "aa2c05af-c0b5-4772-9ce5-e02ca898c8e6",
+   "isSidechain": false,
+   "promptId": "9168d9b4-2d15-4315-8d2e-f65e5271a7e0",
+   "type": "user",
+   "message": {
+    "role": "user",
+    "content": [
+     {
+      "type": "tool_result",
+      "tool_use_id": "toolu_01WB5W4XrdzBUiJzn8p46Xnp",
+      "content": "ok"
+     }
+    ]
+   },
+   "uuid": "9f3b4af9-f4bf-4311-aafa-84089846635d",
+   "timestamp": "2026-11-19T07:22:29.695Z",
+   "toolUseResult": [],
+   "mcpMeta": {},
+   "mcpCallNotReadOnly": "no_hint",
+   "sourceToolAssistantUUID": "aa2c05af-c0b5-4772-9ce5-e02ca898c8e6",
+   "permissionDecision": {
+    "decision": "accept",
+    "source": "config",
+    "reasonType": "mode"
+   },
+   "session_id": "session-1",
+   "userType": "external",
+   "entrypoint": "cli",
+   "cwd": "/work/project",
+   "sessionId": "session-1",
+   "version": "2.1.327",
+   "gitBranch": "main"
+  },
+  {
+   "parentUuid": "9f3b4af9-f4bf-4311-aafa-84089846635d",
+   "isSidechain": false,
+   "attachment": {
+    "type": "hook_success"
+   },
+   "type": "attachment",
+   "uuid": "bc0aebd9-ddca-4781-8040-36425ec417e8",
+   "timestamp": "2026-11-19T07:22:29.694Z",
+   "session_id": "session-1",
+   "userType": "external",
+   "entrypoint": "cli",
+   "cwd": "/work/project",
+   "sessionId": "session-1",
+   "version": "2.1.327",
+   "gitBranch": "main"
+  },
+  {
+   "parentUuid": "bc0aebd9-ddca-4781-8040-36425ec417e8",
+   "isSidechain": false,
+   "message": {
+    "model": "claude-opus-5-5",
+    "id": "msg_011ChBtG7Wt1tB4Wvv2t9BRp",
+    "type": "message",
+    "role": "assistant",
+    "content": [
+     {
+      "type": "tool_use",
+      "id": "toolu_012MqLZCT1gtyagtY5Kw8arP",
+      "name": "mcp__user-tools__Bash",
+      "input": {
+       "command": "echo step-7"
+      }
+     }
+    ],
+    "stop_reason": "tool_use",
+    "stop_sequence": null,
+    "stop_details": null,
+    "input_transformations": [],
+    "diagnostics": null,
+    "context_management": null
+   },
+   "toolInputStreamMs": 539,
+   "apiBlockIndex": 0,
+   "requestId": "req_011ChBtG76ZjHnhRiMmJhydJ",
+   "requestRef": "a2a492bf-f3ed-4781-8ea0-1630e30fc239",
+   "requestedModel": "claude-opus-5-5",
+   "promptCacheRequested": "1h",
+   "attributionMcpServer": "user-tools",
+   "attributionMcpTool": "Bash",
+   "type": "assistant",
+   "uuid": "5dcbaa40-bf50-47a5-b6d2-7f374a651d8e",
+   "timestamp": "2026-11-19T07:22:32.293Z",
+   "effort": "high",
+   "perTurnEffort": "high",
+   "madeBy": "model",
+   "session_id": "session-1",
+   "userType": "external",
+   "entrypoint": "cli",
+   "cwd": "/work/project",
+   "sessionId": "session-1",
+   "version": "2.1.327",
+   "gitBranch": "main"
+  },
+  {
+   "parentUuid": "5dcbaa40-bf50-47a5-b6d2-7f374a651d8e",
+   "isSidechain": false,
+   "attachment": {
+    "type": "hook_success"
+   },
+   "type": "attachment",
+   "uuid": "1fbf4d68-80d2-4035-8c15-6dced9763481",
+   "timestamp": "2026-11-19T07:22:32.469Z",
+   "session_id": "session-1",
+   "userType": "external",
+   "entrypoint": "cli",
+   "cwd": "/work/project",
+   "sessionId": "session-1",
+   "version": "2.1.327",
+   "gitBranch": "main"
+  },
+  {
+   "parentUuid": "5dcbaa40-bf50-47a5-b6d2-7f374a651d8e",
+   "isSidechain": false,
+   "promptId": "9168d9b4-2d15-4315-8d2e-f65e5271a7e0",
+   "type": "user",
+   "message": {
+    "role": "user",
+    "content": [
+     {
+      "type": "tool_result",
+      "tool_use_id": "toolu_012MqLZCT1gtyagtY5Kw8arP",
+      "content": "ok"
+     }
+    ]
+   },
+   "uuid": "9de82a9d-70bc-4d47-abd7-e480604ee195",
+   "timestamp": "2026-11-19T07:22:35.694Z",
+   "toolUseResult": [],
+   "mcpMeta": {},
+   "mcpCallNotReadOnly": "no_hint",
+   "sourceToolAssistantUUID": "5dcbaa40-bf50-47a5-b6d2-7f374a651d8e",
+   "permissionDecision": {
+    "decision": "accept",
+    "source": "config",
+    "reasonType": "mode"
+   },
+   "session_id": "session-1",
+   "userType": "external",
+   "entrypoint": "cli",
+   "cwd": "/work/project",
+   "sessionId": "session-1",
+   "version": "2.1.327",
+   "gitBranch": "main"
+  },
+  {
+   "parentUuid": "9de82a9d-70bc-4d47-abd7-e480604ee195",
+   "isSidechain": false,
+   "attachment": {
+    "type": "hook_success"
+   },
+   "type": "attachment",
+   "uuid": "99319957-c6a0-4c9f-9cbf-2f970094fd87",
+   "timestamp": "2026-11-19T07:22:35.693Z",
+   "session_id": "session-1",
+   "userType": "external",
+   "entrypoint": "cli",
+   "cwd": "/work/project",
+   "sessionId": "session-1",
+   "version": "2.1.327",
+   "gitBranch": "main"
+  },
+  {
+   "parentUuid": "99319957-c6a0-4c9f-9cbf-2f970094fd87",
+   "isSidechain": false,
+   "attachment": {
+    "type": "silent_turn_reminder"
+   },
+   "type": "attachment",
+   "uuid": "eb6809ad-9c21-4111-b6b3-17e474a9484a",
+   "timestamp": "2026-11-19T07:22:35.704Z",
+   "rendered": [
+    {
+     "content": "RENDERED"
+    }
+   ],
+   "renderedRole": "system",
+   "session_id": "session-1",
+   "userType": "external",
+   "entrypoint": "cli",
+   "cwd": "/work/project",
+   "sessionId": "session-1",
+   "version": "2.1.327",
+   "gitBranch": "main"
+  },
+  {
+   "parentUuid": "eb6809ad-9c21-4111-b6b3-17e474a9484a",
+   "isSidechain": false,
+   "message": {
+    "model": "claude-opus-5-5",
+    "id": "msg_011ChBtGZQN14xKLtn67m6TM",
+    "type": "message",
+    "role": "assistant",
+    "content": [
+     {
+      "type": "thinking",
+      "thinking": "THOUGHT-8"
+     }
+    ],
+    "stop_reason": "tool_use",
+    "stop_sequence": null,
+    "stop_details": null,
+    "input_transformations": [],
+    "diagnostics": null,
+    "context_management": null
+   },
+   "thinkingDurationMs": 2236,
+   "thinkingDisplay": "summarized",
+   "apiBlockIndex": 0,
+   "requestId": "req_011ChBtGYmQjegQtEPb6nFhH",
+   "requestRef": "d7f05fc1-6a7c-409f-86b4-f1dbc9f98f36",
+   "requestedModel": "claude-opus-5-5",
+   "promptCacheRequested": "1h",
+   "attributionMcpServer": "user-tools",
+   "attributionMcpTool": "Bash",
+   "type": "assistant",
+   "uuid": "8f27ee98-10cf-4045-a1dc-b1f075a1bdc6",
+   "timestamp": "2026-11-19T07:22:40.125Z",
+   "effort": "high",
+   "perTurnEffort": "high",
+   "madeBy": "model",
+   "session_id": "session-1",
+   "userType": "external",
+   "entrypoint": "cli",
+   "cwd": "/work/project",
+   "sessionId": "session-1",
+   "version": "2.1.327",
+   "gitBranch": "main"
+  },
+  {
+   "parentUuid": "8f27ee98-10cf-4045-a1dc-b1f075a1bdc6",
+   "isSidechain": false,
+   "message": {
+    "model": "claude-opus-5-5",
+    "id": "msg_011ChBtGZQN14xKLtn67m6TM",
+    "type": "message",
+    "role": "assistant",
+    "content": [
+     {
+      "type": "text",
+      "text": "TEXT-9"
+     }
+    ],
+    "stop_reason": "tool_use",
+    "stop_sequence": null,
+    "stop_details": null,
+    "input_transformations": [],
+    "diagnostics": null,
+    "context_management": null
+   },
+   "apiBlockIndex": 1,
+   "requestId": "req_011ChBtGYmQjegQtEPb6nFhH",
+   "requestRef": "d7f05fc1-6a7c-409f-86b4-f1dbc9f98f36",
+   "requestedModel": "claude-opus-5-5",
+   "promptCacheRequested": "1h",
+   "attributionMcpServer": "user-tools",
+   "attributionMcpTool": "Bash",
+   "type": "assistant",
+   "uuid": "49aa645b-c6b1-43e8-8ab3-588b02b7d3de",
+   "timestamp": "2026-11-19T07:22:40.129Z",
+   "effort": "high",
+   "perTurnEffort": "high",
+   "madeBy": "model",
+   "session_id": "session-1",
+   "userType": "external",
+   "entrypoint": "cli",
+   "cwd": "/work/project",
+   "sessionId": "session-1",
+   "version": "2.1.327",
+   "gitBranch": "main"
+  },
+  {
+   "parentUuid": "49aa645b-c6b1-43e8-8ab3-588b02b7d3de",
+   "isSidechain": false,
+   "message": {
+    "model": "claude-opus-5-5",
+    "id": "msg_011ChBtGZQN14xKLtn67m6TM",
+    "type": "message",
+    "role": "assistant",
+    "content": [
+     {
+      "type": "tool_use",
+      "id": "toolu_01RtAppqBvbDHEzCqYTHoGQn",
+      "name": "mcp__user-tools__Bash",
+      "input": {
+       "command": "echo step-10"
+      }
+     }
+    ],
+    "stop_reason": "tool_use",
+    "stop_sequence": null,
+    "stop_details": null,
+    "input_transformations": [],
+    "diagnostics": null,
+    "context_management": null
+   },
+   "toolInputStreamMs": 4,
+   "apiBlockIndex": 2,
+   "requestId": "req_011ChBtGYmQjegQtEPb6nFhH",
+   "requestRef": "d7f05fc1-6a7c-409f-86b4-f1dbc9f98f36",
+   "requestedModel": "claude-opus-5-5",
+   "promptCacheRequested": "1h",
+   "attributionMcpServer": "user-tools",
+   "attributionMcpTool": "Bash",
+   "type": "assistant",
+   "uuid": "e3a6aed1-37b1-4bc1-98c8-a0b1eb66604f",
+   "timestamp": "2026-11-19T07:22:40.136Z",
+   "effort": "high",
+   "perTurnEffort": "high",
+   "madeBy": "model",
+   "session_id": "session-1",
+   "userType": "external",
+   "entrypoint": "cli",
+   "cwd": "/work/project",
+   "sessionId": "session-1",
+   "version": "2.1.327",
+   "gitBranch": "main"
+  },
+  {
+   "parentUuid": "e3a6aed1-37b1-4bc1-98c8-a0b1eb66604f",
+   "isSidechain": false,
+   "attachment": {
+    "type": "hook_success"
+   },
+   "type": "attachment",
+   "uuid": "6f3821e7-1ddd-4ea4-8200-ae743c65e7d8",
+   "timestamp": "2026-11-19T07:22:40.276Z",
+   "session_id": "session-1",
+   "userType": "external",
+   "entrypoint": "cli",
+   "cwd": "/work/project",
+   "sessionId": "session-1",
+   "version": "2.1.327",
+   "gitBranch": "main"
+  },
+  {
+   "parentUuid": "e3a6aed1-37b1-4bc1-98c8-a0b1eb66604f",
+   "isSidechain": false,
+   "promptId": "9168d9b4-2d15-4315-8d2e-f65e5271a7e0",
+   "type": "user",
+   "message": {
+    "role": "user",
+    "content": [
+     {
+      "type": "tool_result",
+      "tool_use_id": "toolu_01RtAppqBvbDHEzCqYTHoGQn",
+      "content": "ok"
+     }
+    ]
+   },
+   "uuid": "f3b2ebf0-f50a-4db0-9d0d-3c2070525222",
+   "timestamp": "2026-11-19T07:22:43.502Z",
+   "toolUseResult": [],
+   "mcpMeta": {},
+   "mcpCallNotReadOnly": "no_hint",
+   "sourceToolAssistantUUID": "e3a6aed1-37b1-4bc1-98c8-a0b1eb66604f",
+   "permissionDecision": {
+    "decision": "accept",
+    "source": "config",
+    "reasonType": "mode"
+   },
+   "session_id": "session-1",
+   "userType": "external",
+   "entrypoint": "cli",
+   "cwd": "/work/project",
+   "sessionId": "session-1",
+   "version": "2.1.327",
+   "gitBranch": "main"
+  },
+  {
+   "parentUuid": "f3b2ebf0-f50a-4db0-9d0d-3c2070525222",
+   "isSidechain": false,
+   "attachment": {
+    "type": "hook_success"
+   },
+   "type": "attachment",
+   "uuid": "8d5522c1-63d6-488e-996e-57409450a0ad",
+   "timestamp": "2026-11-19T07:22:43.501Z",
+   "session_id": "session-1",
+   "userType": "external",
+   "entrypoint": "cli",
+   "cwd": "/work/project",
+   "sessionId": "session-1",
+   "version": "2.1.327",
+   "gitBranch": "main"
+  },
+  {
+   "parentUuid": "8d5522c1-63d6-488e-996e-57409450a0ad",
+   "isSidechain": false,
+   "message": {
+    "model": "claude-opus-5-5",
+    "id": "msg_011ChBtH8VwAzx8jddcvZn8A",
+    "type": "message",
+    "role": "assistant",
+    "content": [
+     {
+      "type": "tool_use",
+      "id": "toolu_01QEfgqzGEzwbafK6Si8PRmm",
+      "name": "mcp__user-tools__Bash",
+      "input": {
+       "command": "echo step-11"
+      }
+     }
+    ],
+    "stop_reason": "tool_use",
+    "stop_sequence": null,
+    "stop_details": null,
+    "input_transformations": [],
+    "diagnostics": null,
+    "context_management": null
+   },
+   "toolInputStreamMs": 469,
+   "apiBlockIndex": 0,
+   "requestId": "req_011ChBtH88cFdYGYQAZBHMKM",
+   "requestRef": "e190c2fa-aa91-4412-8d34-6d179d2a28e9",
+   "requestedModel": "claude-opus-5-5",
+   "promptCacheRequested": "1h",
+   "attributionMcpServer": "user-tools",
+   "attributionMcpTool": "Bash",
+   "type": "assistant",
+   "uuid": "eadff7f4-12cc-4c4d-9f9a-68c72bc1d961",
+   "timestamp": "2026-11-19T07:22:46.168Z",
+   "effort": "high",
+   "perTurnEffort": "high",
+   "madeBy": "model",
+   "session_id": "session-1",
+   "userType": "external",
+   "entrypoint": "cli",
+   "cwd": "/work/project",
+   "sessionId": "session-1",
+   "version": "2.1.327",
+   "gitBranch": "main"
+  },
+  {
+   "parentUuid": "eadff7f4-12cc-4c4d-9f9a-68c72bc1d961",
+   "isSidechain": false,
+   "attachment": {
+    "type": "hook_success"
+   },
+   "type": "attachment",
+   "uuid": "e3b39e9a-178b-4fc7-8b1f-2518f4506905",
+   "timestamp": "2026-11-19T07:22:46.281Z",
+   "session_id": "session-1",
+   "userType": "external",
+   "entrypoint": "cli",
+   "cwd": "/work/project",
+   "sessionId": "session-1",
+   "version": "2.1.327",
+   "gitBranch": "main"
+  },
+  {
+   "parentUuid": "eadff7f4-12cc-4c4d-9f9a-68c72bc1d961",
+   "isSidechain": false,
+   "promptId": "9168d9b4-2d15-4315-8d2e-f65e5271a7e0",
+   "type": "user",
+   "message": {
+    "role": "user",
+    "content": [
+     {
+      "type": "tool_result",
+      "tool_use_id": "toolu_01QEfgqzGEzwbafK6Si8PRmm",
+      "content": "ok"
+     }
+    ]
+   },
+   "uuid": "3295e8d2-ef61-47e4-b93f-60bb643b84df",
+   "timestamp": "2026-11-19T07:22:49.510Z",
+   "toolUseResult": [],
+   "mcpMeta": {},
+   "mcpCallNotReadOnly": "no_hint",
+   "sourceToolAssistantUUID": "eadff7f4-12cc-4c4d-9f9a-68c72bc1d961",
+   "permissionDecision": {
+    "decision": "accept",
+    "source": "config",
+    "reasonType": "mode"
+   },
+   "session_id": "session-1",
+   "userType": "external",
+   "entrypoint": "cli",
+   "cwd": "/work/project",
+   "sessionId": "session-1",
+   "version": "2.1.327",
+   "gitBranch": "main"
+  },
+  {
+   "parentUuid": "3295e8d2-ef61-47e4-b93f-60bb643b84df",
+   "isSidechain": false,
+   "attachment": {
+    "type": "hook_success"
+   },
+   "type": "attachment",
+   "uuid": "a150928a-519b-4dc6-96bc-df94963a47fb",
+   "timestamp": "2026-11-19T07:22:49.509Z",
+   "session_id": "session-1",
+   "userType": "external",
+   "entrypoint": "cli",
+   "cwd": "/work/project",
+   "sessionId": "session-1",
+   "version": "2.1.327",
+   "gitBranch": "main"
+  },
+  {
+   "parentUuid": "a150928a-519b-4dc6-96bc-df94963a47fb",
+   "isSidechain": false,
+   "message": {
+    "model": "claude-opus-5-5",
+    "id": "msg_011ChBtHaJxgcZTX3FKnTk2L",
+    "type": "message",
+    "role": "assistant",
+    "content": [
+     {
+      "type": "tool_use",
+      "id": "toolu_01S5oRfbGc91GuD2nmUMUQtV",
+      "name": "mcp__user-tools__Bash",
+      "input": {
+       "command": "echo step-12"
+      }
+     }
+    ],
+    "stop_reason": "tool_use",
+    "stop_sequence": null,
+    "stop_details": null,
+    "input_transformations": [],
+    "diagnostics": null,
+    "context_management": null
+   },
+   "toolInputStreamMs": 480,
+   "apiBlockIndex": 0,
+   "requestId": "req_011ChBtHZmisoGKUXfMHaPE5",
+   "requestRef": "5b83bc11-6a65-4d78-a12b-00bad57d863a",
+   "requestedModel": "claude-opus-5-5",
+   "promptCacheRequested": "1h",
+   "attributionMcpServer": "user-tools",
+   "attributionMcpTool": "Bash",
+   "type": "assistant",
+   "uuid": "f2b2799a-6ed5-4795-aa0f-cc9b23e86617",
+   "timestamp": "2026-11-19T07:22:51.983Z",
+   "effort": "high",
+   "perTurnEffort": "high",
+   "madeBy": "model",
+   "session_id": "session-1",
+   "userType": "external",
+   "entrypoint": "cli",
+   "cwd": "/work/project",
+   "sessionId": "session-1",
+   "version": "2.1.327",
+   "gitBranch": "main"
+  },
+  {
+   "parentUuid": "f2b2799a-6ed5-4795-aa0f-cc9b23e86617",
+   "isSidechain": false,
+   "attachment": {
+    "type": "hook_success"
+   },
+   "type": "attachment",
+   "uuid": "685c1919-b0b6-4026-9072-f96630334d44",
+   "timestamp": "2026-11-19T07:22:52.097Z",
+   "session_id": "session-1",
+   "userType": "external",
+   "entrypoint": "cli",
+   "cwd": "/work/project",
+   "sessionId": "session-1",
+   "version": "2.1.327",
+   "gitBranch": "main"
+  },
+  {
+   "parentUuid": "f2b2799a-6ed5-4795-aa0f-cc9b23e86617",
+   "isSidechain": false,
+   "promptId": "9168d9b4-2d15-4315-8d2e-f65e5271a7e0",
+   "type": "user",
+   "message": {
+    "role": "user",
+    "content": [
+     {
+      "type": "tool_result",
+      "tool_use_id": "toolu_01S5oRfbGc91GuD2nmUMUQtV",
+      "content": "ok"
+     }
+    ]
+   },
+   "uuid": "ff191b3e-6566-4c40-b108-5253ac481530",
+   "timestamp": "2026-11-19T07:22:55.348Z",
+   "toolUseResult": [],
+   "mcpMeta": {},
+   "mcpCallNotReadOnly": "no_hint",
+   "sourceToolAssistantUUID": "f2b2799a-6ed5-4795-aa0f-cc9b23e86617",
+   "permissionDecision": {
+    "decision": "accept",
+    "source": "config",
+    "reasonType": "mode"
+   },
+   "session_id": "session-1",
+   "userType": "external",
+   "entrypoint": "cli",
+   "cwd": "/work/project",
+   "sessionId": "session-1",
+   "version": "2.1.327",
+   "gitBranch": "main"
+  },
+  {
+   "parentUuid": "ff191b3e-6566-4c40-b108-5253ac481530",
+   "isSidechain": false,
+   "attachment": {
+    "type": "hook_success"
+   },
+   "type": "attachment",
+   "uuid": "0e62e95d-ee06-4cdc-82a1-069fd6ae5902",
+   "timestamp": "2026-11-19T07:22:55.346Z",
+   "session_id": "session-1",
+   "userType": "external",
+   "entrypoint": "cli",
+   "cwd": "/work/project",
+   "sessionId": "session-1",
+   "version": "2.1.327",
+   "gitBranch": "main"
+  },
+  {
+   "parentUuid": "0e62e95d-ee06-4cdc-82a1-069fd6ae5902",
+   "isSidechain": false,
+   "message": {
+    "model": "claude-opus-5-5",
+    "id": "msg_011ChBtJ1EAFThienxB6zrY8",
+    "type": "message",
+    "role": "assistant",
+    "content": [
+     {
+      "type": "tool_use",
+      "id": "toolu_0182jLgwmbeyJDCmGtPf8gem",
+      "name": "mcp__user-tools__Bash",
+      "input": {
+       "command": "echo step-13"
+      }
+     }
+    ],
+    "stop_reason": "tool_use",
+    "stop_sequence": null,
+    "stop_details": null,
+    "input_transformations": [],
+    "diagnostics": null,
+    "context_management": null
+   },
+   "toolInputStreamMs": 485,
+   "apiBlockIndex": 0,
+   "requestId": "req_011ChBtHzqqGQC3d8G84uV4H",
+   "requestRef": "0dd0303c-d852-4a73-a1dc-04fcf104a332",
+   "requestedModel": "claude-opus-5-5",
+   "promptCacheRequested": "1h",
+   "attributionMcpServer": "user-tools",
+   "attributionMcpTool": "Bash",
+   "type": "assistant",
+   "uuid": "9050c932-1d52-425a-ae96-72726a24bfd3",
+   "timestamp": "2026-11-19T07:22:58.041Z",
+   "effort": "high",
+   "perTurnEffort": "high",
+   "madeBy": "model",
+   "session_id": "session-1",
+   "userType": "external",
+   "entrypoint": "cli",
+   "cwd": "/work/project",
+   "sessionId": "session-1",
+   "version": "2.1.327",
+   "gitBranch": "main"
+  },
+  {
+   "parentUuid": "9050c932-1d52-425a-ae96-72726a24bfd3",
+   "isSidechain": false,
+   "attachment": {
+    "type": "hook_success"
+   },
+   "type": "attachment",
+   "uuid": "37f4fbe8-cc09-4dcb-8466-3b7bef4a0544",
+   "timestamp": "2026-11-19T07:22:58.173Z",
+   "session_id": "session-1",
+   "userType": "external",
+   "entrypoint": "cli",
+   "cwd": "/work/project",
+   "sessionId": "session-1",
+   "version": "2.1.327",
+   "gitBranch": "main"
+  },
+  {
+   "parentUuid": "9050c932-1d52-425a-ae96-72726a24bfd3",
+   "isSidechain": false,
+   "promptId": "9168d9b4-2d15-4315-8d2e-f65e5271a7e0",
+   "type": "user",
+   "message": {
+    "role": "user",
+    "content": [
+     {
+      "type": "tool_result",
+      "tool_use_id": "toolu_0182jLgwmbeyJDCmGtPf8gem",
+      "content": "ok"
+     }
+    ]
+   },
+   "uuid": "77b129c0-d74c-488b-95de-490a60741e69",
+   "timestamp": "2026-11-19T07:23:01.386Z",
+   "toolUseResult": [],
+   "mcpMeta": {},
+   "mcpCallNotReadOnly": "no_hint",
+   "sourceToolAssistantUUID": "9050c932-1d52-425a-ae96-72726a24bfd3",
+   "permissionDecision": {
+    "decision": "accept",
+    "source": "config",
+    "reasonType": "mode"
+   },
+   "session_id": "session-1",
+   "userType": "external",
+   "entrypoint": "cli",
+   "cwd": "/work/project",
+   "sessionId": "session-1",
+   "version": "2.1.327",
+   "gitBranch": "main"
+  },
+  {
+   "parentUuid": "77b129c0-d74c-488b-95de-490a60741e69",
+   "isSidechain": false,
+   "attachment": {
+    "type": "hook_success"
+   },
+   "type": "attachment",
+   "uuid": "4f0fd3d1-d6e7-492d-9f25-adc08379bea9",
+   "timestamp": "2026-11-19T07:23:01.385Z",
+   "session_id": "session-1",
+   "userType": "external",
+   "entrypoint": "cli",
+   "cwd": "/work/project",
+   "sessionId": "session-1",
+   "version": "2.1.327",
+   "gitBranch": "main"
+  },
+  {
+   "parentUuid": "4f0fd3d1-d6e7-492d-9f25-adc08379bea9",
+   "isSidechain": false,
+   "message": {
+    "model": "claude-opus-5-5",
+    "id": "msg_011ChBtJSxUfwJ9g9QT55jiV",
+    "type": "message",
+    "role": "assistant",
+    "content": [
+     {
+      "type": "text",
+      "text": "TEXT-14"
+     }
+    ],
+    "stop_reason": "end_turn",
+    "stop_sequence": null,
+    "stop_details": null,
+    "input_transformations": [],
+    "diagnostics": null,
+    "context_management": null
+   },
+   "apiBlockIndex": 0,
+   "requestId": "req_011ChBtJSYuxVC5HPVFYhkcY",
+   "requestRef": "228a1fff-1b5e-4ad0-8856-4b032cf311f5",
+   "requestedModel": "claude-opus-5-5",
+   "promptCacheRequested": "1h",
+   "attributionMcpServer": "user-tools",
+   "attributionMcpTool": "Bash",
+   "type": "assistant",
+   "uuid": "17d15252-241b-4357-953a-836e1774fef5",
+   "timestamp": "2026-11-19T07:23:04.061Z",
+   "effort": "high",
+   "perTurnEffort": "high",
+   "madeBy": "model",
+   "session_id": "session-1",
+   "userType": "external",
+   "entrypoint": "cli",
+   "cwd": "/work/project",
+   "sessionId": "session-1",
+   "version": "2.1.327",
+   "gitBranch": "main"
+  },
+  {
+   "parentUuid": "17d15252-241b-4357-953a-836e1774fef5",
+   "isSidechain": false,
+   "type": "system",
+   "subtype": "stop_hook_summary",
+   "hookCount": 3,
+   "hookInfos": [],
+   "hookErrors": [],
+   "failedHookErrorIndexes": [],
+   "hookAdditionalContext": [],
+   "preventedContinuation": false,
+   "stopReason": "",
+   "hasOutput": false,
+   "level": "suggestion",
+   "timestamp": "2026-11-19T07:23:04.447Z",
+   "uuid": "76154264-be48-4534-82f4-5bf4ebbb0bf0",
+   "toolUseID": "92925159-dc00-4267-9d5d-650d5b830ec6",
+   "session_id": "session-1",
+   "userType": "external",
+   "entrypoint": "cli",
+   "cwd": "/work/project",
+   "sessionId": "session-1",
+   "version": "2.1.327",
+   "gitBranch": "main"
+  },
+  {
+   "parentUuid": "76154264-be48-4534-82f4-5bf4ebbb0bf0",
+   "isSidechain": false,
+   "type": "system",
+   "subtype": "turn_duration",
+   "durationMs": 58979,
+   "messageCount": 56,
+   "timestamp": "2026-11-19T07:23:04.452Z",
+   "uuid": "c132926b-e339-4496-a2ce-87760e679896",
+   "isMeta": false,
+   "userType": "external",
+   "entrypoint": "cli",
+   "cwd": "/work/project",
+   "sessionId": "session-1",
+   "version": "2.1.327",
+   "gitBranch": "main"
+  }
+ ],
+ "codex": [
+  {
+   "type": "user",
+   "uuid": "01a24692-bc5f-78a3-9c60-6831db4b7900",
+   "parentUuid": "0d2a9ab1-4878-4e83-a812-3ecca261fe01",
+   "timestamp": "2026-12-05T14:19:11.336Z",
+   "sessionId": "session-1",
+   "engine": "codex",
+   "turnId": "01a24692-bc21-7b93-827e-e8228162c104",
+   "cwd": "/work/project",
+   "message": {
+    "role": "user",
+    "content": "PROMPT-1"
+   }
+  },
+  {
+   "type": "assistant",
+   "uuid": "msg_04e734c988552879016b141d61d20887d2927b96fd4062fe8a",
+   "parentUuid": "01a24692-bc5f-78a3-9c60-6831db4b7900",
+   "timestamp": "2026-12-05T14:19:14.481Z",
+   "sessionId": "session-1",
+   "engine": "codex",
+   "turnId": "01a24692-bc21-7b93-827e-e8228162c104",
+   "cwd": "/work/project",
+   "message": {
+    "role": "assistant",
+    "id": "msg_04e734c988552879016b141d61d20887d2927b96fd4062fe8a",
+    "content": [
+     {
+      "type": "text",
+      "text": "TEXT-2"
+     }
+    ],
+    "model": "gpt-6-luna"
+   }
+  },
+  {
+   "type": "assistant",
+   "uuid": "exec-7dd4c1a7-5ad3-42fb-b7fd-5645603c4ba9:tool_use",
+   "parentUuid": "msg_04e734c988552879016b141d61d20887d2927b96fd4062fe8a",
+   "timestamp": "2026-12-05T14:19:14.982Z",
+   "sessionId": "session-1",
+   "engine": "codex",
+   "turnId": "01a24692-bc21-7b93-827e-e8228162c104",
+   "cwd": "/work/project",
+   "message": {
+    "role": "assistant",
+    "id": "exec-7dd4c1a7-5ad3-42fb-b7fd-5645603c4ba9",
+    "content": [
+     {
+      "type": "tool_use",
+      "id": "exec-7dd4c1a7-5ad3-42fb-b7fd-5645603c4ba9",
+      "name": "mcp__bridge__ListWorkspaceSkills",
+      "input": {
+       "command": "echo step-3"
+      }
+     }
+    ],
+    "model": "gpt-6-luna"
+   }
+  },
+  {
+   "type": "user",
+   "uuid": "exec-7dd4c1a7-5ad3-42fb-b7fd-5645603c4ba9:tool_result",
+   "parentUuid": "exec-7dd4c1a7-5ad3-42fb-b7fd-5645603c4ba9:tool_use",
+   "timestamp": "2026-12-05T14:19:14.982Z",
+   "sessionId": "session-1",
+   "engine": "codex",
+   "turnId": "01a24692-bc21-7b93-827e-e8228162c104",
+   "cwd": "/work/project",
+   "message": {
+    "role": "user",
+    "content": [
+     {
+      "type": "tool_result",
+      "tool_use_id": "exec-7dd4c1a7-5ad3-42fb-b7fd-5645603c4ba9",
+      "content": "ok"
+     }
+    ]
+   }
+  },
+  {
+   "type": "system",
+   "uuid": "usage:01a24692-bc21-7b93-827e-e8228162c104:20781",
+   "parentUuid": "exec-7dd4c1a7-5ad3-42fb-b7fd-5645603c4ba9:tool_result",
+   "timestamp": "2026-12-05T14:19:14.996Z",
+   "sessionId": "session-1",
+   "engine": "codex",
+   "turnId": "01a24692-bc21-7b93-827e-e8228162c104",
+   "cwd": "/work/project",
+   "subtype": "api_usage",
+   "model": "gpt-6-luna",
+   "usage": {
+    "input_tokens": 1,
+    "output_tokens": 1
+   },
+   "contextWindow": 258400
+  },
+  {
+   "type": "assistant",
+   "uuid": "msg_04e734c988552879016b141d654b1087d2af9e15f5712643b0",
+   "parentUuid": "exec-7dd4c1a7-5ad3-42fb-b7fd-5645603c4ba9:tool_result",
+   "timestamp": "2026-12-05T14:19:17.911Z",
+   "sessionId": "session-1",
+   "engine": "codex",
+   "turnId": "01a24692-bc21-7b93-827e-e8228162c104",
+   "cwd": "/work/project",
+   "message": {
+    "role": "assistant",
+    "id": "msg_04e734c988552879016b141d654b1087d2af9e15f5712643b0",
+    "content": [
+     {
+      "type": "text",
+      "text": "TEXT-4"
+     }
+    ],
+    "model": "gpt-6-luna"
+   }
+  },
+  {
+   "type": "assistant",
+   "uuid": "exec-b8a4cb72-8214-45c3-8450-14e0e091e437:tool_use",
+   "parentUuid": "msg_04e734c988552879016b141d654b1087d2af9e15f5712643b0",
+   "timestamp": "2026-12-05T14:19:18.620Z",
+   "sessionId": "session-1",
+   "engine": "codex",
+   "turnId": "01a24692-bc21-7b93-827e-e8228162c104",
+   "cwd": "/work/project",
+   "message": {
+    "role": "assistant",
+    "id": "exec-b8a4cb72-8214-45c3-8450-14e0e091e437",
+    "content": [
+     {
+      "type": "tool_use",
+      "id": "exec-b8a4cb72-8214-45c3-8450-14e0e091e437",
+      "name": "mcp__bridge__Read",
+      "input": {
+       "command": "echo step-5"
+      }
+     }
+    ],
+    "model": "gpt-6-luna"
+   }
+  },
+  {
+   "type": "user",
+   "uuid": "exec-b8a4cb72-8214-45c3-8450-14e0e091e437:tool_result",
+   "parentUuid": "exec-b8a4cb72-8214-45c3-8450-14e0e091e437:tool_use",
+   "timestamp": "2026-12-05T14:19:18.620Z",
+   "sessionId": "session-1",
+   "engine": "codex",
+   "turnId": "01a24692-bc21-7b93-827e-e8228162c104",
+   "cwd": "/work/project",
+   "message": {
+    "role": "user",
+    "content": [
+     {
+      "type": "tool_result",
+      "tool_use_id": "exec-b8a4cb72-8214-45c3-8450-14e0e091e437",
+      "content": "ok"
+     }
+    ]
+   }
+  },
+  {
+   "type": "system",
+   "uuid": "usage:01a24692-bc21-7b93-827e-e8228162c104:41800",
+   "parentUuid": "exec-b8a4cb72-8214-45c3-8450-14e0e091e437:tool_result",
+   "timestamp": "2026-12-05T14:19:18.639Z",
+   "sessionId": "session-1",
+   "engine": "codex",
+   "turnId": "01a24692-bc21-7b93-827e-e8228162c104",
+   "cwd": "/work/project",
+   "subtype": "api_usage",
+   "model": "gpt-6-luna",
+   "usage": {
+    "input_tokens": 1,
+    "output_tokens": 1
+   },
+   "contextWindow": 258400
+  },
+  {
+   "type": "assistant",
+   "uuid": "msg_04e734c988552879016b141d693bc087d291fa4987f0460cb6",
+   "parentUuid": "exec-b8a4cb72-8214-45c3-8450-14e0e091e437:tool_result",
+   "timestamp": "2026-12-05T14:19:21.435Z",
+   "sessionId": "session-1",
+   "engine": "codex",
+   "turnId": "01a24692-bc21-7b93-827e-e8228162c104",
+   "cwd": "/work/project",
+   "message": {
+    "role": "assistant",
+    "id": "msg_04e734c988552879016b141d693bc087d291fa4987f0460cb6",
+    "content": [
+     {
+      "type": "text",
+      "text": "TEXT-6"
+     }
+    ],
+    "model": "gpt-6-luna"
+   }
+  },
+  {
+   "type": "system",
+   "uuid": "usage:01a24692-bc21-7b93-827e-e8228162c104:62912",
+   "parentUuid": "msg_04e734c988552879016b141d693bc087d291fa4987f0460cb6",
+   "timestamp": "2026-12-05T14:19:21.664Z",
+   "sessionId": "session-1",
+   "engine": "codex",
+   "turnId": "01a24692-bc21-7b93-827e-e8228162c104",
+   "cwd": "/work/project",
+   "subtype": "api_usage",
+   "model": "gpt-6-luna",
+   "usage": {
+    "input_tokens": 1,
+    "output_tokens": 1
+   },
+   "contextWindow": 258400
+  }
+ ],
+ "codexLimit": [
+  {
+   "type": "user",
+   "uuid": "01a288f7-50df-7a91-83c4-a5e71b5087b2",
+   "parentUuid": "b98f2178-c9de-48e9-941d-a5aab58a39ac",
+   "timestamp": "2026-12-18T11:43:59.201Z",
+   "sessionId": "session-1",
+   "engine": "codex",
+   "turnId": "01a288f7-4dc3-7bd1-8215-6afb4873917f",
+   "cwd": "/work/project",
+   "message": {
+    "role": "user",
+    "content": "PROMPT-1"
+   }
+  },
+  {
+   "type": "system",
+   "uuid": "notice:1797594240799:01a288f7-50df-7a91-83c4-a5e71b5087b2",
+   "parentUuid": "01a288f7-50df-7a91-83c4-a5e71b5087b2",
+   "timestamp": "2026-12-18T11:44:00.799Z",
+   "sessionId": "session-1",
+   "engine": "codex",
+   "turnId": "01a288f7-4dc3-7bd1-8215-6afb4873917f",
+   "cwd": "/work/project",
+   "content": "NOTICE-2",
+   "level": "error",
+   "error": "rate_limit"
+  },
+  {
+   "type": "system",
+   "subtype": "engine_switch",
+   "uuid": "678df654-521c-4137-9973-9b78d3adf429",
+   "parentUuid": "notice:1797594240799:01a288f7-50df-7a91-83c4-a5e71b5087b2",
+   "timestamp": "2026-12-18T11:45:23.531Z",
+   "sessionId": "session-1",
+   "fromEngine": "codex",
+   "fromModel": "gpt-5.5",
+   "engine": "claude",
+   "model": "claude-haiku-4-5",
+   "level": "info",
+   "content": "NOTICE-4"
+  },
+  {
+   "parentUuid": "678df654-521c-4137-9973-9b78d3adf429",
+   "isSidechain": false,
+   "type": "assistant",
+   "uuid": "67862295-0c22-453c-bf1f-7015680519c2",
+   "timestamp": "2026-12-18T11:45:24.281Z",
+   "message": {
+    "diagnostics": null,
+    "id": "cd71c8db-142f-4025-9214-8fae4f87243c",
+    "model": "<synthetic>",
+    "role": "assistant",
+    "stop_details": null,
+    "stop_reason": "stop_sequence",
+    "stop_sequence": "",
+    "type": "message",
+    "content": [
+     {
+      "type": "text",
+      "text": "TEXT-5"
+     }
+    ],
+    "context_management": null
+   },
+   "isApiErrorMessage": false,
+   "madeBy": "other",
+   "userType": "external",
+   "entrypoint": "cli",
+   "cwd": "/work/project",
+   "sessionId": "session-1",
+   "version": "2.1.336",
+   "gitBranch": "main"
+  }
+ ],
+ "antigravity": [
+  {
+   "type": "user",
+   "uuid": "21af28d8d51e38742db5e47053f9ff7b2edf37cd6de922abe89750c09fb587a3",
+   "parentUuid": null,
+   "sessionId": "session-1",
+   "engine": "antigravity",
+   "timestamp": "2026-12-14T11:01:36Z",
+   "message": {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": "TEXT-1"
+     }
+    ]
+   }
+  },
+  {
+   "uuid": "62344f78307879577437408a611497e1a9082ff352fa7819cd4f995a672b75bf",
+   "parentUuid": "21af28d8d51e38742db5e47053f9ff7b2edf37cd6de922abe89750c09fb587a3",
+   "sessionId": "session-1",
+   "engine": "antigravity",
+   "timestamp": "2026-12-14T11:01:36.615Z",
+   "type": "system",
+   "subtype": "engine_thinking_display",
+   "thinkingExpanded": false
+  },
+  {
+   "type": "assistant",
+   "uuid": "665be1b2a4942751db4eb7eec926c1d365b127fb0be06be64dc3de404935d1ed",
+   "parentUuid": "21af28d8d51e38742db5e47053f9ff7b2edf37cd6de922abe89750c09fb587a3",
+   "sessionId": "session-1",
+   "engine": "antigravity",
+   "timestamp": "2026-12-14T11:01:36Z",
+   "thinkingDurationMs": 5169.294379,
+   "thinkingExpanded": false,
+   "message": {
+    "id": "665be1b2a4942751db4eb7eec926c1d365b127fb0be06be64dc3de404935d1ed",
+    "role": "assistant",
+    "content": [
+     {
+      "type": "thinking",
+      "thinking": "THOUGHT-2"
+     },
+     {
+      "type": "tool_use",
+      "id": "83249064-8172-4311-8d6c-1de6dd682c02:step:1:0",
+      "name": "Agent",
+      "input": {
+       "command": "echo step-3"
+      }
+     }
+    ],
+    "model": "gemini-4-neon-high"
+   }
+  },
+  {
+   "type": "system",
+   "uuid": "32c5cb78e47f1cba5a06ccb79423f157c84a3e35937a33057fa116fc16f9f9f1",
+   "parentUuid": "665be1b2a4942751db4eb7eec926c1d365b127fb0be06be64dc3de404935d1ed",
+   "sessionId": "session-1",
+   "engine": "antigravity",
+   "timestamp": "2026-12-14T11:01:36Z",
+   "subtype": "api_usage",
+   "usageKind": "response",
+   "model": "gemini-4-neon-high",
+   "usage": {
+    "input_tokens": 1,
+    "output_tokens": 1
+   }
+  },
+  {
+   "type": "user",
+   "uuid": "cb8b7d34c56b172767e201649483030dea35c72f2e7aff371fc0c602a35b0dd6",
+   "parentUuid": "665be1b2a4942751db4eb7eec926c1d365b127fb0be06be64dc3de404935d1ed",
+   "sessionId": "session-1",
+   "engine": "antigravity",
+   "timestamp": "2026-12-14T11:01:41Z",
+   "message": {
+    "role": "user",
+    "content": [
+     {
+      "type": "tool_result",
+      "tool_use_id": "83249064-8172-4311-8d6c-1de6dd682c02:step:1:0",
+      "content": "ok"
+     }
+    ]
+   }
+  },
+  {
+   "type": "system",
+   "subtype": "engine_context",
+   "uuid": "5d5a649b1f6d15a1d9454ca2e4c79ec924031c539be4f868f8821b55c8f4b8ee",
+   "parentUuid": "cb8b7d34c56b172767e201649483030dea35c72f2e7aff371fc0c602a35b0dd6",
+   "sessionId": "session-1",
+   "engine": "antigravity",
+   "timestamp": "2026-12-14T11:01:42.717Z",
+   "contextTokens": 22035,
+   "contextWindow": 1048576
+  },
+  {
+   "type": "assistant",
+   "uuid": "f89243bc61afb06abb47fad0119b2efe4665e00091ecaaac8a95b29255c70fdc",
+   "parentUuid": "cb8b7d34c56b172767e201649483030dea35c72f2e7aff371fc0c602a35b0dd6",
+   "sessionId": "session-1",
+   "engine": "antigravity",
+   "timestamp": "2026-12-14T11:01:42Z",
+   "thinkingDurationMs": 3019.755509,
+   "thinkingExpanded": false,
+   "message": {
+    "id": "f89243bc61afb06abb47fad0119b2efe4665e00091ecaaac8a95b29255c70fdc",
+    "role": "assistant",
+    "content": [
+     {
+      "type": "thinking",
+      "thinking": "THOUGHT-4"
+     },
+     {
+      "type": "text",
+      "text": "TEXT-5"
+     }
+    ],
+    "model": "gemini-4-neon-high"
+   }
+  },
+  {
+   "type": "system",
+   "uuid": "fc187374f5d0a9a9deb2476867cb8c152c1789cbfbd83d00a081a8bef9635a1b",
+   "parentUuid": "f89243bc61afb06abb47fad0119b2efe4665e00091ecaaac8a95b29255c70fdc",
+   "sessionId": "session-1",
+   "engine": "antigravity",
+   "timestamp": "2026-12-14T11:01:42Z",
+   "subtype": "api_usage",
+   "usageKind": "response",
+   "model": "gemini-4-neon-high",
+   "usage": {
+    "input_tokens": 1,
+    "output_tokens": 1
+   }
+  },
+  {
+   "type": "system",
+   "subtype": "engine_context",
+   "uuid": "ec1b6a5f0c90b36d5ffb4d16d6f882171fde95d639a556ab978a4e2bb5e6e96f",
+   "parentUuid": "f89243bc61afb06abb47fad0119b2efe4665e00091ecaaac8a95b29255c70fdc",
+   "sessionId": "session-1",
+   "engine": "antigravity",
+   "timestamp": "2026-12-14T11:01:46.117Z",
+   "contextTokens": 22581,
+   "contextWindow": 1048576
+  },
+  {
+   "type": "assistant",
+   "uuid": "23b3a4e00fd05d602f2f91af54b9297e1df65a7c33014a29630356c553d36061",
+   "parentUuid": "f89243bc61afb06abb47fad0119b2efe4665e00091ecaaac8a95b29255c70fdc",
+   "sessionId": "session-1",
+   "engine": "antigravity",
+   "timestamp": "2026-12-14T11:02:01Z",
+   "message": {
+    "id": "23b3a4e00fd05d602f2f91af54b9297e1df65a7c33014a29630356c553d36061",
+    "role": "assistant",
+    "content": [
+     {
+      "type": "image",
+      "source": {
+       "type": "base64",
+       "media_type": "image/png",
+       "data": ""
+      }
+     }
+    ]
+   }
+  },
+  {
+   "type": "user",
+   "uuid": "c7407add4b3acdaa9995c1af6073eb2c17ff8a865343ed9945c09cb7a3e16823",
+   "parentUuid": "23b3a4e00fd05d602f2f91af54b9297e1df65a7c33014a29630356c553d36061",
+   "sessionId": "session-1",
+   "engine": "antigravity",
+   "timestamp": "2026-12-14T11:02:01Z",
+   "isMeta": true,
+   "message": {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": "TEXT-6"
+     }
+    ]
+   }
+  },
+  {
+   "type": "system",
+   "subtype": "engine_context",
+   "uuid": "4cf845421cce3367383a05e4c838b797b1a0ed34feaccd95c9c428ea234431e8",
+   "parentUuid": "c7407add4b3acdaa9995c1af6073eb2c17ff8a865343ed9945c09cb7a3e16823",
+   "sessionId": "session-1",
+   "engine": "antigravity",
+   "timestamp": "2026-12-14T11:02:01.484Z",
+   "contextTokens": 22581,
+   "contextWindow": 1048576
+  },
+  {
+   "uuid": "8dd2fafeabb6c4ce5e946e3d1b4ebf759026fb6128547ca04591ea83c3cb9e7a",
+   "parentUuid": "c7407add4b3acdaa9995c1af6073eb2c17ff8a865343ed9945c09cb7a3e16823",
+   "sessionId": "session-1",
+   "engine": "antigravity",
+   "timestamp": "2026-12-14T11:02:04.194Z",
+   "type": "system",
+   "subtype": "task_notification",
+   "task_id": "9b0a8ca2-16a0-49cb-8064-45fe6fcc7cae",
+   "status": "completed"
+  },
+  {
+   "type": "assistant",
+   "uuid": "962a1b719a0484d30dcaa7a0a5381865fba8c8771aa2935698531657e972f21c",
+   "parentUuid": "c7407add4b3acdaa9995c1af6073eb2c17ff8a865343ed9945c09cb7a3e16823",
+   "sessionId": "session-1",
+   "engine": "antigravity",
+   "timestamp": "2026-12-14T11:02:01Z",
+   "thinkingDurationMs": 4878.312335,
+   "thinkingExpanded": false,
+   "message": {
+    "id": "962a1b719a0484d30dcaa7a0a5381865fba8c8771aa2935698531657e972f21c",
+    "role": "assistant",
+    "content": [
+     {
+      "type": "thinking",
+      "thinking": "THOUGHT-7"
+     },
+     {
+      "type": "tool_use",
+      "id": "83249064-8172-4311-8d6c-1de6dd682c02:step:5:0",
+      "name": "read_file",
+      "input": {
+       "command": "echo step-8"
+      }
+     }
+    ],
+    "model": "gemini-4-neon-high"
+   }
+  },
+  {
+   "type": "system",
+   "uuid": "37d9c1a45f6b437aec06bfd162393b1d20998089cf04dde846140852e8c4969e",
+   "parentUuid": "962a1b719a0484d30dcaa7a0a5381865fba8c8771aa2935698531657e972f21c",
+   "sessionId": "session-1",
+   "engine": "antigravity",
+   "timestamp": "2026-12-14T11:02:01Z",
+   "subtype": "api_usage",
+   "usageKind": "response",
+   "model": "gemini-4-neon-high",
+   "usage": {
+    "input_tokens": 1,
+    "output_tokens": 1
+   }
+  },
+  {
+   "type": "system",
+   "subtype": "engine_context",
+   "uuid": "bd52de48a9c94d20613ebb7225a746ddbf31de28d52a8cb4758371579226c1bd",
+   "parentUuid": "962a1b719a0484d30dcaa7a0a5381865fba8c8771aa2935698531657e972f21c",
+   "sessionId": "session-1",
+   "engine": "antigravity",
+   "timestamp": "2026-12-14T11:02:06.616Z",
+   "contextTokens": 22581,
+   "contextWindow": 1048576
+  },
+  {
+   "type": "user",
+   "uuid": "99d09025eaa476dcbea82e1eda187311b69e90df3a0a1deabe4b01e1f23ff31b",
+   "parentUuid": "962a1b719a0484d30dcaa7a0a5381865fba8c8771aa2935698531657e972f21c",
+   "sessionId": "session-1",
+   "engine": "antigravity",
+   "timestamp": "2026-12-14T11:02:06Z",
+   "message": {
+    "role": "user",
+    "content": [
+     {
+      "type": "tool_result",
+      "tool_use_id": "83249064-8172-4311-8d6c-1de6dd682c02:step:5:0",
+      "content": "ok",
+      "is_error": true
+     }
+    ]
+   }
+  },
+  {
+   "type": "system",
+   "subtype": "engine_context",
+   "uuid": "49839123642a905a1b5278264ffdcf48ed3109ce61276e4cf6563506c900ba6e",
+   "parentUuid": "99d09025eaa476dcbea82e1eda187311b69e90df3a0a1deabe4b01e1f23ff31b",
+   "sessionId": "session-1",
+   "engine": "antigravity",
+   "timestamp": "2026-12-14T11:02:06.909Z",
+   "contextTokens": 22948,
+   "contextWindow": 1048576
+  },
+  {
+   "type": "assistant",
+   "uuid": "ea7d2e4e43b44279979c2df9099025e421af4d3e201cd6234b0224be1baf4a00",
+   "parentUuid": "99d09025eaa476dcbea82e1eda187311b69e90df3a0a1deabe4b01e1f23ff31b",
+   "sessionId": "session-1",
+   "engine": "antigravity",
+   "timestamp": "2026-12-14T11:02:06Z",
+   "thinkingDurationMs": 10730.58711,
+   "thinkingExpanded": false,
+   "message": {
+    "id": "ea7d2e4e43b44279979c2df9099025e421af4d3e201cd6234b0224be1baf4a00",
+    "role": "assistant",
+    "content": [
+     {
+      "type": "thinking",
+      "thinking": "THOUGHT-9"
+     },
+     {
+      "type": "text",
+      "text": "TEXT-10"
+     }
+    ],
+    "model": "gemini-4-neon-high"
+   }
+  },
+  {
+   "type": "system",
+   "uuid": "899f2e9a8f4ab4ab09f91e53553a27b2ec5c2c781eb7c8b770e35228c9b50599",
+   "parentUuid": "ea7d2e4e43b44279979c2df9099025e421af4d3e201cd6234b0224be1baf4a00",
+   "sessionId": "session-1",
+   "engine": "antigravity",
+   "timestamp": "2026-12-14T11:02:06Z",
+   "subtype": "api_usage",
+   "usageKind": "response",
+   "model": "gemini-4-neon-high",
+   "usage": {
+    "input_tokens": 1,
+    "output_tokens": 1
+   }
+  },
+  {
+   "type": "system",
+   "subtype": "engine_context",
+   "uuid": "0c60ca4b13d8b31e2fbf9bee7a9d0779ceaf52f4581d5c7adb1881f23e0c0bac",
+   "parentUuid": "ea7d2e4e43b44279979c2df9099025e421af4d3e201cd6234b0224be1baf4a00",
+   "sessionId": "session-1",
+   "engine": "antigravity",
+   "timestamp": "2026-12-14T11:02:18.731Z",
+   "contextTokens": 23428,
+   "contextWindow": 1048576
+  },
+  {
+   "type": "assistant",
+   "uuid": "bridge-interrupted-37d51e5fa4530ba89e8b1f5d23d40354eb05cbba2cebbfee51e8ee21a1adf76f",
+   "timestamp": "2026-12-14T11:02:13.585Z",
+   "sessionId": "session-1",
+   "bridgeNativeOrigin": {
+    "engine": "antigravity",
+    "nativeId": "83249064-8172-4311-8d6c-1de6dd682c02"
+   },
+   "interruptedByUser": true,
+   "bridgeRecovery": {
+    "shownText": "TEXT-R",
+    "origin": {
+     "messageId": "ea7d2e4e43b44279979c2df9099025e421af4d3e201cd6234b0224be1baf4a00",
+     "sourceUuid": "stream-ea7d2e4e43b44279979c2df9099025e421af4d3e201cd6234b0224be1baf4a00",
+     "start": 0,
+     "end": 1056
+    }
+   },
+   "message": {
+    "id": "ea7d2e4e43b44279979c2df9099025e421af4d3e201cd6234b0224be1baf4a00",
+    "role": "assistant",
+    "content": [
+     {
+      "type": "text",
+      "text": "TEXT-11"
+     }
+    ]
+   },
+   "bridgeRecoveryMatched": 0,
+   "parentUuid": "ea7d2e4e43b44279979c2df9099025e421af4d3e201cd6234b0224be1baf4a00"
+  },
+  {
+   "type": "system",
+   "subtype": "engine_switch",
+   "uuid": "f4a8901e-95d1-4cf4-aeb6-def65944fc86",
+   "parentUuid": "bridge-interrupted-37d51e5fa4530ba89e8b1f5d23d40354eb05cbba2cebbfee51e8ee21a1adf76f",
+   "timestamp": "2026-12-14T11:02:23.794Z",
+   "sessionId": "session-1",
+   "fromEngine": "antigravity",
+   "fromModel": "gemini-4-neon-high",
+   "engine": "codex",
+   "model": "gpt-6.3-astra",
+   "level": "info",
+   "content": "NOTICE-12"
+  }
+ ]
+}

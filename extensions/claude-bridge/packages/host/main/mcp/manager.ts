@@ -3,10 +3,10 @@
 // Auto-discovers local Claude MCP configs, discovers tools, forwards tool calls.
 //
 // Transport-specific wire logic lives in ./transports/*.ts.
-// Auto-discovery (plugins / ~/.claude.json / project .mcp.json) lives in ./discovery.ts.
-// Test-log ring buffer helpers live in ./test-log.ts.
+// Auto-discovery (plugins, ~/.claude.json, .mcp.json): ./discovery.ts; test log: ./test-log.ts; start stages: ./start-report.ts.
 
-import { contentCatalog, exposedToolName, publishedPrompt, publishedResource, type ExternalContentCatalog } from './content-catalog'
+import { contentCatalog, exposedToolName, primaryToolName, publishedPrompt, publishedResource, type ExternalContentCatalog } from './content-catalog'
+import { beginStart, failStart, reachStage, startReport } from './start-report'
 export type { ExternalContentCatalog } from './content-catalog'
 
 import { randomUUID } from 'crypto'
@@ -35,7 +35,7 @@ import {
 import { loadTokens, deleteTokens, migrateLegacyStore, type StoredTokens } from './oauth-store'
 import * as oauthBridge from './oauth-bridge'
 import { teardownServer, dispatchRpcRequest } from './connection-lifecycle'
-import { handleServerMessage as handleServerMessageImpl, type MessageHandlerCtx } from './server-message-handlers'
+import { handleServerFrame as handleServerMessageImpl, type MessageHandlerCtx } from './server-frames'
 import {
   discoverPluginConfigs,
   discoverProjectConfigs,
@@ -48,13 +48,15 @@ import {
   getTestLog as getTestLogShared,
   type McpTestLogEntry,
 } from './test-log'
-import { connectStdio, callStdioTool, stdioWorkingDirectory } from './transports/stdio'
+import { callStdioTool, stdioWorkingDirectory } from './transports/stdio'
+import { connectPluginStdio } from './plugin-bootstrap'
 import { retryableHttpHandshake, connectHttp, callHttpTool } from './transports/http'
 import { connectSseLegacy, sseJsonRpcRequest } from './transports/sse-legacy'
 import { connectWs, callWsTool } from './transports/ws'
 import type { McpServerState, TransportContext } from './transports/context'
 import { errorResult, externalToolResult } from './tool-result'
 import { collectMcpList } from './pagination'
+import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
 
 export type { McpTestLogEntry } from './test-log'
 
@@ -102,6 +104,7 @@ export class McpServerManager {
   private readonly shutdown = new AbortController()
   /** @internal */
   servers = new Map<string, McpServerState>()
+  private readonly sharedToolNames = new Set<string>()
   /** @internal */
   window: BrowserWindow
   /** Project roots to scan for `<cwd>/.mcp.json` — injected by the app. */
@@ -309,7 +312,7 @@ export class McpServerManager {
           LAZY_STDIO_MCP
           && isStdio(state.config)
           && state.status !== 'connected'
-          && this.lazySchemaCache[mcpConnectionFingerprint(state.config)]
+          && this.lazySchemaCache[mcpConnectionFingerprint(state.config)]?.length
         ) {
           continue
         }
@@ -479,13 +482,23 @@ export class McpServerManager {
    * Used to register external tools with the server so Claude CLI can see them.
    */
   getExternalToolSchemas(): ExternalToolSchema[] {
+    // Keep both names stable through lazy starts and reconnects. A stale
+    // unqualified call must not be silently routed to a different peer.
+    const owners = new Map<string, McpServerState>() // current snapshot
+    for (const state of this.servers.values()) {
+      state.sharedToolNames = this.sharedToolNames
+      const names = state.status === 'connected' ? state.tools : this.lazyCachedSchemasFor(state)?.map(t => t.name)
+      for (const raw of names ?? []) {
+        const name = primaryToolName(state, raw)
+        if (owners.has(name) && owners.get(name) !== state) this.sharedToolNames.add(name)
+        owners.set(name, state)
+      }
+    }
     const schemas: ExternalToolSchema[] = []
     const seen = new Set<string>()
     for (const state of this.servers.values()) {
       if (state.status !== 'connected') continue
       for (const [_name, schema] of state.toolSchemas) {
-        // Два живых сервера с одноимённым тулом: callTool всё равно выберет
-        // первый по порядку итерации — вторая схема была бы ложной рекламой.
         const exposedName = exposedToolName(state, schema.name)
         if (seen.has(exposedName)) continue
         seen.add(exposedName)
@@ -535,26 +548,37 @@ export class McpServerManager {
   private lazyCachedSchemasFor(state: McpServerState): CachedToolSchema[] | null {
     if (!LAZY_STDIO_MCP) return null
     if (state.permanentFailure || !state.config.enabled || !isStdio(state.config)) return null
-    if (state.status === 'connected' || state.status === 'connecting') return null
+    if (state.status !== 'disconnected' || state.error) return null
     return this.lazySchemaCache[mcpConnectionFingerprint(state.config)] ?? null
   }
 
   // ─── Public API ───────────────────────────────────────
+
+  private serverTools(s: McpServerState): Pick<ExternalMcpServerInfo, 'tools' | 'toolInfos' | 'onDemand'> {
+    const cached = this.lazyCachedSchemasFor(s)
+    if (cached?.length) {
+      return {
+        onDemand: true,
+        tools: cached.map(t => t.name),
+        toolInfos: cached.map(({ name, description }) => ({ name, description })),
+      }
+    }
+    return {
+      tools: s.tools,
+      toolInfos: s.tools.map(name => ({ name, description: s.toolSchemas.get(name)?.description })),
+    }
+  }
 
   /** Get all servers with their status */
   getServers(): ExternalMcpServerInfo[] {
     return Array.from(this.servers.values()).map(s => ({
       ...s.config,
       status: s.status,
-      tools: s.tools,
-      toolInfos: s.tools.map(name => ({
-        name,
-        description: (s.toolSchemas.get(name) as any)?.description,
-      })),
+      ...this.serverTools(s),
       resources: s.resources,
       resourceTemplates: s.resourceTemplates,
       prompts: s.prompts,
-      error: s.error,
+      error: s.error, protocolVersion: s.protocolVersion, revisionRefusal: s.revisionRefusal, start: startReport(s, this.lazyCachedSchemasFor(s)?.length),
     }))
   }
 
@@ -586,8 +610,27 @@ export class McpServerManager {
     return this.catalogRequest(id, 'prompts/get', { name, ...(args ? { arguments: args } : {}) }, signal)
   }
 
+  /** Save the resolved preset before launching it. Avoid replacing an existing
+   *  user connector when discovery and Add run concurrently. */
+  async addInstalledPreset(config: Omit<ExternalMcpServerConfig, 'id'>): Promise<ExternalMcpServerInfo> {
+    const name = config.name.trim()
+    const conflict = (other: string) => other.trim().toLowerCase() === name.toLowerCase()
+    const write = this.saveChain.then(() => mutateClaudeJson(servers => {
+      if (this.disposed || !name) throw new Error('Connector unavailable')
+      if (Object.keys(servers).some(conflict) || this.getServers().some(s => conflict(s.name)))
+        throw new Error('A connector with that name already exists')
+      Object.defineProperty(servers, name, {
+        value: configToClaudeJsonEntry({ ...config, id: '' }), enumerable: true, configurable: true, writable: true,
+      })
+    }))
+    this.saveChain = write.catch(() => {})
+    await write
+    if (this.disposed) throw new Error('Connector saved. Reopen settings after restart.')
+    return this.addServer({ ...config, name }, true)
+  }
+
   /** Add a new external MCP server */
-  addServer(config: Omit<ExternalMcpServerConfig, 'id'>): ExternalMcpServerInfo {
+  addServer(config: Omit<ExternalMcpServerConfig, 'id'>, saved = false): ExternalMcpServerInfo {
     const id = randomUUID()
     // Every server added via the bridge UI is written to ~/.claude.json
     // (see saveConfigs), so it's functionally identical to a claude-config
@@ -622,7 +665,7 @@ export class McpServerManager {
     }
 
     this.servers.set(id, state)
-    this.saveConfigs()
+    if (!saved) this.saveConfigs()
 
     if (fullConfig.enabled) {
       this.connectServer(id).catch((err) => {
@@ -782,7 +825,8 @@ export class McpServerManager {
     // тулы «оживали» только после ручного Test сервера (прод-репорт).
     if (LAZY_STDIO_MCP) {
       for (const state of this.servers.values()) {
-        if (state.permanentFailure || !state.config.enabled || !isStdio(state.config)) continue
+        if (state.permanentFailure || !state.config.enabled || !isStdio(state.config) ||
+            state.status === 'connected' || state.status === 'error') continue
         const cached = this.lazySchemaCache[mcpConnectionFingerprint(state.config)]
         if (cached?.some((t) => exposedToolName(state, t.name) === toolName)) return true
       }
@@ -806,7 +850,8 @@ export class McpServerManager {
         // параллельный второй вызов того же тула должен ДОЖДАТЬСЯ уже идущего
         // connectServer (in-flight promise дедуплицирован), а не получить
         // «No external server has tool».
-        if (!state.config.enabled || !isStdio(state.config) || state.status === 'connected') continue
+        if (state.permanentFailure || !state.config.enabled || !isStdio(state.config) ||
+            state.status === 'connected' || state.status === 'error') continue
         const cached = this.lazySchemaCache[mcpConnectionFingerprint(state.config)]
         if (cached?.some((t) => exposedToolName(state, t.name) === toolName)) {
           console.log(`[MCP] lazy start "${state.config.name}" for tool "${toolName}"`)
@@ -832,7 +877,7 @@ export class McpServerManager {
             method: 'tools/call',
             params: { name: rawToolName, arguments: input },
           })
-          return externalToolResult(result)
+          return externalToolResult(result, state.toolSchemas.get(rawToolName))
         } else if (state.config.type === 'http') {
           return callHttpTool(ctx, id, rawToolName, input)
         } else if (state.config.type === 'ws') {
@@ -891,7 +936,7 @@ export class McpServerManager {
     const state = this.servers.get(id)
     if (!state) return
 
-    state.status = 'connecting'
+    state.status = 'connecting'; beginStart(state)
     state.expectedDisconnect = false
     state.error = undefined
     // Явный connect = юзер мог починить путь/конфиг — даём один честный шанс.
@@ -918,10 +963,10 @@ export class McpServerManager {
       } else if (state.config.type === 'ws') {
         await connectWs(c, id)
       } else {
-        await connectStdio(c, id)
+        await connectPluginStdio(c, id, signal)
       }
       if (signal.aborted || this.disposed) { teardownServer(state); return }
-      state.status = 'connected'
+      state.status = 'connected'; reachStage(state, 'ready')
       // NOT a counter reset. Connecting only proves the transport came up, not
       // that the server works — and resetting here made the backoff unreachable:
       // a server that connects then dies (unity-mcp: connects, its named pipe
@@ -951,7 +996,7 @@ export class McpServerManager {
     } catch (err) {
       if (signal.aborted || this.disposed) { teardownServer(state); return }
       if (state.process || state.config.type === 'ws' || state.config.type === 'sse') teardownServer(state)
-      state.status = 'error'
+      state.status = 'error'; failStart(state, err)
       try {
         const { emitBridgeHookEvent } = await import('../hooks/emit-bridge-event')
         if (signal.aborted || this.disposed) return
@@ -975,7 +1020,8 @@ export class McpServerManager {
       }
       // An exit callback may already have diagnosed the current attempt or
       // recorded that its reconnect budget was exhausted.
-      const fullMsg = state.error ?? state.permanentFailure ?? (extras.length ? `${baseMsg} [${extras.join(' · ')}]` : baseMsg)
+      const fullMsg = state.error ?? state.permanentFailure ?? (state.start?.lastStderr?.startsWith('Missing configuration.')
+        ? state.start.lastStderr : undefined) ?? (extras.length ? `${baseMsg} [${extras.join(' · ')}]` : baseMsg)
       state.error = fullMsg
       // A failed HTTP handshake has no child exit or socket close callback.
       // Reuse the same capped backoff only for an explicitly transient failure.
@@ -1003,7 +1049,8 @@ export class McpServerManager {
   }
 
   private catalogKey(): string {
-    return JSON.stringify([this.getExternalToolSchemas(), this.getExternalContentCatalog()])
+    const reports = [...this.servers.values()].map(s => startReport(s, this.lazyCachedSchemasFor(s)?.length))
+    return JSON.stringify([this.getExternalToolSchemas(), this.getExternalContentCatalog(), reports])
   }
 
   /** Публикация изменений без собственного callback (remove/discovery/warm
@@ -1231,8 +1278,15 @@ export class McpServerManager {
   private harvestSchemaCache(): void {
     let dirty = false
     for (const state of this.servers.values()) {
-      if (state.status !== 'connected' || !isStdio(state.config) || state.toolSchemas.size === 0) continue
+      if (state.status !== 'connected' || !isStdio(state.config)) continue
       const fp = mcpConnectionFingerprint(state.config)
+      if (state.toolSchemas.size === 0) {
+        if (this.lazySchemaCache[fp]) {
+          delete this.lazySchemaCache[fp]
+          dirty = true
+        }
+        continue
+      }
       const schemas: CachedToolSchema[] = [...state.toolSchemas.values()].map((t) => ({
         name: t.name,
         description: t.description || `Tool from ${state.config.name}`,
@@ -1259,7 +1313,7 @@ export class McpServerManager {
       // по всем stdio-серверам и синхронную запись файла при изменении.
       this.harvestSchemaCache()
       if (this.window.isDestroyed()) return
-      this.window.webContents.send('mcp-servers-changed', this.getServers())
+      emitPageEvent(this.window.webContents, 'mcp-servers-changed', this.getServers())
       this.publishToolsIfChanged()
     }, wait)
   }

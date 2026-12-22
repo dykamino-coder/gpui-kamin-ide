@@ -3,6 +3,7 @@ import type { JsonlEntryData } from '../types/jsonl'
 import { tabAgentTrees, recordAgentHistory, type AgentInfo, type AgentTreeState } from '../signals/agents'
 import { findTeammate, inheritTeammateCycle, rememberFollowUp, acknowledgeFollowUp, applyFollowUps } from './teammate-follow-up'
 import { applyTeammateNotices } from './teammate-notices'
+import { endAgentsWithSession } from './agent-session-end'
 
 /** A fresh, unpublished agent tree (replay staging builds into one of these
  *  and publishes it whole — see signals/agent-replay.ts). */
@@ -40,8 +41,7 @@ export function parseAgentEntries(tabId: string, entries: any[]): boolean {
   const tree = getOrCreateTree(tabId)
   const changed = parseAgentEntriesInto(tree, entries)
   if (changed) {
-    // Trigger signal update
-    tabAgentTrees.value = new Map(tabAgentTrees.value)
+    tabAgentTrees.value = new Map(tabAgentTrees.value) // trigger signal update
   }
   return changed
 }
@@ -53,6 +53,7 @@ export function parseAgentEntriesInto(tree: AgentTreeState, entries: any[]): boo
   let changed = false
 
   for (const entry of entries) {
+    changed = endAgentsWithSession(tree, entry) || changed
     if (entry.type === 'assistant') {
       const content = entry.message?.content
       if (!Array.isArray(content)) continue
@@ -314,7 +315,6 @@ function availableName(members: Map<string, AgentInfo>, base: string, self?: Age
   for (let n = 2; members.has(label) && members.get(label) !== self; n++) label = `${base} (${n})`
   return label
 }
-
 
 /** Keep running calls addressable across replay and publish one history update. */
 function archiveFinished(tabId: string, tree: AgentTreeState): boolean {

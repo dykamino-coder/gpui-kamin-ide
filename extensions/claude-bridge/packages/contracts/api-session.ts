@@ -5,7 +5,8 @@ import type { AgentEngine } from './engine-types.js'
 /** The chat's session: agent tree, resume, permission modes, effort, model and engine, team messages. */
 export interface SessionApi {
   // ─── Session Tree ──────────────────────────────────
-  onTreeUpdate(callback: (tree: TreeNode[]) => void): () => void
+  /** null: the host has no tree yet. */
+  onTreeUpdate(callback: (tree: TreeNode[] | null) => void): () => void
   onAgentSpawned(
     callback: (
       tabId: string,
@@ -25,6 +26,8 @@ export interface SessionApi {
   resumeSession(config: ConnectionConfig & { conversationId: string }): Promise<string>
   getSavedSessions(): Promise<SavedSession[]>
   removeSavedSession(conversationId: string): Promise<void>
+  /** No host sends it now; the page re-reads saved sessions when it does. */
+  onSavedSessionsChanged?(callback: () => void): () => void
   /** The server's outcome: ok false keeps the conversation (its data was not deleted). */
   deleteSessionData(conversationId: string): Promise<{ ok: boolean; error?: string }>
   // ─── Permissions ────────────────────────────────────
@@ -50,6 +53,10 @@ export interface SessionApi {
         engineNotice?: string
       },
     ) => void,
+  ): () => void
+  /** A running engine switch reached a step (session:engine-switch-progress). */
+  onEngineSwitchProgress?(
+    callback: (tabId: string, data: { step: import('./engine-switch-timing.js').EngineSwitchStep }) => void,
   ): () => void
   // Fired when the user manually Reconnects a tab: the server ended the old
   // session and `--resume`s a BRAND-NEW PTY, so the console must wipe the dead

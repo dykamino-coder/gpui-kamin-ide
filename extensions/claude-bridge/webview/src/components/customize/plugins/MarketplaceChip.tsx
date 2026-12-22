@@ -1,5 +1,6 @@
 import type { JSX } from 'preact'
 import { useState, useEffect } from 'preact/hooks'
+import { usePluginFeedback } from './PluginFeedback'
 import { useBridge } from '../../../hooks/useBridge'
 import { showToast } from '../../../signals/toasts'
 import { MarketplaceChipMenu } from './MarketplaceChipMenu'
@@ -16,6 +17,7 @@ interface Props {
 
 export function MarketplaceChip({ name, autoUpdate, isActive, onClick, onRefresh }: Props): JSX.Element {
   const bridge = useBridge()
+  const confirm = usePluginFeedback()
   const [menuVisible, setMenuVisible] = useState(false)
   const [updating, setUpdating] = useState(false)
   const [tokenModalOpen, setTokenModalOpen] = useState(false)
@@ -50,11 +52,7 @@ export function MarketplaceChip({ name, autoUpdate, isActive, onClick, onRefresh
     try {
       const result = await bridge.updateMarketplace(name)
       if (result.ok) {
-        showToast({
-          type: 'success',
-          title: name,
-          message: result.changed ? 'Marketplace updated' : 'Already up to date',
-        })
+        confirm(`${name} · ${result.changed ? 'Marketplace updated' : 'Already up to date'}`)
         onRefresh()
       } else {
         showToast({

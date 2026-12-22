@@ -2,7 +2,6 @@ import { bindModReadiness } from './cli-mod-readiness'
 import { bindSessionInputReadiness } from './session-input-guard'
 import type { CliControlOptions } from './cli-control-options'
 import { submissionReceiptIds } from './submission-receipts'
-// Main-turn lifecycle and terminal status share one precedence decision.
 import type { PtySession } from '../types/pty'
 import { sendToClient, writeInputToSession } from './session-io'
 import { needsTerminalDelivery } from './terminal-delivery-policy'
@@ -29,11 +28,13 @@ import { inputActivity } from './input-activity'
 import { sessionPolicyChanged } from './session-policy'
 const { setTimeout, clearTimeout } = registeredTimers('core.pty.session-cli-control')
 import { controls } from './cli-control-registry'
+import { notWaiting } from './submission-cut-in'
 export { sessionCliControl, returnSessionQueue } from './cli-control-registry'
 export { needsTerminalDelivery } from './terminal-delivery-policy'
 export class SessionCliControl {
   readonly parser: ProgramStatusParser
   private osc: ProgramStatus | undefined
+  private startRefused = false
   private oscWorkingTurnId: string | null = null
   private oscDoneTurnId: string | null = null
   private turnId: string | null = null
@@ -74,8 +75,7 @@ export class SessionCliControl {
       session.arrowsNavigate = () => this.inputScreen!.current.kind === 'panel'
       this.disposeScreen = this.inputScreen.subscribe((facts) => {
         reconcileSessionInputSurface(session, facts)
-        // Screen repaint is not another lifecycle event. Publish only an
-        // ownership transition; first paint is not a native turn boundary.
+        // A repaint is no lifecycle event: publish only an ownership transition (first paint is no turn boundary).
         const changed = previous !== facts.kind
         const owned = previous === 'panel' || previous === 'busy' || facts.kind === 'panel' || facts.kind === 'busy'
         const panel = previous === 'panel' || facts.kind === 'panel'
@@ -104,7 +104,7 @@ export class SessionCliControl {
     bindSessionInputReadiness(session, options, () => this.osc)
 
     this.parser = new ProgramStatusParser(
-      (state) => this.onProgramStatus(state),
+      (state) => this.nativeStatus(state),
       () => session.pty.write('\x1b]7501;?\x1b\\'),
       options.programStatusApp,
     )
@@ -240,12 +240,16 @@ export class SessionCliControl {
     })
   }
 
-  /** Авторитетное состояние из хуков/строки состояния родного CLI. */
-  nativeStatus(state: ProgramStatus): void {
-    this.onProgramStatus(state)
+  /** The CLI is exiting. Keep input blocked without asking the user to answer a dialog. */
+  refuseStartup(reason: string): void {
+    this.startRefused = true
+    this.osc = 'blocked'
+    this.snapshot()
+    this.returnQueue(false, reason)
   }
 
-  private onProgramStatus(state: ProgramStatus): void {
+  nativeStatus(state: ProgramStatus): void {
+    if (this.startRefused) return
     if (state !== this.osc) this.dialogRevision++
     if (state === 'idle' || state === 'done') terminalCommandPromptReady(this.session)
     const ended = state === 'done' || state === 'error'
@@ -281,9 +285,7 @@ export class SessionCliControl {
     )
   }
 
-  /** Why this CLI must keep running, or null when it sits idle at its prompt.
-   *  Without the mod or OSC status (before the first turn, older CLIs) the
-   *  hook-driven prompt state decides; no known prompt counts as work. */
+  /** Without mod or OSC, a missing hook-driven prompt still counts as work. */
   liveWork(): 'turn' | 'submission' | 'status-unknown' | null {
     if (this.authoritative()) {
       if (this.busy()) return 'turn'
@@ -292,9 +294,7 @@ export class SessionCliControl {
     return null
   }
 
-  /** Typed input can be delivered as intended: through the mod when this CLI
-   *  has one (otherwise it would fall back to terminal typing with a warning),
-   *  or at a visible prompt without it. */
+  /** Typed input requires the configured mod or, without one, a visible prompt. */
   inputReady(): boolean {
     return (
       this.inputScreen?.current.kind !== 'panel' &&
@@ -306,10 +306,8 @@ export class SessionCliControl {
     return !!this.mod?.healthy() && this.modReady
   }
 
-  /** A terminal-level idle signal after our last send, independent of the mod
-   *  heartbeat: when the line that started the latest turn was written, whose
-   *  reply a restart must find saved (0: no turn in this process, the saved
-   *  transcript's last turn decides). */
+  /** Last turn start confirmed idle by the terminal, independent of the mod.
+   *  Zero leaves the decision to the saved transcript. */
   safeRestartSince(): number | undefined {
     if (this.awaitingPrompt || this.busy() || (this.osc !== 'idle' && this.osc !== 'done')) return undefined
     return this.turnSubmission
@@ -364,10 +362,10 @@ export class SessionCliControl {
       capable: receipts && (this.submissions?.capable ?? true),
     })
     if (!hasMod && this.osc === undefined) return
-    const waiting = this.osc === 'blocked'
+    const waiting = !this.startRefused && this.osc === 'blocked'
     const isWorking = hasMod ? this.modTurnWorking() : this.osc === 'working' || waiting
     const surface = this.inputScreen?.current.kind
-    const promptReady = !isWorking && !waiting && surface !== 'panel' && surface !== 'busy'
+    const promptReady = !this.startRefused && !isWorking && !waiting && surface !== 'panel' && surface !== 'busy'
     setSessionPromptReady(this.session, promptReady)
     sendToClient(this.session.ws, {
       type: 'session:activity',
@@ -443,7 +441,7 @@ export class SessionCliControl {
     return true
   }
 
-  action(id: string, action: string, epoch?: string, origin = this.session.ws): void {
+  action(id: string, action: string, epoch?: string, origin = this.session.ws): string | undefined {
     if (action === 'close-dialog') {
       const input = getSessionInputSnapshot(this.session)
       // No await between compare and write. The first click consumes the epoch,
@@ -469,7 +467,7 @@ export class SessionCliControl {
         })
       return
     }
-    this.submissions?.action(id, action)
+    return this.submissions ? this.submissions.action(id, action) : notWaiting()
   }
 
   /** Newly appended transcript records of this session's CLI. */

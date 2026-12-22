@@ -1,7 +1,7 @@
 // Framework-agnostic client of one workspace host: the same socket and frame
 // transport as the bundled browser UI, plus a typed facade over the channels
 // an embedding chat UI needs. Raw invoke/send/on remain available for the rest
-// (see the channel tables in webview/src/lib/bridge-channels.ts).
+// (see the channel tables in packages/contracts/page-channels.ts and page-events.ts).
 import { createBrowserSocket, type BridgeSocket, type BridgeSocketLike, type BridgeSocketOptions, type ConnectionState } from './socket'
 import { createBridgeTransport, type BridgeTransport, type Dispose } from './transport'
 import { sessionStorageIdentity } from './file-view'
@@ -9,6 +9,8 @@ import { deferred } from './deferred'
 import { workspaceSync } from './workspace-sync'
 import { mintTabId, openTab } from './tab-open'
 import { hostAddresses, type HostBase } from './address'
+import type { HttpFetch } from '@kamin/bridge-client/transport/http'
+import { workspaceHttp } from './workspace-http'
 import type {
   Agent,
   BrowseProgress,
@@ -241,7 +243,13 @@ export function createBridgeClient(options: BridgeClientOptions = {}): BridgeCli
   const origin = new URL(options.origin ?? location.origin).origin
   const addresses = hostAddresses(options.base, origin)
   const socketUrl = addresses.ws('/bridge')
-  const request = options.fetch ?? ((input: RequestInfo | URL, init?: RequestInit) => fetch(input, init))
+  // The host's HTTP methods, with the page's session cookie; a passed fetch replaces the runtime's.
+  const request = options.fetch
+  const http = workspaceHttp({
+    origin,
+    ...(options.base ? { base: options.base } : {}),
+    ...(request ? { fetch: ((url, init) => request(url, init as RequestInit)) as HttpFetch } : {}),
+  })
   const stateListeners = new Set<(state: ConnectionState) => void>()
   let connectionState: ConnectionState = 'closed'
   let socket: BridgeSocket | undefined
@@ -581,20 +589,10 @@ export function createBridgeClient(options: BridgeClientOptions = {}): BridgeCli
         return on('workspace:preview-state', (state) => listener(state as PreviewState))
       },
       async fetchState() {
-        const response = await request(addresses.http('/preview/state'), {
-          credentials: 'same-origin',
-          cache: 'no-store',
-        })
-        if (!response.ok)
-          throw new Error(response.status === 404 ? 'Preview is not configured' : 'Workspace session unavailable')
-        return (await response.json()) as PreviewState
+        return http.previewState()
       },
       async unmount() {
-        const response = await request(addresses.http('/preview/unmount'), {
-          method: 'POST',
-          credentials: 'same-origin',
-        })
-        if (!response.ok) throw new Error('Preview unmount failed')
+        await http.unmountPreview()
       },
     },
   }

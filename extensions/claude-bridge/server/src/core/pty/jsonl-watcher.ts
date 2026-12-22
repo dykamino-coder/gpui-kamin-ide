@@ -138,7 +138,7 @@ export class JsonlWatcher {
   // Live dashboard-stat hooks: onReplayReset fires once at the start of every
   // full replay; onStatsEntry fires for every parsed entry (replay + tail).
   private onReplayReset?: () => void
-  private onStatsEntry?: (entry: JsonlEntry) => void
+  private onStatsEntry?: (entry: JsonlEntry, end: number, file: string | null) => void
 
   /** The slug directory where this session's JSONL files live */
   private slugDir: string | null
@@ -146,6 +146,7 @@ export class JsonlWatcher {
    *  session: the running one's (the reader), every segment's (the child index). */
   subagentsDirOf?: () => string | null
   childDirsOf?: () => readonly string[]
+  processStartedAt?: () => number | undefined
   /** Every record on its way to the client (live tail, the first read of a new
    *  file, history pages), before it waits for a writable socket: server-side
    *  consumers (read receipts) do not stall while no client is attached. A
@@ -224,7 +225,7 @@ export class JsonlWatcher {
     onConversationId?: (conversationId: string, reason?: TranscriptSwitchReason) => void,
     sendSubagentEntries?: SubagentSender,
     onReplayReset?: () => void,
-    onStatsEntry?: (entry: JsonlEntry) => void,
+    onStatsEntry?: (entry: JsonlEntry, end: number, file: string | null) => void,
     writable?: () => boolean,
     private history?: HistoryRequest & { continued?: true },
     private captureSubagentSender?: () => SubagentSender,
@@ -449,10 +450,9 @@ export class JsonlWatcher {
   private logScanOnce(text: string): void {
     logSubagentScan(this.childDir() ?? `skip:${this.filePath ?? ''}`, text)
   }
-
   private activeSubagentId: string | null = null
   private readonly subagentFiles = new SubagentFiles()
-  private readonly children = new ChildAgentIndex()
+  private readonly children = new ChildAgentIndex(() => this.processStartedAt?.())
 
   private stopSubagentWatchers(): void {
     this.subagentGeneration++
@@ -868,7 +868,7 @@ export class JsonlWatcher {
   private foldStats(entry: JsonlEntry, start: number, end: number): void {
     if (start < this.statsOffset) return
     this.statsOffset = end
-    this.onStatsEntry?.(entry)
+    this.onStatsEntry?.(entry, end, this.filePath)
   }
 
   /** Counters restart from zero; the next pass folds the file from byte 0. */

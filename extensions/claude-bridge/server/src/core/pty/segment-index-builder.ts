@@ -1,6 +1,7 @@
-import { AgentHistoryIndex } from './agent-history-index'
+import { ConversationMessageCounter } from '@kamin/bridge-contracts/conversation-messages'
+import { AgentHistoryIndex } from '@kamin/bridge-client/session/agent-history-index'
 import type { ChildAgentIndex } from './child-agent-index'
-import { isPromptEntry, isVisibleEntry, type SegmentBoundary, type SegmentIndex } from './segment-index'
+import { isPromptEntry, type SegmentBoundary, type SegmentIndex } from './segment-index'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 
 export type { SegmentIndex } from './segment-index'
@@ -12,6 +13,7 @@ export class SegmentIndexBuilder {
   private boundaries: SegmentBoundary[] = []
   private counts: number[] = []
   private current = 0
+  private messages = new ConversationMessageCounter()
   private prompt: string | undefined
 
   constructor(private readonly children?: ChildAgentIndex) {}
@@ -21,6 +23,7 @@ export class SegmentIndexBuilder {
     copy.boundaries = [...this.boundaries]
     copy.counts = [...this.counts]
     copy.current = this.current
+    copy.messages = this.messages.clone()
     copy.prompt = this.prompt
     copy.agents = this.agents.clone()
     return copy
@@ -38,12 +41,13 @@ export class SegmentIndexBuilder {
           ...(this.prompt ? { turnStart: this.prompt } : {}),
         })
         this.current = 0
+        this.messages = new ConversationMessageCounter()
       }
       // ts-less divider: no split — the next segment folds into this slot.
       return
     }
     if (isPromptEntry(e) && e.timestamp) this.prompt = String(e.timestamp)
-    if (isVisibleEntry(e)) this.current++
+    this.current += this.messages.add(e)
   }
 
   /** `childAgents` goes out whole when it changed, or when the main spawns it

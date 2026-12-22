@@ -48,6 +48,31 @@ it('runs a redelivered tool call once and re-sends its outcome until the session
   chat.close()
 })
 
+it('does not run a call again while its outcome waits for the acknowledgement, however long', async () => {
+  let runs = 0
+  const net = fakeSockets()
+  const chat = new BridgeSession({ serverUrl: 'https://bridge.example', token: 'tok', cwd: '/work', socket: net.factory, toolCall: async () => ({ run: ++runs }) })
+  chat.connect()
+  net.latest().open()
+  // A task call: its outcome is kept for its owner far longer than a plain one.
+  net.latest().frame({ type: 'session:created', sessionId: 's1', mcpTaskOwner: 'owner-1' })
+  const call = { type: 'mcp:call', requestId: 'task-1', sessionId: 's1', taskOwner: 'owner-1', toolName: 'write' }
+  net.latest().frame(call)
+  await vi.advanceTimersByTimeAsync(0)
+  expect(runs).toBe(1)
+  // No acknowledgement yet, well past the two-minute window of a delivered call.
+  await vi.advanceTimersByTimeAsync(10 * 60_000)
+  net.latest().frame(call)
+  await vi.advanceTimersByTimeAsync(0)
+  expect(runs).toBe(1)
+  // Acknowledged: the id keeps a repeated offer away for the window after the acknowledgement.
+  net.latest().frame({ type: 'mcp:result-ack', sessionId: 's1', requestId: 'task-1', accepted: true })
+  await vi.advanceTimersByTimeAsync(60_000)
+  net.latest().frame(call)
+  await vi.advanceTimersByTimeAsync(0)
+  expect(runs).toBe(1)
+  chat.close()
+})
 it('aborts a running call the server withdraws and reports it as running until then', async () => {
   let signal: { aborted: boolean } | undefined
   const { chat, net } = session({
@@ -59,7 +84,7 @@ it('aborts a running call the server withdraws and reports it as running until t
   })
   net.latest().frame({ type: 'mcp:call', requestId: 'r2', sessionId: 's1', toolName: 'bash' })
   net.latest().frame({ type: 'commands:request' })
-  expect(net.latest().last('commands:report')).toEqual({ type: 'commands:report', report: { calls: [{ id: 'r2', output: '' }], shells: [] } })
+  expect(net.latest().last('commands:report')).toEqual({ type: 'commands:report', report: { calls: [{ id: 'r2', output: '' }], shells: [], instance: expect.any(String) } })
   net.latest().frame({ type: 'mcp:cancel', requestId: 'r2' })
   await vi.advanceTimersByTimeAsync(0)
   expect(signal?.aborted).toBe(true)

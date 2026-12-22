@@ -3,9 +3,11 @@
 This tool inventories client declarations and observed native records. It does not
 prove that another client can resume a transferred conversation.
 
-The managed snapshot combines the Claude Code 2.1.336 inspection and its
-original sample provenance with independent captures of Codex 0.177.3 and
-Antigravity 1.5.30. See [the review](data/COMPARISON.md). The image label
+The managed snapshot covers Claude Code 2.1.354, Codex 0.179.0 and
+Antigravity 1.6.1. Claude's current fingerprint and message/resume observations
+are separate from its historical 2.1.336 static baseline. The embedded registry
+extractor cannot reconstruct that baseline from 2.1.354. See
+[the review](data/COMPARISON.md) for limits on coverage. The image label
 identifies the input set. It does not denote a published build.
 
 ## Inspect one installed client

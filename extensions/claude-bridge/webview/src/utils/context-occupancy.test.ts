@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { parseSessionStatus } from '../../../server/src/core/pty/session-statusline-snapshot'
+import { parseSessionStatus } from '@kamin/bridge-contracts/session-usage'
 import { computeContextStats } from './session-cost'
 
 describe('one context snapshot on the server and in the header', () => {

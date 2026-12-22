@@ -31,6 +31,8 @@ export interface HostDeclarationFrame {
   place?: string
   home?: string
   taskCreationProtocol?: 1
+  /** The hook operations this client executes (contracts hook-operations.ts, PP-4). */
+  hookOperations?: readonly string[]
   taskCompletionProtocol?: 1
 }
 
@@ -58,6 +60,8 @@ export interface SessionCreateMessage {
   protocolVersion?: number
   /** Newest submission format the client reads (`SUBMISSION_WIRE`); absent → 1. */
   submissionWire?: number
+  /** The session wire the client speaks (WIRE.session); absent: 1. */
+  wire?: number
   history?: HistoryRequest
   /** The user's standing instructions for this token. APPENDED to the technical
    *  system prompt (buildSystemPrompt) — never replaces it. Rides the session

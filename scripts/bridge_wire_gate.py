@@ -53,15 +53,19 @@ KINDS = {
     "fetch": (
         re.compile(r"\bfetch\("),
         re.compile(CLIENT_SIDE),
-        # Third-party HTTP, not a Bridge route: MCP servers, the web tool, transcription.
-        re.compile(r"^packages/host/(?:main/mcp/transports/|main/mcp/tools/web\.ts$|transcription\.ts$)"),
+        # The one Bridge HTTP client (http.ts, the route-free http-client.ts and its
+        # runtime fetch in http-wire.ts; routes: http-routes.ts), and third-party HTTP, not a
+        # Bridge route: MCP servers, the web tool, transcription, the preview dev server.
+        re.compile(rf"^(?:packages/client/transport/http(?:-client|-wire)?\.ts$"
+                   rf"|packages/host/(?:main/mcp/transports/|main/mcp/tools/web\.ts$|transcription\.ts$)"
+                   rf"|{BROWSER_CLIENT}preview/dev-server\.ts$)"),
     ),
     "frame-parse": (
         re.compile(r"JSON\.parse\("),
         re.compile(r"^(?:server/src/|packages/|extension/src/|webview/src/|browser-client/src/|workspace/src/)"),
         re.compile(rf"^(?:packages/client/transport/|server/src/core/pty/session-wire\.ts|workspace/src/socket-frames\.ts"
                    rf"|packages/contracts/|{BROWSER_CLIENT}socket\.ts|server/src/core/pty/cli-mod-transport\.ts"
-                   rf"|packages/host/main/mcp/transports/)"),
+                   rf"|packages/host/main/mcp/transports/|{BROWSER_CLIENT}preview/dev-server\.ts$)"),
     ),
 }
 COMMENT = re.compile(r"^\s*(?://|\*|/\*)")

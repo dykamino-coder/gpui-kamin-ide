@@ -8,6 +8,8 @@ export interface AgentInfo {
    *  error = failed; terminated = kicked/shut down by the lead (not a natural
    *  finish). */
   status: 'running' | 'done' | 'error' | 'stopped' | 'terminated'
+  /** Why a running agent was ended without a record of its own (its engine's session ended). */
+  endReason?: string
   agentType?: string
   taskId?: string
   agentId?: string
@@ -36,6 +38,8 @@ export interface ChildAgentRecord {
   state: 'running' | 'completed' | 'failed' | 'stopped' | 'unknown'
   startedAt?: string
   endedAt?: string
+  /** Why it ended when no record of its own says so (its engine process stopped). */
+  endReason?: string
   /** Lifecycle rows of the agents this child spawned. */
   rows?: unknown[]
 }

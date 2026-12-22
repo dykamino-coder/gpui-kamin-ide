@@ -5,6 +5,7 @@ import path from 'path'
 import fs from 'fs'
 import os from 'os'
 import { extractFrontmatter, parseFrontmatter } from '../../plugin-helpers'
+import { findMarketplaceFile, hasPluginManifest } from '../../plugins/manifest-file'
 
 
 /** Plugin content counts — .md files in commands/agents/skills + LSP count.
@@ -32,8 +33,8 @@ export function countPluginContents(
     // every such plugin claim "N sub-plugins" where N was the parent
     // marketplace's own plugin count.
     const isSameAsMarketplaceRoot = !!marketplaceRoot && path.resolve(pluginDir) === path.resolve(marketplaceRoot)
-    const hasPluginJson = fs.existsSync(path.join(pluginDir, '.claude-plugin', 'plugin.json'))
-    const hasMarketplaceJson = fs.existsSync(path.join(pluginDir, '.claude-plugin', 'marketplace.json'))
+    const hasPluginJson = hasPluginManifest(pluginDir)
+    const hasMarketplaceJson = findMarketplaceFile(pluginDir) !== undefined
     if (!hasPluginJson && hasMarketplaceJson && !isSameAsMarketplaceRoot) {
       counts.isBrokenMarketplace = true
       // Enumerate the nested marketplace so the UI can show
@@ -41,7 +42,7 @@ export function countPluginContents(
       // names are matched against `installed_plugins.json` under the
       // nested marketplace's own name — NOT our parent marketplace.
       try {
-        const raw = fs.readFileSync(path.join(pluginDir, '.claude-plugin', 'marketplace.json'), 'utf-8')
+        const raw = fs.readFileSync(findMarketplaceFile(pluginDir) ?? '', 'utf-8')
         const m = JSON.parse(raw)
         if (Array.isArray(m?.plugins)) counts.subPluginTotal = m.plugins.length
         if (typeof m?.name === 'string') counts.nestedMarketplaceName = m.name
@@ -170,7 +171,7 @@ function countPluginLspServers(pluginName: string, marketplace: string, pluginDi
   }
   if (marketplace) {
     try {
-      const mktJson = path.join(os.homedir(), '.claude', 'plugins', 'marketplaces', marketplace, '.claude-plugin', 'marketplace.json')
+      const mktJson = findMarketplaceFile(path.join(os.homedir(), '.claude', 'plugins', 'marketplaces', marketplace)) ?? ''
       if (fs.existsSync(mktJson)) {
         const mkt = JSON.parse(fs.readFileSync(mktJson, 'utf-8'))
         const found = mkt.plugins?.find((p: any) => p.name === pluginName)

@@ -10,6 +10,7 @@ import { MessageActions } from './MessageActions'
 import { GoalResultBlock, parseGoalResult } from './GoalResultBlock'
 import { ToolResultBlock } from './ToolResultBlock'
 import { BoundedUserText, USER_TEXT_PREVIEW_CHARS } from './BoundedUserText'
+import { activeTabId } from '../../signals/tabs'
 
 interface EditorContext {
   openedFile?: string
@@ -88,15 +89,15 @@ export function UserEntry({ entry }: { entry: JsonlEntryData }): JSX.Element | n
     )
   }
 
+  // One meta line on top (time, copy/save shown on hover or focus in their kept
+  // place, badges), then the text; nothing under it. Delivery state and queue
+  // controls sit under the bubble only while the message waits.
   return (
     <div class="jsonl-entry jsonl-entry-user user-message">
-      <div class="entry-role">
-        <svg width="18" height="18" viewBox="0 0 24 24" role="img" aria-label="User" fill="currentColor">
-          <circle cx="12" cy="12" r="11" opacity=".18" />
-          <circle cx="12" cy="9" r="3.5" />
-          <path d="M5.6 18a6.9 6.9 0 0 1 12.8 0 8.8 8.8 0 0 1-12.8 0Z" />
-        </svg>
+      <div class="user-bubble">
+      <div class="user-message-meta">
         {entry.timestamp && <JsonlTimestamp timestamp={entry.timestamp} />}
+        <MessageActions text={displayText || rawText} defaultName={`user-${entry.timestamp ?? Date.now()}.md`} />
         {ctxFile && (
           <span
             class="user-editor-context-badge"
@@ -128,7 +129,6 @@ export function UserEntry({ entry }: { entry: JsonlEntryData }): JSX.Element | n
             skipped
           </span>
         )}
-        <MessageActions text={displayText || rawText} defaultName={`user-${entry.timestamp ?? Date.now()}.md`} />
       </div>
       {(mediaBlocks.length > 0 || uploads.files.length > 0) && (
         <div class="user-media-blocks">
@@ -137,12 +137,13 @@ export function UserEntry({ entry }: { entry: JsonlEntryData }): JSX.Element | n
         </div>
       )}
       {displayText && (
-        <div class="user-bubble">
+        <div class="user-message-body">
           {displayText.length <= USER_TEXT_PREVIEW_CHARS && hasCliXmlTags(displayText)
             ? <CliXmlContent text={displayText} />
-            : <BoundedUserText text={displayText} />}
+            : <BoundedUserText text={displayText} stateKey={`${activeTabId.value}:${entry.submissionId ?? entry.uuid ?? entry.timestamp ?? displayText.slice(0, 100)}`} />}
         </div>
       )}
+      </div>
       <SubmissionBadge entry={entry} />
     </div>
   )

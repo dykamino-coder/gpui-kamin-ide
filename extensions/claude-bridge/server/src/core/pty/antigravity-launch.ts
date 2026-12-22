@@ -1,3 +1,11 @@
+import {
+  AGY_NOT_SENT,
+  ANTIGRAVITY_PANEL_STUCK,
+  ANTIGRAVITY_TOOLS_UNAVAILABLE,
+  abortedAs,
+} from './antigravity-preparation-errors'
+export { ANTIGRAVITY_PANEL_STUCK, ANTIGRAVITY_TOOLS_UNAVAILABLE } from './antigravity-preparation-errors'
+import { startupStep } from './session-startup'
 import { sessionUsagePublisher } from './usage-publisher'
 import { antigravityReattached } from './engine-reattached'
 import { launchPermissionModes } from './launch-permission-modes'
@@ -48,7 +56,7 @@ import { killPtyAndWait } from './session-stop'
 import { spawnInteractivePty, interactiveSession, wireInteractiveLifecycle } from './pty-launch'
 import { AntigravityTranscript } from './antigravity-transcript'
 import { agyContextReading } from './antigravity-context'
-import { engineContextUsage, type SessionUsageWindow } from './session-statusline-snapshot'
+import { engineContextUsage, type SessionUsageWindow } from '@kamin/bridge-contracts/session-usage'
 import type { EngineContextFact } from '@kamin/bridge-contracts/engine-accounting'
 import { PlannerReader, antigravityThinking, antigravityThinkingExpanded } from './antigravity-thinking'
 import { antigravityTitle } from './antigravity-title'
@@ -58,7 +66,7 @@ import {
   antigravityImports,
   repairAntigravityJournal,
 } from './antigravity-journal'
-import { autoCompactThreshold } from './auto-compact'
+import { autoCompactThreshold } from '@kamin/bridge-contracts/auto-compact'
 import {
   driverSettles,
   driverNavigation,
@@ -119,7 +127,6 @@ import { ImageProgress } from './image-progress'
 import type { PtySession } from '../types/pty'
 import { registeredTimers } from '../utils/registered-timers'
 import { inputActivity } from './input-activity'
-
 const { clearTimeout, setTimeout } = registeredTimers('core.pty.antigravity-launch')
 const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 const validId = (v: unknown): v is string =>
@@ -139,43 +146,21 @@ const AGY_NOTHING_TO_COMPACT = 'Nothing to compact yet'
 /** Bounds one Esc's wait for agy's prompt to be drawn again (a single redraw). */
 const AGY_PANEL_CLOSE_MS = 1000
 const pointer = (dir: string, id: string) => path.join(dir, `.bridge-agy-transcript-${id}.json`)
-import { AGY_MODE_FLAGS, AGY_PLAN_REFUSAL, AGY_MODE_COMMANDS, AGY_PERMISSION_MODES } from './antigravity-launch-modes'
+import {
+  interactiveModeFlags,
+  AGY_PLAN_REFUSAL,
+  AGY_MODE_COMMANDS,
+  AGY_PERMISSION_MODES,
+} from './antigravity-launch-modes'
 export { AGY_PERMISSION_MODES } from './antigravity-launch-modes'
 /** After a turn the quota is read again at most this often (each read starts
  *  agy's `/usage`, which runs no model turn); otherwise the 5-minute cache. */
 const USAGE_REFRESH_MS = 60_000
 let lastUsageReadAt = 0
 import { checkedTranscript, savedTranscript } from './antigravity-transcript-path'
-
-// agy 1.5.20 maps its UI state to the status line's agent_state. By its
-// binary, the zero value and the next two states read `authenticating`, so a
-// CLI still loading a valid token at start, or refreshing it, reports it too.
-// Without a token file it is a sign-in request; with one, only that state
-// lasting past the CLI's start limit refuses the chat, as an unfinished start.
-let signInGraceMs: number | undefined
-
-export function setAntigravitySignInGraceForTests(ms: number | undefined): void {
-  signInGraceMs = ms
-}
-// Upper bound of each wait while Bridge loads its tools at agy's first prompt.
-let mcpLoadMs: number | undefined
-export function setAntigravityMcpLoadLimitForTests(ms: number | undefined): void {
-  mcpLoadMs = ms
-}
-/** What a chat is told when agy's screen did not come back to its prompt after
- *  Bridge opened agy's /mcp panel: the message is not typed into that screen. */
-export const ANTIGRAVITY_PANEL_STUCK =
-  'Antigravity did not return to its prompt after Bridge loaded its tools, so your message was not sent. ' +
-  'Start the chat again; if it repeats, ask an administrator to check the Antigravity CLI on this Bridge server.'
-const AGY_NOT_SENT = '[Bridge: not sent to Antigravity — your message, to send again:]'
-/** `value` once `signal` aborts (at once when it already has). */
-const abortedAs = <T>(signal: AbortSignal, value: T) =>
-  new Promise<T>((resolve) => {
-    if (signal.aborted) resolve(value)
-    else signal.addEventListener('abort', () => resolve(value), { once: true })
-  })
-export const ANTIGRAVITY_TOOLS_UNAVAILABLE =
-  'Your message was not sent because Bridge tools were not loaded in Antigravity. Start the chat again to retry.'
+import { hasAntigravitySignInLink } from './antigravity-sign-in-link'
+import { signInGraceMs, mcpLoadMs } from './antigravity-startup-limits'
+export { setAntigravitySignInGraceForTests, setAntigravityMcpLoadLimitForTests } from './antigravity-startup-limits'
 
 const nativeModes = new WeakMap<PtySession, NativeModeControl>()
 export const antigravityDriver: EngineDriver = {
@@ -305,11 +290,11 @@ export const antigravityDriver: EngineDriver = {
 
 async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   const { config, settingsDir, host, signal } = launch
-  await waitForDevCliStartup(devCli(), signal)
+  await startupStep(signal, 'Waiting for Antigravity', () => waitForDevCliStartup(devCli(), signal))
   const { appDir } = prepareAntigravityHome()
   // agy's on-demand tool schemas of every chat of this server (antigravity-schema-files.ts).
   const schemaRoot = path.join(appDir, 'mcp', AGY_MCP_SERVER)
-  const mcpEndpoint = await mcpIdentity(launch.tokenId, settingsDir)
+  const mcpEndpoint = await startupStep(signal, 'Preparing MCP', () => mcpIdentity(launch.tokenId, settingsDir))
   // Обычный сессионный токен Bridge (как у Claude): общий маршрут хуков и MCP.
   const mcpToken = randomUUID()
   let session: PtySession | undefined
@@ -791,13 +776,12 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   let cliExited = false
   // A fatal error detaches the client. Return composer drafts while its
   // socket can still receive receipts, before SessionEnd takes ownership.
-  const returnUnsent = (reason: string) => control?.returnQueue(false, reason)
+  const returnUnsent = (reason: string) => control?.refuseStartup(reason)
   const stopCli = () => {
     if (session && !cliExited) void killPtyAndWait(session)
   }
   // Why a chat is refused before its start:
-  // - `output`: agy printed a Google sign-in link, which only a CLI without a
-  //   usable token does;
+  // - `output`: agy printed a Google sign-in link;
   // - `token`: agy reports `authenticating` and the shared home holds no token
   //   file (agy runs with file token storage, AGY_CLI_FORCE_FILE_TOKEN_STORAGE);
   // both mean the shared account is signed out, and later chats are refused too.
@@ -813,7 +797,6 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     // Неотправленный вывод консоли (с запросом входа) отбрасывается.
     session.outputDebounce?.dispose()
     if (trigger !== 'start') observeAntigravitySignIn(false)
-    control?.nativeStatus('blocked')
     const error = trigger === 'start' ? ANTIGRAVITY_START_UNFINISHED : ANTIGRAVITY_SIGN_IN_REQUIRED
     returnUnsent(error)
     sendToClient(session.ws, {
@@ -1228,15 +1211,18 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     const syncedBaseline = syncedInstructionsBaseline(config.bearerHash, config.cwd || '')
     writeLaunchInstructions(settingsDir, config)
     if (config.bearerHash)
-      await withSyncSnapshotLock(config.bearerHash, () =>
-        refreshAntigravityUserConfiguration({
-          id: launch.sessionId,
-          mcpEndpoint,
-          settingsDir,
-          bearerHash: config.bearerHash,
-          cwd: config.cwd || '',
-          launchConfig: config,
-        } as PtySession),
+      await startupStep(signal, 'Syncing Antigravity settings', () =>
+        withSyncSnapshotLock(config.bearerHash!, () => {
+          signal?.throwIfAborted()
+          return refreshAntigravityUserConfiguration({
+            id: launch.sessionId,
+            mcpEndpoint,
+            settingsDir,
+            bearerHash: config.bearerHash,
+            cwd: config.cwd || '',
+            launchConfig: config,
+          } as PtySession)
+        }),
       )
     const workspace = path.join(settingsDir, '.agents')
     fs.mkdirSync(workspace, { recursive: true, mode: 0o700 })
@@ -1300,9 +1286,14 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       !agyEffortOf(config.model ?? '') && (AGY_EFFORTS as readonly (string | undefined)[]).includes(config.effort)
         ? config.effort
         : undefined
-    const fallback = requested && (config.model ?? (await loadAntigravityDefaultModel().catch(() => undefined)))
+    const fallback =
+      requested &&
+      (config.model ??
+        (await startupStep(signal, 'Loading Antigravity default', () =>
+          loadAntigravityDefaultModel().catch(() => undefined),
+        )))
 
-    if (!config.model || requested) await catalog
+    if (!config.model || requested) await startupStep(signal, 'Loading Antigravity models', () => catalog)
     signal?.throwIfAborted()
     const selected = fallback && requested ? agyVariant(cachedAntigravityModels() ?? [], fallback, requested) : null
     if (selected) config.model = selected
@@ -1319,14 +1310,8 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
         AGY_PERMISSION_MODES,
       )
     }
-    if (config.permissionMode && !Object.hasOwn(AGY_MODE_FLAGS, config.permissionMode))
-      throw new Error(`Unsupported Antigravity permission mode: ${config.permissionMode.slice(0, 32)}`)
-    const modeFlags = AGY_MODE_FLAGS[config.permissionMode ?? 'default'] ?? []
     const extra = config.extraArgs ?? []
-    if (extra.some((arg) => /^-{1,2}(?:input-format|output-format|print|prompt|p)(?:=|$)/.test(arg)))
-      throw new Error('Antigravity chat requires interactive terminal input and output.')
-    if (config.permissionMode && extra.some((arg) => /^--(mode|dangerously-skip-permissions)(=|$)/.test(arg)))
-      throw new Error('Conflicting launch flags for the selected Antigravity permission mode.')
+    const modeFlags = interactiveModeFlags(config.permissionMode, extra)
     const args: string[] = ['--settings', sessionSettings, ...modeFlags]
     if (config.model) args.push('--model', config.model)
     if (config.resumeConversationId) {
@@ -1336,13 +1321,18 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       args.push('--conversation', config.resumeConversationId)
     }
     // Only this process's log can identify a zero-history rewind's new root.
-    if (extra.some((arg) => /^--log-file(?:=|$)/.test(arg)))
-      throw new Error('The session owns its Antigravity log file.')
     fs.writeFileSync(cliDebugLogPath(settingsDir), '', { mode: 0o600 })
-    args.push('--log-file', cliDebugLogPath(settingsDir))
+    // agy 1.6 otherwise shares a server across launches. A Bridge chat owns
+    // its settings, gateway and environment for the lifetime of its PTY.
+    args.push('--no-server', '--log-file', cliDebugLogPath(settingsDir))
     args.push(...extra)
     holdSchemaFolder(schemaRoot, launch.sessionId)
-    const pty = await spawnInteractivePty(launch, cli.command, [...cli.prefix, ...args], env)
+    const pty = await startupStep(
+      signal,
+      'Starting Antigravity',
+      () => spawnInteractivePty(launch, cli.command, [...cli.prefix, ...args], env),
+      (late) => late.kill(),
+    )
     const write = pty.write.bind(pty)
     pty.write = (data) => {
       const text = typeof data === 'string' ? data : data.toString('utf8')
@@ -1453,7 +1443,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       resume.resize(pty.cols, pty.rows)
       resume.output(data)
       authTail = (authTail + data).slice(-8192)
-      if (/https:\/\/(?:accounts\.google\.com|antigravity\.google)\//.test(authTail)) {
+      if (hasAntigravitySignInLink(authTail)) {
         authTail = ''
         refuseStart('output')
       }
@@ -1526,6 +1516,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     const running = !cliExited && session
     stop()
     if (running) await killPtyAndWait(running)
+    if (!registered && launch.ownsSettingsDir) host.cleanupSessionDir(settingsDir)
     throw error
   }
 }

@@ -1,3 +1,4 @@
+import type { WireRefusal } from '@kamin/bridge-contracts/wire-versions'
 import { signal, computed } from '@preact/signals'
 import type { CodexStatus } from '../components/dashboard/codex-account-model'
 import type { HealthCheck, ExtendedStats } from '../types'
@@ -43,10 +44,12 @@ export const serverHealth = signal<HealthCheck | null>(null)
 export const healthCheckedAt = signal<Date | null>(null)
 export const serverStats = signal<ExtendedStats | null>(null)
 export const isConnected = signal(false)
+/** The server and this dashboard do not speak one feed wire: why, shown instead of reconnecting. */
+export const feedWireRefusal = signal<WireRefusal | null>(null)
 export const terminalSessions = signal(0)
 export const ptySessions = signal<PtySessionInfo[]>([])
 export const serverStatus = signal<{
-  chatDisk?: import('../../../shared/chat-disk').ChatDisk | null
+  chatDisk?: import('@kamin/bridge-contracts/chat-disk').ChatDisk | null
   os?: string
   nodeVersion?: string
   startedAt?: string

@@ -1,5 +1,4 @@
 import { settledResults, rememberResult } from './mcp-settled-results'
-// MCP-call routing extracted from session-core.ts (Sprint 5 / Stage E1).
 // Server queues an MCP call, ships it over the WS to the client host, awaits the
 // response (or denial). Pending calls + their timers live in this module.
 
@@ -13,7 +12,7 @@ import { sendToClient, WS_SEND_MAX_BUFFER } from './session-io'
 import { dropClientElicitations } from './client-elicitation'
 import { mcpCallTimeoutMs } from './mcp-call-timeout'
 import { writeWithTaskHooks } from '../hooks/task-completed'
-import { permissionOffer } from '../hooks/permission-request'
+import { hookOffer, noteClientRan } from '../hooks/call-offer'
 import { mcpCallFrame } from './mcp-progress'
 import { traceSent } from './mcp-trace'
 import { MEDIA_URI, readMedia } from '../conversation/media'
@@ -102,7 +101,7 @@ function sendWorkspaceCall(
 
   const message = {
     ...mcpCallFrame(requestId, { toolName, input, onProgress }),
-    ...permissionOffer(session, toolName),
+    ...hookOffer(session, toolName, input),
     taskCompletionHook,
     taskCreationHook,
   }
@@ -201,33 +200,13 @@ export function resendUndeliveredMcpCalls(session: PtySession): void {
   }
 }
 
-/**
- * Redeliver calls that went out on an earlier client socket but that the
- * currently bound client does not hold. A transport-accepted frame on a
- * half-open socket, or a client instance replaced by restart/self-update,
- * never answers; skipping it on reattach left the CLI waiting for the full
- * tool timeout (INC-2026-0093). The client keeps every call it received in
- * its report until the result is delivered, and drops duplicate request ids,
- * so an absent id means this client never got it and resending cannot repeat
- * a side effect on this client.
- */
-export function redeliverCallsMissingFromReport(session: PtySession, reportedIds: ReadonlySet<string>): void {
-  for (const [requestId, pending] of pendingMcpCalls) {
-    if (pending.sessionId !== session.id || !pending.delivered) continue
-    if (pending.deliveredTo === session.ws || reportedIds.has(requestId)) continue
-    warnLog('MCP call lost with a previous client socket — redelivering', {
-      sessionId: session.id,
-      requestId,
-      toolName: pending.toolName,
-      elapsedMs: Date.now() - pending.createdAt,
-    })
-    pending.delivered = false
-    pending.deliveredTo = undefined
-    trySendMcpCall(session, requestId, pending)
-  }
-}
-
-function trySendMcpCall(session: PtySession, requestId: string, pending: PendingMcpCall, frame?: ServerMessage): void {
+/** Send one pending call on the session's current socket (mcp-call-report.ts redelivers through it). */
+export function trySendMcpCall(
+  session: PtySession,
+  requestId: string,
+  pending: PendingMcpCall,
+  frame?: ServerMessage,
+): void {
   if (pending.delivered || pendingMcpCalls.get(requestId) !== pending) return
   pending.retryWait?.()
   pending.retryWait = undefined
@@ -236,7 +215,7 @@ function trySendMcpCall(session: PtySession, requestId: string, pending: Pending
     ws,
     frame ?? {
       ...mcpCallFrame(requestId, pending),
-      ...permissionOffer(session, pending.toolName),
+      ...hookOffer(session, pending.toolName, pending.input),
       taskCompletionHook: pending.taskCompletionHook,
       taskCreationHook: pending.taskCreationHook,
     },
@@ -274,6 +253,7 @@ export function settleMcpResult(sessionId: string, outcome: WsMsgMcpResponse | W
   const pending = pendingMcpCalls.get(outcome.requestId)
   if (!pending || pending.sessionId !== sessionId) return false
   rememberResult(outcome.requestId, sessionId)
+  if (outcome.type === 'mcp:response') noteClientRan(sessionId, pending.toolName, pending.input, outcome.postHooks)
   if (outcome.type === 'mcp:response') handleMcpResponse(outcome.requestId, outcome.result)
   else handleMcpDenied(outcome.requestId, outcome.reason)
   return true

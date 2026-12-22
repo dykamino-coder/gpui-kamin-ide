@@ -27,7 +27,7 @@ export function ConnectorDetail({ server, onRemoved, onEdit }: Props): JSX.Eleme
   useEffect(() => {
     setStatusDot(null)
     setStatusText(null)
-  }, [serverId])
+  }, [serverId, server === '__builtin' ? undefined : server.status, server === '__builtin' ? undefined : server.onDemand])
 
   if (server === '__builtin') {
     return (
@@ -51,8 +51,9 @@ export function ConnectorDetail({ server, onRemoved, onEdit }: Props): JSX.Eleme
   }
 
   const sAny = server as any
-  const currentStatusDot = statusDot ?? (server.status === 'connecting' ? 'testing' : server.status)
-  const currentStatusText = statusText ?? (
+  const currentStatusDot = statusDot ?? (server.onDemand ? 'onDemand' : server.status)
+  const currentStatusText = statusText ?? (server.onDemand
+    ? 'On demand · Starts automatically when you use a tool' :
     server.status === 'connecting' ? 'testing...' : `${server.status}${server.error ? ` — ${server.error}` : ''}`
   )
 
@@ -108,7 +109,7 @@ export function ConnectorDetail({ server, onRemoved, onEdit }: Props): JSX.Eleme
 
         <div class={styles.meta} style="margin-top:8px;">
           <ConnectorStatusDot status={currentStatusDot as any} />
-          <span>{currentStatusText}</span>
+          <span role="status">{currentStatusText}</span>
         </div>
       </div>
 

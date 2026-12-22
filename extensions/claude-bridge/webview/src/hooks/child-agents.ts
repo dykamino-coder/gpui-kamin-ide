@@ -1,7 +1,7 @@
-import { tabAgentTrees, type AgentTreeState, type SubagentTileState } from '../signals/agents'
+import { tabAgentTrees, type AgentInfo, type AgentTreeState, type SubagentTileState } from '../signals/agents'
 import type { ChildAgentRecord } from '../signals/agent-tree-types'
 import { agentOfTranscript, createAgentTree, parseAgentEntriesInto, scheduleCleanup, touchAgentAlive } from './useAgentTree'
-import { childJournalModel } from '../../../packages/agent-journal/model'
+import { childJournalModel } from '@kamin/bridge-agent-journal/model'
 
 type Row = { type?: string; message?: { model?: unknown; content?: unknown; [key: string]: unknown }; [key: string]: unknown }
 type Block = { type?: string; name?: string; id?: string; tool_use_id?: string; text?: string }
@@ -70,10 +70,21 @@ export function adoptChildIndex(tree: AgentTreeState, records: readonly ChildAge
     const model = record.model ? [{ type: 'assistant', message: { model: record.model } }] : []
     changed = adoptChildTranscript(tree, { name: record.id, fileId: record.id, call: record.call }, [...model, ...((record.rows ?? []) as Row[])]) || changed
     const ended = record.state in ENDED ? ENDED[record.state as keyof typeof ENDED] : undefined
-    if (agent && ended && agent.status === 'running') { agent.status = ended; changed = true }
+    if (agent && ended && agent.status === 'running') { agent.status = ended; if (record.endReason) agent.endReason = record.endReason; changed = true }
     if (agent && record.type && !agent.agentType) { agent.agentType = record.type; changed = true }
   }
   return changed
+}
+
+/** The finished agents of the server's bounded index (the session's spawns and
+ *  their child records), for the agents the live tree no longer holds. */
+export function archivedAgents(rows: readonly unknown[] | undefined, childAgents: readonly ChildAgentRecord[] | undefined): AgentInfo[] {
+  if (!rows?.length) return []
+  const snapshot = createAgentTree()
+  parseAgentEntriesInto(snapshot, rows as Row[])
+  if (childAgents) adoptChildIndex(snapshot, childAgents) // finished children at any depth
+  // A receipt alone cannot prove the child is still running after a restart.
+  return [...snapshot.pendingAgentCalls.values()].filter(agent => agent.status !== 'running').reverse()
 }
 
 /** The server's child index changed: the live tree adopts it. */

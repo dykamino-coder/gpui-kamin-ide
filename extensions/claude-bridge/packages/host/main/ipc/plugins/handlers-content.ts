@@ -6,6 +6,7 @@ import path from 'path'
 import fs from 'fs'
 import os from 'os'
 import { countPluginContents, listPluginContents } from './content-scan'
+import { findPluginManifest, findMarketplaceFile } from '../../plugins/manifest-file'
 
 export function registerContentHandlers(): void {
   ipcMain.handle('plugins:get-contents', (_event: IpcMainInvokeEvent, pluginDir: string) => {
@@ -39,7 +40,7 @@ export function registerContentHandlers(): void {
           let rawDeps: unknown = null
           if (entry?.installPath) {
             try {
-              const pj = path.join(entry.installPath, '.claude-plugin', 'plugin.json')
+              const pj = findPluginManifest(entry.installPath)?.file ?? ''
               if (fs.existsSync(pj)) {
                 const manifest = JSON.parse(fs.readFileSync(pj, 'utf-8'))
                 description = manifest.description || ''
@@ -48,7 +49,7 @@ export function registerContentHandlers(): void {
             } catch {}
             if (!description && marketplace) {
               try {
-                const mktJson = path.join(os.homedir(), '.claude', 'plugins', 'marketplaces', marketplace, '.claude-plugin', 'marketplace.json')
+                const mktJson = findMarketplaceFile(path.join(os.homedir(), '.claude', 'plugins', 'marketplaces', marketplace)) ?? ''
                 if (fs.existsSync(mktJson)) {
                   const mkt = JSON.parse(fs.readFileSync(mktJson, 'utf-8'))
                   const found = mkt.plugins?.find((p: any) => p.name === name)

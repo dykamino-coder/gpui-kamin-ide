@@ -6,6 +6,7 @@ import { MCP_ELICITATION_TIMEOUT_MS, noteMcpActivity } from './transports/reques
 import { callerOf } from './elicitation-callers'
 import { exposedToolName } from './content-catalog'
 import { relayToTab, type RelayAnswer } from '../ws/session-socket'
+import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
 
 export const CANCELLED = Symbol('cancelled MCP request')
 
@@ -58,7 +59,7 @@ export function elicit(ctx: MessageHandlerCtx, serverId: string, state: McpServe
       relay.abort()
       if (detach) {
         try { detach() } catch { /* host closed */ }
-        try { ctx.window.webContents.send('mcp-elicitation-resolved', requestId) } catch { /* view closed */ }
+        try { emitPageEvent(ctx.window.webContents, 'mcp-elicitation-resolved', requestId) } catch { /* view closed */ }
       }
       if (value !== CANCELLED) noteMcpActivity(state)
       resolve(value)
@@ -82,7 +83,7 @@ export function elicit(ctx: MessageHandlerCtx, serverId: string, state: McpServe
       detach = () => ipcMain.removeListener(channel, listener)
       timer = setTimeout(dismiss, MCP_ELICITATION_TIMEOUT_MS)
       timer.unref?.()
-      ctx.window.webContents.send('mcp-elicitation-request', {
+      emitPageEvent(ctx.window.webContents, 'mcp-elicitation-request', {
         requestId, serverId, serverName: state.config.name,
         message: msg.params?.message, requestedSchema: msg.params?.requestedSchema,
       })

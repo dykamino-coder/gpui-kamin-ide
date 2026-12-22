@@ -29,7 +29,7 @@ import { registerDraftsIPC, type NativeDrafts } from "./main/ipc/drafts"
 import { acceptSent, bindSentDrafts } from "./main/sent-draft"
 import { NativeSubmissions } from "./main/native-submissions"
 import type { SubmissionStorage } from "./submission-state"
-import type { DeliveryScope, HostFrame } from "@kamin/bridge-contracts/workspace-protocol"
+import { invokeReply, type DeliveryScope, type HostFrame, type InvokeOutcome } from "@kamin/bridge-contracts/workspace-protocol"
 import { ViewOutbox } from "./view-outbox"
 import { CONSOLE_OUTPUT, ViewFrames } from "./view-frames"
 import { catchUp } from "./catch-up"
@@ -357,7 +357,11 @@ export class BridgeHost {
     ipcMain.handle('submission:draft', (_event: unknown, tabId: unknown, id: unknown) =>
       typeof tabId === 'string' && typeof id === 'string' ? submissions.submissionDraft(tabId, id) ?? null : null)
     registerSkillsAgentsIPC({ getTabManager: () => this.tabManager, getUserCwd })
-    registerHooksIPC({ configStore: this.configStore })
+    const getProjectPaths = () => {
+      const cwd = getUserCwd()
+      return [...this.tabManager.getDistinctCwds(), ...(cwd ? [cwd] : [])]
+    }
+    registerHooksIPC({ configStore: this.configStore, getProjectPaths })
     registerMcpIPC({
       getMcpServerManager: () => this.mcpManager,
       openUrlInBrowser: async (url: string) => { if (await vscode.env.openExternal(vscode.Uri.parse(url)) === false) throw new Error('Authorization page was not opened') },
@@ -415,19 +419,15 @@ export class BridgeHost {
     this.cancelMarketplaceStartup = registerMarketplaceIPC(() => this.sink, reloadPlugins)
     this.releaseLogs = registerLogsIPC(this.sink)
     registerSyncIPC({
-      configStore: this.configStore, storageDir: context.globalStorageUri.fsPath, notices: !!opts.ownMachine,
-      getProjectPaths: () => {
-        const cwd = getUserCwd()
-        return [...this.tabManager.getDistinctCwds(), ...(cwd ? [cwd] : [])]
-      },
+      configStore: this.configStore, getProjectPaths, storageDir: context.globalStorageUri.fsPath, notices: !!opts.ownMachine,
     })
     registerCoreIpc(context, this.configStore, this.tabManager)
 
-    // Feed external MCP tool schemas into every session at create/auth, and
-    // re-register on all authenticated connections when the server set changes.
+    // Feed external MCP tool schemas into every session at create/auth, and re-register on all authenticated connections when the server set changes.
     const buildPayload = () => this.mcpManager.getExternalToolSchemas().map(s => ({
       name: s.name, description: s.description, inputSchema: s.inputSchema,
     }))
+    const startReports = () => this.mcpManager.getServers().flatMap(s => (s.enabled && s.start ? [s.start] : []))
     const sendMcpCatalog = (connection: ConnectionManager): void => {
       const catalog = this.mcpManager.getExternalContentCatalog()
       connection.sendRaw({ type: "mcp:register-external-content", ...catalog })
@@ -459,8 +459,8 @@ export class BridgeHost {
         }
         break
       }
-      const schemas = buildPayload()
-      if (schemas.length > 0) connection.sendRaw({ type: "mcp:register-external-tools", tools: schemas })
+      // Always, with no tools too: the server tells "no servers" from "a server failed" by `servers` (start-report.ts).
+      connection.sendRaw({ type: "mcp:register-external-tools", tools: buildPayload(), servers: startReports() })
       sendMcpCatalog(connection)
     }
     this.mcpManager.onToolsChanged = () => {
@@ -468,7 +468,7 @@ export class BridgeHost {
       for (const tab of this.tabManager.listTabs()) {
         const conn = this.tabManager.getConnection(tab.id)
         if (conn && conn.getExtendedState().status === "authenticated") {
-          conn.sendRaw({ type: "mcp:register-external-tools", tools })
+          conn.sendRaw({ type: "mcp:register-external-tools", tools, servers: startReports() })
           sendMcpCatalog(conn)
         }
       }
@@ -1033,13 +1033,13 @@ export class BridgeHost {
       const trace = this.invokeDiagnostics.begin(source, msg.id, msg.channel, msg.generation)
       const ticket = this.deferredReplies.reserve(source, msg.generation, msg.id)
       if (!ticket) {
-        await trace.reply(() => this.sendTo(source, { kind: 'invoke-reply', id: msg.id, generation: msg.generation,
-          ok: false, errorCode: 'INVOKE_CAPACITY', error: 'Invoke rejected before execution: document, request ID or capacity unavailable' }))
+        await trace.reply(() => this.sendTo(source, invokeReply(msg, {
+          ok: false, errorCode: 'INVOKE_CAPACITY', error: 'Invoke rejected before execution: document, request ID or capacity unavailable' })))
         return
       }
-      const reply = async (frame: Record<string, unknown>): Promise<void> => {
+      const reply = async (frame: InvokeOutcome): Promise<void> => {
         if (!this.deferredReplies.isCurrent(source, ticket)) return
-        const full = { kind: "invoke-reply", id: msg.id, generation: msg.generation, ...frame }
+        const full = invokeReply(msg, frame)
         const outcome = await trace.reply(() => this.sendTo(source, full))
         // Refused by a hidden view: the requesting page is alive and waits for
         // this answer, so hold it until the view is shown (see DeferredReplies).

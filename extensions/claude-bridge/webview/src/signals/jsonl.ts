@@ -1,3 +1,4 @@
+import { TranscriptDiagnostics, diagnosticRow } from '@kamin/bridge-client/session/transcript-diagnostics'
 import { isMainChatUserEntry } from '../lib/transcript-roles'
 import { completedReplays } from './tab-load'
 import { PendingHistory } from '@kamin/bridge-client/session/pending-history'
@@ -113,60 +114,25 @@ export function setArchivedView(tabId: string, ts: string | null, toTs = ''): vo
 }
 export const archivedViewTs = (tabId: string) => archivedRange(tabId)?.fromTs
 
-// ── #78 delivery diagnostic ──────────────────────────────────────────────
-// A capped ring of entries the store DROPPED (dedup) — so "message showed in
-// the console but not the chat" can be root-caused: the header bug button dumps
-// this + the current store, and the dropped row + reason are right there.
-interface DiagRec { t: number; reason: string; uuid?: string; ord?: number; msgId?: string; type?: string; role?: string; preview?: string }
-const diagLog: DiagRec[] = []
-const DIAG_CAP = 800
-function entryPreview(e: JsonlEntryData): string {
-  const c = e.message?.content as unknown
-  if (typeof c === 'string') return c.slice(0, 80)
-  if (Array.isArray(c)) {
-    const t = c.find((b) => (b as { type?: string })?.type === 'text') as { text?: string } | undefined
-    if (t?.text) return t.text.slice(0, 80)
-  }
-  return ''
-}
-function logDrop(reason: string, e: JsonlEntryData): void {
-  diagLog.push({
-    t: Date.now(), reason,
-    uuid: e.uuid, ord: (e as { _ord?: number })._ord,
-    msgId: e.message?.id, type: e.type,
-    role: (e.message as { role?: string } | undefined)?.role,
-    preview: entryPreview(e),
-  })
-  if (diagLog.length > DIAG_CAP) diagLog.splice(0, diagLog.length - DIAG_CAP)
-}
+const diagnostics = new TranscriptDiagnostics()
 
-/** Snapshot for the #78 diagnostic button: the current chat store (row
- *  summaries) + the recent drop log. Copy it when a message shows in the
- *  console but not the chat — the dropped row + reason pinpoint the cause. */
-export function collectSessionDiag(tabId: string): unknown {
+/** The parent chain and visibility flags let a report explain a blank chat. */
+export function collectSessionDiag(tabId: string) {
   const entries = jsonlEntriesByTab.value.get(tabId) ?? []
   return {
     ts: new Date().toISOString(),
     tabId,
     storeCount: entries.length,
     seenUuids: jsonlSeenUuidsByTab.value.get(tabId)?.size ?? 0,
-    store: entries.map((e) => ({
-      uuid: e.uuid, ord: (e as { _ord?: number })._ord, type: e.type,
-      // parentUuid + these flags are what make the dump ANSWER a blank chat
-      // instead of hinting at one: the viewer hides a user/assistant row when
-      // the parentUuid chain walk (computeChainUuids) doesn't reach it, and
-      // without the parent links a dump can't replay that walk offline. A real
-      // "chat is empty but the store has 16k entries" report cost a whole
-      // investigation that ended at "I can't tell from this dump".
-      parentUuid: (e as { parentUuid?: string }).parentUuid ?? null,
-      isSidechain: (e as { isSidechain?: boolean }).isSidechain ?? false,
-      isMeta: (e as { isMeta?: boolean }).isMeta ?? false,
-      subtype: (e as { subtype?: string }).subtype,
-      role: (e.message as { role?: string } | undefined)?.role,
-      msgId: e.message?.id, streaming: e.__streaming !== undefined,
-      preview: entryPreview(e),
+    store: entries.map(e => ({
+      ...diagnosticRow(e),
+      parentUuid: e.parentUuid ?? null,
+      isSidechain: e.isSidechain ?? false,
+      isMeta: e.isMeta ?? false,
+      subtype: e.subtype,
+      streaming: e.__streaming !== undefined,
     })),
-    drops: diagLog.slice(-400),
+    drops: diagnostics.snapshot(tabId),
   }
 }
 
@@ -470,7 +436,7 @@ function foldHeldParts(stub: JsonlEntryData): JsonlEntryData | null {
 
 /** One tab's stubs at `now`: which still stream, which stalled with text on
  *  screen, and the rows without the orphans (only when one went). */
-function sweepTabStubs(entries: JsonlEntryData[], now: number): { kept?: JsonlEntryData[]; streaming: boolean; stalled: boolean } {
+function sweepTabStubs(tabId: string, entries: JsonlEntryData[], now: number): { kept?: JsonlEntryData[]; streaming: boolean; stalled: boolean } {
   let streaming = false
   let stalled = false
   let kept: JsonlEntryData[] | undefined
@@ -490,7 +456,7 @@ function sweepTabStubs(entries: JsonlEntryData[], now: number): { kept?: JsonlEn
       else {
         // #78 telemetry: record WHY a streamed bubble was dropped so the next
         // "streamed then vanished" report is root-caused from the bug-dump.
-        logDrop(stubHasContent(e) ? 'orphan-stub-superseded' : 'orphan-stub-empty', e)
+        diagnostics.record(tabId, stubHasContent(e) ? 'orphan-stub-superseded' : 'orphan-stub-empty', e)
         // Canonical rows held under the stub are real transcript rows: they stay.
         out = foldHeldParts(e)
       }
@@ -504,7 +470,7 @@ function sweepTabStubs(entries: JsonlEntryData[], now: number): { kept?: JsonlEn
 function settleStubsOf(tabId: string, now: number, nextMap: Map<string, JsonlEntryData[]>): boolean {
   const entries = nextMap.get(tabId)
   if (!entries) { streamingStubTabs.delete(tabId); stalledStubTabs.delete(tabId); return false }
-  const { kept, streaming, stalled } = sweepTabStubs(entries, now)
+  const { kept, streaming, stalled } = sweepTabStubs(tabId, entries, now)
   if (!streaming) streamingStubTabs.delete(tabId)
   if (stalled) stalledStubTabs.add(tabId)
   else stalledStubTabs.delete(tabId)
@@ -589,12 +555,12 @@ function ingestEntries(tabId: string, entries: JsonlEntryData[], ofShownWindow: 
     // `_ord` is re-tagged on every server replay, so it is only the fallback
     // for a row that has no position.
     if (e.uuid) {
-      if (seen.has(e.uuid)) { logDrop('uuid-dup', e); continue }
+      if (seen.has(e.uuid)) { diagnostics.record(tabId, 'uuid-dup', e); continue }
       seen.add(e.uuid)
     } else {
       const key = rowKey(e)
       if (key !== undefined) {
-        if (keySeen.has(key)) { logDrop(key.startsWith('p') ? 'pos-dup' : 'ord-dup', e); continue }
+        if (keySeen.has(key)) { diagnostics.record(tabId, key.startsWith('p') ? 'pos-dup' : 'ord-dup', e); continue }
         keySeen.add(key)
       }
     }
@@ -707,6 +673,7 @@ export function getJsonlGeneration(tabId: string): number {
 }
 
 export function clearJsonlEntries(tabId: string): void {
+  diagnostics.clear(tabId)
   clearTaskProjection(tabId)
   completedReplays.delete(tabId)
   clearThinkingExpanded(tabId)

@@ -6,6 +6,8 @@ import { parseNavigationDraft, type NavigationDraft } from '@kamin/bridge-submis
 import { parseSubmissionContext, type SubmissionContext } from '../types/submission'
 import { rememberAttachments } from '../conversation/submission-attachments'
 import { inputBudget, releasesInput } from './session-input-budget'
+import { publishSessionTitle } from './session-title-publication'
+import { titleSnippet } from './session-title'
 
 interface Entry {
   text: string
@@ -121,14 +123,21 @@ export function publishSubmission(session: PtySession, receipt: PublishedSubmiss
   // A receipt past `sending` means the message has left Bridge's hands.
   if (releasesInput(receipt)) inputBudget(session).settle(id)
   const entry = entries(session).get(id)!
+  if (!receipt.rejected && (receipt.state === 'sending' || receipt.state === 'read')) {
+    const title = titleSnippet(entry.original?.text ?? entry.text)
+    if (title) publishSessionTitle(session, title, 'prompt')
+  }
   if (entry.recordedUuid && receipt.state === 'read' && !receipt.rejected)
     receipt = { ...receipt, uuid: entry.recordedUuid, committed: true }
   if (receipt.committed && !receipt.rejected) rememberSubmissionAttachments(session, entry)
   // A refused message goes back to a composer. The view that sent it may be
   // gone (reloaded, another window), so the refusal itself carries the draft.
   const restore = receipt.rejected ? parseNavigationDraft(entry.original) : undefined
+  // Delivered into the running turn: every later receipt of that delivery says so.
+  const cutIn = receipt.cutIn || (receipt.state !== 'queued' && !receipt.rejected && entry.receipt?.cutIn)
   entry.receipt = {
     ...receipt,
+    ...(cutIn ? { cutIn: true } : {}),
     actions: receipt.actions ?? (receipt.state === 'uncertain' && !receipt.committed ? ['dismiss'] : []),
     text: entry.text,
     ...(restore ? { restore } : {}),

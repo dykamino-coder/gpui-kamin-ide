@@ -6,7 +6,6 @@ import { LiveLoopWarning, LoopWarning } from './LoopWarning'
 const fixture = vi.hoisted(() => ({
   states: [] as unknown[],
   cursor: 0,
-  effects: [] as Array<() => void | (() => void)>,
   observations: new Map<string, unknown>(),
   live: new Set<string>(),
   waiting: new Map<string, boolean>(),
@@ -26,9 +25,6 @@ vi.mock('preact/hooks', () => ({
         fixture.states[index] = typeof value === 'function' ? value(fixture.states[index]) : value
       },
     ]
-  },
-  useEffect: (effect: () => void | (() => void)) => {
-    fixture.effects.push(effect)
   },
 }))
 vi.mock('../../signals/loop-observation', () => ({
@@ -106,7 +102,6 @@ beforeEach(() => {
   sendMessage.mockClear()
   fixture.states = []
   fixture.cursor = 0
-  fixture.effects = []
   fixture.live = new Set(['tab'])
   fixture.waiting = new Map()
   fixture.widgets = []
@@ -137,15 +132,22 @@ it('connects the shipped chat notice to the selected tab state without subscribi
   expect(LiveLoopWarning({ bridge, tabId: 'tab' }).props).toMatchObject({ connected: false, working: false })
 })
 
-it('renders a polite inline notice and timer without sending input or interrupting', () => {
+it('stays quiet on a long turn with many different calls', () => {
+  fixture.observations.set('tab', {
+    current: { key: 'turn', startedAt: 1_700_000_000_000, toolCalls: 100, repeatedCalls: 1, repeatedErrors: 0 },
+    baseline: { samples: 10, toolCalls: 2, durationMs: 1000 },
+  })
+  expect(render()).toBeNull()
+  expect(interrupt).not.toHaveBeenCalled()
+})
+
+it('renders a polite inline notice without a timer, without sending input or interrupting', () => {
   const notice = render()
   expect(notice?.props.role).toBe('status')
   expect(notice?.props['aria-live']).toBe('polite')
-  const cleanup = fixture.effects[0]()
   vi.advanceTimersByTime(60_000)
   expect(interrupt).not.toHaveBeenCalled()
   expect(sendMessage).not.toHaveBeenCalled()
-  if (typeof cleanup === 'function') cleanup()
   expect(vi.getTimerCount()).toBe(0)
 })
 it('interrupts exactly the selected tab only after a user clicks Interrupt', () => {

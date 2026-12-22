@@ -9,7 +9,7 @@ import { settleQuestion } from '../../signals/widgets'
 import { useBridge } from '../../hooks/useBridge'
 import { WidgetHeader } from './WidgetHeader'
 import { WidgetBody } from './WidgetBody'
-import { schemaAnswer } from './schema-answer'
+import { schemaAnswer, schemaDefault, schemaField } from './schema-answer'
 import { WidgetSchemaField } from './WidgetSchemaField'
 import { WidgetActions } from './WidgetActions'
 import { WidgetButton } from './WidgetButton'
@@ -64,22 +64,11 @@ export function McpElicitationWidget({ data }: { data: McpElicitationData }) {
         <div class="widget-message">{data.message || 'The MCP server is requesting input'}</div>
 
         {properties && fieldKeys.map((key) => {
-          const propSchema = properties[key]
-          let fieldType: 'text' | 'enum' | 'boolean' = 'text'
-          let options: string[] | undefined
-          if (propSchema.enum && Array.isArray(propSchema.enum)) {
-            fieldType = 'enum'
-            options = propSchema.enum.map(String)
-          } else if (propSchema.type === 'boolean') {
-            fieldType = 'boolean'
-          }
           return (
             <WidgetSchemaField
               key={key}
-              label={propSchema.description || key}
-              type={fieldType}
-              options={options}
-              value={fieldValues.value[key] ?? ''}
+              {...schemaField(key, properties[key])}
+              value={fieldValues.value[key] ?? schemaDefault(properties[key])}
               onChange={val => { fieldValues.value = { ...fieldValues.value, [key]: val } }}
             />
           )

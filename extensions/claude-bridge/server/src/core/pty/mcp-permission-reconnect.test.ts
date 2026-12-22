@@ -6,12 +6,8 @@ import { checkMcpPermission } from './mcp-permission'
 import { client, setup, sid } from './permission-test-client.test-support'
 import { runPlanModeTool } from './plan-mode-gateway'
 import type { EngineDriver } from './engine-driver'
-import {
-  handleMcpResponse,
-  redeliverCallsMissingFromReport,
-  rejectPendingForSession,
-  sendMcpCall,
-} from './session-mcp-call'
+import { handleMcpResponse, rejectPendingForSession, sendMcpCall } from './session-mcp-call'
+import { reconcileReportedCalls } from './mcp-call-report'
 
 vi.mock('../hooks/audit-log', () => ({ appendExecution: vi.fn() }))
 
@@ -30,7 +26,7 @@ it.each(['codex', 'antigravity'] as const)(
     expect(frames.at(-1).ask).toBe(true)
     const replacement = client('', 2)
     session.ws = replacement.ws as unknown as typeof session.ws
-    redeliverCallsMissingFromReport(session, new Set())
+    reconcileReportedCalls(session, new Set(), undefined)
     await checkMcpPermission(session, 'req')
     handleMcpResponse('req', 'denied')
     await result
@@ -48,7 +44,7 @@ it('a late result cannot silence a new delivery or repeat a check on the same so
   const old = checkMcpPermission(session, 'req')
   const replacement = client()
   session.ws = replacement.ws as unknown as typeof session.ws
-  redeliverCallsMissingFromReport(session, new Set())
+  reconcileReportedCalls(session, new Set(), undefined)
   await Promise.all([old, checkMcpPermission(session, 'req'), checkMcpPermission(session, 'req')])
   handleMcpResponse('req', 'done')
   await result
@@ -62,7 +58,7 @@ it('does not transfer permission for an ID the new socket never received', async
   const result = sendMcpCall(session, 'Write', {}, undefined, 'req')
   const replacement = client()
   session.ws = replacement.ws as unknown as typeof session.ws
-  redeliverCallsMissingFromReport(session, new Set(['req']))
+  reconcileReportedCalls(session, new Set(['req']), undefined)
   await checkMcpPermission(session, 'req')
   handleMcpResponse('req', 'done')
   await result

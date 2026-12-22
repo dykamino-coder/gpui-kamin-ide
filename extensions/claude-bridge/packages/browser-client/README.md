@@ -73,7 +73,7 @@ client.submitPrompt(tab, 'Build a landing page with a form')
 | `preview.fetchState()`, `preview.unmount()` | `GET /preview/state`, `POST /preview/unmount` |
 
 Channel names and argument shapes for the raw methods are the tables in
-`webview/src/lib/bridge-channels.ts` of the source repository. Types `Tab`,
+`packages/contracts/page-channels.ts` and `page-events.ts` of the source repository. Types `Tab`,
 `JsonlEntry`, `JsonlStatus`, `PreviewState`, `McpServer`, `Skill`, `InstalledPlugin`,
 `HookEntry` and the other types of these signatures are exported from the
 package; do not import engine paths.
@@ -348,3 +348,7 @@ npm --prefix extensions/claude-bridge/browser-client test
 npm --prefix extensions/claude-bridge/browser-client run build      # dist/*.js and generated dist/*.d.ts
 npm --prefix extensions/claude-bridge/browser-client run pack:client
 ```
+
+## Footprint
+
+Packed size, cold import time and the size of earlier releases: [client README, Footprint](../client/README.md#footprint).

@@ -19,6 +19,7 @@
 // ============================================================================
 
 import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
+import { agyAccountCommand } from './antigravity-admin-command'
 import { shellCommand, type EngineAccountDriver, type EngineTerminalLaunch } from './admin-driver'
 import type { EngineAdminDriver } from './admin-driver'
 import { claudeCardDriver, codexCardDriver, antigravityCardDriver } from './card-drivers'
@@ -145,7 +146,6 @@ const AGY_TERMINAL = `mkdir -p "$BRIDGE_ANTIGRAVITY_HOME/.gemini/antigravity-cli
 export const AGY_PROMPT_READY = 'for shortcuts'
 // agy 1.5.20 in the Bridge image showed its prompt 0.8–1.6 s after the console
 // opened (first launch of the server included); the wait allows ten times that.
-// The same limit bounds agy's `authenticating` state (pty/antigravity-launch.ts).
 export const AGY_STARTUP_TIMEOUT_MS = 15_000
 const agyTypes = (text: string) => ({ ready: AGY_PROMPT_READY, text, timeoutMs: AGY_STARTUP_TIMEOUT_MS })
 const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { readonly id: K } } = {
@@ -326,9 +326,9 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
       resume: shellCommand(`${AGY_TERMINAL} --continue`),
       models: shellCommand(`${AGY_TERMINAL} models`),
       usage: shellCommand(AGY_TERMINAL, agyTypes('/usage')),
-      login: shellCommand(`${AGY_TERMINAL} login --no-browser`),
-      logout: shellCommand(`${AGY_TERMINAL} logout`),
-      status: shellCommand(`${AGY_TERMINAL} login --status`),
+      login: agyAccountCommand(`${AGY_TERMINAL} login --no-browser`, 'login'),
+      logout: agyAccountCommand(`${AGY_TERMINAL} logout`, 'logout'),
+      status: agyAccountCommand(`${AGY_TERMINAL} login --status`, 'status'),
     },
     accountSource: null,
     // Gemini models at Gemini API list prices, Claude models at Anthropic's

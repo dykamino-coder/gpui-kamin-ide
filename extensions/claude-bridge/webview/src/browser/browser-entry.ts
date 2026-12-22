@@ -5,6 +5,9 @@ import { hostAddresses } from '@kamin/bridge-browser-client/address'
 import './browser.css'
 import { installBrowserEffects } from './browser-effects'
 import { installPreviewPanel } from './preview-panel'
+import { workspaceHttp } from '@kamin/bridge-browser-client/workspace-http'
+
+const workspace = workspaceHttp()
 
 // Authentication precedes importing the shared renderer: module initialization
 // reads the API and starts version requests. No token enters renderer state.
@@ -38,11 +41,8 @@ function locked(text: string, login = false): void {
   form.hidden = !login
 }
 
-async function session(): Promise<boolean> {
-  const response = await fetch('/auth/session', { credentials: 'same-origin', cache: 'no-store' })
-  if (!response.ok) throw new Error('Session unavailable')
-  const data = await response.json() as { authenticated?: unknown }
-  return data.authenticated === true
+function session(): Promise<boolean> {
+  return workspace.signedIn()
 }
 
 function connection(state: ConnectionState): void {
@@ -92,6 +92,9 @@ function start(): void {
   const socket = createBrowserSocket({ url: url.href, fileViewIdentity: sessionStorageIdentity(url), onState(state) {
     online = state === 'connected'
     connection(state)
+  }, onWireRefused(refusal) {
+    // This page and the workspace host do not speak one wire: say which to update.
+    locked(refusal.message)
   } })
   transport = socket
   installBrowserApi(socket)
@@ -103,15 +106,12 @@ function start(): void {
 form.addEventListener('submit', event => {
   event.preventDefault()
   submit.disabled = true
-  // Clear the field immediately. Keep the value only in this request body.
-  const body = JSON.stringify({ token: token.value })
+  // Clear the field immediately. Keep the value only in this request.
+  const value = token.value
   token.value = ''
-  void fetch('/auth/login', {
-    method: 'POST', credentials: 'same-origin', cache: 'no-store',
-    headers: { 'Content-Type': 'application/json' }, body,
-  }).then(response => {
-    if (!response.ok) {
-      locked(response.status === 429 ? 'Too many attempts. Try again later.' : 'Sign-in failed.', true)
+  void workspace.login(value).then(outcome => {
+    if (outcome !== 'signed-in') {
+      locked(outcome === 'throttled' ? 'Too many attempts. Try again later.' : 'Sign-in failed.', true)
       return
     }
     // Fresh module state and document generation after reauthentication.
@@ -122,8 +122,7 @@ form.addEventListener('submit', event => {
 
 logout.addEventListener('click', () => {
   logout.disabled = true
-  void fetch('/auth/logout', { method: 'POST', credentials: 'same-origin' }).then(response => {
-    if (!response.ok) throw new Error('Sign-out failed')
+  void workspace.logout().then(() => {
     transport?.dispose()
     location.reload()
   }).catch(() => {

@@ -1,4 +1,5 @@
 // Reuse possession of the upstream Bridge token; keep browser sessions opaque.
+import { BridgeHttp } from '@kamin/bridge-client/http'
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import fs from 'node:fs'
 import { privateRead, privateWrite } from './credentials.js'
@@ -42,24 +43,9 @@ export function serverTokenResolver(serverUrl: string): ResolveToken {
     throw new Error('Invalid Bridge server URL')
   }
   base.protocol = base.protocol === 'wss:' || base.protocol === 'https:' ? 'https:' : 'http:'
-  base.pathname = '/api/dashboard/tokens/resolve'
-  base.search = ''
-  base.hash = ''
-  return async token => {
-    // Network errors and the timeout throw: the server could not answer.
-    const response = await fetch(base, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ token }),
-      redirect: 'manual',
-      signal: AbortSignal.timeout(5000),
-    })
-    // A redirect or a refusal is the server's answer about this token.
-    if (response.status >= 300 && response.status < 500) return null
-    if (!response.ok) throw new Error(`Bridge server answered ${response.status}`)
-    const result = await response.json().catch(() => null) as { id?: unknown } | null
-    return typeof result?.id === 'string' && result.id ? { id: result.id } : null
-  }
+  const http = new BridgeHttp(base.origin, undefined, { timeoutMs: 5000 })
+  // A refusal is null; no answer or a server failure throws (not a revocation).
+  return token => http.resolveToken(token)
 }
 
 /** Built-in policy: possession of the workspace's own Bridge token. */

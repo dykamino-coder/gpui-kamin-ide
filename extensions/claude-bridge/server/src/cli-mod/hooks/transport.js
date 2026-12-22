@@ -4,6 +4,7 @@
 // handler on every transcript append would cost each tool call (session.append).
 import { createInputDelivery, enqueueInput, advanceInput } from './input-delivery.js'
 import { CLI_MOD_VERSION } from './version.js'
+import { moduleRequest, readModuleAnswer } from './protocol.js'
 /** @typedef {{id: number, rejected?: boolean}} Ack */
 /** @typedef {{turnId: string | null}} Turn */
 /** @typedef {{turnId: string | null, active: boolean, polling: boolean, waiting: boolean, reporting: boolean, emptyPolls: number, socketPath: string, session: string, instance: string, version: string, acks: Ack[], turns: Turn[], inputEvents: {id: number, state: string, sequence?: number}[], inputObservations: {sequence: number, state: string}[], inputDelivery: ReturnType<typeof createInputDelivery>, conditionEnabled: boolean, conditionSeen: string | null, conditionSequence: number, conditionAgents: Map<string, Set<{agentId?: string}>>, conditionLocal: {marker?: string, value: string} | null}} State */
@@ -16,23 +17,14 @@ export async function exchange($, state, route, wait = false, recover = true) {
   const inputObservations = state.inputObservations.splice(0)
   try {
     const request = (path) =>
-      $.http.fetch(`http://bridge${path}`, {
-        socketPath: state.socketPath,
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          protocol: 1,
-          session: state.session,
-          instance: state.instance,
-          version: state.version,
-          turnId: state.turnId,
-          acks,
-          turns,
-          inputEvents,
-          inputObservations,
-          // The server holds an idle poll open until a command arrives (long poll).
-          ...(wait && path === '/poll' ? { wait: true } : {}),
-        }),
+      moduleRequest($, state, path, {
+        turnId: state.turnId,
+        acks,
+        turns,
+        inputEvents,
+        inputObservations,
+        // The server holds an idle poll open until a command arrives (long poll).
+        ...(wait && path === '/poll' ? { wait: true } : {}),
       })
     const response = await request(route)
     if (response.status === 409 && route !== '/hello' && recover) {
@@ -46,7 +38,7 @@ export async function exchange($, state, route, wait = false, recover = true) {
       return await exchange($, state, route, wait, false)
     }
     if (!response.ok) throw new Error('Bridge transport unavailable')
-    return JSON.parse(response.text)
+    return readModuleAnswer(response)
   } catch (error) {
     state.acks.unshift(...acks)
     state.turns.unshift(...turns)

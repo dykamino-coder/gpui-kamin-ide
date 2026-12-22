@@ -136,15 +136,19 @@ export function AssistantEntry({ entry: row, toolResults }: AssistantEntryProps)
     : modelName?.startsWith('gemini-') ? 'antigravity' : undefined)
 
   return (
-    <div class="jsonl-entry jsonl-entry-assistant" style={cardStyle}>
-      <div class="entry-header">
+    <div class="jsonl-entry jsonl-entry-assistant assistant-message" style={cardStyle}>
+      <div class="entry-header assistant-caption">
         <span class="entry-role" style={`color:${roleColor}`}>
           <span class="entry-role-label" data-tooltip={modelName}>
-            <EngineIcon engine={engine} size={17} />
+            <span class="assistant-author-icon"><EngineIcon engine={engine} size={14} /></span>
             {entry.localCommand && (entry.localResponseTitle ?? 'CLI · Local command')}
           </span>
           {entry.timestamp && <JsonlTimestamp timestamp={entry.timestamp} />}
         </span>
+        <MessageActions
+          text={() => (text ?? assistantText(content)).trim() || (typeof content === 'string' ? content : JSON.stringify(content, null, 2))}
+          defaultName={`assistant-${entry.timestamp ?? Date.now()}.md`}
+        />
         {entry.isSidechain && (
           <span class="entry-sidechain">Subagent</span>
         )}
@@ -172,10 +176,6 @@ export function AssistantEntry({ entry: row, toolResults }: AssistantEntryProps)
             {badge.title}
           </span>
         )}
-        <MessageActions
-          text={() => (text ?? assistantText(content)).trim() || (typeof content === 'string' ? content : JSON.stringify(content, null, 2))}
-          defaultName={`assistant-${entry.timestamp ?? Date.now()}.md`}
-        />
       </div>
       {entry.localCommand && entry.navigation
         ? <NavigationPanel panel={entry.navigation} />

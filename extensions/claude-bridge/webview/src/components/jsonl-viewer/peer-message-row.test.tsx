@@ -28,7 +28,7 @@ it.each(Object.entries(ROWS))('draws a teammate %s as a teammate row, not a user
   for (const content of [text, [{ type: 'text', text }]]) {
     const entry = { type: 'user', uuid: 'peer', message: { role: 'user', content } } as JsonlEntryData
     const root = draw(entry)
-    expect(root.querySelector('.jsonl-entry-teammate')).not.toBeNull()
+    expect(root.querySelector('.service-entry')).not.toBeNull()
     expect(root.querySelector('.user-message')).toBeNull()
     expect(isMainChatUserEntry(entry)).toBe(false)
     act(() => render(null, root))

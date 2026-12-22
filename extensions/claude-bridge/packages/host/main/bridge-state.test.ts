@@ -75,7 +75,7 @@ describe('INC-2026-0111 profile-owned Bridge state', () => {
   it('uses one profile approval store for IPC, install review and sync snapshots', async () => {
     const hash = hashPluginHook('PreToolUse', 'Read', { type: 'command', command: 'synthetic-guard' })
     initBridgeState(profile('a'))
-    registerHooksIPC({ configStore: new ConfigStore(profile('a')) })
+    registerHooksIPC({ configStore: new ConfigStore(profile('a')), getProjectPaths: () => [] })
     expect(await invoke('hooks:set-plugin-approval', 'sample@local', [hash])).toMatchObject({ ok: true })
     expect(read(bridgeStatePath('plugin-hook-approvals.json'))['sample@local']).toContain(hash)
     expect(await getPendingHookApproval('sample@local', fixture.pluginRoot)).toBeNull()

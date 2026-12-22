@@ -6,7 +6,7 @@ import { useEffect, useRef } from 'preact/hooks'
 import { activeTabId } from '../../signals/tabs'
 import { chatAtBottom } from '../../signals/ui'
 import { rememberScroll, tabScrollMemory } from '../../signals/scroll-memory'
-import { captureAnchor, restoreAnchor } from './scroll-anchor'
+import { captureAnchor, restoreAnchor, type ScrollReader } from './scroll-anchor'
 
 // Distance (px) from the bottom still counted as "at bottom".
 const AT_BOTTOM_PX = 80
@@ -18,6 +18,7 @@ const UP_KEYS = new Set(['ArrowUp', 'PageUp', 'Home'])
 export const NEAR_TOP_PX = 400
 
 export interface ScrollPinHandle {
+  reader: { current: ScrollReader | null }
   containerRef: { current: HTMLDivElement | null }
   /** Scroll the chat surface to the bottom (manual override — re-arms stick). */
   scrollToBottom: () => void
@@ -30,6 +31,7 @@ export function useChatScrollPin(
   /** Which conversation segment of the tab is shown; '' when the caller has none. */
   viewKey = '',
 ): ScrollPinHandle {
+  const reader = useRef<ScrollReader | null>(null)
   const onNearTopRef = useRef(onNearTop)
   onNearTopRef.current = onNearTop
   const entriesLength = entries.length
@@ -179,8 +181,9 @@ export function useChatScrollPin(
       const id = tabRef.current
       if (id) {
         const rows = containerRef.current
-        const anchor = !stickRef.current && rows ? captureAnchor(h, rows) : null
-        rememberScroll(id, { scrollTop: top, atBottom: stickRef.current, anchor })
+        const sample = !stickRef.current && rows ? captureAnchor(h, rows) : null
+        rememberScroll(id, { scrollTop: top, atBottom: stickRef.current, anchor: sample?.anchor ?? null })
+        reader.current?.(sample, stickRef.current)
       }
     }
     h.addEventListener('scroll', onScroll, { passive: true })
@@ -243,5 +246,5 @@ export function useChatScrollPin(
     chatAtBottom.value = true
   }
 
-  return { containerRef, scrollToBottom }
+  return { containerRef, scrollToBottom, reader }
 }

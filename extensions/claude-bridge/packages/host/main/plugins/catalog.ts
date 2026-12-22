@@ -1,6 +1,6 @@
-import path from 'path'
 import { readKnownMarketplaces, type KnownMarketplaces } from '../marketplace/known-store'
 import { readJsonObject } from '../json-settings'
+import { findMarketplaceFile } from './manifest-file'
 
 type Entry = Record<string, any>
 interface Index {
@@ -23,7 +23,7 @@ export class PluginCatalog {
     const cached = this.indexes.get(market)
     if (cached) return cached
     const root = this.root(market)
-    const file = root ? readJsonObject(path.join(root, '.claude-plugin', 'marketplace.json')) : {}
+    const file = root ? readJsonObject(findMarketplaceFile(root) ?? '') : {}
     const entries = new Map<string, Entry>()
     for (const row of Array.isArray(file.plugins) ? file.plugins : []) {
       if (typeof row?.name === 'string' && !entries.has(row.name)) entries.set(row.name, row)

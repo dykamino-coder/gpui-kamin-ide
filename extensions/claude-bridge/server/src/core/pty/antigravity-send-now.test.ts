@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { antigravityInputGrammar } from './antigravity-permission-mode'
 import { PromptFooter } from './prompt-footer'
 import { CliSubmissions } from './cli-submissions'
@@ -58,7 +58,10 @@ function fixture() {
   })
   return f
 }
+// The offer itself, with Send now on request (cut-in off); the default is at the end.
+beforeEach(() => vi.stubEnv('CLAUDE_PROXY_DISABLE_SEND_CUT_IN', '1'))
 afterEach(() => {
+  vi.unstubAllEnvs()
   cleanups.splice(0).forEach((cleanup) => cleanup())
   vi.useRealTimers()
 })
@@ -87,6 +90,23 @@ it('updates advertised actions when only the complete busy footer is repainted',
   expect(f.footer.ready(0)).toBe(false)
 })
 
+it('keeps Send now on the first tool turn when output moves the confirmed editor down', async () => {
+  const f = fixture()
+  f.footer.screen.resize(120, 24)
+  await f.paint(frame('esc to cancel Gemini 4 Neon · low'))
+  f.queue.submit('queued', 'Include the checksum')
+  expect(f.frames.at(-1).actions).toContain('push')
+  // A fresh chat has spare viewport rows. Insert tool output above the editor;
+  // its upper rule now occupies the old lower rule's row (identical text).
+  await f.paint('\x1b[2;1H\x1b[2Ltool started\r\nwaiting for tool')
+  await f.paint('\x1b[7;1H\x1b[2Kesc to cancel Gemini 4 Neon · low')
+  expect(f.footer.screen.current).toMatchObject({ kind: 'busy', complete: true })
+  expect(f.frames.at(-1).actions).toContain('push')
+  f.queue.action('queued', 'push')
+  expect(f.steer).toHaveBeenCalledOnce()
+  expect(f.footer.ready(0)).toBe(false)
+})
+
 it('requires a full frame again after a partial editor or busy footer', async () => {
   const f = fixture()
   await f.paint(frame('esc to cancel Gemini 4 Neon · low'))
@@ -101,4 +121,21 @@ it('requires a full frame again after a partial editor or busy footer', async ()
   expect(f.frames.at(-1)!.actions).toContain('push')
   await f.paint('\x1b[5;1H\x1b[2Kesc to cancel Gemini 4 Neon · lo')
   expect(f.frames.at(-1)!.actions).not.toContain('push')
+})
+
+describe('Send now by default', () => {
+  beforeEach(() => vi.unstubAllEnvs())
+
+  it('waits through the first tool turn window and goes in once the busy footer is confirmed', async () => {
+    const f = fixture()
+    f.queue.submit('queued', 'Include the checksum')
+    expect(f.steer).not.toHaveBeenCalled()
+    expect(f.frames.at(-1)).toMatchObject({ state: 'queued' })
+    await f.paint(frame('Gemini 4 Neon · low'))
+    await f.paint('\x1b[5;1H\x1b[2Kesc to cancel Gemini 4 Neon · low')
+    expect(f.steer).toHaveBeenCalledOnce()
+    expect(f.frames.at(-1)).toMatchObject({ state: 'sending', cutIn: true })
+    await f.paint(frame('esc to cancel Gemini 4 Neon · low'))
+    expect(f.steer).toHaveBeenCalledOnce()
+  })
 })

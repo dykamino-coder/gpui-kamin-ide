@@ -3,7 +3,7 @@ import { computed, signal } from '@preact/signals'
 import { DEFAULT_MODEL_ID } from '../lib/model-options'
 
 export type SidebarMode = 'sessions' | 'customize'
-export type CustomizePanel = 'landing' | 'settings' | 'skills' | 'agents' | 'mcp' | 'plugins' | 'monitors' | 'sync' | 'logs' | 'hooks' | 'stats' | null
+export type CustomizePanel = 'landing' | 'settings' | 'skills' | 'agents' | 'mcp' | 'plugins' | 'monitors' | 'sync' | 'logs' | 'hooks' | 'stats' | 'compatibility' | null
 
 // True until the first `useInit` pass finishes restoring persisted tabs/state.
 // Gates the main panel's empty view: while restoring we show a "Restoring…" cue
@@ -20,10 +20,12 @@ export const activeCustomizePanel = signal<CustomizePanel>(null)
 export const currentEffort = signal('high')
 export const pickedEffortByTab = signal(new Map<string, string>())
 // Default model for fresh sessions (matches the server's DEFAULT_SESSION_MODEL).
-// Opus 5.5: 1M контекст нативно (как Fable 5) — [1m]-вариантов больше нет.
+// Opus 5.6: 1M контекст нативно (как Fable 5) — [1m]-вариантов больше нет.
 // Старые сессии сохраняют свою доступную модель, даже если её нет в picker.
 export { DEFAULT_MODEL_ID }
 export const currentModel = signal(DEFAULT_MODEL_ID)
+/** A turn-ending error's "Switch model" asks the model menu to open (TurnErrorNotice). */
+export const modelMenuRequest = signal<{ at: number } | null>(null)
 
 export interface FileAttachment {
   path: string

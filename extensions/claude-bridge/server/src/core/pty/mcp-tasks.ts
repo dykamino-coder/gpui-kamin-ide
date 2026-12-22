@@ -4,7 +4,7 @@ export { holdMcpEndpoint } from './mcp-endpoints'
 import { taskRoot } from './mcp-identity'
 import path from 'node:path'
 import type { PtySession } from '../types/pty'
-import { offerTaskPermission } from '../hooks/permission-request'
+import { taskOffer } from '../hooks/call-offer'
 import { notifyTaskChanged } from './mcp-tool-notify'
 import { sendToClient } from './session-io'
 import { traceSent } from './mcp-trace'
@@ -46,7 +46,7 @@ export function resolveMcpEndpoint(id: string): PtySession | undefined {
   const starting = startingEndpoints.get(id)
   return starting && !starting.teardown ? starting : undefined
 }
-const executors = new WeakMap<PtySession['ws'], string>()
+export const executors = new WeakMap<PtySession['ws'], string>()
 /** The identity belongs to the host's persistent journal, never to a socket. */
 export function registerMcpExecutor(session: PtySession, executorId: string): void {
   if (!/^[a-f0-9-]{36}$/.test(executorId)) throw new Error('Invalid MCP executor identity')
@@ -63,7 +63,7 @@ async function dispatch(task: TaskRecord, session: PtySession): Promise<void> {
       await mcpTasks.offerLegacy(task.owner, task.taskId, (offered) => {
         const sent = sendToClient(session.ws, {
           type: 'mcp:call',
-          ...offerTaskPermission(session, offered.taskId, offered.toolName),
+          ...taskOffer(session, offered),
           requestId: offered.taskId,
           toolName: offered.toolName,
           input: offered.input,
@@ -98,7 +98,7 @@ async function dispatch(task: TaskRecord, session: PtySession): Promise<void> {
             }
           : {
               type: 'mcp:call',
-              ...offerTaskPermission(session, offered.taskId, offered.toolName),
+              ...taskOffer(session, offered),
               requestId: offered.taskId,
               toolName: offered.toolName,
               input: offered.input,
@@ -118,7 +118,7 @@ export async function receiveMcpReceipt(
     requestId: string
     taskOwner: string
     executorId: string
-    state: 'running' | 'indeterminate' | 'acknowledged'
+    state: 'running' | 'indeterminate' | 'lost' | 'acknowledged'
   },
 ): Promise<void> {
   if (receipt.taskOwner !== session.mcpEndpoint?.id || executors.get(session.ws) !== receipt.executorId) return
@@ -210,6 +210,7 @@ async function drainOnce(): Promise<void> {
       const legacyUnresolved = task.delivered && !task.delivery && task.status === 'working'
       if (Date.now() >= taskDeadline(task) && (!task.cancelRequested || legacyUnresolved)) {
         task = (await mcpTasks.update(task.owner, task.taskId, (record) => {
+          if (!record.cancelRequested) record.cancelReason = 'deadline'
           record.cancelRequested = true
           if (!record.delivered) {
             record.status = 'cancelled'
@@ -254,39 +255,7 @@ export async function createMcpTask(
   void drainTasks()
   return { ...taskView(task), resultType: 'task' }
 }
-/** Stops a task the user interrupted: an undelivered one never starts, a
- *  delivered one is cancelled on the client host (the drain loop repeats the
- *  cancel until the client settles it). */
-export async function cancelMcpTask(session: PtySession, taskId: string): Promise<TaskRecord | undefined> {
-  const owner = session.mcpEndpoint?.id
-  if (!owner) return
-  const task = await mcpTasks.update(owner, taskId, (record) => {
-    record.cancelRequested = true
-    if (!record.delivered) {
-      record.status = 'cancelled'
-      record.input = {}
-    }
-  })
-  if (task && taskPending(task)) sendToClient(session.ws, { type: 'mcp:cancel', requestId: taskId, taskOwner: owner })
-  if (task) commandsChanged(session.id)
-  void drainTasks()
-  return task
-}
-
-/** Ending a session requests cancellation; it is not an executor receipt. */
-export async function cancelEndedSessionTasks(session: PtySession): Promise<void> {
-  const owner = session.mcpEndpoint?.id
-  if (!owner) return
-  for (const task of await mcpTasks.working()) {
-    if (task.owner !== owner) continue
-    try {
-      const ended = await cancelMcpTask(session, task.taskId)
-      if (ended) notifyMcpTask(session.id, ended)
-    } catch (error) {
-      errorLog('Session task cancellation failed; task remains pending', { taskId: task.taskId, error: String(error) })
-    }
-  }
-}
+export { cancelEndedSessionTasks, cancelMcpTask, settleAbandonedTasks } from './mcp-task-cancel'
 
 /** Waits up to `graceMs` for a task to leave `working`; returns the latest record.
  *  Woken by the store the moment the settled record is saved — a 200 ms poll
