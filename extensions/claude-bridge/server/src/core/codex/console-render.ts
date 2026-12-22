@@ -8,8 +8,11 @@
 // transcript; the console is the operator's view of what the engine is doing.
 // ============================================================================
 
-import type { AgentEvent, AgentToolOutput, AgentToolRef } from '@kamin/bridge-contracts/agent-events'
+import type { AgentEvent } from '@kamin/bridge-contracts/agent-events'
+import { plainText, preview, toolName, inputPreview, outputText } from './console-preview'
 import { withoutContextBlocks } from '../engine/handoff'
+
+export { plainText } from './console-preview'
 
 const RESET = '\x1b[0m'
 const DIM = '\x1b[2m'
@@ -20,43 +23,9 @@ const YELLOW = '\x1b[33m'
 const CYAN = '\x1b[36m'
 const MAGENTA = '\x1b[35m'
 
-const PREVIEW_CHARS = 400
-
 /** xterm needs CRLF; lone LFs only move the cursor down. */
 export function toTerminal(text: string): string {
   return text.replace(/\r?\n/g, '\r\n')
-}
-
-/** Engine text never drives the terminal: control bytes (ESC, OSC titles,
- *  BEL, CR) are dropped, only newlines and tabs stay. */
-export function plainText(text: string): string {
-  return text.replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, '')
-}
-
-function preview(text: string, limit = PREVIEW_CHARS): string {
-  const flat = plainText(text).trim()
-  return flat.length > limit ? `${flat.slice(0, limit)}… (${flat.length} chars)` : flat
-}
-
-function toolName(tool: AgentToolRef): string {
-  return plainText(tool.server ? `${tool.server}.${tool.name}` : tool.name)
-}
-
-function inputPreview(input: unknown): string {
-  if (input && typeof input === 'object') {
-    const args = input as Record<string, unknown>
-    for (const key of ['description', 'file_path', 'path', 'command']) {
-      const value = args[key]
-      if (typeof value === 'string' && value.trim()) return preview(value, 200)
-    }
-  }
-  return preview(JSON.stringify(input ?? {}), 200)
-}
-
-function outputText(output: AgentToolOutput[]): string {
-  return output
-    .map((o) => (o.type === 'text' ? o.text : o.type === 'image' ? '[image]' : JSON.stringify(o.value)))
-    .join('\n')
 }
 
 function clock(at: number): string {
