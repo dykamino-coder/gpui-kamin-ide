@@ -96,7 +96,7 @@ mod tests {
                     ..style_base
                 }
             };
-            let frame = resolved_style(&BoxStyle::from(c.clone()), used, values);
+            let frame = resolved_style(&BoxStyle::from(c), used, values);
             assert_eq!(frame.reset_box_layout.width, Some(Len::Px(150.)));
             assert_eq!(frame.reset_box_layout.height, Some(Len::Px(100.)));
             assert_eq!(frame.reset_box_layout.min_height, Some(Len::Px(50.)));
