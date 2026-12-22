@@ -6,7 +6,8 @@
 // agent a limited child starts is held to the same list. A call Bridge cannot
 // place while a limit exists is refused, never run unchecked.
 import type { PtySession } from '../types/pty'
-import { roleToolLimits, type ToolLimit } from '../codex/agent-roles'
+import { roleToolLimits } from '../codex/agent-roles'
+import type { ToolLimit } from '../engine/agent-tool-names'
 import { codexBinding } from './session-codex'
 
 const UNPLACED =

@@ -22,6 +22,7 @@ import { refreshedInOpenChats } from '../hooks/claude-live-post'
 import { selectEngineHooks } from '../hooks/hook-capabilities'
 import { mergeClientHooks } from '../hooks/source-merger'
 import type { HookHandler, HookMatcher, HookSource } from '../hooks/types'
+import { antigravityAgentReport } from '../pty/antigravity-agent'
 import { userConfigSnapshot } from '../pty/user-config-snapshot'
 import { parseUserFrontmatter } from '../user-frontmatter'
 import { requireOwnedToken } from './routes'
@@ -30,7 +31,7 @@ import { requireOwnedToken } from './routes'
 const CLAUDE_PLUGIN_IGNORED = ['permissionMode', 'hooks', 'mcpServers', 'initialPrompt']
 
 /** How each engine takes an agent file. Claude reads it natively; ChatGPT gets a
- *  role (codex/agent-roles.ts); Antigravity gets a subagent whose tools it holds. */
+ *  role (codex/agent-roles.ts); Antigravity gets a subagent (pty/antigravity-agent.ts). */
 const AGENT_SUPPORT: Partial<Record<AgentEngineId, (meta: Record<string, unknown>) => AgentEngineSupport>> = {
   claude: (meta) => ({
     runs: true,
@@ -39,18 +40,21 @@ const AGENT_SUPPORT: Partial<Record<AgentEngineId, (meta: Record<string, unknown
     ),
     ...limitOf(meta),
   }),
-  codex: (meta) => {
-    try {
-      const report = codexRoleReport(meta)
-      return { runs: true, notCarried: report.notCarried, ...(report.limit ? { limit: report.limit } : {}) }
-    } catch (error) {
-      return { runs: false, reason: error instanceof Error ? error.message : String(error), notCarried: [] }
-    }
-  },
-  antigravity: (meta) => ({ runs: true, notCarried: [], ...limitOf(meta) }),
+  codex: (meta) => supported(() => codexRoleReport(meta)),
+  antigravity: (meta) => supported(() => antigravityAgentReport(meta)),
 }
 
-/** The agent's own tool lists, as written: Claude and Antigravity hold them natively. */
+/** An engine whose conversion throws does not offer the agent, for that reason. */
+function supported(convert: () => Pick<AgentEngineSupport, 'limit' | 'notCarried'>): AgentEngineSupport {
+  try {
+    const { limit, notCarried } = convert()
+    return { runs: true, notCarried, ...(limit ? { limit } : {}) }
+  } catch (error) {
+    return { runs: false, reason: error instanceof Error ? error.message : String(error), notCarried: [] }
+  }
+}
+
+/** The agent's own tool lists, as written: Claude holds them natively. */
 function limitOf(meta: Record<string, unknown>): Pick<AgentEngineSupport, 'limit'> {
   try {
     const { limit } = codexRoleReport({ tools: meta.tools, disallowedTools: meta.disallowedTools }, 'mcp__user-tools__')
