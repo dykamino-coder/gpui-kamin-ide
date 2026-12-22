@@ -4,7 +4,7 @@ import { changePermissionMode } from './permission-mode-change'
 import type { SocketContext, SocketStartup } from './session-ws-context'
 import { startupScope, startupStep, withSessionStartup } from './session-startup'
 import { dispatchSocketMessage } from './session-ws-dispatch'
-import { sleepAction, URGENT_WAKE } from './session-ws-policy'
+import { hibernationFrame, sleepAction, URGENT_WAKE } from './session-ws-policy'
 export { sleepAction } from './session-ws-policy'
 // ============================================================================
 // Session WebSocket — multiplexed PTY stream + MCP on /ws/session
@@ -16,7 +16,7 @@ import { WebSocketServer, WebSocket as WS } from 'ws'
 import { engineOrLegacy } from '../engine/engines'
 import { eventBus } from '../events/bus'
 import { sessionClosing } from '../hooks/session-end'
-import { captureSleepingSessionEnd, type SleepingSessionEnd } from '../hooks/sleeping-session-end'
+import { captureSleepingSessionEnd, NO_SESSION_END, type SleepingSessionEnd } from '../hooks/sleeping-session-end'
 import { debugLog, errorLog, warnLog } from '../logging'
 import { lifecycleLog, type DestroyReason } from '../logging/lifecycle'
 import { registerWsRoute } from '../server/ws'
@@ -335,20 +335,16 @@ export function attachSessionWebSocket(_server: HttpServer): void {
       hibernate,
     })
 
-    // Hibernation as the client sees it, on the ordinary activity frame: an
-    // asleep chat is idle at its prompt (typing into it sends `session:warm`),
-    // a waking one shows a working status until its new CLI reports itself.
-    const sendHibernationState = (sessionId: string, hibernation: 'asleep' | 'waking' | 'awake') =>
-      sendToClient(ws, {
-        type: 'session:activity',
-        sessionId,
-        hookDriven: true,
-        rawTitle: hibernation === 'waking' ? 'Waking up the session…' : '',
-        isWorking: hibernation === 'waking',
-        waiting: false,
-        ...(hibernation === 'asleep' ? { promptReady: true } : {}),
-        hibernation,
-      })
+    const sendHibernationState = (sessionId: string, state: 'asleep' | 'waking' | 'awake') =>
+      sendToClient(ws, hibernationFrame(sessionId, state))
+    /** The chat was opened only to be read: asleep from the start (session-ws-asleep-opening.ts). */
+    const fallAsleep = (session: SleepingChat, show: () => void) => {
+      const { cols = 120, rows = 40 } = session.launchConfig ?? {}
+      asleep = { session, done: Promise.resolve(), cols, rows, pendingEnd: NO_SESSION_END }
+      authenticatedSessionId = session.id
+      show()
+      sendHibernationState(session.id, 'asleep')
+    }
     ws.once('close', unregisterHibernation)
 
     // The wake in flight, if any: its pool ticket is promoted when a message
@@ -402,6 +398,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
             return false
           }
           sleeping.pendingEnd.cancel()
+          openingAgent.stop()
           asleep = null
           authenticatedSessionId = fresh.id
           authenticatedTokenId = old.tokenId
@@ -580,8 +577,12 @@ export function attachSessionWebSocket(_server: HttpServer): void {
         startup = value
         unregisterHibernation.refresh()
       },
+      get unstarted() {
+        return asleep?.session.unstarted
+      },
       ws,
       beginStartup,
+      fallAsleep,
       cancelStartup,
       ownsStartup,
       releaseLateSession,
@@ -644,7 +645,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
         // Focus and cursor reports from the client's terminal answer the stopped
         // CLI; they are not input and must not wake the chat.
         if (msg.type === 'session:input' && isTerminalResponseInput(msg.data)) return
-        const action = sleepAction(msg.type)
+        const action = sleepAction(msg.type, !!asleep.session.unstarted)
         if (action === 'wake' && msg.type === 'session:submitText' && msg.submissionId)
           sendToClient(ws, {
             type: 'session:submission',
@@ -661,7 +662,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
           return
         }
       }
-      if (cliPending && msg.type === 'jsonl:subagent-select') void openingAgent.select(msg.agentId)
+      if ((cliPending || asleep) && msg.type === 'jsonl:subagent-select') void openingAgent.select(msg.agentId)
       if (cliPending && msg.type === 'session:submitText' && msg.submissionId) {
         heldForStart.set(msg.submissionId, msg.data)
         sendToClient(ws, {
@@ -689,7 +690,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
       }
       if (asleep) {
         const sleeping = asleep
-        switch (sleepAction(msg.type)) {
+        switch (sleepAction(msg.type, !!asleep.session.unstarted)) {
           case 'warm':
             return
           case 'ignore':

@@ -16,6 +16,20 @@ export const URGENT_WAKE = new Set([
   'session:switch-engine',
 ])
 
+/** Hibernation as the client sees it, on the ordinary activity frame: an
+ *  asleep chat is idle at its prompt (typing into it sends `session:warm`),
+ *  a waking one shows a working status until its new CLI reports itself. */
+export const hibernationFrame = (sessionId: string, hibernation: 'asleep' | 'waking' | 'awake') => ({
+  type: 'session:activity' as const,
+  sessionId,
+  hookDriven: true,
+  rawTitle: hibernation === 'waking' ? 'Waking up the session…' : '',
+  isWorking: hibernation === 'waking',
+  waiting: false,
+  ...(hibernation === 'asleep' ? { promptReady: true } : {}),
+  hibernation,
+})
+
 type SleepAction = 'wake' | 'warm' | 'pass' | 'ignore' | 'release'
 const sleepActions: Readonly<Record<string, SleepAction>> = {
   'session:warm': 'warm',
@@ -47,6 +61,8 @@ const sleepActions: Readonly<Record<string, SleepAction>> = {
   'engine:models': 'pass',
   'session:delete-data': 'pass',
 }
-export function sleepAction(type: string): SleepAction {
+/** `unstarted`: opened to be read; its opening serves older pages without an engine. */
+export function sleepAction(type: string, unstarted = false): SleepAction {
+  if (unstarted && type === 'jsonl:segment-request') return 'pass'
   return Object.hasOwn(sleepActions, type) ? sleepActions[type]! : type.startsWith('commands:') ? 'pass' : 'wake'
 }

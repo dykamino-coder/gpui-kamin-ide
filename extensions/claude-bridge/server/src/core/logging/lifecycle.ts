@@ -67,6 +67,7 @@ const RESUME_ENDS = [
   'reattach_failed',
   'configuration_error',
   'not_running',
+  'asleep',
   'not_found',
   'engine_disabled',
   'failed',
