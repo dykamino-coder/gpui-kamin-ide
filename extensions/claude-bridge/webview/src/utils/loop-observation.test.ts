@@ -167,6 +167,13 @@ describe('passive turn observations', () => {
     ])
     expect(analysis).toEqual({ current: null })
   })
+  it('reads only the last turn: a new row does not rescan the arguments of the earlier ones', () => {
+    let reads = 0
+    const old = (id: string) => call(id, { get path() { reads++; return 'a' } })
+    const analysis = analyzeTurns([prompt('one'), old('1'), result('1'), old('2'), prompt('two', 20000), call('3')])
+    expect(analysis.current).toMatchObject({ key: 'two', toolCalls: 1, repeatedCalls: 1 })
+    expect(reads).toBe(0)
+  })
   it('requires a valid timestamp and stable user identity for live detection', () => {
     expect(analyzeTurns([{ ...prompt(), timestamp: 'invalid' }, call('1')]).current).toBeNull()
     expect(analyzeTurns([{ ...prompt(), uuid: undefined }, call('1')]).current).toBeNull()
