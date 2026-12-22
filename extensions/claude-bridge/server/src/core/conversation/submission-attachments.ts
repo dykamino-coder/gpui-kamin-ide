@@ -3,6 +3,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
+import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
 import { withoutPasteWrapper } from '@kamin/bridge-submissions'
 import { withoutContextBlocks } from '../engine/handoff'
 
@@ -42,9 +43,9 @@ export function attachmentLookup() {
       name ??= receiptName(text)
       let file = path.join(dir, name)
       if (!fs.statSync(file, { throwIfNoEntry: false })) {
-        // Claude may wrap the pasted prompt after the composer recorded it.
+        // Native journals can add a paste envelope. Bridge projections keep literal tags.
         // Keep exact receipts first and only accept a full match in this chat.
-        if (engine !== 'claude') continue
+        if (capabilitiesOf(engine)?.transcript !== 'native') continue
         const unwrapped = withoutPasteWrapper(text)
         if (unwrapped === text) continue
         file = path.join(dir, receiptName(unwrapped))

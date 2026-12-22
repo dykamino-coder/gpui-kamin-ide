@@ -3,7 +3,7 @@ import path from 'node:path'
 import os from 'node:os'
 import { afterEach, expect, it, vi } from 'vitest'
 import { mediaData, nativeMedia } from './media'
-import { rememberAttachments } from './submission-attachments'
+import { rememberAttachments, submittedAttachments } from './submission-attachments'
 import { portableTurns } from './portable-turns'
 import { withContextBlock } from '../engine/handoff'
 import type { LogItem } from './unified-log'
@@ -50,6 +50,11 @@ it('matches a Claude paste to its upload before injecting the image into Codex',
     const prompt = 'look\n' + file
     rememberAttachments('claude', 'native', prompt, [file])
     const wrap = (text: string) => '\n<pasted_content id="6ae3">\n' + text + '\n</pasted_content id="6ae3">\n'
+    for (const engine of ['codex', 'antigravity', 'unknown']) {
+      rememberAttachments(engine, 'native', prompt, [file])
+      expect(submittedAttachments(engine, 'native', wrap(prompt))).toEqual([])
+      expect(submittedAttachments(engine, 'native', prompt)).toEqual([file])
+    }
     const readAttachment = vi.fn(async () => ({ type: 'base64' as const, media_type: 'image/png', data: png }))
     const deliver = async (content: string, sessionId = 'native') => {
       const input: LogItem = {

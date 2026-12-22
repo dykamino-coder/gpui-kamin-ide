@@ -1,6 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import type { PtySession } from '../types/pty'
+import { registeredTimers } from '../utils/registered-timers'
 import { sendToClient } from './session-io'
+
+const { clearTimeout, setTimeout } = registeredTimers('core.pty.compaction-progress')
 
 // Terminal delivery and Codex RPC do not necessarily cross the HTTP stream
 // scanner. Reuse its content-free marker, never a persisted assistant row.
