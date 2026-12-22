@@ -22,6 +22,7 @@ import { selectEngineHooks } from '../hooks/hook-capabilities'
 import { mergeClientHooks } from '../hooks/source-merger'
 import type { HookHandler, HookMatcher, HookSource } from '../hooks/types'
 import { antigravityAgentReport } from '../pty/antigravity-agent'
+import { engineDriver } from '../pty/engine-drivers'
 import { userConfigSnapshot } from '../pty/user-config-snapshot'
 import { parseUserFrontmatter } from '../user-frontmatter'
 import { requireOwnedToken } from './routes'
@@ -108,7 +109,10 @@ function pluginHooks(settings: string[], pluginsFile: string): Map<string, Plugi
         const engines = Object.fromEntries(
           AGENT_ENGINES.map((engine) => {
             const reason = refused.get(engine)?.get(handler)
-            return [engine, reason ? { runs: false, reason } : { runs: true }]
+            if (reason) return [engine, { runs: false, reason }]
+            // A synced change reaches open chats (refresh-configurations.ts), unless the driver says otherwise.
+            const newChatsOnly = engineDriver(engine).userConfiguration?.hookInOpenChats?.(event, handler) === false
+            return [engine, { runs: true, ...(newChatsOnly ? { newChatsOnly } : {}) }]
           }),
         )
         const rows = byPlugin.get(source.pluginId) ?? []

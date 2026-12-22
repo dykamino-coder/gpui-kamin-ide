@@ -22,7 +22,7 @@ import { lifecycleLog } from '../logging/lifecycle'
 import { attachSessionJsonlWatcher } from './session-jsonl-wiring'
 import { ensureSegmentTranscript } from '../conversation/conversation'
 import { sendToClient, attachStartupAutoResponder, attachOutputDebounce } from './session-io'
-import { refreshClaudePostHooks } from '../hooks/claude-live-post'
+import { refreshClaudePostHooks, refreshedInOpenChats } from '../hooks/claude-live-post'
 import { HOOK_RELAY_TOKEN_ENV } from '../hooks/command-relay'
 import { buildSessionEnv as buildEnv, modelForResume } from './session-env'
 import { watchSessionStatusLine } from './session-statusline'
@@ -83,14 +83,12 @@ export const claudeDriver: EngineDriver = {
   terminalCommandPromptFallback: ['resume', 'clear'],
   terminalCommandRequiresArgument: ['resume'],
   informationCommands: {
-    help: {
-      opensPanel: true,
-      source: 'session-menu',
-    },
+    help: { opensPanel: true, source: 'session-menu' },
   },
   userConfiguration: {
     reloadSkillsCommand: '/reload-skills',
     retainOnRefreshFailure: true,
+    hookInOpenChats: refreshedInOpenChats,
     refresh: (session) => {
       if (session.bearerHash) {
         refreshClaudePostHooks(session)
