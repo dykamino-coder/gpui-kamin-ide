@@ -84,7 +84,9 @@ const cef = ["cef-dll-sys", "libcef.dll", "chrome_elf.dll", "icudtl.dat"]
 const requiredCef = [
   "libcef.dll", "chrome_elf.dll", "icudtl.dat", "resources.pak",
   "chrome_100_percent.pak", "chrome_200_percent.pak", "v8_context_snapshot.bin",
-  "libEGL.dll", "libGLESv2.dll",
+  // CEF 154 for Windows ships DirectX and Vulkan support without standalone ANGLE DLLs.
+  "d3dcompiler_47.dll", "dxcompiler.dll", "dxil.dll",
+  "vk_swiftshader.dll", "vk_swiftshader_icd.json", "vulkan-1.dll",
 ]
 for (const name of [...requiredCef, "locales/en-US.pak"]) {
   const file = statSync(join(cef, name), { throwIfNoEntry: false })
@@ -108,11 +110,7 @@ const shipFiles = [
   // рядом с runtime/, как kamin-jobrun.exe.
   "kamin-search.exe",
 ]
-const cefFiles = [
-  ...requiredCef, "snapshot_blob.bin",
-  "d3dcompiler_47.dll", "dxcompiler.dll", "dxil.dll",
-  "vk_swiftshader.dll", "vk_swiftshader_icd.json", "vulkan-1.dll",
-]
+const cefFiles = [...requiredCef, "snapshot_blob.bin", "libEGL.dll", "libGLESv2.dll"]
 let copied = 0
 for (const [dir, files] of [[release, shipFiles], [cef, cefFiles]]) {
   for (const f of files) {

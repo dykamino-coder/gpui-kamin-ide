@@ -47,6 +47,7 @@ function archive(entries) {
 test("installer extracts ripgrep when the tar on PATH rejects drive-letter paths", () => checkPackage("legacy"));
 test("nested Cargo outputs ship CEF beside the executable", () => checkPackage("nested"));
 test("a partial nested runtime cannot borrow a stale root DLL", () => checkPackage("partial"));
+test("missing CEF graphics runtime stops packaging", () => checkPackage("graphics"));
 test("missing locale data stops packaging", () => checkPackage("locales"));
 test("no CEF directory stops packaging", () => checkPackage("absent"));
 
@@ -74,9 +75,11 @@ function checkPackage(layout) {
     if (layout !== "absent") {
       put(base + "cef-dll-sys/0000000000000000/out/marker", "");
       for (const name of ["libcef.dll", "chrome_elf.dll", "icudtl.dat", "resources.pak", "chrome_100_percent.pak",
-        "chrome_200_percent.pak", "v8_context_snapshot.bin", "libEGL.dll", "libGLESv2.dll", "locales/en-US.pak"]) {
+        "chrome_200_percent.pak", "v8_context_snapshot.bin", "d3dcompiler_47.dll", "dxil.dll", "dxcompiler.dll",
+        "vk_swiftshader.dll", "vk_swiftshader_icd.json", "vulkan-1.dll", "locales/en-US.pak"]) {
         if (layout === "partial" && name === "libcef.dll") continue;
         if (layout === "locales" && name === "locales/en-US.pak") continue;
+        if (layout === "graphics" && name === "dxil.dll") continue;
         put(base + name, "current " + name);
       }
       if (layout !== "legacy") put("target/release/libcef.dll", "stale");
@@ -100,13 +103,13 @@ require('node:module').syncBuiltinESMExports();
     const result = spawnSync(process.execPath, ["--require", join(fixture, "reject-tar.cjs"), join(fixture, "scripts/build_installer.mjs")], {
       cwd: fixture, encoding: "utf8", env: { ...process.env, KAMIN_DEV_REPO: fixture }, timeout: 30000,
     });
-    if (["partial", "absent", "locales"].includes(layout)) {
+    if (["partial", "absent", "locales", "graphics"].includes(layout)) {
       assert.equal(result.status, 1, result.stdout + result.stderr);
-      assert.match(result.stderr, layout === "locales" ? /en-US\.pak/ : /libcef\.dll/);
+      assert.match(result.stderr, layout === "locales" ? /en-US\.pak/ : layout === "graphics" ? /dxil\.dll/ : /libcef\.dll/);
       return;
     }
     assert.equal(result.status, 0, result.stdout + result.stderr);
-    for (const file of ["libcef.dll", "locales/en-US.pak"]) {
+    for (const file of ["libcef.dll", "locales/en-US.pak", "dxil.dll", "vk_swiftshader_icd.json"]) {
       assert.equal(readFileSync(join(fixture, "dist-installer", file), "utf8"), "current " + file);
     }
     assert.deepEqual(readFileSync(join(fixture, "dist-installer/rg.exe")), exe);
