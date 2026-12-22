@@ -12,6 +12,8 @@ const directory = (root: string, digest: string) =>
   path.join(root, '.bridge-uploads', `bridge-upload-${hash(operation(digest))}`)
 const filenamePattern = /^message-\d+\.md$/
 export const MESSAGE_FILE_URI = 'bridge-upload://'
+/** Largest direct user prompt verified across all three engines, in UTF-8 bytes. */
+export const LONG_MESSAGE_FILE_BYTES = 20 * 1024
 
 function request(text: string, file: string, digest: string): string {
   const preview = text.split(/\r?\n/, 4).join('\n').slice(0, 512)

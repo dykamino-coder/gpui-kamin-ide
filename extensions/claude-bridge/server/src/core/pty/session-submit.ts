@@ -20,7 +20,6 @@ import {
 import type { PrepareSubmission } from './cli-submissions'
 import { TERMINAL_COMMAND } from '../../shared/terminal-command'
 import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
-import { LONG_MESSAGE_FILE_BYTES } from '@kamin/bridge-submissions'
 import { withContextBlock, withLeadingContextBlock } from '../engine/handoff'
 import { peekEffortNote } from './effort-note'
 import { peekModelSwitchNote } from './model-switch-note'
@@ -31,7 +30,7 @@ import { deliveredInvocation } from './user-components'
 import { deriveSessionTitle, parseRenameCommand } from './session-rename'
 import { titleSnippet } from './session-title'
 import { sendToClient, publishSessionTitle, deliverText } from './session-io'
-import { prepareMessageFile } from './message-file'
+import { LONG_MESSAGE_FILE_BYTES, prepareMessageFile } from './message-file'
 
 /**
  * Submit a full user message through the per-session input coordinator:

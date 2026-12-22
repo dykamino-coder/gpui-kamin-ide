@@ -12165,12 +12165,12 @@ var init_file_tool_contract = __esm({
       limit: { type: "integer", minimum: 1, description: "Number of text lines to return." }
     };
     READ_MEDIA = {
-      byte_offset: { ...nonnegative, description: "First byte of a bridge-media:// or bridge-upload:// attachment, starting at 0." },
+      byte_offset: { ...nonnegative, description: "First byte of the attachment, starting at 0." },
       byte_limit: {
         type: "integer",
         minimum: 1,
         maximum: READ_MEDIA_BYTES,
-        description: "Maximum attachment bytes: bridge-media:// returns base64; bridge-upload:// returns UTF-8 text."
+        description: "Maximum attachment bytes: base64 for bridge-media://, text for bridge-upload://."
       }
     };
     GREP_RANGES = {
