@@ -86,7 +86,7 @@ jobs:
           echo "release_candidate=$release_candidate" >> "$GITHUB_OUTPUT"
 
           installer_candidate="$release_candidate"
-          if grep -Eq '^(\.github/workflows/(docker|pr-checks)\.yml$|scripts/(build-runtime-payload|build_installer|build_setup_rust)\.mjs$|scripts/release/)' "$changed_files"; then
+          if grep -Eq '^(\.github/workflows/(docker|pr-checks)\.yml$|scripts/(build-runtime-payload|build_installer|build_setup_rust)\.mjs$|scripts/release/|scripts/ci/installer-cache\.mjs$)' "$changed_files"; then
             installer_candidate=true
           fi
           echo "installer_candidate=$installer_candidate" >> "$GITHUB_OUTPUT"
@@ -544,7 +544,7 @@ jobs:
         run: rustup component add rustfmt clippy
 
       # Only the units the lint commands read (cargo-cache.yml warms and
-      # prunes this cache); the former shared cache is the one-time fallback.
+      # prunes this cache). Never restore artifacts built with a different toolchain.
       - name: Restore Cargo inputs and build output
         id: cargo-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -553,12 +553,10 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: windows-cargo-lint-v3-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          key: windows-cargo-lint-v3-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
           restore-keys: |
-            windows-cargo-lint-v3-${{ hashFiles('Cargo.lock') }}-
-            windows-cargo-lint-v3-
-            windows-cargo-v2-${{ hashFiles('Cargo.lock') }}-
-            windows-cargo-v2-
+            windows-cargo-lint-v3-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}-
+            windows-cargo-lint-v3-${{ hashFiles('rust-toolchain.toml') }}-
 
       - name: Mark sources unchanged since the cached build
         shell: pwsh
@@ -639,7 +637,7 @@ jobs:
           persist-credentials: false
 
       # Only the units `cargo test --workspace` reads (cargo-cache.yml warms
-      # and prunes this cache); the former shared cache is the one-time fallback.
+      # and prunes this cache). Never restore artifacts built with a different toolchain.
       - name: Restore Cargo inputs and build output
         id: cargo-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -648,12 +646,10 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: windows-cargo-test-v3-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          key: windows-cargo-test-v3-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
           restore-keys: |
-            windows-cargo-test-v3-${{ hashFiles('Cargo.lock') }}-
-            windows-cargo-test-v3-
-            windows-cargo-v2-${{ hashFiles('Cargo.lock') }}-
-            windows-cargo-v2-
+            windows-cargo-test-v3-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}-
+            windows-cargo-test-v3-${{ hashFiles('rust-toolchain.toml') }}-
 
       - name: Mark sources unchanged since the cached build
         shell: pwsh
@@ -790,11 +786,35 @@ jobs:
           npm run build:host
           npm run build:payload
 
+      - name: Restore Cargo sources shared with Windows checks
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: windows-cargo-inputs-v1-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: windows-cargo-inputs-v1-
+
+      - name: Identify registry dependencies independently of the app version
+        id: installer-key
+        shell: bash
+        run: node scripts/ci/installer-cache.mjs key >> "$GITHUB_OUTPUT"
+
+      - name: Restore trusted Windows release dependencies
+        id: installer-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/installer-registry
+          key: installer-registry-v1-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml', 'scripts/ci/installer-cache.mjs') }}-${{ steps.installer-key.outputs.registry }}
+
+      - name: Restore Cargo unit directories
+        run: node scripts/ci/installer-cache.mjs restore
+
       - name: Build the native shell and installer
         shell: bash
         run: |
           set -euo pipefail
-          cargo build --release
+          cargo build --release --locked --timings
           node scripts/build_setup_rust.mjs
 
       - name: Create and verify installer provenance
@@ -1033,10 +1053,10 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target/vendor-gpui
-          key: windows-vendor-gpui-v1-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          key: windows-vendor-gpui-v1-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
           restore-keys: |
-            windows-vendor-gpui-v1-${{ hashFiles('Cargo.lock') }}-
-            windows-vendor-gpui-v1-
+            windows-vendor-gpui-v1-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}-
+            windows-vendor-gpui-v1-${{ hashFiles('rust-toolchain.toml') }}-
 
       # GPUI, gpui-base and gpui-component are excluded from the root workspace:
       # workspace clippy/test never compile their tests, benches and examples,
