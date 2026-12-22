@@ -57327,7 +57327,7 @@ var SessionTab = class {
     this.drawnRelay.reset();
     this.setState({ status: "connected" });
     this.idleTracker.armSettle();
-    if (this.resync.opened()) {
+    if (this.resync.opened() && !this.rendererMuted) {
       try {
         emitPageEvent(this.window.webContents, "bridge:reconnected");
       } catch {
