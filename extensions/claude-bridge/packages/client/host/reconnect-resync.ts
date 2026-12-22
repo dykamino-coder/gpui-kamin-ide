@@ -22,13 +22,14 @@ export class ReconnectResync {
   constructor(private readonly now: () => number = Date.now) {}
 
   /** The socket opened. True when the webview should resync now. */
-  opened(): boolean {
+  opened(visible: boolean): boolean {
     const now = this.now()
     const sinceLastOpen = this.lastOpenAt ? now - this.lastOpenAt : Infinity
     this.lastOpenAt = now
     const isReconnect = this.openedBefore
     this.openedBefore = true
-    if (!isReconnect || sinceLastOpen <= RECONNECT_RELOAD_GRACE_MS || now - this.lastResyncAt <= RECONNECT_RELOAD_DEBOUNCE_MS)
+    // A hidden tab records the socket opening, but sends no refresh to debounce.
+    if (!visible || !isReconnect || sinceLastOpen <= RECONNECT_RELOAD_GRACE_MS || now - this.lastResyncAt <= RECONNECT_RELOAD_DEBOUNCE_MS)
       return false
     this.lastResyncAt = now
     return true

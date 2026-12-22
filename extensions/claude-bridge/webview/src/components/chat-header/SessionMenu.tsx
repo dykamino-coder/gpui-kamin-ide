@@ -13,6 +13,7 @@ import { TurnStepsButton } from './TurnStepsButton'
 import { CommandsButton } from './CommandsButton'
 import { DiagnosticButton } from './DiagnosticButton'
 import { MemoryInfoButton } from './MemoryInfoButton'
+import { ChatStatistics } from './ChatStatistics'
 import { RegenerateTitleButton } from './RegenerateTitleButton'
 import { DownloadJsonlButton } from './DownloadJsonlButton'
 
@@ -119,6 +120,7 @@ export function SessionMenu({ tabId, title, connected, conversationId }: Props) 
       <hr />
       <CommandsButton tabId={tabId} visible={open} />
       {open && <MemoryInfoButton />}
+      {open && <ChatStatistics key={tabId} tabId={tabId} />}
       <hr />
       <button class="delete-session" type="button" disabled={browser ? !conversationId : pinned === undefined}
         onClick={() => void run('delete')}><i class="far fa-trash-can" />Delete session</button>

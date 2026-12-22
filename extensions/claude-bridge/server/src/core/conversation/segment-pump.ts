@@ -204,9 +204,9 @@ export class SegmentPump {
     this.copying = true
     this.budget = budget
     try {
-      // Drain the current file first. Timer passes only scan on changes or reconciliation.
+      // The directory and its first journal may have the same mtime.
       if (this.position.file && !this.copyTail()) return false
-      if (budget !== Infinity && !this.listingOwed && !this.directoryChanged()) return true
+      if (budget !== Infinity && !this.listingOwed && !this.directoryChanged() && this.position.file) return true
       this.listingOwed = true
       const files = successors(this.options.dir, this.options.since, this.position.file, this.seenMtime)
       let remaining = budget === Infinity ? Infinity : this.budget < budget ? 63 : 64

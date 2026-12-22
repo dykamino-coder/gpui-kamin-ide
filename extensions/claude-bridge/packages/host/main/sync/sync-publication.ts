@@ -1,4 +1,4 @@
-import { BridgeHttp, bridgeHttpBase } from '@kamin/bridge-client/transport/http'
+import { BridgeHttp, bridgeHttpBase } from '@kamin/bridge-client/http'
 import { PublicationBudget } from './publication-budget'
 import { tokenHash } from '../../sync-namespace'
 import type { SyncUserData, SyncProjectData } from '../../shared/sync-types'

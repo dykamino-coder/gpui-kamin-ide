@@ -64,6 +64,19 @@ describe('segment pump faults (audit A1)', () => {
     pump.stop()
   })
 
+  it('finds the first journal on the next wakeup even when the directory timestamp is unchanged', () => {
+    const root = tmp()
+    const log = new UnifiedLog(path.join(tmp(), 'L.jsonl'))
+    const time = Date.now() - 10_000
+    setMtime(root, time)
+    const pump = new SegmentPump({ dir: root, log, from: { file: null, pos: 0 }, since: 0, now: () => time })
+    pump.flush(1024)
+    fs.writeFileSync(path.join(root, 'first.jsonl'), line('first'))
+    setMtime(root, time)
+    pump.flush(1024)
+    expect(uuids(log.file)).toEqual(['first'])
+  })
+
   it('drains a rotated transcript at stop even when directory mtime did not change', () => {
     const root = tmp()
     const log = new UnifiedLog(path.join(tmp(), 'L.jsonl'))

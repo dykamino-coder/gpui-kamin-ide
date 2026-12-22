@@ -49,8 +49,9 @@ import { hasRemoteImages, InOrder, inlineRemoteImages } from '../codex/codex-med
 import { VirtualPty } from '../codex/virtual-pty'
 import { eventBus } from '../events/bus'
 import { providerErrorType, recordApiError } from '../stats/api-errors'
-import { lastUuidIn, offChain, visitLinesBackwards } from '../conversation/unified-log'
-import { isEngineUsageLine, type EngineContextFact } from '@kamin/bridge-contracts/engine-accounting'
+import { transcriptHasTurns, transcriptTail } from './codex-transcript-state'
+import { lastUuidIn } from '../conversation/unified-log'
+import type { EngineContextFact } from '@kamin/bridge-contracts/engine-accounting'
 import { debugLog, warnLog } from '../logging'
 import { noteAppended } from '../engine/transcript-digest'
 import { lifecycleLog } from '../logging/lifecycle'
@@ -76,9 +77,10 @@ export { codexEffort } from './codex-effort'
 import { HOOK_SYNC_ERROR, refreshCodexToolHooks } from '../hooks/codex-tool-hooks'
 import { runObservedLifecycle, runPromptSubmit, turnEndHook } from '../hooks/bridge-lifecycle'
 import { codexSubagentHooks } from '../hooks/codex-subagent-hooks'
-import { withLeadingContextBlock } from '../engine/handoff'
+import { promptHookContext, withLeadingContextBlock } from '../engine/handoff'
 import { clearSession as clearHooks } from '../hooks/registry'
 import type { PtySession, SessionConfig } from '../types/pty'
+import { beginCompaction, endCompaction } from './compaction-progress'
 import { registeredTimers } from '../utils/registered-timers'
 const { clearTimeout, setTimeout } = registeredTimers('core.pty.session-codex')
 export interface CodexSessionDeps {
@@ -129,25 +131,6 @@ export function codexTranscriptPath(settingsDir: string, threadId: string, dir =
 }
 
 export { transcriptEngine } from './transcript-engine'
-
-/** Resume the chain and the most recent token report independently. Codex
- * can resend that report on attachment, even after a later system notice. */
-function transcriptTail(file: string) {
-  const tail: { parent: string | null; usage?: string } = { parent: null }
-  visitLinesBackwards(file, (line) => {
-    if (!line || (tail.parent && !line.includes('api_usage'))) return false
-    try {
-      const entry = JSON.parse(line) as CodexTranscriptEntry
-      if (typeof entry.uuid !== 'string' || !entry.uuid) return false
-      if (!offChain(entry)) tail.parent ??= entry.uuid
-      if (entry.engine === 'codex' && isEngineUsageLine(entry)) tail.usage ??= entry.uuid
-    } catch {
-      /* torn line */
-    }
-    return !!tail.parent && !!tail.usage
-  })
-  return tail
-}
 
 /** The model and effort chosen in a codex chat. codex records them in its
  *  rollout only with the next turn, so a choice made without a turn would be
@@ -279,26 +262,7 @@ export function sessionContextFor(
   return { text, record }
 }
 
-/** Whether a codex chat's Bridge transcript holds a user or assistant entry,
- *  i.e. whether codex ever ran a turn (and wrote a rollout) for it. */
-export function transcriptHasTurns(file: string): boolean {
-  let text: string
-  try {
-    text = fs.readFileSync(file, 'utf8')
-  } catch {
-    return false
-  }
-  for (const line of text.split('\n')) {
-    if (!line.trim()) continue
-    try {
-      const type = (JSON.parse(line) as { type?: unknown }).type
-      if (type === 'user' || type === 'assistant') return true
-    } catch {
-      return true // unreadable content: never treat it as an empty chat
-    }
-  }
-  return false
-}
+export { transcriptHasTurns } from './codex-transcript-state'
 
 /** Claude model ids from the shared selector never reach codex. */
 export function codexModel(model: string | null | undefined): string | undefined {
@@ -878,6 +842,7 @@ export class CodexSessionBinding {
 
   dispose(): void {
     this.disposed = true
+    endCompaction(this.session)
     this.heldSubmissions?.close()
     this.withdrawPlan()
     clearTimeout(this.stream?.timer)
@@ -1190,7 +1155,7 @@ export class CodexSessionBinding {
 
   /** A turn that ended while no client was attached must not stay `working`. */
   replay(): void {
-    this.activity(this.turnOpen)
+    this.activity(this.turnOpen || this.agent.running)
     this.pushPlanLimits()
     const offer = this.navigation.current()
     if (offer)
@@ -1275,13 +1240,17 @@ export class CodexSessionBinding {
         )
         return
       }
-      const prompt = hooks?.context.length ? withLeadingContextBlock(text, hooks.context.join('\n\n')) : text
+      const prompt = hooks?.context.length ? withLeadingContextBlock(text, promptHookContext(hooks.context)) : text
       const input = original?.attachments.length
         ? this.uploads.prompt(prompt, original, workspaceAttachments(this.session))
         : prompt
       const answer = command
         ? await command.run(this, command.args, submissionId)
         : await this.agent.send(input, submissionId, () => this.turnContext())
+      // The RPC can confirm an in-progress turn before turn/started.
+      // Publish that state before the read receipt clears the pending send.
+      // A turn completed before the RPC returned is already idle.
+      if (!this.disposed && !this.turnOpen && this.agent.running) this.activity(true)
       accepted?.()
       this.receipt(userText, submissionId, 'read', undefined, typeof answer === 'string' ? answer : undefined)
     } catch (error) {
@@ -1347,7 +1316,12 @@ export class CodexSessionBinding {
   async compactCommand(): Promise<void> {
     // PreCompact before Bridge asks for it, as Claude runs it before /compact.
     void runObservedLifecycle(this.session, { event: 'PreCompact', trigger: 'manual' })
-    await this.agent.compact()
+    const owner = {}
+    try {
+      await this.agent.compact(() => beginCompaction(this.session, owner))
+    } finally {
+      endCompaction(this.session, owner)
+    }
   }
 
   async renameCommand(text: string): Promise<void> {
@@ -1493,6 +1467,7 @@ export class CodexSessionBinding {
     this.images.observe(this.session, raw)
     this.hooks?.console?.(this.console.render(this.explain(raw)))
     if (raw.kind === 'session.exited') {
+      endCompaction(this.session)
       this.trackStall(raw)
       // Our own stop ends the thread; anything else is the app-server dying.
       if (raw.reason === 'codex app-server exited') this.recover(raw.code)
@@ -1506,6 +1481,7 @@ export class CodexSessionBinding {
         this.heldSubmissions?.refresh()
         break
       case 'turn.completed':
+        endCompaction(this.session)
         this.flushStream()
         this.offerPlan(event.turnId, event.status)
         this.activity(false)
@@ -1552,10 +1528,13 @@ export class CodexSessionBinding {
       // codex compacting on its own (auto); the chat's /compact ran its
       // PreCompact when it was asked for (compactCommand).
       case 'context.compacting':
-        if (event.trigger !== 'manual')
+        if (event.trigger !== 'manual') {
+          beginCompaction(this.session, this)
           void runObservedLifecycle(this.session, { event: 'PreCompact', trigger: 'auto' })
+        }
         break
       case 'context.compaction':
+        endCompaction(this.session)
         void runObservedLifecycle(this.session, {
           event: 'PostCompact',
           trigger: event.trigger ?? 'auto',

@@ -31,6 +31,7 @@ declare class URL {
 }
 declare class TextEncoder {
   encode(input?: string): Uint8Array
+  encodeInto(input: string, destination: Uint8Array): { read: number; written: number }
 }
 declare class TextDecoder {
   decode(input?: ArrayBuffer | ArrayBufferView, options?: { stream?: boolean }): string

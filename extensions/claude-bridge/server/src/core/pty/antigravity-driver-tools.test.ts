@@ -120,9 +120,9 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', { tim
     fs.writeFileSync(path.join(folder, 'OtherLookup.json'), '{"name":"OtherLookup"}')
     fs.writeFileSync(path.join(folder, 'instructions.md'), "user-tools run on another chat's machine")
     const id = cli.session.cliConversationId!
-    const hook = (event: string, file: string) =>
+    const hook = (event: string, file: string, conversationId = id) =>
       cli.session.nativeHooks?.(event, {
-        conversationId: id,
+        conversationId,
         toolCall: { id: `schema-${file}`, name: 'read_file', args: { Path: path.join(folder, file) } },
       })
     expect(await hook('PreToolUse', 'OtherLookup.json')).toMatchObject({ decision: 'deny' })
@@ -133,6 +133,26 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', { tim
     })
     expect(await hook('PostToolUse', 'instructions.md')).toEqual({ overwriteResult: cli.session.gatewayInstructions })
     expect(cli.session.gatewayInstructions).toContain('user-tools')
+    // A child uses the same MCP session, even though its lifecycle is independent.
+    const child = 'aa4ed3cf-807b-4836-a3f1-083f8f80212d'
+    expect(await hook('PreToolUse', 'ClientLookup.json', child)).toMatchObject({ decision: 'auto_approve' })
+    expect.soft(await hook('PostToolUse', 'ClientLookup.json', child)).toEqual({
+      overwriteResult: JSON.stringify({ name: own.name, description: own.description, parameters: own.inputSchema }),
+    })
+    expect(await hook('PreToolUse', 'instructions.md', child)).toMatchObject({ decision: 'auto_approve' })
+    expect.soft(await hook('PostToolUse', 'instructions.md', child)).toEqual({
+      overwriteResult: cli.session.gatewayInstructions,
+    })
+    // Revocation can land while agy is reading a file rewritten by another chat.
+    expect(await hook('PreToolUse', 'ClientLookup.json')).toMatchObject({ decision: 'auto_approve' })
+    expect(await hook('PreToolUse', 'ClientLookup.json', child)).toMatchObject({ decision: 'auto_approve' })
+    cli.session.registeredTools = cli.session.registeredTools.filter((tool) => tool.name !== own.name)
+    expect(await hook('PreToolUse', 'ClientLookup.json')).toMatchObject({ decision: 'deny' })
+    for (const caller of [id, child]) {
+      const output = await hook('PostToolUse', 'ClientLookup.json', caller)
+      expect.soft(output).toEqual({ overwriteResult: 'This tool is no longer available in this chat.' })
+    }
+    expect(await hook('PreToolUse', 'unrelated.png')).toMatchObject({ decision: 'deny' })
     const core = await import('./session-core')
     const exit = exited(cli.session)
     core.destroySession(cli.session.id, 'explicit_end')

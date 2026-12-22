@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as draftPort from '../lib/input-draft-port'
-import { WorkspaceDraftClient } from '../lib/workspace-draft-client'
+import { WorkspaceDraftClient } from '@kamin/bridge-client/composer'
 import { jsonlEntriesByTab } from './jsonl'
 import {
   forgetModCapability,

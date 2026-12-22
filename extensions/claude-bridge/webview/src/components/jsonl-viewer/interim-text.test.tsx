@@ -4,6 +4,7 @@ import { render } from 'preact'
 import { act } from 'preact/test-utils'
 import type { ContentBlock, JsonlEntryData } from '../../types/jsonl'
 import { resetTurnStepsState, setTurnStepsMode } from '../../signals/turn-steps'
+import { foldAssistantEntries } from '../../signals/merge-assistant'
 import { groupChatSegment } from './prepare-jsonl-entries'
 import { separateThinkingRows } from './thinking-rows'
 import { foldTurnSteps } from './turn-steps'
@@ -22,9 +23,9 @@ const row = (uuid: string, content: ContentBlock[], messageId = uuid): JsonlEntr
   message: { role: 'assistant', id: messageId, content },
 })
 const prompt: JsonlEntryData = { type: 'user', uuid: 'prompt', message: { role: 'user', content: 'Inspect the project' } }
-function show(entries: JsonlEntryData[]) {
+function show(entries: JsonlEntryData[], working = false) {
   const grouped = groupChatSegment(entries)
-  const rows = foldTurnSteps(separateThinkingRows(grouped), { working: false }).rows
+  const rows = foldTurnSteps(separateThinkingRows(grouped), { working }).rows
   act(() => render(<>{rows.map(entry => <JsonlEntry key={entry.uuid} entry={entry} />)}</>, root))
   return rows
 }
@@ -77,5 +78,50 @@ describe.each(['claude', 'codex', 'antigravity'])('%s interim assistant text', e
     thought = root.querySelector<HTMLDetailsElement>('.thinking-fold')!
     expect(thought.open).toBe(true)
     expect(root.textContent).toContain('Full reasoning')
+  })
+})
+
+describe('Claude progress between tool calls', () => {
+  const progress = (id: string, display: string, note: string) => [
+    { ...row(id + '-note', [{ type: 'thinking', thinking: note }], id), thinkingDisplay: display },
+    row(id + '-tool', [tool(id)], id),
+  ]
+  it.each([true, false])('shows successive notes once with collapsed tools (store joined: %s)', joined => {
+    const entries = [prompt, ...progress('first', 'summarized', 'The build passed.'),
+      ...progress('next', 'updates', 'Checking the client.'), ...progress('last', 'summarized', 'Found a missing handler.'),
+      row('reply', [text('Fixed.')])]
+    const stored = joined ? foldAssistantEntries(entries) : entries
+    const original = JSON.stringify(stored)
+    show(stored, true)
+    const expected = ['The build passed.', 'Checking the client.', 'Found a missing handler.', 'Fixed.']
+    expect(prose()).toEqual(expected)
+    expect(root.querySelectorAll('.assistant-progress')).toHaveLength(2)
+    expect(root.querySelector('.thinking-fold')).toBeNull()
+    expand()
+    expect(prose()).toEqual(expected)
+    expect(JSON.stringify(stored)).toBe(original)
+    show(stored)
+    expect(prose()).toEqual(expected)
+  })
+  it('shows a Claude progress summary even if its tool call is on a different page', () => {
+    const [summary] = progress('split', 'summarized', 'Checking the remaining changes.')
+    const stopped = { ...summary!, message: { ...summary!.message!, stop_reason: 'tool_use' } }
+    const end = { ...summary!, uuid: 'end', message: { ...summary!.message!, id: 'end', stop_reason: 'end_turn' } }
+    show([prompt, stopped, end])
+    expect(prose()).toEqual(['Checking the remaining changes.'])
+    expect(root.querySelectorAll('.assistant-progress')).toHaveLength(1)
+    show([prompt, stopped, row('answer', [text('Done.')], 'split')])
+    expect(prose()).toEqual(['Done.'])
+  })
+  it('keeps unmarked reasoning, empty blocks and reasoning accompanying real prose inside steps', () => {
+    const mixed = progress('mixed', 'summarized', 'Reasoning before prose')
+    show([prompt, ...progress('plain', '', 'Unmarked'), ...progress('empty', 'summarized', '  '),
+      mixed[0]!, row('note', [text('Progress')], 'mixed'), mixed[1]!,
+      ...['codex', 'antigravity', 'unknown'].flatMap(engine =>
+        progress(engine, 'summarized', 'Another engine').map(entry => ({ ...entry, engine }))),
+      { ...row('end', [{ type: 'thinking', thinking: 'Before the answer' }]), thinkingDisplay: 'summarized' },
+      row('answer', [text('Answer')])])
+    expect(prose()).toEqual(['Progress', 'Answer'])
+    expect(root.querySelector('.assistant-progress')).toBeNull()
   })
 })

@@ -32,10 +32,22 @@ export interface EngineCost {
   tablePriced?: boolean
 }
 
+/** Whole-journal totals. Missing token usage is distinct from a measured zero. */
+export interface ConversationStatistics {
+  userMessages: number
+  assistantMessages: number
+  toolCalls: number
+  compactions: number
+  tokens: number | null
+  engines: string[]
+  updating?: boolean
+}
+
 /** A conversation's cost: Claude's API cost and the other engines' shares. */
 export interface ConversationCostTotals {
   cost: number
   engineCosts: EngineCost[]
+  statistics?: ConversationStatistics
 }
 
 /** A journal record as the cost reads it. */
@@ -52,7 +64,7 @@ interface TableShare {
 }
 
 export class ConversationCost {
-  private readonly projection = new EngineCostProjection()
+  private projection = new EngineCostProjection()
   private claude = 0
   private readonly messageCosts = new Map<string, number>()
   /** Uncovered table-priced usage per engine, in order of first use. */
@@ -63,6 +75,27 @@ export class ConversationCost {
   private readonly reported = new Map<string, { usd: number; estimated: boolean }>()
 
   constructor(private readonly pricingOf: (engine: string) => PricingTable) {}
+
+  /** The displayed totals alone lose the per-response maxima and unsettled
+   * engine reports. Serialize before processing another record. */
+  checkpoint() {
+    return {
+      projection: this.projection.checkpoint(), claude: this.claude, messages: [...this.messageCosts],
+      table: [...this.table], groups: [...this.groups], covered: [...this.covered], reported: [...this.reported],
+    }
+  }
+
+  static resume(pricing: (engine: string) => PricingTable, saved: ReturnType<ConversationCost['checkpoint']>) {
+    const fold = new ConversationCost(pricing)
+    fold.projection = EngineCostProjection.resume(saved.projection)
+    fold.claude = saved.claude
+    for (const [key, cost] of saved.messages) fold.messageCosts.set(key, cost)
+    for (const [key, share] of saved.table) fold.table.set(key, share)
+    for (const [key, share] of saved.groups) fold.groups.set(key, share)
+    for (const key of saved.covered) fold.covered.add(key)
+    for (const [key, report] of saved.reported) fold.reported.set(key, report)
+    return fold
+  }
 
   accept(entry: CostEntry): void {
     const observation = this.projection.accept(entry)

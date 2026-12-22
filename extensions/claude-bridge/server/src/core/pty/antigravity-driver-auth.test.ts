@@ -80,6 +80,21 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', { tim
       .toBe(false)
   }, 40000)
 
+  it('honors a successful console status throughout startup and a turn without a known token file', async () => {
+    const home = await import('./antigravity-home')
+    vi.stubEnv('FAKE_AGY_EXTERNAL_LOGIN', '1')
+    home.observeAntigravitySignIn(true, 'admin')
+    const cli = await start()
+    cli.session.pty.write('first text\r')
+    await expect.poll(cli.output, { timeout: 10000 }).toContain('turn-end ')
+    expect(home.antigravityAccount(true).loggedIn).toBe(true)
+    expect(cli.session.state).toBe('running')
+    cli.session.pty.write('/auth\r')
+    await exited(cli.session)
+    expect(home.antigravityObservedSignIn()).toBe(false)
+    expect(JSON.stringify(cli.messages)).not.toContain('accounts.google.com')
+  }, 30000)
+
   it('takes the authenticating state agy reports at start as loading a valid token, not as a sign-in request', async () => {
     const home = await import('./antigravity-home')
     signIn()

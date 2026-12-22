@@ -153,6 +153,12 @@ export type ServerMessage =
       input: Record<string, unknown>
     }
   | {
+      type: 'jsonl:display'
+      sessionId: string
+      messageId: string
+      displayContent: string
+    }
+  | {
       type: 'jsonl:entries'
       entries: unknown[]
       /** Part of a history replay, not live. */
@@ -183,6 +189,7 @@ export type ServerMessage =
       records: unknown[]
       beforePos?: number
       nextPos?: number
+      unavailable?: boolean
     }
   | {
       type: 'elicitation:request'
@@ -214,6 +221,10 @@ export type ServerMessage =
   | { type: 'session:tree-update'; tree: unknown[] }
   | {
       type: 'session:restarted'
+      /** Committed public identity, if known at switch time. Also announced separately for older clients. */
+      conversationId?: string
+      revision?: number
+      continues?: string
       engineNotice?: string
       codexCollaboration?: TabInfo['codexCollaboration']
       mcpTaskOwner?: string
@@ -263,7 +274,7 @@ export type ServerMessage =
       revision?: number
       continues?: string // continues: the identity of this chat it takes over (its history entry)
     }
-  | import('@kamin/bridge-client/session/session-activity-frame').SessionActivityFrame
+  | import('@kamin/bridge-client/protocol').SessionActivityFrame
   | {
       type: 'jsonl:download-response'
       /** Echoed from the request, so the client tells transfers apart. */

@@ -15,7 +15,7 @@ test('a resumed document reconciles unanswered questions and SDK sync reads one 
       assertion: 'After a real socket detach the kept document requests sync and applies only the surviving prompt without losing the unsent answer.' },
     roundtrip: { ids: ['forward:packages/browser-client/src/transport.ts#channel'],
       assertion: 'After persisted pagehide the same document can invoke tab:list and send an answer once. Final retirement blocks both paths.' },
-    client: { ids: ['route:workspace:snapshot-start', 'route:workspace:snapshot-end', 'forward:packages/host/catch-up.ts#channel'],
+    client: { ids: ['route:workspace:snapshot-start', 'route:workspace:snapshot-end'],
       assertion: 'Two simultaneous SDK sync callers share one tagged replay, receive independent copies and observe the active transcript status and question before completion.' },
   })
   const fixture = await previewFixture(t, { conversations: true })

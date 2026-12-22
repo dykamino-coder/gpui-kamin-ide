@@ -22,7 +22,7 @@ export const CONSOLE_OUTPUT = 'pty-output'
 /** Frames of a chat that leave its activity and capability as the page holds
  *  them: transcript, stream, console output and usage. */
 const NEUTRAL = new Set([
-  'pty-output', 'streaming-entry', 'streaming-delta', 'streaming-status', 'jsonl-entries',
+  'pty-output', 'streaming-entry', 'streaming-delta', 'streaming-status', 'jsonl-display', 'jsonl-entries',
   'jsonl-subagent-entries', 'jsonl-status', 'jsonl:boundaries-result', 'jsonl:older-page', 'session:usage',
   'session:cost',
 ])

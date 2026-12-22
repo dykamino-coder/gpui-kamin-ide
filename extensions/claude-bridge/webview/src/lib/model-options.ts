@@ -7,8 +7,8 @@
 // it is shown as it is and never changed implicitly.
 import { CLAUDE_MODELS as FALLBACK_MODELS, previousClaudeFamily } from '@kamin/bridge-contracts/claude-models'
 export { CLAUDE_MODELS as FALLBACK_MODELS } from '@kamin/bridge-contracts/claude-models'
-export { historyModel } from '@kamin/bridge-client/session/model-label'
-import { bundledModelName, entryOf } from '@kamin/bridge-client/session/model-label'
+export { historyModel } from '@kamin/bridge-client/transcript'
+import { bundledModelName, entryOf } from '@kamin/bridge-client/transcript'
 import { LEGACY_ENGINE, type AgentEngine, type AgentEngineInfo, type CodexModelInfo } from '@kamin/bridge-contracts/types'
 
 /** The model of a chat on the legacy engine that names none. */

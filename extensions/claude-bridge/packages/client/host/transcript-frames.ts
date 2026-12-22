@@ -75,6 +75,14 @@ export function transcriptFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean
       break
     }
 
+    case 'jsonl:display': {
+      // Screen only. Never append this to the journal, replay cache or the live model stream.
+      const { messageId, displayContent } = msg as { messageId?: unknown; displayContent?: unknown }
+      if (typeof messageId === 'string' && messageId && typeof displayContent === 'string' && !ctx.isRendererMuted?.())
+        emitPageEvent(ctx.window.webContents, 'jsonl-display', ctx.tabId, messageId, displayContent)
+      break
+    }
+
     case 'jsonl:entries': {
       const entries = (msg as any).entries as any[]
       // Cache entries for replay after renderer reload. Capped — long

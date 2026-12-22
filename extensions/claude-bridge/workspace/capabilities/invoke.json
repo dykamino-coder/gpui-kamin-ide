@@ -120,7 +120,7 @@
   {"id":"invoke:tab:create","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-channels.ts":1,"packages/host/main/ipc/sessions.ts":1}},
   {"id":"invoke:submission:claim-restores","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-channels.ts":1,"packages/host/main/ipc/sessions.ts":1}},
   {"id":"invoke:submission:resolve-kept","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-channels.ts":1,"packages/host/main/ipc/drafts.ts":1}},
-  {"id":"invoke:submission:draft","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-channels.ts":1,"packages/host/bridge-host.ts":1}},
+  {"id":"invoke:submission:draft","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/client/composer/workspace.ts":1,"packages/contracts/page-channels.ts":1,"packages/host/bridge-host.ts":1}},
   {"id":"invoke:tab:get-active","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-channels.ts":1,"packages/host/main/ipc/sessions.ts":1}},
   {"id":"invoke:view:start","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-channels.ts":1,"packages/host/bridge-host.ts":1,"packages/host/main/ipc/sessions.ts":1}},
   {"id":"invoke:tab:list","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-channels.ts":1,"packages/host/main/ipc/sessions.ts":1}},
@@ -135,6 +135,6 @@
   {"id":"invoke:write-clipboard","status":"supported-in-browser-host","provider":"environment","sources":{"packages/contracts/page-channels.ts":1,"packages/host/core-ipc.ts":1}},
   {"id":"invoke:workspace:shell:get","status":"supported-in-browser-host","provider":"shell","sources":{"webview/src/browser/shell/state.ts":1}},
   {"id":"invoke:workspace:shell:update","status":"supported-in-browser-host","provider":"shell","sources":{"webview/src/browser/shell/state.ts":1}},
-  {"id":"invoke:workspace:draft:get","status":"supported-in-browser-host","provider":"drafts","sources":{"packages/contracts/page-channels.ts":1,"packages/host/main/ipc/drafts.ts":1,"webview/src/browser/drafts.tsx":1,"workspace/src/runtime.ts":1}},
-  {"id":"invoke:workspace:draft:update","status":"supported-in-browser-host","provider":"drafts","sources":{"packages/contracts/page-channels.ts":1,"packages/host/main/ipc/drafts.ts":1,"webview/src/browser/drafts.tsx":1,"workspace/src/runtime.ts":1}}
+  {"id":"invoke:workspace:draft:get","status":"supported-in-browser-host","provider":"drafts","sources":{"packages/client/composer/workspace.ts":1,"packages/contracts/page-channels.ts":1,"packages/host/main/ipc/drafts.ts":1,"workspace/src/runtime.ts":1}},
+  {"id":"invoke:workspace:draft:update","status":"supported-in-browser-host","provider":"drafts","sources":{"packages/client/composer/workspace.ts":1,"packages/contracts/page-channels.ts":1,"packages/host/main/ipc/drafts.ts":1,"workspace/src/runtime.ts":1}}
 ]

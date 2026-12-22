@@ -6,6 +6,7 @@ import { LSP_TOOLS } from './mcp-tools-lsp.js'
 import { CHAT_TOOLS, PREVIEW_TOOLS, WEB_WORKTREE_TOOLS } from './mcp-tools-session.js'
 import { SHELL_TOOLS } from './mcp-tools-shell.js'
 
+export { readToolDescription } from './mcp-tools-files.js'
 export { READ_ONLY } from './mcp-tool-annotations.js'
 export { POWERSHELL_GUIDANCE } from './mcp-tools-shell.js'
 

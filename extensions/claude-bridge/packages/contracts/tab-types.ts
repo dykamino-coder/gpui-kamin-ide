@@ -1,4 +1,4 @@
-import type { PermissionState } from '@kamin/bridge-client/session/tab-types'
+import type { PermissionState } from '@kamin/bridge-client/protocol'
 import type { ConnectionState } from './connection-types.js'
 import type { ConnectionRefusal } from './connection-types.js'
 import type { AgentEngine } from './engine-types.js'

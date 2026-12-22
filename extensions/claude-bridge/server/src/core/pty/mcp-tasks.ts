@@ -1,6 +1,7 @@
 // Tasks remain owned by the token's settings directory across PTY replacement.
 import { startingEndpoints } from './mcp-endpoints'
 export { holdMcpEndpoint } from './mcp-endpoints'
+import type { McpTaskOutcome } from './mcp-task-record'
 import { taskRoot } from './mcp-identity'
 import path from 'node:path'
 import type { PtySession } from '../types/pty'
@@ -269,17 +270,7 @@ export async function awaitMcpTask(
   return waitForTask(mcpTasks, owner, taskId, graceMs, signal)
 }
 
-export async function settleMcpTask(
-  session: PtySession,
-  outcome: {
-    requestId: string
-    taskOwner?: string
-    executorId?: string
-    type: string
-    result?: unknown
-    reason?: string
-  },
-): Promise<boolean> {
+export async function settleMcpTask(session: PtySession, outcome: McpTaskOutcome): Promise<boolean> {
   if (!outcome.taskOwner || outcome.taskOwner !== session.mcpEndpoint?.id) return false
   if (outcome.executorId && executors.get(session.ws) !== outcome.executorId) return false
   const task = await mcpTasks.settle(
@@ -300,9 +291,12 @@ export async function settleMcpTask(
 export function notifyMcpTask(sessionId: string, task: TaskRecord): void {
   commandsChanged(sessionId)
   void drainTasks()
-  notifyTaskChanged(
-    sessionId,
-    taskView(task),
-    taskPending(task) ? undefined : () => mcpTasks.issue(task.owner, task.taskId),
-  )
+  sendMcpTaskSnapshot(sessionId, task)
+}
+
+// Opening a subscription only replays state. It must not invalidate command
+// panels or restart delivery. Queued acknowledgements only need the two ids.
+export function sendMcpTaskSnapshot(sessionId: string, task: TaskRecord): void {
+  const { owner, taskId } = task
+  notifyTaskChanged(sessionId, taskView(task), taskPending(task) ? undefined : () => mcpTasks.issue(owner, taskId))
 }

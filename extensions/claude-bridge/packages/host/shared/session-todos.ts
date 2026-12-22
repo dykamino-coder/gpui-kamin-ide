@@ -1,6 +1,5 @@
 import { parseTodos, serializeTodos } from '@kamin/bridge-contracts/todo-view'
-import { stripMcpPrefix } from '@kamin/bridge-client/session/mcp-tool-name'
-import { cacheReorderIfNeeded, inCacheFileOrder } from '@kamin/bridge-client/host'
+import { stripMcpPrefix, cacheReorderIfNeeded, inCacheFileOrder } from '@kamin/bridge-client/host'
 
 interface Entry {
   _pos?: number

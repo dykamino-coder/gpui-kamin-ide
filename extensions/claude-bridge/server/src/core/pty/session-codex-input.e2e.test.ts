@@ -5,6 +5,33 @@ import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 
 describe('codex chat over the Bridge session WebSocket', () => {
+  it('stays busy between the in-progress receipt and a delayed turn/started', async () => {
+    const client = await Client.open(port)
+    try {
+      await createChat(client, { engine: 'codex' })
+      const from = client.frames.length
+      await say(client, 'fixture delayed start', 'early-rpc')
+      const read = await client.next(
+        (f) => f.type === 'session:submission' && f.id === 'early-rpc' && f.state === 'read',
+        10_000,
+        from,
+      )
+      const frames = client.frames.slice(from, client.frames.indexOf(read))
+      expect(frames.filter((f) => f.type === 'session:activity').at(-1)).toMatchObject({
+        isWorking: true,
+        promptReady: false,
+      })
+      await client.next(
+        (f) => f.type === 'session:activity' && !f.isWorking && f.promptReady,
+        10_000,
+        client.frames.indexOf(read),
+      )
+    } finally {
+      client.send({ type: 'session:end' })
+      client.close()
+    }
+  }, 30_000)
+
   it('a lone Escape typed in the console stops the turn; an escape sequence does not', async () => {
     const client = await Client.open(port)
     await createChat(client, { engine: 'codex' })

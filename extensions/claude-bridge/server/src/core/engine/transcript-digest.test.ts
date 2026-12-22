@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { readHandoff, type HandoffSource } from './handoff'
 import {
   copyDigest,
@@ -109,6 +109,24 @@ describe('conversation digest', { timeout: 30_000 }, () => {
     expect(handoff).toEqual(await readHandoff(file, source, options))
     expect(handoff?.turns).toBe(1)
     expect(handoff?.text).toContain('end after restart')
+  })
+
+  it('uses cached history even with an ordinary upload directory', async () => {
+    fs.mkdirSync(path.join(dir, '.bridge-uploads'))
+    fs.writeFileSync(file, lines(entries(200)))
+    const expected = await handoffFromLog(file, source)
+    resetDigestsForTests()
+    expect((await digestOf(file))?.handoff.hasMessageFile).toBe(false)
+    const handle = await fs.promises.open(file, 'r')
+    const read = vi.spyOn(handle, 'read')
+    const spy = vi.spyOn(fs.promises, 'open').mockResolvedValueOnce(handle)
+    try {
+      expect(await handoffFromLog(file, { ...source, messageFileRoots: [dir] })).toEqual(expected)
+      expect(read).not.toHaveBeenCalled()
+    } finally {
+      spy.mockRestore()
+      await handle.close()
+    }
   })
 
   it('a restart reads only the lines after the last checkpoint', async () => {

@@ -118,7 +118,9 @@ describe('submission ownership across lifecycle boundaries', () => {
     expect(f.queue.retire()).toMatchObject({ moved: [], returned: [{ id: 'command', text: '/compact' }] })
     closeTerminalCommands(f.session)
     expect(settleTerminalCommand(f.session, 'compact', '')).toBe(false)
-    expect(f.frames.slice(before)).toEqual([])
+    expect(f.frames.slice(before)).toMatchObject([
+      { type: 'streaming:entry', entry: { __compaction: true, __streaming: false } },
+    ])
   })
 
   it('preserves an uncertain outcome across repeated session closure', () => {

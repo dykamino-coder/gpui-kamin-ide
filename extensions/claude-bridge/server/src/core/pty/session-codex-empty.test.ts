@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { afterAll, describe, expect, it } from 'vitest'
+import { afterAll, describe, expect, it, vi } from 'vitest'
 import { transcriptHasTurns } from './session-codex'
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-empty-chat-'))
@@ -24,6 +24,20 @@ describe('codex chat without a turn', () => {
   it('had a turn once a user or assistant entry is there', () => {
     expect(transcriptHasTurns(transcript('user.jsonl', ['{"type":"system"}', '{"type":"user"}']))).toBe(true)
     expect(transcriptHasTurns(transcript('assistant.jsonl', ['{"type":"assistant"}']))).toBe(true)
+  })
+
+  it('stops at a recent turn without reading the full file or its earlier pages', () => {
+    const file = transcript('large.jsonl', ['{"type":"system"}\n'.repeat(160000), '{"type":"assistant"}'])
+    const whole = vi.spyOn(fs, 'readFileSync')
+    const reads = vi.spyOn(fs, 'readSync')
+    try {
+      expect(transcriptHasTurns(file)).toBe(true)
+      expect(whole).not.toHaveBeenCalled()
+      expect(reads).toHaveBeenCalledTimes(1)
+    } finally {
+      reads.mockRestore()
+      whole.mockRestore()
+    }
   })
 
   it('never calls an unreadable transcript empty', () => {

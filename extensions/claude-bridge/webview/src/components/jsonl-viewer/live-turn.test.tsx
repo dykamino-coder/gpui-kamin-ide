@@ -1,0 +1,157 @@
+// @vitest-environment jsdom
+import { afterEach, expect, it } from 'vitest'
+import { render } from 'preact'
+import { act } from 'preact/test-utils'
+import { ActivityStrip } from '../chat-header/ActivityStrip'
+import { buildToolResultMap } from '../../lib/tool-result-cache'
+import { activeTabId, tabs } from '../../signals/tabs'
+import { submissions } from '../../signals/submissions'
+import { activeWidgets, showQuestion, markAnswered, reopenQuestion, settleQuestion } from '../../signals/widgets'
+import { tabActivity } from '../../signals/ui'
+import type { JsonlEntryData } from '../../types/jsonl'
+import { foldTurnSteps, isTurnSteps } from './turn-steps'
+import { turnStepsOpen } from '../../signals/turn-steps'
+import { liveContent, currentActivity } from './live-turn'
+
+const box = document.createElement('div')
+const prompt: JsonlEntryData = { type: 'user', uuid: 'prompt', message: { role: 'user', content: 'Inspect' } }
+const note: JsonlEntryData = { type: 'assistant', uuid: 'note', __streaming: true, __streamingActiveBlock: 1,
+  message: { role: 'assistant', content: [{ type: 'thinking', thinking: 'hidden' }, { type: 'text', text: 'Update' }] } }
+const call: JsonlEntryData = { type: 'assistant', uuid: 'call',
+  message: { role: 'assistant', content: [{ type: 'tool_use', id: 'a', name: 'Read', input: { file_path: 'file.ts' } }] } }
+const result: JsonlEntryData = { type: 'user', uuid: 'result',
+  message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'a', content: 'ok' }] } }
+
+afterEach(() => {
+  act(() => render(null, box))
+  tabActivity.value = new Map()
+  activeWidgets.value = []
+  activeTabId.value = null
+  tabs.value = []
+  submissions.value = new Map()
+  turnStepsOpen.value = new Map()
+})
+
+it('keeps the same live region during preparation, execution, result, prose and a queued prompt', () => {
+  activeTabId.value = 'tab'
+  tabActivity.value = new Map([['tab', { isWorking: true, rawTitle: 'Thinking' }]])
+  const draw = (...rows: JsonlEntryData[]) => {
+    act(() => render(<ActivityStrip rows={rows} results={buildToolResultMap(rows)} />, box))
+    return box.querySelector('[role=status]')
+  }
+  const status = draw(prompt)
+  expect(status).not.toBeNull()
+  expect(draw(prompt, { ...call, __streaming: true })).toBe(status)
+  expect(status?.textContent).toContain('Preparing')
+  expect(draw(prompt, call, { ...prompt, submissionId: 'later' })).toBe(status)
+  expect(status?.textContent).toContain('Calling Read')
+  expect(draw(prompt, call, result)).toBe(status)
+  expect(status?.textContent).not.toContain('Calling')
+  expect(draw(prompt, call, result, note)).toBe(status)
+  expect(status?.textContent).toContain('Writing')
+  expect(status?.textContent).not.toContain('hidden')
+  expect(draw(call, prompt)?.textContent).not.toContain('Calling')
+  act(() => { tabActivity.value = new Map() })
+  expect(box.querySelector('[role=status]')).toBeNull()
+})
+
+it('keeps prose and reindexes its cursor without mutating the streamed entry', () => {
+  const shown = liveContent(note)!
+  expect(shown.message?.content).toEqual([{ type: 'text', text: 'Update' }])
+  expect(shown.__streamingActiveBlock).toBe(0)
+  expect(note.message?.content).toHaveLength(2)
+  expect(liveContent({ ...call, __streaming: true })).toBeNull()
+  expect(liveContent(call)).toBe(call)
+})
+
+it('keeps images, questions, plans and widgets in the transcript', () => {
+  const content = [{ type: 'image' }, ...['AskUserQuestion', 'ExitPlanMode', 'ShowWidget'].map(name =>
+    ({ type: 'tool_use', name, input: {} }))]
+  const row = { ...note, message: { role: 'assistant', content } } as JsonlEntryData
+  expect(liveContent(row)).toBe(row)
+})
+
+it('only previews the live thought, never a previous block during a tool or the next prompt', () => {
+
+  const content = [{ type: 'thinking', thinking: 'Review' }, { type: 'tool_use', name: 'Bash' }] as const
+  const row: JsonlEntryData = { type: 'assistant', message: { role: 'assistant', content: [...content] }, __streaming: true }
+  const preview = (entries: JsonlEntryData[]) => currentActivity(entries).preview
+  expect(preview([{ ...row, __streamingActiveBlock: 0 }])).toBe('Review')
+  expect(preview([{ ...row, __streamingActiveBlock: 1 }])).toBeUndefined()
+  expect(preview([{ ...row, __streaming: false, __streamingActiveBlock: 0 }])).toBeUndefined()
+  expect(preview([{ ...row, __streamingActiveBlock: 0 }, { type: 'user', message: { role: 'user', content: 'Next' } }])).toBeUndefined()
+})
+
+it('shows the send immediately without reviving the last tool, then hands off to engine activity', () => {
+  activeTabId.value = 'tab'
+  const pending = { id: 's', state: 'sending' as const, text: 'New', timestamp: '2026-12-11T00:00:00.000Z' }
+  const state = (status: string) => { tabs.value = [{ id: 'tab', status }] as unknown as typeof tabs.value }
+  state('connected')
+  tabActivity.value = new Map([['tab', { isWorking: false, rawTitle: 'Old title' }]])
+  act(() => render(<ActivityStrip rows={[call]} />, box))
+  const status = () => box.querySelector('[role=status]')
+  expect(status()).toBeNull()
+  act(() => { submissions.value = new Map([['other', [pending]]]) })
+  expect(status()).toBeNull()
+  act(() => { submissions.value = new Map([['tab', [pending]]]) })
+  expect(status()?.textContent).toContain('Sending')
+  expect(status()?.textContent).not.toMatch(/Old title|Read/)
+  act(() => state('disconnected'))
+  expect(status()).toBeNull()
+  act(() => state('connected'))
+  const node = status()
+  act(() => { tabActivity.value = new Map([['tab', { isWorking: true, rawTitle: '' }]]) })
+  expect(status()).toBe(node)
+  expect(status()?.textContent).toContain('Calling Read')
+  act(() => {
+    tabActivity.value = new Map()
+    submissions.value = new Map([['tab', [{ ...pending, state: 'uncertain' }]]])
+  })
+  expect(status()).toBeNull()
+})
+
+it('keeps one expandable activity line through a queued follow-up and releases it on prose', () => {
+  activeTabId.value = 'tab'
+  tabActivity.value = new Map([['tab', { isWorking: true, rawTitle: 'Bash export SECRET=123' }]])
+  const draw = (...rows: JsonlEntryData[]) => {
+    const projection = foldTurnSteps(rows, { working: true })
+    const fold = projection.rows.filter(isTurnSteps).find(item => item._turnSteps.running)
+    act(() => render(<ActivityStrip rows={rows} results={buildToolResultMap(rows)} fold={fold} />, box))
+    expect(box.querySelectorAll('[role=status]')).toHaveLength(1)
+    expect(box.textContent).not.toContain('SECRET')
+    return box.querySelector('[role=status]')
+  }
+  const status = draw(prompt)
+  expect(draw(prompt, call)).toBe(status)
+  const button = box.querySelector<HTMLButtonElement>('button.turn-steps-summary')!
+  expect(button.textContent).toContain('Calling Read')
+  expect(button.textContent).toContain('1 tool call')
+  act(() => button.click())
+  expect(draw(prompt, call, { ...prompt, uuid: 'later', submissionId: 'queued' })).toBe(status)
+  expect(button.getAttribute('aria-expanded')).toBe('true')
+  expect(box.querySelectorAll('.turn-steps-row')).toHaveLength(1)
+  expect(draw(prompt, call, result)).toBe(status)
+  expect(button.textContent).not.toContain('Calling')
+  expect(button.textContent).toContain('last Read')
+  expect(draw(prompt, call, result, note)).toBe(status)
+  expect(box.querySelector('.turn-steps-body')).toBeNull()
+  expect(button.textContent).toContain('Writing')
+})
+
+it('reports a pending card without a waiting hook, scoped to the chat and its receipt', () => {
+  activeTabId.value = 'tab'
+  tabActivity.value = new Map([['tab', { isWorking: true, rawTitle: '' }]])
+  act(() => render(<ActivityStrip rows={[call]} />, box))
+  const status = box.querySelector('[role=status]')!
+  act(() => showQuestion('other', 'askUser', 'id', { tabId: 'other' }))
+  expect(status.textContent).toContain('Calling Read')
+  act(() => showQuestion('tab', 'askUser', 'id', { tabId: 'tab' }))
+  expect(status.textContent).toContain('Waiting for your response')
+  act(() => markAnswered('tab', 'askUser', 'id'))
+  expect(status.textContent).toContain('Calling Read')
+  act(() => { reopenQuestion('tab', 'askUser', 'id') })
+  expect(status.textContent).toContain('Waiting for your response')
+  act(() => settleQuestion('tab', 'id', 'askUser', { requestId: 'id', closed: 'connection-lost' }))
+  expect(status.textContent).toContain('Calling Read')
+  expect(box.querySelector('[role=status]')).toBe(status)
+})

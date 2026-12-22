@@ -149,3 +149,44 @@ export async function writeSessionToken(
     }
   })
 }
+
+/** Persist the client project with the same ownership transaction as the watcher and sweeper. */
+export async function recordDiscoveredSession(
+  db: DuckDBConnection,
+  conversationId: string,
+  tokenId: string,
+  userName: string,
+  realCwd: string | null,
+  titleAtInsert: string | null,
+  engine: string,
+): Promise<void> {
+  // Serialised with the JSONL sweeper, which inserts the same
+  // session_tokens row on first sight of the file: two writers on
+  // one key would fail a COMMIT, and DuckDB turns that into a
+  // process-killing FatalException (stats/database/write-lock.ts).
+  await writeSessionToken(db, conversationId, async () => {
+    await db.run(
+      `INSERT INTO session_tokens (session_id, token_id, user_name, cwd, title, created_at, deleted, engine)
+       VALUES (?, ?, ?, ?, ?, ?, 0, ?)
+       ON CONFLICT (session_id) DO NOTHING`,
+      [conversationId, tokenId, userName, realCwd, titleAtInsert, new Date().toISOString(), engine],
+    )
+    // A sweep can set the token before the watcher supplies the client
+    // path. Fill that gap only for the same owner, keeping any saved path.
+    await db.run(
+      `UPDATE session_tokens
+       SET token_id = ?,
+           user_name = ?,
+           cwd = COALESCE(NULLIF(cwd, ''), ?),
+           title = COALESCE(NULLIF(title, ''), ?)
+       WHERE session_id = ? AND (token_id IS NULL OR token_id = ''
+         OR (token_id = ? AND NULLIF(cwd, '') IS NULL AND ? IS NOT NULL))`,
+      [tokenId, userName, realCwd, titleAtInsert, conversationId, tokenId, realCwd],
+    )
+    // The sweeper may have inserted the row first without an engine.
+    await db.run(`UPDATE session_tokens SET engine = ? WHERE session_id = ? AND engine IS NULL`, [
+      engine,
+      conversationId,
+    ])
+  })
+}

@@ -84,3 +84,14 @@ export function mainPromptText(row: PromptSource): string | undefined {
   }
   if (texts.length) return texts.join('\n')
 }
+
+/** The server verifies the receipt before restoring the original. */
+export function messageFilePrompt(entry: unknown): string | undefined {
+  const row = entry as (PromptSource & { sentAsFile?: boolean }) | null
+  if (!row || row.sentAsFile) return
+  const text = mainPromptText(row)
+  return text?.includes('<!-- bridge-message-file:') ? text : undefined
+}
+
+/** Shared direct prompt limit in UTF-8 bytes. */
+export const LONG_MESSAGE_FILE_BYTES = 20 * 1024

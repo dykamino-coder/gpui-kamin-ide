@@ -1,22 +1,7 @@
-// The Claude driver's continuation (conversation/continuation.ts): Claude Code
-// has no import of another engine's history, so Bridge writes it into the
-// CLI's own transcript — the JSONL file `--resume` reads — while no CLI
-// process runs on it.
-//
-// Turns of the other engines (conversation/portable-turns.ts) become ordinary records of
-// that file: user messages, assistant text, images, and gateway tool calls with full
-// results as `tool_use` / `tool_result`; Claude's own earlier calls stay its own.
-//
-// The records take the shape of the CLI's own lines (fixtures/claude-cli-lines.jsonl)
-// and carry the envelope (version, cwd, git branch, entry point) of the session's
-// last real record. Assistant records are finished Messages API turns (`msg_` id,
-// a stop reason); the resume repair keeps the CLI's explicitly aborted responses
-// as they are. Usage is the context size by the CLI's own estimate
-// (claude-tokens.ts), so the CLI compacts on its own threshold.
-//
-// A write is idempotent: records already in the file (by uuid) are skipped, a
-// torn last line is cut first, and the rest chain onto the file's last record.
-
+// Materialize portable turns for Claude --resume while the CLI is stopped.
+// Keep Claude's own tool IDs and the last real record's session envelope.
+// Completed assistant turns carry estimated context usage for compaction.
+// Preserve explicit aborts, drop a torn tail and skip UUIDs already written.
 import { createHash, randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import { nativeMedia } from '../conversation/media'
@@ -26,6 +11,7 @@ import * as accounting from '@kamin/bridge-contracts/engine-accounting'
 import { isTurnEntry, type ContinuationContext, type ConversationContinuation } from '../conversation/continuation'
 import { CLAUDE_DELIVERY_BUDGET, estimateTokens } from './claude-tokens'
 import { nativeTranscriptPath } from '../conversation/native-paths'
+import { claudeImageContext } from './claude-image-context'
 import { portableTurns } from '../conversation/portable-turns'
 import { cutTornTail, type LogItem } from '../conversation/unified-log'
 import { DEFAULT_SESSION_MODEL } from '../config'
@@ -102,7 +88,7 @@ function records(turns: readonly Turn[], ctx: JournalContext): JsonlEntry[] {
   let context = ctx.context ?? 0
   for (const turn of turns) {
     const own = estimateTokens(turn.content)
-    out.push({
+    const row = {
       parentUuid: parent,
       isSidechain: false,
       userType: 'external',
@@ -145,7 +131,10 @@ function records(turns: readonly Turn[], ctx: JournalContext): JsonlEntry[] {
                 output_tokens: own,
               },
             },
-    } as JsonlEntry)
+    } as JsonlEntry
+    const imported = claudeImageContext(row)
+    if (imported) out.push(...imported)
+    else out.push(row)
     parent = turn.uuid
     context += own
   }

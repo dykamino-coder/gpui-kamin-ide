@@ -106,6 +106,18 @@ describe('collaboration receipts belong to an authenticated engine session', () 
     expect(m.getViewSnapshot().streams.at(-1)?.__streaming).toBe(false)
   })
 
+  it('persists the switched conversation once even if the identity announcement is delayed or repeated', () => {
+    const { internal } = manager({ engine: 'claude' })
+    internal.dispatchMessage({ type: 'session:created', sessionId: 'old', engine: 'claude' })
+    const notify = vi.fn()
+    internal.tabHooks.onConversationId = notify
+    const receipt = { sessionId: 'new', engine: 'codex', conversationId: 'target', revision: 1, continues: 'source' }
+    internal.dispatchMessage({ type: 'session:restarted', ...receipt })
+    expect(notify).toHaveBeenCalledWith(internal.tabId, 'target', 'source')
+    internal.dispatchMessage({ type: 'session:conversation-id', ...receipt })
+    expect(notify).toHaveBeenCalledTimes(1)
+  })
+
   it.each(['claude', 'codex', 'antigravity'] as const)('ignores old activity after switching to %s', engine => {
     const { internal } = manager({ engine })
     internal.dispatchMessage({ type: 'session:created', sessionId: 'old', engine })

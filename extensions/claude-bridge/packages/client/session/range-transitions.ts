@@ -21,10 +21,10 @@ export class RangeTransitions<T> {
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>()
   private nextId = 0
 
-  /** `publish`: every change, as a new map. `rangeOf`: the archived range a
+  /** `onChange`: every change, as a new map. `rangeOf`: the archived range a
    *  target loads (none for the current segment). */
   constructor(
-    private readonly publish: (all: ReadonlyMap<string, RangeTransition<T>>) => void,
+    private readonly onChange: (all: ReadonlyMap<string, RangeTransition<T>>) => void,
     private readonly rangeOf: (target: T) => HistoryRange | undefined,
   ) {}
 
@@ -72,7 +72,7 @@ export class RangeTransitions<T> {
     if (transition) next.set(key, transition)
     else next.delete(key)
     this.all = next
-    this.publish(next)
+    this.onChange(next)
   }
 
   private stopTimer(key: string): void {

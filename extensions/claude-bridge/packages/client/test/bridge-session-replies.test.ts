@@ -153,3 +153,18 @@ it('drops a streaming reply when the conversation changes', () => {
   expect(replies.map((reply) => reply.text)).toEqual(['a'])
   chat.close()
 })
+
+it('keeps string snapshots and mixed committed parts through repeated delivery', () => {
+  const { chat, replies, server } = session()
+  server({ type: 'jsonl:status', status: 'watching', replayComplete: true })
+  server({ type: 'streaming:entry', sessionId: 's1', entry: { __streaming: true, message: { id: 'mixed', content: 'First' } } })
+  server({ type: 'streaming:delta', sessionId: 's1', msgId: 'mixed', blockIdx: 0, appendText: ' part', kind: 'text' })
+  const first = assistant('mixed', '', { uuid: 'a', message: { id: 'mixed', role: 'assistant', content: 'First' } })
+  const second = assistant('mixed', 'Second', { uuid: 'b' })
+  server({ type: 'jsonl:entries', entries: [first, second, first] })
+  expect(replies.map(({ final, text }) => [final, text])).toEqual([
+    [false, 'First'], [false, 'First part'], [true, 'First'], [true, 'First\nSecond'],
+  ])
+  expect(replies.at(-1)?.thinking).toBe('hm')
+  chat.close()
+})

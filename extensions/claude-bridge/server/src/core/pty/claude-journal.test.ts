@@ -21,6 +21,7 @@ import { activeSegment, resetManifestCacheForTests, saveManifest } from '../conv
 import { noteRetiring, resetConversationSyncForTests, syncConversation } from './conversation-sync'
 import { SegmentPump } from '../conversation/segment-pump'
 import { UnifiedLog, readLogEntries, type LogItem } from '../conversation/unified-log'
+import { repairJsonlTail } from './jsonl-repair'
 import { claudeContinuation, claudeRecords, recordUuid, toolUseId } from './claude-journal'
 import { codexContinuation } from './codex-continuation'
 import { readJournalCursor } from './claude-journal-cursor'
@@ -331,6 +332,34 @@ describe('Claude transcript of the other engines turns', () => {
     expect(records).toHaveLength(3)
     expect(new Set(uuids).size).toBe(3)
     for (const r of records) expect(r.parentUuid).not.toBe(r.uuid)
+  })
+
+  it('delivers generated images to Claude as hidden context, including on legacy resume', async () => {
+    const photo: ContentBlock = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'YWJj' } }
+    const source = [
+      entry('photo', 'assistant', [photo]),
+      entry('mixed', 'assistant', [{ type: 'text', text: 'caption' }, photo]),
+    ].map((e, i) => ({ entry: { ...e, engine: 'codex' }, offset: i, end: i + 1 }))
+    const ctx = { sessionId: 's', cwd: '/c', model: 'claude-x', parent: null }
+    const rows = claudeRecords(source, ctx)
+    expect(rows.map((row) => row.type)).toEqual(['user', 'user', 'assistant'])
+    for (const row of rows.slice(0, 2)) {
+      expect(row.isMeta).toBe(true)
+      expect(row.message?.content).toContainEqual(photo)
+    }
+    expect(rows[0]?.uuid).toBe(recordUuid('photo'))
+    expect(rows[2]?.message?.content).toEqual([{ type: 'text', text: 'caption' }])
+    expect(rows[2]?.parentUuid).toBe(rows[1]?.uuid)
+    expect(rows[2]?.uuid).toBe(recordUuid('mixed'))
+    expect(claudeRecords(source, ctx)).toEqual(rows)
+    expect(source[0]?.entry.type).toBe('assistant')
+
+    const file = path.join(home, 'old.jsonl')
+    const old = { ...rows[2], parentUuid: null, message: { ...rows[2]!.message, content: [photo] } }
+    fs.writeFileSync(file, JSON.stringify(old) + '\n')
+    expect((await repairJsonlTail(file)).repaired).toBe(true)
+    expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toMatchObject({ uuid: old.uuid, type: 'user', isMeta: true })
+    expect((await repairJsonlTail(file)).repaired).toBe(false)
   })
 
   it('writes images the way the CLI writes them: a base64 source with its media type', () => {

@@ -25,7 +25,7 @@ export function refreshUserConfigurations(
   tokenHash: string,
   projectPath: string | undefined,
   telemetry: SkillsReloadContext | undefined,
-  validation: Awaited<ReturnType<typeof configurationTransaction>>['validation'],
+  { validation, revision }: Pick<Awaited<ReturnType<typeof configurationTransaction>>, 'validation' | 'revision'>,
 ): void {
   for (const session of getAllSessions()) {
     if (session.bearerHash !== tokenHash || (projectPath && session.cwd !== projectPath)) continue
@@ -42,7 +42,8 @@ export function refreshUserConfigurations(
           project: session.cwd ? getProjectSyncDir(tokenHash, session.cwd) : undefined,
         })
       if (idle) {
-        const prepared = capability.prepare?.(session)
+        const prepared = capability.prepare?.(session, revision(session.cwd))
+        if (capability.prepare && !prepared) continue
         requestMaintenanceSubmission(
           session,
           'reload-skills',

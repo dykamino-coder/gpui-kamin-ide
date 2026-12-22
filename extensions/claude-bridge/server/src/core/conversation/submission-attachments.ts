@@ -3,6 +3,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
+import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
+import { withoutPasteWrapper } from '@kamin/bridge-submissions'
 import { withoutContextBlocks } from '../engine/handoff'
 
 const digest = (value: string) => createHash('sha256').update(value).digest('hex')
@@ -39,8 +41,16 @@ export function attachmentLookup() {
       }
       if (!dir) continue
       name ??= receiptName(text)
-      const file = path.join(dir, name)
-      if (!fs.statSync(file, { throwIfNoEntry: false })) continue
+      let file = path.join(dir, name)
+      if (!fs.statSync(file, { throwIfNoEntry: false })) {
+        // Native journals can add a paste envelope. Bridge projections keep literal tags.
+        // Keep exact receipts first and only accept a full match in this chat.
+        if (capabilitiesOf(engine)?.transcript !== 'native') continue
+        const unwrapped = withoutPasteWrapper(text)
+        if (unwrapped === text) continue
+        file = path.join(dir, receiptName(unwrapped))
+        if (!fs.statSync(file, { throwIfNoEntry: false })) continue
+      }
       try {
         const value: unknown = JSON.parse(fs.readFileSync(file, 'utf8'))
         return Array.isArray(value) && value.every((item) => typeof item === 'string') ? value : []

@@ -1,6 +1,7 @@
 // project_session_read and project_session_raw: paged, byte-capped reading of
 // one transcript inside the caller's project (INC-2026-0072).
 
+import { bounds } from './tool-schemas'
 import {
   ArgError,
   boolArg,
@@ -14,22 +15,10 @@ import {
 } from './args'
 import { openTranscript, readByteRange, readLineContinuation, readLines } from './line-reader'
 import { redact } from './redact'
-import {
-  classify,
-  defaultKinds,
-  inTimeRange,
-  parseEntry,
-  renderBody,
-  renderHeader,
-  type Kind,
-  type RenderOptions,
-} from './render'
+import { classify, defaultKinds, inTimeRange, renderBody, renderHeader, type Kind, type RenderOptions } from './render'
 import type { CallerContext } from './scope'
 import { resolveTarget, startPosition } from './target'
 import type { ToolOutput } from './types'
-
-const MAX_TAIL = 1000
-const MAX_INDEX = Number.MAX_SAFE_INTEGER
 
 function pageFooter(fields: Record<string, unknown>): string {
   return JSON.stringify(fields)
@@ -46,16 +35,16 @@ export async function readConversation(ctx: CallerContext, args: Record<string, 
   const kinds: Set<Kind> = kindsArg(args.kinds) ?? defaultKinds(opts)
   const since = timeArg(args.since, 'since')
   const until = timeArg(args.until, 'until')
-  const fromIndex = optIntArg(args.from_index, 'from_index', 0, MAX_INDEX)
-  const toIndex = optIntArg(args.to_index, 'to_index', 0, MAX_INDEX)
-  const tail = optIntArg(args.tail, 'tail', 1, MAX_TAIL)
+  const fromIndex = optIntArg(args.from_index, 'from_index', bounds.index)
+  const toIndex = optIntArg(args.to_index, 'to_index', bounds.index)
+  const tail = optIntArg(args.tail, 'tail', bounds.tail)
   const cursor = decodeCursor(args.cursor)
   const maxChars = maxCharsArg(args.max_chars)
   const target = await resolveTarget(ctx, args)
 
   const matches = (text: string | null): boolean => {
     if (text === null) return true
-    const entry = parseEntry(text)
+    const entry = target.entry(text)
     return !!entry && kinds.has(classify(entry)) && inTimeRange(entry, since, until)
   }
   const fh = await openTranscript(target.file)
@@ -75,7 +64,7 @@ export async function readConversation(ctx: CallerContext, args: Record<string, 
         if (line.text === null) {
           piece = `#${line.index} oversized entry (${line.end - line.start} bytes) — use project_session_raw\n\n`
         } else {
-          const entry = parseEntry(line.text)
+          const entry = target.entry(line.text)
           if (!entry) continue
           const kind = classify(entry)
           if (!kinds.has(kind) || !inTimeRange(entry, since, until)) continue
@@ -126,9 +115,9 @@ export async function readConversation(ctx: CallerContext, args: Record<string, 
 }
 
 export async function readRaw(ctx: CallerContext, args: Record<string, unknown>): Promise<ToolOutput> {
-  const fromIndex = optIntArg(args.from_index, 'from_index', 0, MAX_INDEX)
-  const toIndex = optIntArg(args.to_index, 'to_index', 0, MAX_INDEX)
-  const tail = optIntArg(args.tail, 'tail', 1, MAX_TAIL)
+  const fromIndex = optIntArg(args.from_index, 'from_index', bounds.index)
+  const toIndex = optIntArg(args.to_index, 'to_index', bounds.index)
+  const tail = optIntArg(args.tail, 'tail', bounds.tail)
   const cursor = decodeCursor(args.cursor)
   const maxChars = maxCharsArg(args.max_chars)
   const target = await resolveTarget(ctx, args)

@@ -1,4 +1,5 @@
 import './user-message.css'
+import { queueLabels } from './queue-labels'
 import { splitUploads, UploadImage } from './UploadImage'
 import { SubmissionBadge } from './SubmissionBadge'
 import type { JSX } from 'preact'
@@ -9,7 +10,7 @@ import { JsonlTimestamp } from './JsonlTimestamp'
 import { MessageActions } from './MessageActions'
 import { GoalResultBlock, parseGoalResult } from './GoalResultBlock'
 import { ToolResultBlock } from './ToolResultBlock'
-import { BoundedUserText, USER_TEXT_PREVIEW_CHARS } from './BoundedUserText'
+import { BoundedUserText } from './BoundedUserText'
 import { activeTabId } from '../../signals/tabs'
 
 interface EditorContext {
@@ -97,6 +98,7 @@ export function UserEntry({ entry }: { entry: JsonlEntryData }): JSX.Element | n
       <div class="user-bubble">
       <div class="user-message-meta">
         {entry.timestamp && <JsonlTimestamp timestamp={entry.timestamp} />}
+        {entry.sentAsFile && <span><i class="far fa-file-lines" aria-hidden="true" /> {queueLabels().asFile}</span>}
         <MessageActions text={displayText || rawText} defaultName={`user-${entry.timestamp ?? Date.now()}.md`} />
         {ctxFile && (
           <span
@@ -138,7 +140,7 @@ export function UserEntry({ entry }: { entry: JsonlEntryData }): JSX.Element | n
       )}
       {displayText && (
         <div class="user-message-body">
-          {displayText.length <= USER_TEXT_PREVIEW_CHARS && hasCliXmlTags(displayText)
+          {displayText.length <= 16_000 && hasCliXmlTags(displayText)
             ? <CliXmlContent text={displayText} />
             : <BoundedUserText text={displayText} stateKey={`${activeTabId.value}:${entry.submissionId ?? entry.uuid ?? entry.timestamp ?? displayText.slice(0, 100)}`} />}
         </div>

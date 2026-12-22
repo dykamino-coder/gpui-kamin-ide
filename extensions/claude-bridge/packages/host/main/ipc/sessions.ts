@@ -205,7 +205,7 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
       _event: IpcMainEvent,
       tabId: string,
       id: string,
-      action: 'cancel' | 'push' | 'interrupt' | 'steer' | 'close-dialog' | 'dismiss',
+      action: import('@kamin/bridge-submissions').SubmissionAction,
       dialogEpoch?: string,
     ) => {
       tm()?.submissionAction(tabId, id, action, dialogEpoch)

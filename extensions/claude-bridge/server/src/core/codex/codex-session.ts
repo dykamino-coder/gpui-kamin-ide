@@ -1,6 +1,5 @@
 // A session owns one thread in the shared app-server. Resume resends its MCP endpoint.
 import type { CodexPrompt } from './prompt-input'
-
 import { randomUUID } from 'node:crypto'
 import type { ChatPermissionPolicy } from '@kamin/bridge-contracts/permission-policy'
 import { codexWorkspacePermissions } from './workspace-permissions'
@@ -333,7 +332,7 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
   }
 
   /** Run /compact as a separate turn after queued messages and the active turn. */
-  compact(): Promise<void> {
+  compact(onStart?: () => void): Promise<void> {
     const next = this.sending.then(async () => {
       await this.waitForIdle()
       const threadId = this.requireThread()
@@ -355,6 +354,7 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
       void receipt.catch(() => undefined)
       this.compaction = { recorded: false, finish }
       try {
+        onStart?.()
         await Promise.all([this.options.host.rpc.request('thread/compact/start', { threadId }), receipt])
       } finally {
         finish(new Error('codex compaction did not complete'))

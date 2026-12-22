@@ -40,6 +40,14 @@ vi.mock('../stats/database/write-lock', () => ({ withStatsWrite: async (fn: () =
 it.runIf(process.env.BRIDGE_GREP_ACCEPTANCE === '1')(
   'delivers workspace tools through MCP and the shared workspace host',
   async () => {
+    // Keep startup, actual tool calls and teardown separate in slow-run logs.
+    // A timeout after the last call must not be reported as search latency.
+    let since = performance.now()
+    const phase = (name: string) => {
+      const now = performance.now()
+      console.log(JSON.stringify({ phase: name, elapsedMs: Math.round(now - since) }))
+      since = now
+    }
     const { tmpdir } = await vi.importActual<typeof import('node:os')>('node:os')
     const root = fs.mkdtempSync(path.join(tmpdir(), 'bridge-grep-'))
     const project = path.join(root, 'workspace')
@@ -60,6 +68,7 @@ it.runIf(process.env.BRIDGE_GREP_ACCEPTANCE === '1')(
       vi.stubEnv('BRIDGE_FAKE_CLI_HOME', fixture.home)
       vi.stubEnv('BRIDGE_SYNC_BASE', path.join(root, 'sync'))
       vi.stubEnv('BRIDGE_LIFECYCLE_LOG_DIR', path.join(root, 'logs'))
+      phase('fixture')
       const { config } = await import('../config')
       const { Hono } = await import('hono')
       const { serve } = await import('@hono/node-server')
@@ -85,6 +94,7 @@ it.runIf(process.env.BRIDGE_GREP_ACCEPTANCE === '1')(
       const { startRuntimeProcess } = await import('../../../../workspace/test/fixtures/runtime-process')
       const io = process.env.BRIDGE_WORKSPACE_IO === '1'
       const ui = process.env.BRIDGE_WORKSPACE_UI === '1'
+      phase('server')
       const { child, ready, exited } = await startRuntimeProcess(
         project,
         tmp,
@@ -129,6 +139,7 @@ it.runIf(process.env.BRIDGE_GREP_ACCEPTANCE === '1')(
         expect(response.status).toBe(id === undefined ? 202 : 200)
         return response
       }
+      phase('workspace')
       const input = {
         pattern: 'TRACKER_NOT_LOADED',
         path: search,
@@ -223,11 +234,14 @@ it.runIf(process.env.BRIDGE_GREP_ACCEPTANCE === '1')(
       expect(missing.isError).not.toBe(true)
       expect(missing.content[0].text).toMatch(/no (matches|files) found/i)
       expect(pending.size).toBe(0)
+      phase('search')
       const { verifyExtraTools } = await import('../../../test-support/workspace-extra')
       await verifyExtraTools({ home, project, session, socket, post, call })
       if (process.env.BRIDGE_WORKSPACE_SHELLS === '1')
         await (await import('../../../test-support/workspace-tasks')).verifyWorkspaceTasks(url, endpoint.token)
+      phase('extra-tools')
       const pid = await lsp?.verifyLsp(project, trace, call)
+      if (lsp) phase('lsp')
       expect(pending.size).toBe(0)
       socket.close()
       const t0 = performance.now()

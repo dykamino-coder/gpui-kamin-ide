@@ -62,6 +62,16 @@ export async function readHistoryPage(
         /* skip malformed rows, with forward progress */
       }
     }
+    // Claude writes one record per assistant block. If a byte or row limit
+    // cut into a message, leave its partial suffix for the preceding page.
+    // Always return at least one record, even for a message larger than a page.
+    const oldest = records.at(-1) as (Tagged & { apiBlockIndex?: number }) | undefined
+    const id = oldest?.message?.id
+    if (id && oldest?.type === 'assistant' && (oldest.apiBlockIndex ?? 0) > 0 && oldest._pos! > lower) {
+      let keep = records.length - 1
+      while (keep > 0 && records[keep - 1]!.type === 'assistant' && records[keep - 1]!.message?.id === id) keep--
+      if (keep > 0) records.length = keep
+    }
     const nextPos = (records.at(-1) as Tagged | undefined)?._pos ?? start + first
     return { records: records.reverse(), nextPos, bytesRead, endPos }
   } finally {

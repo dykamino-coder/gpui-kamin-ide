@@ -92,6 +92,7 @@ export interface EntryAttachment {
 }
 
 export interface JsonlEntry {
+  sentAsFile?: boolean
   // Core message types render in the viewer.
   // CHAT_STORED_ENTRY_TYPES (packages/client/session/chat-stored-entries.ts)
   // keeps only user/assistant/system/attachment/mode/permission-mode/queue-operation
@@ -239,12 +240,9 @@ export interface JsonlStatus {
    *  streams. `sent`/`total` are BYTES of the file (not record counts), so a
    *  client can show "loading history … N%". Absent once replay completes. */
   replayProgress?: { sent: number; total: number }
-  /** The full compact-segment index, computed once from the authoritative
-   *  transcript and sent alongside `replayComplete`. `boundaries` are the
-   *  compact_boundary timestamps in file order; `counts` has one more entry —
-   *  counts[0] the original pre-compaction segment, counts[k+1] the segment
-   *  after boundaries[k]. Lets the strip show EVERY segment with visible-message
-   *  counts, independent of the client's bounded local mirror. */
+  /** Sent with replayComplete so the rail can represent segments outside
+   *  the local window. counts[0] precedes the first compaction, and
+   *  counts[k+1] follows boundaries[k]. */
   segmentIndex?: { boundaries: { ts: string }[]; counts: number[] }
   /** The host has no such tab: no history will come. */
   unknownTab?: boolean

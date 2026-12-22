@@ -112,7 +112,7 @@ import {
   assertAntigravitySnapshot,
   verifyAntigravityAttach,
   refreshAntigravityUserConfiguration,
-  prepareAntigravityUserConfiguration,
+  prepareSyncedAntigravityConfiguration,
   validateAntigravityUserConfiguration,
   writeLaunchInstructions,
 } from './antigravity-user-config'
@@ -181,7 +181,7 @@ export const antigravityDriver: EngineDriver = {
   userConfiguration: {
     validate: validateAntigravityUserConfiguration,
     invalidate: invalidateAntigravityHookPolicy,
-    prepare: prepareAntigravityUserConfiguration,
+    prepare: prepareSyncedAntigravityConfiguration,
     verifyAttach: verifyAntigravityAttach,
     applyAtIdle: true,
     reloadSkillsCommand: '/skills reload',
@@ -665,9 +665,9 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     observeAntigravityChild(session, payload, conversation, event)
     const accepted = identity.accepts(conversation?.nativeId, event, payload, inTurn)
     if (!accepted) {
-      if (identityPublicationPending && event === 'PostToolUse')
-        return { overwriteResult: 'Conversation publication pending; retry' }
-      if (event !== 'PreToolUse') return undefined
+      // Child tool reads share the gateway. Both halves need the session
+      // policy, without adopting the child as the active conversation.
+      if (event !== 'PreToolUse' && event !== 'PostToolUse') return undefined
     } else {
       try {
         adopt(payload, event)

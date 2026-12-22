@@ -1,5 +1,5 @@
 import { ConversationMessageCounter } from '@kamin/bridge-contracts/conversation-messages'
-import { AgentHistoryIndex } from '@kamin/bridge-client/session/agent-history-index'
+import { AgentHistoryIndex } from '@kamin/bridge-client/transcript'
 import type { ChildAgentIndex } from './child-agent-index'
 import { isPromptEntry, type SegmentBoundary, type SegmentIndex } from './segment-index'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
@@ -29,8 +29,36 @@ export class SegmentIndexBuilder {
     return copy
   }
 
-  add(e: JsonlEntry, pos?: number): void {
-    if (pos !== undefined) this.agents.add(e)
+  checkpoint() {
+    return {
+      counts: this.counts,
+      boundaries: this.boundaries,
+      current: this.current,
+      messages: this.messages.checkpoint(),
+      prompt: this.prompt,
+    }
+  }
+
+  static resume(saved: ReturnType<SegmentIndexBuilder['checkpoint']>, children?: ChildAgentIndex) {
+    const builder = new SegmentIndexBuilder(children)
+    builder.counts = saved.counts
+    builder.boundaries = saved.boundaries
+    builder.current = saved.current
+    builder.messages = ConversationMessageCounter.resume(saved.messages)
+    builder.prompt = saved.prompt
+    return builder
+  }
+
+  replayAgent(entry: JsonlEntry): void {
+    this.agents.add(entry)
+  }
+
+  add(e: JsonlEntry, pos?: number, onAgentChange?: () => void): void {
+    if (pos !== undefined) {
+      if (onAgentChange) {
+        if (this.agents.addTracked(e)) onAgentChange()
+      } else this.agents.add(e)
+    }
     if (e.type === 'system' && (e as { subtype?: string }).subtype === 'compact_boundary') {
       const ts = String(e.timestamp ?? '')
       if (ts) {

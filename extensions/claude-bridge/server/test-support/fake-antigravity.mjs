@@ -459,7 +459,11 @@ async function rpc(method, params) {
 // `initializing` loads its token and then stays there.
 const stayStuck = () => new Promise(() => setInterval(() => {}, 1000))
 if (process.env.FAKE_AGY_STUCK_START === 'silent') await stayStuck()
-if (fs.existsSync(credentials) || process.env.FAKE_AGY_STUCK_AUTH === '1') {
+if (
+  fs.existsSync(credentials) ||
+  process.env.FAKE_AGY_STUCK_AUTH === '1' ||
+  process.env.FAKE_AGY_EXTERNAL_LOGIN === '1'
+) {
   // agy 1.5.20 under "Signing in..." also reports `blocked:kind=auth` while it
   // loads a valid token (seen live 01.12), then goes on to its prompt (test option).
   if (process.env.FAKE_AGY_SIGNING_IN_BLOCKED === '1')

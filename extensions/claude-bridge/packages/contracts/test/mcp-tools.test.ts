@@ -15,6 +15,8 @@ it('describes the same command timeout for both shells and durable tasks', () =>
 
 it('advertises implemented Read and WebFetch behavior without unsupported parameters', () => {
   expect(tool('Read').description).toContain('PDF rendering is not implemented')
+  expect(tool('Read').description).toContain('bridge-upload://')
+  expect(tool('Read').description).toContain('bridge-media://')
   expect(tool('Read').inputSchema.properties).not.toHaveProperty('pages')
   expect(tool('WebFetch').description).toContain('No separate model processes the prompt')
   expect(tool('WebFetch').description).toContain('private')

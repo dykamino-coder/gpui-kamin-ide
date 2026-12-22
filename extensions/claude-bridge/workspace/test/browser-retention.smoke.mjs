@@ -29,8 +29,22 @@ async function checkScrollWindow(page) {
   const earlier = panel.getByText('Record 9900:', { exact: false })
   assert.equal(await earlier.count(), 0)
   await panel.hover()
+  // The first wheel expands a short tail and preserves its reading anchor.
+  // Walk the virtual window to the target instead of assuming the whole
+  // previous page stays mounted after a jump to the beginning.
   await page.mouse.wheel(0, -1000000)
+  await panel.getByText('Record 9970:', { exact: false }).first().waitFor({ state: 'attached' })
+  for (let step = 0; step < 32 && !(await earlier.count()); step++) {
+    const direction = await panel.evaluate(host => {
+      const first = host.querySelector('.jsonl-entry')?.textContent.match(/Record (\d+):/)
+      return first && Number(first[1]) < 9900 ? 1 : -1
+    })
+    await page.mouse.wheel(0, direction * 1200)
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+  }
   await earlier.first().waitFor({ state: 'attached' })
+  await earlier.first().scrollIntoViewIfNeeded()
+  await earlier.first().waitFor({ state: 'visible' })
   await panel.evaluate(host => { host.scrollTop = host.scrollHeight })
   await page.waitForFunction(n => document.querySelectorAll('.jsonl-entry').length === n, count)
   await waitForRenderedReply(page, 'Record 10000:')

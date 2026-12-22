@@ -153,6 +153,8 @@ export function capabilityInventory(base = fileURLToPath(new URL('../../', impor
         if (expression === 'emitPageEvent') outbound('event', file, node.arguments[1], node)
         // A browser page's sends outside the page API: sendToWorkspaceHost(api, channel, ...args).
         if (expression === 'sendToWorkspaceHost') outbound('send', file, node.arguments[1], node)
+        if (relative.startsWith('packages/client/composer/') && (expression === 'port.invoke' || expression === 'port.on'))
+          outbound(expression === 'port.invoke' ? 'invoke' : 'event', file, node.arguments[0], node)
         if (['inv', 'snd', 'sub'].includes(expression) && file !== shim) outbound(primitives[expression], file, node.arguments[0], node)
       }
       // Explicit wire frames include private workspace channels absent from the public API.

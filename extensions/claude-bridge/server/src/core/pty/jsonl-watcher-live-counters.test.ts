@@ -41,7 +41,7 @@ const turns = (from: number, to: number) => {
   return s
 }
 
-async function setup(initial: string, opts: { writable?: () => boolean } = {}) {
+async function setup(initial: string, opts: { writable?: () => boolean; full?: boolean } = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'live-counters-'))
   dirs.push(dir)
   const file = join(dir, 'conv.jsonl')
@@ -59,7 +59,7 @@ async function setup(initial: string, opts: { writable?: () => boolean } = {}) {
     () => resetJsonlStats(session),
     (e: JsonlEntry) => accumulateJsonlStats(session, e),
     opts.writable,
-    { mode: 'paged' },
+    opts.full ? undefined : { mode: 'paged' },
   )
   watchers.push(w)
   Object.assign(w, { filePath: file })
@@ -110,4 +110,25 @@ it('fills the counters while no client is attached', async () => {
   void tail(w)
   await expect.poll(() => session.userMessages, { timeout: 5_000 }).toBe(27)
   expect(session.assistantMessages).toBe(27)
+})
+
+it.each(['paged', 'full'] as const)(
+  'signals the end of the %s counter pass only after the last record',
+  async (mode) => {
+    const { w, file, session } = await setup(turns(0, 37), { full: mode === 'full' })
+    const counts: number[] = []
+    w.onStatsReady = (path) => {
+      if (path === file) counts.push(session.userMessages!)
+    }
+    w.replayAll()
+    await expect.poll(() => counts).toEqual([37])
+  },
+)
+
+it('signals zero counters for an empty journal', async () => {
+  const { w, file } = await setup('')
+  const files: string[] = []
+  w.onStatsReady = (path) => files.push(path)
+  w.replayAll({ mode: 'paged' })
+  await expect.poll(() => files).toEqual([file])
 })

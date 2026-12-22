@@ -43,10 +43,12 @@ import {
   activeSegment,
   loadManifest,
   resetManifestCacheForTests,
+  saveManifest,
   type ConversationManifest,
 } from '../conversation/manifest'
 import { UnifiedLog } from '../conversation/unified-log'
 import { MediaUnavailable } from '../conversation/media'
+import { prepareMessageFile } from './message-file'
 import {
   holdConversationSync,
   noteRetiring,
@@ -128,9 +130,34 @@ describe('background sync of the other engines', () => {
     idle.nativeId = 'idle-codex'
     activeSegment(state.manifest).engine = 'antigravity'
     idle.syncedTo = state.log.size()
+    // The manifest cache is weak: a timer may reload this fixture from disk after GC.
+    saveManifest(state.manifest)
     vi.useFakeTimers()
     return { ...state, idle }
   }
+
+  it.each(['claude', 'codex', 'antigravity'] as const)(
+    'syncs the complete original file-backed message into an idle %s session',
+    async (engine) => {
+      const { ref, manifest, log } = await codexRunning()
+      const idle = manifest.segments[0]!
+      idle.engine = engine
+      idle.syncedTo = log.size()
+      const running = activeSegment(manifest)
+      running.engine = engine === 'codex' ? 'antigravity' : 'codex'
+      saveManifest(manifest)
+      const original = 'Review every line.\n' + 'full original text\n'.repeat(3000) + 'FINAL-LINE\n'
+      const input = await prepareMessageFile(running.settingsDir, original)
+      log.append([line('file-ask', 'user', input) as never, line('file-reply', 'assistant', 'done') as never])
+      await syncConversation(ref)
+      expect(holder.sync).toHaveBeenCalledOnce()
+      const delivered = holder.sync.mock.calls[0]![1] as Array<{
+        entry: { uuid: string; message?: { content: unknown } }
+      }>
+      expect(delivered.find(({ entry }) => entry.uuid === 'file-ask')?.entry.message?.content).toBe(original)
+      expect(idle.syncedTo).toBe(log.size())
+    },
+  )
 
   it('batches an idle Codex resume for a prompt and its answer without advancing the cursor early', async () => {
     const { ref, log, idle } = await backgroundCodex()
@@ -149,7 +176,7 @@ describe('background sync of the other engines', () => {
     scheduleConversationSync(ref)
     await vi.advanceTimersByTimeAsync(2_000)
     expect(uuids()).toEqual(['ask', 'reply'])
-    expect(idle.syncedTo).toBe(log.size())
+    expect(loadManifest(ref.dir)!.segments[0]!.syncedTo).toBe(log.size())
     await vi.advanceTimersByTimeAsync(60_000)
     expect(holder.sync).toHaveBeenCalledOnce()
   })
@@ -218,7 +245,7 @@ describe('background sync of the other engines', () => {
   })
 
   it.each([true, false])('flushes a lone prompt on explicit sync or once quiet (explicit=%s)', async (explicit) => {
-    const { ref, log, idle } = await backgroundCodex()
+    const { ref, log } = await backgroundCodex()
     log.append([line('ask', 'user', 'question') as never])
     scheduleConversationSync(ref)
     await vi.advanceTimersByTimeAsync(2_000)
@@ -226,7 +253,7 @@ describe('background sync of the other engines', () => {
     if (explicit) await syncConversation(ref)
     else await vi.advanceTimersByTimeAsync(30_000)
     expect(uuids()).toEqual(['ask'])
-    expect(idle.syncedTo).toBe(log.size())
+    expect(loadManifest(ref.dir)!.segments[0]!.syncedTo).toBe(log.size())
     await vi.advanceTimersByTimeAsync(60_000)
     expect(holder.sync).toHaveBeenCalledOnce()
   })

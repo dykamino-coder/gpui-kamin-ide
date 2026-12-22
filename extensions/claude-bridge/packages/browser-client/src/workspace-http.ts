@@ -4,9 +4,7 @@
 // HTTP client with the page's cookies and past the HTTP cache. The page carries
 // neither the Bridge server's routes nor its token methods. The form,
 // navigation and the words the user sees stay with the page.
-import { HttpClient } from '@kamin/bridge-client/transport/http-client'
-import type { HttpFetch } from '@kamin/bridge-client/transport/http-wire'
-import { WORKSPACE_ROUTES } from '@kamin/bridge-client/transport/workspace-routes'
+import { HttpClient, type HttpFetch, WORKSPACE_ROUTES } from '@kamin/bridge-client/http'
 import { hostAddresses, type HostBase } from './address'
 import type { PreviewState } from './types'
 

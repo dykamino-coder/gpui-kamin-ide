@@ -385,6 +385,8 @@ jobs:
             package-lock.json
             extensions/claude-bridge/workspace/package-lock.json
             extensions/claude-bridge/extension/package-lock.json
+            extensions/claude-bridge/server/package-lock.json
+            extensions/claude-bridge/server/src/ui/package-lock.json
 
       - run: npm ci --no-audit --no-fund
         working-directory: .
@@ -396,6 +398,21 @@ jobs:
       - run: npm run test:parity
       - run: npm run test:acceptance
       - run: npm run build
+      # This opt-in server test needs the built workspace and exercises the
+      # HTTP/SSE, WebSocket and client filesystem path with a synthetic CLI.
+      - run: npm ci --no-audit --no-fund
+        working-directory: extensions/claude-bridge/server
+      - run: npm ci --no-audit --no-fund
+        working-directory: extensions/claude-bridge/server/src/ui
+      - name: Check MCP tools through the workspace host
+        working-directory: extensions/claude-bridge/server
+        env:
+          BRIDGE_GREP_ACCEPTANCE: '1'
+          BRIDGE_WORKSPACE_TOOLS: '1'
+          BRIDGE_WORKSPACE_UI: '1'
+          BRIDGE_WORKSPACE_CATALOG: '1'
+          BRIDGE_WORKSPACE_LSP: '1'
+        run: node node_modules/vitest/vitest.mjs run --maxWorkers=1 --reporter=verbose src/core/pty/grep-roundtrip.test.ts
 
   # The Bridge applications may not import each other's files. The existing
   # imports are a committed list that can only shrink (ARCHITECTURE.md).

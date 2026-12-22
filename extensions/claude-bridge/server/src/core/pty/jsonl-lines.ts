@@ -37,6 +37,8 @@ export interface ReadJsonlLinesOptions {
   end?: number
   signal?: AbortSignal
   chunkBytes?: number
+  /** A borrowed buffer valid only during this call. */
+  onChunk?: (bytes: Buffer) => void
   /** Yield to the event loop after this many consumed bytes. */
   yieldEveryBytes?: number
 }
@@ -95,6 +97,7 @@ export async function* readJsonlLines(filePath: string, opts: ReadJsonlLinesOpti
       const { bytesRead } = await fd.read(buf, 0, want, pos)
       signal?.throwIfAborted()
       if (bytesRead === 0) break
+      opts.onChunk?.(buf.subarray(0, bytesRead))
       let from = 0
       while (from < bytesRead) {
         const nl = buf.indexOf(0x0a, from)
@@ -136,10 +139,10 @@ function decodeLine(bytes: Buffer): string {
 }
 
 /** Read `[start, end)` of a file into one Buffer (bounded by the caller). */
-export async function readRange(filePath: string, start: number, end: number): Promise<Buffer> {
+export async function readRange(file: string | fsp.FileHandle, start: number, end: number): Promise<Buffer> {
   const len = Math.max(0, end - start)
   const out = Buffer.allocUnsafe(len)
-  const fd = await fsp.open(filePath, 'r')
+  const fd = typeof file === 'string' ? await fsp.open(file, 'r') : file
   try {
     let got = 0
     while (got < len) {
@@ -149,6 +152,6 @@ export async function readRange(filePath: string, start: number, end: number): P
     }
     return got === len ? out : out.subarray(0, got)
   } finally {
-    await fd.close()
+    if (typeof file === 'string') await fd.close()
   }
 }

@@ -23,13 +23,9 @@ import { mcpServers } from '../signals/customize'
 import { pickedEffortByTab, tabActivity, tabWaiting, sidebarMode, activeCustomizePanel, setTabHibernation } from '../signals/ui'
 import { applyEditorSelection, seedEditorSelection } from '../signals/file-viewer'
 import { showToast } from '../signals/toasts'
-import { noteStreamRetry } from '../signals/stream-retry'
-import { beginQuestionSnapshot, endQuestionSnapshot, forgetTabQuestions, reopenQuestion, settleQuestion, showQuestion, type WidgetType } from '../signals/widgets'
+import { clearStreamRetry, noteStreamRetry } from '../signals/stream-retry'
+import { beginQuestionSnapshot, endQuestionSnapshot, forgetTabQuestions, reopenQuestion, settleQuestion, showQuestion, QUESTION_KINDS } from '../signals/widgets'
 
-const QUESTION_KINDS: Record<string, WidgetType> = {
-  'permission-request': 'permission', 'elicitation-request': 'elicitation',
-  'ask-user-question': 'askUser', 'mcp-elicitation-request': 'mcpElicitation',
-}
 import { tabAgentTrees, tabJsonlLive, clearLiveHistory, ingestAgentEntries, clearAgentTabState } from '../signals/agents'
 
 // Terminal registry for bridge.onOutput routing
@@ -50,6 +46,7 @@ import { beginAgentReplay, stageAgentEntries, publishAgentReplay, abandonAgentRe
 
 import { removeTabValue } from '../signals/tab-value'
 import { forgetTabSignals } from '../signals/tab-lifetime'
+import { showMessageText } from '../signals/message-display'
 import { clearRefillDebt, appendJsonlEntries, applyStreamingEntry, applyStreamingDelta, clearJsonlEntries, forgetJsonlTab, jsonlEntriesByTab, replaceWindowWithSegment, setArchivedView, archivedViewTs, tabOwesHistory } from '../signals/jsonl'
 import { setSegmentIndex, dropSegmentIndex, type SegmentIndex } from '../signals/all-segments'
 import { setReplayProgress } from '../signals/replay-progress'
@@ -71,25 +68,13 @@ import {
 import { TabListSync } from '../signals/tab-list-sync'
 
 /**
- * Sets up ALL bridge.onXxx event listeners and their cleanup.
- * Also fires one-shot queries (isVscodeAvailable, getMcpStatus).
- *
- * This hook is purely side-effectful and returns nothing.
+ * Only chat owns the full transcript. Tools receive a projection, and customize subscribes to neither.
  */
-/** Which panel this listener runs in. Only the CHAT panel renders the jsonl
- *  viewer and needs the full store; the tools panels derive plan/todos from a
- *  tiny projected slice; the customize panels need none of the session stream.
- *  Gating here is what stopped every panel from holding its own ~1GB copy of
- *  the conversation (the OOM/freeze root — see jsonl-project.ts). */
 export type WebviewRole = 'chat' | 'tools' | 'customize'
 export type ToolsSection = 'plan' | 'todos' | 'agents' | 'console' | 'toolsUsage'
 
 
-// МОДУЛЬНЫЙ уровень, не тело effect: ре-подписка на реконнекте (deps
-// reconnectNonce) пересоздавала эти структуры — hook-driven таб снова
-// отдавался OSC-эвристике, и Stop мог флипнуться в Send посреди хода сразу
-// после реконнекта (аудит #70 C7). Extension-сторона свой Set переживает
-// реконнект — теперь симметрично.
+// Hook-driven activity survives a reconnect. Falling back to terminal output can turn Stop into Send.
 const hookDrivenTabs = new Set<string>()
 const stuckIdleTimers = new Map<string, ReturnType<typeof setTimeout>>()
 // Глобальный дебаунс реконнект-реплея (см. C4 ниже): нонс бампается по разу
@@ -123,6 +108,8 @@ export function useBridgeListeners(
     }
     function forgetActivitySource(tabId: string): void {
       hookDrivenTabs.delete(tabId)
+      forgetCompaction(tabId)
+      clearStreamRetry(tabId)
       cancelStuckIdle(tabId)
       cancelPrompt(tabId)
     }
@@ -175,7 +162,6 @@ export function useBridgeListeners(
       dropColdOutput(tabId)
       forgetTabConnection(tabId)
       forgetSubmissions(tabId)
-      forgetCompaction(tabId)
       setGeneratingImage(tabId, false)
       forgetTabSignals(tabId)
       forgetJsonlTab(tabId)
@@ -272,6 +258,8 @@ export function useBridgeListeners(
       // the staged batches go, and the next connection replays again.
       if (applied.accepted && (state.status === 'disconnected' || state.status === 'error')) {
         cancelPrompt(tabId)
+        forgetCompaction(tabId)
+        clearStreamRetry(tabId)
         dropReplay(tabId)
       }
       // A stale state must not execute the promptReady side effect after its
@@ -351,7 +339,6 @@ export function useBridgeListeners(
     // the tab so dropdowns show the session's actual settings.
     const unsubSessionRestarted = bridge.onSessionRestarted((tabId: string, data) => {
       if (isClosedTab(tabId)) return
-      if (engineSwitchSettledBy(data)) endEngineSwitch(tabId)
       if (engineSwitchSettledBy(data)) endEngineSwitch(tabId)
       const entry = terminalRegistry.get(tabId)
       // Горячая смена модели PTY не перезапускает: чистка выбрасывала живую
@@ -433,21 +420,28 @@ export function useBridgeListeners(
     // render it and plan/todos read only finalized TaskCreate/TodoWrite, so gate
     // it to chat and keep their stores from filling with streaming deltas.
     const streamingOn = role === 'chat'
+    const unsubDisplay = streamingOn ? bridge.onMessageDisplay?.((tabId, id, text) => {
+      if (!isClosedTab(tabId)) showMessageText(tabId, id, text)
+    }) : undefined
     // MITM proxy live streaming entry — replace-by-message-id, no batching.
     const unsubStreamingEntry = streamingOn ? bridge.onStreamingEntry?.((tabId: string, entry: any) => {
       if (isClosedTab(tabId)) return
+      if (!entry.isSidechain && entry.__streaming) clearStreamRetry(tabId)
       applyStreamingEntry(tabId, entry)
     }) : undefined
 
     // Incremental text/thinking append between boundary snapshots (protocol>=1).
     const unsubStreamingDelta = streamingOn ? bridge.onStreamingDelta?.((tabId, d) => {
       if (isClosedTab(tabId)) return
+      if (d.appendText) clearStreamRetry(tabId)
       applyStreamingDelta(tabId, d)
     }) : undefined
 
     // Rate-limit / overload from the proxy — the CLI retries silently, so the
-    // activity strip above the input says so instead of letting the chat just stall.
-    const unsubStreamingStatus = streamingOn ? bridge.onStreamingStatus?.((tabId: string, info) => noteStreamRetry(tabId, info)) : undefined
+    // live row shows the wait until the engine resumes.
+    const unsubStreamingStatus = streamingOn ? bridge.onStreamingStatus?.((tabId: string, info) => {
+      if (!isClosedTab(tabId)) noteStreamRetry(tabId, info)
+    }) : undefined
 
     const unsubJsonlStatus = !history ? (() => {}) : bridge.onJsonlStatus((tabId: string, status: any) => {
       if (disposed || isClosedTab(tabId)) return
@@ -638,6 +632,7 @@ export function useBridgeListeners(
         cancelPrompt(tabId)
         hookDrivenTabs.add(tabId)
         if (d.isWorking === true) cancelStuckIdle(tabId)
+        if (d.isWorking === false || d.waiting) clearStreamRetry(tabId)
         if (d.isWorking === false) setGeneratingImage(tabId, false)
         if (typeof d.isWorking === 'boolean' || typeof d.rawTitle === 'string') {
           const prev = tabActivity.peek().get(tabId)
@@ -679,6 +674,7 @@ export function useBridgeListeners(
             const cur = tabActivity.value.get(tabId)
             if (!cur?.isWorking) return
             const na = new Map(tabActivity.value)
+            clearStreamRetry(tabId)
             na.set(tabId, { ...cur, isWorking: false })
             tabActivity.value = na
             const nr = new Map(tabPromptReady.value); nr.set(tabId, true); tabPromptReady.value = nr
@@ -695,6 +691,7 @@ export function useBridgeListeners(
       // source of truth than the \u276F debounce, which misses on chunk
       // splits and leaves the Stop button stuck.
       if (!d.isWorking) {
+        clearStreamRetry(tabId)
         const tabLastSend = lastSendAt.value.get(tabId) ?? 0
         if (Date.now() - tabLastSend < 500) return  // guard against echo of a fresh send
         cancelPrompt(tabId)
@@ -852,6 +849,7 @@ export function useBridgeListeners(
       unsubCodexAuth()
       unsubConsoleReset()
       unsubJsonlEntries()
+      unsubDisplay?.()
       unsubStreamingEntry?.()
       unsubStreamingDelta?.()
       unsubStreamingStatus?.()

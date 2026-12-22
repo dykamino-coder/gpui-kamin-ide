@@ -33,8 +33,6 @@ export type ObservedLifecycle =
   | { event: 'TeammateIdle'; agentId: string; agentType: string; teammateName: string; teamName: string }
   // Bridge waits for the user. The matcher is the notification type.
   | { event: 'Notification'; notificationType: NotificationType; message: string }
-  // Bridge expanded a typed user command itself. The matcher is the command name.
-  | { event: 'UserPromptExpansion'; commandName: string; commandArgs: string; commandSource: string; prompt: string }
   // A complete assistant message left for the page (message-display.ts). No matcher.
   | { event: 'MessageDisplay'; turnId?: string; messageId: string; text: string }
 
@@ -53,8 +51,6 @@ function matchValue(observed: ObservedLifecycle): string {
       return observed.agentType
     case 'Notification':
       return observed.notificationType
-    case 'UserPromptExpansion':
-      return observed.commandName
     default:
       return ''
   }
@@ -91,14 +87,6 @@ function eventInput(observed: ObservedLifecycle): Record<string, unknown> {
       }
     case 'Notification':
       return { message: observed.message, notification_type: observed.notificationType }
-    case 'UserPromptExpansion':
-      return {
-        expansion_type: 'slash_command',
-        command_name: observed.commandName,
-        command_args: observed.commandArgs,
-        command_source: observed.commandSource,
-        prompt: observed.prompt,
-      }
     case 'MessageDisplay':
       return {
         ...(observed.turnId ? { turn_id: observed.turnId } : {}),
@@ -117,7 +105,11 @@ const observedOnce = new WeakSet<RegisteredHook>()
  * settles once, and reports only a failure (one notice per hook and kind).
  * `null` is an observation that runs no hook (an interrupted turn). Decisions
  * of these events are not applied: Bridge observes them after the engine. */
-export function runObservedLifecycle(session: PtySession, observed: ObservedLifecycle | null): Promise<void> {
+export function runObservedLifecycle(
+  session: PtySession,
+  observed: ObservedLifecycle | null,
+  display?: (text: string) => void,
+): Promise<void> {
   if (!observed) return Promise.resolve()
   const hooks = bridgeHooks(session, observed.event, matchValue(observed))
   if (!hooks.length) return Promise.resolve()
@@ -131,8 +123,18 @@ export function runObservedLifecycle(session: PtySession, observed: ObservedLife
       const result = await run(session, hook, payload)
       if (result.outcome !== 'success' || result.exitCode !== 0) observedOnce.delete(hook)
       noticeFailure(session, hook, result)
+      if (observed.event !== 'MessageDisplay' || !display || result.outcome !== 'success' || result.exitCode !== 0)
+        return
+      const output = jsonOutput(result)?.hookSpecificOutput
+      if (!record(output) || (output.hookEventName && output.hookEventName !== observed.event)) return
+      const text = output.displayContent
+      if (typeof text === 'string' && text.length <= 256 * 1024) return text
     }),
-  ).then(() => {})
+  ).then((results) => {
+    // Declaration order, regardless of the order in which handlers finish.
+    const text = results.find((result) => result !== undefined)
+    if (text !== undefined) display?.(text)
+  })
 }
 
 export interface PromptSubmitOutcome {
@@ -147,23 +149,54 @@ export interface PromptSubmitOutcome {
  *  block the prompt (stderr or the reason says why); additionalContext, or the
  *  plain stdout of a successful command, goes to the model with the prompt. */
 export async function runPromptSubmit(session: PtySession, prompt: string): Promise<PromptSubmitOutcome> {
-  const outcome: PromptSubmitOutcome = { context: [] }
   const hooks = bridgeHooks(session, 'UserPromptSubmit', '')
-  if (!hooks.length) return outcome
-  const payload: HookInputPayload = { ...basePayload(session, 'UserPromptSubmit'), prompt: typedPrompt(prompt) }
+  if (!hooks.length) return { context: [] }
+  return runPromptHooks(session, hooks, { ...basePayload(session, 'UserPromptSubmit'), prompt: typedPrompt(prompt) })
+}
+
+/** Only a matching hook delays delivery. The matcher sees only the command name. */
+export function runPromptExpansion(
+  session: PtySession,
+  prompt: string,
+  command: { commandName: string; commandArgs: string; commandSource: string },
+): Promise<PromptSubmitOutcome> | undefined {
+  const hooks = bridgeHooks(session, 'UserPromptExpansion', command.commandName)
+  if (!hooks.length) return
+  return runPromptHooks(session, hooks, {
+    ...basePayload(session, 'UserPromptExpansion'),
+    expansion_type: 'slash_command',
+    command_name: command.commandName,
+    command_args: command.commandArgs,
+    command_source: command.commandSource,
+    prompt,
+  })
+}
+
+async function runPromptHooks(
+  session: PtySession,
+  hooks: RegisteredHook[],
+  payload: HookInputPayload,
+): Promise<PromptSubmitOutcome> {
+  const outcome: PromptSubmitOutcome = { context: [] }
   for (const hook of hooks) {
+    if (hook.handler.once) {
+      if (observedOnce.has(hook)) continue
+      observedOnce.add(hook)
+    }
     const result = await run(session, hook, payload)
+    if (result.outcome !== 'success' || result.exitCode !== 0) observedOnce.delete(hook)
     const data = jsonOutput(result)
     const specific = record(data?.hookSpecificOutput) ? data.hookSpecificOutput : {}
     if (result.exitCode === 2 || data?.decision === 'block' || data?.continue === false) {
-      outcome.blocked = String(data?.reason ?? data?.stopReason ?? (result.stderr.trim() || 'blocked by a hook'))
+      outcome.blocked = String(data?.reason || data?.stopReason || result.stderr.trim() || 'blocked by a hook')
       return outcome
     }
     noticeFailure(session, hook, result)
     if (result.outcome !== 'success' || result.exitCode !== 0) continue
     const context = specific.additionalContext
     if (typeof context === 'string' && context.trim()) outcome.context.push(context)
-    else if (!data && result.stdout.trim()) outcome.context.push(result.stdout.trim())
+    else if (hook.event === 'UserPromptSubmit' && !data && result.stdout.trim())
+      outcome.context.push(result.stdout.trim())
   }
   return outcome
 }

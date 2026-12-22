@@ -325,7 +325,9 @@ const handlers = {
     // What the thread was told, for /fake-recall (a hidden context block included).
     ;(t.inputs ??= []).push(...context, text)
     saveThread(t)
-    queueMicrotask(() => void runTurn(t, turnId, text, context))
+    // The RPC response may precede turn/started on a real app-server.
+    if (text === 'fixture delayed start') setTimeout(() => void runTurn(t, turnId, text, context), 150)
+    else queueMicrotask(() => void runTurn(t, turnId, text, context))
     return { turn: { id: turnId, status: 'inProgress', error: null, items: [] } }
   },
   'turn/steer': (p) => {

@@ -20,6 +20,28 @@ const modelFor = (visibleMerged: JsonlEntryData[]): RenderModel => ({
 })
 
 describe('display rows during streaming', () => {
+  it('folds live thoughts and concurrent calls before final replay and keeps following prose', () => {
+    const source = [prompt, stream('a', 'Opening')]
+    const model = modelFor(source)
+    let view = displayRows(model, source, undefined, true, boundary)
+    const update = (content: unknown[]) => {
+      source[1] = { ...stream('a', ''), message: { id: 'a', role: 'assistant', content } } as JsonlEntryData
+      view = displayRows(model, source, undefined, true, boundary, view)
+    }
+    const thoughts = [{ type: 'thinking', thinking: 'one' }, { type: 'thinking', thinking: 'two' }]
+    update(thoughts)
+    expect(view.rows.map(r => r.type)).toEqual(['user', 'turn_steps'])
+    const calls = [1, 2].map(id => ({ type: 'tool_use', id: String(id), name: 'Bash', input: { command: 'echo example' } }))
+    update([...thoughts, ...calls])
+    expect(view.rows.map(r => r.type)).toEqual(['user', 'turn_steps'])
+    expect([...view.folds.values()][0]?._turnSteps).toMatchObject({ running: true, current: 'Bash', steps: 4 })
+    update([...thoughts, ...calls, { type: 'text', text: 'Result' }])
+    expect(view.rows.map(r => r.type)).toEqual(['user', 'turn_steps', 'assistant'])
+    expect(view.rows.at(-1)?.message?.content).toEqual([{ type: 'text', text: 'Result' }])
+    update([{ type: 'text', text: 'Answer' }])
+    expect(view.rows.map(r => r.type)).toEqual(['user', 'assistant'])
+  })
+
   it('matches a fresh projection with two streams and a queue', () => {
     const source = [prompt, status, tool, stream('a', 'start'), stream('b', 'start')]
     const model = modelFor(source)

@@ -6,22 +6,15 @@ import os from 'node:os'
 import path from 'node:path'
 import { slugOf, type CallerContext } from './scope'
 
-/** Same algorithm as session-settings.ts sanitizeDirName (kept dependency-free
- *  here; the integration test exercises the real one). */
-export function sanitize(userPath: string): string {
-  return userPath
-    .replace(/^[A-Za-z]:/, (m) => m.charAt(0))
-    .replace(/[\\/:*?"<>|]+/g, '_')
-    .replace(/_+/g, '_')
-    .replace(/^_|_$/g, '')
-    .slice(0, 80)
-}
+import { sanitizeDirName as sanitize } from '../pty/session-paths'
+export { sanitize }
 
 export interface Layout {
   root: string
   sessionsBase: string
   projectsDir: string
   archiveRoot: string
+  conversationIds: Set<string>
 }
 
 export function makeLayout(): Layout {
@@ -31,6 +24,7 @@ export function makeLayout(): Layout {
     sessionsBase: path.join(root, 'bridge-sessions'),
     projectsDir: path.join(root, 'projects'),
     archiveRoot: path.join(root, 'archive'),
+    conversationIds: new Set<string>(),
   }
   for (const d of [l.sessionsBase, l.projectsDir, l.archiveRoot]) fs.mkdirSync(d, { recursive: true })
   return l
@@ -57,6 +51,7 @@ export function addConversation(
   fs.mkdirSync(slugDir, { recursive: true })
   const file = path.join(slugDir, `${conversationId}.jsonl`)
   fs.writeFileSync(file, lines.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join('\n') + '\n')
+  l.conversationIds.add(conversationId)
   return { file, slugDir, settingsDir }
 }
 
@@ -70,6 +65,7 @@ export function ctxFor(l: Layout, tokenId: string, cwd: string, extra: Partial<C
     sessionsBase: l.sessionsBase,
     projectsDir: l.projectsDir,
     archiveRoot: l.archiveRoot,
+    conversationIds: l.conversationIds,
     sanitizeDirName: sanitize,
     ...extra,
   }

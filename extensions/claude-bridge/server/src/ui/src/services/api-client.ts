@@ -4,7 +4,7 @@ import type { DashboardEngine, DashboardEngineId } from '@kamin/bridge-contracts
 import type { EngineAccountError, EngineAccountStatus, EngineDeviceLogin } from '@kamin/bridge-contracts/engine-account'
 import type { NetworkCustomSnapshot, NetworkSnapshot } from '../../../shared/network-check'
 import type { HttpRouteName } from '@kamin/bridge-contracts/http-routes'
-import type { RouteArgs } from '@kamin/bridge-client/transport/http'
+import type { RouteArgs } from '@kamin/bridge-client/http'
 import type { SessionRow } from './session-rows'
 import { callJson, callRoute, http, noteStatus } from './http'
 import { toCodexError } from '../components/dashboard/codex-account-model'

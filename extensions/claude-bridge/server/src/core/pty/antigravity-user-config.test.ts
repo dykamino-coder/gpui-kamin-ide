@@ -39,6 +39,41 @@ describe('Antigravity user configuration capability', () => {
     return { write, session }
   }
 
+  it('writes native skill entrypoints directly and still overlays project files and resources', () => {
+    const { write, session } = fixture()
+    write('alice/user/skills/review/SKILL.md', 'USER_BODY')
+    write('alice/user/skills/review/reference.txt', 'RESOURCE')
+    write('alice/project/skills/review/SKILL.md', '---\nuser-invocable: false\n---\nPROJECT_BODY')
+    write('alice/user/skills/other/SKILL.md', 'OTHER')
+    write('alice/user/skills/flat.md', 'FLAT')
+    write('alice/user/skills/lower/skill.md', 'LOWER')
+    write('alice/user/skills/mixed/SKILL.md', 'USER')
+    write('alice/project/skills/mixed/skill.md', 'PROJECT')
+    write('alice/user/plugins/demo/.claude-plugin/plugin.json', '{"name":"demo"}')
+    write('alice/user/plugins/demo/skills/plugin/SKILL.md', 'PLUGIN')
+    const copies = vi.spyOn(fs, 'copyFileSync')
+    const prepared = prepareAntigravityUserConfiguration(session)
+    try {
+      prepared.activate()
+      prepared.apply()
+      const read = (relative: string) => fs.readFileSync(path.join(session.settingsDir, '.agents', relative), 'utf8')
+      const published = read('skills/review/SKILL.md')
+      expect(published).toContain('PROJECT_BODY')
+      expect(published).not.toContain('USER_BODY')
+      expect(parse(published.split('---')[1]!)).toMatchObject({ name: 'review', 'disable-slash-command': true })
+      expect(read('skills/review/reference.txt')).toBe('RESOURCE')
+      expect(read('skills/flat/SKILL.md')).toContain('FLAT')
+      expect(read('skills/lower/SKILL.md')).toContain('LOWER')
+      expect(read('skills/mixed/SKILL.md')).toContain('name: mixed')
+      expect(read('skills/mixed/SKILL.md')).toContain('PROJECT')
+      expect(read('plugins/demo/skills/plugin/SKILL.md')).toContain('name: plugin')
+      expect(fs.readFileSync(path.join(state.root, 'alice/user/skills/other/SKILL.md'), 'utf8')).toBe('OTHER')
+      expect(copies.mock.calls.filter(([file]) => path.basename(String(file)) === 'SKILL.md')).toHaveLength(0)
+    } finally {
+      prepared.dispose()
+    }
+  })
+
   it.each([
     ['rules/broken.md', '---\npaths: ["{one}"]\n---\nbroken'],
     ['plugins/broken/.claude-plugin/plugin.json', '{invalid'],
@@ -186,6 +221,85 @@ describe('Antigravity user configuration capability', () => {
       prepared.dispose()
     },
   )
+
+  it('coalesces matching queued uploads without losing a replacement, cancellation or retry', () => {
+    const { write, session } = fixture()
+    session.state = 'running'
+    write('alice/user/skills/review/SKILL.md', 'FIRST')
+    const prepare = antigravityDriver.userConfiguration!.prepare!
+    const first = prepare(session, 'revision-1')!
+    first.activate()
+    const writes = vi.spyOn(fs, 'writeFileSync')
+    expect(prepare(session, 'revision-1')).toBeUndefined()
+    expect(writes).not.toHaveBeenCalled()
+    write('alice/user/skills/review/SKILL.md', 'SECOND')
+    const replacement = prepare(session, 'revision-2')!
+    first.dispose()
+    replacement.activate()
+    expect(prepare(session, 'revision-2')).toBeUndefined()
+    replacement.dispose()
+    const retry = prepare(session, 'revision-2')!
+    retry.activate()
+    expect(retry.apply()).toBe(true)
+    expect(fs.readFileSync(path.join(session.settingsDir, '.agents/skills/review/SKILL.md'), 'utf8')).toContain(
+      'SECOND',
+    )
+    retry.submitted?.()
+    retry.dispose()
+  })
+
+  it('reuses acknowledged files only for matching tools, endpoint and on-disk revision', () => {
+    const { write, session } = fixture()
+    session.state = 'running'
+    write('alice/user/agents/reviewer.md', '---\nname: reviewer\n---\nReview')
+    const prepare = () => antigravityDriver.userConfiguration!.prepare!(session, 'same-source')
+    const publish = () => {
+      const snapshot = prepare()!
+      snapshot.activate()
+      snapshot.apply()
+      snapshot.submitted?.()
+      snapshot.dispose()
+    }
+    publish()
+    const writes = vi.spyOn(fs, 'writeFileSync')
+    expect(prepare()).toBeUndefined()
+    expect(writes).not.toHaveBeenCalled()
+    session.registeredTools = [{ name: 'LateTool', description: 'Late', inputSchema: { type: 'object' } }] as never
+    publish()
+    const agent = path.join(session.settingsDir, '.agents/agents/reviewer.md')
+    expect(fs.readFileSync(agent, 'utf8')).toContain('LateTool')
+    session.mcpEndpoint = { id: 'changed-endpoint', token: 'fixture' }
+    publish()
+    expect(fs.readFileSync(agent, 'utf8')).toContain('changed-endpoint')
+    fs.unlinkSync(path.join(session.settingsDir, '.agents/.bridge-config-revision'))
+    publish()
+    expect(prepare()).toBeUndefined()
+  })
+
+  it('never suppresses recovery of a failed or unacknowledged publication', () => {
+    const { write, session } = fixture()
+    session.state = 'running'
+    write('alice/user/skills/retry/SKILL.md', 'RETRY')
+    const prepare = () => antigravityDriver.userConfiguration!.prepare!(session, 'retry')
+    const failed = prepare()!
+    failed.activate()
+    const writeFile = vi.spyOn(fs, 'writeFileSync').mockImplementationOnce(() => {
+      throw new Error('disk full')
+    })
+    expect(() => failed.apply()).toThrow('disk full')
+    writeFile.mockRestore()
+    failed.dispose()
+    const pending = prepare()!
+    pending.activate()
+    expect(pending.apply()).toBe(true)
+    pending.dispose()
+    const retry = prepare()!
+    retry.activate()
+    expect(retry.apply()).toBe(true)
+    retry.submitted?.()
+    retry.dispose()
+    expect(prepare()).toBeUndefined()
+  })
 
   it('retains reload debt across replacement snapshots until Enter acknowledges publication', () => {
     const { write, session } = fixture()

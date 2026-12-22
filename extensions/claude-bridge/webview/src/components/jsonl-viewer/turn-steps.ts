@@ -24,7 +24,8 @@
 // instead of joining the turn of whatever prompt row happens to sit above it.
 
 import type { JsonlEntryData } from '../../types/jsonl'
-import { earliestTime, isPromptRow, isStep, isThinkingOnly, latestTime, members, stepLabel, toolUses, userWait } from './turn-step-rows'
+import { isPromptRow, isStep, isThinkingOnly, latestTime, members, stepLabel, toolUses, turnTiming } from './turn-step-rows'
+import { prettyToolName } from './utils'
 import { serviceCounts } from './service-counts'
 import { workPauses, type WorkPauses } from './turn-work-pauses'
 import { sameRows } from './stable-copies'
@@ -39,6 +40,8 @@ export interface TurnSteps {
   turn: string
   /** Steps in this run: tool calls and thoughts, or rows when there were none. */
   steps: number
+  tools?: number
+  lastTool?: string
   /** Tool calls whose result is an error. */
   failed: number
   taskFailed?: number
@@ -117,7 +120,7 @@ function foldTurn(rows: readonly JsonlEntryData[], from: number, started: boolea
   const name = String(first.uuid ?? from)
   const prompted = started && isPromptRow(first)
   const turn = prompted ? name : started ? `unprompted-${name}` : 'continued'
-  let timing: { cursor?: number; end?: number; waits: ReturnType<typeof userWait> } | undefined
+  let timing: ReturnType<typeof turnTiming> | undefined
   let i = 0
   while (i < rows.length) {
     const row = rows[i]!
@@ -132,19 +135,20 @@ function foldTurn(rows: readonly JsonlEntryData[], from: number, started: boolea
     const steps = rows.slice(i, j)
     const calls = steps.flatMap(toolUses)
     const key = `steps-${String(steps[0]!.uuid ?? `${turn}-${from + i}`)}`
-    timing ??= { cursor: earliestTime(rows), end: latestTime(rows), waits: userWait(rows, pauses.spans) }
+    timing ??= turnTiming(rows, pauses.spans)
     const last = !rows.slice(j).some(isStep)
     const endMs = last ? timing.end : latestTime(steps)
     const info: TurnSteps = {
       turn,
       // Tool calls and thoughts are the steps; notes between them are not.
       steps: calls.length + steps.filter(isThinkingOnly).length || steps.length,
-      failed: failedCalls(callIds(steps), options.toolResults),
+      ...(calls.length ? { tools: calls.length, lastTool: prettyToolName(calls.at(-1)?.name ?? 'tool') } : {}),
+      failed: failedCalls(callIds(steps, calls), options.toolResults),
       ...serviceCounts(steps),
       startMs: timing.cursor,
       endMs,
       ...timing.waits(timing.cursor, endMs),
-      running: running && last && pauses.stoppedAt === undefined,
+      running: running && j === rows.length && pauses.stoppedAt === undefined,
       current: stepLabel(steps),
     }
     timing.cursor = endMs ?? timing.cursor
@@ -171,10 +175,13 @@ export function foldTurnSteps(rows: readonly JsonlEntryData[], options: FoldOpti
   const out: JsonlEntryData[] = []
   const starts = turnStarts(rows, options.known)
   const pauses = options.pauses ?? workPauses(rows)
+  // A queued follow-up is visible, but the engine is still on the preceding turn.
+  let liveEnd = rows.length
+  while (liveEnd && rows[liveEnd - 1]!.submissionId) liveEnd--
   for (let from = 0, to = 1; from < rows.length; from = to++) {
     while (to < rows.length && !starts[to]) to++
     const started = starts[from]!
-    const running = options.working && to === rows.length
+    const running = options.working && to === liveEnd
     const turnRows = rows.slice(from, to)
     const fold = () => foldTurn(turnRows, from, started, running, pauses, options)
     const turn = running ? fold() : foldSettled(turnRows, from, started, pauses.spans, options.toolResults, fold)

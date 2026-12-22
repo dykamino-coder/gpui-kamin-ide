@@ -1,6 +1,6 @@
 import type { ConnectionConfig } from './connection-types.js'
 import type { LayoutState } from './tab-types.js'
-import type { BridgeToken, HttpAnswer, HttpRequest, ServerVersion } from '@kamin/bridge-client/transport/http'
+import type { BridgeToken, HttpAnswer, HttpRequest, ServerVersion } from '@kamin/bridge-client/http'
 import type { RendererIncidentSample } from './renderer-sample.js'
 
 /** The host application: settings, preferences, working folder, files and clipboard, logs, voice input, version and links out. */

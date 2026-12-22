@@ -16,3 +16,19 @@ for (const scenario of receiptCases) it(`shared contract hides only confirmed co
     expect(visible.sort()).toEqual(items.map(item => item.id).filter(id => !batch.confirmed.includes(id)).sort())
   }
 })
+
+it('scans each user row once for a queue of repeated sends', () => {
+  const sends = Array.from({ length: 32 }, (_, i) => ({
+    id: 'send-' + i, state: 'read', engine: 'codex', text: 'hello', afterOrd: 0,
+    originatedHere: true, timestamp: new Date(receiptTime).toISOString(),
+  } as Submission))
+  let reads = 0
+  const entries = Array.from({ length: 16 }, (_, i) => ({
+    type: 'user', uuid: 'stored-' + i, engine: 'codex', _ord: i + 1,
+    get message() { reads++; return { role: 'user', content: 'hello' } },
+  }))
+  const visible = pendingSubmissionRows(entries, sends).map(row => row.submissionId)
+  expect(visible).toEqual(sends.slice(16).map(item => item.id))
+  // One pass may read a row both as a prompt and as content blocks.
+  expect(reads).toBeLessThanOrEqual(entries.length * 3)
+})

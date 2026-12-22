@@ -14,6 +14,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { runNpm } from '../../extensions/claude-bridge/packages/pack-npm.mjs'
 
 const LIBRARIES = [
   { id: 'workspace-host', file: /^kaminide-bridge-workspace-host-(.+)\.tgz$/, name: '@kaminide/bridge-workspace-host' },
@@ -44,11 +45,7 @@ function options(argv) {
 }
 
 function npm(args, cwd) {
-  const cli = process.env.npm_execpath
-  const [command, prefix] = cli && cli.endsWith('.js') ? [process.execPath, [cli]] : ['npm', []]
-  return execFileSync(command, [...prefix, ...args], {
-    cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], shell: command === 'npm' && process.platform === 'win32',
-  })
+  return runNpm(args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
 }
 
 function walk(dir) {

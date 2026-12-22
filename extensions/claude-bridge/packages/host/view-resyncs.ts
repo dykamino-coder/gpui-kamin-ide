@@ -27,6 +27,8 @@ interface State {
 
 /** The frames of one catch-up to one view. */
 export interface ResyncRun {
+  /** The panel is still showing the document that requested these frames. */
+  current(): boolean
   /** Count a frame handed to the view's queue. */
   sent(): void
   /** Its delivery result. */
@@ -60,6 +62,11 @@ export class ViewResyncs<V extends object> {
     this.launch([view])
   }
 
+  /** A coalesced request may outlive the page that asked for it. */
+  requested(view: V): boolean {
+    return this.states.get(view)?.running === true
+  }
+
   /** Reported as not responding: it waits for a reload or a reveal. */
   stalled(view: V): boolean {
     return this.states.get(view)?.stalled === true
@@ -88,6 +95,7 @@ export class ViewResyncs<V extends object> {
       if (this.states.get(view) === state) this.finish(view, state, !refused)
     }
     return {
+      current: () => this.states.get(view) === state,
       sent: () => { pending++ },
       settled: (accepted) => { pending--; if (!accepted) refused = true; judge() },
       produced: () => { produced = true; judge() },
@@ -115,11 +123,13 @@ export class ViewResyncs<V extends object> {
     }, pause)
   }
 
-  /** The page started again (a reload) or was hidden/shown: a clean slate. */
-  reset(view: V): void {
+  /** Forget this run and its retries. On hide the caller carries any
+   *  outstanding gap across to the next reveal. */
+  reset(view: V): boolean {
     const state = this.states.get(view)
     if (state?.timer) this.timers.clear(state.timer)
     this.states.delete(view)
+    return !!(state?.running || state?.timer || state?.stalled)
   }
 
   forget(view: V): void { this.reset(view) }

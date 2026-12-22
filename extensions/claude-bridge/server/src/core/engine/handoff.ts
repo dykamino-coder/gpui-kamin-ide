@@ -18,6 +18,7 @@
 // ============================================================================
 
 import {
+  resultText,
   appendPiece,
   bytes,
   label,
@@ -29,12 +30,14 @@ import {
   type HandoffTurn,
   type KeptTurn,
 } from './handoff-turn'
+import { messageFilePrompt } from '@kamin/bridge-submissions'
+import { restoreHistoryMessage } from '../pty/message-file'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createHmac, randomBytes } from 'node:crypto'
 import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
-import type { ContentBlock, JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
+import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import {
   formatSwitchCompact,
   formatSwitchNotice,
@@ -42,8 +45,9 @@ import {
   resolveAssistantAuthor,
   updateTrackedAgent,
   type AgentIdentity,
-  type SwitchMarkerEntry,
 } from '../conversation/switch-record'
+import type { Handoff, HandoffSource } from './handoff-source'
+export type { Handoff, HandoffSource, LegacyContextReceipt } from './handoff-source'
 import { engineDescriptor, engineDisplayName } from './engines'
 
 /** Tool input/result previews, as long as the Bridge Console shows them. */
@@ -59,6 +63,12 @@ export type { HandoffTurn } from './handoff-turn'
 /** Hidden context Bridge adds to a user turn. The chat does not show it, and
  *  later handoffs leave it out (it repeats what the log already holds). */
 export const CONTEXT_TAG = 'bridge-context'
+
+/** The signature delimits authenticated input on the server. Clients also
+ * require the context tags so that hook output never becomes draft text. */
+export function promptHookContext(context: readonly string[]): string {
+  return [`<${CONTEXT_TAG}>`, ...context, `</${CONTEXT_TAG}>`].join('\n\n')
+}
 
 // Native transcripts preserve text but have no Bridge metadata channel. A
 // persistent local signature distinguishes our appended context from literal
@@ -118,43 +128,6 @@ export function withLeadingContextBlock(text: string, block: string): string {
   return `${contextMarker(block)}\n\n${text}`
 }
 
-export interface LegacyContextReceipt {
-  engine: AgentEngineId
-  nativeId: string
-  uuid: string
-  bytes: number
-  sha256: string
-}
-
-export interface HandoffSource {
-  /** Proven unsigned service inserts from pre-signature Bridge versions. */
-  legacyContexts?: readonly LegacyContextReceipt[]
-  conversationId: string
-  /** Engine of the segment the conversation comes from. */
-  engine: AgentEngineId
-  model: string | null
-  /** Every engine that took part so far. */
-  engines?: AgentEngineId[]
-  /** The engine that joins: the note names the tools as it calls them. */
-  target: AgentEngineId
-  /** The joining engine continues its own native session, which holds the
-   *  conversation up to where it left: the block is what happened since. */
-  delta?: boolean
-  /** The block is not sent with a user turn: it stands in the native session
-   *  for the older part of what is written into it natively after it. */
-  earlier?: boolean
-  /** Current switch record to append at the end of the handoff when not yet committed. */
-  switchMarker?: SwitchMarkerEntry
-}
-
-export interface Handoff {
-  /** Hidden block for the joining engine's first user turn. */
-  text: string
-  turns: number
-  /** Older turns were reduced to the list of the user's requests. */
-  shortened: boolean
-}
-
 function flat(text: string): string {
   return text.replace(/[\x00-\x08\x0b-\x1f\x7f\x9b]/g, '').trim()
 }
@@ -162,13 +135,6 @@ function flat(text: string): string {
 function preview(text: string, limit = HANDOFF_TOOL_PREVIEW_CHARS): string {
   const t = flat(text).replace(/\s+/g, ' ')
   return t.length > limit ? `${t.slice(0, limit)}… (${t.length} chars)` : t
-}
-
-function resultText(content: string | ContentBlock[]): string {
-  if (typeof content === 'string') return content
-  return content
-    .map((b) => (b.type === 'text' ? b.text : b.type === 'tool_result' ? resultText(b.content) : `[${b.type}]`))
-    .join('\n')
 }
 
 // An answer can repeat its prompt with the hidden block: never carry it on.
@@ -337,6 +303,7 @@ export interface DigestState {
   requestBytes: number
   switches?: Array<{ index: number; line: string; uuid?: string | null }>
   tracked?: AgentIdentity | null
+  hasMessageFile?: boolean
   toolNames: Array<[string, string]>
   firstTs: string | null
   droppedTs: string | null
@@ -360,6 +327,8 @@ export class TurnDigest {
   /** Compact summary lines of every engine/model switch, kept across budget trims. */
   switches: Array<{ index: number; line: string; uuid?: string | null }> = []
   private tracked: AgentIdentity | null = null
+  // Older checkpoints cannot rule out file-backed messages.
+  hasMessageFile: boolean | undefined = false
   private toolNames = new Map<string, string>()
   /** Timestamps of the first turn and of the last turn dropped from `kept`. */
   firstTs: string | null = null
@@ -378,6 +347,7 @@ export class TurnDigest {
       requests: this.requests.slice(),
       requestBytes: this.requestBytes,
       switches: this.switches.slice(),
+      hasMessageFile: this.hasMessageFile,
       tracked: this.tracked ? { ...this.tracked } : null,
       toolNames: [...this.toolNames],
       firstTs: this.firstTs,
@@ -396,6 +366,7 @@ export class TurnDigest {
     d.requests = s.requests.slice()
     d.requestBytes = s.requestBytes
     d.switches = (s.switches ?? []).slice()
+    d.hasMessageFile = s.hasMessageFile
     d.tracked = s.tracked ? { ...s.tracked } : null
     d.toolNames = new Map(s.toolNames)
     d.firstTs = s.firstTs
@@ -418,6 +389,7 @@ export class TurnDigest {
 
   /** Feed one entry; `line` is its line in the log. */
   add(e: JsonlEntry, line = 0): void {
+    if (this.hasMessageFile === false && messageFilePrompt(e)) this.hasMessageFile = true
     const pieces = entryPieces(e, this.toolNames, this.tracked)
     while (this.toolNames.size > TOOL_NAMES_CAP) this.toolNames.delete(this.toolNames.keys().next().value!)
     const isSwitch = isSwitchEntry(e)
@@ -621,7 +593,6 @@ export function fromDigest(digest: TurnDigest, source: HandoffSource, total: num
     }
     // The request list gets what the recent turns left (its header and the
     // separator take ~150 bytes); should anything still overflow, the oldest
-    // text goes, never the newest turn.
     const room = Math.max(0, budget - bytes(recent) - 150)
     const earlier =
       start > 0 && room > 0 ? `${earlierSummary(d, start, room)}\n\n--- The most recent turns, verbatim ---\n\n` : ''
@@ -649,7 +620,7 @@ export function buildHandoff(
 ): Handoff | null {
   const budget = blockBudget(options)
   const d = new TurnDigest(budget)
-  entries.forEach((e, line) => d.add(e, line))
+  entries.forEach((e, line) => d.add(restoreHistoryMessage(e, source.messageFileRoots), line))
   return fromDigest(d.finish(), source, budget)
 }
 
@@ -698,7 +669,7 @@ export async function readHandoff(
       if (!text.trim()) return
       try {
         const entry = JSON.parse(text) as JsonlEntry
-        if (!options.skip?.(entry)) d.add(entry, n)
+        if (!options.skip?.(entry)) d.add(restoreHistoryMessage(entry, source.messageFileRoots), n)
       } catch {
         /* torn line */
       }
@@ -716,7 +687,6 @@ export async function readHandoff(
         from = nl + 1
       }
       if (from < bytesRead) carry.push(Buffer.from(buf.subarray(from, bytesRead)))
-      // Yield between chunks.
       await new Promise<void>((resolve) => setImmediate(resolve))
     }
     if (carry.length) take(Buffer.concat(carry))
