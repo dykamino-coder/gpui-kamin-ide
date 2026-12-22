@@ -28,6 +28,7 @@ export function ElicitationPermission({ tabId, request, answered }: ElicitationP
       <WidgetHeader icon="fas fa-shield-halved" title="Permission Required" />
       <WidgetBody>
         <div class="widget-message" style="font-weight:600;margin-bottom:0;">{request.toolName}</div>
+        {request.permission.reason && <div class="widget-message" style="margin-bottom:0;">{request.permission.reason}</div>}
         <PermissionInputSummary input={request.permission.input} />
       </WidgetBody>
       <WidgetActions>

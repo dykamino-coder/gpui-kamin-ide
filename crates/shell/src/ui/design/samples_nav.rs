@@ -83,7 +83,7 @@ pub(crate) fn sample_tab_strip(
                 13.0,
                 13.0,
                 glyph_color,
-                tab_group.clone(),
+                tab_group,
                 rgba(p.text_primary),
             ))
             // `.tabLabel { overflow: hidden; text-overflow: ellipsis }`
