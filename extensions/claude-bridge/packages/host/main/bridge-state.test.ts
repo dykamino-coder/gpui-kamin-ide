@@ -11,7 +11,7 @@ vi.mock('os', async importOriginal => {
   const original = await importOriginal<typeof import('os')>()
   return { ...original, default: { ...original, homedir: () => fixture.home }, homedir: () => fixture.home }
 })
-vi.mock('@kaminide/host-compat', () => ({ ipcMain: { handle: (name: string, handler: (...args: any[]) => any) => fixture.handlers.set(name, handler) } }))
+vi.mock('@kaminide/host-compat', () => ({ BrowserWindow: { getAllWindows: () => [] }, ipcMain: { handle: (name: string, handler: (...args: any[]) => any) => fixture.handlers.set(name, handler) } }))
 vi.mock('./plugin-helpers', async importOriginal => ({
   ...await importOriginal<typeof import('./plugin-helpers')>(),
   listEnabledInstalledPlugins: async () => [{ key: 'sample@local', name: 'sample', marketplace: 'local', installPath: fixture.pluginRoot }],
@@ -85,6 +85,35 @@ describe('INC-2026-0111 profile-owned Bridge state', () => {
     expect(await getPendingHookApproval('sample@local', fixture.pluginRoot)).not.toBeNull()
     expect((await buildPluginSnapshots())['sample@local'].hooks).toEqual({})
     expect(fs.existsSync(path.join(legacy, 'plugin-hook-approvals.json'))).toBe(false)
+  })
+
+  it('refuses an answer to an outdated hook review and keeps the approval given meanwhile', async () => {
+    const hash = hashPluginHook('PreToolUse', 'Read', { type: 'command', command: 'synthetic-guard' })
+    initBridgeState(profile('a'))
+    registerHooksIPC({ configStore: new ConfigStore(profile('a')), getProjectPaths: () => [] })
+    const opened = { hooks: [hash], approved: [] } // both windows show the same waiting review
+    expect(await invoke('hooks:set-plugin-approval', 'sample@local', [hash], opened)).toEqual({ ok: true })
+    const approved = read(bridgeStatePath('plugin-hook-approvals.json'))
+
+    const rejectAll = (seen: unknown) => invoke('hooks:set-plugin-approval', 'sample@local', [], seen)
+    expect(await rejectAll(opened)).toMatchObject({ ok: false, error: expect.stringContaining('Nothing was saved') })
+    // Hooks the window did not show are not answered for either.
+    const current = approved['sample@local']
+    expect(await rejectAll({ hooks: ['other'], approved: current })).toMatchObject({ ok: false })
+    expect(read(bridgeStatePath('plugin-hook-approvals.json'))).toEqual(approved)
+
+    // A review of what is stored now still can withdraw it.
+    expect(await rejectAll({ hooks: [hash], approved: current })).toEqual({ ok: true })
+    expect(read(bridgeStatePath('plugin-hook-approvals.json'))['sample@local']).not.toContain(hash)
+  })
+
+  it('saves one of two answers given to the same review at once', async () => {
+    const hash = hashPluginHook('PreToolUse', 'Read', { type: 'command', command: 'synthetic-guard' })
+    initBridgeState(profile('a'))
+    registerHooksIPC({ configStore: new ConfigStore(profile('a')), getProjectPaths: () => [] })
+    const opened = { hooks: [hash], approved: [] }
+    const answers = await Promise.all([[hash], []].map(hashes => invoke('hooks:set-plugin-approval', 'sample@local', hashes, opened)))
+    expect(answers.map(answer => answer.ok).sort()).toEqual([false, true])
   })
 
   it('imports legacy files only once for the default profile, preserving source and existing state', () => {

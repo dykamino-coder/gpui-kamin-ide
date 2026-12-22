@@ -56,11 +56,27 @@ export async function getPendingHookApproval(pluginId: string, pluginRoot: strin
   return approval
 }
 
-export async function getHookApprovalReviewMarker(pluginId: string): Promise<string | null> {
+/** What a review showed when its button was pressed. */
+export interface SeenReview { hooks: string[]; approved: string[] }
+
+function assertSeen(pluginId: string, seen: readonly string[], now: readonly string[]): void {
+  const [a, b] = [new Set(seen), new Set(now)]
+  if (a.size === b.size && [...a].every(hash => b.has(hash))) return
+  throw new Error(`The hook review of ${pluginId} changed after it was opened. Nothing was saved.`)
+}
+
+export async function getHookApprovalReviewMarker(pluginId: string, seen?: SeenReview): Promise<string | null> {
   const plugin = (await listEnabledInstalledPlugins()).find(candidate => candidate.key === pluginId)
-  if (!plugin) return null
-  const approval = await collectHookApprovalEntries(pluginId, plugin.installPath)
-  return hookReviewMarker(approval.hooks.map(hook => hook.hash))
+  const hooks = plugin ? (await collectHookApprovalEntries(pluginId, plugin.installPath)).hooks.map(hook => hook.hash) : []
+  if (seen) assertSeen(pluginId, seen.hooks, hooks)
+  return plugin ? hookReviewMarker(hooks) : null
+}
+
+/** The record to store. Read, check and write happen in one step of the host, so
+ *  an answer given meanwhile in another page is never overwritten. */
+export function reviewedHashes(pluginId: string, stored: unknown, hashes: string[], seen?: SeenReview): string[] {
+  if (seen) assertSeen(pluginId, seen.approved, Array.isArray(stored) ? stored : [])
+  return [...new Set(hashes)]
 }
 
 export async function listPendingHookApprovals(): Promise<PendingPluginHookApproval[]> {
@@ -72,12 +88,17 @@ export async function listPendingHookApprovals(): Promise<PendingPluginHookAppro
 export async function requestHookApproval(pluginId: string, pluginRoot: string, catalog?: PluginCatalog): Promise<void> {
   const pending = await getPendingHookApproval(pluginId, pluginRoot, catalog)
   if (!pending) return
-  // Chat and Customize can belong to different BridgeHost sinks. Registration
-  // order must not decide which approval UI receives a new request.
-  for (const win of BrowserWindow.getAllWindows()) {
-    if (!win.isDestroyed()) emitPageEvent(win.webContents, 'plugin-hooks:awaiting-approval', pending)
-  }
+  for (const page of livePages()) emitPageEvent(page, 'plugin-hooks:awaiting-approval', pending)
 }
+
+/** Every page drops this plugin's open review and re-reads what it shows of it. */
+export function announceHookReview(pluginId: string): void {
+  for (const page of livePages()) emitPageEvent(page, 'plugin-hooks:reviewed', pluginId)
+}
+
+// Chat and Customize can belong to different BridgeHost sinks. Registration
+// order must not decide which approval UI receives an event.
+const livePages = () => BrowserWindow.getAllWindows().filter(win => !win.isDestroyed()).map(win => win.webContents)
 
 async function requestDependencyHookApprovals(data: PluginRegistry, dependencyIds: readonly string[]): Promise<void> {
   for (const dependencyId of dependencyIds) {
