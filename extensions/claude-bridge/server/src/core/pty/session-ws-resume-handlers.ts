@@ -16,6 +16,7 @@ import { codexBinding } from './session-codex'
 import { conversationIdentityStamp } from './session-conversation-identity'
 import { sendConfigurationError } from './session-error'
 import { INPUT_BUDGET } from './session-input-budget'
+import { mcpTasks } from './mcp-tasks'
 import { findSessionByConversation, followCompactLinks } from './session-manager'
 import { ConversationAlreadyOwnedError } from './session-conversation-owner'
 import { ResumeNotFoundError } from './session-resume-not-found'
@@ -75,6 +76,12 @@ export async function handleSessionResume(ctx: SocketContext, msg: SocketMessage
       resumeEnd = 'reused'
       reuseResumedSession(ctx, msg, resolved, live)
       releaseResumeLock()
+      return
+    }
+    // A background tab's own reconnect starts nothing: it sleeps until the user acts in it.
+    if (msg.attachOnly && !(msg.taskOwner && mcpTasks.hasWorkingOwner(msg.taskOwner))) {
+      resumeEnd = 'not_running'
+      sendFrameNow(ctx.ws, { type: 'session:not-running' })
       return
     }
 

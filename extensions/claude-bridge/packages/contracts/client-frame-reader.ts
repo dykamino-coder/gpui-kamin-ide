@@ -45,6 +45,8 @@ const CLIENT_FRAME_FIELDS: { readonly [T in ClientMessage['type']]: Fields } = {
     rows: 'number',
     history: 'object',
     host: 'object',
+    attachOnly: 'boolean',
+    taskOwner: 'string',
   },
   'session:end': { handoff: 'boolean' },
   'session:input': { data: 'string' },
