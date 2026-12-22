@@ -337,7 +337,6 @@ export function attachSessionWebSocket(_server: HttpServer): void {
 
     const sendHibernationState = (sessionId: string, state: 'asleep' | 'waking' | 'awake') =>
       sendToClient(ws, hibernationFrame(sessionId, state))
-    /** The chat was opened only to be read: asleep from the start (session-ws-asleep-opening.ts). */
     const fallAsleep = (session: SleepingChat, show: () => void) => {
       const { cols = 120, rows = 40 } = session.launchConfig ?? {}
       asleep = { session, done: Promise.resolve(), cols, rows, pendingEnd: NO_SESSION_END }
