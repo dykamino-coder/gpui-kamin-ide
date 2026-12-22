@@ -103,6 +103,15 @@ export function hookToolError(message: string) {
   return { isError: true, content: [{ type: 'text', text: message }] }
 }
 
+/** Puts a hook's `ask` to the person: why the call must not run, or undefined
+ *  once allowed. The gateway gives it (hook-ask.ts): the card reaches the
+ *  session core, which this relay does not import. */
+export type HookAsk = (
+  tool: string,
+  input: Record<string, unknown>,
+  reason: string | undefined,
+) => Promise<string | undefined>
+
 export function codexToolCall(session: PtySession, tool: string, input: Record<string, unknown>) {
   if (session.engine !== 'codex') return
   const signature = snapshots.get(session)
@@ -180,18 +189,22 @@ export function codexToolCall(session: PtySession, tool: string, input: Record<s
   const mustFinishInline = hooks.some(({ h }) => h.event !== 'PreToolUse' && matchesCondition(h) !== false)
   return {
     mustFinishInline,
-    before: async () => {
+    before: async (ask: HookAsk) => {
       if (mustFinishInline && ['Bash', 'PowerShell'].includes(tool) && input.run_in_background === true)
         return 'A workspace hook checks the finished command. Run this command in the foreground.'
       const decision = await run('PreToolUse')
       if (decision.verdict === 'deny') return refusal('PreToolUse', decision.reason)
-      // Asking needs a client that can show the hook's question (PP-4); until then it is a denial.
-      if (decision.verdict === 'ask')
-        return refusal('PreToolUse', 'the hook asks for a confirmation this client cannot show')
       // The call goes on with the hook's arguments; the client checks its permissions on those.
       if (decision.updatedInput) {
         for (const key of Object.keys(input)) delete input[key]
         Object.assign(input, decision.updatedInput)
+      }
+      if (decision.verdict === 'ask') {
+        const refused = await ask(tool, input, decision.reason)
+        if (refused) return refusal('PreToolUse', refused)
+        // The card can stay open for long: the approval is for the hooks it was asked under.
+        if (snapshots.get(session) !== signature)
+          return refusal('PreToolUse', 'hook configuration changed during execution; retry the call')
       }
       preContext = decision.additionalContext
     },

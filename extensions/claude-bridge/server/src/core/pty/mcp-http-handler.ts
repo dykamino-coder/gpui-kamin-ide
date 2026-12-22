@@ -45,6 +45,7 @@ import crypto from 'crypto'
 import type { Context } from 'hono'
 import { engineOrLegacy } from '../engine/engines'
 import { codexToolCall, hookToolError } from '../hooks/codex-tool-hooks'
+import { askForHook } from '../hooks/hook-ask'
 import { debugLog, errorLog, warnLog } from '../logging'
 import { runForSession } from '../project-sessions/session-glue'
 import { isProjectSessionTool, projectSessionToolsEnabled } from '../project-sessions/tools'
@@ -311,7 +312,8 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
     const stopped = new AbortController()
     const untrack = trackForegroundCall(sid, body.id, () => stopped.abort())
     try {
-      const reason = await hooks.before()
+      const signal = AbortSignal.any([stopped.signal, c.req.raw.signal, disconnected.signal])
+      const reason = await hooks.before((tool, input, why) => askForHook(session!, tool, input, why, signal))
       if (reason) return reason
       if (stopped.signal.aborted || c.req.raw.signal.aborted || session?.teardown)
         return 'Tool cancelled before execution.'
