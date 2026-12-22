@@ -64,7 +64,7 @@ export type ServerMessage =
       requestId: string
       accepted: boolean
     }
-  | { type: 'session:resume-not-found' }
+  | { type: 'session:resume-not-found' } | { type: 'session:not-running' }
   | { type: 'session:config-request'; attachId: string }
   | {
       type: 'session:codex-collaboration'
@@ -191,7 +191,7 @@ export type ServerMessage =
       message: string
       requestedSchema?: Record<string, unknown>
       /** A tool waits for the person's permission (Allow / Always / Deny). */
-      permission?: { input: Record<string, unknown>; always: boolean }
+      permission?: { input: Record<string, unknown>; always: boolean; reason?: string }
     }
   | {
       /** The server no longer asks this request: the client withdraws its card. */

@@ -21,7 +21,7 @@ pub(in crate::web) fn opened() {
 
 /// CEF закрыл браузер (`on_before_close`).
 pub(in crate::web) fn closed() {
-    let _ = OPEN.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1));
+    let _ = OPEN.try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1));
 }
 
 /// Закрыть браузеры, дождаться их и остановить CEF.
