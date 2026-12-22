@@ -20,7 +20,7 @@ const result = (id: string, s: number): JsonlEntryData => ({
 let version = 0
 function times(rows: JsonlEntryData[], working = false) {
   const model = getRenderModel(`idle-${++version}`, rows, [], 0, 1)
-  return displayRows(model, rows, undefined, true, working, turnBoundaryContext(null))
+  return displayRows(model, rows, undefined, working, turnBoundaryContext(null))
     .rows.filter(isTurnSteps).map(row => ({ running: row._turnSteps.running, ms: workedMs(row._turnSteps, 4_000_000) }))
 }
 const before = () => [text('prompt', 0, 'Work', 'user'), call('first', 1), result('first', 7), text('progress', 8, 'First stage complete')]

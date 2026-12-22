@@ -47,7 +47,7 @@ afterEach(() => {
 describe('Antigravity permission reset notice and hibernation heartbeat', () => {
   it('reads the same main rows for the ledger without copying streams or subagent history', () => {
     const { manager, internal } = createManager('ledger')
-    internal.permissionResetNotice = true
+    internal.permissions.permissionResetNotice = true
     internal.dispatchMessage({ type: 'jsonl:entries', replay: true, entries: [
       { type: 'user', _pos: 5, uuid: 'new' },
       { type: 'user', _pos: 1, uuid: 'old' },

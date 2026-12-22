@@ -378,13 +378,8 @@ pub fn open(id: &str, url: &str, width: i32, height: i32, scale: f32) {
 #[path = "pump_wake_tests.rs"]
 mod pump_wake_tests;
 
-/// Готовность подтверждается текущим документом и первым кадром, а не HTML.
-pub(crate) fn ready(id: &str) -> bool {
-    browsers::ready(id)
-}
-pub(crate) fn failed(id: &str) -> bool {
-    browsers::exhausted(id)
-}
+pub(crate) use browsers::panel_load;
+pub(crate) use runtime::PanelLoad;
 pub(crate) fn document_ready(id: &str, incarnation: u64, document: u64) -> bool {
     let accepted = browsers::document_ready(id, incarnation, document);
     if accepted {
