@@ -14,7 +14,7 @@ import { parseUserFrontmatter } from '../user-frontmatter'
 import { engineDescriptor } from '../engine/engines'
 import { userConfigSnapshot } from '../pty/user-config-snapshot'
 import type { ConfigurationRejection } from '../pty/skills-snapshot'
-import { agentToolNames, type ToolLimit } from '../engine/agent-tool-names'
+import { agentPatternNotes, agentToolNames, type ToolLimit } from '../engine/agent-tool-names'
 import { renderToml, type TomlTable } from './config-toml'
 
 /** Where a session's role files live; codex reads a role's file when it spawns. */
@@ -85,7 +85,7 @@ export function codexRoleReport(
   return {
     ...(allow || deny.length ? { limit: { ...(allow ? { allow } : {}), deny } } : {}),
     ...(EFFORTS.has(String(meta.effort)) ? { effort: String(meta.effort) } : {}),
-    notCarried: notCarried(meta),
+    notCarried: [...notCarried(meta), ...agentPatternNotes(meta)],
   }
 }
 
