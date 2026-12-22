@@ -3,7 +3,9 @@ import { errorLog } from '../logging'
 import { rememberCommandResult } from './commands'
 import { settlePreparationAttachment } from './conversation-media'
 import { checkMcpPermission } from './mcp-permission'
-import { receiveMcpReceipt, registerMcpExecutor, settleMcpTask } from './mcp-tasks'
+import { mcpTasks, receiveMcpReceipt, registerMcpExecutor, settleMcpTask } from './mcp-tasks'
+import { settleLostTask } from './mcp-task-lost'
+import { noteClientRan } from '../hooks/client-post-hooks'
 import { traceAnswered } from './mcp-trace'
 import { sendToClient } from './session-io'
 import { getSession, handleElicitationResponse as settleElicitationResponse } from './session-manager'
@@ -34,7 +36,9 @@ export async function handleMcpExecutorReady(
   if (!session) return
   try {
     if (msg.type === 'mcp:executor-ready') registerMcpExecutor(session, msg.executorId)
-    else if (msg.sessionId === ctx.authenticatedSessionId) await receiveMcpReceipt(session, msg)
+    // A run lost with a killed or restarted app is re-run (reads) or failed, never left pending.
+    else if (msg.sessionId === ctx.authenticatedSessionId)
+      await (msg.state === 'lost' ? settleLostTask(session, msg) : receiveMcpReceipt(session, msg))
   } catch (error) {
     errorLog('MCP executor receipt failed; host will retry', { error: String(error) })
   }
@@ -53,6 +57,11 @@ export async function handleMcpResponse(
   let accepted: boolean
   try {
     const session = getSession(ctx.authenticatedSessionId)
+    // A task's post hooks the client ran, recorded before the result can reach an engine relay.
+    const task =
+      msg.taskOwner && msg.type === 'mcp:response' ? await mcpTasks.get(msg.taskOwner, msg.requestId) : undefined
+    if (task && session && msg.type === 'mcp:response')
+      noteClientRan(session.id, task.toolName, task.input, msg.postHooks)
     accepted = msg.taskOwner
       ? msg.sessionId === ctx.authenticatedSessionId && !!session && (await settleMcpTask(session, msg))
       : settleMcpResult(ctx.authenticatedSessionId, msg)

@@ -5,6 +5,7 @@ import {
   networkRowsByHost,
   networkProxyLabel,
   networkErrorDetail,
+  parseCustomAddress,
   type NetworkRow,
   type NetworkRoute,
 } from './network-check'
@@ -105,4 +106,26 @@ it('shows one line per host and keeps every operation of that host', () => {
     ['auth.openai.com', 3],
     ['chatgpt.com', 1],
   ])
+})
+
+it('reads a typed address as host, host:port or an http(s) URL and refuses anything else', () => {
+  expect(parseCustomAddress('example.com')).toEqual({ url: 'https://example.com/' })
+  expect(parseCustomAddress('  proxy.corp:8443 ')).toEqual({ url: 'https://proxy.corp:8443/' })
+  expect(parseCustomAddress('http://intranet.local:8080/health?x=1#frag')).toEqual({
+    url: 'http://intranet.local:8080/health?x=1',
+  })
+  expect(parseCustomAddress('HTTPS://Example.COM/path')).toEqual({ url: 'https://example.com/path' })
+  expect(parseCustomAddress('[::1]:9000')).toEqual({ url: 'https://[::1]:9000/' })
+  for (const bad of [
+    '',
+    '   ',
+    'ftp://example.com',
+    'file:///etc/passwd',
+    'javascript:alert(1)',
+    'mailto:a@b.c',
+    'exa mple.com',
+    'https://user:pass@example.com/',
+    'https://',
+  ])
+    expect(parseCustomAddress(bad)).toHaveProperty('error')
 })

@@ -9,6 +9,9 @@ import {
   type FeedSocket,
 } from './dashboard-feed'
 import type { PtySession } from '../types/pty'
+import type { DashboardServerFrame, EncodedFrame } from '@kamin/bridge-contracts/dashboard-wire'
+
+const feedFrame = (seq: number) => JSON.stringify({ seq }) as EncodedFrame<DashboardServerFrame>
 
 function session(id: string): PtySession {
   return {
@@ -161,8 +164,8 @@ describe('a dashboard that fell behind is marked and resynced (audit H41)', () =
       })
       const slow = { ...socket(), bufferedAmount: 500 }
       const fast = socket()
-      fanout.send([slow, fast], JSON.stringify({ seq: 1 }))
-      fanout.send([slow, fast], JSON.stringify({ seq: 2 }))
+      fanout.send([slow, fast], feedFrame(1))
+      fanout.send([slow, fast], feedFrame(2))
       expect(fast.sent).toEqual([{ seq: 1 }, { seq: 2 }])
       expect(slow.sent).toEqual([])
       expect(lagged).toHaveBeenCalledTimes(1)
@@ -173,7 +176,7 @@ describe('a dashboard that fell behind is marked and resynced (audit H41)', () =
       expect(stop).toHaveBeenCalledTimes(1)
       expect(resync).toHaveBeenCalledTimes(1)
       expect(resync).toHaveBeenCalledWith(slow)
-      fanout.send([slow, fast], JSON.stringify({ seq: 3 }))
+      fanout.send([slow, fast], feedFrame(3))
       expect(slow.sent).toEqual([{ seq: 3 }])
       vi.advanceTimersByTime(500)
       expect(resync).toHaveBeenCalledTimes(1)

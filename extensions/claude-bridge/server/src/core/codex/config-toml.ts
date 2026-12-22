@@ -19,6 +19,8 @@
 // ============================================================================
 
 import { INTERACTIVE_TOOLS } from '../pty/interactive-tools'
+import { AUTO_COMPACT_TARGET_TOKENS } from '@kamin/bridge-contracts/auto-compact'
+import { codexBridgeDeferral, type ToolSchemaMode } from '../config/tool-schemas'
 
 export type TomlScalar = string | number | boolean
 export type TomlValue = TomlScalar | TomlValue[] | TomlTable
@@ -86,6 +88,10 @@ export function codexLockdownConfig(options: CodexLockdownOptions): TomlTable {
   return {
     web_search: options.webSearch ?? 'live',
     model_catalog_json: options.catalogPath,
+    // Bridge's compaction policy (auto-compact.ts); codex caps it at 90 % of a smaller window.
+    model_auto_compact_token_limit: AUTO_COMPACT_TARGET_TOKENS,
+    // The under-development features below are Bridge's choice: Codex's warning about them is not the person's.
+    suppress_unstable_features_warning: true,
     features: {
       ...Object.fromEntries(CODEX_DISABLED_FEATURES.map((name) => [name, false])),
       ...Object.fromEntries(CODEX_ENABLED_FEATURES.map((name) => [name, true])),
@@ -106,6 +112,8 @@ export interface BridgeMcpOptions {
   token: string
   toolTimeoutSec?: number
   interactiveTools?: Iterable<string>
+  /** Whether the `bridge` server's tools may be deferred (config/tool-schemas.ts). */
+  schemas?: ToolSchemaMode
 }
 
 /** `config` for thread/start|resume: the session's Bridge MCP endpoint. */
@@ -128,6 +136,7 @@ export function bridgeMcpThreadConfig(options: BridgeMcpOptions): TomlTable {
       [BRIDGE_MCP_SERVER]: {
         ...server(options.toolTimeoutSec ?? BRIDGE_MCP_TOOL_TIMEOUT_SEC),
         disabled_tools: interactive,
+        ...codexBridgeDeferral(options.schemas),
       },
       [BRIDGE_INTERACTIVE_MCP_SERVER]: {
         ...server(BRIDGE_INTERACTIVE_TOOL_TIMEOUT_SEC, interactiveUrl),

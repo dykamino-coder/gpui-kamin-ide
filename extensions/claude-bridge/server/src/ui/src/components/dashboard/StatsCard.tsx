@@ -10,6 +10,7 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'preact/compat'
 import { createJsonlDownloader } from '../../utils/jsonl-download'
 import { Card } from '../shared'
+import { callJson } from '../../services/http'
 import { cards, cardsError, fetchCard, statsBuilding, subscribeUserStats, users } from '../../signals/users-stats'
 import type { CardData, StatsRange } from '../../signals/users-stats'
 
@@ -531,14 +532,14 @@ export function TokenSessionsList({ tokenId, onCountChange }: TokenSessionsListP
     pageAbort.current?.abort()
     const ctl = new AbortController()
     pageAbort.current = ctl
-    const sessTok2 = localStorage.getItem('dashboard_session_token')
-    const q = `limit=${SESSIONS_PAGE}${engineParam(engine)}${cursor ? `&before=${encodeURIComponent(cursor)}` : ''}`
-    return fetch(`/api/dashboard/tokens/${encodeURIComponent(tokenId)}/sessions?${q}`, {
-      signal: AbortSignal.any ? AbortSignal.any([ctl.signal, AbortSignal.timeout(15_000)]) : ctl.signal,
-      headers: sessTok2 ? { Authorization: `Bearer ${sessTok2}` } : {},
-    })
-      .then((r) => (r.ok ? r.json() : Promise.reject(`HTTP ${r.status}`)))
-      .then((d: { sessions: SessionRow[]; total?: number; next?: string | null; building?: { pct: number } }) => {
+    const query = {
+      ...Object.fromEntries(new URLSearchParams(engineParam(engine))),
+      limit: SESSIONS_PAGE,
+      before: cursor ?? undefined,
+    }
+    return callJson('token.sessions', { params: { id: tokenId }, query, signal: ctl.signal, timeoutMs: 15_000 }).then(
+      (page) => {
+        const d = page as { sessions: SessionRow[]; total?: number; next?: string | null; building?: { pct: number } }
         if (ctl.signal.aborted) return
         setBuilding(d.building ? d.building.pct : null)
         if (d.building) {
@@ -552,7 +553,8 @@ export function TokenSessionsList({ tokenId, onCountChange }: TokenSessionsListP
         setNext(d.next ?? null)
         setLoading(false)
         onCountChange?.(d.total ?? d.sessions.length)
-      })
+      },
+    )
   }
   useEffect(() => {
     setLoading(true)
@@ -590,12 +592,7 @@ export function TokenSessionsList({ tokenId, onCountChange }: TokenSessionsListP
     )
       return
     try {
-      const sessTok3 = localStorage.getItem('dashboard_session_token')
-      const res = await fetch(`/api/dashboard/sessions/${encodeURIComponent(sessionId)}?rmFile=1`, {
-        method: 'DELETE',
-        headers: sessTok3 ? { Authorization: `Bearer ${sessTok3}` } : {},
-      })
-      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      await callJson('dashboard.session.delete', { params: { id: sessionId }, query: { rmFile: 1 } })
       setSessions((prev) => (prev ? prev.filter((s) => s.sessionId !== sessionId) : prev))
     } catch (e) {
       alert(`Delete failed: ${e instanceof Error ? e.message : String(e)}`)

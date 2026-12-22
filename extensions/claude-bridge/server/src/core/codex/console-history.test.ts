@@ -88,3 +88,34 @@ it('renders transferred turns from earlier engines and switch notices from a uni
     await rm(dir, { recursive: true, force: true })
   }
 })
+
+it('labels each earlier reply with the agent that wrote it, not the agent the chat runs now', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'codex-console-authors-'))
+  const file = path.join(dir, 'unified.jsonl')
+  const reply = (engine: string | undefined, text: string, second: number) =>
+    JSON.stringify({
+      type: 'assistant',
+      ...(engine ? { engine } : {}),
+      uuid: `r${second}`,
+      sessionId: engine === 'codex' ? 'thread' : 'claude-1',
+      timestamp: `2026-12-18T11:27:${String(second).padStart(2, '0')}Z`,
+      message: { role: 'assistant', content: [{ type: 'text', text }] },
+    })
+  try {
+    await writeFile(
+      file,
+      [
+        reply(undefined, "You've hit your weekly limit", 1),
+        reply('antigravity', 'agy answer', 2),
+        reply('codex', 'codex answer', 3),
+      ].join('\n') + '\n',
+    )
+    const plain = (await recentConsoleMessages(file, null)).replace(/\x1b\[[0-9;]*m/g, '')
+    expect(plain).toMatch(/● Claude {2}\d\d:\d\d:\d\d\r\n {2}You've hit your weekly limit/)
+    expect(plain).toMatch(/● Antigravity {2}\d\d:\d\d:\d\d\r\n {2}agy answer/)
+    expect(plain).toMatch(/● ChatGPT {2}\d\d:\d\d:\d\d\r\n {2}codex answer/)
+    expect(plain.match(/● ChatGPT/g)).toHaveLength(1)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})

@@ -1,0 +1,66 @@
+.card {
+  container-type: inline-size;
+  padding: 10px 14px;
+  background: var(--bg-mantle);
+  border: 1px solid var(--bg-surface);
+  border-radius: var(--radius-sm);
+}
+.title { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.name { color: var(--text-primary); font-weight: 600; }
+.version { color: var(--text-muted); font-size: var(--fs-xs); }
+.heading { margin: 12px 0 4px; color: var(--text-primary); font-size: var(--fs-sm); font-weight: 600; }
+.none { color: var(--text-muted); font-size: var(--fs-xs); }
+.notCarried { margin-top: 6px; color: var(--text-muted); font-size: var(--fs-xs); }
+/* Hooks that wait for the user's approval run nowhere: shown, never silently absent. */
+.awaiting {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  margin-bottom: 6px;
+  padding: 6px 10px;
+  border: 1px solid var(--tint-yellow-border);
+  border-radius: var(--radius-sm);
+  background: var(--tint-yellow-soft);
+  color: var(--text-primary);
+  font-size: var(--fs-xs);
+}
+.awaiting > i { color: var(--accent-orange); }
+.awaiting > span { flex: 1 1 220px; min-width: 0; }
+.approve {
+  padding: 3px 12px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: var(--accent-action);
+  color: var(--accent-action-fg);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.approve:hover { filter: brightness(1.08); }
+.approve:focus-visible { outline: 2px solid var(--accent-action); outline-offset: 2px; }
+.waitingState { color: var(--accent-orange); font-size: var(--fs-xs); }
+.skills { color: var(--text-secondary); font-size: var(--fs-xs); }
+/* One grid for every section, so the engine columns line up across Hooks, MCP and Agents. */
+.row {
+  display: grid;
+  grid-template-columns: minmax(180px, 1.3fr) repeat(var(--engines), minmax(0, 1fr));
+  gap: 4px 12px;
+  padding: 6px 8px;
+  border-top: 1px solid var(--bg-surface);
+  align-items: start;
+}
+.head { composes: row; border-top: none; padding-top: 2px; padding-bottom: 2px; }
+.head > span { color: var(--text-muted); font-weight: 500; font-size: var(--fs-xs); }
+.mcp { grid-column: 2 / -1; }
+.subject { color: var(--text-primary); font-size: var(--fs-xs); overflow-wrap: anywhere; }
+.summary { display: block; color: var(--text-muted); font-size: var(--fs-xs); overflow-wrap: anywhere; }
+.engineLabel { display: none; }
+@container (max-width: 640px) {
+  .row { grid-template-columns: 1fr; gap: 4px; }
+  .head { display: none; }
+  .mcp { grid-column: auto; }
+  .engineLabel { display: inline-block; min-width: 92px; color: var(--text-muted); font-size: var(--fs-xs); }
+  .cell { display: flex; gap: 6px; }
+}

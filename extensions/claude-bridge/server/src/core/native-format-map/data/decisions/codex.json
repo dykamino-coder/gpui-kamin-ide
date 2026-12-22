@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "engine": "codex",
-  "clientVersion": "0.177.3",
+  "clientVersion": "0.179.0",
   "definitions": {
     "app-server::AbsolutePathBuf": {
       "action": "skip",
@@ -2974,6 +2974,7 @@
         "Fatal": null,
         "FlexUnavailable": null,
         "GatewayLoginRequired": null,
+        "GatewaySpendLimitExceeded": null,
         "InferenceHookDenied": null,
         "InternalAgentDied": null,
         "InternalServerError": null,
@@ -2984,8 +2985,6 @@
         "InvalidRequest": null,
         "Io": null,
         "Json": null,
-        "LandlockPathFd": null,
-        "LandlockRuleset": null,
         "LinuxSandboxExecutableNotProvided": null,
         "MisalignmentPolicyViolation": null,
         "ModelNotFound": null,
@@ -3003,6 +3002,7 @@
         "SessionConfiguredNotFirstEvent": null,
         "Spawn": null,
         "Stream": null,
+        "StrongSessionRequired": null,
         "ThreadNotFound": null,
         "Timeout": null,
         "TokioJoin": null,
@@ -3103,6 +3103,14 @@
         "0": null
       }
     },
+    "codex-rs/protocol/src/error.rs::CodexErrorDetails::GatewaySpendLimitExceeded": {
+      "action": "skip",
+      "reason": "Internal Codex rollout/protocol declaration not read or written by Bridge; live chat consumes app-server ThreadItem notifications",
+      "fields": {
+        "message": null,
+        "rate_limits": null
+      }
+    },
     "codex-rs/protocol/src/error.rs::CodexErrorDetails::InferenceHookDenied": {
       "action": "skip",
       "reason": "Internal Codex rollout/protocol declaration not read or written by Bridge; live chat consumes app-server ThreadItem notifications",
@@ -3160,20 +3168,6 @@
       }
     },
     "codex-rs/protocol/src/error.rs::CodexErrorDetails::Json": {
-      "action": "skip",
-      "reason": "Internal Codex rollout/protocol declaration not read or written by Bridge; live chat consumes app-server ThreadItem notifications",
-      "fields": {
-        "0": null
-      }
-    },
-    "codex-rs/protocol/src/error.rs::CodexErrorDetails::LandlockPathFd": {
-      "action": "skip",
-      "reason": "Internal Codex rollout/protocol declaration not read or written by Bridge; live chat consumes app-server ThreadItem notifications",
-      "fields": {
-        "0": null
-      }
-    },
-    "codex-rs/protocol/src/error.rs::CodexErrorDetails::LandlockRuleset": {
       "action": "skip",
       "reason": "Internal Codex rollout/protocol declaration not read or written by Bridge; live chat consumes app-server ThreadItem notifications",
       "fields": {
@@ -3279,6 +3273,13 @@
       "fields": {}
     },
     "codex-rs/protocol/src/error.rs::CodexErrorDetails::Stream": {
+      "action": "skip",
+      "reason": "Internal Codex rollout/protocol declaration not read or written by Bridge; live chat consumes app-server ThreadItem notifications",
+      "fields": {
+        "0": null
+      }
+    },
+    "codex-rs/protocol/src/error.rs::CodexErrorDetails::StrongSessionRequired": {
       "action": "skip",
       "reason": "Internal Codex rollout/protocol declaration not read or written by Bridge; live chat consumes app-server ThreadItem notifications",
       "fields": {
@@ -3466,7 +3467,6 @@
       "reason": "Internal Codex rollout/protocol declaration not read or written by Bridge; live chat consumes app-server ThreadItem notifications",
       "fields": {
         "Denied": null,
-        "LandlockRestrict": null,
         "SeccompBackend": null,
         "SeccompInstall": null,
         "Signal": null,
@@ -3480,11 +3480,6 @@
         "network_policy_decision": null,
         "output": null
       }
-    },
-    "codex-rs/protocol/src/error.rs::SandboxErr::LandlockRestrict": {
-      "action": "skip",
-      "reason": "Internal Codex rollout/protocol declaration not read or written by Bridge; live chat consumes app-server ThreadItem notifications",
-      "fields": {}
     },
     "codex-rs/protocol/src/error.rs::SandboxErr::SeccompBackend": {
       "action": "skip",
@@ -3754,6 +3749,7 @@
         "command": null,
         "cwd": null,
         "duration": null,
+        "executor_environment_id": null,
         "exit_code": null,
         "id": null,
         "interaction_input": null,
@@ -5939,6 +5935,7 @@
         "ContextWindowExceeded": null,
         "CyberPolicy": null,
         "FlexUnavailable": null,
+        "GatewaySpendLimitExceeded": null,
         "HttpConnectionFailed": null,
         "InferenceHookDenied": null,
         "InternalServerError": null,
@@ -5995,6 +5992,11 @@
       "fields": {}
     },
     "codex-rs/protocol/src/protocol.rs::CodexErrorInfo::FlexUnavailable": {
+      "action": "skip",
+      "reason": "Internal Codex rollout/protocol declaration not read or written by Bridge; live chat consumes app-server ThreadItem notifications",
+      "fields": {}
+    },
+    "codex-rs/protocol/src/protocol.rs::CodexErrorInfo::GatewaySpendLimitExceeded": {
       "action": "skip",
       "reason": "Internal Codex rollout/protocol declaration not read or written by Bridge; live chat consumes app-server ThreadItem notifications",
       "fields": {}

@@ -18,6 +18,8 @@ export interface NetworkEndpoint {
   /** A credential-free request body, never derived from account state. */
   body?: string
   notice?: string
+  /** An address typed by the admin: any HTTP response means reachable. */
+  anyResponse?: boolean
 }
 export interface NetworkRoute {
   enabled: boolean
@@ -71,6 +73,34 @@ export interface NetworkSnapshot {
   finishedAt: string | null
   groups: NetworkGroup[]
   currentProxy: NetworkRoute
+}
+
+/** The last check of an address typed by the admin: one group, a row per route. */
+export interface NetworkCustomSnapshot extends NetworkSnapshot {
+  address: string | null
+}
+
+/** An admin-typed address as the URL the probe requests: host, host:port or an
+ *  http/https URL; a bare host means https://host/. */
+export function parseCustomAddress(input: string): { url: string } | { error: string } {
+  const text = input.trim()
+  if (!text) return { error: 'Enter a host, host:port or an http(s) URL.' }
+  if (/\s/.test(text)) return { error: 'An address cannot contain spaces.' }
+  const scheme = /^([a-z][a-z0-9+.-]*):\/\//i.exec(text)?.[1]?.toLowerCase()
+  if (scheme && scheme !== 'http' && scheme !== 'https')
+    return { error: 'Only http and https addresses can be checked.' }
+  if (!scheme && /^[a-z][a-z0-9+.-]*:(?!\d)/i.test(text))
+    return { error: 'Only http and https addresses can be checked.' }
+  let url: URL
+  try {
+    url = new URL(scheme ? text : `https://${text}`)
+  } catch {
+    return { error: 'This is not a valid address.' }
+  }
+  if (!url.hostname) return { error: 'This is not a valid address.' }
+  if (url.username || url.password) return { error: 'Remove the user name and password from the address.' }
+  url.hash = ''
+  return { url: url.href }
 }
 
 export function networkErrorDetail(result: NetworkResult): string {

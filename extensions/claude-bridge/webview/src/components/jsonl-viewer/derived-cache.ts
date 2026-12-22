@@ -80,11 +80,17 @@ export function dropRenderModelCache(tabId: string): void {
   dropToolResults(tabId) // the heaviest part of the model — drop it too
 }
 
+/** A cold, detached archive page has no active conversation tip. */
+export function archiveModel(entries: JsonlEntryData[], map: ToolResultMap) {
+  return computeModel(entries, [], 0, { map, revision: 0 }, false)
+}
+
 function computeModel(
   currentEntries: JsonlEntryData[],
   segs: CompactSegmentRange[],
   segIdx: number,
   tools: { map: ToolResultMap | undefined; revision: number },
+  isLatestSegment = segs.length === 0 || segIdx === segs.length - 1,
 ): RenderModel {
   const range = segs[segIdx]
   const scopedEntries = range ? currentEntries.slice(range.from, range.to) : currentEntries
@@ -94,7 +100,6 @@ function computeModel(
   // per tab (see getToolResults): every segment model referencing the SAME map
   // instead of building its own is what stopped the duplication.
   const toolResults = tools.map
-  const isLatestSegment = segs.length === 0 || segIdx === segs.length - 1
   const chainUuids = isLatestSegment ? computeChainUuids(scopedEntries) : null
   const visCtx = { toolResults, isLatestSegment, chainUuids }
   const { interruptFlags, skippedFlags } = buildInterruptSkipFlags(merged)

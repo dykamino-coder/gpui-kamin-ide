@@ -28,6 +28,36 @@ it('retains the busy editor through repeated insertions and deletions in one pac
   expect(screen.lines.slice(2, 6)).toEqual(['────────', '>', '────────', 'esc to cancel model · low'])
 })
 
+// agy rewrites only changed rows: two tool rows above the editor make its old
+// bottom rule the new top rule, which it skips with a bare line feed.
+it('keeps the busy editor moved by a redraw that skips an unchanged rule', async () => {
+  const screen = await fixture()
+  await paint(
+    screen,
+    '\x1b[2;1Htool\x1b[K\r\nWorking\x1b[K\r\n\n> \x1b[K\r\n────────\x1b[K\r\nesc to cancel model · low\x1b[K',
+  )
+  expect(screen.lines.slice(1, 7)).toEqual([
+    'tool',
+    'Working',
+    '────────',
+    '>',
+    '────────',
+    'esc to cancel model · low',
+  ])
+  expect(screen.current).toMatchObject({ kind: 'busy', complete: true })
+})
+
+it('does not keep rows of a frame already published as incomplete', async () => {
+  const screen = await fixture()
+  await paint(screen, '\x1b[3;1H\x1b[2Kes')
+  expect(screen.current.complete).toBe(false)
+  await paint(
+    screen,
+    '\x1b[2;1Htool\x1b[K\r\nWorking\x1b[K\r\n\n> \x1b[K\r\n────────\x1b[K\r\nesc to cancel model · low\x1b[K',
+  )
+  expect(screen.current.complete).toBe(false)
+})
+
 it.each(['', '\x1b[7;1H\x1b[2Kesc to cancel model · low'])(
   'does not revive a partial editor moved in the same packet (%s)',
   async (footer) => {

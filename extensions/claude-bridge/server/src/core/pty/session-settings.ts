@@ -15,7 +15,7 @@ import { getUserSyncDir, getProjectSyncDir } from '../sync/storage'
 import { mergeAllHooks } from '../hooks/source-merger'
 import { rewriteHooksForCli } from '../hooks/proxy-rewriter'
 import { bridgeStatusHookMatchers } from '../hooks/bridge-status-hooks'
-import type { HookMatcher } from '../hooks/types'
+import type { HookMatcher, HookSource } from '../hooks/types'
 import { bridgeClaudeMd } from './bridge-default-claude-md'
 import type { HostDeclaration } from './host-declaration'
 import { getDisallowedBuiltinTools } from './session-env'
@@ -25,7 +25,7 @@ import { replaceSkillsOverlay, type ConfigurationRejection } from './skills-snap
 import { preModelSwitchAllowMatcher } from './live-switch'
 import { writeStatusLineScript } from './session-statusline'
 import { declareUserStatusLine, readUserStatusLine, USER_STATUSLINE_EVENT } from './user-statusline'
-import { autoCompactEnv } from './auto-compact'
+import { autoCompactEnv } from '@kamin/bridge-contracts/auto-compact'
 import { MCP_TOOL_TIMEOUT_MS } from './mcp-call-timeout'
 import {
   hasCliHandlerConditions,
@@ -136,6 +136,7 @@ export function writeSessionSettings(
   userCwd?: string,
   bearerHash?: string,
   mcpEndpoint?: { id: string; token: string },
+  launch?: import('../types/pty').SessionConfig,
 ): string {
   const port = config.port
   const mcpUrl = `http://127.0.0.1:${port}/mcp/${mcpEndpoint?.id ?? sessionId}`
@@ -168,18 +169,9 @@ export function writeSessionSettings(
   // The synced copies are the ones that actually exist in the container —
   // the client uploads its ~/.claude/settings.json (and the project's) to
   // the per-token sync dir; container-local paths are empty by design.
-  const syncedSettingsFiles: string[] = []
-  if (bearerHash) {
-    syncedSettingsFiles.push(path.join(getUserSyncDir(bearerHash), 'settings.json'))
-    if (userCwd) {
-      syncedSettingsFiles.push(path.join(getProjectSyncDir(bearerHash, userCwd), 'settings.json'))
-    }
-  }
-  const merged = mergeAllHooks(
-    userCwd,
-    syncedSettingsFiles,
-    bearerHash ? path.join(getUserSyncDir(bearerHash), 'plugins.json') : undefined,
-  )
+  const snapshot = bearerHash ? userConfigSnapshot(bearerHash, userCwd) : undefined
+  const syncedSettingsFiles = snapshot?.settings ?? []
+  const merged = mergeAllHooks(userCwd, syncedSettingsFiles, snapshot?.plugins)
   // Inject bridge-owned status hooks (deterministic session state — see
   // hooks/bridge-status-hooks.ts). Appended AFTER the user/project/plugin merge
   // so both coexist: the CLI runs every matcher for an event, and these no-op
@@ -193,11 +185,9 @@ export function writeSessionSettings(
   // The relay credential is NOT interpolated here: it reaches the hook child
   // through the CLI's environment (HOOK_RELAY_TOKEN_ENV), so settings.json and
   // every surface that echoes the declaration stay free of the Bearer value.
-  const rewrittenHooks = rewriteHooksForCli(
-    sessionId,
-    merged.hooks,
-    (m) => merged.sourceByMatcher.get(m) ?? { kind: 'user' },
-  )
+  const sourceOf = (m: HookMatcher): HookSource => merged.sourceByMatcher.get(m) ?? { kind: 'user' }
+  const client = launch && { host: launch.host, launchConfig: launch }
+  const rewrittenHooks = rewriteHooksForCli(sessionId, merged.hooks, sourceOf, client)
 
   const settings: Record<string, unknown> = {
     permissions: { deny: settingsDenyRules() },

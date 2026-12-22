@@ -8,6 +8,7 @@ import os from 'os'
 import { resolvePluginSource } from '../../plugins/source'
 import { countPluginContents } from './content-scan'
 import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
+import { findPluginManifest, findMarketplaceFile, hasPluginManifest } from '../../plugins/manifest-file'
 
 export function registerBrowseHandlers(): void {
   ipcMain.handle('plugins:browse-marketplace', async (event: IpcMainInvokeEvent, marketplaceName: string) => {
@@ -38,7 +39,7 @@ export function registerBrowseHandlers(): void {
 
       const results: any[] = []
 
-      const marketplaceJsonPath = path.join(baseDir, '.claude-plugin', 'marketplace.json')
+      const marketplaceJsonPath = findMarketplaceFile(baseDir) ?? ''
       if (fs.existsSync(marketplaceJsonPath)) {
         try {
           const mktData = JSON.parse(fs.readFileSync(marketplaceJsonPath, 'utf-8'))
@@ -112,7 +113,7 @@ export function registerBrowseHandlers(): void {
 
               let author = ''
               let keywords: string[] = []
-              const pluginJsonPath = path.join(pluginDir, '.claude-plugin', 'plugin.json')
+              const pluginJsonPath = findPluginManifest(pluginDir)?.file ?? ''
               if (fs.existsSync(pluginJsonPath)) {
                 try {
                   const pj = JSON.parse(fs.readFileSync(pluginJsonPath, 'utf-8'))
@@ -210,7 +211,7 @@ export function registerBrowseHandlers(): void {
       if (!fs.existsSync(scanDir)) return results
 
       function scanPluginDir(dir: string, pluginDirName: string) {
-        const manifestPath = path.join(dir, '.claude-plugin', 'plugin.json')
+        const manifestPath = findPluginManifest(dir)?.file ?? ''
         const commandsDir = path.join(dir, 'commands')
         const hasManifest = fs.existsSync(manifestPath)
         const hasCommands = fs.existsSync(commandsDir) && fs.statSync(commandsDir).isDirectory()
@@ -259,7 +260,7 @@ export function registerBrowseHandlers(): void {
       const entries = fs.readdirSync(scanDir, { withFileTypes: true }).filter(e => e.isDirectory())
       for (const entry of entries) {
         const entryPath = path.join(scanDir, entry.name)
-        const hasManifest = fs.existsSync(path.join(entryPath, '.claude-plugin', 'plugin.json'))
+        const hasManifest = hasPluginManifest(entryPath)
         const hasCommands = fs.existsSync(path.join(entryPath, 'commands'))
 
         if (hasManifest || hasCommands) {
@@ -287,7 +288,7 @@ export function registerBrowseHandlers(): void {
   ipcMain.handle('plugins:browse-nested-marketplace', (_event: IpcMainInvokeEvent, pluginPath: string) => {
     try {
       if (!pluginPath || !fs.existsSync(pluginPath)) return []
-      const mktJson = path.join(pluginPath, '.claude-plugin', 'marketplace.json')
+      const mktJson = findMarketplaceFile(pluginPath) ?? ''
       if (!fs.existsSync(mktJson)) return []
       const mktData = JSON.parse(fs.readFileSync(mktJson, 'utf-8'))
       const nestedName: string = typeof mktData?.name === 'string' ? mktData.name : path.basename(pluginPath)

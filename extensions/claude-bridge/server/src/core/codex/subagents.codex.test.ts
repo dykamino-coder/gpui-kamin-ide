@@ -230,12 +230,13 @@ describe.runIf(enabled)('codex subagents on every runtime (real codex binary, of
         expect(run.children.get(grand)).toContainEqual(
           expect.objectContaining({ kind: 'message.assistant', text: `grand-done-${c.key}` }),
         )
-      // Lockdown: the child's Bridge call used the parent's endpoint and bearer only.
+      // Lockdown: the child's Bridge call used the parent's endpoint and bearer only. It names the
+      // child's thread, which is how Bridge holds an agent's tool limit (pty/codex-tool-limit.ts).
       const calls = mock.mcpRequests.filter((r) => r.body?.method === 'tools/call' && r.path === `/mcp/${c.key}`)
       expect(calls).toMatchObject([
         {
           authorization: `Bearer fixture-${c.key}`,
-          body: { params: { name: 'Read', arguments: { path: `${c.key}.txt` } } },
+          body: { params: { name: 'Read', arguments: { path: `${c.key}.txt` }, _meta: { threadId: child } } },
         },
       ])
       for (const request of mock.responsesRequests.filter((r) =>

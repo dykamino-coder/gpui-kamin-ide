@@ -4,6 +4,7 @@
 // incoming webhook back to the correct hook implementation.
 
 import { randomUUID } from 'crypto'
+import { forgetModelNotes } from '../pty/model-notes'
 import { runtimeCounter } from '../utils/runtime-counters'
 import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
 import type { PtySession } from '../types/pty'
@@ -15,8 +16,10 @@ import { resolveHost } from './host-resolver'
 const bySession: Map<string, Map<string, RegisteredHook>> = new Map()
 runtimeCounter('hookSessions', () => bySession.size)
 
+/** The chat ended: its hooks go, and with them what the model was told about them and its MCP servers. */
 export function clearSession(sessionId: string): void {
   bySession.delete(sessionId)
+  forgetModelNotes(sessionId)
 }
 
 export function getHook(sessionId: string, hookId: string): RegisteredHook | undefined {

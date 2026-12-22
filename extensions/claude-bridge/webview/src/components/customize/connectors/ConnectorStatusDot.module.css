@@ -10,6 +10,11 @@
   background: var(--accent-green);
 }
 
+.onDemand {
+  background: transparent;
+  box-shadow: inset 0 0 0 2px var(--accent-primary);
+}
+
 .disconnected {
   background: var(--text-disabled);
 }

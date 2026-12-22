@@ -64,4 +64,9 @@ async function main() {
   })
   process.send({ origin: server.origin })
 }
-main().catch(() => { process.exitCode = 1; process.disconnect() })
+main().catch(error => {
+  process.exitCode = 1
+  // Only the error's name and message: no runtime payload leaves the child.
+  const failed = String(error instanceof Error ? `${error.name}: ${error.message}` : error).slice(0, 500)
+  process.send({ failed }, () => process.disconnect())
+})

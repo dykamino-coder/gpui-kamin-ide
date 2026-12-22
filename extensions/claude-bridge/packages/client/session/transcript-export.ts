@@ -4,9 +4,10 @@
 // one that ends early, or a size that shrinks fails that transcript, so an
 // incomplete copy is never reported as a finished file. Where the bytes go is
 // the host's (a file, a stream, memory).
-import type { BridgeHttp, HttpResponse } from '../transport/http.js'
+import type { BridgeHttp, HttpAnswer, HttpResponse } from '../transport/http.js'
+import { HTTP_ROUTES } from '../transport/http-routes.js'
 
-export const TRANSCRIPTS_ROUTE = '/api/dashboard/transcripts'
+export const TRANSCRIPTS_ROUTE = HTTP_ROUTES['dashboard.transcripts'].path
 export const TRANSCRIPT_RANGE_BYTES = 4 * 1024 * 1024
 
 export interface Transcript {
@@ -79,7 +80,7 @@ export interface ExportResult {
 /** Every transcript of the token at `http`, each into `sink`; `report` hears the progress. */
 export async function exportTranscripts(http: BridgeHttp, token: string, sink: TranscriptSink, report: (progress: TranscriptProgress) => void): Promise<ExportResult> {
   const headers = { Authorization: 'Bearer ' + token }
-  const listed = await http.serverFetch(TRANSCRIPTS_ROUTE, { headers })
+  const listed = await http.call('dashboard.transcripts', { headers }).catch((): HttpAnswer => ({ ok: false, status: 0, data: null }))
   if (!listed.ok) return { success: false, error: 'List failed (HTTP ' + listed.status + ')' }
   const items = (listed.data as { transcripts?: Transcript[] } | null)?.transcripts
   if (!Array.isArray(items)) return { success: false, error: 'Invalid transcript list' }
@@ -94,7 +95,8 @@ export async function exportTranscripts(http: BridgeHttp, token: string, sink: T
     const { conversationId, size } = item
     seen.add(conversationId.toLowerCase())
     const state: TranscriptProgress = { fileIndex, fileTotal: items.length, conversationId, size, bytes: 0 }
-    const get: FetchRange = (offset, len) => http.fetchResponse(TRANSCRIPTS_ROUTE + '/' + conversationId + '?offset=' + offset + '&len=' + len, { headers }, 30000)
+    const get: FetchRange = (offset, len) =>
+      http.callResponse('dashboard.transcript', { params: { id: conversationId }, query: { offset, len }, headers, timeoutMs: 30000 })
     const error = await exportOne(state, transcriptRanges(state, get, report), sink)
     if (error) errors.push(conversationId + ': ' + error)
     else done += 1

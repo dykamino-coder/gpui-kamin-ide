@@ -59,16 +59,25 @@ export async function checkEngineMenus(driver, tab, receipts = false) {
     const modelButton = "Array.from(document.querySelectorAll('button.perm-trigger')).filter(el=>el.getClientRects().length).at(-1)";
     await clickElement(driver, name + "-model-open", modelButton);
     await expandGroup(driver, name + "-provider", model === "GPT Fake" ? "codex" : "claude");
+    if (model === "Opus 5.6") {
+      await step(name + "-claude-generations", async () => {
+        const { options } = await state();
+        for (const family of ["Opus", "Sonnet"]) {
+          assert.ok(options.includes(family + " 5.6"));
+          assert.ok(!options.includes(family + " 5.5"));
+        }
+      }, true);
+    }
     await clickElement(driver, name + "-choose-model", menuOption(model));
   }
   report.engineMenus = [];
   await inspect("codex", "initial-codex");
-  await switchModel("first-opus", "Opus 5.5");
+  await switchModel("first-opus", "Opus 5.6");
   await inspect("claude", "first-claude");
   if (receipts) await checkClaudeModeReceipts(driver, state, tab);
   await switchModel("return-codex", "GPT Fake");
   await inspect("codex", "returned-codex");
-  await switchModel("return-opus", "Opus 5.5");
+  await switchModel("return-opus", "Opus 5.6");
   await inspect("claude", "returned-claude");
   if (receipts) await checkClaudeModeReceipts(driver, state, tab, true);
   await collapseRight(driver, "first-console");

@@ -40,6 +40,7 @@ export type {
   ElicitationResponse,
   ExternalMcpServerConfig,
   ExternalMcpServerInfo,
+  McpServerStart,
   MarketplaceInfo,
   MarketplacePlugin,
   McpActivity,

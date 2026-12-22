@@ -17,6 +17,14 @@ import type { TransferFrame } from './client-frames-transfer.js'
 
 export type { SessionCreateMessage }
 
+/** What the client reports for each post hook it ran, so no engine runs it again (contracts hook-decision.ts re-exports it). */
+export interface PostHookRun {
+  hookId: string
+  outcome: 'success' | 'error' | 'timeout' | 'cancelled'
+  exitCode: number
+  durationMs: number
+}
+
 export interface SessionInputFrame {
   type: 'session:input'
   data: string
@@ -53,6 +61,8 @@ export interface SessionEndFrame {
  *  fields as `session:create` plus the conversation. */
 export interface SessionResumeFrame {
   type: 'session:resume'
+  /** The session wire the client speaks (WIRE.session); absent: 1. */
+  wire?: number
   workspacePermission?: ChatPermissionPolicy
   effort?: string
   hookSyncFailed?: boolean
@@ -114,6 +124,8 @@ export interface SessionSwitchEngineFrame {
   model?: string
   basePrompt?: string
   shownTurn?: unknown
+  /** The client keeps the chat it shows (session:restarted.historyKept). */
+  keepHistory?: true
 }
 
 export interface McpResponseFrame {
@@ -125,6 +137,8 @@ export interface McpResponseFrame {
   result: unknown
   /** Durations on this host, read by the server's per-call trace (validated on use). */
   timing?: ClientTiming
+  /** The post hooks the client ran on `result` before sending it; no engine runs them again. */
+  postHooks?: { ran: PostHookRun[] }
 }
 
 export interface McpDeniedFrame {
@@ -213,5 +227,5 @@ export type ClientMessage =
       requestId: string
       taskOwner: string
       executorId: string
-      state: 'running' | 'indeterminate' | 'acknowledged'
+      state: 'running' | 'indeterminate' | 'lost' | 'acknowledged'
     }

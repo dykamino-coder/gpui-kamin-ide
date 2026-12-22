@@ -11,6 +11,8 @@ export default defineConfig({
       // Shared Bridge packages (extensions/claude-bridge/packages), by name from any file.
       '@kamin/bridge-contracts': fileURLToPath(new URL('../packages/contracts', import.meta.url)),
       '@kamin/bridge-ui': fileURLToPath(new URL('../packages/ui', import.meta.url)),
+      '@kamin/bridge-agent-journal': fileURLToPath(new URL('../packages/agent-journal', import.meta.url)),
+      '@kamin/bridge-runtime': fileURLToPath(new URL('../packages/runtime', import.meta.url)),
       '@kamin/bridge-host': fileURLToPath(new URL('../packages/host', import.meta.url)),
       '@kamin/bridge-submissions/navigation': fileURLToPath(
         new URL('../packages/submission-contract/navigation.ts', import.meta.url),
@@ -27,6 +29,7 @@ export default defineConfig({
       '@kamin/bridge-client/session': fileURLToPath(new URL('../packages/client/session', import.meta.url)),
       '@kamin/bridge-client/host': fileURLToPath(new URL('../packages/client/host', import.meta.url)),
       '@kamin/bridge-client/transport': fileURLToPath(new URL('../packages/client/transport', import.meta.url)),
+      '@kamin/bridge-client/node': fileURLToPath(new URL('../packages/client/node.ts', import.meta.url)),
       '@kamin/bridge-client': fileURLToPath(new URL('../packages/client/index.ts', import.meta.url)),
     },
   },
@@ -52,7 +55,15 @@ export default defineConfig({
     // runs and failures that aren't ours.
     // Сьют co-located в src/ (tests/ каталога в этом репо никогда не было —
     // старый include указывал в пустоту, `npm test` падал "No test files").
-    include: ['src/**/*.test.ts', '../packages/host/test/*.test.ts', '../packages/contracts/test/*.test.ts'],
+    include: [
+      'src/**/*.test.ts',
+      '../packages/host/test/*.test.ts',
+      '../packages/contracts/test/*.test.ts',
+      '../packages/elicitation-contract/test/*.test.ts',
+      '../packages/agent-journal/test/*.test.ts',
+      '../packages/runtime/test/*.test.ts',
+      '../packages/submission-contract/test/*.test.ts',
+    ],
     exclude: ['**/node_modules/**', 'src/cli-mod/tests/**'],
     // Coverage configuration. CI gate (Sprint 1 D7) enforces:
     //   - ≥40% global lines/branches/functions

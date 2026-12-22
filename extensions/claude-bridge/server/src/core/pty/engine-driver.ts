@@ -84,6 +84,8 @@ export interface EngineDriver {
     interrupt(session: PtySession): void | Promise<void>
   }
   readonly inputGrammar?: TerminalInputGrammar
+  /** Why the agent that made a Bridge tool call may not use that tool (its own limit), if it may not. */
+  toolLimit?(session: PtySession, tool: string, params: unknown): Promise<string | undefined>
   /** Gateway-owned plan approval, for engines without a native plan review tool. */
   planModeGateway?(session: PtySession, mode: string, signal: AbortSignal): Promise<void>
   /** Only commands with a driver-owned completion signal may wait for it. */

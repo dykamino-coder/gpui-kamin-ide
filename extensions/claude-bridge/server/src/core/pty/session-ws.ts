@@ -87,7 +87,6 @@ runtimeCounter('tokenSocketSets', () => tokenWsMap.size)
 runtimeCounter('tokenSockets', () => [...tokenWsMap.values()].reduce((n, clients) => n + clients.size, 0))
 runtimeCounter('resumeLocks', () => resumeLocks.size)
 
-// Model selectors follow sign-in and sign-out of either engine live.
 let agentAuthBroadcast: Promise<void> = Promise.resolve()
 const pushAgentAuth = (): void => {
   agentAuthBroadcast = agentAuthBroadcast
@@ -96,6 +95,7 @@ const pushAgentAuth = (): void => {
 }
 eventBus.on('claude:account-updated', pushAgentAuth)
 eventBus.on('codex:account-updated', pushAgentAuth)
+eventBus.on('antigravity:account-updated', pushAgentAuth)
 
 /** What a message does to a chat whose CLI hibernates: `wake` respawns it
  *  first, `pass` needs no CLI, `ignore` has nothing to act on (its effect, if

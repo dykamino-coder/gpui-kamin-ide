@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { antigravityInputGrammar } from './antigravity-permission-mode'
 import { PromptFooter } from './prompt-footer'
 import { CliSubmissions } from './cli-submissions'
@@ -58,7 +58,10 @@ function fixture() {
   })
   return f
 }
+// The offer itself, with Send now on request (cut-in off); the default is at the end.
+beforeEach(() => vi.stubEnv('CLAUDE_PROXY_DISABLE_SEND_CUT_IN', '1'))
 afterEach(() => {
+  vi.unstubAllEnvs()
   cleanups.splice(0).forEach((cleanup) => cleanup())
   vi.useRealTimers()
 })
@@ -118,4 +121,21 @@ it('requires a full frame again after a partial editor or busy footer', async ()
   expect(f.frames.at(-1).actions).toContain('push')
   await f.paint('\x1b[5;1H\x1b[2Kesc to cancel Gemini 4 Neon · lo')
   expect(f.frames.at(-1).actions).not.toContain('push')
+})
+
+describe('Send now by default', () => {
+  beforeEach(() => vi.unstubAllEnvs())
+
+  it('waits through the first tool turn window and goes in once the busy footer is confirmed', async () => {
+    const f = fixture()
+    f.queue.submit('queued', 'Include the checksum')
+    expect(f.steer).not.toHaveBeenCalled()
+    expect(f.frames.at(-1)).toMatchObject({ state: 'queued' })
+    await f.paint(frame('Gemini 4 Neon · low'))
+    await f.paint('\x1b[5;1H\x1b[2Kesc to cancel Gemini 4 Neon · low')
+    expect(f.steer).toHaveBeenCalledOnce()
+    expect(f.frames.at(-1)).toMatchObject({ state: 'sending', cutIn: true })
+    await f.paint(frame('esc to cancel Gemini 4 Neon · low'))
+    expect(f.steer).toHaveBeenCalledOnce()
+  })
 })

@@ -6,7 +6,8 @@ import { ReceiptIndex, readReceipt, receiptKey, reservationBytes, type JournalSt
 import { utf8Length } from '../session/mcp-results.js'
 import type { McpOutcome } from './mcp-types.js'
 
-export type ExecutionClaim = { state: 'new' | 'running' | 'indeterminate' | 'acknowledged' } | { state: 'completed'; outcome: McpOutcome }
+// lost: claimed by a process that is gone (the app was closed or restarted mid-run); its result can never come.
+export type ExecutionClaim = { state: 'new' | 'running' | 'indeterminate' | 'lost' | 'acknowledged' } | { state: 'completed'; outcome: McpOutcome }
 
 export class McpExecutorJournal {
   private tail: Promise<unknown> = Promise.resolve()
@@ -84,7 +85,7 @@ export class McpExecutorJournal {
     const existing = this.entries.get(key)
     if (existing?.state === 'acknowledged') return { state: 'acknowledged' }
     if (existing?.state === 'completed') return { state: 'completed', outcome: existing.outcome! }
-    if (existing) return { state: this.active.has(key) ? 'running' : 'indeterminate' }
+    if (existing) return { state: this.active.has(key) ? 'running' : this.lost(existing) ? 'lost' : 'indeterminate' }
     return undefined
   }
   status(owner: string, requestId: string): Promise<ExecutionClaim> {
@@ -95,10 +96,20 @@ export class McpExecutorJournal {
       return await this.lookup(key) ?? { state: 'indeterminate' }
     })
   }
-  claim(owner: string, requestId: string): Promise<ExecutionClaim> {
+  /** A run another process claimed and that process is gone: nothing can finish it. */
+  private lost(entry: Entry): boolean {
+    return entry.state === 'running' && entry.runner !== undefined && entry.runner !== this.store.runner?.() && this.store.runnerGone?.(entry.runner) === true
+  }
+  /** `rerunLost`: the server re-offers a lost run of a tool that only reads; it runs again here. */
+  claim(owner: string, requestId: string, rerunLost = false): Promise<ExecutionClaim> {
     return this.run(async () => {
       const key = this.key(owner, requestId)
       const existing = await this.lookup(key)
+      if (existing?.state === 'lost' && rerunLost) {
+        await this.persist(key, { owner, requestId, state: 'running', ...this.runnerField() })
+        this.active.set(key, undefined)
+        return { state: 'new' }
+      }
       if (existing) return existing
       const reservation = reservationBytes()
       let temporaryBytes = 0
@@ -107,7 +118,7 @@ export class McpExecutorJournal {
       }
       const reserved = this.entries.bytes + this.unreadable.size * reservation + temporaryBytes
       if (reserved + reservation > EXECUTOR_LIMITS.bytes) throw new Error('MCP executor journal is full; awaiting acknowledgement or available storage')
-      const entry: Entry = { owner, requestId, state: 'running' }
+      const entry: Entry = { owner, requestId, state: 'running', ...this.runnerField() }
       if (!await this.persist(key, entry, true)) {
         this.unreadable.add(key)
         return await this.lookup(key) ?? { state: 'indeterminate' }
@@ -116,6 +127,7 @@ export class McpExecutorJournal {
       return { state: 'new' }
     })
   }
+  private runnerField(): { runner?: number } { return this.store.runner ? { runner: this.store.runner() } : {} }
   attachCancellation(owner: string, id: string, cancel: () => void): void { this.active.set(this.key(owner, id), cancel) }
   cancel(owner: string, id: string): void { this.active.get(this.key(owner, id))?.() }
   abandon(owner: string, id: string): void { this.active.delete(this.key(owner, id)) }

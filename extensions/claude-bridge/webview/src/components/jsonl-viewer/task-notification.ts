@@ -1,9 +1,9 @@
 import type { JsonlEntryData } from '../../types/jsonl'
-import { parseMcpTaskNotification, taskNotificationContent } from '@kamin/bridge-contracts/task-notification'
+import { isTaskStatus, parseMcpTaskNotification, taskNotificationContent, type TaskStatus } from '@kamin/bridge-contracts/task-notification'
 
 export interface TaskNotification {
   summary: string
-  status: 'completed' | 'failed' | 'stopped' | 'running'
+  status: TaskStatus
   tool?: string
   taskId: string
   result?: string
@@ -39,12 +39,15 @@ export function parseTaskNotification(text: string): TaskNotification | null {
     rest = rest.slice(field[0].length).trim()
   }
   const status = values.get('status')?.trim()
-  if (status !== 'completed' && status !== 'failed' && status !== 'running' && status !== 'stopped') return null
+  if (!isTaskStatus(status)) return null
   const taskId = values.get('task-id')?.trim()
   if (!taskId) return null
+  // The runtime's summary names the tool ("MCP task <id> (user-tools/PowerShell) cancelled.").
+  const tool = parseMcpTaskNotification(values.get('summary') ?? '')?.tool
   return {
     summary: values.get('summary')?.trim() || `Task ${status}`,
     status, taskId, result: values.get('result'),
+    ...(tool ? { tool } : {}),
     fields: [...values].filter(([key]) => !['summary', 'status', 'task-id', 'result'].includes(key)),
   }
 }

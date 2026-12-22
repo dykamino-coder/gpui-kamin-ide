@@ -16,17 +16,18 @@ import { devCli, waitForDevCliStartup } from './dev-cli'
 import { mcpIdentity } from './mcp-tasks'
 import { ResumeNotFoundError } from './session-resume-not-found'
 import type { PtySession } from '../types/pty'
-import { DEFAULT_SESSION_MODEL } from '../config'
+import { claudeToolSchemaEnv, DEFAULT_SESSION_MODEL } from '../config'
 import { debugLog, warnLog, infoLog } from '../logging'
 import { lifecycleLog } from '../logging/lifecycle'
 import { attachSessionJsonlWatcher } from './session-jsonl-wiring'
 import { ensureSegmentTranscript } from '../conversation/conversation'
 import { sendToClient, attachStartupAutoResponder, attachOutputDebounce } from './session-io'
+import { refreshClaudePostHooks } from '../hooks/claude-live-post'
 import { HOOK_RELAY_TOKEN_ENV } from '../hooks/command-relay'
 import { buildSessionEnv as buildEnv, modelForResume } from './session-env'
 import { watchSessionStatusLine } from './session-statusline'
 import { buildSessionClaudeArgs } from './session-plugin-args'
-import { writeSessionSettings, writeSessionClaudeMd, applySyncData, refreshSessionSkills } from './session-settings'
+import { writeSessionSettings, writeSessionClaudeMd, applySyncData } from './session-settings'
 import {
   noteSyncedInstructionsUpdated,
   recordInitialSyncedInstructions,
@@ -92,9 +93,7 @@ export const claudeDriver: EngineDriver = {
     retainOnRefreshFailure: true,
     refresh: (session) => {
       if (session.bearerHash) {
-        refreshSessionSkills(session.settingsDir, session.bearerHash, session.cwd, (source, error) =>
-          queueConfigurationNotice(session, source, error),
-        )
+        refreshClaudePostHooks(session)
         applySyncData(session.settingsDir, session.bearerHash, session.cwd, (source, error) =>
           queueConfigurationNotice(session, source, error),
         )
@@ -193,9 +192,8 @@ async function launchClaude(launch: EngineLaunch): Promise<PtySession> {
       host.followCompactLinks,
     )
   }
-  // У каждого CLI свой неизменяемый файл: общий settingsDir может получить
-  // другой resume, пока этот процесс ещё читает настройки. Файл вместо JSON
-  // в argv также позволяет передавать большие пользовательские hooks.
+  // У каждого CLI свой неизменяемый файл: общий settingsDir может получить другой resume, пока этот
+  // процесс ещё читает настройки; файл вместо JSON в argv позволяет передавать большие hooks.
   const cliSettingsFile = path.join(settingsDir, `.bridge-hooks-${sessionId}.json`)
   const removeCliSettings = () => {
     try {
@@ -219,6 +217,7 @@ async function launchClaude(launch: EngineLaunch): Promise<PtySession> {
       config.cwd,
       config.bearerHash,
       mcpEndpoint,
+      config,
     )
 
     // Правила нужны и сессии без выбранной папки; cwd передаётся в динамическом промпте.
@@ -242,7 +241,7 @@ async function launchClaude(launch: EngineLaunch): Promise<PtySession> {
     signal?.throwIfAborted()
     debugLog('Creating PTY session', { sessionId, userName, cwd: config.cwd })
 
-    const env = buildEnv(sessionId, userName)
+    const env = { ...buildEnv(sessionId, userName), ...claudeToolSchemaEnv() }
     // Hook relay credential travels in the process environment, never in the
     // rewritten hook command — see HOOK_RELAY_TOKEN_ENV.
     env[HOOK_RELAY_TOKEN_ENV] = mcpToken

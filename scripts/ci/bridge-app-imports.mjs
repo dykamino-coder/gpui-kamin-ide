@@ -16,6 +16,13 @@
 // revision: it may only shrink. `--update` rewrites the list, and refuses when
 // that would grow it. `--report` prints the counts by direction and the most
 // imported files.
+//
+// Test pairs come in three kinds (./bridge-app-imports/declared.mjs). Code links
+// (a test reuses another application's source) are the baseline's and only
+// shrink. Integration links and built-artifact links are allowed, but only as
+// entries of bridge-app-imports.declared.json with a reason each: an undeclared
+// artifact link, a stale entry, or a declared production pair fails. The
+// summary prints the three counts.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -23,6 +30,7 @@ import { fileURLToPath } from "node:url";
 import {
   BRIDGE, PACKAGES, SHARED, SOURCE, collectPairs, compare, growth, parseBaseline, report, serializeBaseline,
 } from "./bridge-app-imports/pairs.mjs";
+import { DECLARED, parseDeclared, splitDeclared } from "./bridge-app-imports/declared.mjs";
 
 // `--root <dir>` points the check at another checkout; its own tests use that.
 let REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -64,8 +72,13 @@ function main(argv) {
     }
   }
 
-  const { pairs, forbidden, opaque, unresolved, unlisted } = collectPairs({ root: REPO, files: sourceFiles() });
+  const { pairs: all, forbidden, opaque, unresolved, unlisted } = collectPairs({ root: REPO, files: sourceFiles() });
+  const declaredFile = path.join(REPO, DECLARED);
+  const declared = existsSync(declaredFile) ? parseDeclared(readFileSync(declaredFile, "utf8")) : [];
+  // Code links go through the baseline; declared links are checked against their list.
+  const { links: pairs, integration, artifacts, problems: declaredProblems } = splitDeclared(all, declared);
   const shared = [
+    ...declaredProblems,
     ...forbidden.map((pair) => `FORBIDDEN ${pair.kind}: ${pair.consumer} -> ${pair.imported}`),
     ...unlisted.map((use) => `UNLISTED entry: ${use.consumer} -> ${use.specifier} (not in the package's exports)`),
   ];
@@ -76,7 +89,7 @@ function main(argv) {
   if (args.has("--update")) {
     if (shared.length > 0) {
       for (const line of shared) console.log(line);
-      console.log("ERROR a shared module may not import an application, the workspace may not import the extension, nor an application an unlisted entry of a shared package; the list cannot record it");
+      console.log("ERROR a shared module may not import an application, the workspace may not import the extension, nor an application an unlisted entry of a shared package, and the declared links must match the tree; the list cannot record it");
       return 1;
     }
     const grown = existsSync(file) ? growth(pairs, baseline) : [];
@@ -109,7 +122,8 @@ function main(argv) {
   }
   if (args.has("--report")) console.log(`\n${report(pairs)}\n`);
   const dynamic = opaque.reduce((sum, entry) => sum + entry.count, 0);
-  console.log(`SUMMARY pairs=${pairs.length} baseline=${baseline.length} new=${added.length} `
+  console.log(`SUMMARY code-links=${pairs.length} integration=${integration.length} artifacts=${artifacts.length} `
+    + `baseline=${baseline.length} new=${added.length} `
     + `kind=${changed.length} stale=${stale.length} forbidden=${forbidden.length} unresolved=${unresolved.length} `
     + `non-literal-dynamic-imports=${dynamic}`);
   if (problems.length > 0) {

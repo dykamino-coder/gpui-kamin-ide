@@ -2,12 +2,6 @@ import type { JsonlEntryData } from '../types/jsonl'
 import { hasCliXmlTags, isCaveatOnlyEntry, isSyntheticUserText } from '../components/jsonl-viewer/utils'
 import { isInterruptUserEntry, isSkippedUserEntry } from '../components/jsonl-viewer/prepare-jsonl-entries'
 
-export interface CompletedTurn {
-  key: string
-  endedAt: number
-  durationMs: number
-  toolCalls: number
-}
 export interface TurnObservation {
   key: string
   startedAt: number
@@ -16,7 +10,6 @@ export interface TurnObservation {
   repeatedErrors: number
 }
 export interface TurnAnalysis {
-  completed: CompletedTurn[]
   current: TurnObservation | null
 }
 
@@ -59,22 +52,12 @@ function signature(value: unknown): string | undefined {
 }
 
 export function analyzeTurns(entries: readonly JsonlEntryData[]): TurnAnalysis {
-  const completed: CompletedTurn[] = []
   let current: TurnObservation | null = null
   const seenCalls = new Set<string>()
   const seenResults = new Set<string>()
   const names = new Map<string, string>()
   let callSignature: string | undefined
   let errorSignature: string | undefined
-  function finish(endedAt: number, durationMs?: number) {
-    if (!current) return
-    const duration = durationMs ?? endedAt - current.startedAt
-    if (Number.isFinite(duration) && duration > 0 && Number.isFinite(endedAt)) {
-      completed.push({ key: current.key, endedAt, durationMs: duration, toolCalls: current.toolCalls })
-      if (completed.length > 40) completed.shift()
-    }
-    current = null
-  }
   for (const e of entries) {
     if (e.isSidechain || e.subagentId || e.__streaming) continue
     if (
@@ -111,7 +94,6 @@ export function analyzeTurns(entries: readonly JsonlEntryData[]): TurnAnalysis {
         ? content.trim().length > 0
         : Array.isArray(content) && content.length > 0 && content.every((b) => b.type !== 'tool_result'))
     if (isPrompt) {
-      // An interrupted/incomplete previous turn never trains the baseline.
       current =
         Number.isFinite(at) && e.uuid
           ? {
@@ -149,53 +131,15 @@ export function analyzeTurns(entries: readonly JsonlEntryData[]): TurnAnalysis {
           errorSignature = next
         }
       }
-    if (e.type === 'system' && e.subtype === 'turn_duration') finish(at, e.durationMs)
-    else if (e.type === 'assistant' && e.message?.stop_reason === 'end_turn') finish(at)
+    if ((e.type === 'system' && e.subtype === 'turn_duration') ||
+        (e.type === 'assistant' && e.message?.stop_reason === 'end_turn')) current = null
   }
-  return { completed, current }
+  return { current }
 }
 
-export interface TurnBaseline {
-  durationMs: number
-  toolCalls: number
-  samples: number
-}
-export class ProjectTurnHistory {
-  private projects = new Map<string, Map<string, CompletedTurn>>()
-
-  observe(project: string, conversation: string, turns: readonly CompletedTurn[]): TurnBaseline | null {
-    const history = this.projects.get(project) ?? new Map<string, CompletedTurn>()
-    for (const turn of turns) history.set(`${conversation}:${turn.key}`, turn)
-    const recent = [...history.entries()].sort((a, b) => b[1].endedAt - a[1].endedAt).slice(0, 40)
-    this.projects.delete(project)
-    this.projects.set(project, new Map(recent))
-    if (this.projects.size > 32) this.projects.delete(this.projects.keys().next().value!)
-    if (recent.length < 5) return null
-    const median = (values: number[]) => {
-      values.sort((a, b) => a - b)
-      const mid = values.length >> 1
-      return values.length % 2 ? values[mid]! : (values[mid - 1]! + values[mid]!) / 2
-    }
-    return {
-      durationMs: median(recent.map(([, t]) => t.durationMs)),
-      toolCalls: median(recent.map(([, t]) => t.toolCalls)),
-      samples: recent.length,
-    }
-  }
-}
-
-export type LoopSignal = 'repeated-calls' | 'repeated-errors' | 'long-turn' | 'many-calls'
-export function loopSignal(
-  current: TurnObservation | null,
-  baseline: TurnBaseline | null,
-  now: number,
-  liveWorking: boolean,
-): LoopSignal | null {
+export function loopSignal(current: TurnObservation | null, now: number, liveWorking: boolean) {
   if (!liveWorking || !current || now < current.startedAt) return null
   if (current.repeatedErrors >= 3) return 'repeated-errors'
   if (current.repeatedCalls >= 4) return 'repeated-calls'
-  if (!baseline || baseline.samples < 5) return null
-  if (baseline.toolCalls > 0 && current.toolCalls > 2.5 * baseline.toolCalls) return 'many-calls'
-  if (now - current.startedAt > 2.5 * baseline.durationMs) return 'long-turn'
   return null
 }

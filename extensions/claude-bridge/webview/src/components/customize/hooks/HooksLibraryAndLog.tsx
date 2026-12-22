@@ -108,10 +108,11 @@ export function LibraryHooks(): JSX.Element {
       const r = await bridge.hooksInstallTemplate(id)
       if (r?.ok) {
         setInstalled(prev => new Set(prev).add(id))
-        showToast({ type: 'success', title: 'Hook installed', message: 'Visit the Active tab to verify.', duration: 4000 })
       } else {
         showToast({ type: 'error', title: 'Install failed', message: r?.error ?? 'unknown error', duration: 5000 })
       }
+    } catch (error) {
+      showToast({ type: 'error', title: 'Install failed', message: String(error) })
     } finally {
       setInstalling(null)
     }
@@ -142,7 +143,7 @@ export function LibraryHooks(): JSX.Element {
             <button
               type="button"
               onClick={() => install(t.id)}
-              disabled={installed.has(t.id) || installing === t.id}
+              disabled={installed.has(t.id) || installing !== null} title={installed.has(t.id) ? "Review in the Active tab" : undefined}
               style={`padding:6px 14px;align-self:flex-start;background:${installed.has(t.id) ? 'var(--bg-surface)' : 'var(--accent-primary)'};color:${installed.has(t.id) ? 'var(--text-secondary)' : 'var(--bg-mantle)'};border:none;border-radius:var(--radius-sm);cursor:${installed.has(t.id) ? 'default' : 'pointer'};font-size:var(--fs-sm);font-weight:600`}
             >
               {installed.has(t.id) ? '✓ Installed' : installing === t.id ? 'Installing…' : 'Install'}

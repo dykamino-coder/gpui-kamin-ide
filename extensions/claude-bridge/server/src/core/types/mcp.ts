@@ -32,4 +32,6 @@ export interface PendingMcpCall {
    *  socket is redelivered when the currently bound client reports that it
    *  does not hold it (INC-2026-0093). */
   deliveredTo?: unknown
+  /** A read-only call lost with its client process was already sent once to the next one. */
+  rerunLost?: boolean
 }

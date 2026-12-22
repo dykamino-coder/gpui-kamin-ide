@@ -2,6 +2,7 @@
 // create/resume (INC-2026-0097). The server serves exactly these built-in tools
 // and words its instructions from `platform` and `place`; it knows nothing
 // about the host otherwise.
+import { HOOK_OPERATIONS } from '@kamin/bridge-contracts/hook-operations'
 import { homedir } from 'node:os'
 import { findBashExecutable, findPowerShellExecutable, whichExecutable, type RuntimeLookupOptions } from '../utils/command-runtime'
 
@@ -43,7 +44,7 @@ export async function probeHostDeclaration(
   ])
   const available = { always: true, bash, powershell: powerShell, shell: bash || powerShell, git, preview: traits.preview }
   const tools = registered.filter(name => available[clientTool(name)?.requires ?? 'always'])
-  return { tools, platform, place: traits.place, home: homedir(), taskCompletionProtocol: 1, taskCreationProtocol: 1 }
+  return { tools, platform, place: traits.place, home: homedir(), taskCompletionProtocol: 1, taskCreationProtocol: 1, hookOperations: [...HOOK_OPERATIONS] }
 }
 
 /** One instance per embedding host. Concurrent tabs share the probe, while a

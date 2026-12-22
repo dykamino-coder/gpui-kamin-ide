@@ -96,7 +96,7 @@
   border-radius: var(--radius-md);
   overflow: clip;
   background: transparent;
-  padding: 0 var(--chat-pad-x) var(--chat-pad-y);
+  padding: 0 var(--chat-pad-x) var(--chat-pad-y) var(--chat-gutter);
 }
 .asst-merge-container .jsonl-entry-assistant {
   background: transparent;
@@ -307,7 +307,7 @@
 .turn-steps-summary {
   display: flex; align-items: center; gap: 8px;
   min-height: calc(var(--fs-md) * var(--lh-relaxed));
-  max-width: calc(100% - var(--chat-pad-x)); margin-left: var(--chat-pad-x);
+  max-width: calc(100% - var(--chat-gutter)); margin-left: var(--chat-gutter);
   padding: 2px 8px 2px 0; border: 0; border-radius: var(--radius-sm);
   background: transparent; color: inherit; font: inherit; text-align: left;
 }
@@ -445,6 +445,7 @@ button.turn-steps-summary:hover .turn-steps-note,
 .task-notification-status.failed { color: var(--accent-red); }
 .task-notification-status.running { color: var(--accent-blue); }
 .task-notification-status.stopped { color: var(--accent-yellow); }
+.task-notification-status.cancelled { color: var(--text-secondary); text-decoration: line-through; }
 .task-notification-details .block-tool-result { margin: 4px 0; }
 .task-notification-details .result-body { color: var(--text-primary); word-break: normal; overflow-wrap: anywhere; }
 .task-notification-details dl { margin: 8px 0; font-size: var(--fs-sm); }
