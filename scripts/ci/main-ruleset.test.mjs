@@ -18,9 +18,9 @@ test("owner ruleset requires the actual stable workflow checks with only the adm
   assert.equal(checks.length, 2);
   for (const [file, name] of [["pr-checks.yml", "required quality gate"], ["pr-metadata.yml", "PR title and description"]]) {
     assert.ok(checks.includes(name));
-    assert.ok(readFileSync(`.github/workflows/${file}`, "utf8").includes(`    name: ${name}\n`));
+    assert.ok(readFileSync(`.github/workflows/${file}`, "utf8").replaceAll("\r\n", "\n").includes(`    name: ${name}\n`));
   }
-  const workflow = readFileSync(".github/workflows/pr-checks.yml", "utf8");
+  const workflow = readFileSync(".github/workflows/pr-checks.yml", "utf8").replaceAll("\r\n", "\n");
   const rootScope = new RegExp(workflow.match(/set_scope root_node '([^']+)'/)[1]);
   for (const file of [".github/main-ruleset.json", ".github/workflows/pr-metadata.yml"]) {
     assert.match(file, rootScope, `Changing ${file} must run this contract test`);

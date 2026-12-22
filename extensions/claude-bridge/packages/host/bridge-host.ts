@@ -159,7 +159,7 @@ export interface BridgeHostOptions {
 }
 
 export class BridgeHost {
-  // Every Bridge webview view attaches here (chat, the 4 tools panels, the 10
+  // Every Bridge webview view attaches here (chat, the tools panels, the
   // customize sections). Events fan out to all — except the per-session heavy
   // channels, withheld by role (see post()); invoke replies target the origin.
   private readonly webviews = new Set<vscode.Webview>()

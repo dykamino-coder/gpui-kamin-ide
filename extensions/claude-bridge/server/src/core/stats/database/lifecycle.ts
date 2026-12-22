@@ -216,14 +216,6 @@ export async function getDbBackground(): Promise<DuckDBConnection> {
   return handle(POOL_SIZE - 1)
 }
 
-/** Synchronous accessor — only valid AFTER `await initStatsDb()` has
- *  resolved at server boot. Returns the FIRST pool connection. Used by
- *  hot paths that can't be made async (none currently). */
-export function getDbSync(): DuckDBConnection {
-  if (pool.length === 0) throw new Error('DuckDB not initialized — call await initStatsDb() at boot')
-  return handle(0)
-}
-
 /** Eager initializer — call once during server startup. */
 export async function initStatsDb(): Promise<DuckDBConnection> {
   return getDb()
@@ -249,11 +241,6 @@ export async function getDbByIndex(idx: number): Promise<DuckDBConnection> {
   while (maintenanceGate) await maintenanceGate
   await ensurePool()
   return handle(idx)
-}
-
-/** Pool size — exposed so worker counts can size themselves. */
-export function getDbPoolSize(): number {
-  return pool.length || POOL_SIZE
 }
 
 async function initDb(): Promise<DuckDBConnection> {

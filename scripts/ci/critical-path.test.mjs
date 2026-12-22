@@ -8,7 +8,7 @@ import { bash } from "./workflow-bash.mjs";
 import { validatePrMetadata } from "./pr-metadata.mjs";
 import { taskCard, validateRuntimeAcceptance } from "./runtime-acceptance.mjs";
 
-const read = (name) => readFileSync(`.github/workflows/${name}.yml`, "utf8");
+const read = (name) => readFileSync(`.github/workflows/${name}.yml`, "utf8").replaceAll("\r\n", "\n");
 const quality = read("pr-checks");
 const metadata = read("pr-metadata");
 const cache = read("cargo-cache");
@@ -23,6 +23,7 @@ test("only metadata reruns on edits, including the body-dependent gates", () => 
   }
   assert.match(metadata, /export RELEASE_CANDIDATE=.*jq -r '\.release'/);
   assert.match(metadata, /pull-requests: read/);
+  assert.match(metadata, /pr-metadata\.mjs --event "\$GITHUB_EVENT_PATH"/);
   assert.match(metadata, /--previous-tag/);
   assert.match(quality, /installer_candidate="\$release_candidate"/);
   assert.doesNotMatch(quality, /pull_request\.body/);

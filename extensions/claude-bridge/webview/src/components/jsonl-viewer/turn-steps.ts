@@ -27,6 +27,8 @@ import type { JsonlEntryData } from '../../types/jsonl'
 import { earliestTime, isPromptRow, isStep, isThinkingOnly, latestTime, members, stepLabel, toolUses, userWait } from './turn-step-rows'
 import { serviceCounts } from './service-counts'
 import { workPauses, type WorkPauses } from './turn-work-pauses'
+import { sameRows } from './stable-copies'
+import { callIds, failedCalls, foldSettled, type FoldedTurn } from './settled-turns'
 
 export { isPromptRow, stepLabel, workedText } from './turn-step-rows'
 
@@ -106,95 +108,40 @@ function turnStarts(rows: readonly JsonlEntryData[], known: FoldOptions['known']
   })
 }
 
-function sameRows(a: readonly JsonlEntryData[], b: readonly JsonlEntryData[]): boolean {
-  if (a.length !== b.length) return false
-  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false
-  return true
-}
-
-/** The displayed rows with each run of a turn's steps folded into one row.
- *  Returns the input array itself when nothing folds. */
-export function foldTurnSteps(rows: readonly JsonlEntryData[], options: FoldOptions): {
-  rows: JsonlEntryData[]
-  folds: Map<string, TurnStepsEntry>
-} {
-  const folds = new Map<string, TurnStepsEntry>()
+/** One turn, from its first row to the next turn's. `started`: that row begins
+ *  the turn; without it the turn's prompt is in an earlier segment (after a
+ *  compaction), and it folds the same way, timed from its first row. */
+function foldTurn(rows: readonly JsonlEntryData[], from: number, started: boolean, running: boolean,
+  pauses: WorkPauses, options: FoldOptions): FoldedTurn {
+  const folds: TurnStepsEntry[] = []
   const out: JsonlEntryData[] = []
-  const starts = turnStarts(rows, options.known)
-  const lastStart = starts.lastIndexOf(true)
-  const pauses = options.pauses ?? workPauses(rows)
-  let i = 0
-  // Rows before the first prompt continue a turn whose prompt is in an earlier
-  // segment (after a compaction): they fold the same way, timed from their first row.
-  let prompt: JsonlEntryData | undefined
-  let promptIndex = -1
-  let turnEnd = 0
+  const first = rows[0]!
+  const name = String(first.uuid ?? from)
+  const prompted = started && isPromptRow(first)
+  const turn = prompted ? name : started ? `unprompted-${name}` : 'continued'
   let timing: { cursor?: number; end?: number; waits: ReturnType<typeof userWait> } | undefined
-  // Find the turn once; each uninterrupted run of service rows becomes a fold.
-  // `own`: the turn's first row when it is a step itself (no prompt row).
-  const bounds = (from: number, own = -1) => {
-    timing = undefined
-    turnEnd = from
-    while (turnEnd < rows.length && (turnEnd === own || !starts[turnEnd])) {
-      turnEnd++
-    }
-  }
-  bounds(0)
+  let i = 0
   while (i < rows.length) {
     const row = rows[i]!
-    if (starts[i] && isPromptRow(row)) {
-      prompt = row
-      promptIndex = i
-      bounds(i + 1)
-      out.push(row)
-      i++
-      continue
-    }
-    if (starts[i]) {
-      prompt = undefined
-      promptIndex = i
-      bounds(i, i)
-    }
-    if (!isStep(row)) {
+    if ((prompted && i === 0) || !isStep(row)) {
       out.push(row)
       i++
       continue
     }
     // Prose splits runs, including progress reports before the final answer.
-    const running = options.working && promptIndex === lastStart
-    const foldEnd = turnEnd - 1
-    if (i > foldEnd) {
-      out.push(row)
-      i++
-      continue
-    }
     let j = i
-    while (j <= foldEnd && isStep(rows[j]!)) j++
+    while (j < rows.length && isStep(rows[j]!)) j++
     const steps = rows.slice(i, j)
     const calls = steps.flatMap(toolUses)
-    const turn = prompt
-      ? String(prompt.uuid ?? promptIndex)
-      : promptIndex >= 0
-        ? `unprompted-${String(rows[promptIndex]!.uuid ?? promptIndex)}`
-        : 'continued'
-    const key = `steps-${String(steps[0]!.uuid ?? `${turn}-${i}`)}`
-    if (!timing) {
-      const turnRows = rows.slice(Math.max(0, promptIndex), turnEnd)
-      timing = {
-        cursor: earliestTime(turnRows),
-        end: latestTime(turnRows),
-        waits: userWait(turnRows, pauses.spans),
-      }
-    }
-    let next = j
-    while (next <= foldEnd && !isStep(rows[next]!)) next++
-    const last = next > foldEnd
+    const key = `steps-${String(steps[0]!.uuid ?? `${turn}-${from + i}`)}`
+    timing ??= { cursor: earliestTime(rows), end: latestTime(rows), waits: userWait(rows, pauses.spans) }
+    const last = !rows.slice(j).some(isStep)
     const endMs = last ? timing.end : latestTime(steps)
     const info: TurnSteps = {
       turn,
       // Tool calls and thoughts are the steps; notes between them are not.
       steps: calls.length + steps.filter(isThinkingOnly).length || steps.length,
-      failed: calls.filter((b) => b.id && options.toolResults?.get(b.id)?.isError).length,
+      failed: failedCalls(callIds(steps), options.toolResults),
       ...serviceCounts(steps),
       startMs: timing.cursor,
       endMs,
@@ -209,13 +156,35 @@ export function foldTurnSteps(rows: readonly JsonlEntryData[], options: FoldOpti
     const fold: TurnStepsEntry = reuse
       ? old
       : { type: TURN_STEPS, uuid: key, timestamp: steps[0]!.timestamp, _stepEntries: steps, _turnSteps: info }
-    folds.set(key, fold)
+    folds.push(fold)
     out.push(fold)
     i = j
   }
-  return { rows: folds.size === 0 ? (rows as JsonlEntryData[]) : out, folds }
+  return { out, folds }
 }
 
+/** The displayed rows with each run of a turn's steps folded into one row.
+ *  Returns the input array itself when nothing folds. */
+export function foldTurnSteps(rows: readonly JsonlEntryData[], options: FoldOptions): {
+  rows: JsonlEntryData[]
+  folds: Map<string, TurnStepsEntry>
+} {
+  const folds = new Map<string, TurnStepsEntry>()
+  const out: JsonlEntryData[] = []
+  const starts = turnStarts(rows, options.known)
+  const pauses = options.pauses ?? workPauses(rows)
+  for (let from = 0, to = 1; from < rows.length; from = to++) {
+    while (to < rows.length && !starts[to]) to++
+    const started = starts[from]!
+    const running = options.working && to === rows.length
+    const turnRows = rows.slice(from, to)
+    const fold = () => foldTurn(turnRows, from, started, running, pauses, options)
+    const turn = running ? fold() : foldSettled(turnRows, from, started, pauses.spans, options.toolResults, fold)
+    for (const row of turn.out) out.push(row)
+    for (const item of turn.folds) folds.set(String(item.uuid), item)
+  }
+  return { rows: folds.size === 0 ? (rows as JsonlEntryData[]) : out, folds }
+}
 /** The fold that holds a row (by uuid), if any. */
 export function foldHolding(folds: ReadonlyMap<string, TurnStepsEntry>, uuid: string): string | undefined {
   for (const [key, fold] of folds) {
