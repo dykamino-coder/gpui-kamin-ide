@@ -48,7 +48,6 @@ import {
   selectedOption,
   type ModelEngine,
 } from '../../lib/model-options'
-import { isPreviousClaudeModel } from '@kamin/bridge-contracts/claude-models'
 import { LEGACY_ENGINE, type AgentEngineInfo } from '@kamin/bridge-contracts/types'
 
 /** The submenu keys of the settings rows (engine rows use the engine id). */
@@ -88,7 +87,7 @@ export function ModelDropdown(): JSX.Element {
   const shownEngineInfo = engineInfo(shownEngine, engines)
   // Named by the engine's list, or its last one while it is not here (a reopened chat, a failed read).
   const current = selectedOption(model, namingModels(shownEngine), shownEngineInfo)
-  const retired = !!model && isPreviousClaudeModel(model)
+  const retired = current.retired
   const runningInfo = running && engineInfo(running.engine, engines)
   const runningNote = running && runningInfo ? engineSwitchLabel(running.step, runningInfo.name, shownEngineInfo.name) : null
   const currentEntry = model ? entryOf(model, shownModels) : undefined

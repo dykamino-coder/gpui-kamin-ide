@@ -147,6 +147,18 @@ test('model selector during delayed lists', { timeout: 30000 }, async t => {
     await page.getByRole('menuitemradio').first().waitFor()
   }
   await evidence.prove('pick', async () => {
+    // A resumed chat can report an alias, with the old version only in the driver label.
+    send({ type: 'session:started', sessionId: id, engine: 'claude', model: 'opus' })
+    send({ type: 'engine:models', engine: 'claude', models: [
+      { id: 'opus', model: 'opus', displayName: 'Claude Opus 5.5 (High)' },
+      { id: 'sonnet', model: 'sonnet', displayName: 'Sonnet 5.5' },
+      { id: models.claude[0], model: models.claude[0], displayName: models.claude[1] },
+    ] })
+    await expectLabel('Opus')
+    await openRow('claude')
+    assert.deepEqual(await page.locator('[role=menuitemradio]:visible .perm-option-name').allTextContents(), ['Opus 5.6'])
+    await page.keyboard.press('Escape')
+    if (await page.locator('.perm-menu.visible').isVisible()) await page.keyboard.press('Escape')
     const sol = 'gpt-6.2-sol', astra = models.codex[0]
     const entry = (model, displayName) => ({ id: model, model, displayName, isDefault: model === sol,
       defaultReasoningEffort: 'high', reasoningEfforts: ['medium', 'high'] })
