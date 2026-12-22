@@ -286,6 +286,10 @@ maintainer сверяет BR/INC backlog в `main` и открытые PR; са�
 - Сливать PR только в пределах поручения, включая регистрацию задачи автором
   по правилу выше, по одному. Перед каждым merge сделать
   `git fetch`, зафиксировать base/head SHA и убедиться, что PR не draft.
+- Непосредственно перед merge, даже при зелёных checks, проверить приоритет
+  выпуска командой `node scripts/ci/release-priority.mjs OWNER/REPO NUMBER`
+  из актуального `origin/main`. При отказе дождаться снятия приоритета или
+  восстановления API и [повторить проверку](scripts/ci/release-priority.md).
 - Не разрешать конфликты в `main` и не отправлять туда локальную цепочку merge
   commits. Обновить PR/integration branch от свежего `origin/main`, а после
   каждого merge заново обновить базу следующего PR.

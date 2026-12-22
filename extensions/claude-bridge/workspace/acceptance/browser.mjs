@@ -1,5 +1,6 @@
 import { requested, verifyReply } from './engine.mjs'
 import { check, CheckFailure } from './report.mjs'
+import { poll } from './resources.mjs'
 
 export async function raw(page, method, ...args) {
   return page.evaluate(({ method, args }) => window.bridgeCmd.raw(method, ...args), { method, args })
@@ -7,8 +8,8 @@ export async function raw(page, method, ...args) {
 // Only for isolated acceptance volumes created empty by OwnedResources.
 export async function closePrivateTabs(page) {
   for (const tab of await raw(page, 'listTabs')) await raw(page, 'closeTab', tab.id)
-  await page.waitForFunction(async () => (await window.bridgeCmd.raw('listTabs')).length === 0,
-    null, { timeout: 5000, polling: 100 })
+  // Not waitForFunction: it takes the promise of an async condition for a pass.
+  await poll(async () => (await raw(page, 'listTabs')).length === 0, { timeout: 5000 })
 }
 
 const notificationPages = new WeakSet()

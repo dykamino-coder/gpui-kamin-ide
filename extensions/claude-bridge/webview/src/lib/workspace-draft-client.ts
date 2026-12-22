@@ -20,6 +20,8 @@ const equalAttachments = (a: WorkspaceDraft['attachments'], b: WorkspaceDraft['a
     return item.path === other.path && item.name === other.name && item.ext === other.ext && item.dataUri === other.dataUri
   })
 const equal = (a: WorkspaceDraft, b: WorkspaceDraft) => a.text === b.text && equalAttachments(a.attachments, b.attachments)
+/** An empty draft (the host clears it with the message it accepted) holds nothing to conflict with. */
+const vacant = (value: WorkspaceDraft) => !value.text && !value.attachments.length
 
 export class WorkspaceDraftClient {
   private entries = new Map<string, Entry>()
@@ -73,7 +75,7 @@ export class WorkspaceDraftClient {
     entry.state = state
     entry.loaded = true
     if (entry.desired === undefined) { this.emit(entry); entry.status = 'saved' }
-    else if (!own) {
+    else if (!own && (entry.blocked || !vacant(state.value))) {
       // The host put a refused message back before this page's newer text reached it (no
       // other page wrote the draft); returns that follow each other keep their order.
       const prior = entry.status === 'returned' ? entry.returned : undefined
@@ -172,18 +174,18 @@ export class WorkspaceDraftClient {
       // Until that read confirms the draft, keep local typing and don't
       // send another patch against the previous revision.
       if (entry.state.revision < result.state.revision) {
-        entry.blocked = true
-        entry.status = 'unsaved'
+        entry.blocked = true; entry.status = 'unsaved'
         return
       }
-      // Refused, but the store already holds this value (the host cleared the
-      // draft of an accepted message first): nothing conflicts.
-      const holds = entry.state.revision >= result.state.revision && equal(entry.state.value, flight.value)
-      // A return announced before this reply keeps its own offer.
-      if (!result.accepted && !holds) { entry.blocked = true; if (entry.status !== 'returned') entry.status = 'conflict' }
-      else if (!entry.blocked && serial === entry.serial) {
-        entry.desired = undefined
-        entry.status = 'saved'
+      const settled = equal(entry.desired, entry.state.value)
+      const holds = result.accepted || settled || equal(entry.state.value, flight.value)
+      // Refused over another text: a conflict (a return announced before this reply keeps its offer).
+      if (!holds && (entry.blocked || !vacant(entry.state.value))) {
+        entry.blocked = true; if (entry.status !== 'returned') entry.status = 'conflict'
+      } else if (!entry.blocked && (settled || result.accepted && serial === entry.serial)) {
+        entry.desired = undefined; entry.status = 'saved'
+        // The host cleared the draft after it took this value: the page shows that too.
+        if (!settled) this.emit(entry)
       }
     } catch {
       if (entry.flight === flight) { entry.blocked = true; entry.status = 'unsaved' }
