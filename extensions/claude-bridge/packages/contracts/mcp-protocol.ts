@@ -64,7 +64,7 @@ export type ServerMessage =
       requestId: string
       accepted: boolean
     }
-  | { type: 'session:resume-not-found' }
+  | { type: 'session:resume-not-found' } | { type: 'session:not-running' }
   | { type: 'session:config-request'; attachId: string }
   | {
       type: 'session:codex-collaboration'

@@ -1,21 +1,8 @@
 import { signal } from '@preact/signals'
 import type { RequestLogEntry } from '../types'
 
-export const capturedLog = signal<RequestLogEntry[]>([])
-
 /** Accumulated error entries (newest first) */
 export const errorLog = signal<RequestLogEntry[]>([])
-
-export function addRequest(entry: RequestLogEntry) {
-  // Always prepend to the log (dedup by id)
-  if (!capturedLog.value.some((r) => r.id === entry.id)) {
-    capturedLog.value = [entry, ...capturedLog.value].slice(0, 100)
-  }
-}
-
-export function updateRequest(id: string, updates: Partial<RequestLogEntry>) {
-  capturedLog.value = capturedLog.value.map((r) => (r.id === id ? { ...r, ...updates } : r))
-}
 
 /** Add a completed error entry to the error log (deduplicates by id) */
 export function addError(entry: RequestLogEntry) {

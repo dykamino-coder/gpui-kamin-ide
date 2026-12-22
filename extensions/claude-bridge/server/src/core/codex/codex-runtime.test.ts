@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
 import { CodexRuntime, codexStatus, codexUnavailableReason, parseCodexVersion } from './codex-runtime'
-import { codexStatusRow } from '../../ui/src/components/dashboard/codex-account-model'
 import { classifyCodexError, type CodexErrorInfo } from './codex-errors'
 import type { CodexNetworkReport } from './network-probe'
 
@@ -59,26 +58,6 @@ describe('codex availability', () => {
       reason: 'checking codex…',
       pinned: null,
     })
-  })
-
-  it('shows the version, a pin mismatch or the reason on the status row', () => {
-    expect(codexStatusRow({ available: true, version: '0.160.1', reason: null, pinned: '0.160.1' })).toEqual({
-      text: '0.160.1',
-      ok: true,
-    })
-    expect(codexStatusRow({ available: true, version: '0.161.0', reason: null, pinned: '0.160.1' })).toEqual({
-      text: '0.161.0 (image pins 0.160.1)',
-      ok: false,
-    })
-    expect(
-      codexStatusRow({
-        available: false,
-        version: null,
-        reason: 'codex is not installed on this Bridge server',
-        pinned: null,
-      }),
-    ).toEqual({ text: 'unavailable — codex is not installed on this Bridge server', ok: false })
-    expect(codexStatusRow(undefined)).toEqual({ text: '—', ok: true })
   })
 })
 

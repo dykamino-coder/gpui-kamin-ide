@@ -16,6 +16,10 @@ export class SubmissionHandoff {
     if (!this.confirmed.has(id)) this.inFlight.add(id)
   }
 
+  get empty(): boolean {
+    return this.pending.size === 0
+  }
+
   /** The draft a remembered submission was sent from, while it is pending. */
   original(id: string): unknown {
     const item = this.pending.get(id)
