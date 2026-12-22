@@ -9,7 +9,6 @@ import { deleteConversation } from '../../hooks/useSavedSessions'
 import { showToast } from '../../signals/toasts'
 import { SESSION_MENU, type SessionMenuAction, type SessionMenuResult } from '@kamin/bridge-contracts/session-menu'
 import './session-menu.css'
-import { HideSystemLinesButton } from './HideSystemLinesButton'
 import { TurnStepsButton } from './TurnStepsButton'
 import { CommandsButton } from './CommandsButton'
 import { DiagnosticButton } from './DiagnosticButton'
@@ -101,7 +100,6 @@ export function SessionMenu({ tabId, title, connected, conversationId }: Props) 
         list[(index + (e.key === 'ArrowDown' ? 1 : -1) + list.length) % list.length]?.focus()
       }}>
       <TurnStepsButton />
-      <HideSystemLinesButton />
       <hr />
       <button type="button" disabled={pinned === undefined} onClick={() => void run(pinned ? 'unpin' : 'pin')}>
         <i class="fas fa-thumbtack" />{pinned ? 'Unpin session' : 'Pin session'}

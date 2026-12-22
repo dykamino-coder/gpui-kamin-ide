@@ -74,7 +74,6 @@ export interface LayoutState {
   filePanelWidthRatio?: number
   filePanelBottomVisible?: boolean
   filePanelSplit?: number
-  hideSystemLines?: boolean
   /** How a turn's intermediate steps show (signals/turn-steps.ts). */
   turnSteps?: 'folded' | 'expanded'
   engineModelNames?: Partial<Record<AgentEngine, readonly Pick<CodexModelInfo, 'id' | 'model' | 'displayName' | 'efforts'>[]>>

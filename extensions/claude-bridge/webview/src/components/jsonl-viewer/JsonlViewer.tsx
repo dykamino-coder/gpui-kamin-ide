@@ -41,9 +41,7 @@ import { chatAtBottom, tabWorking } from '../../signals/ui'
 import { foldHolding, isTurnSteps, type TurnStepsEntry } from './turn-steps'
 import { turnBoundaryContext } from './turn-boundary-context'
 import { setShownFolds } from '../../signals/turn-steps'
-import { hideSystemLines, setHideSystemLines } from '../../signals/system-lines'
 import { displayRows, type DisplayRows } from './display-rows'
-import { FilteredEmptyState } from './FilteredEmptyState'
 import { EmptyState } from '../ui/EmptyState'
 import { replayProgressByTab, setReplayProgress } from '../../signals/replay-progress'
 import { markOpen } from '../../signals/open-timeline'
@@ -426,17 +424,18 @@ export function JsonlViewer(): JSX.Element {
   const model = getRenderModel(currentTabId ?? '', currentEntries, segs, segIdx, structureVersion)
   const { toolResults } = model
   const receipts = currentTabId && segIdx >= segs.length - 1 ? submissions.value.get(currentTabId) : undefined
-  const hideSys = hideSystemLines.value
   const liveSegment = !!currentTabId && !segment && segIdx >= segs.length - 1
   const showActivity = liveSegment && !compactingTabs.value.has(currentTabId) && !generatingImages.value.has(currentTabId)
   const working = showActivity && !!tabWorking.value.get(currentTabId)
   const display = displayRows(
-    model, currentEntries, receipts, hideSys, working, turnBoundaryContext(currentTabId), displayRef.current,
+    model, currentEntries, receipts, working, turnBoundaryContext(currentTabId), displayRef.current,
   )
   displayRef.current = display
-  const { hiddenSystemCount, hasPending, ver } = display
+  const { hasPending, ver } = display
   const readingScope = atBottom ? null : JSON.stringify([currentTabId, generation, shownSegment])
-  const timeline = useHistoryProjection(currentTabId ?? '', currentEntries, segs, segIdx, structureVersion, display, renderCap, readingScope, shownRange?.toTs)
+  const timeline = useHistoryProjection(
+    currentTabId ?? '', currentEntries, segs, segIdx, structureVersion, display, renderCap, readingScope, shownRange?.toTs,
+  )
   projectedCap.current = timeline.cap
   const { rows: displayedEntries, folds } = timeline
   const viewport = useHistoryWindow(containerRef, reader, currentTabId ?? '', shownSegment, displayedEntries, timeline.cap, atBottom)
@@ -509,7 +508,7 @@ export function JsonlViewer(): JSX.Element {
     const raf = requestAnimationFrame(() => {
       const host = containerRef.current?.closest('.chat-panel') as HTMLElement | null | undefined
       if (!host) return
-      // Toggling system lines off can shrink content to fit the viewport without firing a scroll event.
+      // Folding steps can shrink content to fit the viewport without firing a scroll event.
       if (host.scrollHeight - host.scrollTop - host.clientHeight <= 1 && !chatAtBottom.peek()) {
         ;(window as any).__scrollChatToBottom?.()
       }
@@ -519,7 +518,7 @@ export function JsonlViewer(): JSX.Element {
     return () => {
       cancelAnimationFrame(raf)
     }
-  }, [currentTabId, segment, currentEntries, renderCap, loadingUnderway, hideSys, onNearTop, pageRetry])
+  }, [currentTabId, segment, currentEntries, renderCap, loadingUnderway, onNearTop, pageRetry])
 
   return (
     <>
@@ -669,7 +668,7 @@ export function JsonlViewer(): JSX.Element {
               }
             }
             if (prepared.length === 0) {
-              out.push(<FilteredEmptyState key="empty" hiddenCount={hiddenSystemCount} onShow={() => setHideSystemLines(false, bridge)} />)
+              out.push(<EmptyState key="empty" title="No messages yet." />)
             }
             if (showActivity && !hasActivity && !viewport.bottom) out.push(activity())
             const top = viewport.top(win.start)

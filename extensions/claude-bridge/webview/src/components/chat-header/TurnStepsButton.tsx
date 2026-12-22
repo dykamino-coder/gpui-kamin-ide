@@ -2,7 +2,7 @@ import type { JSX } from 'preact'
 import { useEffect } from 'preact/hooks'
 import { useBridge } from '../../hooks/useBridge'
 import { setTurnStepsMode, turnStepsMode, type TurnStepsLayoutBridge } from '../../signals/turn-steps'
-import styles from './HideSystemLinesButton.module.css'
+import styles from './TurnStepsButton.module.css'
 
 // One page-wide shortcut however many chat headers are mounted (split panes):
 // a listener per header would toggle twice and cancel out.

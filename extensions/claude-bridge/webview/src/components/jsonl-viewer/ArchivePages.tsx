@@ -6,7 +6,6 @@ import { buildToolResultMap } from '../../lib/tool-result-cache'
 import { trimHeavyToolResults } from '../../signals/heavy-tool-result'
 import { foldAssistantEntries } from '../../signals/merge-assistant'
 import { displaySegments } from '../../signals/compact-segments'
-import { hideSystemLines } from '../../signals/system-lines'
 import type { JsonlEntryData } from '../../types/jsonl'
 import { rowKey } from './scroll-anchor'
 import { archiveModel } from './derived-cache'
@@ -154,7 +153,6 @@ export function ArchivePages({ tab, before, range }: Props) {
 }
 
 function ArchiveContent({ tab, entries }: { tab: string; entries: JsonlEntryData[] }) {
-  const hide = hideSystemLines.value
   const segments = displaySegments.value
   const endOf = (timestamp?: string) => {
     if (!timestamp || !segments.length || segments[0]?.resident) return undefined
@@ -163,9 +161,9 @@ function ArchiveContent({ tab, entries }: { tab: string; entries: JsonlEntryData
   const { rows, tools } = useMemo(() => {
     const tools = buildToolResultMap(entries)
     const model = archiveModel(entries, tools)
-    const { rows } = displayRows(model, entries, undefined, hide, false, turnBoundaryContext(tab))
+    const { rows } = displayRows(model, entries, undefined, false, turnBoundaryContext(tab))
     return { rows, tools }
-  }, [entries, hide, tab])
+  }, [entries, tab])
   return (
     <>
       {rows.map((entry, index) => (

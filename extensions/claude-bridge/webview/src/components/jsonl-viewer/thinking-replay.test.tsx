@@ -36,7 +36,7 @@ it.each(['claude', 'codex', 'antigravity'])('%s preserves thinking and complete 
   const original = JSON.stringify(snapshots)
   for (const [index, entries] of snapshots.entries()) {
     const model = getRenderModel(`replay-${engine}-${index}`, entries, [], 0, 1)
-    const shown = displayRows(model, entries, undefined, true, index === 0, {
+    const shown = displayRows(model, entries, undefined, index === 0, {
       known: (uuid: string) => entries.some((entry) => entry.uuid === uuid),
     })
     act(() => render(<>{shown.rows.map((entry) => <JsonlEntry key={entry.uuid} entry={entry} />)}</>, root))

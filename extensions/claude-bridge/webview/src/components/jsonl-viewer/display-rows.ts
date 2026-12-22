@@ -9,14 +9,12 @@ import { hasStreamSteps, separateThinkingRows } from './thinking-rows'
 export interface DisplayRows {
   model: RenderModel
   receipts?: Submission[]
-  hideSys: boolean
   working: boolean
   seen: TurnBoundaryContext['seen']
   rows: JsonlEntryData[]
   folds: Map<string, TurnStepsEntry>
   streams: [source: number, target: number][]
   foldedStreams: [source: number, row: JsonlEntryData][]
-  hiddenSystemCount: number
   hasPending: boolean
   ver: string
 }
@@ -47,15 +45,13 @@ export function displayRows(
   model: RenderModel,
   entries: JsonlEntryData[],
   receipts: Submission[] | undefined,
-  hideSys: boolean,
   working: boolean,
   boundary: TurnBoundaryContext,
   previous?: DisplayRows,
 ): DisplayRows {
   const { seen, known } = boundary
   if (previous && previous.model === model && previous.receipts === receipts &&
-      previous.hideSys === hideSys && previous.working === working &&
-      previous.seen === seen &&
+      previous.working === working && previous.seen === seen &&
       previous.foldedStreams.every(([i, row]) => model.visibleMerged[i] === row) &&
       previous.streams.every(([i]) => !hasStreamSteps(model.visibleMerged[i]!))) {
     for (const [source, target] of previous.streams) previous.rows[target] = model.visibleMerged[source]!
@@ -65,14 +61,13 @@ export function displayRows(
   const visible = mergeSubmissionRows(model.visibleMerged, pending)
   // Service records live inside step folds. Never discard them before the
   // fold, otherwise expanding it cannot show the complete ordered history.
-  const hiddenSystemCount = 0
   const { rows, folds } = foldTurnSteps(separateThinkingRows(visible), {
     working, toolResults: model.toolResults, previous: previous?.folds, known, pauses: model.workPauses,
   })
   const receiptVersion = receipts?.map(item => `${item.id}:${item.state}:${item.uuid ?? ''}`).join(',') ?? ''
   return {
-    model, receipts, hideSys, working, seen, rows, folds,
+    model, receipts, working, seen, rows, folds,
     ...streamPositions(model.visibleMerged, rows),
-    hiddenSystemCount, hasPending: pending.length > 0, ver: `${model.ver}:${receiptVersion}`,
+    hasPending: pending.length > 0, ver: `${model.ver}:${receiptVersion}`,
   }
 }
