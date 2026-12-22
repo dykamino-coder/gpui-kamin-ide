@@ -1,4 +1,4 @@
-import { isFolderUploadPath, isUploadPath, isUploadedImage } from '../../lib/upload-reference'
+import { isFolderUploadPath, isUploadPath, isUploadedImage } from '@kamin/bridge-client/composer'
 import { HistoryImage } from './HistoryImage'
 import { withoutPasteWrapper } from '@kamin/bridge-submissions'
 

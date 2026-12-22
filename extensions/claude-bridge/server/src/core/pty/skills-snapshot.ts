@@ -3,7 +3,17 @@ import path from 'path'
 
 export type ConfigurationRejection = (source: string, error: unknown) => void
 
-function copyOverlay(source: string, destination: string, reject?: ConfigurationRejection): void {
+/** Render canonical skill declarations in the private generation. Other files
+ * (including executable assets) stay on the normal file-copy path. */
+export type SkillRenderer = (source: string, name: string) => string
+
+function copyOverlay(
+  source: string,
+  destination: string,
+  reject?: ConfigurationRejection,
+  render?: SkillRenderer,
+  nested = false,
+): void {
   let entries: fs.Dirent[]
   try {
     entries = fs.readdirSync(source, { withFileTypes: true })
@@ -12,10 +22,13 @@ function copyOverlay(source: string, destination: string, reject?: Configuration
     reject(source, error)
     return
   }
-  fs.mkdirSync(destination, { recursive: true })
+  if (nested) fs.mkdirSync(destination, { recursive: true })
   for (const entry of entries) {
     const sourcePath = path.join(source, entry.name)
-    const destinationPath = path.join(destination, entry.name)
+    // Normalize before overlaying. On case-insensitive filesystems overwriting
+    // SKILL.md with skill.md can otherwise preserve the old directory entry.
+    const declaration = render && nested && entry.isFile() && entry.name.toLowerCase() === 'skill.md'
+    const destinationPath = path.join(destination, declaration ? 'SKILL.md' : entry.name)
     if (entry.isDirectory()) {
       try {
         if (fs.existsSync(destinationPath) && !fs.statSync(destinationPath).isDirectory()) {
@@ -24,7 +37,7 @@ function copyOverlay(source: string, destination: string, reject?: Configuration
       } catch {
         fs.rmSync(destinationPath, { recursive: true, force: true })
       }
-      copyOverlay(sourcePath, destinationPath, reject)
+      copyOverlay(sourcePath, destinationPath, reject, render, true)
     } else {
       // Read failures belong to this source component. Destination failures
       // remain infrastructure failures and must not publish a partial snapshot.
@@ -44,7 +57,20 @@ function copyOverlay(source: string, destination: string, reject?: Configuration
       } catch {
         fs.rmSync(destinationPath, { recursive: true, force: true })
       }
-      fs.mkdirSync(path.dirname(destinationPath), { recursive: true })
+      if (declaration) {
+        let content: string
+        try {
+          content = render(sourcePath, path.basename(source))
+        } catch (error) {
+          if (!reject || (error as NodeJS.ErrnoException).syscall) throw error
+          // An invalid project override must not expose the shadowed user skill.
+          fs.rmSync(destinationPath, { force: true })
+          reject(sourcePath, error)
+          continue
+        }
+        fs.writeFileSync(destinationPath, content, { mode: 0o600 })
+        continue
+      }
       fs.copyFileSync(sourcePath, destinationPath)
       fs.chmodSync(destinationPath, mode)
     }
@@ -58,17 +84,18 @@ export function replaceSkillsOverlay(
   userSource: string,
   projectSource?: string | null,
   reject?: ConfigurationRejection,
+  render?: SkillRenderer,
 ): void {
   fs.mkdirSync(path.dirname(destination), { recursive: true })
   const staging = fs.mkdtempSync(path.toNamespacedPath(`${path.resolve(destination)}.staging-`))
   let installed = false
   try {
     if (fs.existsSync(userSource)) {
-      copyOverlay(userSource, staging, reject)
+      copyOverlay(userSource, staging, reject, render)
       installed = true
     }
     if (projectSource && fs.existsSync(projectSource)) {
-      copyOverlay(projectSource, staging, reject)
+      copyOverlay(projectSource, staging, reject, render)
       installed = true
     }
 

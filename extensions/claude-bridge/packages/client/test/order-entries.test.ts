@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { orderEntries } from '../session/order-entries.js'
+import { appendInOrder, minimumOrdinal, orderEntries, prependInOrder } from '../session/order-entries.js'
 
 interface Row { uuid?: string; parentUuid?: string; _ord?: number; timestamp?: string }
 const ids = (rows: Row[]): (string | undefined)[] => rows.map((r) => r.uuid)
@@ -93,5 +93,45 @@ describe('orderEntries', () => {
     ]
     const out = orderEntries(rows)
     expect(out).toBe(rows) // same reference — bypassed the heap
+  })
+})
+
+describe('positioned history pages', () => {
+  const held = () => orderEntries([
+    { uuid: 'answer', _pos: 40, _ord: 10, parentUuid: 'prompt' },
+    { uuid: 'next', _pos: 60, _ord: 2, parentUuid: 'answer' },
+  ])
+
+  it('can prepend overlapping parent chains, then append without losing the order proof', () => {
+    const prefix = held()
+    const older = [{ uuid: 'prompt', _pos: 20, _ord: -5, parentUuid: 'start' }]
+    const joined = prefix.concat(older)
+    const known = (uuid: string) => joined.some(e => e.uuid === uuid)
+    expect(minimumOrdinal(prefix)).toBe(2)
+    expect(prependInOrder(prefix, joined, known)).toBe(true)
+    expect(ids(joined)).toEqual(['prompt', 'answer', 'next'])
+    expect(minimumOrdinal(joined)).toBe(-5)
+    expect(ids(prefix)).toEqual(['answer', 'next'])
+    const late = joined.concat({ uuid: 'start', _pos: 80, _ord: -9, parentUuid: '' })
+    expect(appendInOrder(joined, late, known)).toBe(false)
+    expect(ids(orderEntries(late))).toEqual(['start', 'prompt', 'answer', 'next'])
+    const tail = joined.concat({ uuid: 'end', _pos: 90, _ord: -8, parentUuid: 'next' })
+    expect(appendInOrder(joined, tail, known)).toBe(true)
+    expect(minimumOrdinal(tail)).toBe(-8)
+  })
+
+  it.each([
+    [{ uuid: 'before', parentUuid: 'next', _pos: 10 }],
+    [{ uuid: 'tie', _pos: 40 }],
+    [{ uuid: 'mixed', _ord: 1 }],
+    [{ uuid: 'child', parentUuid: 'ancestor', _pos: 10 }, { uuid: 'ancestor', _pos: 15 }],
+    [{ uuid: 'stub', __streaming: true, _pos: 12 }],
+    [{ uuid: 'newer', _pos: 11 }, { uuid: 'earlier', _pos: 10 }],
+  ].map(page => ({ page })))('preserves arrival order for the fallback sort of $page', ({ page }) => {
+    const prefix = held()
+    const joined = [...prefix, ...page]
+    const original = joined.slice()
+    expect(prependInOrder(prefix, joined, id => joined.some(e => e.uuid === id))).toBe(false)
+    expect(joined).toEqual(original)
   })
 })

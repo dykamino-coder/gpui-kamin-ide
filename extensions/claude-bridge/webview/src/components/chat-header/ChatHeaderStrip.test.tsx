@@ -70,7 +70,8 @@ describe('ChatHeaderStrip', () => {
     expect(panel.querySelector<HTMLButtonElement>('.delete-session')!.disabled).toBe(false)
     expect(Array.from(panel.querySelectorAll('button'), b => b.textContent)).toEqual([
       'Expand all stepsCtrl+Shift+E', 'Pin session', 'Auto-rename from chat',
-      'Download session log', 'Save session diagnostic', 'Open in', 'Background tasks', 'Memory usage', 'Delete session',
+      'Download session log', 'Save session diagnostic', 'Open in', 'Background tasks',
+      'Memory usage', 'Chat statistics', 'Delete session',
     ])
     const confirm = vi.fn(async () => false)
     vi.stubGlobal('__showConfirmModal', confirm)

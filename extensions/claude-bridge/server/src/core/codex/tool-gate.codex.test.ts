@@ -25,6 +25,10 @@ import { bridgeMcpThreadConfig, codexLockdownConfig, mergeTables, toConfigOverri
 import { fetchModelList } from './model-list'
 import { buildPatchedCatalog } from './model-catalog'
 import { codexTerminalArgs } from '../server/terminal-codex'
+import { imageHistory, pixels } from '../../../test-support/image-history'
+import { nativeMedia } from '../conversation/media'
+import { codexItems } from '../pty/codex-continuation'
+import { injectMissing } from '../pty/codex-injection'
 
 const enabled = process.env.BRIDGE_CODEX_GATE === '1'
 const MODEL_HOST = 'model.codex-mock.test'
@@ -34,6 +38,14 @@ const SESSIONS: Record<Key, { model: string; token: string }> = {
   b: { model: 'gpt-5.5', token: 'gate-token-b-not-a-secret' },
   // A code_mode_only model: tools are reachable only from JavaScript in `exec`.
   c: { model: 'gpt-6.3-astra', token: 'gate-token-c-not-a-secret' },
+}
+
+async function importMedia(host: CodexHost, id: string) {
+  const history = imageHistory('claude')
+  const items = codexItems(await nativeMedia(history, { conversationId: id, log: '' }), undefined, true)
+  // A delivery retry after the cursor was lost must not duplicate any image.
+  for (let attempt = 0; attempt < 2; attempt++)
+    expect(await injectMissing(host, id, items, performance.now())).toEqual({ kind: 'delivered' })
 }
 
 /** Every tool name a Bridge codex session may offer the model. */
@@ -253,6 +265,7 @@ describe.runIf(enabled)('codex tool gate (real codex binary, offline mocks)', ()
           threadConfig: bridgeMcpThreadConfig({ url: mock.mcpUrl(`session-${key}`), token: SESSIONS[key].token }),
         })
         session.events.subscribe((event) => events[key].push(event))
+        if (key !== 'b') await importMedia(host, session.conversationId()!)
         await session.send(`probe-${key}`)
         await session.waitForIdle(60_000)
         await session.stop()
@@ -339,6 +352,31 @@ describe.runIf(enabled)('codex tool gate (real codex binary, offline mocks)', ()
     expect(new Set([threadOf('a'), threadOf('b'), threadOf('c')]).size).toBe(3)
     expect(events.b.find((e) => e.kind === 'tool.completed')).toMatchObject({ tool: { name: 'Bash' } })
     expect(events.a.some((e) => e.kind === 'message.assistant' && e.text !== 'all done')).toBe(false)
+  })
+
+  it.each(['a', 'b', 'c'] as const)('sends the original images once, only in their destination thread %s', (key) => {
+    const requests = requestsOf(key)
+    expect(requests.length).toBeGreaterThan(0)
+    for (const { body } of requests) {
+      const images: unknown[] = []
+      for (const item of body.input) {
+        const parts = item.type === 'function_call_output' ? item.output : item.content
+        if (!Array.isArray(parts)) continue
+        for (const part of parts) {
+          if (part.type !== 'input_image') continue
+          images.push([item.role ?? item.call_id, part.image_url])
+        }
+      }
+      expect(images).toEqual(
+        key === 'b'
+          ? []
+          : [
+              ['user', pixels[0]],
+              ['read-photo', pixels[1]],
+              ['user', pixels[2]],
+            ],
+      )
+    }
   })
 
   it('keeps MCP bearer tokens out of CODEX_HOME', () => {

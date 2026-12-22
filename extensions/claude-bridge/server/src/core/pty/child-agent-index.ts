@@ -10,7 +10,7 @@
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { readSubagentMeta } from '../project-sessions/agent-metadata'
-import { AgentHistoryIndex, type AgentLink } from '@kamin/bridge-client/session/agent-history-index'
+import { AgentHistoryIndex, type AgentLink } from '@kamin/bridge-client/transcript'
 import { readJsonlLines } from './jsonl-lines'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { childJournalModel } from '@kamin/bridge-agent-journal/model'

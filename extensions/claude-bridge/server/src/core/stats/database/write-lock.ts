@@ -88,14 +88,16 @@ export function configureStatsWriteQueue(next: Partial<typeof limits>): void {
 
 /** True inside a running write job (its calls need no new turn). */
 export function insideStatsWrite(): boolean {
-  return owner.getStore() !== undefined
+  // A timer or detached continuation can inherit the context of a job that
+  // has already relinquished the writer. It must queue behind the current one.
+  return head !== null && owner.getStore() === head
 }
 
 /** Record the native connection a write call runs on, so a stuck head can be
  *  interrupted. Returns a release function. */
 export function trackWriteCall(conn: Interruptible): () => void {
   const job = owner.getStore()
-  if (!job) return () => {}
+  if (!job || job !== head) return () => {}
   job.activeConn = conn
   return () => {
     if (job.activeConn === conn) job.activeConn = null
@@ -104,7 +106,7 @@ export function trackWriteCall(conn: Interruptible): () => void {
 
 /** Выполнить пишущую операцию строго после всех ранее поставленных. */
 export function withStatsWrite<T>(fn: () => Promise<T>, opts: WriteOptions = {}): Promise<T> {
-  if (owner.getStore()) return fn()
+  if (insideStatsWrite()) return fn()
   if (opts.signal?.aborted) return Promise.reject(opts.signal.reason ?? new Error('aborted'))
   if (queue.length + (head ? 1 : 0) >= limits.maxPending) {
     return Promise.reject(new WriteQueueFullError(limits.maxPending))

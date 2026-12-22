@@ -51,50 +51,68 @@ function signature(value: unknown): string | undefined {
   }
 }
 
-const outsideTurn = (e: JsonlEntryData) => e.isSidechain || e.subagentId || e.__streaming
-
-const stopsTurn = (e: JsonlEntryData) =>
-  e.interruptedByUser ||
-  e.skippedByUser ||
-  e.subtype === 'compact_boundary' ||
-  isInterruptUserEntry(e) ||
-  isSkippedUserEntry(e)
-
-function startsTurn(e: JsonlEntryData): boolean {
-  if (e.type !== 'user' || e.isMeta || e.isCompactSummary || outsideTurn(e) || stopsTurn(e)) return false
-  const content = e.message?.content
-  const text = typeof content === 'string'
-    ? content
-    : Array.isArray(content) ? content.filter((b) => b.type === 'text').map((b) => b.text ?? '').join('\n') : ''
-  return !isSyntheticUserText(text) && !hasCliXmlTags(text) && !isCaveatOnlyEntry(e) &&
-    (typeof content === 'string'
-      ? content.trim().length > 0
-      : Array.isArray(content) && content.length > 0 && content.every((b) => b.type !== 'tool_result'))
+function ignored(e: JsonlEntryData) {
+  return e.isSidechain || e.subagentId || e.__streaming
 }
 
-/** A prompt starts the count anew, so only the rows from the last prompt on matter. */
+// Only the latest prompt can still be active. Avoid parsing tool arguments
+// or retaining signatures from completed turns when new rows arrive.
+function activePrompt(entries: readonly JsonlEntryData[]): number {
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const e = entries[i]!
+    if (ignored(e)) continue
+    if (
+      e.interruptedByUser ||
+      e.skippedByUser ||
+      e.subtype === 'compact_boundary' ||
+      (e.type === 'system' && e.subtype === 'turn_duration') ||
+      (e.type === 'assistant' && e.message?.stop_reason === 'end_turn')
+    )
+      return -1
+    if (e.type !== 'user') continue
+    if (isInterruptUserEntry(e) || isSkippedUserEntry(e)) return -1
+    const content = e.message?.content
+    if (e.isMeta || e.isCompactSummary || !content) continue
+    let userText: string
+    if (typeof content === 'string') {
+      if (!content.trim()) continue
+      userText = content
+    } else {
+      if (!Array.isArray(content) || !content.length || content.some((b) => b.type === 'tool_result')) continue
+      userText = content
+        .filter((b) => b.type === 'text')
+        .map((b) => b.text ?? '')
+        .join('\n')
+    }
+    if (!isSyntheticUserText(userText) && !hasCliXmlTags(userText) && !isCaveatOnlyEntry(e)) return i
+  }
+  return -1
+}
+
 export function analyzeTurns(entries: readonly JsonlEntryData[]): TurnAnalysis {
-  let start = entries.length - 1
-  while (start >= 0 && !startsTurn(entries[start]!)) start--
+  const start = activePrompt(entries)
   const prompt = entries[start]
-  const startedAt = Date.parse(prompt?.timestamp ?? '')
-  if (!prompt?.uuid || !Number.isFinite(startedAt)) return { current: null }
-  const current: TurnObservation = { key: prompt.uuid, startedAt, toolCalls: 0, repeatedCalls: 0, repeatedErrors: 0 }
-  const seenCalls = new Set<string>()
+  if (!prompt?.uuid) return { current: null }
+  const startedAt = Date.parse(prompt.timestamp ?? '')
+  if (!Number.isFinite(startedAt)) return { current: null }
+  const current: TurnObservation = {
+    key: prompt.uuid,
+    startedAt,
+    toolCalls: 0,
+    repeatedCalls: 0,
+    repeatedErrors: 0,
+  }
   const seenResults = new Set<string>()
   const names = new Map<string, string>()
   let callSignature: string | undefined
   let errorSignature: string | undefined
   for (let i = start + 1; i < entries.length; i++) {
     const e = entries[i]!
-    if (outsideTurn(e)) continue
-    // Nothing after the turn's end starts another one: the prompt above is the last.
-    if (stopsTurn(e)) return { current: null }
+    if (ignored(e)) continue
     const content = e.message?.content
     if (Array.isArray(content))
       for (const b of content) {
-        if (e.type === 'assistant' && b.type === 'tool_use' && b.id && !seenCalls.has(b.id)) {
-          seenCalls.add(b.id)
+        if (e.type === 'assistant' && b.type === 'tool_use' && b.id && !names.has(b.id)) {
           names.set(b.id, b.name ?? '')
           current.toolCalls++
           const next = signature([b.name, b.input])
@@ -111,8 +129,6 @@ export function analyzeTurns(entries: readonly JsonlEntryData[]): TurnAnalysis {
           errorSignature = next
         }
       }
-    if ((e.type === 'system' && e.subtype === 'turn_duration') ||
-        (e.type === 'assistant' && e.message?.stop_reason === 'end_turn')) return { current: null }
   }
   return { current }
 }

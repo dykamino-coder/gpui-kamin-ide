@@ -1,15 +1,5 @@
-// ============================================================================
-// Database Schema — DuckDB tables + migrations
-// ============================================================================
-//
-// DuckDB-flavored DDL. Differences from the previous SQLite version:
-//   - SEQUENCE for autoincrement (DuckDB doesn't support AUTOINCREMENT)
-//   - VACUUM replaced with CHECKPOINT (DuckDB native)
-//   - INSERT OR IGNORE / OR REPLACE → ON CONFLICT DO NOTHING / DO UPDATE
-//     (handled at callsite, not schema)
-// Idempotent on every boot via CREATE TABLE IF NOT EXISTS / try-catch
-// ALTER for additive migrations.
-
+// DuckDB schema and additive migrations run on every boot.
+// Tables and sequences must be idempotent. Conflict policy belongs to callers.
 import type { DuckDBConnection } from '@duckdb/node-api'
 import { initAccountingSchema } from './accounting-schema'
 import { initEngineCostSchema } from './engine-costs'
@@ -172,6 +162,8 @@ export async function initSchema(db: DuckDBConnection): Promise<void> {
   await tryExec(db, 'ALTER TABLE session_tokens ADD COLUMN title TEXT')
   await tryExec(db, 'ALTER TABLE session_tokens ADD COLUMN last_context INTEGER DEFAULT 0')
   await tryExec(db, 'ALTER TABLE session_tokens ADD COLUMN compact_boundaries INTEGER DEFAULT 0')
+  await db.run('ALTER TABLE session_tokens ADD COLUMN IF NOT EXISTS chat_summary TEXT')
+  await db.run('ALTER TABLE session_tokens ADD COLUMN IF NOT EXISTS paged_index BLOB')
   await tryExec(db, 'ALTER TABLE session_tokens ADD COLUMN pre_boundary_snapshots TEXT')
   await tryExec(db, 'ALTER TABLE session_tokens ADD COLUMN leaf_uuids TEXT')
   await tryExec(db, 'ALTER TABLE session_tokens ADD COLUMN context_tokens INTEGER DEFAULT 0')

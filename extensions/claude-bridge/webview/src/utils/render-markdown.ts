@@ -3,33 +3,7 @@ import '../theme/components/markdown.css'
 import { isBrowserHost } from '../lib/webview-api'
 import { extractBlockquotes } from './render-markdown-quotes'
 import { timedMarkdown } from '../lib/chat-perf'
-
-// Bounded LRU cache so repeatedly re-rendering the same message text
-// (Preact re-renders the JSONL viewer on every scroll/reflow) doesn't keep
-// re-running highlight.js + all the regex passes. Keyed by the raw input;
-// eviction is simple FIFO once we hit the limit — sufficient because the
-// ordering we care about is "recently-rendered messages stay warm".
-const RENDER_CACHE_LIMIT = 256
-const renderCache = new Map<string, string>()
-
-function cacheGet(key: string): string | undefined {
-  const hit = renderCache.get(key)
-  if (hit !== undefined) {
-    // Move to the end (most-recently used) so it survives eviction longer.
-    renderCache.delete(key)
-    renderCache.set(key, hit)
-  }
-  return hit
-}
-
-function cacheSet(key: string, value: string): void {
-  renderCache.set(key, value)
-  if (renderCache.size > RENDER_CACHE_LIMIT) {
-    // Evict the oldest entry (first inserted, per Map iteration order).
-    const first = renderCache.keys().next().value
-    if (first !== undefined) renderCache.delete(first)
-  }
-}
+import { cacheGet, cacheSet } from './render-markdown-cache'
 
 // Quotes are escaped too, not just the angle brackets. Later passes interpolate
 // captured URLs into ATTRIBUTES (`href="${href}"` in extAnchor), and the URL
@@ -58,7 +32,9 @@ function highlightCode(code: string, lang: string): string {
     if (lang && hljs.getLanguage(lang)) {
       return hljs.highlight(trimmed, { language: lang, ignoreIllegals: true }).value
     }
-    return hljs.highlightAuto(trimmed).value
+    // A fence without a supported language is often a log or terminal
+    // output. Trying every grammar here can block scrolling for a frame.
+    return escapeHtml(trimmed)
   } catch {
     return escapeHtml(trimmed)
   }

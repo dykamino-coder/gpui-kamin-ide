@@ -1,3 +1,5 @@
+import type { ContentBlock } from '@kamin/bridge-contracts/jsonl-types'
+
 export interface HandoffTurn {
   role: 'user' | 'assistant' | 'system'
   text: string
@@ -88,4 +90,11 @@ export function appendPiece(t: KeptTurn, text: string, budget: number): void {
   t.text += '\n' + text
   t.running += bytes(text) + 1
   retainTail(t, budget)
+}
+
+export function resultText(content: string | ContentBlock[]): string {
+  if (typeof content === 'string') return content
+  return content
+    .map((b) => (b.type === 'text' ? b.text : b.type === 'tool_result' ? resultText(b.content) : `[${b.type}]`))
+    .join('\n')
 }

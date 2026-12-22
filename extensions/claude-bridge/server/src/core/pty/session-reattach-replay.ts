@@ -7,6 +7,7 @@ import { engineOrLegacy } from '../engine/engines'
 import { engineDriver } from './engine-drivers'
 import { resendSessionTitle, sendToClient } from './session-io'
 import { resendImageProgress } from './image-progress'
+import { resendCompaction } from './compaction-progress'
 import { resendConversationCost } from './conversation-cost-publisher'
 import { pendingMcpCalls, resendUndeliveredMcpCalls } from './session-mcp-call'
 import { resendClientElicitationAnswers } from './client-elicitation'
@@ -25,6 +26,7 @@ export function replayReattachedSession(session: PtySession): void {
   resendSessionTitle(session)
   resendConversationCost(session)
   resendImageProgress(session)
+  resendCompaction(session)
   for (const [requestId, pe] of session.pendingElicitations) {
     sendToClient(session.ws, {
       type: 'elicitation:request',

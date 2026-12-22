@@ -3,7 +3,7 @@
 // authenticated session; files, directories and symlinks are real.
 import fs from 'node:fs'
 import path from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   addConversation,
   assistant,
@@ -22,7 +22,7 @@ import {
 import { readerStats } from './line-reader'
 import { NOT_FOUND, type CallerContext } from './scope'
 import { compileSearch } from './search'
-import { runProjectSessionTool, type AccessRecord, type ProjectSessionToolName } from './tools'
+import { PROJECT_SESSION_TOOLS, runProjectSessionTool, type AccessRecord, type ProjectSessionToolName } from './tools'
 
 const TOKEN = '6f1c2d7e-0000-4000-8000-000000000001'
 const OTHER_TOKEN = '6f1c2d7e-0000-4000-8000-000000000002'
@@ -313,6 +313,57 @@ describe('project_session_raw', () => {
 })
 
 describe('project_session_search', () => {
+  it('publishes the bounds of search arguments to the engine', () => {
+    const tool = PROJECT_SESSION_TOOLS.find((t) => t.name === 'project_session_search')!
+    expect(tool.inputSchema.properties).toMatchObject({
+      context_chars: { type: 'integer', default: 120, minimum: 0, maximum: 1000 },
+      max_chars: { type: 'integer', default: 60000, minimum: 1000, maximum: 200000 },
+      session_ids: { maxItems: 200 },
+    })
+  })
+
+  it('limits excess snippet context without losing a hit or weakening other validation', async () => {
+    const ctx = ctxFor(l, TOKEN, CWD)
+    addConversation(l, TOKEN, CWD, A, [user('far away' + 'x'.repeat(2000) + 'needle', at(0))])
+    const query = { query: 'needle', kinds: ['user'], max_chars: 200_000 }
+    const search = (context_chars: unknown) => call(ctx, 'project_session_search', { ...query, context_chars })
+    const result = await search(95000)
+    expect(result.isError).toBe(false)
+    expect(result.body).toContain('needle')
+    expect(result.body).not.toContain('far away')
+    expect(result.page).toMatchObject({ results: 1, context_chars: 1000, context_capped: true })
+    expect(result.body).toEqual((await search(1000)).body)
+    for (const invalid of [-1, 1.5, 'all', Number.MAX_SAFE_INTEGER + 1])
+      expect((await search(invalid)).isError).toBe(true)
+  })
+
+  it.each([false, true])(
+    'finds an owned chat without enumerating the shared archive directory (named archive %s)',
+    async (named) => {
+      const ctx = ctxFor(l, TOKEN, CWD)
+      const { file, slugDir } = addConversation(l, TOKEN, CWD, A, [user('needle', at(1))])
+      const dir = path.join(l.archiveRoot, A)
+      fs.mkdirSync(dir)
+      fs.renameSync(file, path.join(dir, 'transcript.jsonl'))
+      fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify({ slug: path.basename(slugDir) }))
+      const read = fs.readdirSync
+      const scan = vi.spyOn(fs, 'readdirSync').mockImplementation(((...args: Parameters<typeof read>) => {
+        if (args[0] === l.archiveRoot) return [...Array.from({ length: 5000 }, (_, i) => 'other-' + i), A]
+        return read(...args)
+      }) as typeof read)
+      try {
+        const request = named ? { query: 'needle', session_ids: [A, A, FOREIGN] } : { query: 'needle' }
+        const hit = await call(ctx, 'project_session_search', request)
+        expect.soft(hit.page.results).toBe(1)
+        expect.soft(hit.body).toContain('needle')
+        if (!named) expect.soft((await call(ctx, 'project_sessions_list')).body).toContain(A)
+        expect(scan).not.toHaveBeenCalledWith(l.archiveRoot)
+      } finally {
+        scan.mockRestore()
+      }
+    },
+  )
+
   it('keeps escaped Unicode across a read boundary and counts discarded ASCII rows', async () => {
     const ctx = ctxFor(l, TOKEN, CWD)
     const head = JSON.stringify(user('skip', at(0))) + '\n'

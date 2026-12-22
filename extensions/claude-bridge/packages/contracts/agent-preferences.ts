@@ -1,10 +1,7 @@
+import { isAgentEngine } from '@kamin/bridge-client/protocol'
 import { isSafeModelId } from './model-id.js'
 
-/** Engine ids are short lowercase tokens (the server registry's keys). */
-const ENGINE_ID = /^[a-z][a-z0-9_-]{0,63}$/
-export function isAgentEngine(value: unknown): value is string {
-  return typeof value === 'string' && ENGINE_ID.test(value)
-}
+export { isAgentEngine } from '@kamin/bridge-client/protocol'
 
 /** Omitting the engine targets the current one. An invalid id must never do that. */
 export function isModelSelection(model: unknown, engine: unknown): engine is string | undefined {

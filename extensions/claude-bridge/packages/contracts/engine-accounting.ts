@@ -14,6 +14,7 @@
 // Shared by the server and the webview.
 // ============================================================================
 
+import { lineEngine } from '@kamin/bridge-client/transcript'
 import { capabilitiesOf } from './engine-capabilities.js'
 
 // Only a line WITHOUT `engine` is Claude's. Any other value — a registered
@@ -40,10 +41,7 @@ interface Line {
   engine?: unknown
 }
 
-export function lineEngine(line: Line | null | undefined): AccountingEngine {
-  if (line?.engine === undefined || line.engine === null) return 'claude'
-  return typeof line.engine === 'string' && line.engine.trim() ? line.engine : 'unknown'
-}
+export { lineEngine }
 
 /** A non-Claude `system/api_usage` line: one model response with its tokens. */
 export function isEngineUsageLine(line: Line | null | undefined): boolean {

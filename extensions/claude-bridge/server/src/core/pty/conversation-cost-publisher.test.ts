@@ -68,6 +68,23 @@ describe('ConversationCostPublisher', () => {
     expect(sent).toHaveLength(1)
   })
 
+  it('marks an old snapshot during a long replay and replaces it after a shorter journal arrives', () => {
+    const { sent, journal, publisher, read } = harness()
+    journal.size = 1000
+    read(0, 10)
+    vi.advanceTimersByTime(COST_CHECK_MS)
+    publisher.reset()
+    read(0, 1)
+    vi.advanceTimersByTime(COST_CHECK_MS)
+    expect(sent.at(-1)?.statistics).toMatchObject({ tokens: 11000, updating: true })
+    publisher.reset()
+    journal.size = 200
+    read(0, 2)
+    vi.advanceTimersByTime(COST_CHECK_MS)
+    expect(sent.at(-1)?.statistics?.tokens).toBe(2200)
+    expect(sent.at(-1)?.statistics?.updating).toBeUndefined()
+  })
+
   it('gives the last figure to a new socket and does not repeat an unchanged one', () => {
     const { sent, journal, publisher, read } = harness()
     journal.size = 200
@@ -80,5 +97,45 @@ describe('ConversationCostPublisher', () => {
     publisher.resend()
     expect(sent).toHaveLength(2)
     expect(sent[1]).toEqual(sent[0])
+  })
+
+  it('does not publish or persist a partial replay when disk reads stall', () => {
+    const store = { read: vi.fn(async () => null), save: vi.fn(async () => {}) }
+    const send = vi.fn()
+    const p = new ConversationCostPublisher(
+      send,
+      () => 200,
+      () => 'anthropic',
+      store,
+    )
+    try {
+      p.reset('long.jsonl')
+      p.accept(turn(0), 100, 'long.jsonl')
+      vi.advanceTimersByTime(COST_CHECK_MS * 8)
+      expect(send).not.toHaveBeenCalled()
+      expect(store.save).not.toHaveBeenCalled()
+      p.finishReplay('old.jsonl')
+      vi.advanceTimersByTime(COST_CHECK_MS * 8)
+      expect(send).not.toHaveBeenCalled()
+      p.accept(turn(1), 200, 'long.jsonl')
+      p.finishReplay('long.jsonl')
+      vi.advanceTimersByTime(COST_CHECK_MS)
+      expect(send).toHaveBeenCalledOnce()
+      expect(store.save).toHaveBeenCalledWith(send.mock.calls[0]![0], 200)
+    } finally {
+      p.dispose()
+    }
+  })
+
+  it('clears stale totals when the same journal becomes empty', () => {
+    const { publisher, journal, read, sent } = harness()
+    journal.size = 100
+    read(0, 1)
+    vi.advanceTimersByTime(COST_CHECK_MS)
+    publisher.reset('/j.jsonl')
+    journal.size = 0
+    publisher.finishReplay('/j.jsonl')
+    vi.advanceTimersByTime(COST_CHECK_MS)
+    expect(sent.at(-1)).toMatchObject({ cost: 0, statistics: { tokens: null, toolCalls: 0 } })
   })
 })

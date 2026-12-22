@@ -1,4 +1,4 @@
-import { AGENT_RETENTION, compareAgentRows } from '@kamin/bridge-client/session/agent-retention'
+import { AGENT_RETENTION, compareAgentRows } from '@kamin/bridge-client/transcript'
 import type { SubagentTileState } from './agents'
 
 // Recent reader cache only. Full JSONL stays authoritative on the server and

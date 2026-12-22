@@ -1,3 +1,4 @@
+import { assistantBlocks } from '@kamin/bridge-client/transcript'
 import type { ContentBlock, JsonlEntryData } from '../../types/jsonl'
 
 /** The row's content, its thinking blocks carrying the row's
@@ -5,7 +6,7 @@ import type { ContentBlock, JsonlEntryData } from '../../types/jsonl'
  *  several rows would otherwise lose it to the last row's fields. Copies the
  *  blocks it changes, never mutates the store. */
 export function contentWithThinkingDuration(entry: JsonlEntryData): ContentBlock[] {
-  const content = Array.isArray(entry.message?.content) ? entry.message.content as ContentBlock[] : []
+  const content = assistantBlocks(entry) as ContentBlock[]
   const ms = entry.thinkingDurationMs
   if (ms === undefined && entry.thinkingExpanded === undefined) return content
   return content.map(block => block?.type === 'thinking'

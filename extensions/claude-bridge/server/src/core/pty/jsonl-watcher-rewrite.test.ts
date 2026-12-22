@@ -136,6 +136,28 @@ describe('INC-0068 authoritative replay after a same-path rewrite', () => {
     expect(f.statuses.some((s) => s.compacted)).toBe(true)
     expect(f.statuses.filter((s) => s.segmentIndex).at(-1)?.segmentIndex?.boundaries).toHaveLength(2)
   })
+  it('accounts for each source row once when a large frame is split and retried', async () => {
+    const f = await fixture()
+    const observed: string[] = []
+    const sent: string[] = []
+    f.w.onEntries = (entries) => observed.push(...entries.map((e) => e.uuid ?? ''))
+    let blocked = true
+    f.state.sendEntries = (entries: { uuid: string }[]) => {
+      if (entries.length > 1) return 'oversized'
+      if (blocked) {
+        blocked = false
+        return 'backpressured'
+      }
+      sent.push(entries[0]!.uuid)
+      return 'sent'
+    }
+    const ids = ['first', 'middle', 'last']
+    const entries = ids.map((uuid) => JSON.parse(user(uuid)))
+    await expect(f.state.deliver(entries, true, () => true)).resolves.toBe(true)
+    expect(sent).toEqual(ids)
+    expect(observed).toEqual(ids)
+  })
+
   it('honors backpressure during recovery instead of losing rewritten history', async () => {
     const f = await fixture()
     f.accepting(false)

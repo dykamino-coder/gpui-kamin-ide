@@ -20,6 +20,16 @@ export class ConversationMessageCounter {
     return 1
   }
 
+  checkpoint(): string[] {
+    return [...this.seen]
+  }
+
+  static resume(keys: string[]): ConversationMessageCounter {
+    const counter = new ConversationMessageCounter()
+    counter.seen = new Set(keys)
+    return counter
+  }
+
   clone(): ConversationMessageCounter {
     const copy = new ConversationMessageCounter()
     copy.seen = new Set(this.seen)

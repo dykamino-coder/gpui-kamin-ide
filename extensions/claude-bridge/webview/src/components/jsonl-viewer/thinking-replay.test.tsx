@@ -40,7 +40,7 @@ it.each(['claude', 'codex', 'antigravity'])('%s preserves thinking and complete 
       known: (uuid: string) => entries.some((entry) => entry.uuid === uuid),
     })
     act(() => render(<>{shown.rows.map((entry) => <JsonlEntry key={entry.uuid} entry={entry} />)}</>, root))
-    expect(root.querySelectorAll('.jsonl-entry-assistant .block-thinking .fa-brain')).toHaveLength(index === 2 ? 0 : 1)
+    expect(root.querySelectorAll('.jsonl-entry-assistant .block-thinking .fa-brain')).toHaveLength(0)
     const prose = root.querySelectorAll('.jsonl-entry-assistant > .block-text')
     expect(prose).toHaveLength(3)
     for (const [i, block] of [...prose].entries()) {

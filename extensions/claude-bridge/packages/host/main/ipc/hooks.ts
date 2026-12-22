@@ -2,7 +2,7 @@
 // bridge's `/api/hooks/*` endpoints (read-only views) plus host-side
 // settings.json mutations (install template, toggle, delete).
 
-import { BridgeHttp, bridgeHttpBase, type HttpAnswer, type RouteArgs } from '@kamin/bridge-client/transport/http'
+import { BridgeHttp, bridgeHttpBase, type HttpAnswer, type RouteArgs } from '@kamin/bridge-client/http'
 import type { HttpRouteName } from '@kamin/bridge-contracts/http-routes'
 import { ipcMain, type IpcMainInvokeEvent } from '@kaminide/host-compat'
 import { editHook, type HookDraft } from './hook-edit'

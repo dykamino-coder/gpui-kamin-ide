@@ -6,7 +6,7 @@ import path from 'node:path'
 import { Hono } from 'hono'
 import type { PtySession } from '../types/pty'
 import { MODERN_MCP, TASK_EXTENSION } from './mcp-modern'
-import { McpTaskStore, TASK_LIMITS, taskView } from './mcp-task-store'
+import { McpTaskStore, TASK_LIMITS, taskView, type TaskRecord } from './mcp-task-store'
 import { mcpInstructions } from './mcp-instructions'
 import * as toolHooks from '../hooks/codex-tool-hooks'
 
@@ -903,7 +903,8 @@ describe('MCP Tasks HTTP / WS lifecycle', () => {
   })
   it('acknowledges a subscription and sends the complete terminal result', async () => {
     const id = await create()
-    const response = await request('subscriptions/listen', { notifications: { taskIds: [id] } })
+    // Repeated ids refer to the same task, not multiple initial events.
+    const response = await request('subscriptions/listen', { notifications: { taskIds: [id, id] } })
     const reader = response.body!.getReader()
     const decode = (bytes: Uint8Array | undefined) => new TextDecoder().decode(bytes)
     expect(decode((await reader.read()).value)).toContain('notifications/subscriptions/acknowledged')
@@ -922,6 +923,63 @@ describe('MCP Tasks HTTP / WS lifecycle', () => {
     closeToolNotificationStream(session.id)
     expect(decode((await reader.read()).value)).toContain('"result":{"resultType":"complete"}')
     expect((await reader.read()).done).toBe(true)
+  })
+  it('keeps a completion queued between the first read and opening the subscription', async () => {
+    const id = await create()
+    const store = tasks.mcpTasks as unknown as { read(task: TaskRecord): Promise<TaskRecord> }
+    const read = store.read.bind(store)
+    let finished: Promise<boolean> | undefined
+    const hook = vi.spyOn(store, 'read').mockImplementation(async (task) => {
+      const snapshot = await read(task)
+      if (task.taskId === id && !finished)
+        finished = settle({
+          type: 'mcp:response',
+          requestId: id,
+          taskOwner: session.mcpEndpoint!.id,
+          result: 'queued-result',
+        })
+      return snapshot
+    })
+    const { closeToolNotificationStream } = await import('./mcp-tool-notify')
+    try {
+      const response = await request('subscriptions/listen', { notifications: { taskIds: [id, 'unknown'] } })
+      expect(await finished).toBe(true)
+      closeToolNotificationStream(session.id)
+      const events = await response.text()
+      expect(events).toContain('working')
+      expect(events).toContain('queued-result')
+    } finally {
+      hook.mockRestore()
+      closeToolNotificationStream(session.id)
+    }
+  })
+  it('replays a large completed task once without signalling a command change', async () => {
+    const id = await create()
+    const result = 'x'.repeat(128 * 1024) + 'end-of-result'
+    await settle({ type: 'mcp:response', requestId: id, taskOwner: session.mcpEndpoint!.id, result })
+    const { onCommandsChanged } = await import('./commands-change')
+    const changed = vi.fn()
+    const off = onCommandsChanged(changed)
+    const store = tasks.mcpTasks as unknown as { read(task: TaskRecord): Promise<TaskRecord> }
+    const get = vi.spyOn(store, 'read')
+    try {
+      const listen = (count: number) =>
+        request('subscriptions/listen', { notifications: { taskIds: Array(count).fill(id) } })
+      expect((await listen(65)).status).toBe(400)
+      const response = await listen(64)
+      expect(get).toHaveBeenCalledTimes(1)
+      expect(changed).not.toHaveBeenCalled()
+      const reader = response.body!.getReader()
+      try {
+        await reader.read() // subscription acknowledgement
+        expect(new TextDecoder().decode((await reader.read()).value)).toContain('end-of-result')
+      } finally {
+        await reader.cancel()
+      }
+    } finally {
+      off()
+      get.mockRestore()
+    }
   })
   it('does not swallow request id zero as an unknown notification', async () => {
     expect((await request('unknown/method', {}, true, 0)).status).toBe(404)

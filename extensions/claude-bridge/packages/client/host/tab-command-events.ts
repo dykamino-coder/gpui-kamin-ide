@@ -1,4 +1,3 @@
-// Снимки и события команд: только по изменению состояния, порты оболочек задаёт хост.
 import { outcomeActivity } from './mcp-pipeline.js'
 import type { McpEnding } from './mcp-types.js'
 import type { PendingMcpExecution } from './mcp-pipeline-types.js'

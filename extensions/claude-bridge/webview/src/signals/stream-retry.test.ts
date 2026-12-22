@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { noteStreamRetry, streamRetry } from './stream-retry'
+import { clearStreamRetry, noteStreamRetry, streamRetry } from './stream-retry'
 import { copyWithFeedback } from '../lib/clipboard'
 import { toasts } from './toasts'
 
@@ -44,4 +44,20 @@ describe('statuses shown where the user looks, not as toasts', () => {
     expect(toasts.value.at(-1)).toMatchObject({ type: 'error', title: 'Copy failed' })
     button.remove()
   })
+})
+
+it('replaces an identical retry deadline and cancels timers per tab', () => {
+  vi.useFakeTimers()
+  noteStreamRetry('one', { code: 429 })
+  vi.advanceTimersByTime(5000)
+  noteStreamRetry('one', { code: 429 })
+  noteStreamRetry('two', { code: 503 })
+  expect(vi.getTimerCount()).toBe(2)
+  vi.advanceTimersByTime(1500)
+  expect(streamRetry.peek().size).toBe(2)
+  clearStreamRetry('one')
+  expect(vi.getTimerCount()).toBe(1)
+  expect([...streamRetry.peek().keys()]).toEqual(['two'])
+  vi.advanceTimersByTime(4500)
+  expect(streamRetry.peek().size).toBe(0)
 })

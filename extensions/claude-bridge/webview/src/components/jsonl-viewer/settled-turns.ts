@@ -30,8 +30,8 @@ export function failedCalls(ids: readonly string[], results: FoldOptions['toolRe
   return ids.filter((id) => results?.get(id)?.isError).length
 }
 
-export const callIds = (steps: readonly JsonlEntryData[]): string[] =>
-  steps.flatMap(toolUses).flatMap((call) => (call.id ? [call.id] : []))
+export const callIds = (steps: readonly JsonlEntryData[], calls = steps.flatMap(toolUses)): string[] =>
+  calls.flatMap((call) => (call.id ? [call.id] : []))
 
 const sameSpans = (a: WorkPauses['spans'], b: WorkPauses['spans']): boolean =>
   a.length === b.length && a.every(([from, to], i) => from === b[i]![0] && to === b[i]![1])

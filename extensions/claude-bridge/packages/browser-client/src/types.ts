@@ -1,7 +1,7 @@
 // Engine types re-exported so an embedding UI never imports private paths. The
 // declaration bundle inlines them into dist/index.d.ts.
 export type {
-  TabInfo as Tab, AgentEngine, ConnectionConfig, ConnectionState as SessionConnectionState, SessionUsage, SessionUsageWindow,
+  TabInfo as Tab, AgentEngine, EngineModelsPayload, ConnectionConfig, ConnectionState as SessionConnectionState, SessionUsage, SessionUsageWindow,
   PermissionDecision, PermissionRequest, ElicitationRequest, SavedSession,
   ExternalMcpServerConfig as McpServerConfig, ExternalMcpServerInfo as McpServer, McpActivity, McpToolInfo, McpResourceInfo,
   McpResourceTemplateInfo, McpPromptInfo, McpRegistryEntry, MarketplaceInfo as Marketplace,
@@ -9,6 +9,11 @@ export type {
 export type { JsonlEntry, JsonlStatus } from '@kamin/bridge-contracts/jsonl-types'
 
 import type { AgentEngine, ExternalMcpServerConfig, McpRegistryEntry } from '@kamin/bridge-contracts/types'
+
+export type { SessionRestarted, EngineSwitchProgress } from '@kamin/bridge-contracts/types'
+
+export type { SubmissionAction, SubmissionState, SubmissionUpdate } from '@kamin/bridge-submissions'
+export type { RefusalRestore, WorkspaceDraft, WorkspaceDraftState, WorkspaceDraftUpdate, WorkspaceDraftWireReply } from '@kamin/bridge-client/composer'
 
 export type TabId = string
 

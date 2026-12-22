@@ -1,7 +1,7 @@
 import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
 import { tabActivity, tabWaiting } from '../../signals/ui'
 import { tabs } from '../../signals/tabs'
-import { activeWidgets } from '../../signals/widgets'
+import { hasPendingQuestion } from '../../signals/widgets'
 import styles from './LoopWarning.module.css'
 
 /** An idle CLI held by a panel it opened (`/cost` and the like: program status
@@ -12,7 +12,7 @@ import styles from './LoopWarning.module.css'
 export function CliPanelNotice({ bridge, tabId }: { bridge: KaminBridgeApi; tabId: string }) {
   const connected = tabs.value.find((t) => t.id === tabId)?.status === 'connected'
   const held = tabWaiting.value.get(tabId) === true && tabActivity.value.get(tabId)?.isWorking !== true
-  const asked = activeWidgets.value.some((w) => !w.resolved && (!w.data?.tabId || w.data.tabId === tabId))
+  const asked = hasPendingQuestion(tabId)
   if (!connected || !held || asked) return null
   return (
     <div class={styles.notice} role="status" aria-live="polite" data-cli-panel-notice>

@@ -113,7 +113,7 @@ export interface PostHookCall {
 }
 
 // The client's report of each post hook it ran is a client frame: the packed client library carries no contracts.
-export type { PostHookRun } from '@kamin/bridge-client/session/client-frames'
+export type { PostHookRun } from '@kamin/bridge-client/protocol'
 
 /** A tool result as the model sees it: an MCP result as it is, anything else as text. */
 export function asToolResult(output: unknown): Record<string, unknown> {

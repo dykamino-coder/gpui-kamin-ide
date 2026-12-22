@@ -5,6 +5,7 @@
 // scrolled-off old result being dropped is invisible, while every visible
 // (recent) result stays intact.
 import { describe, it, expect } from 'vitest'
+import { bumpStructureVersion, forgetStructure, getJsonlStructureVersion } from '../signals/jsonl-structure'
 import { getToolResults, dropToolResults } from './tool-result-cache'
 import type { JsonlEntryData } from '../types/jsonl'
 
@@ -15,6 +16,46 @@ const result = (id: string, size: number): JsonlEntryData =>
 const CAP = 24_000_000
 
 describe('tool-result map cap', () => {
+  it('drops the oldest result on prepend and does not resurrect it from an earlier duplicate', () => {
+    const tab = 'repeated-old-page'
+    const sample = (rows: JsonlEntryData[], count: number) => {
+      bumpStructureVersion(tab, 0, count)
+      return getToolResults(tab, rows, getJsonlStructureVersion(tab))
+    }
+    try {
+      const tail = [result('tail', CAP - 10)]
+      const first = sample(tail, 0)
+      const rows = [result('dropped', 12), ...tail]
+      const second = sample(rows, 1)
+      expect(second.totalChars).toBe(CAP - 10)
+      expect(second.map?.get('tail')).toBe(first.map?.get('tail'))
+      expect(second.map?.has('dropped')).toBe(false)
+      const third = sample([result('dropped', 1), ...rows], 1)
+      expect(third.map?.has('dropped')).toBe(false)
+      expect(third.totalChars).toBe(CAP - 10)
+    } finally {
+      dropToolResults(tab)
+      forgetStructure(tab)
+    }
+  })
+
+  it('rebuilds when a prepend and a later append both occurred before the next render', () => {
+    const tab = 'batched-page'
+    const tail = [result('tail', 12)]
+    try {
+      bumpStructureVersion(tab)
+      getToolResults(tab, tail, getJsonlStructureVersion(tab))
+      bumpStructureVersion(tab, 0, 1)
+      bumpStructureVersion(tab, Infinity)
+      const updated = getToolResults(tab, [result('older', 4), ...tail, result('latest', 8)], getJsonlStructureVersion(tab))
+      expect([...updated.map!.keys()]).toEqual(['older', 'tail', 'latest'])
+      expect(updated.totalChars).toBe(24)
+    } finally {
+      dropToolResults(tab)
+      forgetStructure(tab)
+    }
+  })
+
   it('keeps everything while under the cap', () => {
     dropToolResults('t')
     const entries = [result('a', 1000), result('b', 2000)]

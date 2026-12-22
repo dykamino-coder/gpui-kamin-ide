@@ -1,6 +1,7 @@
 import type { JsonlEntryData } from '../../types/jsonl'
 import { isInterruptUserEntry } from './prepare-jsonl-entries'
-import { agentRow, timedMembers, timeOf } from './turn-step-rows'
+import { recordTime as timeOf } from '@kamin/bridge-client/transcript'
+import { agentRow, timedMembers } from './turn-step-rows'
 
 export interface WorkPauses {
   spans: Array<[number, number]>

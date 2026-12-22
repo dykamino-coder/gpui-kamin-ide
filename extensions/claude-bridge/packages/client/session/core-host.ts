@@ -62,6 +62,8 @@ export interface CoreHost<S extends SessionSocket, M extends { type: string }> {
   conversationReset(kind: 'not-found' | 'started-new' | 'changed'): void
   /** An adopted conversation id is the tab's now (persist it, keep its mirror). */
   adopted(id: string): void
+  /** A switch committed its new conversation before the separate identity frame. */
+  switchedConversation?(id: string, continues?: string): void
   /** A new conversation the tab does not adopt while it holds the stored one. */
   detached(id: string): void
 

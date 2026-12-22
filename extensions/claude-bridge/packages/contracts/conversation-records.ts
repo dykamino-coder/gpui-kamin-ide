@@ -1,24 +1,17 @@
+import { SYNTHETIC_USER_TEXTS } from '@kamin/bridge-client/transcript'
 import { isMainChatUserEntry, isPeerEnvelope, userText, type TranscriptUserRow } from './transcript-roles.js'
 import { taskNotificationContent } from './task-notification.js'
 
 export type ConversationRecordKind = 'human' | 'assistant' | 'action' | 'tool' | 'thought' | 'task' | 'teammate' | 'system'
 export interface ConversationRecord extends TranscriptUserRow {
+  isApiErrorMessage?: boolean
+  model?: unknown
+  message?: { content?: unknown; model?: unknown }
   content?: unknown
   attachment?: { type?: string; prompt?: unknown; [key: string]: unknown }
 }
 
-/** CLI-synthesised strings that never render as speech bubbles: the CLI's
- *  `SYNTHETIC_MESSAGES` (utils/messages.ts) plus the NO_CONTENT_MESSAGE
- *  placeholder and the missing-tool_result stub. A turn of only these is
- *  invisible. */
-export const SYNTHETIC_USER_TEXTS: ReadonlySet<string> = new Set([
-  '[Request interrupted by user]',
-  '[Request interrupted by user for tool use]',
-  '[Skipped by user]',
-  'No response requested.',
-  '(no content)',
-  '[Tool result missing due to internal error]',
-])
+export { SYNTHETIC_USER_TEXTS }
 const noiseTags = 'local-command-caveat|system-reminder|environment[_-]details|claude-mem-context|claude_background_info|fast_mode_info|env|task-notification|command-message|command-args|command-name|local-command-stdout|local-command-stderr'
 const noise = new RegExp(`<(${noiseTags})[\\s>][\\s\\S]*?<\\/\\1>`, 'g')
 
@@ -55,7 +48,14 @@ export function conversationRecordKind(row: ConversationRecord): ConversationRec
   return 'system'
 }
 
+/** Keep notices visible in the transcript, but do not count them as model replies. */
+export function isAssistantNotice(row: ConversationRecord): boolean {
+  return row.type === 'assistant' &&
+    (row.isApiErrorMessage === true || row.model === '<synthetic>' || row.message?.model === '<synthetic>')
+}
+
 export function isConversationMessage(row: ConversationRecord): boolean {
+  if (isAssistantNotice(row)) return false
   const kind = conversationRecordKind(row)
   return kind === 'human' || kind === 'assistant'
 }

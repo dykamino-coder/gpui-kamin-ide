@@ -39,9 +39,9 @@ export interface SessionUsage {
 
 /** The agent behind a chat: Claude Code, ChatGPT through Codex CLI, or
  *  Antigravity CLI — the server's registered engines (engine/engines.ts). */
-import type { AgentEngine, AgentEngineInfo } from '@kamin/bridge-client/session/engine-description'
-export { AGENT_ENGINES } from '@kamin/bridge-client/session/engine-description'
-export type { AgentEngine, AgentEngineInfo, KnownAgentEngine } from '@kamin/bridge-client/session/engine-description'
+import type { AgentEngine, AgentEngineInfo } from '@kamin/bridge-client/protocol'
+export { AGENT_ENGINES } from '@kamin/bridge-client/protocol'
+export type { AgentEngine, AgentEngineInfo, KnownAgentEngine } from '@kamin/bridge-client/protocol'
 
 /** A GPT model from the server's codex `model/list`. */
 export interface CodexModelInfo {

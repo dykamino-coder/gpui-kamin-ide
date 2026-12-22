@@ -9535,127 +9535,6 @@ var init_wire_versions = __esm({
   }
 });
 
-// ../packages/contracts/shell-limits.ts
-function shellTimeoutMs(timeout, deadline2, now = Date.now()) {
-  const requested = typeof timeout === "number" && Number.isFinite(timeout) ? Math.max(1, Math.min(timeout, SHELL_MAX_MS)) : SHELL_DEFAULT_MS;
-  if (deadline2 === void 0) return requested;
-  if (!Number.isFinite(deadline2) || deadline2 <= now) return 0;
-  return Math.min(requested, deadline2 - now);
-}
-var SHELL_DEFAULT_MS, SHELL_MAX_MS;
-var init_shell_limits = __esm({
-  "../packages/contracts/shell-limits.ts"() {
-    "use strict";
-    SHELL_DEFAULT_MS = 25 * 6e4;
-    SHELL_MAX_MS = 30 * 6e4;
-  }
-});
-
-// ../packages/contracts/client-tools.ts
-function tool(category, route, timeoutMs, requires = "always") {
-  return { category, route, timeoutMs, requires };
-}
-function clientTool(name) {
-  return Object.hasOwn(CLIENT_TOOLS, name) ? CLIENT_TOOLS[name] : void 0;
-}
-function unavailableClientTool(name, available2) {
-  if (!available2 || available2.includes(name)) return;
-  const route = clientTool(name)?.route;
-  if (route === "replacement" || route === "bridge") return "Tool " + name + " is not available in this session";
-}
-function isCatalogRelay(name) {
-  return name === "__bridge_mcp_resource_read" || name === "__bridge_mcp_prompt_get";
-}
-function toolsForRoute(route) {
-  return Object.keys(CLIENT_TOOLS).filter((name) => clientTool(name)?.route === route);
-}
-var DEFAULT_CALL_MS, LONG_CALL_MS, EXTERNAL_CALL_MAX_MS, CLIENT_TOOLS, TODO_STATUSES;
-var init_client_tools = __esm({
-  "../packages/contracts/client-tools.ts"() {
-    "use strict";
-    init_shell_limits();
-    DEFAULT_CALL_MS = 12e4;
-    LONG_CALL_MS = 30 * 6e4;
-    EXTERNAL_CALL_MAX_MS = 30 * 6e4;
-    CLIENT_TOOLS = {
-      Read: tool("read-only", "replacement", LONG_CALL_MS),
-      ListWorkspaceSkills: tool("read-only", "skills", DEFAULT_CALL_MS),
-      Write: tool("write", "replacement", LONG_CALL_MS),
-      Edit: tool("write", "replacement", LONG_CALL_MS),
-      Glob: tool("read-only", "replacement", LONG_CALL_MS),
-      Grep: tool("read-only", "replacement", LONG_CALL_MS),
-      Bash: tool("shell", "replacement", SHELL_MAX_MS, "bash"),
-      PowerShell: tool("shell", "replacement", SHELL_MAX_MS, "powershell"),
-      BashOutput: tool("shell", "replacement", DEFAULT_CALL_MS, "shell"),
-      KillShell: tool("shell", "replacement", DEFAULT_CALL_MS, "shell"),
-      NotebookEdit: tool("write", "replacement", LONG_CALL_MS),
-      WebFetch: tool("network", "replacement", LONG_CALL_MS),
-      EnterWorktree: tool("git", "replacement", LONG_CALL_MS, "git"),
-      ExitWorktree: tool("git", "replacement", LONG_CALL_MS, "git"),
-      AskUserQuestion: tool("ui", "replacement", null),
-      ExitPlanMode: tool("ui", "plan", null),
-      EnterPlanMode: tool("ui", "plan", null),
-      PushNotification: tool("notification", "replacement", DEFAULT_CALL_MS),
-      ShowWidget: tool("ui", "bridge", DEFAULT_CALL_MS),
-      preview_mount: tool("preview", "bridge", DEFAULT_CALL_MS, "preview"),
-      preview_update: tool("preview", "bridge", DEFAULT_CALL_MS, "preview"),
-      preview_unmount: tool("preview", "bridge", DEFAULT_CALL_MS, "preview"),
-      TodoWrite: tool("todo", "replacement", DEFAULT_CALL_MS),
-      TodoList: tool("todo", "bridge", DEFAULT_CALL_MS),
-      ToolSearch: tool("read-only", "native-search", DEFAULT_CALL_MS),
-      LspDiagnostics: tool("lsp", "bridge", LONG_CALL_MS),
-      LspHover: tool("lsp", "bridge", LONG_CALL_MS),
-      LspDefinition: tool("lsp", "bridge", LONG_CALL_MS),
-      LspReferences: tool("lsp", "bridge", LONG_CALL_MS)
-    };
-    TODO_STATUSES = ["pending", "in_progress", "completed"];
-  }
-});
-
-// ../packages/contracts/todos.ts
-function parseTodos(input) {
-  if (!Array.isArray(input)) return "todos must be an array";
-  const seen = /* @__PURE__ */ new Set();
-  const items = [];
-  for (const [index, value2] of input.entries()) {
-    if (!value2 || typeof value2 !== "object" || Array.isArray(value2) || typeof value2.content !== "string" || !TODO_STATUSES.includes(value2.status) || value2.activeForm !== void 0 && typeof value2.activeForm !== "string") {
-      return `Invalid todos[${index}]: expected content, status (${TODO_STATUSES.join(", ")}) and optional activeForm`;
-    }
-    const { taskId } = value2;
-    if (taskId !== void 0) {
-      if (typeof taskId !== "string" || !TODO_ID.test(taskId) || seen.has(taskId))
-        return `Invalid todos[${index}].taskId: expected a unique ID of 1\u2013128 letters, digits, dots, underscores or hyphens`;
-      seen.add(taskId);
-    }
-    items.push({
-      ...taskId === void 0 ? {} : { taskId },
-      content: value2.content,
-      status: value2.status,
-      activeForm: value2.activeForm
-    });
-  }
-  return items;
-}
-var TODO_ID;
-var init_todos = __esm({
-  "../packages/contracts/todos.ts"() {
-    "use strict";
-    init_client_tools();
-    TODO_ID = /^[a-zA-Z0-9._-]{1,128}$/;
-  }
-});
-
-// ../packages/contracts/todo-view.ts
-function serializeTodos(items) {
-  return items.length ? JSON.stringify(items, null, 2) : void 0;
-}
-var init_todo_view = __esm({
-  "../packages/contracts/todo-view.ts"() {
-    "use strict";
-    init_todos();
-  }
-});
-
 // ../packages/client/transport/workspace-routes.ts
 var WORKSPACE_ROUTES;
 var init_workspace_routes = __esm({
@@ -10084,6 +9963,277 @@ var init_http = __esm({
         return null;
       }
     };
+  }
+});
+
+// ../packages/client/session/conversation-delete.ts
+async function deleteConversationOnServer(server, conversationId, connection = () => null, fetch2 = runtimeFetch()) {
+  if (!server.serverUrl || !server.token) return { ok: false, error: "Bridge is not set up; the conversation was not deleted." };
+  const result = await deleteConversation(server.serverUrl, server.token, conversationId, connection, fetch2);
+  if (result.ok) void forgetConversationStats(server.serverUrl, server.token, conversationId, fetch2);
+  return result;
+}
+async function deleteConversation(serverUrl, token, conversationId, connection, fetch2) {
+  let result;
+  try {
+    const http2 = new BridgeHttp(bridgeHttpBase(serverUrl), void 0, { fetch: fetch2 });
+    result = await http2.call("conversation.delete", { params: { id: conversationId }, headers: { Authorization: `Bearer ${token}` }, timeoutMs: HTTP_DELETION_TIMEOUT_MS });
+  } catch (error) {
+    const cause = error instanceof HttpError ? error.cause : error;
+    if (error instanceof HttpError && error.reason === "timeout" || cause?.name === "TimeoutError") return { ok: false, error: "The server did not confirm the deletion in time; try again." };
+    return { ok: false, error: "The Bridge server could not be reached; the conversation was not deleted." };
+  }
+  const { status, data: body } = result;
+  if (result.ok && body?.ok === true) return { ok: true };
+  const answer = body && typeof body === "object" ? body : {};
+  if (status === 404 && answer.code === "not-found") return { ok: true };
+  if (typeof answer.error === "string") return { ok: false, error: answer.error };
+  if (status === 404) {
+    const conn = connection();
+    if (!conn) return { ok: false, error: "This Bridge server deletes only from an open chat; open one or update the server." };
+    const result2 = await conn.deleteConversationData(conversationId);
+    return result2.error === LEGACY_NOT_FOUND ? { ok: true } : result2;
+  }
+  return { ok: false, error: `The server refused the deletion (HTTP ${String(status)}); the conversation was not deleted.` };
+}
+async function forgetConversationStats(serverUrl, token, conversationId, fetch2) {
+  try {
+    const http2 = new BridgeHttp(bridgeHttpBase(serverUrl), token, { pinned: true, fetch: fetch2 });
+    await http2.call("dashboard.session.delete", { params: { id: conversationId }, query: { rmFile: 1 }, headers: { Authorization: `Bearer ${token}` } });
+  } catch {
+  }
+}
+var HTTP_DELETION_TIMEOUT_MS, LEGACY_NOT_FOUND;
+var init_conversation_delete = __esm({
+  "../packages/client/session/conversation-delete.ts"() {
+    "use strict";
+    init_http();
+    HTTP_DELETION_TIMEOUT_MS = 45e3;
+    LEGACY_NOT_FOUND = "Conversation not found in caller token namespace";
+  }
+});
+
+// ../packages/client/session/transcript-export.ts
+function validTranscript(item) {
+  const id = item?.conversationId;
+  return typeof id === "string" && /^[a-zA-Z0-9_-]{1,200}$/.test(id) && !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(id) && Number.isSafeInteger(item.size) && item.size >= 0;
+}
+async function* transcriptRanges(state, get2, report) {
+  do {
+    const offset = state.bytes;
+    const len = offset === 0 ? TRANSCRIPT_RANGE_BYTES : Math.min(TRANSCRIPT_RANGE_BYTES, state.size - offset);
+    const response = await get2(offset, len);
+    const reader = response.body?.getReader();
+    try {
+      if (!response.ok) throw new Error("HTTP " + response.status + " at offset " + offset);
+      const value2 = response.headers.get("x-total-size");
+      if (value2 !== null) {
+        const size = Number(value2);
+        if (!/^\d+$/.test(value2) || !Number.isSafeInteger(size) || size < state.size) throw new Error("Transcript shrank or has an invalid size");
+        if (!offset) state.size = size;
+      }
+      const end = Math.min(state.size, offset + len);
+      while (reader) {
+        const part = await reader.read();
+        if (part.done || !part.value) break;
+        if (state.bytes + part.value.length > end) throw new Error("Oversized transcript range");
+        state.bytes += part.value.length;
+        yield part.value;
+      }
+      if (state.bytes !== end) throw new Error("Incomplete transcript range at offset " + offset);
+    } finally {
+      await reader?.cancel();
+    }
+    if (state.bytes < state.size) report({ ...state });
+  } while (state.bytes < state.size);
+}
+async function exportTranscripts(http2, token, sink, report) {
+  const headers = { Authorization: "Bearer " + token };
+  const listed = await http2.call("dashboard.transcripts", { headers }).catch(() => ({ ok: false, status: 0, data: null }));
+  if (!listed.ok) return { success: false, error: "List failed (HTTP " + listed.status + ")" };
+  const items = listed.data?.transcripts;
+  if (!Array.isArray(items)) return { success: false, error: "Invalid transcript list" };
+  const seen = /* @__PURE__ */ new Set();
+  const errors = [];
+  let done = 0;
+  for (const [fileIndex, item] of items.entries()) {
+    if (!validTranscript(item) || seen.has(item.conversationId.toLowerCase())) {
+      errors.push("Invalid or duplicate transcript at index " + fileIndex);
+      continue;
+    }
+    const { conversationId, size } = item;
+    seen.add(conversationId.toLowerCase());
+    const state = { fileIndex, fileTotal: items.length, conversationId, size, bytes: 0 };
+    const get2 = (offset, len) => http2.callResponse("dashboard.transcript", { params: { id: conversationId }, query: { offset, len }, headers, timeoutMs: 3e4 });
+    const error = await exportOne(state, transcriptRanges(state, get2, report), sink);
+    if (error) errors.push(conversationId + ": " + error);
+    else done += 1;
+    report({ ...state, fileIndex: fileIndex + 1 });
+  }
+  return errors.length ? { success: false, count: done, error: errors.length + "/" + items.length + " failed: " + errors.slice(0, 3).join("; ") } : { success: true, count: done };
+}
+async function exportOne(state, ranges, sink) {
+  let finished3 = false;
+  let failure3;
+  const watched = {
+    [Symbol.asyncIterator]: () => ({
+      next: async () => {
+        try {
+          const step = await ranges.next();
+          if (step.done) finished3 = true;
+          return step;
+        } catch (error) {
+          failure3 ??= error;
+          throw error;
+        }
+      },
+      return: async () => {
+        await ranges.return(void 0);
+        return { done: true, value: void 0 };
+      }
+    })
+  };
+  let result;
+  try {
+    result = await sink(state, watched);
+  } catch (error) {
+    failure3 ??= error;
+  } finally {
+    await ranges.return(void 0).catch(() => {
+    });
+  }
+  if (result?.error) return result.error;
+  if (failure3 !== void 0) return failure3 instanceof Error ? failure3.message : String(failure3);
+  return finished3 ? null : "The sink did not read the transcript to its end";
+}
+var TRANSCRIPTS_ROUTE, TRANSCRIPT_RANGE_BYTES;
+var init_transcript_export = __esm({
+  "../packages/client/session/transcript-export.ts"() {
+    "use strict";
+    init_http_routes();
+    TRANSCRIPTS_ROUTE = HTTP_ROUTES["dashboard.transcripts"].path;
+    TRANSCRIPT_RANGE_BYTES = 4 * 1024 * 1024;
+  }
+});
+
+// ../packages/contracts/shell-limits.ts
+function shellTimeoutMs(timeout, deadline2, now = Date.now()) {
+  const requested = typeof timeout === "number" && Number.isFinite(timeout) ? Math.max(1, Math.min(timeout, SHELL_MAX_MS)) : SHELL_DEFAULT_MS;
+  if (deadline2 === void 0) return requested;
+  if (!Number.isFinite(deadline2) || deadline2 <= now) return 0;
+  return Math.min(requested, deadline2 - now);
+}
+var SHELL_DEFAULT_MS, SHELL_MAX_MS;
+var init_shell_limits = __esm({
+  "../packages/contracts/shell-limits.ts"() {
+    "use strict";
+    SHELL_DEFAULT_MS = 25 * 6e4;
+    SHELL_MAX_MS = 30 * 6e4;
+  }
+});
+
+// ../packages/contracts/client-tools.ts
+function tool(category, route, timeoutMs, requires = "always") {
+  return { category, route, timeoutMs, requires };
+}
+function clientTool(name) {
+  return Object.hasOwn(CLIENT_TOOLS, name) ? CLIENT_TOOLS[name] : void 0;
+}
+function unavailableClientTool(name, available2) {
+  if (!available2 || available2.includes(name)) return;
+  const route = clientTool(name)?.route;
+  if (route === "replacement" || route === "bridge") return "Tool " + name + " is not available in this session";
+}
+function isCatalogRelay(name) {
+  return name === "__bridge_mcp_resource_read" || name === "__bridge_mcp_prompt_get";
+}
+function toolsForRoute(route) {
+  return Object.keys(CLIENT_TOOLS).filter((name) => clientTool(name)?.route === route);
+}
+var DEFAULT_CALL_MS, LONG_CALL_MS, EXTERNAL_CALL_MAX_MS, CLIENT_TOOLS, TODO_STATUSES;
+var init_client_tools = __esm({
+  "../packages/contracts/client-tools.ts"() {
+    "use strict";
+    init_shell_limits();
+    DEFAULT_CALL_MS = 12e4;
+    LONG_CALL_MS = 30 * 6e4;
+    EXTERNAL_CALL_MAX_MS = 30 * 6e4;
+    CLIENT_TOOLS = {
+      Read: tool("read-only", "replacement", LONG_CALL_MS),
+      ListWorkspaceSkills: tool("read-only", "skills", DEFAULT_CALL_MS),
+      Write: tool("write", "replacement", LONG_CALL_MS),
+      Edit: tool("write", "replacement", LONG_CALL_MS),
+      Glob: tool("read-only", "replacement", LONG_CALL_MS),
+      Grep: tool("read-only", "replacement", LONG_CALL_MS),
+      Bash: tool("shell", "replacement", SHELL_MAX_MS, "bash"),
+      PowerShell: tool("shell", "replacement", SHELL_MAX_MS, "powershell"),
+      BashOutput: tool("shell", "replacement", DEFAULT_CALL_MS, "shell"),
+      KillShell: tool("shell", "replacement", DEFAULT_CALL_MS, "shell"),
+      NotebookEdit: tool("write", "replacement", LONG_CALL_MS),
+      WebFetch: tool("network", "replacement", LONG_CALL_MS),
+      EnterWorktree: tool("git", "replacement", LONG_CALL_MS, "git"),
+      ExitWorktree: tool("git", "replacement", LONG_CALL_MS, "git"),
+      AskUserQuestion: tool("ui", "replacement", null),
+      ExitPlanMode: tool("ui", "plan", null),
+      EnterPlanMode: tool("ui", "plan", null),
+      PushNotification: tool("notification", "replacement", DEFAULT_CALL_MS),
+      ShowWidget: tool("ui", "bridge", DEFAULT_CALL_MS),
+      preview_mount: tool("preview", "bridge", DEFAULT_CALL_MS, "preview"),
+      preview_update: tool("preview", "bridge", DEFAULT_CALL_MS, "preview"),
+      preview_unmount: tool("preview", "bridge", DEFAULT_CALL_MS, "preview"),
+      TodoWrite: tool("todo", "replacement", DEFAULT_CALL_MS),
+      TodoList: tool("todo", "bridge", DEFAULT_CALL_MS),
+      ToolSearch: tool("read-only", "native-search", DEFAULT_CALL_MS),
+      LspDiagnostics: tool("lsp", "bridge", LONG_CALL_MS),
+      LspHover: tool("lsp", "bridge", LONG_CALL_MS),
+      LspDefinition: tool("lsp", "bridge", LONG_CALL_MS),
+      LspReferences: tool("lsp", "bridge", LONG_CALL_MS)
+    };
+    TODO_STATUSES = ["pending", "in_progress", "completed"];
+  }
+});
+
+// ../packages/contracts/todos.ts
+function parseTodos(input) {
+  if (!Array.isArray(input)) return "todos must be an array";
+  const seen = /* @__PURE__ */ new Set();
+  const items = [];
+  for (const [index, value2] of input.entries()) {
+    if (!value2 || typeof value2 !== "object" || Array.isArray(value2) || typeof value2.content !== "string" || !TODO_STATUSES.includes(value2.status) || value2.activeForm !== void 0 && typeof value2.activeForm !== "string") {
+      return `Invalid todos[${index}]: expected content, status (${TODO_STATUSES.join(", ")}) and optional activeForm`;
+    }
+    const { taskId } = value2;
+    if (taskId !== void 0) {
+      if (typeof taskId !== "string" || !TODO_ID.test(taskId) || seen.has(taskId))
+        return `Invalid todos[${index}].taskId: expected a unique ID of 1\u2013128 letters, digits, dots, underscores or hyphens`;
+      seen.add(taskId);
+    }
+    items.push({
+      ...taskId === void 0 ? {} : { taskId },
+      content: value2.content,
+      status: value2.status,
+      activeForm: value2.activeForm
+    });
+  }
+  return items;
+}
+var TODO_ID;
+var init_todos = __esm({
+  "../packages/contracts/todos.ts"() {
+    "use strict";
+    init_client_tools();
+    TODO_ID = /^[a-zA-Z0-9._-]{1,128}$/;
+  }
+});
+
+// ../packages/contracts/todo-view.ts
+function serializeTodos(items) {
+  return items.length ? JSON.stringify(items, null, 2) : void 0;
+}
+var init_todo_view = __esm({
+  "../packages/contracts/todo-view.ts"() {
+    "use strict";
+    init_todos();
   }
 });
 
@@ -11357,6 +11507,14 @@ var init_toast_window = __esm({
   }
 });
 
+// ../packages/client/http.ts
+var init_http2 = __esm({
+  "../packages/client/http.ts"() {
+    "use strict";
+    init_http();
+  }
+});
+
 // ../packages/contracts/component-limits.ts
 function isPublishableResource(relative) {
   const segments = relative.split("/").filter(Boolean);
@@ -12174,7 +12332,7 @@ function rangeError(input, fields2) {
     }
   }
 }
-var READ_TEXT_BYTES, READ_MEDIA_BYTES, READ_LINE_LIMIT, READ_LINE_LENGTH, GLOB_LIST_LIMIT, GLOB_DISPLAY_LIMIT, nonnegative, READ_LINES, READ_MEDIA, GREP_RANGES;
+var READ_TEXT_BYTES, READ_MEDIA_BYTES, READ_LINE_LIMIT, READ_LINE_LENGTH, GLOB_LIST_LIMIT, GLOB_DISPLAY_LIMIT, nonnegative, READ_LINES, GREP_RANGES;
 var init_file_tool_contract = __esm({
   "../packages/contracts/file-tool-contract.ts"() {
     "use strict";
@@ -12186,25 +12344,16 @@ var init_file_tool_contract = __esm({
     GLOB_DISPLAY_LIMIT = 100;
     nonnegative = { type: "integer", minimum: 0 };
     READ_LINES = {
-      offset: { ...nonnegative, description: "First line, starting at 1. Zero also starts at the first line." },
-      limit: { type: "integer", minimum: 1, description: "Number of text lines to return." }
-    };
-    READ_MEDIA = {
-      byte_offset: { ...nonnegative, description: "First byte of a bridge-media:// attachment, starting at 0." },
-      byte_limit: {
-        type: "integer",
-        minimum: 1,
-        maximum: READ_MEDIA_BYTES,
-        description: "Maximum bytes of a bridge-media:// attachment to return as base64."
-      }
+      offset: nonnegative,
+      limit: { type: "integer", minimum: 1 }
     };
     GREP_RANGES = {
-      "-A": { ...nonnegative, description: "Lines after each match in content mode." },
-      "-B": { ...nonnegative, description: "Lines before each match in content mode." },
-      "-C": { ...nonnegative, description: "Alias for context. Takes precedence over context." },
-      context: { ...nonnegative, description: "Lines before and after matches in content mode. Overrides -A and -B." },
-      head_limit: { ...nonnegative, description: "Page size in lines or entries. Zero disables pagination." },
-      offset: { ...nonnegative, description: "Number of lines or entries to skip before applying head_limit." }
+      "-A": nonnegative,
+      "-B": nonnegative,
+      "-C": nonnegative,
+      context: nonnegative,
+      head_limit: nonnegative,
+      offset: nonnegative
     };
   }
 });
@@ -49108,7 +49257,7 @@ var configStoreRef;
 var init_emit_bridge_event = __esm({
   "../packages/host/main/hooks/emit-bridge-event.ts"() {
     "use strict";
-    init_http();
+    init_http2();
     configStoreRef = null;
   }
 });
@@ -49533,7 +49682,7 @@ function startCallbackServer(port, expectedState, signal) {
       codeResolve = res;
       codeReject = rej;
     });
-    const server = (0, import_http6.createServer)((req, res) => {
+    const server = (0, import_http7.createServer)((req, res) => {
       try {
         if (!req.url || !req.url.startsWith("/callback")) {
           res.writeHead(404).end("Not found");
@@ -49602,11 +49751,11 @@ function renderCallbackHtml(message) {
 h1{margin:0 0 8px;font-size:18px}p{margin:0;color:#a6adc8;font-size:14px}</style>
 </head><body><div class="card"><h1>Open Claude Bridge</h1><p>${safe}</p></div></body></html>`;
 }
-var import_http6, import_crypto7;
+var import_http7, import_crypto7;
 var init_oauth_flow = __esm({
   "../packages/host/main/mcp/oauth-flow.ts"() {
     "use strict";
-    import_http6 = require("http");
+    import_http7 = require("http");
     import_crypto7 = require("crypto");
     init_oauth_resource();
   }
@@ -49850,6 +49999,10 @@ var ViewResyncs = class {
     }
     this.launch([view]);
   }
+  /** A coalesced request may outlive the page that asked for it. */
+  requested(view) {
+    return this.states.get(view)?.running === true;
+  }
   /** Reported as not responding: it waits for a reload or a reveal. */
   stalled(view) {
     return this.states.get(view)?.stalled === true;
@@ -49876,6 +50029,7 @@ var ViewResyncs = class {
       if (this.states.get(view) === state) this.finish(view, state, !refused2);
     };
     return {
+      current: () => this.states.get(view) === state,
       sent: () => {
         pending6++;
       },
@@ -49910,11 +50064,13 @@ var ViewResyncs = class {
       if (this.states.get(view) === state && !state.stalled) this.launch([view]);
     }, pause);
   }
-  /** The page started again (a reload) or was hidden/shown: a clean slate. */
+  /** Forget this run and its retries. On hide the caller carries any
+   *  outstanding gap across to the next reveal. */
   reset(view) {
     const state = this.states.get(view);
     if (state?.timer) this.timers.clear(state.timer);
     this.states.delete(view);
+    return !!(state?.running || state?.timer || state?.stalled);
   }
   forget(view) {
     this.reset(view);
@@ -50127,115 +50283,6 @@ var DeferredReplies = class {
 // ../packages/host/bridge-host.ts
 init_human_interaction();
 
-// ../packages/client/session/question-ledger.ts
-var QUESTIONS = /* @__PURE__ */ new Set(["permission-request", "elicitation-request", "ask-user-question", "mcp-elicitation-request"]);
-var ANSWERS = {
-  "permission-response": { question: "permission-request", tabArg: 2 },
-  "elicitation-response": { question: "elicitation-request", tabArg: 3 },
-  "ask-user-response": { question: "ask-user-question", tabArg: 2 }
-};
-var RECEIPTS = {
-  "permission-resolved": "permission-request",
-  "elicitation-resolved": "elicitation-request",
-  "ask-user-resolved": "ask-user-question"
-};
-var UNDELIVERED = { askUser: "ask-user-question", elicitation: "elicitation-request" };
-var QUESTION_CHANNELS = QUESTIONS;
-var QuestionLedger = class {
-  /** `resolved`: a card left the ledger (its receipt, its tab closed). */
-  constructor(resolved = () => {
-  }) {
-    this.resolved = resolved;
-  }
-  resolved;
-  questions = /* @__PURE__ */ new Map();
-  /** Every host→page event passes here. */
-  observe(channel, args) {
-    if (QUESTIONS.has(channel)) {
-      const global2 = channel === "mcp-elicitation-request";
-      const request2 = global2 ? args[0] : args[1];
-      const tabId = global2 ? null : typeof args[0] === "string" ? args[0] : null;
-      if (request2 && typeof request2.requestId === "string")
-        this.questions.set(
-          questionKey(channel, tabId, request2.requestId),
-          { frame: { kind: "event", channel, args: [...args] }, kind: channel, tabId, requestId: request2.requestId, answered: false }
-        );
-    }
-    const data = args[1];
-    const tab = typeof args[0] === "string" ? args[0] : null;
-    if (RECEIPTS[channel] && typeof data?.requestId === "string") this.resolve(questionKey(RECEIPTS[channel], tab, data.requestId));
-    const reopens = channel === "question-undelivered" && typeof data?.kind === "string" ? UNDELIVERED[data.kind] : void 0;
-    if (reopens && typeof data?.requestId === "string") {
-      const question = this.questions.get(questionKey(reopens, tab, data.requestId));
-      if (question) question.answered = false;
-    }
-    if (channel === "mcp-activity" && typeof data?.requestId === "string" && data.status !== "pending" && (data.status === "completed" || data.status === "denied"))
-      this.resolve(questionKey("permission-request", args[0], data.requestId));
-    if (channel === "tab:closed") this.forgetTab(args[0]);
-    if (channel === "mcp-elicitation-resolved" && typeof args[0] === "string") this.resolve(questionKey("mcp-elicitation-request", null, args[0]));
-  }
-  /** A page answered. The first answer to a pending question goes to its
-   *  recipient and keeps the card out of later replays until the receipt; a
-   *  repeated answer, from this page or another, returns false. Without a tab
-   *  (an older client) the answer belongs to the one question of that id.
-   *  Channels that answer nothing return true. */
-  answer(channel, args) {
-    if (ANSWERS[channel]) {
-      const { question, tabArg } = ANSWERS[channel];
-      return this.mark(question, typeof args[tabArg] === "string" ? args[tabArg] : void 0, args[0]);
-    }
-    if (channel.startsWith("mcp-elicitation-response:"))
-      return this.mark("mcp-elicitation-request", null, channel.slice("mcp-elicitation-response:".length));
-    return true;
-  }
-  /** The cards still waiting for an answer, oldest first. */
-  open() {
-    return [...this.questions.values()].filter((question) => !question.answered).map((question) => question.frame);
-  }
-  forgetTab(tabId) {
-    for (const [key2, question] of this.questions) if (question.tabId === tabId) this.resolve(key2);
-  }
-  // Disconnecting chats leaves global prompts owned by live MCP servers.
-  forgetSessions() {
-    for (const [key2, question] of this.questions) if (question.tabId !== null) this.resolve(key2);
-  }
-  mark(kind, tabId, requestId) {
-    if (typeof requestId !== "string") return false;
-    const question = tabId !== void 0 ? this.questions.get(questionKey(kind, tabId, requestId)) : uniqueQuestionOwner(this.questions.values(), (q) => q.kind === kind && q.requestId === requestId);
-    if (!question || question.answered) return false;
-    question.answered = true;
-    return true;
-  }
-  resolve(key2) {
-    const question = this.questions.get(key2);
-    if (!question) return;
-    this.questions.delete(key2);
-    this.resolved(question.requestId, question.tabId, question.kind);
-  }
-};
-function uniqueQuestionOwner(candidates, owns) {
-  let owner2;
-  for (const candidate of candidates) {
-    if (!owns(candidate)) continue;
-    if (owner2 !== void 0) return void 0;
-    owner2 = candidate;
-  }
-  return owner2;
-}
-function questionKey(channel, tabId, requestId) {
-  return JSON.stringify([channel, typeof tabId === "string" ? tabId : null, requestId]);
-}
-
-// ../packages/host/bridge-host.ts
-init_host_compat();
-
-// ../packages/host/main/tab-manager.ts
-var import_path8 = __toESM(require("path"), 1);
-var import_crypto3 = require("crypto");
-
-// ../packages/host/main/ws/kaminide-tab.ts
-init_host_compat();
-
 // ../packages/submission-contract/bridge-context.ts
 var OPEN = "<bridge-context>";
 var CLOSE = "</bridge-context>";
@@ -50281,6 +50328,13 @@ function mainPromptText(row) {
   }
   if (texts.length) return texts.join("\n");
 }
+function messageFilePrompt(entry) {
+  const row = entry;
+  if (!row || row.sentAsFile) return;
+  const text5 = mainPromptText(row);
+  return text5?.includes("<!-- bridge-message-file:") ? text5 : void 0;
+}
+var LONG_MESSAGE_FILE_BYTES = 20 * 1024;
 
 // ../packages/submission-contract/submission-match.ts
 function queueWatermark(entries2) {
@@ -50305,7 +50359,7 @@ function recordedCommand(text5) {
   return `${name.toLowerCase()} ${normalizePrompt(/<command-args>([\s\S]*?)<\/command-args>/i.exec(text5)?.[1] ?? "")}`;
 }
 var COMMAND_OUTPUT = /^\s*<local-command-(?:stdout|stderr|caveat)>/i;
-function firstEligible(rows, cursor, item) {
+function firstEligible(rows, cursor, item, used) {
   let lo = 0, hi = rows.length;
   while (lo < hi) {
     const mid = lo + hi >>> 1;
@@ -50314,6 +50368,7 @@ function firstEligible(rows, cursor, item) {
   }
   for (; lo < rows.length; lo++) {
     const row = rows[lo];
+    if (used.has(row.position)) continue;
     if (!(row.ord > item.afterOrd) || item.requireOrdinal && typeof row.entry._ord !== "number") continue;
     if (item.requireUuid && !row.entry.uuid) continue;
     if (item.uuid && row.entry.uuid !== item.uuid) continue;
@@ -50393,11 +50448,7 @@ function matchSubmissionQueue(items, entries2, consumed) {
   const directMatches = /* @__PURE__ */ new Map();
   for (const { item } of pending6) {
     const candidates = identities.get(item.uuid ? `uuid:${item.uuid}` : `id:${item.id}`) ?? [];
-    const match = firstEligible(
-      candidates.filter((row) => !used.has(row.position)),
-      0,
-      item
-    );
+    const match = firstEligible(candidates, 0, item, used);
     if (match) {
       directMatches.set(item, match);
       used.add(match.position);
@@ -50405,14 +50456,13 @@ function matchSubmissionQueue(items, entries2, consumed) {
   }
   for (const { item, text: text5, command } of pending6) {
     let match = directMatches.get(item);
-    const available2 = (rows2) => rows2.filter((row) => !used.has(row.position));
-    if (!match && !item.uuid) match = firstEligible(available2(rows.get(text5)), cursor, item);
+    if (!match && !item.uuid) match = firstEligible(rows.get(text5), cursor, item, used);
     if (!match && !item.uuid && command !== void 0) {
-      const echo = firstEligible(available2(commands8.get(command)), cursor, item);
+      const echo = firstEligible(commands8.get(command), cursor, item, used);
       if (echo) match = echo;
     }
     if (!match && !item.uuid && attachments.length && attachmentOnly(item.content))
-      match = firstEligible(available2(attachments), cursor, item);
+      match = firstEligible(attachments, cursor, item, used);
     if (match) {
       matches2.push({ item, entry: match.entry });
       used.add(match.position);
@@ -50804,6 +50854,7 @@ var receiptSchema = {
   }),
   warning: optional(string),
   notice: optional(string),
+  sentAsFile: optional(boolean),
   capable: optional(boolean),
   createdAt: optional(timestamp),
   known: optional(strings),
@@ -50885,6 +50936,412 @@ function serializeSubmissionFrame(value2, peer = 1) {
   return encodeSubmissionFrame(value2, peer).json;
 }
 
+// ../packages/client/session/streaming-delta.ts
+var STREAM_STUB_TTL_MS = 2e4;
+function appendStreamingText(frame, delta) {
+  const entry = frame;
+  if (entry?.__streaming !== true || entry.message?.id !== delta.msgId || !Number.isSafeInteger(delta.blockIdx) || delta.blockIdx < 0 || typeof delta.appendText !== "string") return false;
+  const content = entry.message?.content;
+  if (typeof content === "string") {
+    if (delta.blockIdx !== 0 || delta.kind !== "text") return false;
+    entry.message = { ...entry.message, content: content + delta.appendText };
+    return true;
+  }
+  if (!Array.isArray(content)) return false;
+  const block = content[delta.blockIdx];
+  if (delta.kind === "text" && block?.type === "text") block.text = (block.text ?? "") + delta.appendText;
+  else if (delta.kind === "thinking" && block?.type === "thinking") block.thinking = (block.thinking ?? "") + delta.appendText;
+  else return false;
+  return true;
+}
+
+// ../packages/client/session/agent-retention.ts
+function compareAgentRows(a, b) {
+  if (typeof a?._pos === "number" && typeof b?._pos === "number") return a._pos - b._pos;
+  if (a?.timestamp && b?.timestamp) return String(a.timestamp).localeCompare(String(b.timestamp));
+  return 0;
+}
+function agentReplayFloor(rows, limit) {
+  return rows.length >= limit ? rows[0]?._pos ?? -Infinity : -Infinity;
+}
+var AGENT_RETENTION = { entries: 600, slots: 64, slotBytes: 4 * 1024 * 1024, totalBytes: 32 * 1024 * 1024 };
+
+// ../packages/client/session/mcp-tool-name.ts
+function stripMcpPrefix(raw) {
+  const m = raw.match(/^mcp__[^_]+(?:_[^_]+)*__(.+)$/);
+  return m ? m[1] : raw;
+}
+
+// ../packages/client/session/model-label.ts
+function historyModel(entries2, engine, position3) {
+  if (!entries2) return void 0;
+  let newest = -Infinity;
+  let result;
+  for (let i = entries2.length - 1; i >= 0; i--) {
+    const entry = entries2[i];
+    if (!entry) continue;
+    const switched = entry.type === "system" && entry.subtype === "engine_switch";
+    if (!switched && entry.type !== "assistant") continue;
+    const rank = position3?.(entry);
+    if (rank !== void 0 && rank <= newest) continue;
+    const foreign = entry.engine && entry.engine !== engine;
+    const model = switched ? entry.model : entry.message?.model ?? entry.model;
+    const valid = typeof model === "string" && model && model !== "<synthetic>";
+    if (!foreign && !switched && !valid) continue;
+    result = !foreign && valid ? model : void 0;
+    if (rank === void 0) break;
+    newest = rank;
+  }
+  return result;
+}
+
+// ../packages/client/session/question-ledger.ts
+var QUESTIONS = /* @__PURE__ */ new Set(["permission-request", "elicitation-request", "ask-user-question", "mcp-elicitation-request"]);
+var ANSWERS = {
+  "permission-response": { question: "permission-request", tabArg: 2 },
+  "elicitation-response": { question: "elicitation-request", tabArg: 3 },
+  "ask-user-response": { question: "ask-user-question", tabArg: 2 }
+};
+var RECEIPTS = {
+  "permission-resolved": "permission-request",
+  "elicitation-resolved": "elicitation-request",
+  "ask-user-resolved": "ask-user-question"
+};
+var UNDELIVERED = { askUser: "ask-user-question", elicitation: "elicitation-request" };
+var QUESTION_CHANNELS = QUESTIONS;
+var QuestionLedger = class {
+  /** `resolved`: a card left the ledger (its receipt, its tab closed). */
+  constructor(resolved = () => {
+  }) {
+    this.resolved = resolved;
+  }
+  resolved;
+  questions = /* @__PURE__ */ new Map();
+  /** Every host→page event passes here. */
+  observe(channel, args) {
+    if (QUESTIONS.has(channel)) {
+      const global2 = channel === "mcp-elicitation-request";
+      const request2 = global2 ? args[0] : args[1];
+      const tabId = global2 ? null : typeof args[0] === "string" ? args[0] : null;
+      if (request2 && typeof request2.requestId === "string")
+        this.questions.set(
+          questionKey(channel, tabId, request2.requestId),
+          { frame: { kind: "event", channel, args: [...args] }, kind: channel, tabId, requestId: request2.requestId, answered: false }
+        );
+    }
+    const data = args[1];
+    const tab = typeof args[0] === "string" ? args[0] : null;
+    if (RECEIPTS[channel] && typeof data?.requestId === "string") this.resolve(questionKey(RECEIPTS[channel], tab, data.requestId));
+    const reopens = channel === "question-undelivered" && typeof data?.kind === "string" ? UNDELIVERED[data.kind] : void 0;
+    if (reopens && typeof data?.requestId === "string") {
+      const question = this.questions.get(questionKey(reopens, tab, data.requestId));
+      if (question) question.answered = false;
+    }
+    if (channel === "mcp-activity" && typeof data?.requestId === "string" && data.status !== "pending" && (data.status === "completed" || data.status === "denied"))
+      this.resolve(questionKey("permission-request", args[0], data.requestId));
+    if (channel === "tab:closed") this.forgetTab(args[0]);
+    if (channel === "mcp-elicitation-resolved" && typeof args[0] === "string") this.resolve(questionKey("mcp-elicitation-request", null, args[0]));
+  }
+  /** A page answered. The first answer to a pending question goes to its
+   *  recipient and keeps the card out of later replays until the receipt; a
+   *  repeated answer, from this page or another, returns false. Without a tab
+   *  (an older client) the answer belongs to the one question of that id.
+   *  Channels that answer nothing return true. */
+  answer(channel, args) {
+    if (ANSWERS[channel]) {
+      const { question, tabArg } = ANSWERS[channel];
+      return this.mark(question, typeof args[tabArg] === "string" ? args[tabArg] : void 0, args[0]);
+    }
+    if (channel.startsWith("mcp-elicitation-response:"))
+      return this.mark("mcp-elicitation-request", null, channel.slice("mcp-elicitation-response:".length));
+    return true;
+  }
+  /** The cards still waiting for an answer, oldest first. */
+  open() {
+    return [...this.questions.values()].filter((question) => !question.answered).map((question) => question.frame);
+  }
+  forgetTab(tabId) {
+    for (const [key2, question] of this.questions) if (question.tabId === tabId) this.resolve(key2);
+  }
+  // Disconnecting chats leaves global prompts owned by live MCP servers.
+  forgetSessions() {
+    for (const [key2, question] of this.questions) if (question.tabId !== null) this.resolve(key2);
+  }
+  mark(kind, tabId, requestId) {
+    if (typeof requestId !== "string") return false;
+    const question = tabId !== void 0 ? this.questions.get(questionKey(kind, tabId, requestId)) : uniqueQuestionOwner(this.questions.values(), (q) => q.kind === kind && q.requestId === requestId);
+    if (!question || question.answered) return false;
+    question.answered = true;
+    return true;
+  }
+  resolve(key2) {
+    const question = this.questions.get(key2);
+    if (!question) return;
+    this.questions.delete(key2);
+    this.resolved(question.requestId, question.tabId, question.kind);
+  }
+};
+function uniqueQuestionOwner(candidates, owns) {
+  let owner2;
+  for (const candidate of candidates) {
+    if (!owns(candidate)) continue;
+    if (owner2 !== void 0) return void 0;
+    owner2 = candidate;
+  }
+  return owner2;
+}
+function questionKey(channel, tabId, requestId) {
+  return JSON.stringify([channel, typeof tabId === "string" ? tabId : null, requestId]);
+}
+
+// ../packages/client/session/transcript-claims.ts
+var MAX_CLAIM_TABS = 500;
+var MAX_CLAIM_ROWS = 1e4;
+function trimClaims(sizes, discard2) {
+  if (sizes.reduce((sum, size) => sum + size, 0) <= MAX_CLAIM_ROWS) return;
+  const order = sizes.map((_, i) => i).sort((a, b) => sizes[a] - sizes[b]);
+  let remaining = MAX_CLAIM_ROWS;
+  for (const [i, index] of order.entries()) {
+    const size = sizes[index];
+    const keep = Math.min(size, Math.floor(remaining / (order.length - i)));
+    if (keep < size) discard2(index, size - keep);
+    remaining -= keep;
+  }
+}
+function boundClaims(groups) {
+  const recent = groups.slice(-MAX_CLAIM_TABS);
+  trimClaims(recent.map(([, rows]) => rows.length), (index, count) => {
+    const [tab, rows] = recent[index];
+    recent[index] = [tab, rows.slice(count)];
+  });
+  return recent;
+}
+var TranscriptClaims = class extends Map {
+  remember(tab, matches2) {
+    this.rememberIdentities(tab, matches2.map(({ entry }) => queueRowIdentity(entry)));
+  }
+  rememberIdentities(tab, identities) {
+    const rows = this.get(tab) ?? /* @__PURE__ */ new Set();
+    for (const id of identities) if (id) rows.add(id);
+    if (rows.size) this.set(tab, rows);
+  }
+  // Native tabs are restored individually, interleaved with new submissions.
+  set(tab, rows) {
+    this.delete(tab);
+    super.set(tab, rows);
+    if (this.size > MAX_CLAIM_TABS) this.delete(this.keys().next().value);
+    const groups = [...this.values()];
+    trimClaims(groups.map((group) => group.size), (index, count) => {
+      const group = groups[index];
+      for (const key2 of group) {
+        group.delete(key2);
+        if (--count === 0) break;
+      }
+    });
+    return this;
+  }
+  snapshot() {
+    return Array.from(this, ([id, rows]) => [id, [...rows]]);
+  }
+};
+
+// ../packages/client/session/chat-stored-entries.ts
+var CHAT_STORED_ENTRY_TYPES = /* @__PURE__ */ new Set([
+  "user",
+  "assistant",
+  "system",
+  "attachment",
+  "mode",
+  "permission-mode",
+  "queue-operation"
+]);
+function isChatStoredEntry(entry) {
+  return typeof entry?.type === "string" && CHAT_STORED_ENTRY_TYPES.has(entry.type);
+}
+
+// ../packages/client/session/tools-projection.ts
+var AGENT_TOOLS = /* @__PURE__ */ new Set(["Agent", "TeamCreate", "TeamDelete", "SendMessage"]);
+var INPUT_TOOLS = /* @__PURE__ */ new Set([...AGENT_TOOLS, "Task", "TaskCreate", "TaskUpdate", "TodoWrite"]);
+var MARKERS = /Task #|\bname:|\bagent_id:|\bagentId:|Async agent launched|receive instructions via mailbox|<task-notification>|<teammate-message/i;
+function hasMarker(content) {
+  if (typeof content === "string") return MARKERS.test(content);
+  return Array.isArray(content) && content.some((b) => typeof b?.text === "string" && MARKERS.test(b.text));
+}
+function assistant(entry, content, agentsOnly = false) {
+  const calls2 = content.filter((b) => b?.type === "tool_use" && (!agentsOnly || AGENT_TOOLS.has(String(b.name))));
+  if (!calls2.length) return void 0;
+  const slim = calls2.map((b) => {
+    const tool2 = stripMcpPrefix(String(b.name ?? ""));
+    if (!INPUT_TOOLS.has(tool2)) return { ...b, input: {} };
+    if ((tool2 === "Agent" || tool2 === "Task") && b.input && typeof b.input === "object") {
+      const { name, description, team_name, subagent_type } = b.input;
+      return { ...b, input: { name, description, team_name, subagent_type } };
+    }
+    return b;
+  });
+  return { ...entry, message: { ...entry.message, content: slim } };
+}
+function user(entry, content) {
+  if (typeof content === "string") return MARKERS.test(content) ? entry : void 0;
+  if (!Array.isArray(content)) return void 0;
+  const kept2 = [];
+  for (const b of content) {
+    if (b?.type === "tool_result") {
+      const { content: result2, ...rest } = b;
+      if (!hasMarker(result2)) kept2.push(rest);
+      else if (Array.isArray(result2)) {
+        const content2 = result2.map((part) => typeof part?.text === "string" ? { type: part.type, text: part.text } : { type: part?.type });
+        kept2.push({ ...rest, content: content2 });
+      } else kept2.push(b);
+    } else if (b?.type === "text" && typeof b.text === "string" && MARKERS.test(b.text)) kept2.push(b);
+  }
+  if (!kept2.length) return void 0;
+  const result = entry.toolUseResult;
+  const stats = result && typeof result === "object" ? Object.fromEntries(["status", "agentType", "agentId", "totalTokens", "totalToolUseCount", "totalDurationMs"].filter((key2) => key2 in result).map((key2) => [key2, result[key2]])) : void 0;
+  const { toolUseResult: _drop, ...base } = entry;
+  return { ...base, ...stats ? { toolUseResult: stats } : {}, message: { ...entry.message, content: kept2 } };
+}
+function needsReplayPage(records2) {
+  return records2.some((raw) => {
+    const entry = raw;
+    const content = entry?.message?.content;
+    if (entry?.type !== "assistant") return !!messageFilePrompt(raw);
+    return Array.isArray(content) && content.some((b) => b?.type === "tool_use" && AGENT_TOOLS.has(b.name));
+  });
+}
+function projectForTools(entries2) {
+  const out = [];
+  for (const raw of entries2) {
+    const entry = raw;
+    const content = entry?.message?.content;
+    const kept2 = entry?.type === "assistant" ? Array.isArray(content) ? assistant(entry, content) : void 0 : entry?.type === "user" ? user(entry, content) : entry;
+    if (kept2) out.push(kept2);
+  }
+  return out;
+}
+
+// ../packages/client/session/resume-not-found.ts
+var RESUME_NOT_FOUND = "This conversation was not found on the Bridge server. Choose Retry or Start new conversation to continue.";
+
+// ../packages/client/session/jsonl-cache-order.ts
+function cachePosition(e) {
+  if (typeof e._pos === "number") return e._pos;
+  if (typeof e._ord === "number") return e._ord;
+  return void 0;
+}
+function cacheFileOrderRanks(entries2) {
+  const ranks = new Float64Array(entries2.length);
+  let maxTagged = -1;
+  for (const e of entries2) {
+    const t = cachePosition(e);
+    if (t !== void 0 && t > maxTagged) maxTagged = t;
+  }
+  for (let i = 0; i < entries2.length; i++) {
+    const t = cachePosition(entries2[i]);
+    ranks[i] = t !== void 0 ? t : maxTagged + 1 + i;
+  }
+  return ranks;
+}
+function cacheFileOrder(entries2) {
+  const ranks = cacheFileOrderRanks(entries2);
+  const idx = Array.from({ length: entries2.length }, (_, i) => i);
+  idx.sort((a, b) => ranks[a] - ranks[b] || a - b);
+  return idx;
+}
+function cacheReorderIfNeeded(entries2) {
+  return inCacheFileOrder(entries2) ? void 0 : cacheFileOrder(entries2);
+}
+function inCacheFileOrder(entries2) {
+  let prior = -Infinity;
+  for (const row of entries2) {
+    const rank = cachePosition(row) ?? Infinity;
+    if (rank < prior) return false;
+    prior = rank;
+  }
+  return true;
+}
+
+// ../packages/client/session/recent-tool-usage.ts
+function recentToolUsage(entries2, name, limit, order = cacheReorderIfNeeded(entries2) ?? null) {
+  if (!name || !Number.isSafeInteger(limit) || limit <= 0) return [];
+  const selected = /* @__PURE__ */ new Set();
+  const ids = /* @__PURE__ */ new Set();
+  let start = entries2.length;
+  for (let i = entries2.length - 1; i >= 0 && selected.size < limit; i--) {
+    const row = entries2[order?.[i] ?? i];
+    if (row.type !== "assistant") continue;
+    const content = row.message?.content;
+    if (!Array.isArray(content)) continue;
+    for (let j = content.length - 1; j >= 0 && selected.size < limit; j--) {
+      const block = content[j];
+      if (block?.type !== "tool_use" || typeof block.name !== "string" || stripMcpPrefix(block.name) !== name) continue;
+      if (block.id && ids.has(block.id)) continue;
+      if (block.id) ids.add(block.id);
+      selected.add(block);
+      start = i;
+    }
+  }
+  const out = [];
+  for (let i = start; i < entries2.length; i++) {
+    const row = entries2[order?.[i] ?? i];
+    const content = row.message?.content;
+    if (!Array.isArray(content)) continue;
+    const kept2 = row.type === "assistant" ? content.filter((block) => selected.has(block)) : row.type === "user" ? content.filter((block) => block?.type === "tool_result" && ids.has(block.tool_use_id)) : [];
+    if (kept2.length) out.push(kept2.length === content.length ? row : { ...row, message: { ...row.message, content: kept2 } });
+  }
+  return out;
+}
+
+// ../packages/host/bridge-host.ts
+init_host_compat();
+
+// ../packages/host/main/tab-manager.ts
+var import_path8 = __toESM(require("path"), 1);
+var import_crypto3 = require("crypto");
+
+// ../packages/host/main/ws/kaminide-tab.ts
+init_host_compat();
+
+// ../packages/client/transport/endpoint.ts
+function sessionEndpoint(serverUrl) {
+  const base = serverUrl.replace(/^http/, "ws").replace(/\/+$/, "").replace(/\/ws\/session$/, "").replace(/\/\/localhost(?=[:/]|$)/i, "//127.0.0.1");
+  return `${base}/ws/session`;
+}
+
+// ../packages/client/transport/policy.ts
+var RECONNECT_FIRST_MS = 250;
+var RECONNECT_BASE_MS = 1e3;
+var RECONNECT_MAX_MS = 3e4;
+var RECONNECT_MULTIPLIER = 2;
+var RECONNECT_JITTER = 0.5;
+var STABLE_RESET_MS = 1e4;
+var SESSION_ESTABLISH_TIMEOUT_MS = 25e3;
+var HEARTBEAT_INTERVAL_MS = 1e4;
+var HEARTBEAT_DEAD_MS = 25e3;
+var PING_FRAME = { type: "session:ping" };
+var PONG_TYPE = "session:pong";
+function reconnectStep(attempt) {
+  if (attempt <= 0) return RECONNECT_FIRST_MS;
+  return Math.min(RECONNECT_BASE_MS * Math.pow(RECONNECT_MULTIPLIER, attempt - 1), RECONNECT_MAX_MS);
+}
+function reconnectDelay(attempt, random = () => Math.random()) {
+  const step = reconnectStep(attempt);
+  return Math.round(step * (1 - RECONNECT_JITTER * random()));
+}
+var INVALID_TOKEN_CLOSE_CODE = 4001;
+var SESSION_LIMIT_CLOSE_CODE = 4002;
+var SESSION_TAKEN_CLOSE_CODE = 4003;
+var SESSION_TAKEN_NOTICE = "This chat was opened in another window, which now holds it. Choose Retry to continue it here.";
+function stickyRefusal(previous, next, intentional) {
+  if (next.status === "authenticated" || intentional || next.closeCode === INVALID_TOKEN_CLOSE_CODE) return void 0;
+  if (next.closeCode === SESSION_LIMIT_CLOSE_CODE) return "session-limit";
+  return previous;
+}
+
+// ../packages/client/transport/socket.ts
+var SOCKET_CONNECTING = 0;
+var SOCKET_OPEN = 1;
+
 // ../packages/client/transport/frames.ts
 function encodeFrame(frame, peer = 1) {
   return serializeSubmissionFrame(frame, peer);
@@ -50951,1242 +51408,29 @@ var LostFrames = class {
   }
 };
 
-// ../packages/contracts/model-id.ts
-function isSafeModelId(value2) {
-  return typeof value2 === "string" && /^[A-Za-z0-9][A-Za-z0-9._:@/[\]-]{0,159}$/.test(value2);
-}
-
-// ../packages/contracts/agent-preferences.ts
-var ENGINE_ID = /^[a-z][a-z0-9_-]{0,63}$/;
-function isAgentEngine(value2) {
-  return typeof value2 === "string" && ENGINE_ID.test(value2);
-}
-function isModelSelection(model, engine) {
-  return isSafeModelId(model) && (engine === void 0 || isAgentEngine(engine));
-}
-function registrySupport(data) {
-  if (Array.isArray(data?.engines)) return true;
-  return isAgentEngine(data?.defaultEngine) ? false : null;
-}
-
-// ../packages/client/session/collaboration.ts
-var isCollaborationMode = (value2) => value2 === "default" || value2 === "plan";
-function isCollaborationState(value2) {
-  if (!value2 || typeof value2 !== "object") return false;
-  const { selected, available: available2 } = value2;
-  return isCollaborationMode(selected) && Array.isArray(available2) && available2.every(isCollaborationMode);
-}
-function canChooseCollaboration(state, mode) {
-  return !!state && (mode === "default" || mode === "plan" && state.available.includes(mode));
-}
-
-// ../packages/client/host/command-reporter.ts
-var CommandReporter = class {
-  constructor(currentSession, snapshot2, send) {
-    this.currentSession = currentSession;
-    this.snapshot = snapshot2;
-    this.send = send;
-  }
-  currentSession;
-  snapshot;
-  send;
-  queued = false;
-  session = "";
-  populated = false;
-  changed() {
-    if (this.queued || !this.currentSession()) return;
-    this.queued = true;
-    queueMicrotask(() => {
-      this.queued = false;
-      this.report();
-    });
-  }
-  report(force = false) {
-    const session = this.currentSession();
-    if (!session) return;
-    if (session !== this.session) {
-      this.session = session;
-      this.populated = false;
-    }
-    const report = this.snapshot();
-    const populated = !!(report.calls.length || report.shells.length);
-    if (!force && !populated && !this.populated) return;
-    this.populated = populated;
-    this.send(report);
-  }
-};
-
-// ../packages/client/session/mcp-results.ts
-var MCP_RESULT_LIMITS = { count: 64, bytes: 16 * 1024 * 1024, frameBytes: 4 * 1024 * 1024, lifetimeMs: 12e4, retryMs: 1e3 };
-function utf8Length(text5) {
-  let bytes = 0;
-  for (let i = 0; i < text5.length; i++) {
-    const code = text5.charCodeAt(i);
-    if (code < 128) bytes += 1;
-    else if (code < 2048) bytes += 2;
-    else if (code >= 55296 && code < 56320 && i + 1 < text5.length && (text5.charCodeAt(i + 1) & 64512) === 56320) {
-      bytes += 4;
-      i++;
-    } else bytes += 3;
-  }
-  return bytes;
-}
-function encode(outcome, sessionId) {
-  const envelope = { ...outcome };
-  delete envelope.sessionId;
-  envelope.sessionId = sessionId;
-  return encodeFrame(envelope);
-}
-function rebind(slot, sessionId) {
-  const suffix = ',"sessionId":' + JSON.stringify(slot.sessionId) + "}";
-  if (!slot.frame.endsWith(suffix)) return encode(JSON.parse(slot.frame), sessionId);
-  return slot.frame.slice(0, -suffix.length) + ',"sessionId":' + JSON.stringify(sessionId) + "}";
-}
-var McpResultOutbox = class {
-  constructor(sendFrame, options = {}) {
-    this.sendFrame = sendFrame;
-    this.byteLength = options.byteLength ?? utf8Length;
-    this.diagnostic = options.diagnostic ?? (() => {
-    });
-  }
-  sendFrame;
-  blocked = false;
-  drainTimer;
-  drainDelay = 20;
-  retryScheduled = false;
-  slots = /* @__PURE__ */ new Map();
-  bytes = 0;
-  sessionId = null;
-  taskOwner;
-  timer = null;
-  byteLength;
-  diagnostic;
-  deliver(sessionId, outcome) {
-    const existing = this.slots.get(outcome.requestId);
-    if (existing) return existing.taskOwner === outcome.taskOwner && (existing.sessionId === sessionId || !!outcome.taskOwner) ? existing.promise : Promise.reject(new Error("MCP result session mismatch"));
-    if (outcome.taskOwner && this.sessionId && outcome.taskOwner !== this.taskOwner) return Promise.reject(new Error("MCP result task owner mismatch"));
-    if (outcome.taskOwner && outcome.taskOwner === this.taskOwner && this.sessionId) sessionId = this.sessionId;
-    if (this.slots.size >= MCP_RESULT_LIMITS.count) return Promise.reject(new Error("MCP result delivery count capacity exceeded"));
-    let frame;
-    const payloadBudget = MCP_RESULT_LIMITS.bytes - MCP_RESULT_LIMITS.count * 1024;
-    const failure3 = (reason) => ({
-      type: "mcp:response",
-      requestId: outcome.requestId,
-      taskOwner: outcome.taskOwner,
-      result: { isError: true, content: [{ type: "text", text: `Error: ${reason}. The tool may already have completed; inspect its effects before retrying. For reads, request a smaller range or narrower query.` }] }
-    });
-    try {
-      frame = encode(outcome, sessionId);
-    } catch (error) {
-      if (outcome.executorId) return Promise.reject(error);
-      outcome = failure3("Tool result cannot be serialized");
-      frame = encode(outcome, sessionId);
-    }
-    let bytes = this.byteLength(frame);
-    if (bytes > MCP_RESULT_LIMITS.frameBytes || this.bytes + bytes > payloadBudget) {
-      if (outcome.executorId) return Promise.reject(new Error("Durable MCP result awaits transport capacity"));
-      outcome = failure3("Tool result exceeds the bounded delivery byte budget");
-      frame = encode(outcome, sessionId);
-      bytes = this.byteLength(frame);
-    }
-    if (bytes > MCP_RESULT_LIMITS.frameBytes || this.bytes + bytes > MCP_RESULT_LIMITS.bytes) {
-      return Promise.reject(new Error("MCP result delivery capacity exceeded"));
-    }
-    let resolve2;
-    let reject;
-    const promise = new Promise((ok, fail) => {
-      resolve2 = ok;
-      reject = fail;
-    });
-    const slot = {
-      taskOwner: outcome.taskOwner,
-      sessionId,
-      frame,
-      bytes,
-      promise,
-      resolve: resolve2,
-      reject,
-      expires: Date.now() + (outcome.taskOwner ? 864e5 : MCP_RESULT_LIMITS.lifetimeMs)
-    };
-    this.slots.set(outcome.requestId, slot);
-    this.bytes += bytes;
-    this.diagnostic("result-queued", { requestId: outcome.requestId, sessionId, bytes, queuedBytes: this.bytes, queuedCount: this.slots.size });
-    this.timer ??= setInterval(() => this.flush(), MCP_RESULT_LIMITS.retryMs);
-    this.timer.unref?.();
-    this.trySend(outcome.requestId, slot);
-    return promise;
-  }
-  /** An outcome for `requestId` waits here for its acknowledgement. */
-  holds(requestId) {
-    return this.slots.has(requestId);
-  }
-  attach(sessionId, taskOwner) {
-    this.taskOwner = taskOwner;
-    this.sessionId = sessionId;
-    this.diagnostic("transport-attached", { sessionId, queuedCount: this.slots.size, queuedBytes: this.bytes });
-    for (const [id, slot] of this.slots) {
-      if (slot.taskOwner && slot.taskOwner === taskOwner) {
-        if (slot.sessionId === sessionId) {
-          slot.lastSentAt = void 0;
-          continue;
-        }
-        const frame = rebind(slot, sessionId);
-        const bytes = this.byteLength(frame);
-        if (bytes > MCP_RESULT_LIMITS.frameBytes || this.bytes - slot.bytes + bytes > MCP_RESULT_LIMITS.bytes) {
-          this.finish(id, new Error("MCP result reattach capacity exceeded"));
-          continue;
-        }
-        this.bytes += bytes - slot.bytes;
-        Object.assign(slot, { sessionId, frame, bytes, lastSentAt: void 0 });
-      } else if (slot.taskOwner || slot.sessionId !== sessionId) this.finish(id, new Error("MCP result belongs to an ended server session"));
-      else slot.lastSentAt = void 0;
-    }
-    this.flush();
-  }
-  detach() {
-    this.clearDrain();
-    this.diagnostic("transport-detached", { sessionId: this.sessionId ?? void 0, queuedCount: this.slots.size, queuedBytes: this.bytes });
-    this.sessionId = null;
-  }
-  acknowledge(sessionId, requestId, accepted) {
-    const slot = this.slots.get(requestId);
-    if (!slot || sessionId !== this.sessionId || sessionId !== slot.sessionId) return;
-    this.finish(requestId, accepted ? void 0 : new Error("Server no longer accepts this MCP result"));
-    if (!this.blocked || this.retryScheduled || !this.slots.size) return;
-    this.retryScheduled = true;
-    queueMicrotask(() => {
-      this.retryScheduled = false;
-      if (this.blocked) this.flush();
-    });
-  }
-  dispose() {
-    this.detach();
-    for (const id of this.slots.keys()) this.finish(id, new Error("MCP result delivery cancelled: session ended"));
-  }
-  flush() {
-    this.blocked = false;
-    for (const [id, slot] of this.slots) this.trySend(id, slot);
-    if (!this.blocked) this.clearDrain();
-  }
-  // A full socket can have no outstanding MCP ack to wake us. Probe once
-  // per queue at 20, 80, 260 and 800 ms, then rely on the normal retry.
-  waitForDrain() {
-    this.blocked = true;
-    if (this.drainTimer || this.drainDelay >= MCP_RESULT_LIMITS.retryMs || !this.sessionId || !this.slots.size) return;
-    this.drainTimer = setTimeout(() => {
-      this.drainTimer = void 0;
-      this.drainDelay *= 3;
-      if (this.blocked) this.flush();
-    }, this.drainDelay);
-    this.drainTimer.unref?.();
-  }
-  clearDrain() {
-    if (this.drainTimer) clearTimeout(this.drainTimer);
-    this.drainTimer = void 0;
-    this.drainDelay = 20;
-    this.blocked = false;
-  }
-  trySend(id, slot) {
-    const now = Date.now();
-    if (now >= slot.expires) return this.finish(id, new Error("MCP result acknowledgement timed out"));
-    if (this.sessionId !== slot.sessionId || slot.taskOwner !== void 0 && slot.taskOwner !== this.taskOwner) return;
-    if (slot.lastSentAt !== void 0 && now - slot.lastSentAt < MCP_RESULT_LIMITS.retryMs) return;
-    try {
-      const enqueued = this.sendFrame(slot.frame, slot.bytes);
-      this.diagnostic(enqueued ? "result-enqueued" : "result-backpressured", { requestId: id, sessionId: slot.sessionId, bytes: slot.bytes });
-      if (enqueued) slot.lastSentAt = now;
-      else this.waitForDrain();
-    } catch {
-      this.waitForDrain();
-    }
-  }
-  finish(id, error) {
-    const slot = this.slots.get(id);
-    if (!slot) return;
-    this.diagnostic(error ? "result-delivery-failed" : "result-acknowledged", { requestId: id, sessionId: slot.sessionId });
-    this.slots.delete(id);
-    this.bytes -= slot.bytes;
-    if (!this.slots.size) {
-      this.clearDrain();
-      if (this.timer) clearInterval(this.timer);
-      this.timer = null;
-    }
-    if (error) slot.reject(error);
-    else slot.resolve(JSON.parse(slot.frame));
-  }
-};
-
-// ../packages/client/host/elicitations.ts
-var CONNECTION_LOST = "connection-lost";
-var TabElicitations = class {
-  constructor(port) {
-    this.port = port;
-  }
-  port;
-  pending = /* @__PURE__ */ new Set();
-  // Keep answers until the server acknowledges them or lists the question as
-  // closed. A successful socket send alone cannot prove server receipt.
-  answers = /* @__PURE__ */ new Map();
-  has(requestId) {
-    return this.pending.has(requestId);
-  }
-  asked(question) {
-    if (this.answers.has(question.requestId)) return false;
-    this.pending.add(question.requestId);
-    this.port.asked(question);
-    return true;
-  }
-  /** The question ended without an answer from this chat: its card goes. */
-  settle(requestId) {
-    const answer = this.answers.get(requestId);
-    this.answers.delete(requestId);
-    if (this.pending.delete(requestId) && !answer?.sent) this.port.resolved(requestId);
-  }
-  /** A new server session: the old session's questions can no longer be answered. */
-  withdrawAll() {
-    for (const requestId of [...this.pending]) this.close(requestId);
-  }
-  /** After a reattach: `open` are the questions the server still asks. Any
-   *  other was ended while the socket was away and can no longer be answered. */
-  reconcile(open) {
-    const asked = new Set(open);
-    for (const requestId of [...this.pending]) {
-      if (!asked.has(requestId)) this.close(requestId);
-      else this.deliver(requestId);
-    }
-  }
-  /** Ended by the connection, not answered: the card says so. */
-  close(requestId) {
-    const answer = this.answers.get(requestId);
-    this.answers.delete(requestId);
-    if (this.pending.delete(requestId) && !answer?.sent) this.port.resolved(requestId, CONNECTION_LOST);
-  }
-  /** Accept one answer locally, including while offline. Reattach retries only
-   *  questions still open in the SAME server session, for every engine. */
-  respond(requestId, action, content) {
-    if (!this.pending.has(requestId) || this.answers.has(requestId)) return "unknown";
-    this.answers.set(requestId, { frame: { type: "elicitation:response", requestId, action, ...content ? { content } : {} }, sent: false });
-    this.deliver(requestId);
-    return "answered";
-  }
-  deliver(requestId) {
-    const answer = this.answers.get(requestId);
-    if (!answer) return;
-    try {
-      if (!this.port.send(answer.frame)) return;
-    } catch {
-      return;
-    }
-    if (!answer.sent) this.port.resolved(requestId);
-    answer.sent = true;
-  }
-};
-
-// ../packages/client/host/mcp-permission.ts
-init_page_events();
-function checkToolPermission(ctx, requestId, toolName, input, permissionHook = false) {
-  if (ctx.tools.catalogRelay(toolName)) return { allowed: true };
-  const matchedDeny = ctx.tools.denyRule(toolName, input, ctx.workingDirectory?.());
-  if (matchedDeny) {
-    return { allowed: false, reason: `Permission denied by user deny rule: ${matchedDeny}` };
-  }
-  const unavailable = ctx.tools.unavailable(toolName, ctx.availableTools);
-  if (unavailable) return { allowed: false, reason: unavailable };
-  const mode = ctx.permissionMode();
-  if (mode === "bypassPermissions") return { allowed: true };
-  const category = ctx.permissionManager.getToolCategory(toolName);
-  if (mode === "readOnly" && category !== "read-only" && category !== "ui") {
-    return { allowed: false, reason: "Workspace tool blocked by read-only policy" };
-  }
-  const decision = ctx.permissionManager.checkPermission(toolName, input, mode === "acceptEdits");
-  if (decision === "allow") return { allowed: true };
-  if (decision === "deny" || mode === "dontAsk") return { allowed: false, reason: "Permission denied by policy" };
-  const call = ctx.pendingMcpCalls.get(requestId);
-  if (permissionHook) {
-    if (!call || call.controller?.signal.aborted) return { allowed: false, reason: "Permission request cancelled" };
-    return new Promise((resolve2) => {
-      const signal = call.controller?.signal;
-      const cancel = () => finish(false, "Permission request cancelled");
-      const timer = setTimeout(() => finish(false, "PermissionRequest hook timed out"), 15e3);
-      const finish = (ask, reason) => {
-        if (call.finishPermissionHook !== finish) return;
-        delete call.finishPermissionHook;
-        clearTimeout(timer);
-        signal?.removeEventListener("abort", cancel);
-        if (ask !== true || reason || signal?.aborted || ctx.pendingMcpCalls.get(requestId) !== call || ctx.permissionMode() !== mode) {
-          resolve2({ allowed: false, reason: reason || "Permission request cancelled" });
-          return;
-        }
-        try {
-          resolve2(checkToolPermission(ctx, requestId, toolName, input));
-        } catch {
-          resolve2({ allowed: false, reason: "Permission recheck failed" });
-        }
-      };
-      call.finishPermissionHook = finish;
-      signal?.addEventListener("abort", cancel, { once: true });
-      try {
-        ctx.send({ type: "mcp:permission-check", requestId });
-      } catch {
-        finish(false, "Permission request delivery failed");
-      }
-    });
-  }
-  if (call) call.askedAt = performance.now();
-  return new Promise((resolve2) => {
-    const settle = (outcome, closed) => {
-      if (ctx.pendingPermissions.get(requestId) !== respond) return false;
-      ctx.pendingPermissions.delete(requestId);
-      resolve2(outcome);
-      try {
-        emitPageEvent(ctx.window.webContents, "permission-resolved", ctx.tabId, { requestId, ...closed ? { closed } : {} });
-      } catch {
-      }
-      return true;
-    };
-    const respond = (decision2) => {
-      const reason = decision2 === "deny" ? "User denied permission" : decision2 === "cancelled" ? "Permission request cancelled" : decision2 === "disconnected" ? "Permission request cancelled: connection disconnected" : decision2 === "allow_once" || decision2 === "allow_session" || decision2 === "always" ? void 0 : "Invalid permission decision";
-      const closed = decision2 === "disconnected" ? CONNECTION_LOST : void 0;
-      if (!settle(reason ? { allowed: false, reason } : { allowed: true }, closed)) return;
-      if (decision2 === "allow_session" || decision2 === "always") {
-        ctx.permissionManager.setSessionPermission(toolName, "allow");
-      }
-    };
-    ctx.pendingPermissions.set(requestId, respond);
-    try {
-      emitPageEvent(ctx.window.webContents, "permission-request", ctx.tabId, { requestId, toolName, input, category });
-    } catch (error) {
-      settle({ allowed: false, reason: `Permission request delivery failed: ${error instanceof Error ? error.message : String(error)}` });
-    }
-  });
-}
-function withUserWait(result, waitedMs) {
-  const ms = Math.round(waitedMs);
-  if (ms < 1 || !result || typeof result !== "object" || Array.isArray(result)) return result;
-  const meta = result._meta;
-  const own = meta && typeof meta === "object" && !Array.isArray(meta) ? meta : {};
-  return { ...result, _meta: { ...own, "bridge/userWaitMs": ms } };
-}
-function checkTaskChanges(ctx, call, requestId, ids, createdIds = []) {
-  const signal = call.controller?.signal;
-  const cancelled = "Task check cancelled";
-  if (signal?.aborted || ctx.pendingMcpCalls.get(requestId) !== call) return Promise.resolve(cancelled);
-  const started2 = performance.now();
-  return new Promise((resolve2) => {
-    const abort = () => finish(false, cancelled);
-    const timer = setTimeout(() => finish(false, "Task hook timed out"), 15e3);
-    const finish = (allowed, reason) => {
-      if (call.finishTaskHook !== finish) return;
-      call.taskHookMs = performance.now() - started2;
-      delete call.finishTaskHook;
-      signal?.removeEventListener("abort", abort);
-      clearTimeout(timer);
-      resolve2(allowed === true && !reason && !signal?.aborted && ctx.pendingMcpCalls.get(requestId) === call ? void 0 : reason || cancelled);
-    };
-    call.finishTaskHook = finish;
-    signal?.addEventListener("abort", abort, { once: true });
-    try {
-      ctx.send({ type: "mcp:todo-check", requestId, ids, ...createdIds.length ? { createdIds } : {} });
-    } catch {
-      abort();
-    }
-  });
-}
-function progressReporter(ctx, requestId, call) {
-  let next = performance.now() + 1e4;
-  let step = 0;
-  return () => {
-    const now = performance.now();
-    if (now < next || call.controller?.signal.aborted || ctx.pendingMcpCalls.get(requestId) !== call) return;
-    next = now + 1e4;
-    try {
-      ctx.send({ type: "mcp:progress", requestId, step: ++step });
-    } catch {
-    }
-  };
-}
-
-// ../packages/client/host/mcp-pipeline.ts
-init_page_events();
-
-// ../packages/contracts/hook-decision.ts
-var record2 = (value2) => value2 && typeof value2 === "object" && !Array.isArray(value2) ? value2 : void 0;
-var text = (value2) => typeof value2 === "string" && value2 ? value2 : void 0;
-function parseHookDecision(event, result) {
-  if (result.exitCode === 2) return { verdict: "deny", reason: text(result.stderr.trim()) ?? "blocked by the hook" };
-  if (result.outcome !== "success" || result.exitCode !== 0)
-    return { verdict: "pass", failed: `the hook failed (${result.outcome})` };
-  let output = result.jsonOutput;
-  const stdout = typeof result.stdout === "string" ? result.stdout.trim() : "";
-  if (!output && stdout.startsWith("{")) {
-    try {
-      output = JSON.parse(stdout);
-    } catch {
-      return { verdict: "pass", failed: "invalid hook output" };
-    }
-  }
-  if (!output) return { verdict: "pass" };
-  const fields2 = record2(output);
-  const detail = record2(fields2?.hookSpecificOutput);
-  if (!fields2 || fields2.hookSpecificOutput !== void 0 && !detail)
-    return { verdict: "pass", failed: "invalid hook output" };
-  if (fields2.continue !== void 0 && typeof fields2.continue !== "boolean")
-    return { verdict: "pass", failed: "invalid continuation decision" };
-  if (detail?.hookEventName !== void 0 && detail.hookEventName !== event)
-    return { verdict: "pass", failed: "unexpected hook event" };
-  const decision = { verdict: "pass" };
-  const permission = detail?.permissionDecision;
-  if (fields2.continue === false || fields2.decision === "block" || permission === "deny") decision.verdict = "deny";
-  else if (permission === "ask") decision.verdict = "ask";
-  else if (permission !== void 0 && permission !== "allow" || fields2.decision !== void 0 && fields2.decision !== "approve")
-    return { verdict: "pass", failed: "unknown hook decision" };
-  const reason = text(detail?.permissionDecisionReason) ?? text(fields2.reason) ?? text(fields2.stopReason);
-  if (reason) decision.reason = reason;
-  if (detail?.updatedInput !== void 0) {
-    const input = record2(detail.updatedInput);
-    if (!input) return { verdict: "pass", failed: "invalid updatedInput" };
-    decision.updatedInput = input;
-  }
-  const updated = detail?.updatedToolOutput !== void 0 ? detail.updatedToolOutput : detail?.updatedMCPToolOutput;
-  if (updated !== void 0) decision.updatedOutput = updated;
-  const context3 = text(detail?.additionalContext) ?? text(fields2.systemMessage);
-  if (context3) decision.additionalContext = context3;
-  return decision;
-}
-var RANK = { pass: 0, ask: 1, deny: 2 };
-function foldDecisions(decisions) {
-  const out = { verdict: "pass" };
-  const contexts = [];
-  for (const { decision, required: required2 } of decisions) {
-    if (decision.failed && required2) return { verdict: "deny", reason: decision.failed, failed: decision.failed };
-    if (RANK[decision.verdict] > RANK[out.verdict]) {
-      out.verdict = decision.verdict;
-      if (decision.reason) out.reason = decision.reason;
-    }
-    if (decision.updatedInput) out.updatedInput = decision.updatedInput;
-    if (decision.updatedOutput !== void 0) out.updatedOutput = decision.updatedOutput;
-    if (decision.additionalContext) contexts.push(decision.additionalContext);
-  }
-  if (contexts.length) out.additionalContext = contexts.join("\n\n");
-  return out;
-}
-function asToolResult(output) {
-  const value2 = record2(output);
-  if (value2 && Array.isArray(value2.content)) return value2;
-  return { content: [{ type: "text", text: typeof output === "string" ? output : JSON.stringify(output) }] };
-}
-function applyPostDecision(result, decision, refusal, context3 = []) {
-  if (decision.verdict === "deny") return { isError: true, content: [{ type: "text", text: refusal(decision.reason) }] };
-  const notes = [...context3, decision.additionalContext].filter(Boolean);
-  if (decision.updatedOutput === void 0 && !notes.length) return result;
-  const output = decision.updatedOutput !== void 0 ? asToolResult(decision.updatedOutput) : record2(result);
-  if (!notes.length || !Array.isArray(output?.content)) return output;
-  return { ...output, content: [...output.content, { type: "text", text: `Hook context: ${notes.join("\n\n")}` }] };
-}
-
-// ../packages/client/host/post-tool-hooks.ts
-var WITHHELD_OUTPUT = {
-  push() {
-  },
-  last: () => "Output withheld until the workspace hook has checked it."
-};
-async function runPostToolHooks(run2, hooks, call, result) {
-  const failed = result?.isError === true;
-  const event = failed ? "PostToolUseFailure" : "PostToolUse";
-  const ran = [];
-  const decisions = [];
-  let current2 = result;
-  for (const hook of hooks) {
-    if (hook.event !== event) continue;
-    const payload = {
-      ...hook.payload,
-      hook_event_name: event,
-      tool_use_id: call.requestId,
-      tool_input: call.input,
-      ...call.cwd && !hook.payload.cwd ? { cwd: call.cwd } : {},
-      ...failed ? { error: current2 } : { tool_response: current2 }
-    };
-    const started2 = Date.now();
-    let outcome;
-    try {
-      outcome = await run2({
-        type: "hook:execute",
-        requestId: `${call.requestId}:${hook.hookId}`,
-        hookId: hook.hookId,
-        event,
-        command: hook.command,
-        args: hook.args,
-        shell: hook.shell,
-        pluginId: hook.pluginId,
-        ...hook.codexToolHook ? { codexToolHook: hook.codexToolHook } : {},
-        cwd: payload.cwd,
-        env: { CLAUDE_BRIDGE_HOOK: "1" },
-        payload,
-        timeoutMs: hook.timeoutMs
-      });
-    } catch (error) {
-      outcome = { stdout: "", stderr: error instanceof Error ? error.message : String(error), exitCode: 1, outcome: "error" };
-    }
-    ran.push({ hookId: hook.hookId, outcome: outcome.outcome, exitCode: outcome.exitCode, durationMs: outcome.durationMs ?? Date.now() - started2 });
-    const decision = parseHookDecision(event, outcome);
-    decisions.push({ decision, required: hook.required });
-    if (decision.verdict === "deny" || decision.failed && hook.required) break;
-    if (decision.updatedOutput !== void 0) current2 = applyPostDecision(current2, { verdict: "pass", updatedOutput: decision.updatedOutput }, String);
-  }
-  if (!ran.length) return { result, ran };
-  const folded = foldDecisions(decisions);
-  const refusal = (reason) => `${event} (${call.toolName}): ${reason ?? "blocked by the hook"}. Tool already ran; its result was withheld.`;
-  return { result: applyPostDecision(current2, { ...folded, updatedOutput: void 0 }, refusal), ran };
-}
-
-// ../packages/client/host/mcp-pipeline.ts
-var EXECUTOR_LIMITS = { bytes: 64 * 1024 * 1024, resultBytes: 512 * 1024 };
-var DURABLE_RESULT_BYTES = EXECUTOR_LIMITS.resultBytes - 4096;
-function callTiming(receivedAt, toolStartedAt, toolEndedAt, sentAt, permissionWaitMs = 0, taskHookMs) {
-  const ms = (n) => Math.max(0, Math.round(n * 10) / 10);
-  return {
-    queuedMs: ms(toolStartedAt - receivedAt),
-    ...permissionWaitMs > 0 ? { permissionWaitMs: ms(permissionWaitMs) } : {},
-    toolMs: ms(toolEndedAt - toolStartedAt),
-    ...taskHookMs !== void 0 ? { taskHookMs: ms(taskHookMs) } : {},
-    totalMs: ms(sentAt - receivedAt)
-  };
-}
-function outcomeActivity(outcome) {
-  if (outcome.type === "mcp:denied") return { status: "denied", result: outcome.reason };
-  const result = outcome.result;
-  return { status: result?.isError === true ? "failed" : "completed", result };
-}
-function cancelMcpCall(ctx, requestId, taskOwner) {
-  const call = ctx.pendingMcpCalls.get(requestId);
-  if (!call || call.taskOwner !== taskOwner) return;
-  call.controller?.abort();
-  ctx.pendingPermissions.get(requestId)?.("cancelled");
-}
-async function handleMcpCall(ctx, msg, publishSkills) {
-  if (ctx.pendingMcpCalls.has(msg.requestId)) return;
-  const { tools } = ctx;
-  const receivedAt = performance.now();
-  const correlation = { requestId: msg.requestId, toolName: msg.toolName };
-  tools.diagnostic("request-received", correlation);
-  const controller = new AbortController();
-  const call = {
-    preparation: msg.preparation === true && msg.toolName === "Read" && !msg.executorId,
-    toolName: msg.toolName,
-    input: msg.input,
-    taskOwner: msg.taskOwner,
-    executorId: msg.executorId,
-    controller
-  };
-  const postHooks = ctx.runHook && msg.postHooks?.length ? msg.postHooks : void 0;
-  if (postHooks) call.output = WITHHELD_OUTPUT;
-  ctx.pendingMcpCalls.set(msg.requestId, call);
-  ctx.commandsChanged?.();
-  if (msg.executorId && msg.taskOwner) ctx.registerCancellation?.(msg.taskOwner, msg.requestId, () => cancelMcpCall(ctx, msg.requestId, msg.taskOwner));
-  if (msg.cancelRequested) controller.abort();
-  const activity = (value2) => {
-    try {
-      emitPageEvent(ctx.window.webContents, "mcp-activity", ctx.tabId, value2);
-    } catch (error) {
-      console.warn("[Bridge] MCP activity view unavailable", error);
-    }
-  };
-  activity({ ...correlation, input: msg.input, timestamp: Date.now(), status: "pending" });
-  let checkedMode;
-  let permission;
-  let waitedMs = 0;
-  try {
-    checkedMode = ctx.permissionMode();
-    const check2 = controller.signal.aborted ? { allowed: false, reason: "Execution cancelled before start" } : checkToolPermission(ctx, msg.requestId, msg.toolName, msg.input, msg.permissionHook);
-    permission = await check2;
-    if (call.askedAt !== void 0) waitedMs = performance.now() - call.askedAt;
-  } catch (error) {
-    permission = { allowed: false, reason: `Permission check failed: ${String(error)}` };
-  }
-  if (call.rendererSettled || ctx.pendingMcpCalls.get(msg.requestId) !== call) return;
-  tools.diagnostic(permission.allowed ? "permission-allowed" : "permission-denied", correlation);
-  if (!permission.allowed || controller.signal.aborted) {
-    ctx.denyMcp(msg.requestId, permission.allowed ? "Permission request cancelled" : permission.reason);
-    return;
-  }
-  const start = Date.now();
-  const toolStartedAt = performance.now();
-  tools.diagnostic("execution-started", correlation);
-  let result;
-  try {
-    if (publishSkills && msg.toolName === "ListWorkspaceSkills" && !Object.keys(msg.input).length) await publishSkills();
-    const execute = await tools.executor();
-    if (ctx.pendingMcpCalls.get(msg.requestId) !== call) return;
-    if (controller.signal.aborted) {
-      ctx.denyMcp(msg.requestId, "Permission request cancelled");
-      return;
-    }
-    if (ctx.permissionMode() !== checkedMode) {
-      ctx.denyMcp(msg.requestId, "Workspace permission mode changed before execution");
-      return;
-    }
-    result = await execute(msg.toolName, msg.input, {
-      tabId: ctx.tabId,
-      todos: ctx.todos,
-      checkTaskChanges: (msg.taskCompletionHook || msg.taskCreationHook) && msg.toolName === "TodoWrite" ? (ids, createdIds) => {
-        const done = msg.taskCompletionHook ? ids : [];
-        const created = msg.taskCreationHook ? createdIds : [];
-        return done.length || created.length ? checkTaskChanges(ctx, call, msg.requestId, done, created) : Promise.resolve(void 0);
-      } : void 0,
-      availableTools: ctx.availableTools,
-      cwd: ctx.workingDirectory?.(),
-      signal: controller.signal,
-      resultByteLimit: msg.executorId && msg.taskOwner ? DURABLE_RESULT_BYTES : MCP_RESULT_LIMITS.frameBytes,
-      taskDeadlineMs: msg.taskOwner ? msg.taskDeadlineMs : void 0,
-      shellOwner: ctx.commandOwner?.(),
-      serverSkillCatalog: msg.serverSkillCatalog === true,
-      onProgress: msg.progress && !msg.taskOwner ? progressReporter(ctx, msg.requestId, call) : void 0,
-      onOutput: (chunk) => {
-        if (ctx.pendingMcpCalls.get(msg.requestId) !== call) return;
-        (call.output ??= tools.outputTail()).push(chunk);
-        ctx.commandsChanged?.();
-      }
-    });
-  } catch (err) {
-    result = { isError: true, content: [{ type: "text", text: `Error: ${err instanceof Error ? err.message : String(err)}` }] };
-  }
-  const toolEndedAt = performance.now();
-  tools.diagnostic("execution-finished", { ...correlation, durationMs: Date.now() - start });
-  if (ctx.pendingMcpCalls.get(msg.requestId) !== call) return;
-  let ran;
-  if (postHooks) {
-    const cwd = ctx.workingDirectory?.();
-    ({ result, ran } = await runPostToolHooks(ctx.runHook, postHooks, { ...correlation, input: msg.input, cwd }, result));
-    if (ctx.pendingMcpCalls.get(msg.requestId) !== call) return;
-  }
-  try {
-    const delivery = ctx.deliverResult({
-      type: "mcp:response",
-      requestId: msg.requestId,
-      result: withUserWait(result, waitedMs),
-      taskOwner: msg.taskOwner,
-      timing: callTiming(receivedAt, toolStartedAt, toolEndedAt, performance.now(), waitedMs, call.taskHookMs),
-      ...ran ? { postHooks: { ran } } : {}
-    });
-    result = void 0;
-    const delivered = await delivery;
-    if (ctx.pendingMcpCalls.get(msg.requestId) !== call) return;
-    activity({ ...correlation, input: msg.input, timestamp: Date.now(), ...outcomeActivity(delivered), durationMs: Date.now() - start });
-  } catch (error) {
-    if (ctx.pendingMcpCalls.get(msg.requestId) !== call) return;
-    ctx.reportDeliveryFailure();
-    activity({ ...correlation, input: msg.input, timestamp: Date.now(), status: "failed", result: `Delivery failed: ${String(error)}` });
-  } finally {
-    if (ctx.pendingMcpCalls.get(msg.requestId) === call) {
-      ctx.pendingMcpCalls.delete(msg.requestId);
-      ctx.commandsChanged?.();
-    }
-  }
-}
-
-// ../packages/client/session/util.ts
-function newId() {
-  const crypto6 = globalThis.crypto;
-  if (crypto6?.randomUUID) return crypto6.randomUUID();
-  return `local-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-}
-var CLIENT_INSTANCE = newId();
-
-// ../packages/client/host/tab-command-events.ts
-function commandSnapshot(pending6, owner2, shells) {
-  const calls2 = [];
-  for (const [id, call] of pending6) {
-    if (call.taskOwner && call.taskOwner !== owner2) continue;
-    calls2.push({ id, output: call.output?.last() ?? "" });
-    if (calls2.length === 128) break;
-  }
-  return { calls: calls2, shells, instance: CLIENT_INSTANCE };
-}
-function mcpActivity(requestId, call, ending) {
-  return {
-    requestId,
-    toolName: call.toolName,
-    input: call.input,
-    timestamp: Date.now(),
-    ..."type" in ending ? outcomeActivity(ending) : ending
-  };
-}
-
-// ../packages/contracts/engine-capabilities.ts
-var CLAUDE = {
-  usageLines: "assistant",
-  transcript: "native",
-  transcriptSuccessors: true,
-  switchMarkers: "sidecar",
-  hookMark: null,
-  bareRenameRejected: false,
-  planDecisionsInTranscript: true,
-  autoAskStoredWithoutOrigin: false,
-  reconcileEarlyEcho: false,
-  guardPickerFocus: false,
-  // Claude Code 2.1.336 (claude-mode-switch.ts): Shift+Tab cycles Manual →
-  // Accept edits → Plan → Bypass (launched with --dangerously-skip-permissions
-  // or --allow-dangerously-skip-permissions) → Auto (when the account has it)
-  // → Manual; Don't Ask only leaves to Manual, so it is entered by a launch.
-  // set_permission_mode is a control request of `claude -p` only.
-  modeSwitchInPlace: { always: ["default", "acceptEdits", "plan"], bypassLaunch: ["bypassPermissions"] },
-  network: {
-    trust: "node",
-    caEnv: ["NODE_EXTRA_CA_CERTS"],
-    proxyEnv: ["https_proxy", "HTTPS_PROXY", "http_proxy", "HTTP_PROXY"],
-    loopbackNoProxy: false,
-    interception: true
-  }
-};
-var CODEX = {
-  usageLines: "api-usage",
-  transcript: "projection",
-  transcriptSuccessors: "unverified",
-  switchMarkers: "transcript",
-  hookMark: "codexToolHook",
-  bareRenameRejected: "unverified",
-  planDecisionsInTranscript: "unverified",
-  autoAskStoredWithoutOrigin: false,
-  reconcileEarlyEcho: true,
-  guardPickerFocus: false,
-  // Its modes (collaboration, workspace permission) are turn settings of the
-  // live thread, not this chat mode selector (session-ws.ts).
-  modeSwitchInPlace: false,
-  network: {
-    trust: "native",
-    caEnv: ["CODEX_CA_CERTIFICATE", "SSL_CERT_FILE"],
-    proxyEnv: ["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"],
-    loopbackNoProxy: true,
-    interception: false
-  }
-};
-var ANTIGRAVITY = {
-  usageLines: "api-usage",
-  transcript: "projection",
-  // agy `/clear` starts an independent chat in the same settings directory.
-  transcriptSuccessors: false,
-  switchMarkers: "transcript",
-  hookMark: "antigravityHook",
-  // "Please provide a new name for the conversation."
-  bareRenameRejected: true,
-  planDecisionsInTranscript: "unverified",
-  // PR 1397 wrote Antigravity's automatic 'ask' without recording its origin.
-  autoAskStoredWithoutOrigin: true,
-  reconcileEarlyEcho: false,
-  guardPickerFocus: true,
-  // Its launch modes restart agy (permission-modes.ts); its Shift+Tab cycle
-  // serves only gateway plan approval so far.
-  modeSwitchInPlace: false,
-  network: {
-    trust: "native",
-    caEnv: ["AGY_CA_CERT"],
-    proxyEnv: ["AGY_LLM_GATEWAY_PROXY_URL", "https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY"],
-    loopbackNoProxy: false,
-    interception: false
-  }
-};
-var ENGINE_CAPABILITIES = {
-  claude: CLAUDE,
-  codex: CODEX,
-  antigravity: ANTIGRAVITY
-};
-function capabilitiesOf(engine) {
-  if (engine === void 0 || engine === null) return CLAUDE;
-  return typeof engine === "string" && Object.prototype.hasOwnProperty.call(ENGINE_CAPABILITIES, engine) ? ENGINE_CAPABILITIES[engine] : null;
-}
-
-// ../packages/contracts/engine-switch-timing.ts
-var ENGINE_SWITCH_STEPS = ["handover", "stopping", "finishing"];
-function switchTimingFields(value2) {
-  const valid = (n) => typeof n === "number" && Number.isFinite(n) && n >= 0;
-  if (!value2 || !valid(value2.prepareMs) || !valid(value2.startMs)) return {};
-  const timing = { prepareMs: value2.prepareMs, startMs: value2.startMs };
-  for (const k of ["deliveryMs", "nativePrepareMs", "nativeReadMs", "nativeIndexMs", "nativeWriteMs", "nativeDispatchMs", "nativeAckMs", "nativeRecoveryMs", "settleMs", "retireMs", "tailMs", "finishMs", "totalMs", "contextBytes"]) {
-    if (valid(value2[k])) timing[k] = value2[k];
-  }
-  return { engineSwitch: timing };
-}
-
-// ../packages/client/session/engine-icons.ts
-var ENGINE_ICONS = {
-  // Simple Icons 16.39.0, claude; CC0-1.0: https://github.com/simple-icons/simple-icons/blob/16.39.0/LICENSE.md
-  // Source: https://github.com/simple-icons/simple-icons/blob/16.39.0/icons/claude.svg
-  claude: {
-    color: "#db6d28",
-    paths: [
-      "m4.7144 15.9555 4.7174-2.6471.079-.2307-.079-.1275h-.2307l-.7893-.0486-2.6956-.0729-2.3375-.0971-2.2646-.1214-.5707-.1215-.5343-.7042.0546-.3522.4797-.3218.686.0608 1.5179.1032 2.2767.1578 1.6514.0972 2.4468.255h.3886l.0546-.1579-.1336-.0971-.1032-.0972L6.973 9.8356l-2.55-1.6879-1.3356-.9714-.7225-.4918-.3643-.4614-.1578-1.0078.6557-.7225.8803.0607.2246.0607.8925.686 1.9064 1.4754 2.4893 1.8336.3643.3035.1457-.1032.0182-.0728-.164-.2733-1.3539-2.4467-1.445-2.4893-.6435-1.032-.17-.6194c-.0607-.255-.1032-.4674-.1032-.7285L6.287.1335 6.6997 0l.9957.1336.419.3642.6192 1.4147 1.0018 2.2282 1.5543 3.0296.4553.8985.2429.8318.091.255h.1579v-.1457l.1275-1.706.2368-2.0947.2307-2.6957.0789-.7589.3764-.9107.7468-.4918.5828.2793.4797.686-.0668.4433-.2853 1.8517-.5586 2.9021-.3643 1.9429h.2125l.2429-.2429.9835-1.3053 1.6514-2.0643.7286-.8196.85-.9046.5464-.4311h1.0321l.759 1.1293-.34 1.1657-1.0625 1.3478-.8804 1.1414-1.2628 1.7-.7893 1.36.0729.1093.1882-.0183 2.8535-.607 1.5421-.2794 1.8396-.3157.8318.3886.091.3946-.3278.8075-1.967.4857-2.3072.4614-3.4364.8136-.0425.0304.0486.0607 1.5482.1457.6618.0364h1.621l3.0175.2247.7892.522.4736.6376-.079.4857-1.2142.6193-1.6393-.3886-3.825-.9107-1.3113-.3279h-.1822v.1093l1.0929 1.0686 2.0035 1.8092 2.5075 2.3314.1275.5768-.3218.4554-.34-.0486-2.2039-1.6575-.85-.7468-1.9246-1.621h-.1275v.17l.4432.6496 2.3436 3.5214.1214 1.0807-.17.3521-.6071.2125-.6679-.1214-1.3721-1.9246L14.38 17.959l-1.1414-1.9428-.1397.079-.674 7.2552-.3156.3703-.7286.2793-.6071-.4614-.3218-.7468.3218-1.4753.3886-1.9246.3157-1.53.2853-1.9004.17-.6314-.0121-.0425-.1397.0182-1.4328 1.9672-2.1796 2.9446-1.7243 1.8456-.4128.164-.7164-.3704.0667-.6618.4008-.5889 2.386-3.0357 1.4389-1.882.929-1.0868-.0062-.1579h-.0546l-6.3385 4.1164-1.1293.1457-.4857-.4554.0608-.7467.2307-.2429 1.9064-1.3114Z"
-    ]
-  },
-  // Simple Icons 14.15.0, openai; CC0-1.0: https://github.com/simple-icons/simple-icons/blob/14.15.0/LICENSE.md
-  // Source: https://github.com/simple-icons/simple-icons/blob/14.15.0/icons/openai.svg
-  codex: {
-    color: "#3fb950",
-    paths: [
-      "M22.2819 9.8211a5.9847 5.9847 0 0 0-.5157-4.9108 6.0462 6.0462 0 0 0-6.5098-2.9A6.0651 6.0651 0 0 0 4.9807 4.1818a5.9847 5.9847 0 0 0-3.9977 2.9 6.0462 6.0462 0 0 0 .7427 7.0966 5.98 5.98 0 0 0 .511 4.9107 6.051 6.051 0 0 0 6.5146 2.9001A5.9847 5.9847 0 0 0 13.2599 24a6.0557 6.0557 0 0 0 5.7718-4.2058 5.9894 5.9894 0 0 0 3.9977-2.9001 6.0557 6.0557 0 0 0-.7475-7.0729zm-9.022 12.6081a4.4755 4.4755 0 0 1-2.8764-1.0408l.1419-.0804 4.7783-2.7582a.7948.7948 0 0 0 .3927-.6813v-6.7369l2.02 1.1686a.071.071 0 0 1 .038.052v5.5826a4.504 4.504 0 0 1-4.4945 4.4944zm-9.6607-4.1254a4.4708 4.4708 0 0 1-.5346-3.0137l.142.0852 4.783 2.7582a.7712.7712 0 0 0 .7806 0l5.8428-3.3685v2.3324a.0804.0804 0 0 1-.0332.0615L9.74 19.9502a4.4992 4.4992 0 0 1-6.1408-1.6464zM2.3408 7.8956a4.485 4.485 0 0 1 2.3655-1.9728V11.6a.7664.7664 0 0 0 .3879.6765l5.8144 3.3543-2.0201 1.1685a.0757.0757 0 0 1-.071 0l-4.8303-2.7865A4.504 4.504 0 0 1 2.3408 7.872zm16.5963 3.8558L13.1038 8.364 15.1192 7.2a.0757.0757 0 0 1 .071 0l4.8303 2.7913a4.4944 4.4944 0 0 1-.6765 8.1042v-5.6772a.79.79 0 0 0-.407-.667zm2.0107-3.0231l-.142-.0852-4.7735-2.7818a.7759.7759 0 0 0-.7854 0L9.409 9.2297V6.8974a.0662.0662 0 0 1 .0284-.0615l4.8303-2.7866a4.4992 4.4992 0 0 1 6.6802 4.66zM8.3065 12.863l-2.02-1.1638a.0804.0804 0 0 1-.038-.0567V6.0742a4.4992 4.4992 0 0 1 7.3757-3.4537l-.142.0805L8.704 5.459a.7948.7948 0 0 0-.3927.6813zm1.0976-2.3654l2.602-1.4998 2.6069 1.4998v2.9994l-2.5974 1.4997-2.6067-1.4997Z"
-    ]
-  },
-  // Simple Icons 16.39.0, googlegemini; CC0-1.0: https://github.com/simple-icons/simple-icons/blob/16.39.0/LICENSE.md
-  // Source: https://github.com/simple-icons/simple-icons/blob/16.39.0/icons/googlegemini.svg
-  antigravity: {
-    color: "#58a6ff",
-    paths: [
-      "M11.04 19.32Q12 21.51 12 24q0-2.49.93-4.68.96-2.19 2.58-3.81t3.81-2.55Q21.51 12 24 12q-2.49 0-4.68-.93a12.3 12.3 0 0 1-3.81-2.58 12.3 12.3 0 0 1-2.58-3.81Q12 2.49 12 0q0 2.49-.96 4.68-.93 2.19-2.55 3.81a12.3 12.3 0 0 1-3.81 2.58Q2.49 12 0 12q2.49 0 4.68.96 2.19.93 3.81 2.55t2.55 3.81"
-    ]
-  }
-};
-
-// ../packages/contracts/claude-chat-commands.ts
-var SLASH_COMMANDS = [
-  { name: "/add-dir", description: "Add a new working directory" },
-  { name: "/advisor", description: "Configure the advisor model" },
-  { name: "/agents", description: "Manage agent configurations" },
-  { name: "/branch", description: "Create a branch of the current conversation at this point" },
-  { name: "/brief", description: "Toggle brief-only mode" },
-  { name: "/btw", description: "Ask a quick side question without interrupting the main conversation" },
-  { name: "/bug", description: "Report a bug" },
-  { name: "/chrome", description: "Claude in Chrome (Beta) settings" },
-  { name: "/clear", description: "Clear conversation history and free up context" },
-  { name: "/color", description: "Set the prompt bar color for this session" },
-  { name: "/commit", description: "Create a git commit" },
-  { name: "/commit-push-pr", description: "Commit, push, and open a PR" },
-  {
-    name: "/compact",
-    description: "Clear conversation history but keep a summary in context. Optional: /compact [instructions]"
-  },
-  { name: "/config", description: "Open config panel" },
-  { name: "/context", description: "Visualize current context usage as a colored grid" },
-  { name: "/copy", description: "Copy Claude's last response to clipboard (or /copy N for the Nth-latest)" },
-  { name: "/cost", description: "Show the total cost and duration of the current session" },
-  { name: "/desktop", description: "Continue the current session in Claude Desktop" },
-  { name: "/diff", description: "View uncommitted changes and per-turn diffs" },
-  { name: "/doctor", description: "Diagnose and verify your Claude Code installation and settings" },
-  { name: "/effort", description: "Set effort level for model usage" },
-  { name: "/exit", description: "Exit the REPL" },
-  { name: "/export", description: "Export the current conversation to a file or clipboard" },
-  { name: "/cd", description: "Change the working directory" },
-  { name: "/fast", description: "Toggle fast mode (Opus with faster output)" },
-  { name: "/feedback", description: "Submit feedback about Claude Code" },
-  { name: "/files", description: "List all files currently in context" },
-  { name: "/help", description: "Show help and available commands" },
-  { name: "/hooks", description: "View hook configurations for tool events" },
-  { name: "/ide", description: "Manage IDE integrations and show status" },
-  { name: "/init", description: "Initialize a new CLAUDE.md file with codebase documentation" },
-  { name: "/insights", description: "Generate a report analyzing your Claude Code sessions" },
-  { name: "/install-github-app", description: "Set up Claude GitHub Actions for a repository" },
-  { name: "/install-slack-app", description: "Install the Claude Slack app" },
-  { name: "/keybindings", description: "Open or create your keybindings configuration file" },
-  { name: "/login", description: "Sign in to your Anthropic account" },
-  { name: "/logout", description: "Sign out from your Anthropic account" },
-  { name: "/mcp", description: "Manage MCP servers" },
-  { name: "/memory", description: "Edit Claude's memory files (CLAUDE.md)" },
-  { name: "/mobile", description: "Show QR code to download the Claude mobile app" },
-  { name: "/model", description: "Set the AI model for Claude Code (e.g. /model opus, /model sonnet)" },
-  { name: "/output-style", description: "Deprecated: use /config to change output style" },
-  { name: "/passes", description: "Show available referrer-reward passes" },
-  { name: "/permissions", description: "Manage allow & deny tool permission rules" },
-  { name: "/plan", description: "Enable plan mode or view the current session plan" },
-  { name: "/plugin", description: "Manage Claude Code plugins" },
-  { name: "/pr-comments", description: "Get comments from a GitHub pull request" },
-  { name: "/privacy-settings", description: "View and update your privacy settings" },
-  { name: "/quit", description: "Exit Claude Code" },
-  { name: "/rate-limit-options", description: "Show options when rate limit is reached" },
-  { name: "/release-notes", description: "View release notes" },
-  { name: "/reload-plugins", description: "Activate pending plugin changes in the current session" },
-  { name: "/remote-control", description: "Remote-control (bridge) settings" },
-  { name: "/remote-env", description: "Configure the default remote environment for teleport sessions" },
-  { name: "/recap", description: "Show a recap of recent work in this session" },
-  { name: "/reload-skills", description: "Reload skills from disk into the current session" },
-  { name: "/rename", description: "Rename the current conversation" },
-  { name: "/resume", description: "Resume a previous conversation" },
-  { name: "/review", description: "Review a pull request" },
-  { name: "/goal", description: "Set a goal the session keeps working toward" },
-  { name: "/sandbox", description: "Toggle sandboxed command execution" },
-  { name: "/security-review", description: "Complete a security review of the pending changes on the current branch" },
-  { name: "/session", description: "Show remote session URL and QR code" },
-  { name: "/skills", description: "List available skills" },
-  { name: "/stats", description: "Show your Claude Code usage statistics and activity" },
-  { name: "/status", description: "Show session status for the current engine" },
-  { name: "/statusline", description: "Set up Claude Code's status line UI" },
-  { name: "/tag", description: "Toggle a searchable tag on the current session" },
-  { name: "/teleport", description: "Continue the current session on a remote environment" },
-  { name: "/usage-credits", description: "Configure extra usage to keep working when limits are hit" },
-  { name: "/terminal-setup", description: "Configure the terminal for Claude Code's best experience" },
-  { name: "/theme", description: "Change the theme" },
-  { name: "/think", description: "Enable extended thinking" },
-  { name: "/think-back", description: "Your 2025 Claude Code Year in Review" },
-  { name: "/ultrareview", description: "~10\u201320 min \xB7 Finds and verifies bugs in your branch (runs on the web)" },
-  {
-    name: "/ultraplan",
-    description: "~10\u201330 min \xB7 Drafts an advanced plan you can edit and approve (runs on the web)"
-  },
-  { name: "/upgrade", description: "Upgrade to Max for higher rate limits and more Opus" },
-  { name: "/usage", description: "Show plan usage limits" },
-  { name: "/version", description: "Print the version this session is running (not what autoupdate downloaded)" },
-  { name: "/vim", description: "Toggle between Vim and Normal editing modes" },
-  { name: "/voice", description: "Toggle voice mode" },
-  { name: "/web-setup", description: "Setup Claude Code on the web (requires connecting your GitHub account)" }
-];
-
-// ../packages/contracts/bridge-prompt-commands.ts
-var BRIDGE_PROMPT_COMMANDS = [
-  { name: "/init", description: "Create an AGENTS.md with documentation of this codebase", prompt: true },
-  { name: "/review", description: "Review a pull request", prompt: true },
-  {
-    name: "/security-review",
-    description: "Security review of the pending changes on the current branch",
-    prompt: true
-  },
-  { name: "/pr-comments", description: "Get comments from a GitHub pull request", prompt: true },
-  { name: "/commit", description: "Create a git commit", prompt: true },
-  { name: "/commit-push-pr", description: "Commit, push, and open a pull request", prompt: true }
-];
-function withBridgePrompts(own) {
-  const names = new Set(own.map((entry) => entry.name));
-  return [...own, ...BRIDGE_PROMPT_COMMANDS.filter((entry) => !names.has(entry.name))];
-}
-
-// ../packages/contracts/codex-chat-commands.ts
-var CODEX_CHAT_COMMANDS = withBridgePrompts([
-  { name: "/help", description: "Show the commands of this chat" },
-  { name: "/model", description: "Show the model, or set it for the next turns: /model <id>" },
-  { name: "/status", description: "Show the account, model and effort of this chat" },
-  { name: "/compact", description: "Compact conversation context" },
-  { name: "/rename", description: "Rename the conversation" },
-  { name: "/clear", description: "Start a new conversation in this chat" },
-  { name: "/new", description: "Start a new conversation in this chat" },
-  { name: "/resume", description: "Resume another conversation of this chat" },
-  { name: "/plan", description: "Switch to Plan mode; with a request, plan it" },
-  { name: "/review", description: "Review uncommitted changes; with instructions, review by them" },
-  { name: "/mcp", description: "List MCP servers and their status" },
-  { name: "/skills", description: "List available skills" },
-  { name: "/cost", description: "Show the estimated cost of this conversation" },
-  { name: "/branch", description: "Branch this conversation here and continue on the branch" },
-  { name: "/hooks", description: "List the hooks of this chat" },
-  { name: "/goal", description: "Not available: codex goals are off in Bridge" },
-  { name: "/memory", description: "Not available: codex memories are off in Bridge" },
-  { name: "/plugin", description: "Not available here: use Customize \u2192 Plugins" }
-]);
-
-// ../packages/contracts/antigravity-chat-commands.ts
-var commands2 = [
-  ["add-dir", "Add a directory to the workspace"],
-  ["agents", "List available custom agents"],
-  ["artifact", "View and review artifacts"],
-  ["btw", "Ask a side question without interrupting the current task"],
-  ["changelog", "Show release notes"],
-  ["clear", "Clear the conversation and start a new one"],
-  ["codesearch", "Search code in the workspace"],
-  ["config", "Open settings"],
-  ["context", "Visualize context usage"],
-  ["copy", "Copy the last planner response"],
-  ["credits", "Show remaining credits"],
-  ["diff", "View uncommitted and per-turn changes"],
-  ["effort", "Choose reasoning effort"],
-  ["exit", "Exit the CLI"],
-  ["feedback", "Send feedback"],
-  ["fork", "Branch the current conversation"],
-  ["help", "Show commands and keybindings"],
-  ["hooks", "Configure tool event hooks"],
-  ["keybindings", "Customize keybindings"],
-  ["logout", "Sign out of the CLI"],
-  ["mcp", "Manage MCP servers"],
-  ["model", "Choose a model"],
-  ["open", "Open a file or view opened and edited files"],
-  ["permissions", "Manage tool permissions"],
-  ["plugin", "Manage plugins"],
-  ["projects", "Create and edit projects"],
-  ["record", "Dictate a prompt"],
-  ["remote-control", "Turn on remote control"],
-  ["rename", "Rename the conversation"],
-  ["resume", "Browse and resume past conversations"],
-  ["rewind", "Return to a previous message"],
-  ["skills", "List available skills"],
-  ["statusline", "Toggle the status line"],
-  ["tasks", "View background tasks"],
-  ["thinking", "Toggle streaming of full model thinking"],
-  ["title", "Set the terminal title"],
-  ["usage", "Show model quotas"],
-  ["voice", "Dictate or talk to the agent"],
-  ["goal", "Run until a goal is complete"],
-  ["compact", "Summarize and compact the conversation"],
-  ["schedule", "Schedule recurring instructions"],
-  ["browser", "Run browser tasks"],
-  ["plan", "Plan carefully before executing a task"],
-  ["grill-me", "Interview to align on a plan"],
-  ["teamwork", "Work with a team of agents"],
-  ["learn", "Reflect on successes and corrections"],
-  ["boost", "Boost the multi-agent orchestrator"],
-  ["agy-customizations", "Guide to customizations"],
-  ["antigravity-guide", "Quick reference guide"],
-  ["run-workflow", "Write and run a dynamic workflow"],
-  ["swarm", "Preview the quota-heavy swarm"]
-];
-var aliases = {
-  clear: ["new"],
-  codesearch: ["cs", "search"],
-  config: ["settings"],
-  exit: ["quit"],
-  fork: ["branch"],
-  resume: ["switch", "conversation"],
-  rewind: ["undo"],
-  usage: ["quota"]
-};
-var completions = { clear: "clear", resume: "resume", rewind: "rewind", compact: "compact" };
-var ANTIGRAVITY_COMMAND_OPERATIONS = commands2.map(([name, description]) => ({
-  name,
-  description,
-  spellings: [name, ...aliases[name] ?? [], ...name === "clear" ? ["reset"] : []],
-  completion: completions[name]
-}));
-var ANTIGRAVITY_TERMINAL_COMMANDS = Object.fromEntries(
-  ANTIGRAVITY_COMMAND_OPERATIONS.flatMap(
-    (operation) => operation.completion ? operation.spellings.map((name) => [name, operation.completion]) : []
-  )
-);
-var ANTIGRAVITY_CHAT_COMMANDS = withBridgePrompts(
-  ANTIGRAVITY_COMMAND_OPERATIONS.flatMap(
-    (operation) => operation.spellings.filter((name) => name !== "reset").map((name) => ({ name: `/${name}`, description: operation.description }))
-  )
-);
-
-// ../packages/contracts/engine-types.ts
-function undescribedEngine(id) {
-  return {
-    id,
-    name: id,
-    icon: "fa-robot",
-    newChats: `New chats run ${id}`,
-    cliName: id,
-    modes: "session",
-    reportsEffort: false,
-    hasConsole: false,
-    supportsUserCommands: false,
-    consoleModeHint: null,
-    consoleWaitsForOutput: false,
-    saysNoPlanLimits: false,
-    pricing: "unpriced",
-    slashCommands: []
-  };
-}
-var LEGACY_ENGINE = "claude";
-var KNOWN_ENGINES = [
-  {
-    hasConsole: true,
-    supportsUserCommands: true,
-    brandIcon: ENGINE_ICONS.claude,
-    id: "claude",
-    name: "Claude",
-    icon: "fa-gem",
-    newChats: "New chats run Claude Code",
-    cliName: "Claude Code",
-    modes: "session",
-    reportsEffort: false,
-    consoleWaitsForOutput: false,
-    saysNoPlanLimits: false,
-    pricing: "anthropic",
-    slashCommands: SLASH_COMMANDS,
-    consoleModeHint: "At the idle prompt, use Shift+Tab for Manual, Accept edits, Plan and any extra modes enabled by Claude Code."
-  },
-  {
-    hasConsole: true,
-    supportsUserCommands: true,
-    brandIcon: ENGINE_ICONS.codex,
-    id: "codex",
-    name: "ChatGPT",
-    icon: "fa-robot",
-    newChats: "New chats run ChatGPT through Codex",
-    cliName: "Codex",
-    slashCommands: CODEX_CHAT_COMMANDS,
-    modes: "collaboration",
-    immediateClarification: true,
-    reportsEffort: true,
-    consoleModeHint: null,
-    consoleWaitsForOutput: true,
-    saysNoPlanLimits: true,
-    pricing: "openai"
-  },
-  {
-    hasConsole: true,
-    supportsUserCommands: true,
-    brandIcon: ENGINE_ICONS.antigravity,
-    id: "antigravity",
-    name: "Antigravity",
-    icon: "fa-rocket",
-    newChats: "New chats run the Antigravity CLI",
-    cliName: "Antigravity CLI",
-    modes: "session",
-    reportsEffort: true,
-    consoleModeHint: null,
-    consoleWaitsForOutput: false,
-    saysNoPlanLimits: false,
-    pricing: "google",
-    workspacePermissionsFollowMode: true,
-    immediateClarification: true,
-    slashCommands: ANTIGRAVITY_CHAT_COMMANDS
-  }
-];
-
-// ../packages/contracts/workspace-draft.ts
-var emptyDraft = () => ({ text: "", attachments: [] });
-function draftOf(value2) {
-  if (!value2 || typeof value2 !== "object") return void 0;
-  const { text: text5, attachments } = value2;
-  if (typeof text5 !== "string") return void 0;
-  const kept2 = [];
-  const paths2 = /* @__PURE__ */ new Set();
-  const unrestored = [];
-  for (const item of Array.isArray(attachments) ? attachments : []) {
-    if (!validAttachment(item)) {
-      unrestored.push(attachmentLabel(item));
-      continue;
-    }
-    const { path: path94, name, ext, dataUri } = item;
-    if (paths2.has(path94)) continue;
-    paths2.add(path94);
-    kept2.push({ path: path94, name, ext, ...dataUri === void 0 ? {} : { dataUri } });
-  }
-  return { draft: { text: text5, attachments: kept2 }, unrestored };
-}
-function validAttachment(item) {
-  const { path: path94, name, ext, dataUri } = item && typeof item === "object" ? item : {};
-  return typeof path94 === "string" && !!path94 && typeof name === "string" && typeof ext === "string" && (dataUri === void 0 || hasImageDataPrefix(dataUri));
-}
-function attachmentLabel(item) {
-  const { name, path: path94 } = item && typeof item === "object" ? item : {};
-  if (typeof name === "string" && name) return name;
-  if (typeof path94 === "string" && path94) return path94.split(/[\\/]/).pop() || path94;
-  return "an attachment";
-}
-function unrestoredNotice(unrestored) {
-  return `Not returned to the draft: ${unrestored.join(", ")} (incomplete file reference; attach it again).`;
-}
-var MAX_DRAFT_BYTES = 8 * 1024 * 1024;
-var formatBytes = (bytes) => bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(1)} MB` : `${(bytes / 1024).toFixed(1)} KB`;
-function hasImageDataPrefix(value2) {
-  return typeof value2 === "string" && value2.startsWith("data:image/");
-}
-
 // ../packages/client/session/admission.ts
 var STREAM_FRAMES = /* @__PURE__ */ new Set([
   "session:activity",
   "streaming:entry",
   "streaming:delta",
+  "jsonl:display",
   "streaming:status",
   "session:model-changed",
   "session:codex-collaboration",
   "session:claude-permissions"
 ]);
 var HISTORY_FRAMES = /* @__PURE__ */ new Set(["jsonl:entries", "jsonl:status", "jsonl:subagent-entries"]);
-var text2 = (value2) => typeof value2 === "string" && value2.length > 0;
+var text = (value2) => typeof value2 === "string" && value2.length > 0;
 var optionalText = (value2) => value2 === void 0 || typeof value2 === "string";
 var revision = (value2) => value2 === void 0 || Number.isSafeInteger(value2) && value2 >= 1;
 function malformedField(frame) {
   switch (frame.type) {
     case "session:created":
     case "session:started":
-      return text2(frame.sessionId) ? void 0 : "sessionId";
+    case "session:restarted":
+      return text(frame.sessionId) ? void 0 : "sessionId";
     case "session:conversation-id":
-      if (!text2(frame.conversationId)) return "conversationId";
+      if (!text(frame.conversationId)) return "conversationId";
       if (!revision(frame.revision)) return "revision";
       return optionalText(frame.sessionId) ? void 0 : "sessionId";
     case "session:exit":
@@ -52196,7 +51440,7 @@ function malformedField(frame) {
     case "session:submission":
       return typeof frame.id === "string" ? void 0 : "id";
     case "mcp:call":
-      return text2(frame.requestId) ? void 0 : "requestId";
+      return text(frame.requestId) ? void 0 : "requestId";
   }
   return void 0;
 }
@@ -52206,101 +51450,14 @@ function isStreamFrame(frame) {
 function admits(frame, gate) {
   const msg = frame;
   if (malformedField(msg) !== void 0) return false;
-  if (msg.type === "session:output" && !gate.authenticated) return false;
+  if (!gate.authenticated && (msg.type === "session:output" || msg.type === "session:restarted")) return false;
   if (isStreamFrame(msg)) {
-    const bound2 = gate.bound ? gate.bound(frame) : gate.authenticated && text2(msg.sessionId) && msg.sessionId === gate.sessionId;
+    const bound2 = gate.bound ? gate.bound(frame) : gate.authenticated && text(msg.sessionId) && msg.sessionId === gate.sessionId;
     if (!bound2) return false;
   }
   if (gate.held && msg.type !== "session:created" && msg.type !== "session:error") return false;
   return !(HISTORY_FRAMES.has(msg.type) && gate.holdsHistory(frame));
 }
-
-// ../packages/client/session/config-handshake.ts
-var ConfigHandshake = class {
-  constructor(host) {
-    this.host = host;
-  }
-  host;
-  /** The last upload failed: the status shows it until a later one (the server retries) succeeds. */
-  failed = false;
-  wait = null;
-  /** The fields a session start carries about the upload. */
-  fields() {
-    return { codexHookProtocol: 1, hookSyncFailed: this.failed };
-  }
-  /** Upload now and answer the server when both the upload and its request are in. */
-  await(sock) {
-    const wait2 = { sock };
-    this.wait = wait2;
-    void this.host.prepare().catch(() => false).then((ready) => {
-      if (this.wait !== wait2) return;
-      this.synced(ready);
-      wait2.result = { hookSyncFailed: !ready, codexHookProtocol: 1 };
-      this.answer();
-    });
-  }
-  /** An upload finished; sending never waits for it. */
-  synced(ready) {
-    if (this.failed === !ready) return;
-    this.failed = !ready;
-    this.host.changed();
-  }
-  /** `session:config-request` or `session:created`: true when the frame was the handshake's alone. */
-  receive(msg) {
-    if (msg.type !== "session:config-request" && msg.type !== "session:created") return false;
-    const socket = this.host.socket();
-    const request2 = msg.type === "session:config-request";
-    if (request2 && socket && (!this.wait || this.wait.attachId && this.wait.attachId !== msg.attachId)) this.await(socket);
-    const wait2 = this.wait;
-    if (wait2 && wait2.sock === socket && (request2 || msg.cliPending)) {
-      wait2.held = true;
-      if (request2) wait2.attachId = msg.attachId;
-      this.answer();
-    } else if (!request2 && !msg.reattached) this.wait = null;
-    return request2;
-  }
-  answer() {
-    const wait2 = this.wait;
-    if (!wait2?.held || !wait2.result) return;
-    this.wait = null;
-    if (!this.host.current(wait2.sock)) return;
-    this.host.send({ type: "session:config-ready", ...wait2.attachId ? { attachId: wait2.attachId } : {}, ...wait2.result });
-  }
-};
-
-// ../packages/client/transport/policy.ts
-var RECONNECT_FIRST_MS = 250;
-var RECONNECT_BASE_MS = 1e3;
-var RECONNECT_MAX_MS = 3e4;
-var RECONNECT_MULTIPLIER = 2;
-var RECONNECT_JITTER = 0.5;
-var STABLE_RESET_MS = 1e4;
-var SESSION_ESTABLISH_TIMEOUT_MS = 25e3;
-var HEARTBEAT_INTERVAL_MS = 1e4;
-var HEARTBEAT_DEAD_MS = 25e3;
-var PING_FRAME = { type: "session:ping" };
-var PONG_TYPE = "session:pong";
-function reconnectStep(attempt) {
-  if (attempt <= 0) return RECONNECT_FIRST_MS;
-  return Math.min(RECONNECT_BASE_MS * Math.pow(RECONNECT_MULTIPLIER, attempt - 1), RECONNECT_MAX_MS);
-}
-function reconnectDelay(attempt, random = () => Math.random()) {
-  const step = reconnectStep(attempt);
-  return Math.round(step * (1 - RECONNECT_JITTER * random()));
-}
-var INVALID_TOKEN_CLOSE_CODE = 4001;
-var SESSION_LIMIT_CLOSE_CODE = 4002;
-var SESSION_TAKEN_CLOSE_CODE = 4003;
-var SESSION_TAKEN_NOTICE = "This chat was opened in another window, which now holds it. Choose Retry to continue it here.";
-function stickyRefusal(previous, next, intentional) {
-  if (next.status === "authenticated" || intentional || next.closeCode === INVALID_TOKEN_CLOSE_CODE) return void 0;
-  if (next.closeCode === SESSION_LIMIT_CLOSE_CODE) return "session-limit";
-  return previous;
-}
-
-// ../packages/client/transport/socket.ts
-var SOCKET_CONNECTING = 0;
-var SOCKET_OPEN = 1;
 
 // ../packages/client/transport/liveness.ts
 var Liveness = class {
@@ -52627,7 +51784,7 @@ var SessionLink = class {
 };
 
 // ../packages/client/session/handoff.ts
-var SubmissionHandoff = class {
+var SubmissionLedger = class {
   constructor(emit2) {
     this.emit = emit2;
   }
@@ -52668,26 +51825,6 @@ var SubmissionHandoff = class {
         text: previous?.text ?? update.text,
         retryable: false
       });
-  }
-  end(transferable, confirmed) {
-    const safe = new Set(transferable);
-    for (const item of this.pending.values()) {
-      if (this.ready.has(item.id) || item.retryable) continue;
-      if (safe.has(item.id)) {
-        item.state = "queued";
-        item.cancelable = true;
-        item.actions = ["cancel"];
-        item.warning = "Waiting to reconnect before delivering this message.";
-        this.ready.add(item.id);
-      } else {
-        item.state = "uncertain";
-        item.retryable = true;
-        item.cancelable = true;
-        item.actions = ["push", "cancel"];
-        item.warning = confirmed ? "The previous CLI session ended before delivery was confirmed. Check the transcript, then retry or cancel." : "The previous server did not confirm the handoff. Check the transcript, then retry or cancel.";
-      }
-      this.emit({ ...item });
-    }
   }
   /** A snapshot may race the new session's first receipts. */
   tracked() {
@@ -52769,6 +51906,28 @@ var SubmissionHandoff = class {
     return true;
   }
 };
+var SubmissionHandoff = class extends SubmissionLedger {
+  end(transferable, confirmed) {
+    const safe = new Set(transferable);
+    for (const item of this.pending.values()) {
+      if (this.ready.has(item.id) || item.retryable) continue;
+      if (safe.has(item.id)) {
+        item.state = "queued";
+        item.cancelable = true;
+        item.actions = ["cancel"];
+        item.warning = "Waiting to reconnect before delivering this message.";
+        this.ready.add(item.id);
+      } else {
+        item.state = "uncertain";
+        item.retryable = true;
+        item.cancelable = true;
+        item.actions = ["push", "cancel"];
+        item.warning = confirmed ? "The previous CLI session ended before delivery was confirmed. Check the transcript, then retry or cancel." : "The previous server did not confirm the handoff. Check the transcript, then retry or cancel.";
+      }
+      this.emit({ ...item });
+    }
+  }
+};
 
 // ../packages/client/session/outbox.ts
 var HOLD_WARNING = "Not delivered yet: the chat is reconnecting. It is sent as soon as the chat is back.";
@@ -52808,15 +51967,23 @@ var ReconnectOutbox = class {
   }
 };
 
+// ../packages/client/session/util.ts
+function newId() {
+  const crypto6 = globalThis.crypto;
+  if (crypto6?.randomUUID) return crypto6.randomUUID();
+  return `local-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+var CLIENT_INSTANCE = newId();
+
 // ../packages/client/session/desk.ts
 var RECONNECTING_REFUSAL = "Message not sent: the chat is reconnecting. Your text was returned to the composer.";
 var RETURNED_BY_ESCAPE = "Returned to your input: Escape stopped the turn before this message was sent.";
 var UNREADABLE_REFUSAL = "Message not sent: the Bridge server cannot read it in its format. Your text was returned to the composer.";
 var ACTION_NOT_SENT = "Not done: this action did not reach the Bridge server.";
 var SubmissionDesk = class {
-  constructor(host) {
+  constructor(host, handoff = new SubmissionLedger((update) => host.emit(update))) {
     this.host = host;
-    this.handoff = new SubmissionHandoff((update) => this.host.emit(update));
+    this.handoff = handoff;
     this.outbox = new ReconnectOutbox((update) => this.host.emit(update));
   }
   host;
@@ -53091,7 +52258,7 @@ var ConversationIdentity = class {
 
 // ../packages/client/session/core-base.ts
 var CoreBase = class {
-  constructor(host, socket, conversationId, log, heartbeat) {
+  constructor(host, socket, conversationId, log, heartbeat, handoff) {
     this.host = host;
     this.identity = new ConversationIdentity(conversationId, log);
     this.link = new SessionLink(socket, this.linkHost(), heartbeat);
@@ -53105,7 +52272,7 @@ var CoreBase = class {
       send: (frame) => this.send(frame),
       refusing: () => !!this.identity.hold || !!this.handoffWait,
       holdFor: () => this.identity.holdFor(this.link.intentional)
-    });
+    }, handoff);
   }
   host;
   link;
@@ -53157,48 +52324,6 @@ var CoreBase = class {
   redial() {
     if (this.host.connect) this.host.connect();
     else this.connect();
-  }
-  /** Manual reconnect: a live session first hands off its queue, then the replacement opens. */
-  reconnect() {
-    if (this.host.disposed()) return;
-    if (this.handoffWait) {
-      this.reconnectAfterHandoff = true;
-      return;
-    }
-    if (this.link.open) {
-      this.reconnectAfterHandoff = true;
-      this.disconnectForRebind();
-      return;
-    }
-    this.redial();
-  }
-  /** End the session, handing its queued messages to the next one first. */
-  disconnectForRebind() {
-    if (this.handoffWait) return;
-    this.link.intentional = true;
-    this.host.rebinding();
-    this.link.cancelReconnect();
-    const socket = this.link.socket;
-    if (!socket || !this.link.open) {
-      this.desk.handoff.end([], false);
-      this.host.disconnect({ endSession: true });
-      return;
-    }
-    const finish = (transferable, acknowledged2 = false) => {
-      if (!this.handoffWait) return;
-      this.handoffWait = void 0;
-      this.desk.handoff.end(transferable ?? [], transferable !== void 0);
-      this.host.disconnect({ endSession: true, linger: false, acknowledged: acknowledged2 });
-      const reconnect = this.reconnectAfterHandoff;
-      this.reconnectAfterHandoff = false;
-      if (reconnect) this.redial();
-    };
-    this.handoffWait = { sessionId: this.host.sessionId(), finish };
-    try {
-      writeFrame(socket, { type: "session:end", handoff: true });
-    } catch {
-      finish();
-    }
   }
   /** Explicit user choice: bind this tab to a new conversation. */
   chooseNewConversation() {
@@ -53295,22 +52420,14 @@ var CoreBase = class {
 
 // ../packages/client/session/core.ts
 var DEFERRED_LIMIT = 256;
-var SessionCore = class extends CoreBase {
+var SessionProtocol = class extends CoreBase {
   /** History frames stamped with an identity revision the tab has not adopted yet. */
   deferred = [];
   /** The protocol frames the core owns. Returns the frame for the host, or
    *  undefined when it was consumed here. */
   receive(frame) {
     const msg = frame;
-    if (msg.type === "session:handoff") {
-      if (msg.sessionId === this.handoffWait?.sessionId) this.handoffWait?.finish(msg.transferable, true);
-      return void 0;
-    }
-    if (msg.type === "session:closed") {
-      if (!msg.sessionId || msg.sessionId === this.handoffWait?.sessionId) this.handoffWait?.finish(void 0, true);
-      return void 0;
-    }
-    if (msg.type === "session:closing") return void 0;
+    if (msg.type === "session:handoff" || msg.type === "session:closed" || msg.type === "session:closing") return void 0;
     if (msg.type === "session:submission") frame = this.desk.receipt(msg);
     if (msg.type === "session:resume-not-found" || msg.type === "session:created" && msg.resumeNotFound) {
       if (msg.type === "session:created") this.sendRaw({ type: "session:end" });
@@ -53319,6 +52436,26 @@ var SessionCore = class extends CoreBase {
       return void 0;
     }
     return frame;
+  }
+  // Bind the new session before notifying listeners. A restart on the same
+  // socket must never re-send the old queue.
+  admit(frame, bound2) {
+    if (!admits(frame, {
+      authenticated: this.host.authenticated(),
+      sessionId: this.host.sessionId(),
+      held: !!this.identity.hold,
+      ...bound2 ? { bound: bound2 } : {},
+      holdsHistory: (held) => this.holdsHistory(held)
+    })) return false;
+    if (frame.type === "session:restarted") {
+      const msg = frame;
+      const id = msg.conversationId;
+      const session = msg.sessionId;
+      this.authenticatedSessionId = session;
+      if (typeof id === "string" && id && typeof msg.revision === "number" && this.adopt(id, msg.revision, session, session))
+        this.host.switchedConversation?.(id, typeof msg.continues === "string" ? msg.continues : void 0);
+    }
+    return true;
   }
   /** A history frame stamped with an identity revision: true when it must wait
    *  (a newer identity, or a session the tab is not told about yet) or be
@@ -53374,8 +52511,8 @@ var SessionCore = class extends CoreBase {
   }
   /** The server reported conversation `id` for this tab's live session. Returns
    *  whether the tab adopted it. Stale and repeated announcements change nothing. */
-  adopt(id, revision3, sessionId) {
-    const outcome = this.identity.announce(id, { revision: revision3, sessionId }, this.host.sessionId());
+  adopt(id, revision3, sessionId, current2 = this.host.sessionId()) {
+    const outcome = this.identity.announce(id, { revision: revision3, sessionId }, current2);
     if (outcome.kind === "stale") return false;
     if (outcome.kind === "repeated") {
       this.send({ type: "session:conversation-id-ack", conversationId: id, ...outcome.ack });
@@ -53403,9 +52540,107 @@ var SessionCore = class extends CoreBase {
     this.host.showNotFound();
   }
 };
+var SessionCore = class extends SessionProtocol {
+  handoff;
+  constructor(host, socket, id, log, heartbeat) {
+    const handoff = new SubmissionHandoff((update) => host.desk.emit(update));
+    super(host, socket, id, log, heartbeat, handoff);
+    this.handoff = handoff;
+  }
+  receive(frame) {
+    const msg = frame;
+    if (msg.type === "session:handoff") {
+      if (msg.sessionId === this.handoffWait?.sessionId) this.handoffWait?.finish(msg.transferable, true);
+      return void 0;
+    }
+    if (msg.type === "session:closed") {
+      if (!msg.sessionId || msg.sessionId === this.handoffWait?.sessionId) this.handoffWait?.finish(void 0, true);
+      return void 0;
+    }
+    return super.receive(frame);
+  }
+  /** Manual reconnect: a live session first hands off its queue, then the replacement opens. */
+  reconnect() {
+    if (this.host.disposed()) return;
+    if (this.handoffWait) {
+      this.reconnectAfterHandoff = true;
+      return;
+    }
+    if (this.link.open) {
+      this.reconnectAfterHandoff = true;
+      this.disconnectForRebind();
+      return;
+    }
+    this.redial();
+  }
+  /** End the session, handing its queued messages to the next one first. */
+  disconnectForRebind() {
+    if (this.handoffWait) return;
+    this.link.intentional = true;
+    this.host.rebinding();
+    this.link.cancelReconnect();
+    const socket = this.link.socket;
+    if (!socket || !this.link.open) {
+      this.handoff.end([], false);
+      this.host.disconnect({ endSession: true });
+      return;
+    }
+    const finish = (transferable, acknowledged2 = false) => {
+      if (!this.handoffWait) return;
+      this.handoffWait = void 0;
+      this.handoff.end(transferable ?? [], transferable !== void 0);
+      this.host.disconnect({ endSession: true, linger: false, acknowledged: acknowledged2 });
+      const reconnect = this.reconnectAfterHandoff;
+      this.reconnectAfterHandoff = false;
+      if (reconnect) this.redial();
+    };
+    this.handoffWait = { sessionId: this.host.sessionId(), finish };
+    try {
+      writeFrame(socket, { type: "session:end", handoff: true });
+    } catch {
+      finish();
+    }
+  }
+};
 
-// ../packages/client/session/resume-not-found.ts
-var RESUME_NOT_FOUND = "This conversation was not found on the Bridge server. Choose Retry or Start new conversation to continue.";
+// ../packages/client/session/session-activity.ts
+var SessionActivity = class {
+  sessionId;
+  working;
+  ready;
+  read(frame) {
+    const hookDriven = frame.hookDriven === true;
+    const hibernation = typeof frame.hibernation === "string" ? frame.hibernation : void 0;
+    const working = typeof frame.isWorking === "boolean" ? frame.isWorking : void 0;
+    const ready = typeof frame.promptReady === "boolean" ? frame.promptReady : void 0;
+    if (this.sessionId !== frame.sessionId || hibernation) {
+      this.sessionId = frame.sessionId;
+      this.working = this.ready = void 0;
+    }
+    if (hookDriven && !hibernation && working !== void 0) {
+      this.working = working;
+      this.ready = ready;
+    }
+    const partial = hookDriven && !hibernation && working === void 0;
+    const isWorking = partial ? this.working : working;
+    const promptReady = partial ? ready ?? this.ready : ready;
+    return {
+      hookDriven,
+      rawTitle: typeof frame.rawTitle === "string" ? frame.rawTitle : void 0,
+      ...isWorking !== void 0 ? { isWorking } : {},
+      ...promptReady !== void 0 ? { promptReady } : {},
+      ...typeof frame.waiting === "boolean" ? { waiting: frame.waiting } : {},
+      ...typeof frame.lastMessage === "string" ? { lastMessage: frame.lastMessage } : {},
+      ...hibernation ? { hibernation } : {}
+    };
+  }
+};
+
+// ../packages/client/session/engine-description.ts
+var ENGINE_ID = /^[a-z][a-z0-9_-]{0,63}$/;
+function isAgentEngine(value2) {
+  return typeof value2 === "string" && ENGINE_ID.test(value2);
+}
 
 // ../packages/client/session/start.ts
 init_wire_versions();
@@ -53427,15 +52662,20 @@ function segmentRequest(fromTs, toTs) {
   return { type: "jsonl:segment-request", fromTs, toTs, paged: true };
 }
 var position = (value2) => value2 === void 0 || Number.isSafeInteger(value2) && value2 >= 0;
-var record3 = (value2) => typeof value2 === "object" && value2 !== null && !Array.isArray(value2);
+var record2 = (value2) => typeof value2 === "object" && value2 !== null && !Array.isArray(value2);
 function historyPage(frame) {
   const older = frame.beforePos !== void 0;
   const fromTs = typeof frame.fromTs === "string" ? frame.fromTs : "";
   const toTs = typeof frame.toTs === "string" ? frame.toTs : "";
   const beforePos = older && position(frame.beforePos) ? frame.beforePos : void 0;
-  const reason = typeof frame.fromTs !== "string" || typeof frame.toTs !== "string" ? "the page range is not a pair of strings" : !position(frame.beforePos) || !position(frame.nextPos) ? "a page position is not a whole number" : !Array.isArray(frame.records) ? "the records are not a list" : !frame.records.every(record3) ? "a record is not an object" : null;
+  const reason = frame.fromTs !== fromTs || frame.toTs !== toTs ? "the page range is not a pair of strings" : !position(frame.beforePos) || !position(frame.nextPos) ? "a page position is not a whole number" : frame.unavailable !== void 0 && typeof frame.unavailable !== "boolean" ? "unavailable must be boolean" : !Array.isArray(frame.records) ? "the records are not a list" : !frame.records.every(record2) ? "a record is not an object" : null;
   if (reason) return { kind: "invalid", older, page: { fromTs, toTs, ...older ? { beforePos } : {}, reason: `Invalid history page: ${reason}` } };
-  if (older) return { kind: "older", page: frame };
+  if (older) {
+    const page = frame;
+    if (page.beforePos > 0 && !fromTs && !toTs && !page.records.length && page.nextPos === 0 && page.bytesRead === 0 && page.endPos === void 0)
+      return { kind: "older", page: { ...page, unavailable: true } };
+    return { kind: "older", page };
+  }
   return {
     kind: "segment",
     page: { fromTs, toTs, records: frame.records, nextPos: frame.nextPos }
@@ -53489,65 +52729,3701 @@ function sessionStartFrame(start) {
   };
 }
 
-// ../packages/client/session/model-label.ts
-function historyModel(entries2, engine, position3) {
-  if (!entries2) return void 0;
-  let newest = -Infinity;
-  let result;
-  for (let i = entries2.length - 1; i >= 0; i--) {
-    const entry = entries2[i];
-    if (!entry) continue;
-    const switched = entry.type === "system" && entry.subtype === "engine_switch";
-    if (!switched && entry.type !== "assistant") continue;
-    const rank = position3?.(entry);
-    if (rank !== void 0 && rank <= newest) continue;
-    const foreign = entry.engine && entry.engine !== engine;
-    const model = switched ? entry.model : entry.message?.model ?? entry.model;
-    const valid = typeof model === "string" && model && model !== "<synthetic>";
-    if (!foreign && !switched && !valid) continue;
-    result = !foreign && valid ? model : void 0;
-    if (rank === void 0) break;
-    newest = rank;
-  }
-  return result;
+// ../packages/client/session/session-error-frame.ts
+var SESSION_ERROR_FALLBACK = "Session error";
+function classifySessionError(received) {
+  const frame = received;
+  const error = typeof frame.error === "string" ? frame.error : SESSION_ERROR_FALLBACK;
+  if (frame.configurationRejected === true) return { kind: "configuration", error };
+  if (frame.fatal === false) return { kind: "action", error };
+  return { kind: "terminal", error, retry: frame.retry !== false, awaitClosed: frame.awaitClosed === true };
 }
 
-// ../packages/client/session/jsonl-cache-order.ts
-function cachePosition(e) {
-  if (typeof e._pos === "number") return e._pos;
-  if (typeof e._ord === "number") return e._ord;
-  return void 0;
-}
-function cacheFileOrderRanks(entries2) {
-  const ranks = new Float64Array(entries2.length);
-  let maxTagged = -1;
-  for (const e of entries2) {
-    const t = cachePosition(e);
-    if (t !== void 0 && t > maxTagged) maxTagged = t;
+// ../packages/client/session/mcp-results.ts
+var MCP_RESULT_LIMITS = { count: 64, bytes: 16 * 1024 * 1024, frameBytes: 4 * 1024 * 1024, lifetimeMs: 12e4, retryMs: 1e3 };
+function utf8Length(text5) {
+  let bytes = 0;
+  for (let i = 0; i < text5.length; i++) {
+    const code = text5.charCodeAt(i);
+    if (code < 128) bytes += 1;
+    else if (code < 2048) bytes += 2;
+    else if (code >= 55296 && code < 56320 && i + 1 < text5.length && (text5.charCodeAt(i + 1) & 64512) === 56320) {
+      bytes += 4;
+      i++;
+    } else bytes += 3;
   }
-  for (let i = 0; i < entries2.length; i++) {
-    const t = cachePosition(entries2[i]);
-    ranks[i] = t !== void 0 ? t : maxTagged + 1 + i;
+  return bytes;
+}
+function encode(outcome, sessionId) {
+  const envelope = { ...outcome };
+  delete envelope.sessionId;
+  envelope.sessionId = sessionId;
+  return encodeFrame(envelope);
+}
+function rebind(slot, sessionId) {
+  const suffix = ',"sessionId":' + JSON.stringify(slot.sessionId) + "}";
+  if (!slot.frame.endsWith(suffix)) return encode(JSON.parse(slot.frame), sessionId);
+  return slot.frame.slice(0, -suffix.length) + ',"sessionId":' + JSON.stringify(sessionId) + "}";
+}
+var McpResultOutbox = class {
+  constructor(sendFrame, options = {}) {
+    this.sendFrame = sendFrame;
+    this.byteLength = options.byteLength ?? utf8Length;
+    this.diagnostic = options.diagnostic ?? (() => {
+    });
   }
-  return ranks;
+  sendFrame;
+  blocked = false;
+  drainTimer;
+  drainDelay = 20;
+  retryScheduled = false;
+  slots = /* @__PURE__ */ new Map();
+  bytes = 0;
+  sessionId = null;
+  taskOwner;
+  timer = null;
+  byteLength;
+  diagnostic;
+  deliver(sessionId, outcome) {
+    const existing = this.slots.get(outcome.requestId);
+    if (existing) return existing.taskOwner === outcome.taskOwner && (existing.sessionId === sessionId || !!outcome.taskOwner) ? existing.promise : Promise.reject(new Error("MCP result session mismatch"));
+    if (outcome.taskOwner && this.sessionId && outcome.taskOwner !== this.taskOwner) return Promise.reject(new Error("MCP result task owner mismatch"));
+    if (outcome.taskOwner && outcome.taskOwner === this.taskOwner && this.sessionId) sessionId = this.sessionId;
+    if (this.slots.size >= MCP_RESULT_LIMITS.count) return Promise.reject(new Error("MCP result delivery count capacity exceeded"));
+    let frame;
+    const payloadBudget = MCP_RESULT_LIMITS.bytes - MCP_RESULT_LIMITS.count * 1024;
+    const failure3 = (reason) => ({
+      type: "mcp:response",
+      requestId: outcome.requestId,
+      taskOwner: outcome.taskOwner,
+      result: { isError: true, content: [{ type: "text", text: `Error: ${reason}. The tool may already have completed; inspect its effects before retrying. For reads, request a smaller range or narrower query.` }] }
+    });
+    try {
+      frame = encode(outcome, sessionId);
+    } catch (error) {
+      if (outcome.executorId) return Promise.reject(error);
+      outcome = failure3("Tool result cannot be serialized");
+      frame = encode(outcome, sessionId);
+    }
+    let bytes = this.byteLength(frame);
+    if (bytes > MCP_RESULT_LIMITS.frameBytes || this.bytes + bytes > payloadBudget) {
+      if (outcome.executorId) return Promise.reject(new Error("Durable MCP result awaits transport capacity"));
+      outcome = failure3("Tool result exceeds the bounded delivery byte budget");
+      frame = encode(outcome, sessionId);
+      bytes = this.byteLength(frame);
+    }
+    if (bytes > MCP_RESULT_LIMITS.frameBytes || this.bytes + bytes > MCP_RESULT_LIMITS.bytes) {
+      return Promise.reject(new Error("MCP result delivery capacity exceeded"));
+    }
+    let resolve2;
+    let reject;
+    const promise = new Promise((ok, fail) => {
+      resolve2 = ok;
+      reject = fail;
+    });
+    const slot = {
+      taskOwner: outcome.taskOwner,
+      sessionId,
+      frame,
+      bytes,
+      promise,
+      resolve: resolve2,
+      reject,
+      expires: Date.now() + (outcome.taskOwner ? 864e5 : MCP_RESULT_LIMITS.lifetimeMs)
+    };
+    this.slots.set(outcome.requestId, slot);
+    this.bytes += bytes;
+    this.diagnostic("result-queued", { requestId: outcome.requestId, sessionId, bytes, queuedBytes: this.bytes, queuedCount: this.slots.size });
+    this.timer ??= setInterval(() => this.flush(), MCP_RESULT_LIMITS.retryMs);
+    this.timer.unref?.();
+    this.trySend(outcome.requestId, slot);
+    return promise;
+  }
+  /** An outcome for `requestId` waits here for its acknowledgement. */
+  holds(requestId) {
+    return this.slots.has(requestId);
+  }
+  attach(sessionId, taskOwner) {
+    this.taskOwner = taskOwner;
+    this.sessionId = sessionId;
+    this.diagnostic("transport-attached", { sessionId, queuedCount: this.slots.size, queuedBytes: this.bytes });
+    for (const [id, slot] of this.slots) {
+      if (slot.taskOwner && slot.taskOwner === taskOwner) {
+        if (slot.sessionId === sessionId) {
+          slot.lastSentAt = void 0;
+          continue;
+        }
+        const frame = rebind(slot, sessionId);
+        const bytes = this.byteLength(frame);
+        if (bytes > MCP_RESULT_LIMITS.frameBytes || this.bytes - slot.bytes + bytes > MCP_RESULT_LIMITS.bytes) {
+          this.finish(id, new Error("MCP result reattach capacity exceeded"));
+          continue;
+        }
+        this.bytes += bytes - slot.bytes;
+        Object.assign(slot, { sessionId, frame, bytes, lastSentAt: void 0 });
+      } else if (slot.taskOwner || slot.sessionId !== sessionId) this.finish(id, new Error("MCP result belongs to an ended server session"));
+      else slot.lastSentAt = void 0;
+    }
+    this.flush();
+  }
+  detach() {
+    this.clearDrain();
+    this.diagnostic("transport-detached", { sessionId: this.sessionId ?? void 0, queuedCount: this.slots.size, queuedBytes: this.bytes });
+    this.sessionId = null;
+  }
+  acknowledge(sessionId, requestId, accepted) {
+    const slot = this.slots.get(requestId);
+    if (!slot || sessionId !== this.sessionId || sessionId !== slot.sessionId) return;
+    this.finish(requestId, accepted ? void 0 : new Error("Server no longer accepts this MCP result"));
+    if (!this.blocked || this.retryScheduled || !this.slots.size) return;
+    this.retryScheduled = true;
+    queueMicrotask(() => {
+      this.retryScheduled = false;
+      if (this.blocked) this.flush();
+    });
+  }
+  dispose() {
+    this.detach();
+    for (const id of this.slots.keys()) this.finish(id, new Error("MCP result delivery cancelled: session ended"));
+  }
+  flush() {
+    this.blocked = false;
+    for (const [id, slot] of this.slots) this.trySend(id, slot);
+    if (!this.blocked) this.clearDrain();
+  }
+  // A full socket can have no outstanding MCP ack to wake us. Probe once
+  // per queue at 20, 80, 260 and 800 ms, then rely on the normal retry.
+  waitForDrain() {
+    this.blocked = true;
+    if (this.drainTimer || this.drainDelay >= MCP_RESULT_LIMITS.retryMs || !this.sessionId || !this.slots.size) return;
+    this.drainTimer = setTimeout(() => {
+      this.drainTimer = void 0;
+      this.drainDelay *= 3;
+      if (this.blocked) this.flush();
+    }, this.drainDelay);
+    this.drainTimer.unref?.();
+  }
+  clearDrain() {
+    if (this.drainTimer) clearTimeout(this.drainTimer);
+    this.drainTimer = void 0;
+    this.drainDelay = 20;
+    this.blocked = false;
+  }
+  trySend(id, slot) {
+    const now = Date.now();
+    if (now >= slot.expires) return this.finish(id, new Error("MCP result acknowledgement timed out"));
+    if (this.sessionId !== slot.sessionId || slot.taskOwner !== void 0 && slot.taskOwner !== this.taskOwner) return;
+    if (slot.lastSentAt !== void 0 && now - slot.lastSentAt < MCP_RESULT_LIMITS.retryMs) return;
+    try {
+      const enqueued = this.sendFrame(slot.frame, slot.bytes);
+      this.diagnostic(enqueued ? "result-enqueued" : "result-backpressured", { requestId: id, sessionId: slot.sessionId, bytes: slot.bytes });
+      if (enqueued) slot.lastSentAt = now;
+      else this.waitForDrain();
+    } catch {
+      this.waitForDrain();
+    }
+  }
+  finish(id, error) {
+    const slot = this.slots.get(id);
+    if (!slot) return;
+    this.diagnostic(error ? "result-delivery-failed" : "result-acknowledged", { requestId: id, sessionId: slot.sessionId });
+    this.slots.delete(id);
+    this.bytes -= slot.bytes;
+    if (!this.slots.size) {
+      this.clearDrain();
+      if (this.timer) clearInterval(this.timer);
+      this.timer = null;
+    }
+    if (error) slot.reject(error);
+    else slot.resolve(JSON.parse(slot.frame));
+  }
+};
+
+// ../packages/client/index.ts
+init_wire_versions();
+
+// ../packages/client/session/config-handshake.ts
+var ConfigHandshake = class {
+  constructor(host) {
+    this.host = host;
+  }
+  host;
+  /** The last upload failed: the status shows it until a later one (the server retries) succeeds. */
+  failed = false;
+  wait = null;
+  /** The fields a session start carries about the upload. */
+  fields() {
+    return { codexHookProtocol: 1, hookSyncFailed: this.failed };
+  }
+  /** Upload now and answer the server when both the upload and its request are in. */
+  await(sock) {
+    const wait2 = { sock };
+    this.wait = wait2;
+    void this.host.prepare().catch(() => false).then((ready) => {
+      if (this.wait !== wait2) return;
+      this.synced(ready);
+      wait2.result = { hookSyncFailed: !ready, codexHookProtocol: 1 };
+      this.answer();
+    });
+  }
+  /** An upload finished; sending never waits for it. */
+  synced(ready) {
+    if (this.failed === !ready) return;
+    this.failed = !ready;
+    this.host.changed();
+  }
+  /** `session:config-request` or `session:created`: true when the frame was the handshake's alone. */
+  receive(msg) {
+    if (msg.type !== "session:config-request" && msg.type !== "session:created") return false;
+    const socket = this.host.socket();
+    const request2 = msg.type === "session:config-request";
+    if (request2 && socket && (!this.wait || this.wait.attachId && this.wait.attachId !== msg.attachId)) this.await(socket);
+    const wait2 = this.wait;
+    if (wait2 && wait2.sock === socket && (request2 || msg.cliPending)) {
+      wait2.held = true;
+      if (request2) wait2.attachId = msg.attachId;
+      this.answer();
+    } else if (!request2 && !msg.reattached) this.wait = null;
+    return request2;
+  }
+  answer() {
+    const wait2 = this.wait;
+    if (!wait2?.held || !wait2.result) return;
+    this.wait = null;
+    if (!this.host.current(wait2.sock)) return;
+    this.host.send({ type: "session:config-ready", ...wait2.attachId ? { attachId: wait2.attachId } : {}, ...wait2.result });
+  }
+};
+
+// ../packages/client/host/mcp-frames.ts
+function receiveMcpFrame(tab, msg) {
+  const port = tab.port;
+  const requestId = msg.requestId;
+  switch (msg.type) {
+    case "commands:request":
+      port.send({
+        type: "commands:report",
+        report: {
+          calls: [...tab.calls].filter(([, call]) => !call.taskOwner || call.taskOwner === tab.owner).slice(0, 128).map(([id, call]) => ({ id, output: call.output?.last() ?? "" })),
+          shells: port.shells.snapshot(tab.owner)
+        }
+      });
+      return true;
+    case "commands:stop-shell":
+      if (msg.owner === tab.owner) port.shells.stop(tab.owner, msg.id);
+      return true;
+    case "mcp:todo-result":
+      tab.calls.get(requestId)?.finishTaskHook?.(msg.allowed, msg.reason);
+      return true;
+    case "mcp:permission-result":
+      tab.calls.get(requestId)?.finishPermissionHook?.(msg.ask, msg.reason);
+      return true;
+    case "mcp:cancel": {
+      const owner2 = msg.taskOwner;
+      if (owner2 === tab.owner && owner2) port.existingExecutor()?.cancel(owner2, requestId);
+      tab.cancel(requestId, owner2);
+      return true;
+    }
+    case "mcp:call":
+    case "mcp:task-status":
+      if (!msg.executorId) return tab.seen(requestId);
+      durable(tab, msg);
+      return true;
+    case "mcp:receipt-ack":
+      if (msg.sessionId === tab.sessionId)
+        void tab.executor.release(msg, tab.owner).catch((error) => port.warn("[Bridge] MCP receipt cleanup failed; announcement will retry", error));
+      return true;
+    case "mcp:result-ack":
+      acknowledged(tab, msg);
+      return true;
+  }
+  return false;
 }
-function cacheFileOrder(entries2) {
-  const ranks = cacheFileOrderRanks(entries2);
-  const idx = Array.from({ length: entries2.length }, (_, i) => i);
-  idx.sort((a, b) => ranks[a] - ranks[b] || a - b);
-  return idx;
+function durable(tab, msg) {
+  const sessionId = tab.sessionId;
+  if (!sessionId) return;
+  const port = tab.port;
+  const transport = {
+    ...tab.bound(sessionId),
+    send: (frame) => port.send(frame),
+    deliver: (outcome) => port.results.deliver(sessionId, outcome)
+  };
+  void (msg.type === "mcp:task-status" ? tab.executor.status(msg, transport) : tab.executor.offer(msg, { ...transport, execute: (offer) => port.run(offer) })).catch((error) => {
+    port.warn("[Bridge] Durable MCP offer/outcome will be retried", error);
+    port.deliveryFailed();
+  });
 }
-function cacheReorderIfNeeded(entries2) {
-  return inCacheFileOrder(entries2) ? void 0 : cacheFileOrder(entries2);
+function acknowledged(tab, msg) {
+  const port = tab.port;
+  if (msg.sessionId === tab.sessionId && tab.calls.has(msg.requestId)) tab.recent.set(msg.requestId, Date.now() + 12e4);
+  if (!msg.executorId || msg.sessionId !== tab.sessionId) return port.results.acknowledge(msg.sessionId, msg.requestId, msg.accepted);
+  const socket = port.socket();
+  const owner2 = tab.owner;
+  void tab.executor.acknowledge(msg, owner2).then((accepted) => {
+    if (!accepted) return;
+    port.results.acknowledge(msg.sessionId, msg.requestId, msg.accepted);
+    if (msg.accepted && msg.taskOwner === owner2 && port.socket() === socket && tab.sessionId === msg.sessionId)
+      port.send({
+        type: "mcp:receipt",
+        sessionId: msg.sessionId,
+        requestId: msg.requestId,
+        taskOwner: msg.taskOwner,
+        executorId: msg.executorId,
+        state: "acknowledged"
+      });
+  }).catch((error) => port.warn("[Bridge] MCP receipt acknowledgement will be retried", error));
 }
-function inCacheFileOrder(entries2) {
-  let prior = -Infinity;
-  for (const row of entries2) {
-    const rank = cachePosition(row) ?? Infinity;
-    if (rank < prior) return false;
-    prior = rank;
+
+// ../packages/client/host/mcp-calls.ts
+var RECENT_CALL_MS = 12e4;
+var RECENT_CALL_LIMIT = 4096;
+var TabMcpCalls = class {
+  constructor(port) {
+    this.port = port;
+  }
+  port;
+  /** requestId → the call while it runs or awaits delivery. */
+  calls = /* @__PURE__ */ new Map();
+  /** requestId → the permission question it waits on. */
+  permissions = /* @__PURE__ */ new Map();
+  /** requestId → until when a repeated offer of it is ignored. */
+  recent = /* @__PURE__ */ new Map();
+  /** The server session the calls belong to. */
+  sessionId = null;
+  /** The task owner of this tab's session (durable calls outlive a socket). */
+  owner;
+  announcement;
+  get executor() {
+    return this.port.executor();
+  }
+  /** The `mcp:*` and `commands:request`/`commands:stop-shell` frames. True when
+   *  the frame was consumed; a new `mcp:call` goes on to the host's handler. */
+  receive(frame) {
+    return receiveMcpFrame(this, frame);
+  }
+  /** Whether the transport of a step started now is still the one it started on. */
+  bound(sessionId) {
+    const owner2 = this.owner;
+    const socket = this.port.socket();
+    return {
+      owner: owner2,
+      sessionId,
+      current: () => this.port.socket() === socket && this.sessionId === sessionId && this.owner === owner2 && this.port.authenticated()
+    };
+  }
+  /** A call id seen now; true when it was already running or delivered recently. */
+  seen(requestId) {
+    const now = Date.now();
+    for (const [id, expires] of this.recent) if (now >= expires) this.recent.delete(id);
+    if (this.calls.has(requestId) || this.recent.has(requestId)) return true;
+    this.recent.set(requestId, now + RECENT_CALL_MS);
+    if (this.recent.size > RECENT_CALL_LIMIT) this.recent.delete(this.recent.keys().next().value);
+    return false;
+  }
+  /** Tell the server this tab's executor is ready and reconcile its journal. */
+  announce() {
+    if (this.port.hibernating() || this.announcement || !this.port.authenticated() || !this.sessionId || !this.owner) return;
+    const step = this.bound(this.sessionId);
+    const sessionId = step.sessionId;
+    const socket = this.port.socket();
+    this.announcement = Promise.resolve().then(() => this.executor.id()).then(async (executorId) => {
+      if (this.port.socket() !== socket || this.sessionId !== sessionId || !this.port.authenticated()) return;
+      this.port.send({ type: "mcp:executor-ready", executorId });
+      await this.executor.reconcile({
+        ...step,
+        send: (frame) => this.port.send(frame),
+        deliver: (outcome) => this.port.results.deliver(sessionId, outcome)
+      });
+    }).catch((error) => {
+      this.port.warn("[Bridge] MCP executor journal unavailable; heartbeat will retry", error);
+      this.port.deliveryFailed();
+    }).finally(() => {
+      this.announcement = void 0;
+    });
+  }
+  /** Legacy clients can settle an outstanding question. Once approved, only
+   *  the executor may report what actually happened, including during ack wait. */
+  claimRendererReply(requestId) {
+    const call = this.calls.get(requestId);
+    const resolve2 = this.permissions.get(requestId);
+    if (!call || call.rendererSettled || call.executorId || call.taskOwner || call.preparation) return false;
+    if (call.controller && (!resolve2 || call.controller.signal.aborted)) return false;
+    call.rendererSettled = true;
+    resolve2?.("cancelled");
+    return this.calls.get(requestId) === call;
+  }
+  /** Deliver an outcome and end its call; a failed delivery is reported. */
+  async deliver(outcome) {
+    const call = this.calls.get(outcome.requestId);
+    if (!call) return;
+    try {
+      outcome = await this.queue(outcome);
+      if (this.calls.get(outcome.requestId) === call) this.port.activity(outcome.requestId, call, outcome);
+    } catch (error) {
+      if (this.calls.get(outcome.requestId) !== call) return;
+      this.port.deliveryFailed();
+      this.port.activity(outcome.requestId, call, { status: "failed", result: `Delivery failed: ${String(error)}` });
+    } finally {
+      if (this.calls.get(outcome.requestId) === call) {
+        this.calls.delete(outcome.requestId);
+        this.port.commandsChanged?.();
+      }
+    }
+  }
+  /** Hand an outcome to its transport: the socket (a resume's read), the
+   *  executor's journal, or the results outbox of the current session. */
+  async queue(outcome) {
+    const call = this.calls.get(outcome.requestId);
+    if (call?.preparation && call.toolName === "Read" && !call.executorId) {
+      if (!this.port.sendNow(outcome)) throw new Error("Workspace disconnected during resume");
+      return outcome;
+    }
+    outcome = { ...outcome, taskOwner: call?.taskOwner, executorId: call?.executorId };
+    if (outcome.executorId) outcome = await this.executor.complete(outcome);
+    if (outcome.executorId && (!this.sessionId || outcome.taskOwner !== this.owner)) return outcome;
+    if (!this.sessionId) throw new Error("MCP server session ended");
+    return this.port.results.deliver(this.sessionId, outcome);
+  }
+  /** A server session that ended cannot acknowledge its pending calls. */
+  abandon(requestId) {
+    const call = this.calls.get(requestId);
+    if (!call) return;
+    call.controller?.abort();
+    this.permissions.get(requestId)?.("disconnected");
+    if (call.executorId) return;
+    this.calls.delete(requestId);
+    this.port.commandsChanged?.();
+    this.port.activity(requestId, call, { status: "denied", result: "MCP call cancelled: session ended" });
+  }
+  /** Cancel a call the server withdrew (only its own owner's). */
+  cancel(requestId, taskOwner) {
+    const call = this.calls.get(requestId);
+    if (!call || call.taskOwner !== taskOwner) return;
+    call.controller?.abort();
+    this.permissions.get(requestId)?.("cancelled");
+  }
+  /** End every open question of the running calls (a permission change, a disconnect). */
+  withdrawAsks(reason, decision) {
+    for (const call of this.calls.values()) {
+      call.finishPermissionHook?.(false, reason);
+      call.finishTaskHook?.(false, reason);
+    }
+    for (const resolve2 of [...this.permissions.values()]) resolve2(decision);
+  }
+  /** The session is confirmed: calls of a replaced session end, results flow to this one. */
+  confirmed(sessionId) {
+    if (this.sessionId && this.sessionId !== sessionId) {
+      for (const [id, call] of this.calls) if (!call.taskOwner || call.taskOwner !== this.owner) this.abandon(id);
+      this.port.nextSession();
+      this.recent.clear();
+    }
+    this.sessionId = sessionId;
+    this.port.results.attach(sessionId, this.owner);
+    this.port.announce();
+  }
+  /** The session is not confirmed any more (a transport loss, a reconnect). The
+   *  server keeps the session's calls while its client is away and does not
+   *  offer them again (the reattach reports them), so a card the person has not
+   *  answered stays open: its answer runs once and its outcome goes out through
+   *  the results outbox when the session is back. Another session (confirmed)
+   *  or the end of this one (detached) cancels it. A check that waits on the
+   *  server's own answer (a permission or task hook) cannot get it over the
+   *  lost socket and ends now. */
+  lost() {
+    this.port.results.detach();
+    for (const call of this.calls.values()) {
+      call.finishPermissionHook?.(false, "Permission request disconnected");
+      call.finishTaskHook?.(false, "Permission request disconnected");
+    }
+  }
+  /** After a reattach: `held` are the calls the server still waits on for this
+   *  session. An open question of any other call cannot be answered any more
+   *  (the server timed it out or ended it while the socket was away): it closes
+   *  with the connection's reason. Task-owned calls reconcile through their journal. */
+  reconcile(held) {
+    const open = new Set(held);
+    for (const [id, resolve2] of [...this.permissions]) {
+      const call = this.calls.get(id);
+      if (!open.has(id) && !call?.taskOwner) resolve2("disconnected");
+    }
+  }
+  /** The socket went away (`terminal`: the session ended for good). */
+  detached(terminal) {
+    this.port.results.detach();
+    if (!terminal) return;
+    this.port.results.dispose();
+    this.sessionId = null;
+    this.recent.clear();
+    for (const id of this.calls.keys()) this.abandon(id);
+  }
+};
+
+// ../packages/client/host/elicitations.ts
+var CONNECTION_LOST = "connection-lost";
+var TabElicitations = class {
+  constructor(port) {
+    this.port = port;
+  }
+  port;
+  pending = /* @__PURE__ */ new Set();
+  // Keep answers until the server acknowledges them or lists the question as
+  // closed. A successful socket send alone cannot prove server receipt.
+  answers = /* @__PURE__ */ new Map();
+  has(requestId) {
+    return this.pending.has(requestId);
+  }
+  asked(question) {
+    if (this.answers.has(question.requestId)) return false;
+    this.pending.add(question.requestId);
+    this.port.asked(question);
+    return true;
+  }
+  /** The question ended without an answer from this chat: its card goes. */
+  settle(requestId) {
+    const answer = this.answers.get(requestId);
+    this.answers.delete(requestId);
+    if (this.pending.delete(requestId) && !answer?.sent) this.port.resolved(requestId);
+  }
+  /** A new server session: the old session's questions can no longer be answered. */
+  withdrawAll() {
+    for (const requestId of [...this.pending]) this.close(requestId);
+  }
+  /** After a reattach: `open` are the questions the server still asks. Any
+   *  other was ended while the socket was away and can no longer be answered. */
+  reconcile(open) {
+    const asked = new Set(open);
+    for (const requestId of [...this.pending]) {
+      if (!asked.has(requestId)) this.close(requestId);
+      else this.deliver(requestId);
+    }
+  }
+  /** Ended by the connection, not answered: the card says so. */
+  close(requestId) {
+    const answer = this.answers.get(requestId);
+    this.answers.delete(requestId);
+    if (this.pending.delete(requestId) && !answer?.sent) this.port.resolved(requestId, CONNECTION_LOST);
+  }
+  /** Accept one answer locally, including while offline. Reattach retries only
+   *  questions still open in the SAME server session, for every engine. */
+  respond(requestId, action, content) {
+    if (!this.pending.has(requestId) || this.answers.has(requestId)) return "unknown";
+    this.answers.set(requestId, { frame: { type: "elicitation:response", requestId, action, ...content ? { content } : {} }, sent: false });
+    this.deliver(requestId);
+    return "answered";
+  }
+  deliver(requestId) {
+    const answer = this.answers.get(requestId);
+    if (!answer) return;
+    try {
+      if (!this.port.send(answer.frame)) return;
+    } catch {
+      return;
+    }
+    if (!answer.sent) this.port.resolved(requestId);
+    answer.sent = true;
+  }
+};
+
+// ../packages/client/host/commands.ts
+var KEPT_ON_CLEAR = ["running", "stopping", "disconnected", "indeterminate"];
+var TabCommands = class {
+  /** `publish` gets every change: a local shell that starts, ends or stops, a
+   *  server snapshot. Local changes also notify the server. */
+  constructor(shells, publish2, ask = () => {
+  }) {
+    this.shells = shells;
+    this.publish = publish2;
+    this.ask = ask;
+    this.offShells = shells.onChange(() => {
+      this.list(this.sessionId);
+      this.ask();
+    });
+  }
+  shells;
+  publish;
+  ask;
+  remote;
+  published;
+  sessionId = "";
+  offShells;
+  receive(snapshot2) {
+    this.remote = snapshot2;
+    this.list(snapshot2.sessionId);
+  }
+  /** `commands:snapshot` and `commands:output`; true when the frame was the view's. */
+  receiveFrame(frame, sessionId) {
+    const msg = frame;
+    if (msg.type === "commands:snapshot") {
+      const snapshot2 = msg.snapshot;
+      if (snapshot2.sessionId === sessionId) this.receive(snapshot2);
+      return true;
+    }
+    if (msg.type !== "commands:output") return false;
+    if (typeof msg.id === "string" && typeof msg.output === "string") this.publish("commands:output", { id: msg.id, output: msg.output });
+    return true;
+  }
+  /** The view's action: list (`id` 'refresh' after mount), clear, or stop/output of a row. */
+  action(action, id, sessionId, send) {
+    if (action === "list") {
+      this.list(sessionId, id === "refresh");
+      if (this.needsServerList(sessionId)) send({ type: "commands:list" });
+    } else if (action === "clear") {
+      this.clear();
+      this.list(sessionId);
+      send({ type: "commands:clear" });
+    } else if (!this.localAction(action, id)) send({ type: action === "stop" ? "commands:stop" : "commands:output", id });
+  }
+  reset() {
+    this.sessionId = "";
+    this.remote = void 0;
+    this.published = void 0;
+  }
+  dispose() {
+    this.offShells();
+    this.reset();
+  }
+  /** A new view needs a snapshot only when this connection has none. */
+  needsServerList(sessionId) {
+    return this.remote?.sessionId !== sessionId;
+  }
+  /** Publish the merged snapshot when it differs from the last one published,
+   *  or always with `force` (a view that just mounted has none). */
+  list(sessionId, force = false) {
+    this.sessionId = sessionId;
+    const shells = this.shells.snapshot(false);
+    const serverAvailable = this.remote?.sessionId === sessionId;
+    const localIds = serverAvailable && shells.length ? new Set(shells.map((s) => s.id)) : void 0;
+    const commands8 = serverAvailable ? this.remote.commands.filter((c) => !localIds?.has(c.id)) : [];
+    for (const shell2 of shells) if (!shell2.hiddenFromCommands) commands8.push(this.shells.row(shell2));
+    commands8.sort((a, b) => Number(b.background) - Number(a.background) || a.startedAt - b.startedAt);
+    const snapshot2 = { sessionId, commands: commands8, serverAvailable };
+    if (!force && sameData(snapshot2, this.published)) return;
+    this.published = snapshot2;
+    this.publish("commands:snapshot", snapshot2);
+  }
+  clear() {
+    this.shells.clearCompleted();
+    if (this.remote)
+      this.remote = {
+        ...this.remote,
+        commands: this.remote.commands.filter((c) => KEPT_ON_CLEAR.includes(c.status))
+      };
+  }
+  localAction(action, id) {
+    const shell2 = this.shells.snapshot(action === "output", id).find((s) => s.id === id);
+    if (!shell2) return false;
+    if (action === "stop") this.shells.stop(id);
+    else this.publish("commands:output", { id, output: shell2.output ?? "" });
+    return true;
+  }
+};
+function sameData(a, b) {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const keysA = Object.keys(a);
+  const keysB = Object.keys(b);
+  if (keysA.length !== keysB.length) return false;
+  const recordA = a;
+  const recordB = b;
+  return keysA.every((key2) => Object.prototype.hasOwnProperty.call(b, key2) && sameData(recordA[key2], recordB[key2]));
+}
+
+// ../packages/client/host/deletion.ts
+var DELETION_TIMEOUT_MS = 6e4;
+var ConversationDeletion = class {
+  constructor(port) {
+    this.port = port;
+  }
+  port;
+  pending = /* @__PURE__ */ new Map();
+  delete(conversationId, timeoutMs = DELETION_TIMEOUT_MS) {
+    if (!this.port.ready())
+      return Promise.resolve({ ok: false, error: "Bridge is not connected; the conversation was not deleted." });
+    this.pending.get(conversationId)?.({ ok: false, error: "A newer deletion of this conversation replaced this one." });
+    return new Promise((resolve2) => {
+      const timer = setTimeout(() => {
+        if (this.pending.get(conversationId) !== finish) return;
+        this.pending.delete(conversationId);
+        resolve2({ ok: false, error: "The server did not confirm the deletion; check the conversation and try again." });
+      }, timeoutMs);
+      const finish = (result) => {
+        clearTimeout(timer);
+        resolve2(result);
+      };
+      this.pending.set(conversationId, finish);
+      this.port.request(conversationId);
+    });
+  }
+  /** `session:delete-result`. */
+  settle(conversationId, ok, error) {
+    const settle = this.pending.get(conversationId);
+    this.pending.delete(conversationId);
+    settle?.(ok ? { ok } : { ok, error: error ?? "The server could not delete this conversation." });
+  }
+};
+
+// ../packages/client/host/session-idle-tracker.ts
+var DEBOUNCE_MS = 500;
+var OSC_CONFIRM_MS = 4e3;
+var RECENT_WORK_WINDOW_MS = 6e4;
+var SETTLE_MS = 4e3;
+var SETTLE_HARD_CAP_MS = 6e4;
+var POST_REPLAY_GRACE_MS = 1500;
+var SessionIdleTracker = class {
+  constructor(onIdle) {
+    this.onIdle = onIdle;
+  }
+  onIdle;
+  debounceTimer = null;
+  lastWorkingAt = 0;
+  wasWorking = false;
+  settleUntil = 0;
+  awaitingReplaySince = 0;
+  /** Сервер шлёт состояния жизненного цикла (`UserPromptSubmit`/`Stop`).
+   *  Влияет ТОЛЬКО на то, сколько ждать подтверждения эвристического простоя:
+   *  считать, что раз пришёл хоть один хук, то придёт и хук завершения витка,
+   *  нельзя — в поле это неверно. */
+  hookSeen = false;
+  /** Call on every socket (re)open — starts a window during which an idle
+   *  transition won't fire a toast (covers the attach-replay blip). */
+  armSettle() {
+    this.settleUntil = Date.now() + SETTLE_MS;
+    this.awaitingReplaySince = Date.now();
+  }
+  /** Реплей закрыт сервером — снять «ждём реплей» и дать грацию на хвост. */
+  noteReplayComplete() {
+    this.awaitingReplaySince = 0;
+    this.settleUntil = Math.max(this.settleUntil, Date.now() + POST_REPLAY_GRACE_MS);
+  }
+  settleActive() {
+    if (Date.now() < this.settleUntil) return true;
+    return this.awaitingReplaySince > 0 && Date.now() - this.awaitingReplaySince < SETTLE_HARD_CAP_MS;
+  }
+  /**
+   *  `hookDriven` — состояние пришло из хука жизненного цикла CLI, а не из
+   *  эвристики заголовка OSC.
+   *
+   *  BR-23: оба вида состояний шли сюда неразличимо, а трекер не знает границ
+   *  витка. Простой OSC-мигание «работает → простаивает» посреди оркестрации
+   *  Agent Teams снова разрешало тост, и до ЕДИНСТВЕННОГО `Stop` главного витка
+   *  успевало накопиться несколько «Session finished». Поэтому как только
+   *  сервер показал, что умеет хуки, виток закрывает ТОЛЬКО хук: эвристический
+   *  простой по-прежнему отслеживается, но тоста не даёт.
+   */
+  track(rawTitle, isWorking, hookDriven = false) {
+    if (hookDriven) this.hookSeen = true;
+    if (isWorking) {
+      this.lastWorkingAt = Date.now();
+      this.wasWorking = true;
+      if (this.debounceTimer) {
+        clearTimeout(this.debounceTimer);
+        this.debounceTimer = null;
+      }
+      return;
+    }
+    if (!this.wasWorking) return;
+    const wait2 = this.hookSeen && !hookDriven ? OSC_CONFIRM_MS : DEBOUNCE_MS;
+    if (this.debounceTimer) clearTimeout(this.debounceTimer);
+    this.debounceTimer = setTimeout(() => {
+      this.debounceTimer = null;
+      if (!this.wasWorking) return;
+      this.wasWorking = false;
+      if (this.settleActive()) return;
+      if (Date.now() - this.lastWorkingAt > RECENT_WORK_WINDOW_MS) return;
+      this.onIdle(rawTitle ?? "");
+    }, wait2);
+  }
+  /** Снять висящий debounce при закрытии таба/сессии: иначе таймер стрелял
+   *  тостом «Session finished» для уже закрытого таба (клик вёл в никуда). */
+  dispose() {
+    if (this.debounceTimer) {
+      clearTimeout(this.debounceTimer);
+      this.debounceTimer = null;
+    }
+    this.wasWorking = false;
+  }
+};
+
+// ../packages/client/host/terminal-drawn-relay.ts
+var DRAWN_REPORT_STEP = 32 * 1024;
+var TerminalDrawnRelay = class {
+  constructor(report) {
+    this.report = report;
+  }
+  report;
+  nextMark = 0;
+  // Marks are consecutive. Store only counts, with nextMark at the tail.
+  pending = [];
+  settled = 0;
+  lastReset = 0;
+  /** Last mark each counted view has drawn. */
+  views = /* @__PURE__ */ new Map();
+  reported = 0;
+  /** A stamped frame (server count `total` at its end) goes to the views. */
+  sent(total) {
+    const mark = ++this.nextMark;
+    if (this.views.size) this.pending.push(total);
+    else {
+      this.settled = mark;
+      this.reportProgress(total);
+    }
+    return mark;
+  }
+  /** `view` has drawn every frame up to `mark`. */
+  drawn(view, mark) {
+    if (typeof mark !== "number" || !Number.isSafeInteger(mark) || mark < 0 || mark > this.nextMark) return;
+    if (mark !== 0 && mark <= this.lastReset) return;
+    const previous = this.views.get(view);
+    if (previous !== void 0 && mark <= previous) return;
+    this.views.set(view, mark);
+    this.settle();
+  }
+  /** `view` no longer draws this console. */
+  forget(view) {
+    if (this.views.delete(view)) this.settle();
+  }
+  /** A new connection: the server counts from zero again. Marks keep growing,
+   *  so a view's report about an earlier connection's frame settles nothing. */
+  reset() {
+    this.lastReset = this.settled = this.nextMark;
+    this.pending = [];
+    this.reported = 0;
+  }
+  settle() {
+    let floor = this.nextMark;
+    for (const mark of this.views.values()) if (mark < floor) floor = mark;
+    if (floor <= this.settled) return;
+    const consumed = this.pending.length - (this.nextMark - floor);
+    const total = this.pending[consumed - 1];
+    this.settled = floor;
+    if (floor === this.nextMark) this.pending.length = 0;
+    else if (consumed >= 1024 && consumed * 2 >= this.pending.length)
+      this.pending = this.pending.slice(consumed);
+    this.reportProgress(total);
+  }
+  reportProgress(total) {
+    if (total >= this.reported && total - this.reported < DRAWN_REPORT_STEP) return;
+    this.reported = total;
+    this.report(total);
+  }
+};
+
+// ../packages/client/host/frame-identity.ts
+var FrameIdentity = class {
+  sessionId;
+  warned = /* @__PURE__ */ new Set();
+  accept(frame, state) {
+    if (this.sessionId !== state.sessionId) {
+      this.sessionId = state.sessionId;
+      this.warned.clear();
+    }
+    const reason = state.status !== "authenticated" ? "unauthenticated" : !frame.sessionId ? "missing sessionId" : frame.sessionId !== state.sessionId ? "sessionId mismatch" : void 0;
+    if (!reason) return true;
+    const key2 = `${frame.type}: ${reason}`;
+    if (!this.warned.has(key2)) {
+      this.warned.add(key2);
+      console.warn(`[Bridge protocol] Dropped ${key2}; check client/server compatibility`);
+    }
+    return false;
+  }
+};
+
+// ../packages/client/session/segment-index-cache.ts
+function mergeSegmentIndex(prev, index) {
+  if (!index || !prev) return index;
+  return {
+    ...prev.agentRows && { agentRows: prev.agentRows },
+    ...prev.childAgents && { childAgents: prev.childAgents },
+    ...index
+  };
+}
+
+// ../packages/client/host/reconnect-resync.ts
+var RECONNECT_RELOAD_GRACE_MS = 3e4;
+var RECONNECT_RELOAD_DEBOUNCE_MS = 6e4;
+var ReconnectResync = class {
+  constructor(now = Date.now) {
+    this.now = now;
+  }
+  now;
+  /** True once the socket has opened: a later open is a reconnect. */
+  openedBefore = false;
+  lastOpenAt = 0;
+  lastResyncAt = 0;
+  /** The socket opened. True when the webview should resync now. */
+  opened(visible) {
+    const now = this.now();
+    const sinceLastOpen = this.lastOpenAt ? now - this.lastOpenAt : Infinity;
+    this.lastOpenAt = now;
+    const isReconnect = this.openedBefore;
+    this.openedBefore = true;
+    if (!visible || !isReconnect || sinceLastOpen <= RECONNECT_RELOAD_GRACE_MS || now - this.lastResyncAt <= RECONNECT_RELOAD_DEBOUNCE_MS)
+      return false;
+    this.lastResyncAt = now;
+    return true;
+  }
+};
+
+// ../packages/client/session/entry-key-index.ts
+function entryKey(entry) {
+  const row = entry;
+  return row?._pos ?? row?.uuid;
+}
+var EntryKeyIndex = class {
+  of = null;
+  length = 0;
+  keys = /* @__PURE__ */ new Set();
+  /** How many times the key set was rebuilt from a cache (for tests). */
+  rebuilds = 0;
+  appendNew(cache2, entries2, limit = Infinity, accept) {
+    if (this.of !== cache2 || this.length !== cache2.length) {
+      this.keys = /* @__PURE__ */ new Set();
+      for (const row of cache2) {
+        const key2 = entryKey(row);
+        if (key2 !== void 0) this.keys.add(key2);
+      }
+      this.of = cache2;
+      this.rebuilds++;
+    }
+    const added = [];
+    for (const row of entries2) {
+      const key2 = entryKey(row);
+      if (key2 !== void 0 && this.keys.has(key2)) continue;
+      if (accept && !accept(row)) continue;
+      if (key2 !== void 0) this.keys.add(key2);
+      added.push(row);
+    }
+    for (const row of added) cache2.push(row);
+    this.length = cache2.length;
+    if (cache2.length > limit) this.dropPrefix(cache2, cache2.length - limit);
+    return added;
+  }
+  dropPrefix(cache2, count) {
+    for (const row of cache2.splice(0, count)) {
+      const key2 = entryKey(row);
+      if (key2 !== void 0) this.keys.delete(key2);
+    }
+    this.length = cache2.length;
+  }
+  reset() {
+    this.of = null;
+    this.length = 0;
+    this.keys = /* @__PURE__ */ new Set();
+  }
+};
+
+// ../packages/client/host/connection-state.ts
+function nextState(prev, state, identityHeld, intentional) {
+  if (identityHeld && state.status !== "authenticated") state = { ...state, resumeNotFound: true };
+  const refusal = stickyRefusal(prev.refusal, state, intentional);
+  if (refusal !== state.refusal) state = { ...state, refusal };
+  if (state.inputBytes === void 0 && prev.inputBytes !== void 0) state = { ...state, inputBytes: prev.inputBytes };
+  return state;
+}
+function peerClosedState(code, reason, prev) {
+  return {
+    status: "disconnected",
+    error: reason ? `Connection closed (code ${code})` : void 0,
+    closeCode: code,
+    transportFailure: code === 1006 ? prev.transportFailure : void 0
+  };
+}
+function retryingState({ delay, attempt, at: at2 }, prev) {
+  return {
+    status: "connecting",
+    error: `Reconnecting... (attempt ${attempt}, ${Math.ceil(delay / 1e3)}s)`,
+    nextRetryAt: at2,
+    retryAttempt: attempt,
+    transportFailure: prev.transportFailure
+  };
+}
+function toRendererConnectionState(state, authority, authorityGeneration, authoritySequence, revision3, workspaceSyncFailed = false) {
+  return {
+    status: state.status === "authenticated" ? "connected" : state.status === "connected" ? "connecting" : state.status,
+    authority,
+    authorityGeneration,
+    authoritySequence,
+    revision: revision3,
+    sessionId: state.sessionId,
+    error: state.error,
+    resumeNotFound: state.resumeNotFound,
+    nextRetryAt: state.nextRetryAt,
+    retryAttempt: state.retryAttempt,
+    refusal: state.refusal,
+    transportFailure: state.transportFailure,
+    // Diagnostics classify a disconnect by this number when the server closed
+    // without a reason text — dropping it here turned every such close into an
+    // unknown cause downstream (INC-2026-0027).
+    closeCode: state.closeCode,
+    inputBytes: state.inputBytes,
+    ...workspaceSyncFailed ? { workspaceSyncFailed } : {}
+  };
+}
+var TOKEN_REFUSED = "The Bridge server refused this token. Set a valid token in the Bridge connection settings.";
+function terminalClose(code) {
+  return code === INVALID_TOKEN_CLOSE_CODE ? TOKEN_REFUSED : void 0;
+}
+
+// ../packages/elicitation-contract/index.ts
+var CLIENT_ELICITATION_VERSION = 1;
+var CLIENT_ELICITATION_FEATURE = "clientElicitation";
+var CLIENT_ELICITATION_RECONNECT = "clientElicitationReconnect";
+var CLIENT_ELICITATION_REQUEST = "client-elicitation:request";
+var CLIENT_ELICITATION_CANCEL = "client-elicitation:cancel";
+var CLIENT_ELICITATION_ANSWER = "client-elicitation:answer";
+var LIMITS = {
+  id: 128,
+  serverName: 256,
+  message: 64 * 1024,
+  url: 8 * 1024,
+  elicitationId: 256,
+  schemaBytes: 256 * 1024
+};
+var isRecord = (value2) => !!value2 && typeof value2 === "object" && !Array.isArray(value2);
+var text2 = (value2, max) => typeof value2 === "string" && value2.length <= max ? value2 : void 0;
+function identity(value2, type) {
+  if (!isRecord(value2) || value2.type !== type) return { error: "not a " + type + " message" };
+  const id = typeof value2.id === "string" && value2.id && value2.id.length <= LIMITS.id ? value2.id : void 0;
+  if (!id) return { error: "missing or invalid id" };
+  if (value2.v !== CLIENT_ELICITATION_VERSION) return { error: "unsupported version " + String(value2.v), id };
+  return { id };
+}
+function httpUrl(value2) {
+  const candidate = text2(value2, LIMITS.url);
+  if (!candidate) return void 0;
+  try {
+    const protocol = new URL(candidate).protocol;
+    return protocol === "http:" || protocol === "https:" ? candidate : void 0;
+  } catch {
+    return void 0;
+  }
+}
+function schema(value2) {
+  if (value2 === void 0) return void 0;
+  if (!isRecord(value2)) return null;
+  try {
+    return JSON.stringify(value2).length <= LIMITS.schemaBytes ? value2 : null;
+  } catch {
+    return null;
+  }
+}
+function parseClientElicitationRequest(value2) {
+  const head2 = identity(value2, CLIENT_ELICITATION_REQUEST);
+  if ("error" in head2) return head2;
+  const msg = value2;
+  const { id } = head2;
+  const serverName = text2(msg.serverName, LIMITS.serverName);
+  const message = text2(msg.message, LIMITS.message);
+  if (!serverName) return { error: "missing or invalid serverName", id };
+  if (message === void 0) return { error: "missing or invalid message", id };
+  const elicitationId = msg.elicitationId === void 0 ? void 0 : text2(msg.elicitationId, LIMITS.elicitationId);
+  if (msg.elicitationId !== void 0 && elicitationId === void 0) return { error: "invalid elicitationId", id };
+  const common = { type: CLIENT_ELICITATION_REQUEST, v: CLIENT_ELICITATION_VERSION, id, serverName, message };
+  const extra = { ...elicitationId ? { elicitationId } : {}, ...msg.reconnect === true ? { reconnect: true } : {} };
+  if (msg.mode === "url") {
+    const url = httpUrl(msg.url);
+    return url ? { ...common, mode: "url", url, ...extra } : { error: "url mode needs an http or https url", id };
+  }
+  if (msg.mode !== "form") return { error: "unknown mode", id };
+  const requestedSchema = schema(msg.requestedSchema);
+  if (requestedSchema === null) return { error: "invalid requestedSchema", id };
+  return { ...common, mode: "form", ...requestedSchema ? { requestedSchema } : {}, ...extra };
+}
+var ACTIONS = /* @__PURE__ */ new Set(["accept", "decline", "cancel"]);
+function parseClientElicitationAnswer(value2) {
+  const head2 = identity(value2, CLIENT_ELICITATION_ANSWER);
+  if ("error" in head2) return head2;
+  const msg = value2;
+  if (!ACTIONS.has(msg.action)) return { error: "unknown action", id: head2.id };
+  if (msg.content !== void 0 && !isRecord(msg.content)) return { error: "invalid content", id: head2.id };
+  const action = msg.action;
+  const content = action === "accept" && isRecord(msg.content) ? { content: msg.content } : {};
+  return { type: CLIENT_ELICITATION_ANSWER, v: CLIENT_ELICITATION_VERSION, id: head2.id, action, ...content };
+}
+function advertisesClientElicitation(frame) {
+  return isRecord(frame) && frame[CLIENT_ELICITATION_FEATURE] === CLIENT_ELICITATION_VERSION;
+}
+function keepsClientElicitations(frame) {
+  return advertisesClientElicitation(frame) && frame[CLIENT_ELICITATION_RECONNECT] === true;
+}
+
+// ../packages/client/host/elicitation-relay.ts
+var CANCEL = { action: "cancel" };
+var RELAY_WATCHED = ['"type":"session:created"', '"type":"session:started"', '"type":"client-elicitation:answer"'];
+function settleAll(questions) {
+  questions.cancels.clear();
+  for (const finish of [...questions.pending.values()]) finish(CANCEL);
+}
+var ElicitationRelays = class {
+  links = /* @__PURE__ */ new Map();
+  /** Watches a tab's new session socket. The tab's open questions move to it
+   *  (they settle if it turns out to carry another session); closed sockets
+   *  without questions are forgotten. Returns the socket's frame reader (`head`
+   *  is the frame's start, `text` reads all of it) and its close. */
+  attach(socket, tabId) {
+    const earlier = this.links.get(tabId);
+    for (const [id, link2] of this.links) if (link2.socket.closed() && !link2.questions.pending.size) this.links.delete(id);
+    const link = { socket, supported: false, keeps: false, questions: earlier?.questions ?? { pending: /* @__PURE__ */ new Map(), cancels: /* @__PURE__ */ new Set() } };
+    this.links.set(tabId, link);
+    return {
+      frame: (head2, text5) => {
+        if (this.links.get(tabId) === link && RELAY_WATCHED.some((marker) => head2.includes(marker))) this.receive(link, text5);
+      },
+      // A cut link keeps its questions for the reconnect when the server does;
+      // the caller's own end (its tool call, the tab's disposal) still cancels them.
+      closed: () => {
+        if (this.links.get(tabId) !== link) return;
+        if (!link.keeps) settleAll(link.questions);
+        if (!link.questions.pending.size) this.links.delete(tabId);
+      }
+    };
+  }
+  /** Sends the question to the tab's server, or returns undefined when that
+   *  server cannot take it (no socket, not open, older server, or a question
+   *  the contract refuses): the caller then asks in its own dialog. */
+  relay(tabId, question, signal) {
+    const link = this.links.get(tabId);
+    if (!link?.supported || !link.socket.open() || signal.aborted) return void 0;
+    const request2 = parseClientElicitationRequest({ ...question, type: CLIENT_ELICITATION_REQUEST, v: CLIENT_ELICITATION_VERSION, id: newId(), ...link.keeps ? { reconnect: true } : {} });
+    if ("error" in request2) return void 0;
+    try {
+      writeFrame(link.socket, request2);
+    } catch {
+      return void 0;
+    }
+    const { questions } = link;
+    return new Promise((resolve2) => {
+      const finish = (answer) => {
+        if (!questions.pending.delete(request2.id)) return;
+        signal.removeEventListener("abort", abort);
+        resolve2(answer);
+      };
+      const abort = () => {
+        if (!questions.pending.has(request2.id)) return;
+        const current2 = this.links.get(tabId);
+        if (current2?.questions !== questions || !this.cancel(current2, request2.id)) questions.cancels.add(request2.id);
+        finish(CANCEL);
+      };
+      questions.pending.set(request2.id, finish);
+      signal.addEventListener("abort", abort, { once: true });
+    });
+  }
+  /** Tells the server the question is withdrawn; false when the socket cannot carry it. */
+  cancel(link, id) {
+    if (!link.socket.open()) return false;
+    try {
+      writeFrame(link.socket, { type: CLIENT_ELICITATION_CANCEL, v: CLIENT_ELICITATION_VERSION, id });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  receive(link, text5) {
+    const frame = parseFrame(text5());
+    if (!frame) return;
+    if (frame.type === "session:created" || frame.type === "session:started") {
+      link.supported = advertisesClientElicitation(frame);
+      link.keeps = keepsClientElicitations(frame);
+      const sessionId = typeof frame.sessionId === "string" ? frame.sessionId : void 0;
+      const { questions } = link;
+      if (questions.sessionId && sessionId !== questions.sessionId) settleAll(questions);
+      questions.sessionId = sessionId;
+      for (const id of [...questions.cancels]) if (this.cancel(link, id)) questions.cancels.delete(id);
+      return;
+    }
+    const answer = parseClientElicitationAnswer(frame);
+    if ("error" in answer) return;
+    link.questions.pending.get(answer.id)?.(answer.content ? { action: answer.action, content: answer.content } : { action: answer.action });
+  }
+};
+
+// ../packages/client/host/mcp-permission.ts
+init_page_events();
+function checkToolPermission(ctx, requestId, toolName, input, permissionHook = false) {
+  if (ctx.tools.catalogRelay(toolName)) return { allowed: true };
+  const matchedDeny = ctx.tools.denyRule(toolName, input, ctx.workingDirectory?.());
+  if (matchedDeny) {
+    return { allowed: false, reason: `Permission denied by user deny rule: ${matchedDeny}` };
+  }
+  const unavailable = ctx.tools.unavailable(toolName, ctx.availableTools);
+  if (unavailable) return { allowed: false, reason: unavailable };
+  const mode = ctx.permissionMode();
+  if (mode === "bypassPermissions") return { allowed: true };
+  const category = ctx.permissionManager.getToolCategory(toolName);
+  if (mode === "readOnly" && category !== "read-only" && category !== "ui") {
+    return { allowed: false, reason: "Workspace tool blocked by read-only policy" };
+  }
+  const decision = ctx.permissionManager.checkPermission(toolName, input, mode === "acceptEdits");
+  if (decision === "allow") return { allowed: true };
+  if (decision === "deny" || mode === "dontAsk") return { allowed: false, reason: "Permission denied by policy" };
+  const call = ctx.pendingMcpCalls.get(requestId);
+  if (permissionHook) {
+    if (!call || call.controller?.signal.aborted) return { allowed: false, reason: "Permission request cancelled" };
+    return new Promise((resolve2) => {
+      const signal = call.controller?.signal;
+      const cancel = () => finish(false, "Permission request cancelled");
+      const timer = setTimeout(() => finish(false, "PermissionRequest hook timed out"), 15e3);
+      const finish = (ask, reason) => {
+        if (call.finishPermissionHook !== finish) return;
+        delete call.finishPermissionHook;
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", cancel);
+        if (ask !== true || reason || signal?.aborted || ctx.pendingMcpCalls.get(requestId) !== call || ctx.permissionMode() !== mode) {
+          resolve2({ allowed: false, reason: reason || "Permission request cancelled" });
+          return;
+        }
+        try {
+          resolve2(checkToolPermission(ctx, requestId, toolName, input));
+        } catch {
+          resolve2({ allowed: false, reason: "Permission recheck failed" });
+        }
+      };
+      call.finishPermissionHook = finish;
+      signal?.addEventListener("abort", cancel, { once: true });
+      try {
+        ctx.send({ type: "mcp:permission-check", requestId });
+      } catch {
+        finish(false, "Permission request delivery failed");
+      }
+    });
+  }
+  if (call) call.askedAt = performance.now();
+  return new Promise((resolve2) => {
+    const settle = (outcome, closed) => {
+      if (ctx.pendingPermissions.get(requestId) !== respond) return false;
+      ctx.pendingPermissions.delete(requestId);
+      resolve2(outcome);
+      try {
+        emitPageEvent(ctx.window.webContents, "permission-resolved", ctx.tabId, { requestId, ...closed ? { closed } : {} });
+      } catch {
+      }
+      return true;
+    };
+    const respond = (decision2) => {
+      const reason = decision2 === "deny" ? "User denied permission" : decision2 === "cancelled" ? "Permission request cancelled" : decision2 === "disconnected" ? "Permission request cancelled: connection disconnected" : decision2 === "allow_once" || decision2 === "allow_session" || decision2 === "always" ? void 0 : "Invalid permission decision";
+      const closed = decision2 === "disconnected" ? CONNECTION_LOST : void 0;
+      if (!settle(reason ? { allowed: false, reason } : { allowed: true }, closed)) return;
+      if (decision2 === "allow_session" || decision2 === "always") {
+        ctx.permissionManager.setSessionPermission(toolName, "allow");
+      }
+    };
+    ctx.pendingPermissions.set(requestId, respond);
+    try {
+      emitPageEvent(ctx.window.webContents, "permission-request", ctx.tabId, { requestId, toolName, input, category });
+    } catch (error) {
+      settle({ allowed: false, reason: `Permission request delivery failed: ${error instanceof Error ? error.message : String(error)}` });
+    }
+  });
+}
+function withUserWait(result, waitedMs) {
+  const ms = Math.round(waitedMs);
+  if (ms < 1 || !result || typeof result !== "object" || Array.isArray(result)) return result;
+  const meta = result._meta;
+  const own = meta && typeof meta === "object" && !Array.isArray(meta) ? meta : {};
+  return { ...result, _meta: { ...own, "bridge/userWaitMs": ms } };
+}
+function checkTaskChanges(ctx, call, requestId, ids, createdIds = []) {
+  const signal = call.controller?.signal;
+  const cancelled = "Task check cancelled";
+  if (signal?.aborted || ctx.pendingMcpCalls.get(requestId) !== call) return Promise.resolve(cancelled);
+  const started2 = performance.now();
+  return new Promise((resolve2) => {
+    const abort = () => finish(false, cancelled);
+    const timer = setTimeout(() => finish(false, "Task hook timed out"), 15e3);
+    const finish = (allowed, reason) => {
+      if (call.finishTaskHook !== finish) return;
+      call.taskHookMs = performance.now() - started2;
+      delete call.finishTaskHook;
+      signal?.removeEventListener("abort", abort);
+      clearTimeout(timer);
+      resolve2(allowed === true && !reason && !signal?.aborted && ctx.pendingMcpCalls.get(requestId) === call ? void 0 : reason || cancelled);
+    };
+    call.finishTaskHook = finish;
+    signal?.addEventListener("abort", abort, { once: true });
+    try {
+      ctx.send({ type: "mcp:todo-check", requestId, ids, ...createdIds.length ? { createdIds } : {} });
+    } catch {
+      abort();
+    }
+  });
+}
+function progressReporter(ctx, requestId, call) {
+  let next = performance.now() + 1e4;
+  let step = 0;
+  return () => {
+    const now = performance.now();
+    if (now < next || call.controller?.signal.aborted || ctx.pendingMcpCalls.get(requestId) !== call) return;
+    next = now + 1e4;
+    try {
+      ctx.send({ type: "mcp:progress", requestId, step: ++step });
+    } catch {
+    }
+  };
+}
+
+// ../packages/client/host/mcp-pipeline.ts
+init_page_events();
+
+// ../packages/contracts/hook-decision.ts
+var record3 = (value2) => value2 && typeof value2 === "object" && !Array.isArray(value2) ? value2 : void 0;
+var text3 = (value2) => typeof value2 === "string" && value2 ? value2 : void 0;
+function parseHookDecision(event, result) {
+  if (result.exitCode === 2) return { verdict: "deny", reason: text3(result.stderr.trim()) ?? "blocked by the hook" };
+  if (result.outcome !== "success" || result.exitCode !== 0)
+    return { verdict: "pass", failed: `the hook failed (${result.outcome})` };
+  let output = result.jsonOutput;
+  const stdout = typeof result.stdout === "string" ? result.stdout.trim() : "";
+  if (!output && stdout.startsWith("{")) {
+    try {
+      output = JSON.parse(stdout);
+    } catch {
+      return { verdict: "pass", failed: "invalid hook output" };
+    }
+  }
+  if (!output) return { verdict: "pass" };
+  const fields2 = record3(output);
+  const detail = record3(fields2?.hookSpecificOutput);
+  if (!fields2 || fields2.hookSpecificOutput !== void 0 && !detail)
+    return { verdict: "pass", failed: "invalid hook output" };
+  if (fields2.continue !== void 0 && typeof fields2.continue !== "boolean")
+    return { verdict: "pass", failed: "invalid continuation decision" };
+  if (detail?.hookEventName !== void 0 && detail.hookEventName !== event)
+    return { verdict: "pass", failed: "unexpected hook event" };
+  const decision = { verdict: "pass" };
+  const permission = detail?.permissionDecision;
+  if (fields2.continue === false || fields2.decision === "block" || permission === "deny") decision.verdict = "deny";
+  else if (permission === "ask") decision.verdict = "ask";
+  else if (permission !== void 0 && permission !== "allow" || fields2.decision !== void 0 && fields2.decision !== "approve")
+    return { verdict: "pass", failed: "unknown hook decision" };
+  const reason = text3(detail?.permissionDecisionReason) ?? text3(fields2.reason) ?? text3(fields2.stopReason);
+  if (reason) decision.reason = reason;
+  if (detail?.updatedInput !== void 0) {
+    const input = record3(detail.updatedInput);
+    if (!input) return { verdict: "pass", failed: "invalid updatedInput" };
+    decision.updatedInput = input;
+  }
+  const updated = detail?.updatedToolOutput !== void 0 ? detail.updatedToolOutput : detail?.updatedMCPToolOutput;
+  if (updated !== void 0) decision.updatedOutput = updated;
+  const context3 = text3(detail?.additionalContext) ?? text3(fields2.systemMessage);
+  if (context3) decision.additionalContext = context3;
+  return decision;
+}
+var RANK = { pass: 0, ask: 1, deny: 2 };
+function foldDecisions(decisions) {
+  const out = { verdict: "pass" };
+  const contexts = [];
+  for (const { decision, required: required2 } of decisions) {
+    if (decision.failed && required2) return { verdict: "deny", reason: decision.failed, failed: decision.failed };
+    if (RANK[decision.verdict] > RANK[out.verdict]) {
+      out.verdict = decision.verdict;
+      if (decision.reason) out.reason = decision.reason;
+    }
+    if (decision.updatedInput) out.updatedInput = decision.updatedInput;
+    if (decision.updatedOutput !== void 0) out.updatedOutput = decision.updatedOutput;
+    if (decision.additionalContext) contexts.push(decision.additionalContext);
+  }
+  if (contexts.length) out.additionalContext = contexts.join("\n\n");
+  return out;
+}
+function asToolResult(output) {
+  const value2 = record3(output);
+  if (value2 && Array.isArray(value2.content)) return value2;
+  return { content: [{ type: "text", text: typeof output === "string" ? output : JSON.stringify(output) }] };
+}
+function applyPostDecision(result, decision, refusal, context3 = []) {
+  if (decision.verdict === "deny") return { isError: true, content: [{ type: "text", text: refusal(decision.reason) }] };
+  const notes = [...context3, decision.additionalContext].filter(Boolean);
+  if (decision.updatedOutput === void 0 && !notes.length) return result;
+  const output = decision.updatedOutput !== void 0 ? asToolResult(decision.updatedOutput) : record3(result);
+  if (!notes.length || !Array.isArray(output?.content)) return output;
+  return { ...output, content: [...output.content, { type: "text", text: `Hook context: ${notes.join("\n\n")}` }] };
+}
+
+// ../packages/client/host/post-tool-hooks.ts
+var WITHHELD_OUTPUT = {
+  push() {
+  },
+  last: () => "Output withheld until the workspace hook has checked it."
+};
+async function runPostToolHooks(run2, hooks, call, result) {
+  const failed = result?.isError === true;
+  const event = failed ? "PostToolUseFailure" : "PostToolUse";
+  const ran = [];
+  const decisions = [];
+  let current2 = result;
+  for (const hook of hooks) {
+    if (hook.event !== event) continue;
+    const payload = {
+      ...hook.payload,
+      hook_event_name: event,
+      tool_use_id: call.requestId,
+      tool_input: call.input,
+      ...call.cwd && !hook.payload.cwd ? { cwd: call.cwd } : {},
+      ...failed ? { error: current2 } : { tool_response: current2 }
+    };
+    const started2 = Date.now();
+    let outcome;
+    try {
+      outcome = await run2({
+        type: "hook:execute",
+        requestId: `${call.requestId}:${hook.hookId}`,
+        hookId: hook.hookId,
+        event,
+        command: hook.command,
+        args: hook.args,
+        shell: hook.shell,
+        pluginId: hook.pluginId,
+        ...hook.codexToolHook ? { codexToolHook: hook.codexToolHook } : {},
+        cwd: payload.cwd,
+        env: { CLAUDE_BRIDGE_HOOK: "1" },
+        payload,
+        timeoutMs: hook.timeoutMs
+      });
+    } catch (error) {
+      outcome = { stdout: "", stderr: error instanceof Error ? error.message : String(error), exitCode: 1, outcome: "error" };
+    }
+    ran.push({ hookId: hook.hookId, outcome: outcome.outcome, exitCode: outcome.exitCode, durationMs: outcome.durationMs ?? Date.now() - started2 });
+    const decision = parseHookDecision(event, outcome);
+    decisions.push({ decision, required: hook.required });
+    if (decision.verdict === "deny" || decision.failed && hook.required) break;
+    if (decision.updatedOutput !== void 0) current2 = applyPostDecision(current2, { verdict: "pass", updatedOutput: decision.updatedOutput }, String);
+  }
+  if (!ran.length) return { result, ran };
+  const folded = foldDecisions(decisions);
+  const refusal = (reason) => `${event} (${call.toolName}): ${reason ?? "blocked by the hook"}. Tool already ran; its result was withheld.`;
+  return { result: applyPostDecision(current2, { ...folded, updatedOutput: void 0 }, refusal), ran };
+}
+
+// ../packages/client/host/mcp-pipeline.ts
+var EXECUTOR_LIMITS = { bytes: 64 * 1024 * 1024, resultBytes: 512 * 1024 };
+var DURABLE_RESULT_BYTES = EXECUTOR_LIMITS.resultBytes - 4096;
+function callTiming(receivedAt, toolStartedAt, toolEndedAt, sentAt, permissionWaitMs = 0, taskHookMs) {
+  const ms = (n) => Math.max(0, Math.round(n * 10) / 10);
+  return {
+    queuedMs: ms(toolStartedAt - receivedAt),
+    ...permissionWaitMs > 0 ? { permissionWaitMs: ms(permissionWaitMs) } : {},
+    toolMs: ms(toolEndedAt - toolStartedAt),
+    ...taskHookMs !== void 0 ? { taskHookMs: ms(taskHookMs) } : {},
+    totalMs: ms(sentAt - receivedAt)
+  };
+}
+function outcomeActivity(outcome) {
+  if (outcome.type === "mcp:denied") return { status: "denied", result: outcome.reason };
+  const result = outcome.result;
+  return { status: result?.isError === true ? "failed" : "completed", result };
+}
+function cancelMcpCall(ctx, requestId, taskOwner) {
+  const call = ctx.pendingMcpCalls.get(requestId);
+  if (!call || call.taskOwner !== taskOwner) return;
+  call.controller?.abort();
+  ctx.pendingPermissions.get(requestId)?.("cancelled");
+}
+async function handleMcpCall(ctx, msg, publishSkills) {
+  if (ctx.pendingMcpCalls.has(msg.requestId)) return;
+  const { tools } = ctx;
+  const receivedAt = performance.now();
+  const correlation = { requestId: msg.requestId, toolName: msg.toolName };
+  tools.diagnostic("request-received", correlation);
+  const controller = new AbortController();
+  const call = {
+    preparation: msg.preparation === true && msg.toolName === "Read" && !msg.executorId,
+    toolName: msg.toolName,
+    input: msg.input,
+    taskOwner: msg.taskOwner,
+    executorId: msg.executorId,
+    controller
+  };
+  const postHooks = ctx.runHook && msg.postHooks?.length ? msg.postHooks : void 0;
+  if (postHooks) call.output = WITHHELD_OUTPUT;
+  ctx.pendingMcpCalls.set(msg.requestId, call);
+  ctx.commandsChanged?.();
+  if (msg.executorId && msg.taskOwner) ctx.registerCancellation?.(msg.taskOwner, msg.requestId, () => cancelMcpCall(ctx, msg.requestId, msg.taskOwner));
+  if (msg.cancelRequested) controller.abort();
+  const activity = (value2) => {
+    try {
+      emitPageEvent(ctx.window.webContents, "mcp-activity", ctx.tabId, value2);
+    } catch (error) {
+      console.warn("[Bridge] MCP activity view unavailable", error);
+    }
+  };
+  activity({ ...correlation, input: msg.input, timestamp: Date.now(), status: "pending" });
+  let checkedMode;
+  let permission;
+  let waitedMs = 0;
+  try {
+    checkedMode = ctx.permissionMode();
+    const check2 = controller.signal.aborted ? { allowed: false, reason: "Execution cancelled before start" } : checkToolPermission(ctx, msg.requestId, msg.toolName, msg.input, msg.permissionHook);
+    permission = await check2;
+    if (call.askedAt !== void 0) waitedMs = performance.now() - call.askedAt;
+  } catch (error) {
+    permission = { allowed: false, reason: `Permission check failed: ${String(error)}` };
+  }
+  if (call.rendererSettled || ctx.pendingMcpCalls.get(msg.requestId) !== call) return;
+  tools.diagnostic(permission.allowed ? "permission-allowed" : "permission-denied", correlation);
+  if (!permission.allowed || controller.signal.aborted) {
+    ctx.denyMcp(msg.requestId, permission.allowed ? "Permission request cancelled" : permission.reason);
+    return;
+  }
+  const start = Date.now();
+  const toolStartedAt = performance.now();
+  tools.diagnostic("execution-started", correlation);
+  let result;
+  try {
+    if (publishSkills && msg.toolName === "ListWorkspaceSkills" && !Object.keys(msg.input).length) await publishSkills();
+    const execute = await tools.executor();
+    if (ctx.pendingMcpCalls.get(msg.requestId) !== call) return;
+    if (controller.signal.aborted) {
+      ctx.denyMcp(msg.requestId, "Permission request cancelled");
+      return;
+    }
+    if (ctx.permissionMode() !== checkedMode) {
+      ctx.denyMcp(msg.requestId, "Workspace permission mode changed before execution");
+      return;
+    }
+    result = await execute(msg.toolName, msg.input, {
+      tabId: ctx.tabId,
+      todos: ctx.todos,
+      checkTaskChanges: (msg.taskCompletionHook || msg.taskCreationHook) && msg.toolName === "TodoWrite" ? (ids, createdIds) => {
+        const done = msg.taskCompletionHook ? ids : [];
+        const created = msg.taskCreationHook ? createdIds : [];
+        return done.length || created.length ? checkTaskChanges(ctx, call, msg.requestId, done, created) : Promise.resolve(void 0);
+      } : void 0,
+      availableTools: ctx.availableTools,
+      cwd: ctx.workingDirectory?.(),
+      signal: controller.signal,
+      resultByteLimit: msg.executorId && msg.taskOwner ? DURABLE_RESULT_BYTES : MCP_RESULT_LIMITS.frameBytes,
+      taskDeadlineMs: msg.taskOwner ? msg.taskDeadlineMs : void 0,
+      shellOwner: ctx.commandOwner?.(),
+      serverSkillCatalog: msg.serverSkillCatalog === true,
+      onProgress: msg.progress && !msg.taskOwner ? progressReporter(ctx, msg.requestId, call) : void 0,
+      onOutput: (chunk) => {
+        if (ctx.pendingMcpCalls.get(msg.requestId) !== call) return;
+        (call.output ??= tools.outputTail()).push(chunk);
+        ctx.commandsChanged?.();
+      }
+    });
+  } catch (err) {
+    result = { isError: true, content: [{ type: "text", text: `Error: ${err instanceof Error ? err.message : String(err)}` }] };
+  }
+  const toolEndedAt = performance.now();
+  tools.diagnostic("execution-finished", { ...correlation, durationMs: Date.now() - start });
+  if (ctx.pendingMcpCalls.get(msg.requestId) !== call) return;
+  let ran;
+  if (postHooks) {
+    const cwd = ctx.workingDirectory?.();
+    ({ result, ran } = await runPostToolHooks(ctx.runHook, postHooks, { ...correlation, input: msg.input, cwd }, result));
+    if (ctx.pendingMcpCalls.get(msg.requestId) !== call) return;
+  }
+  try {
+    const delivery = ctx.deliverResult({
+      type: "mcp:response",
+      requestId: msg.requestId,
+      result: withUserWait(result, waitedMs),
+      taskOwner: msg.taskOwner,
+      timing: callTiming(receivedAt, toolStartedAt, toolEndedAt, performance.now(), waitedMs, call.taskHookMs),
+      ...ran ? { postHooks: { ran } } : {}
+    });
+    result = void 0;
+    const delivered = await delivery;
+    if (ctx.pendingMcpCalls.get(msg.requestId) !== call) return;
+    activity({ ...correlation, input: msg.input, timestamp: Date.now(), ...outcomeActivity(delivered), durationMs: Date.now() - start });
+  } catch (error) {
+    if (ctx.pendingMcpCalls.get(msg.requestId) !== call) return;
+    ctx.reportDeliveryFailure();
+    activity({ ...correlation, input: msg.input, timestamp: Date.now(), status: "failed", result: `Delivery failed: ${String(error)}` });
+  } finally {
+    if (ctx.pendingMcpCalls.get(msg.requestId) === call) {
+      ctx.pendingMcpCalls.delete(msg.requestId);
+      ctx.commandsChanged?.();
+    }
+  }
+}
+
+// ../packages/client/host/mcp-receipts.ts
+function reservationBytes() {
+  return EXECUTOR_LIMITS.resultBytes + 4096;
+}
+function receiptKey(store2, owner2, id) {
+  return store2.hash(JSON.stringify([owner2, id]));
+}
+async function readReceipt(store2, key2, identity2) {
+  const name = key2 + ".json";
+  try {
+    const size = await store2.size(name);
+    if (size === void 0) throw new Error("MCP executor receipt is missing");
+    if (size > reservationBytes()) throw new Error("MCP executor receipt exceeds capacity");
+    const json = (await store2.read(name) ?? "").trim();
+    const entry = JSON.parse(json);
+    if (!entry || typeof entry.owner !== "string" || typeof entry.requestId !== "string" || receiptKey(store2, entry.owner, entry.requestId) !== key2 || !["running", "completed", "acknowledged"].includes(entry.state) || entry.state === "completed" && (entry.outcome?.requestId !== entry.requestId || entry.outcome.taskOwner !== entry.owner || entry.outcome.executorId !== identity2)) {
+      throw new Error("Invalid MCP executor receipt");
+    }
+    return { entry, json };
+  } catch (error) {
+    console.warn("[Bridge] MCP executor receipt unavailable; execution remains unresolved", { name, error });
+    return void 0;
+  }
+}
+var ReceiptIndex = class {
+  constructor(byteLength2 = utf8Length) {
+    this.byteLength = byteLength2;
+  }
+  byteLength;
+  records = /* @__PURE__ */ new Map();
+  total = 0;
+  get bytes() {
+    return this.total;
+  }
+  set(key2, entry, json) {
+    const bytes = entry.state === "running" ? reservationBytes() : this.byteLength(json);
+    this.total += bytes - (this.records.get(key2)?.bytes ?? 0);
+    this.records.set(key2, { owner: entry.owner, state: entry.state, json, bytes });
+  }
+  delete(key2) {
+    this.total -= this.records.get(key2)?.bytes ?? 0;
+    this.records.delete(key2);
+  }
+  state(key2) {
+    return this.records.get(key2)?.state;
+  }
+  get(key2) {
+    const record6 = this.records.get(key2);
+    return record6 && JSON.parse(record6.json);
+  }
+  pending(owner2) {
+    const pending6 = [];
+    for (const record6 of this.records.values()) {
+      if (record6.owner === owner2 && record6.state !== "running") pending6.push(JSON.parse(record6.json));
+    }
+    return pending6;
+  }
+};
+
+// ../packages/client/host/mcp-journal.ts
+var McpExecutorJournal = class {
+  constructor(store2, now = Date.now) {
+    this.store = store2;
+    this.now = now;
+    this.byteLength = store2.byteLength ? (text5) => store2.byteLength(text5) : utf8Length;
+    this.entries = new ReceiptIndex(this.byteLength);
+  }
+  store;
+  now;
+  tail = Promise.resolve();
+  entries;
+  active = /* @__PURE__ */ new Map();
+  unsaved = /* @__PURE__ */ new Map();
+  unreadable = /* @__PURE__ */ new Set();
+  loaded = false;
+  identity;
+  byteLength;
+  key(owner2, id) {
+    return receiptKey(this.store, owner2, id);
+  }
+  run(work) {
+    const result = this.tail.then(async () => {
+      await this.load();
+      return work();
+    });
+    this.tail = result.catch(() => {
+    });
+    return result;
+  }
+  async load() {
+    if (this.loaded) return;
+    await this.store.open();
+    let identity2 = await this.store.read("identity.json");
+    if (identity2 === void 0) {
+      await this.store.write("identity.json", JSON.stringify(this.store.uuid()), true);
+      identity2 = await this.store.read("identity.json");
+    }
+    this.identity = JSON.parse(identity2 ?? "null");
+    if (typeof this.identity !== "string" || !/^[a-f0-9-]{36}$/.test(this.identity)) throw new Error("Invalid MCP executor identity");
+    for (const name of await this.store.list()) {
+      if (!/^[a-f0-9]{64}\.json$/.test(name)) continue;
+      this.unreadable.add(name.slice(0, -5));
+    }
+    this.loaded = true;
+    await this.retryReads();
+  }
+  async persist(key2, entry, exclusive = false) {
+    const json = JSON.stringify(entry);
+    if (!await this.store.write(key2 + ".json", json, exclusive)) return false;
+    this.entries.set(key2, entry, json);
+    return true;
+  }
+  async retryReads(keys = this.unreadable) {
+    const iterator = keys[Symbol.iterator]();
+    for (; ; ) {
+      const batch = [];
+      while (batch.length < 8) {
+        const next = iterator.next();
+        if (next.done) break;
+        batch.push(next.value);
+      }
+      if (!batch.length) return;
+      const reads = await Promise.all(batch.map((key2) => readReceipt(this.store, key2, this.identity)));
+      for (const [i, key2] of batch.entries()) {
+        const value2 = reads[i];
+        if (!value2) {
+          this.entries.delete(key2);
+          continue;
+        }
+        this.entries.set(key2, value2.entry, value2.json);
+        this.unreadable.delete(key2);
+      }
+    }
+  }
+  id() {
+    return this.run(async () => this.identity);
+  }
+  async lookup(key2) {
+    if (this.unreadable.has(key2)) {
+      await this.retryReads([key2]);
+      if (this.unreadable.has(key2)) return { state: "indeterminate" };
+    }
+    const pending6 = this.unsaved.get(key2);
+    if (pending6) await this.saveOutcome(key2, pending6.taskOwner, pending6.requestId, pending6);
+    const existing = this.entries.get(key2);
+    if (existing?.state === "acknowledged") return { state: "acknowledged" };
+    if (existing?.state === "completed") return { state: "completed", outcome: existing.outcome };
+    if (existing) return { state: this.active.has(key2) ? "running" : this.lost(existing) ? "lost" : "indeterminate" };
+    return void 0;
+  }
+  status(owner2, requestId) {
+    return this.run(async () => {
+      const key2 = this.key(owner2, requestId);
+      if (!this.active.has(key2) && !this.unsaved.has(key2)) this.unreadable.add(key2);
+      return await this.lookup(key2) ?? { state: "indeterminate" };
+    });
+  }
+  /** A run another process claimed and that process is gone: nothing can finish it. */
+  lost(entry) {
+    return entry.state === "running" && entry.runner !== void 0 && entry.runner !== this.store.runner?.() && this.store.runnerGone?.(entry.runner) === true;
+  }
+  /** `rerunLost`: the server re-offers a lost run of a tool that only reads; it runs again here. */
+  claim(owner2, requestId, rerunLost = false) {
+    return this.run(async () => {
+      const key2 = this.key(owner2, requestId);
+      const existing = await this.lookup(key2);
+      if (existing?.state === "lost" && rerunLost) {
+        await this.persist(key2, { owner: owner2, requestId, state: "running", ...this.runnerField() });
+        this.active.set(key2, void 0);
+        return { state: "new" };
+      }
+      if (existing) return existing;
+      const reservation = reservationBytes();
+      let temporaryBytes = 0;
+      for (const name of await this.store.list()) {
+        if (name.endsWith(".tmp")) temporaryBytes += await this.store.size(name) ?? 0;
+      }
+      const reserved = this.entries.bytes + this.unreadable.size * reservation + temporaryBytes;
+      if (reserved + reservation > EXECUTOR_LIMITS.bytes) throw new Error("MCP executor journal is full; awaiting acknowledgement or available storage");
+      const entry = { owner: owner2, requestId, state: "running", ...this.runnerField() };
+      if (!await this.persist(key2, entry, true)) {
+        this.unreadable.add(key2);
+        return await this.lookup(key2) ?? { state: "indeterminate" };
+      }
+      this.active.set(key2, void 0);
+      return { state: "new" };
+    });
+  }
+  runnerField() {
+    return this.store.runner ? { runner: this.store.runner() } : {};
+  }
+  attachCancellation(owner2, id, cancel) {
+    this.active.set(this.key(owner2, id), cancel);
+  }
+  cancel(owner2, id) {
+    this.active.get(this.key(owner2, id))?.();
+  }
+  abandon(owner2, id) {
+    this.active.delete(this.key(owner2, id));
+  }
+  async saveOutcome(key2, owner2, requestId, outcome) {
+    const entry = { owner: owner2, requestId, state: "completed", outcome };
+    await this.persist(key2, entry);
+    this.unsaved.delete(key2);
+    this.active.delete(key2);
+    return outcome;
+  }
+  complete(owner2, outcome) {
+    return this.run(async () => {
+      const key2 = this.key(owner2, outcome.requestId);
+      const entry = this.entries.get(key2);
+      if (!entry) throw new Error("MCP executor result has no admission receipt");
+      if (entry.state === "acknowledged") throw new Error("MCP executor result was already acknowledged");
+      if (entry.state === "completed") return entry.outcome;
+      const saved = this.unsaved.get(key2) ?? boundedOutcome({ ...outcome, taskOwner: owner2, executorId: this.identity }, this.byteLength);
+      this.unsaved.set(key2, saved);
+      return this.saveOutcome(key2, owner2, outcome.requestId, saved);
+    });
+  }
+  acknowledge(owner2, id) {
+    return this.run(async () => {
+      const key2 = this.key(owner2, id);
+      if (this.entries.state(key2) !== "completed") return;
+      const entry = { owner: owner2, requestId: id, state: "acknowledged", acknowledgedAt: this.now() };
+      await this.persist(key2, entry);
+    });
+  }
+  pending(owner2) {
+    return this.run(async () => {
+      await this.retryReads();
+      for (const [key2, outcome] of this.unsaved) {
+        if (outcome.taskOwner === owner2) await this.saveOutcome(key2, owner2, outcome.requestId, outcome);
+      }
+      return this.entries.pending(owner2);
+    });
+  }
+  forget(owner2, id) {
+    return this.run(async () => {
+      const key2 = this.key(owner2, id);
+      if (this.entries.state(key2) !== "acknowledged") return;
+      await this.store.remove(key2 + ".json");
+      this.entries.delete(key2);
+    });
+  }
+};
+function boundedOutcome(outcome, byteLength2) {
+  if (outcome.type === "mcp:denied") return { ...outcome, reason: outcome.reason.slice(0, 1024) };
+  const value2 = outcome.result;
+  const result = value2;
+  let text5;
+  if (typeof value2 === "string" && value2.length + 2 > DURABLE_RESULT_BYTES) {
+    text5 = value2;
+  } else {
+    const json = JSON.stringify(value2) ?? "";
+    if (byteLength2(json) <= DURABLE_RESULT_BYTES) return outcome;
+    text5 = typeof value2 === "string" ? value2 : result.content == null ? json : JSON.stringify(result.content);
+  }
+  const buffer = new Uint8Array(Math.floor((EXECUTOR_LIMITS.resultBytes - 8192) / 6));
+  const { written } = new TextEncoder().encodeInto(text5, buffer);
+  const head2 = new TextDecoder().decode(buffer.subarray(0, written));
+  return {
+    ...outcome,
+    result: {
+      ...result.isError !== void 0 && { isError: result.isError },
+      ...result.exitCode !== void 0 && { exitCode: result.exitCode },
+      outputTruncated: true,
+      content: [{ type: "text", text: head2 + "\n[Output truncated; execution outcome preserved.]" }]
+    }
+  };
+}
+
+// ../packages/client/host/mcp-task-executor.ts
+var McpTaskExecutor = class {
+  constructor(journal) {
+    this.journal = journal;
+  }
+  journal;
+  delivering = /* @__PURE__ */ new Map();
+  id() {
+    return this.journal.id();
+  }
+  cancel(owner2, id) {
+    this.journal.cancel(owner2, id);
+  }
+  attachCancellation(owner2, id, cancel) {
+    this.journal.attachCancellation(owner2, id, cancel);
+  }
+  deliver(outcome, transport) {
+    const key2 = JSON.stringify([outcome.taskOwner, outcome.requestId]);
+    if (!transport.current() || this.delivering.has(key2)) return;
+    const pending6 = transport.deliver(outcome).catch((error) => {
+      console.warn("[Bridge] MCP journal outcome delivery failed; announcement will retry", error);
+    }).finally(() => {
+      if (this.delivering.get(key2) === pending6) this.delivering.delete(key2);
+    });
+    this.delivering.set(key2, pending6);
+  }
+  async reconcile(transport) {
+    if (!transport.owner) return;
+    const executorId = await this.id();
+    for (const entry of await this.journal.pending(transport.owner)) {
+      if (!transport.current()) return;
+      if (entry.state === "completed") this.deliver(entry.outcome, transport);
+      else transport.send({
+        type: "mcp:receipt",
+        sessionId: transport.sessionId,
+        taskOwner: entry.owner,
+        requestId: entry.requestId,
+        executorId,
+        state: "acknowledged"
+      });
+    }
+  }
+  async offer(msg, transport) {
+    if (!transport.current() || !msg.taskOwner || msg.taskOwner !== transport.owner || msg.executorId !== await this.id() || !transport.current()) return;
+    const claim = await this.journal.claim(msg.taskOwner, msg.requestId, msg.rerunLost === true);
+    this.announce(msg, claim, transport);
+    if (msg.cancelRequested) this.cancel(msg.taskOwner, msg.requestId);
+    if (claim.state !== "new") return;
+    try {
+      await transport.execute({ ...msg, cancelRequested: msg.cancelRequested || !transport.current() });
+    } catch (error) {
+      this.journal.abandon(msg.taskOwner, msg.requestId);
+      throw error;
+    }
+  }
+  async status(msg, transport) {
+    if (!transport.current() || msg.taskOwner !== transport.owner || msg.executorId !== await this.id() || !transport.current()) return;
+    this.announce(msg, await this.journal.status(msg.taskOwner, msg.requestId), transport);
+    if (msg.cancelRequested) this.cancel(msg.taskOwner, msg.requestId);
+  }
+  announce(msg, claim, transport) {
+    if (claim.state === "completed") {
+      this.deliver(claim.outcome, transport);
+      return;
+    }
+    if (transport.current()) {
+      try {
+        transport.send({
+          type: "mcp:receipt",
+          sessionId: transport.sessionId,
+          taskOwner: msg.taskOwner,
+          requestId: msg.requestId,
+          executorId: msg.executorId,
+          state: claim.state === "indeterminate" || claim.state === "lost" || claim.state === "acknowledged" ? claim.state : "running"
+        });
+      } catch (error) {
+        console.warn("[Bridge] MCP receipt delivery failed; next offer retries", error);
+      }
+    }
+  }
+  complete(outcome) {
+    if (!outcome.executorId || !outcome.taskOwner) return Promise.resolve(outcome);
+    return this.journal.complete(outcome.taskOwner, outcome);
+  }
+  async acknowledge(msg, owner2) {
+    if (msg.accepted && msg.taskOwner && msg.taskOwner === owner2 && msg.executorId === await this.id()) {
+      await this.journal.acknowledge(msg.taskOwner, msg.requestId);
+      return true;
+    }
+    return false;
+  }
+  async release(msg, owner2) {
+    if (msg.taskOwner === owner2 && msg.executorId === await this.id()) await this.journal.forget(msg.taskOwner, msg.requestId);
+  }
+};
+
+// ../packages/client/session/chat-replay-window.ts
+var REPLAY_TAIL_MAX = 4500;
+var position2 = (row) => cachePosition(row) ?? Infinity;
+var keyOf = (row) => row.uuid || row._pos;
+var ChatReplayWindow = class {
+  index = /* @__PURE__ */ new Map();
+  rows = [];
+  unordered = false;
+  append(entries2) {
+    const rows = this.rows;
+    const floor = rows.length >= REPLAY_TAIL_MAX && !this.unordered && rows[rows.length - 1]._pos !== void 0 ? position2(rows[0]) : -Infinity;
+    let last = rows.length ? position2(rows[rows.length - 1]) : -Infinity;
+    let replaced = false;
+    for (const row of entries2) {
+      if (!isChatStoredEntry(row)) continue;
+      const key2 = keyOf(row);
+      const rank = position2(row);
+      const previous = key2 === void 0 ? void 0 : this.index.get(key2);
+      if (previous) {
+        if (previous._pos !== void 0 || row._pos === void 0) continue;
+        replaced = true;
+      } else if (rank < floor) continue;
+      if (key2 !== void 0) this.index.set(key2, row);
+      if (rank < last) this.unordered = true;
+      last = rank;
+      rows.push(row);
+    }
+    if (replaced) {
+      let kept2 = 0;
+      for (const row of rows) {
+        const key2 = keyOf(row);
+        if (key2 === void 0 || this.index.get(key2) === row) rows[kept2++] = row;
+      }
+      rows.length = kept2;
+    }
+    if (rows.length > REPLAY_TAIL_MAX) {
+      this.order();
+      for (const row of rows.splice(0, rows.length - REPLAY_TAIL_MAX)) {
+        const key2 = keyOf(row);
+        if (key2 !== void 0) this.index.delete(key2);
+      }
+    }
+  }
+  order() {
+    if (!this.unordered) return;
+    this.rows.sort((a, b) => position2(a) - position2(b));
+    this.unordered = false;
+  }
+  tail(count) {
+    this.order();
+    return count > 0 ? this.rows.slice(-count) : [];
+  }
+  reset() {
+    this.rows.length = 0;
+    this.unordered = false;
+    this.index.clear();
+  }
+};
+
+// ../packages/client/host/live-stream-cache.ts
+function writableStream(entry) {
+  const content = entry.message?.content;
+  if (typeof content === "string") return { ...entry };
+  if (!Array.isArray(content)) return entry;
+  const blocks2 = content.map((b) => b?.type === "text" || b?.type === "thinking" ? { ...b } : b);
+  return { ...entry, message: { ...entry.message, content: blocks2 } };
+}
+var MAX_PENDING = 16;
+var LiveStreamCache = class {
+  pending = /* @__PURE__ */ new Map();
+  imageProgress = null;
+  imageWithheld = false;
+  timer;
+  // One wake-up per tab, even when every token extends the deadline.
+  scheduleSweep(delay) {
+    this.timer = setTimeout(() => {
+      this.timer = void 0;
+      const now = Date.now();
+      let next = Infinity;
+      for (const [id, slot] of this.pending) {
+        if (slot.entry.__compaction) continue;
+        const remaining = slot.updated + STREAM_STUB_TTL_MS + 1 - now;
+        if (remaining <= 0) this.pending.delete(id);
+        else next = Math.min(next, remaining);
+      }
+      if (next !== Infinity) this.scheduleSweep(next);
+    }, delay);
+    this.timer.unref?.();
+  }
+  set(entry, muted) {
+    if (entry.__imageGeneration) {
+      this.imageProgress = { __imageGeneration: true, __streaming: entry.__streaming === true };
+      this.imageWithheld = muted;
+      return;
+    }
+    const id = entry.message?.id;
+    if (!id) return;
+    if (!entry.__streaming) {
+      this.pending.delete(id);
+      if (!this.pending.size) this.clearText();
+      return;
+    }
+    const now = Date.now();
+    if (!this.pending.has(id) && this.pending.size >= MAX_PENDING) {
+      let oldest;
+      let time = Infinity;
+      for (const [key2, slot] of this.pending) {
+        if (slot.updated < time) {
+          oldest = key2;
+          time = slot.updated;
+        }
+      }
+      if (oldest !== void 0) this.pending.delete(oldest);
+    }
+    this.pending.set(id, { entry, updated: now, withheld: muted, shared: !muted });
+    if (!entry.__compaction && !this.timer) this.scheduleSweep(STREAM_STUB_TTL_MS + 1);
+  }
+  append(delta, muted) {
+    const slot = this.pending.get(delta.msgId);
+    const now = Date.now();
+    if (!slot || now - slot.updated > STREAM_STUB_TTL_MS) return;
+    if (slot.shared) {
+      slot.entry = writableStream(slot.entry);
+      slot.shared = false;
+    }
+    if (!appendStreamingText(slot.entry, delta)) return;
+    slot.updated = now;
+    if (muted) slot.withheld = true;
+  }
+  reconcile(entries2) {
+    for (const [id, slot] of this.pending) {
+      if (!slot.entry.__compaction) continue;
+      if (!entries2.some((e) => e.type === "system" && e.subtype === "compact_boundary" || e.isCompactSummary)) return;
+      this.pending.delete(id);
+    }
+  }
+  // A new connection replays its own active progress. A refusal while
+  // offline produces no transcript boundary to invalidate the old marker.
+  clearCompaction() {
+    for (const [id, slot] of this.pending) {
+      if (slot.entry.__compaction) this.pending.delete(id);
+    }
+  }
+  clearText() {
+    this.pending.clear();
+    clearTimeout(this.timer);
+    this.timer = void 0;
+  }
+  snapshot() {
+    return this.collect(false);
+  }
+  takeWithheld() {
+    return this.collect(true);
+  }
+  collect(withheldOnly) {
+    const entries2 = [];
+    const cutoff = Date.now() - STREAM_STUB_TTL_MS;
+    for (const [id, slot] of this.pending) {
+      if (!slot.entry.__compaction && slot.updated < cutoff) {
+        this.pending.delete(id);
+        continue;
+      }
+      if (!withheldOnly || slot.withheld) {
+        slot.shared = true;
+        entries2.push(slot.entry);
+      }
+      if (withheldOnly) slot.withheld = false;
+    }
+    if (this.imageProgress && (!withheldOnly || this.imageWithheld)) entries2.push(this.imageProgress);
+    if (withheldOnly) this.imageWithheld = false;
+    return entries2;
+  }
+};
+
+// ../packages/client/host/transcript-storage.ts
+var installed;
+function useTranscriptStorage(storage) {
+  installed = storage;
+}
+function transcriptStorage() {
+  if (!installed) throw new Error("No transcript storage: import @kamin/bridge-client/node or call useTranscriptStorage()");
+  return installed;
+}
+function byteLength(text5) {
+  return installed ? installed.byteLength(text5) : utf8Length(text5);
+}
+var decoder = new TextDecoder();
+function utf8Text(bytes, start = 0, end = bytes.length) {
+  return decoder.decode(bytes.subarray(start, end));
+}
+
+// ../packages/client/host/subagent-cache.ts
+var SUBAGENT_CACHE_LIMITS = {
+  maxSlots: AGENT_RETENTION.slots,
+  maxPerSlot: AGENT_RETENTION.entries,
+  maxRecords: AGENT_RETENTION.entries * AGENT_RETENTION.slots,
+  slotBytes: AGENT_RETENTION.slotBytes,
+  totalBytes: AGENT_RETENTION.totalBytes
+};
+var SubagentCache = class {
+  constructor(limits = SUBAGENT_CACHE_LIMITS) {
+    this.limits = limits;
+  }
+  limits;
+  // Map order is recency: a slot is moved to the end when it hears records.
+  slots = /* @__PURE__ */ new Map();
+  records = 0;
+  bytes = 0;
+  push(key2, agentName, agentId, entries2) {
+    const limit = Math.min(this.limits.maxPerSlot, this.limits.maxRecords);
+    if (limit <= 0 || this.limits.maxSlots <= 0 || !entries2.length) return;
+    const existing = this.slots.get(key2);
+    const revision3 = entries2[0]?._agentRev;
+    if (existing && revision3 && existing.slot.entries[0]?._agentRev !== revision3) {
+      this.slots.delete(key2);
+      this.records -= existing.slot.entries.length;
+      this.bytes -= existing.bytes;
+    }
+    const held = this.slots.get(key2) ?? { slot: { agentName, agentId, entries: [] }, index: new EntryKeyIndex(), sizes: [], bytes: 0 };
+    const rows = held.slot.entries;
+    const before = rows.length;
+    const floor = agentReplayFloor(rows, limit);
+    let last = rows[before - 1];
+    let unordered = false;
+    const previous = held.bytes;
+    const total = this.limits.totalBytes ?? AGENT_RETENTION.totalBytes;
+    const budget = Math.min(total, this.limits.slotBytes ?? AGENT_RETENTION.slotBytes);
+    const added = held.index.appendNew(rows, entries2, Infinity, (row) => {
+      if (typeof row?._pos === "number" && row._pos < floor) return false;
+      const size = byteLength(JSON.stringify(row) ?? "");
+      if (size > budget) return false;
+      if (compareAgentRows(last, row) > 0) unordered = true;
+      last = row;
+      held.sizes.push(size);
+      held.bytes += size;
+      return true;
+    });
+    if (!added.length) return;
+    let lastNew = rows.length - 1;
+    if (unordered) {
+      const ordered = rows.map((row, i) => ({ row, size: held.sizes[i], fresh: i >= before }));
+      ordered.sort((a, b) => compareAgentRows(a.row, b.row));
+      for (let i = 0; i < ordered.length; i++) {
+        if (ordered[i].fresh) lastNew = i;
+        rows[i] = ordered[i].row;
+        held.sizes[i] = ordered[i].size;
+      }
+    }
+    let drop = 0;
+    while (held.bytes > budget || held.sizes.length - drop > limit) {
+      held.bytes -= held.sizes[drop++];
+    }
+    if (drop) {
+      held.sizes.splice(0, drop);
+      held.index.dropPrefix(held.slot.entries, drop);
+    }
+    if (lastNew < drop) return;
+    this.slots.delete(key2);
+    this.slots.set(key2, held);
+    this.bytes += held.bytes - previous;
+    this.records += held.slot.entries.length - before;
+    for (const [oldest, { slot, bytes }] of this.slots) {
+      if (this.slots.size <= this.limits.maxSlots && this.records <= this.limits.maxRecords && this.bytes <= total) break;
+      if (oldest === key2) break;
+      this.slots.delete(oldest);
+      this.records -= slot.entries.length;
+      this.bytes -= bytes;
+    }
+  }
+  /** Agents held now. */
+  get size() {
+    return this.slots.size;
+  }
+  clear() {
+    this.slots.clear();
+    this.records = 0;
+    this.bytes = 0;
+  }
+  *[Symbol.iterator]() {
+    for (const [key2, { slot }] of this.slots) yield [key2, slot];
+  }
+};
+
+// ../packages/client/host/jsonl-entry-queue.ts
+var MAX_ENTRIES_PER_IPC = 150;
+var EntryQueue = class {
+  rows = [];
+  head = 0;
+  get length() {
+    return this.rows.length - this.head;
+  }
+  append(entries2) {
+    for (const entry of entries2) this.rows.push(entry);
+  }
+  take() {
+    const end = Math.min(this.rows.length, this.head + MAX_ENTRIES_PER_IPC);
+    const chunk = this.rows.slice(this.head, end);
+    this.rows.fill(void 0, this.head, end);
+    this.head = end;
+    if (end === this.rows.length || end >= 4096 && end * 2 >= this.rows.length) {
+      this.rows = this.rows.slice(end);
+      this.head = 0;
+    }
+    return chunk;
+  }
+};
+
+// ../packages/client/host/jsonl-batcher.ts
+init_page_events();
+var BATCH_MS = 50;
+var JsonlBatcher = class {
+  constructor(window8, tabId) {
+    this.window = window8;
+    this.tabId = tabId;
+  }
+  window;
+  tabId;
+  // Background (warm-pool) tab: its transcript is cached extension-side but NOT
+  // forwarded live — a boot-time warm pool replaying several sessions at once
+  // saturated the host→shell pipe with multi-MB frames for tens of seconds and
+  // control messages (tab:switched) queued behind them. The webview pulls the
+  // cache on demand when the tab is first shown (JsonlViewer's empty-store
+  // replay request), so nothing is lost — only the unwatched firehose.
+  muted = false;
+  withheld = false;
+  mainBatch = new EntryQueue();
+  // Two distinct timers, and `drainTimer !== null` IS "a drain is in flight" —
+  // an explicit `draining` flag drifted out of sync with the timer it described.
+  mainTimer = null;
+  // BATCH_MS coalescing window
+  drainTimer = null;
+  // yield between chunks
+  subagentBatch = /* @__PURE__ */ new Map();
+  subagentTimer = null;
+  // Continuation of an in-flight `drainMainThen`. Held here (not captured in the
+  // step closure) so flushMain/clear can RUN or drop it deterministically — an
+  // orphaned continuation means the replay's trailing sends never happen.
+  pendingAfter = null;
+  /** Toggle background mode (see `muted`). Un-muting does NOT replay what was
+   *  dropped — the webview's activation-time replay request serves the cache. */
+  setMuted(muted) {
+    this.muted = muted;
+  }
+  /** Entries were withheld while muted (since the last call): a view that had
+   *  this tab's transcript is now behind. */
+  takeWithheld() {
+    const withheld = this.withheld;
+    this.withheld = false;
+    return withheld;
+  }
+  queueMain(entries2) {
+    if (entries2.length === 0) return;
+    if (this.muted) {
+      this.withheld = true;
+      return;
+    }
+    this.mainBatch.append(entries2);
+    if (this.mainTimer === null && this.drainTimer === null) {
+      this.mainTimer = setTimeout(() => this.drainMain(), BATCH_MS);
+    }
+  }
+  /** One bounded chunk onto the wire. False = window gone, nothing more to do. */
+  sendChunk() {
+    if (this.window.isDestroyed()) {
+      this.mainBatch = new EntryQueue();
+      return false;
+    }
+    const chunk = this.mainBatch.take();
+    if (chunk.length > 0) emitPageEvent(this.window.webContents, "jsonl-entries", this.tabId, chunk);
+    return true;
+  }
+  /** Normal path: one chunk per turn, yielding so the renderer keeps pumping. */
+  drainMain() {
+    this.mainTimer = null;
+    this.drainTimer = null;
+    if (!this.sendChunk()) return;
+    if (this.mainBatch.length > 0) this.drainTimer = setTimeout(() => this.drainMain(), 0);
+  }
+  /** Put everything queued on the wire NOW, in order, before the caller sends
+   *  something else. `replayJsonlToRenderer` DEPENDS on that: it dumps its own
+   *  snapshot on the next line, so anything still in flight must already be out
+   *  or the two interleave (overlapping entries → dedup + scroll-pin confusion).
+   *  This must therefore NOT no-op when a drain is already in flight — that was
+   *  the bug: the leftover chunks kept trickling via the yield timer and landed
+   *  AFTER the snapshot, which is exactly what the caller flushes to prevent.
+   *  Chunking still holds (many bounded IPCs, never one huge one) — only the
+   *  yield between them is given up, and this is a reload path, not a hot one. */
+  flushMain() {
+    if (this.mainTimer !== null) {
+      clearTimeout(this.mainTimer);
+      this.mainTimer = null;
+    }
+    if (this.drainTimer !== null) {
+      clearTimeout(this.drainTimer);
+      this.drainTimer = null;
+    }
+    while (this.mainBatch.length > 0) {
+      if (!this.sendChunk()) break;
+    }
+    this.runPendingAfter();
+  }
+  runPendingAfter() {
+    const after = this.pendingAfter;
+    this.pendingAfter = null;
+    if (after) after();
+  }
+  /** Send `entries` in bounded, YIELDING chunks, then run `after`.
+   *
+   *  WHY this exists: `replayJsonlToRenderer` used to `webContents.send` the
+   *  ENTIRE cached transcript in ONE ipc, bypassing MAX_ENTRIES_PER_IPC — the
+   *  only jsonl-entries send that did. Measured on a real session: a 46MB frame,
+   *  191ms just to JSON.parse in the renderer; at the 20k cache cap ≈169MB and
+   *  ≈985ms of serialization in ONE uninterruptible task. Prod freeze logs show
+   *  its signature exactly: `lastCh=kamin:webview:post`, `counts=[]` (the
+   *  renderer processed NOTHING — one long task, not a flood) and heap spiking
+   *  to ~105MB against a 27MB baseline.
+   *
+   *  The hard part is ORDER, not chunking. Once the snapshot itself yields, the
+   *  caller's trailing sends would overtake the still-draining chunks — so they
+   *  must ride `after`, not the next line of the caller. */
+  drainMainThen(entries2, after) {
+    this.flushMain();
+    this.mainBatch.append(entries2);
+    this.pendingAfter = after;
+    const step = () => {
+      this.drainTimer = null;
+      if (!this.sendChunk()) {
+        this.runPendingAfter();
+        return;
+      }
+      if (this.mainBatch.length > 0) this.drainTimer = setTimeout(step, 0);
+      else this.runPendingAfter();
+    };
+    step();
+  }
+  queueSubagent(cacheKey, agentName, agentId, entries2) {
+    if (entries2.length === 0) return;
+    if (this.muted) {
+      this.withheld = true;
+      return;
+    }
+    const slot = this.subagentBatch.get(cacheKey) ?? { agentName, agentId, entries: new EntryQueue() };
+    slot.entries.append(entries2);
+    this.subagentBatch.set(cacheKey, slot);
+    if (this.subagentTimer === null) {
+      this.subagentTimer = setTimeout(() => this.drainSubagent(), BATCH_MS);
+    }
+  }
+  sendSubagentChunk() {
+    if (this.window.isDestroyed()) {
+      this.subagentBatch.clear();
+      return;
+    }
+    const next = this.subagentBatch.entries().next();
+    if (next.done) return;
+    const [key2, slot] = next.value;
+    const chunk = slot.entries.take();
+    this.subagentBatch.delete(key2);
+    if (slot.entries.length) this.subagentBatch.set(key2, slot);
+    emitPageEvent(this.window.webContents, "jsonl-subagent-entries", this.tabId, slot.agentName, chunk, slot.agentId);
+  }
+  drainSubagent() {
+    this.subagentTimer = null;
+    this.sendSubagentChunk();
+    if (this.subagentBatch.size && !this.subagentTimer) this.subagentTimer = setTimeout(() => this.drainSubagent(), 0);
+  }
+  flushSubagent() {
+    if (this.subagentTimer !== null) clearTimeout(this.subagentTimer);
+    this.subagentTimer = null;
+    while (this.subagentBatch.size) this.sendSubagentChunk();
+  }
+  /** Drop in-flight batches — used on compaction so pre-compact entries
+   *  don't leak into the new file's stream. */
+  clear() {
+    this.mainBatch = new EntryQueue();
+    if (this.mainTimer) {
+      clearTimeout(this.mainTimer);
+      this.mainTimer = null;
+    }
+    if (this.drainTimer) {
+      clearTimeout(this.drainTimer);
+      this.drainTimer = null;
+    }
+    this.pendingAfter = null;
+    this.subagentBatch.clear();
+    if (this.subagentTimer) {
+      clearTimeout(this.subagentTimer);
+      this.subagentTimer = null;
+    }
+  }
+};
+
+// ../packages/client/host/info-frames.ts
+init_page_events();
+function infoFrame(msg, ctx) {
+  const rules = ctx.rules;
+  switch (msg.type) {
+    // Engine-level replies (not bound to the transcript): the user's main
+    // agent, the GPT model list and the ChatGPT sign-in gate of a codex chat.
+    case "agent:preferences": {
+      const { type: _type, ...data } = msg;
+      if (rules.isAgentEngine(data.defaultEngine)) ctx.notifyAgentPreferences?.(data.defaultEngine);
+      if (Array.isArray(data.engines)) ctx.noteEngines?.(data.engines.filter((info) => rules.isAgentEngine(info?.id)));
+      emitPageEvent(ctx.window.webContents, "agent-preferences", ctx.tabId, data);
+      break;
+    }
+    case "codex:models": {
+      const { type: _type, ...data } = msg;
+      emitPageEvent(ctx.window.webContents, "codex-models", ctx.tabId, { ...data, models: Array.isArray(data.models) ? data.models : [] });
+      break;
+    }
+    case "engine:models": {
+      const { type: _type, ...data } = msg;
+      emitPageEvent(ctx.window.webContents, "engine-models", ctx.tabId, {
+        ...data,
+        engine: rules.isAgentEngine(data.engine) ? data.engine : null,
+        models: Array.isArray(data.models) ? data.models : []
+      });
+      break;
+    }
+    case "codex:auth": {
+      const { type: _type, sessionId: _sessionId, ...data } = msg;
+      emitPageEvent(ctx.window.webContents, "codex-auth", ctx.tabId, data);
+      break;
+    }
+    case "mcp:call":
+      ctx.handleMcpCall(msg);
+      break;
+    case "hook:execute":
+      ctx.handleHookExecute(msg);
+      break;
+    case "elicitation:request": {
+      const requestId = msg.requestId;
+      const toolName = msg.toolName;
+      const message = msg.message;
+      if (ctx.notifyElicitationRequest({ requestId, toolName, message }) === false) break;
+      emitPageEvent(ctx.window.webContents, "elicitation-request", ctx.tabId, {
+        requestId,
+        toolName,
+        message,
+        requestedSchema: msg.requestedSchema,
+        ...msg.permission ? { permission: msg.permission } : {}
+      });
+      break;
+    }
+    case "elicitation:resolved": {
+      const requestId = msg.requestId;
+      if (typeof requestId === "string") ctx.settleElicitation(requestId);
+      break;
+    }
+    case "session:open-requests": {
+      const ids = (list) => Array.isArray(list) ? list.filter((id) => typeof id === "string") : null;
+      const elicitations = ids(msg.elicitations);
+      const mcpCalls = ids(msg.mcpCalls);
+      if (elicitations && mcpCalls) ctx.reconcileOpenRequests({ elicitations, mcpCalls });
+      break;
+    }
+    case "session:agent-spawned":
+      emitPageEvent(ctx.window.webContents, "agent-spawned", ctx.tabId, {
+        parentSessionId: msg.parentSessionId,
+        childSessionId: msg.childSessionId,
+        agentName: msg.agentName,
+        description: msg.description
+      });
+      break;
+    case "session:usage": {
+      const usage = msg.usage;
+      if (usage && typeof usage === "object") {
+        ctx.noteUsage(usage);
+        emitPageEvent(ctx.window.webContents, "session:usage", ctx.tabId, usage);
+      }
+      break;
+    }
+    case "session:cost": {
+      const cost = msg.cost;
+      if (cost && typeof cost === "object") {
+        ctx.noteCost(cost);
+        emitPageEvent(ctx.window.webContents, "session:cost", ctx.tabId, cost);
+      }
+      break;
+    }
+    case "session:title": {
+      const title = msg.title;
+      if (title) {
+        emitPageEvent(ctx.window.webContents, "session:title", ctx.tabId, title);
+        ctx.notifySessionTitle(title);
+      }
+      break;
+    }
+    case "session:conversation-id": {
+      const conversationId = msg.conversationId;
+      if (conversationId && ctx.setConversationId(conversationId, msg.revision, msg.sessionId)) {
+        ctx.notifyConversationId(conversationId, typeof msg.continues === "string" ? msg.continues : void 0);
+      }
+      break;
+    }
+    case "session:tree-update":
+      ctx.notifyTreeUpdate(msg.tree);
+      break;
+    case "session:submission":
+      emitPageEvent(ctx.window.webContents, "session:submission", ctx.tabId, msg);
+      break;
+    case "session:activity": {
+      const activity = (ctx.activity ??= new SessionActivity()).read(msg);
+      emitPageEvent(ctx.window.webContents, "session:activity", ctx.tabId, activity);
+      if (activity.hibernation || typeof msg.isWorking !== "boolean") break;
+      ctx.trackActivityForIdle(activity.rawTitle, msg.isWorking, activity.hookDriven);
+      ctx.notifyActivity(msg.isWorking, activity.hookDriven);
+      break;
+    }
+    case "session:claude-permissions": {
+      if (typeof msg.sessionId !== "string" || !Array.isArray(msg.available)) break;
+      const { available: available2, selected, requested, reason } = msg;
+      ctx.noteClaudePermissions?.({
+        available: available2.filter((mode) => typeof mode === "string"),
+        selected: typeof selected === "string" ? selected : void 0,
+        requested: typeof requested === "string" ? requested : void 0,
+        reason: typeof reason === "string" ? reason : void 0
+      }, msg.sessionId);
+      ctx.notifySessionInfo();
+      break;
+    }
+    case "session:delete-result": {
+      if (typeof msg.conversationId !== "string") break;
+      ctx.settleDeletion?.(msg.conversationId, msg.ok === true, typeof msg.error === "string" ? msg.error : void 0);
+      break;
+    }
+    case "session:codex-collaboration":
+      if (typeof msg.sessionId !== "string" || !msg.sessionId || !rules.isCollaborationState(msg.codexCollaboration)) break;
+      ctx.noteCollaboration?.(msg.codexCollaboration);
+      ctx.notifySessionInfo();
+      break;
+    default:
+      return false;
   }
   return true;
+}
+
+// ../packages/client/host/session-frames.ts
+init_page_events();
+
+// ../packages/contracts/engine-switch-timing.ts
+var ENGINE_SWITCH_STEPS = ["handover", "stopping", "finishing"];
+function switchTimingFields(value2) {
+  const valid = (n) => typeof n === "number" && Number.isFinite(n) && n >= 0;
+  if (!value2 || !valid(value2.prepareMs) || !valid(value2.startMs)) return {};
+  const timing = { prepareMs: value2.prepareMs, startMs: value2.startMs };
+  for (const k of ["deliveryMs", "nativePrepareMs", "nativeReadMs", "nativeIndexMs", "nativeWriteMs", "nativeDispatchMs", "nativeAckMs", "nativeRecoveryMs", "settleMs", "retireMs", "tailMs", "finishMs", "totalMs", "contextBytes"]) {
+    if (valid(value2[k])) timing[k] = value2[k];
+  }
+  return { engineSwitch: timing };
+}
+
+// ../packages/client/host/session-frames.ts
+init_wire_versions();
+function sessionFrame(msg, ctx) {
+  const rules = ctx.rules;
+  switch (msg.type) {
+    case "session:created": {
+      const wire = readWireAnswer("session", msg.wire);
+      if (!wire.ok) {
+        ctx.holdRefusal(wire.refusal.message);
+        ctx.terminateSessionWithError(wire.refusal.message, false);
+        break;
+      }
+      ctx.resetReconnectAttempt();
+      ctx.noteSessionCreated();
+      emitPageEvent(ctx.window.webContents, "jsonl-status", ctx.tabId, { status: "searching" });
+      ctx.noteIdentityConfirmed();
+      const inputBytes = msg.inputBytes;
+      ctx.setState({
+        status: "authenticated",
+        sessionId: msg.sessionId,
+        ...Number.isSafeInteger(inputBytes) && inputBytes > 0 ? { inputBytes } : {}
+      });
+      const settingsDir = msg.settingsDir;
+      if (settingsDir) ctx.setSettingsDir(settingsDir);
+      const engine = rules.isAgentEngine(msg.engine) ? msg.engine : void 0;
+      const engineNotice = typeof msg.engineNotice === "string" && msg.engineNotice ? msg.engineNotice : void 0;
+      if (msg.effort || msg.model || engine || engineNotice) {
+        emitPageEvent(ctx.window.webContents, "session-restarted", ctx.tabId, {
+          sessionId: msg.sessionId,
+          effort: msg.effort,
+          model: msg.model,
+          ...engine ? { engine } : {},
+          ...engineNotice ? { engineNotice } : {}
+        });
+      }
+      ctx.noteSessionEngine?.(engine, msg.model);
+      ctx.noteClaudePermissions?.(void 0);
+      ctx.noteCollaboration?.(rules.isCollaborationState(msg.codexCollaboration) ? msg.codexCollaboration : void 0);
+      ctx.notifySessionInfo(msg.effort, msg.model);
+      ctx.notifyAuthenticated();
+      break;
+    }
+    // The CLI of a chat shown before it ran (session:created + cliPending)
+    // started: its settings, engine and owner arrive now. The transcript the
+    // chat already shows goes on; nothing is searched again.
+    case "session:started": {
+      ctx.setState({ status: "authenticated", sessionId: msg.sessionId });
+      if (msg.settingsDir) ctx.setSettingsDir(msg.settingsDir);
+      const engine = rules.isAgentEngine(msg.engine) ? msg.engine : void 0;
+      emitPageEvent(ctx.window.webContents, "session-restarted", ctx.tabId, {
+        sessionId: msg.sessionId,
+        effort: msg.effort,
+        model: msg.model,
+        ...engine ? { engine } : {}
+      });
+      ctx.noteSessionEngine?.(engine, msg.model);
+      ctx.noteClaudePermissions?.(void 0);
+      ctx.noteCollaboration?.(rules.isCollaborationState(msg.codexCollaboration) ? msg.codexCollaboration : void 0);
+      ctx.notifySessionInfo(msg.effort, msg.model);
+      break;
+    }
+    case "session:output": {
+      const mark = ctx.markConsoleFrame?.(msg.total);
+      if (mark === void 0) emitPageEvent(ctx.window.webContents, "pty-output", ctx.tabId, msg.data);
+      else emitPageEvent(ctx.window.webContents, "pty-output", ctx.tabId, msg.data, mark);
+      break;
+    }
+    case "session:exit":
+      emitPageEvent(ctx.window.webContents, "pty-exit", ctx.tabId, msg.code);
+      ctx.setState({ status: "disconnected" });
+      ctx.noteSessionExit();
+      if (!ctx.isIntentionallyDisconnected()) ctx.scheduleReconnect();
+      break;
+    case "session:error": {
+      const refused2 = classifySessionError(msg);
+      if (refused2.kind === "configuration") ctx.rejectConfiguration(refused2.error);
+      else if (refused2.kind === "action")
+        emitPageEvent(ctx.window.webContents, "session-restarted", ctx.tabId, { inPlace: true, engineNotice: refused2.error });
+      else {
+        if (!refused2.retry) ctx.holdRefusal(refused2.error);
+        ctx.terminateSessionWithError(refused2.error, refused2.awaitClosed);
+      }
+      break;
+    }
+    case "session:model-changed":
+      emitPageEvent(ctx.window.webContents, "session-restarted", ctx.tabId, {
+        sessionId: msg.sessionId,
+        effort: msg.effort,
+        model: msg.model,
+        // PTY не перезапускался — консоль чистить нечего. Признак несёт
+        // сервер; его отсутствие (сервер старого образца) читается как
+        // настоящий перезапуск, то есть прежнее поведение (INC-2026-0053).
+        inPlace: msg.inPlace === true
+      });
+      ctx.notifySessionInfo(msg.effort, msg.model);
+      break;
+    case "session:restarted": {
+      ctx.resetReconnectAttempt();
+      if (msg.historyKept !== true) ctx.clearJsonlCache();
+      ctx.setState({ status: "authenticated", sessionId: msg.sessionId });
+      const engine = rules.isAgentEngine(msg.engine) ? msg.engine : void 0;
+      emitPageEvent(ctx.window.webContents, "session-restarted", ctx.tabId, {
+        sessionId: msg.sessionId,
+        effort: msg.effort,
+        model: msg.model,
+        ...engine ? { engine } : {},
+        ...rules.switchTimingFields(msg.engineSwitch),
+        ...msg.engineNotice ? { engineNotice: msg.engineNotice } : {}
+      });
+      if (engine) ctx.noteSessionEngine?.(engine, msg.model);
+      ctx.noteClaudePermissions?.(void 0);
+      ctx.noteCollaboration?.(rules.isCollaborationState(msg.codexCollaboration) ? msg.codexCollaboration : void 0);
+      if (msg.engineSwitch || engine) ctx.settleEngineSwitch?.(true);
+      ctx.notifySessionInfo(msg.effort, msg.model);
+      break;
+    }
+    case "session:engine-switch-progress":
+      if (ENGINE_SWITCH_STEPS.includes(msg.step))
+        emitPageEvent(ctx.window.webContents, "engine-switch-progress", ctx.tabId, { step: msg.step });
+      break;
+    case "session:engine-switch-failed":
+      ctx.settleEngineSwitch?.(false);
+      emitPageEvent(ctx.window.webContents, "session-restarted", ctx.tabId, {
+        inPlace: true,
+        engineNotice: `Could not switch the agent: ${msg.error}`
+      });
+      break;
+    default:
+      return false;
+  }
+  return true;
+}
+
+// ../packages/client/host/transcript-frames.ts
+init_page_events();
+var JSONL_CACHE_MAX = 2e4;
+var JSONL_CACHE_SLACK = 1e3;
+function trimJsonlCache(cached3) {
+  const over = cached3.length - JSONL_CACHE_MAX;
+  if (over < JSONL_CACHE_SLACK) return;
+  const order = cacheReorderIfNeeded(cached3);
+  if (!order) {
+    cached3.splice(0, over);
+    return;
+  }
+  const drop = new Uint8Array(cached3.length);
+  for (let i = 0; i < over; i++) drop[order[i]] = 1;
+  let kept2 = 0;
+  for (let i = 0; i < cached3.length; i++) if (!drop[i]) cached3[kept2++] = cached3[i];
+  cached3.length = kept2;
+}
+function transcriptFrame(msg, ctx) {
+  switch (msg.type) {
+    case "streaming:entry": {
+      const entry = msg.entry;
+      if (entry) {
+        const muted = !!ctx.isRendererMuted?.();
+        ctx.streams?.set(entry, muted);
+        if (!muted) emitPageEvent(ctx.window.webContents, "streaming-entry", ctx.tabId, entry);
+      }
+      break;
+    }
+    case "streaming:delta": {
+      const d = msg;
+      const muted = !!ctx.isRendererMuted?.();
+      ctx.streams?.append(d, muted);
+      if (muted) break;
+      emitPageEvent(ctx.window.webContents, "streaming-delta", ctx.tabId, {
+        msgId: d.msgId,
+        blockIdx: d.blockIdx,
+        appendText: d.appendText,
+        kind: d.kind
+      });
+      break;
+    }
+    case "streaming:status": {
+      emitPageEvent(ctx.window.webContents, "streaming-status", ctx.tabId, {
+        code: msg.code,
+        retryAfterMs: msg.retryAfterMs
+      });
+      break;
+    }
+    case "jsonl:display": {
+      const { messageId, displayContent } = msg;
+      if (typeof messageId === "string" && messageId && typeof displayContent === "string" && !ctx.isRendererMuted?.())
+        emitPageEvent(ctx.window.webContents, "jsonl-display", ctx.tabId, messageId, displayContent);
+      break;
+    }
+    case "jsonl:entries": {
+      const entries2 = msg.entries;
+      ctx.pushJsonlCache(entries2, msg.replay === true);
+      ctx.streams?.reconcile(entries2);
+      trimJsonlCache(ctx.getCachedJsonl());
+      ctx.batcher.queueMain(entries2);
+      break;
+    }
+    case "jsonl:status": {
+      const history = historyStatus(msg);
+      const replayComplete = history.replayComplete;
+      const statusData = {
+        status: msg.status,
+        filePath: msg.filePath,
+        error: msg.error,
+        compacted: msg.compacted,
+        ...replayComplete === void 0 ? {} : { replayComplete },
+        // Live byte-progress of the historical replay → the renderer's "loading
+        // history … N%". Transient like `compacted`: NOT cached below, or a
+        // renderer reload would replay a frozen bar at whatever % it last saw.
+        replayProgress: msg.replayProgress
+      };
+      if (history.fileHead) ctx.noteTranscriptFingerprint(history.fileHead);
+      if (statusData.replayComplete) ctx.noteReplayCompleteForIdle();
+      if (statusData.compacted) {
+        ctx.clearJsonlCache();
+        ctx.batcher.clear();
+        ctx.resetTranscriptMirror();
+        ctx.setSegmentIndex(null);
+      }
+      const segmentIndex = history.segmentIndex;
+      if (segmentIndex) {
+        ctx.setSegmentIndex(segmentIndex);
+        emitPageEvent(ctx.window.webContents, "jsonl:boundaries-result", ctx.tabId, segmentIndex);
+      }
+      if (statusData.replayComplete || statusData.compacted) {
+        ctx.batcher.flushMain();
+        ctx.batcher.flushSubagent();
+      }
+      const { compacted: _oneShot, replayProgress: _transient, ...cacheableStatus } = statusData;
+      if (statusData.status !== "watching" || replayComplete !== void 0) {
+        ctx.setCachedJsonlStatus(cacheableStatus);
+      }
+      emitPageEvent(ctx.window.webContents, "jsonl-status", ctx.tabId, statusData);
+      break;
+    }
+    case "jsonl:segment-response": {
+      const answer = historyPage(msg);
+      if (answer.kind === "invalid") console.warn(`[Bridge] ${answer.page.reason}`);
+      else if (answer.kind === "older") emitPageEvent(ctx.window.webContents, "jsonl:older-page", ctx.tabId, answer.page);
+      else emitPageEvent(ctx.window.webContents, "jsonl:segment-page", ctx.tabId, answer.page);
+      break;
+    }
+    case "jsonl:subagent-entries": {
+      const agentName = msg.agentName;
+      const agentId = msg.agentId;
+      const subEntries = msg.entries;
+      const revision3 = subEntries[0]?._agentRev;
+      if (typeof revision3 === "string") {
+        for (let i = 1; i < subEntries.length; i++) subEntries[i]._agentRev = revision3;
+      }
+      const cacheKey = agentId || agentName;
+      ctx.pushSubagentCache(cacheKey, agentName, agentId, subEntries);
+      ctx.batcher.queueSubagent(cacheKey, agentName, agentId, subEntries);
+      break;
+    }
+    case "jsonl:download-response":
+      ctx.resolveDownload(msg);
+      break;
+    // Chunked transfer for a big transcript. One 36MB frame meant one huge
+    // stringify on the server and one huge parse here, with nothing to report
+    // in between — the UI could only spin. Chunks make the progress real.
+    case "jsonl:download-begin":
+      ctx.beginDownload(msg);
+      break;
+    case "jsonl:download-chunk":
+      ctx.appendDownloadChunk(msg);
+      break;
+    case "jsonl:download-end":
+      ctx.endDownload(msg);
+      break;
+    default:
+      return false;
+  }
+  return true;
+}
+
+// ../packages/client/host/server-frames.ts
+function handleServerMessage(msg, ctx) {
+  void (transcriptFrame(msg, ctx) || sessionFrame(msg, ctx) || infoFrame(msg, ctx));
+}
+
+// ../packages/client/host/session-close.ts
+var closing = /* @__PURE__ */ new Set();
+function closeSessionEndTransports() {
+  for (const close of [...closing]) close();
+}
+function waitForSessionClosed(sock, runHook2, onMessage = () => {
+}, onClosed = () => {
+}, handoffSession) {
+  let closed = false;
+  const finish = () => {
+    if (closed) return;
+    closed = true;
+    closing.delete(finish);
+    onClosed();
+    if (sock.readyState === SOCKET_OPEN || sock.readyState === SOCKET_CONNECTING) sock.close();
+  };
+  const send = (reply) => {
+    if (sock.readyState === SOCKET_OPEN) writeFrame(sock, reply);
+  };
+  sock.removeAllListeners();
+  sock.on("error", finish);
+  sock.on("close", finish);
+  sock.on("message", (raw) => {
+    if (closed) return;
+    const msg = parseFrame(raw);
+    if (!msg) return;
+    if (msg.type === "hook:execute") void runHook2(msg, send).catch(() => {
+    });
+    else if (msg.type === "session:closed" || msg.type === "session:handoff" && handoffSession && msg.sessionId === handoffSession) finish();
+    else onMessage(msg);
+  });
+  closing.add(finish);
+}
+
+// ../packages/client/host/refusal-restores.ts
+var MAX_REFUSAL_RESTORES = 64;
+var RefusalRestores = class {
+  items = /* @__PURE__ */ new Map();
+  note(id, checked) {
+    if (!id || this.items.has(id)) return;
+    this.items.set(id, checked);
+    while (this.items.size > MAX_REFUSAL_RESTORES) this.items.delete(this.items.keys().next().value);
+  }
+  claim(ids) {
+    const wanted = ids ? [...this.items.keys()].filter((id) => ids.includes(id)) : [...this.items.keys()];
+    return wanted.map((id) => {
+      const { draft: draft2, unrestored } = this.items.get(id);
+      this.items.delete(id);
+      return { id, draft: draft2, unrestored };
+    });
+  }
+};
+
+// ../packages/client/host/session-start-fields.ts
+function hostStartFields(basePrompt, externalTools, host) {
+  const storage = transcriptStorage();
+  const cacheDir = storage.cacheDirectory();
+  const transcriptMirrorDir = cacheDir ? storage.join(cacheDir, "transcripts") : void 0;
+  return {
+    ...basePrompt ? { basePrompt } : {},
+    ...transcriptMirrorDir ? { transcriptMirrorDir } : {},
+    ...externalTools.length > 0 ? { externalTools } : {},
+    ...host ? { host } : {}
+  };
+}
+
+// ../packages/client/host/session-help-snapshots.ts
+var SessionHelpSnapshots = class {
+  constructor(card) {
+    this.card = card;
+  }
+  card;
+  cards = /* @__PURE__ */ new Map();
+  /** A read `/help` receipt without its card: resolve the card, then hand the
+   *  receipt with it to `redispatch`. True when the receipt waits for it. */
+  intercept(msg, info, read2, redispatch) {
+    const receipt = msg;
+    if (msg.type !== "session:submission" || receipt.localResponseKind !== "session-help") return false;
+    if (receipt.state !== "read" || receipt.localResponseTitle) return false;
+    void this.resolve(receipt, info(receipt.localResponseEngine), read2).then(redispatch);
+    return true;
+  }
+  resolve(receipt, info, read2) {
+    const previous = this.cards.get(receipt.id);
+    if (previous) return previous;
+    const card = Promise.resolve().then(async () => {
+      let skills = [];
+      let error = "";
+      if (info.supportsUserCommands) {
+        try {
+          skills = await read2();
+        } catch {
+          error = "\n\nUser commands could not be read for this conversation. Try /help again.";
+        }
+      }
+      return {
+        ...receipt,
+        localResponseEngine: info.id,
+        localResponseTitle: `${info.name} \xB7 Session help`,
+        localResponse: this.card(info, skills) + error
+      };
+    });
+    this.cards.set(receipt.id, card);
+    return card;
+  }
+};
+
+// ../packages/client/host.ts
+init_http();
+init_conversation_delete();
+init_transcript_export();
+
+// ../packages/client/session/engine-icons.ts
+var ENGINE_ICONS = {
+  // Simple Icons 16.39.0, claude; CC0-1.0: https://github.com/simple-icons/simple-icons/blob/16.39.0/LICENSE.md
+  // Source: https://github.com/simple-icons/simple-icons/blob/16.39.0/icons/claude.svg
+  claude: {
+    color: "#db6d28",
+    paths: [
+      "m4.7144 15.9555 4.7174-2.6471.079-.2307-.079-.1275h-.2307l-.7893-.0486-2.6956-.0729-2.3375-.0971-2.2646-.1214-.5707-.1215-.5343-.7042.0546-.3522.4797-.3218.686.0608 1.5179.1032 2.2767.1578 1.6514.0972 2.4468.255h.3886l.0546-.1579-.1336-.0971-.1032-.0972L6.973 9.8356l-2.55-1.6879-1.3356-.9714-.7225-.4918-.3643-.4614-.1578-1.0078.6557-.7225.8803.0607.2246.0607.8925.686 1.9064 1.4754 2.4893 1.8336.3643.3035.1457-.1032.0182-.0728-.164-.2733-1.3539-2.4467-1.445-2.4893-.6435-1.032-.17-.6194c-.0607-.255-.1032-.4674-.1032-.7285L6.287.1335 6.6997 0l.9957.1336.419.3642.6192 1.4147 1.0018 2.2282 1.5543 3.0296.4553.8985.2429.8318.091.255h.1579v-.1457l.1275-1.706.2368-2.0947.2307-2.6957.0789-.7589.3764-.9107.7468-.4918.5828.2793.4797.686-.0668.4433-.2853 1.8517-.5586 2.9021-.3643 1.9429h.2125l.2429-.2429.9835-1.3053 1.6514-2.0643.7286-.8196.85-.9046.5464-.4311h1.0321l.759 1.1293-.34 1.1657-1.0625 1.3478-.8804 1.1414-1.2628 1.7-.7893 1.36.0729.1093.1882-.0183 2.8535-.607 1.5421-.2794 1.8396-.3157.8318.3886.091.3946-.3278.8075-1.967.4857-2.3072.4614-3.4364.8136-.0425.0304.0486.0607 1.5482.1457.6618.0364h1.621l3.0175.2247.7892.522.4736.6376-.079.4857-1.2142.6193-1.6393-.3886-3.825-.9107-1.3113-.3279h-.1822v.1093l1.0929 1.0686 2.0035 1.8092 2.5075 2.3314.1275.5768-.3218.4554-.34-.0486-2.2039-1.6575-.85-.7468-1.9246-1.621h-.1275v.17l.4432.6496 2.3436 3.5214.1214 1.0807-.17.3521-.6071.2125-.6679-.1214-1.3721-1.9246L14.38 17.959l-1.1414-1.9428-.1397.079-.674 7.2552-.3156.3703-.7286.2793-.6071-.4614-.3218-.7468.3218-1.4753.3886-1.9246.3157-1.53.2853-1.9004.17-.6314-.0121-.0425-.1397.0182-1.4328 1.9672-2.1796 2.9446-1.7243 1.8456-.4128.164-.7164-.3704.0667-.6618.4008-.5889 2.386-3.0357 1.4389-1.882.929-1.0868-.0062-.1579h-.0546l-6.3385 4.1164-1.1293.1457-.4857-.4554.0608-.7467.2307-.2429 1.9064-1.3114Z"
+    ]
+  },
+  // Simple Icons 14.15.0, openai; CC0-1.0: https://github.com/simple-icons/simple-icons/blob/14.15.0/LICENSE.md
+  // Source: https://github.com/simple-icons/simple-icons/blob/14.15.0/icons/openai.svg
+  codex: {
+    color: "#3fb950",
+    paths: [
+      "M22.2819 9.8211a5.9847 5.9847 0 0 0-.5157-4.9108 6.0462 6.0462 0 0 0-6.5098-2.9A6.0651 6.0651 0 0 0 4.9807 4.1818a5.9847 5.9847 0 0 0-3.9977 2.9 6.0462 6.0462 0 0 0 .7427 7.0966 5.98 5.98 0 0 0 .511 4.9107 6.051 6.051 0 0 0 6.5146 2.9001A5.9847 5.9847 0 0 0 13.2599 24a6.0557 6.0557 0 0 0 5.7718-4.2058 5.9894 5.9894 0 0 0 3.9977-2.9001 6.0557 6.0557 0 0 0-.7475-7.0729zm-9.022 12.6081a4.4755 4.4755 0 0 1-2.8764-1.0408l.1419-.0804 4.7783-2.7582a.7948.7948 0 0 0 .3927-.6813v-6.7369l2.02 1.1686a.071.071 0 0 1 .038.052v5.5826a4.504 4.504 0 0 1-4.4945 4.4944zm-9.6607-4.1254a4.4708 4.4708 0 0 1-.5346-3.0137l.142.0852 4.783 2.7582a.7712.7712 0 0 0 .7806 0l5.8428-3.3685v2.3324a.0804.0804 0 0 1-.0332.0615L9.74 19.9502a4.4992 4.4992 0 0 1-6.1408-1.6464zM2.3408 7.8956a4.485 4.485 0 0 1 2.3655-1.9728V11.6a.7664.7664 0 0 0 .3879.6765l5.8144 3.3543-2.0201 1.1685a.0757.0757 0 0 1-.071 0l-4.8303-2.7865A4.504 4.504 0 0 1 2.3408 7.872zm16.5963 3.8558L13.1038 8.364 15.1192 7.2a.0757.0757 0 0 1 .071 0l4.8303 2.7913a4.4944 4.4944 0 0 1-.6765 8.1042v-5.6772a.79.79 0 0 0-.407-.667zm2.0107-3.0231l-.142-.0852-4.7735-2.7818a.7759.7759 0 0 0-.7854 0L9.409 9.2297V6.8974a.0662.0662 0 0 1 .0284-.0615l4.8303-2.7866a4.4992 4.4992 0 0 1 6.6802 4.66zM8.3065 12.863l-2.02-1.1638a.0804.0804 0 0 1-.038-.0567V6.0742a4.4992 4.4992 0 0 1 7.3757-3.4537l-.142.0805L8.704 5.459a.7948.7948 0 0 0-.3927.6813zm1.0976-2.3654l2.602-1.4998 2.6069 1.4998v2.9994l-2.5974 1.4997-2.6067-1.4997Z"
+    ]
+  },
+  // Simple Icons 16.39.0, googlegemini; CC0-1.0: https://github.com/simple-icons/simple-icons/blob/16.39.0/LICENSE.md
+  // Source: https://github.com/simple-icons/simple-icons/blob/16.39.0/icons/googlegemini.svg
+  antigravity: {
+    color: "#58a6ff",
+    paths: [
+      "M11.04 19.32Q12 21.51 12 24q0-2.49.93-4.68.96-2.19 2.58-3.81t3.81-2.55Q21.51 12 24 12q-2.49 0-4.68-.93a12.3 12.3 0 0 1-3.81-2.58 12.3 12.3 0 0 1-2.58-3.81Q12 2.49 12 0q0 2.49-.96 4.68-.93 2.19-2.55 3.81a12.3 12.3 0 0 1-3.81 2.58Q2.49 12 0 12q2.49 0 4.68.96 2.19.93 3.81 2.55t2.55 3.81"
+    ]
+  }
+};
+
+// ../packages/client/session/collaboration.ts
+var isCollaborationMode = (value2) => value2 === "default" || value2 === "plan";
+function isCollaborationState(value2) {
+  if (!value2 || typeof value2 !== "object") return false;
+  const { selected, available: available2 } = value2;
+  return isCollaborationMode(selected) && Array.isArray(available2) && available2.every(isCollaborationMode);
+}
+function canChooseCollaboration(state, mode) {
+  return !!state && (mode === "default" || mode === "plan" && state.available.includes(mode));
+}
+
+// ../packages/client/session/permission-policy.ts
+var DEFAULT_WORKSPACE_PERMISSION = "bypassPermissions";
+var PERMISSION_OPTIONS = [
+  {
+    value: "ask",
+    icon: "fa-shield-halved",
+    name: "Manual",
+    description: "Use approval rules. Ask before tools that need approval."
+  },
+  {
+    value: "readOnly",
+    icon: "fa-book-open",
+    name: "Plan",
+    description: "Read and plan only. Block edits and commands."
+  },
+  {
+    value: "acceptEdits",
+    icon: "fa-code",
+    name: "Accept edits",
+    description: "Allow file edits. Ask before commands that need approval."
+  },
+  { value: "dontAsk", icon: "fa-ban", name: "Deny on prompt", description: "Deny tools that would require approval." },
+  {
+    value: "bypassPermissions",
+    icon: "fa-shield-halved",
+    name: "Bypass permissions",
+    description: "Run tools without engine or Bridge approval questions."
+  }
+];
+var PERMISSION_RESET_NOTICE = "Permissions for this chat were reset to the default (Bypass permissions). Choose another mode in the permissions menu.";
+function permissionSelection(value2) {
+  const legacy = workspacePermission(value2);
+  if (legacy) return { workspace: legacy, engine: legacy, origin: "manual" };
+  if (!value2 || typeof value2 !== "object") return;
+  const record6 = value2;
+  const workspace3 = workspacePermission(record6.workspace);
+  if (!workspace3 || record6.origin !== "manual" && record6.origin !== "default") return;
+  return {
+    workspace: workspace3,
+    engine: workspacePermission(record6.engine),
+    origin: record6.origin,
+    ...record6.beforePlan && workspacePermission(record6.beforePlan.workspace) ? {
+      beforePlan: {
+        workspace: workspacePermission(record6.beforePlan.workspace),
+        engine: workspacePermission(record6.beforePlan.engine)
+      }
+    } : {}
+  };
+}
+function workspacePermission(value2) {
+  if (value2 === "default" || value2 === "auto") return "ask";
+  if (value2 === "plan") return "readOnly";
+  return PERMISSION_OPTIONS.find((option) => option.value === value2)?.value;
+}
+function nativePermission(policy, gateway) {
+  if (policy === "ask") return "default";
+  if (policy === "readOnly") return "plan";
+  if (gateway && (policy === "bypassPermissions" || policy === "dontAsk")) return "default";
+  return policy;
+}
+
+// ../packages/client/session/transport-failure.ts
+var labels = {
+  refused: "Connection refused. Check the Bridge address and port.",
+  reset: "The connection to Bridge was reset.",
+  timeout: "Bridge did not respond in time.",
+  dns: "The Bridge hostname could not be resolved.",
+  unreachable: "The Bridge network is unreachable.",
+  denied: "The connection to Bridge was denied.",
+  tls: "The secure connection to Bridge failed. Check the certificate.",
+  upgrade: "The endpoint did not accept a WebSocket connection.",
+  address: "Check the Bridge server URL.",
+  network: "The connection to Bridge failed."
+};
+function knownFailure(value2) {
+  return typeof value2 === "string" && Object.hasOwn(labels, value2) ? value2 : void 0;
+}
+function failureLabel(code) {
+  return labels[knownFailure(code) ?? "network"];
+}
+function transportFailure(err) {
+  const { code, message } = err ?? {};
+  switch (code) {
+    case "ECONNREFUSED":
+      return "refused";
+    case "ECONNRESET":
+    case "EPIPE":
+      return "reset";
+    case "EAI_AGAIN":
+    case "ENOTFOUND":
+      return "dns";
+    case "EHOSTUNREACH":
+    case "ENETUNREACH":
+      return "unreachable";
+    case "ETIMEDOUT":
+      return "timeout";
+    case "EACCES":
+    case "EPERM":
+      return "denied";
+    case "ERR_INVALID_URL":
+      return "address";
+  }
+  if (typeof code === "string" && /^(ERR_TLS_|ERR_SSL_|CERT_|DEPTH_ZERO_|SELF_SIGNED_|UNABLE_TO_VERIFY_|UNABLE_TO_GET_ISSUER_)/.test(code)) return "tls";
+  if (typeof message === "string") {
+    if (message === "Opening handshake has timed out") return "timeout";
+    if (/^Unexpected server response: (401|403)$/.test(message)) return "denied";
+    if (message.startsWith("Unexpected server response:")) return "upgrade";
+    if (message.startsWith("Invalid URL:") || message.startsWith("The URL's protocol")) return "address";
+  }
+  return "network";
+}
+function socketError(err) {
+  const transportFailureCode = transportFailure(err);
+  return { status: "error", transportFailure: transportFailureCode, error: failureLabel(transportFailureCode) };
+}
+
+// ../packages/client/protocol.ts
+init_wire_versions();
+
+// ../packages/contracts/model-id.ts
+function isSafeModelId(value2) {
+  return typeof value2 === "string" && /^[A-Za-z0-9][A-Za-z0-9._:@/[\]-]{0,159}$/.test(value2);
+}
+
+// ../packages/contracts/agent-preferences.ts
+function isModelSelection(model, engine) {
+  return isSafeModelId(model) && (engine === void 0 || isAgentEngine(engine));
+}
+function registrySupport(data) {
+  if (Array.isArray(data?.engines)) return true;
+  return isAgentEngine(data?.defaultEngine) ? false : null;
+}
+
+// ../packages/client/host/command-reporter.ts
+var CommandReporter = class {
+  constructor(currentSession, snapshot2, send) {
+    this.currentSession = currentSession;
+    this.snapshot = snapshot2;
+    this.send = send;
+  }
+  currentSession;
+  snapshot;
+  send;
+  queued = false;
+  session = "";
+  populated = false;
+  changed() {
+    if (this.queued || !this.currentSession()) return;
+    this.queued = true;
+    queueMicrotask(() => {
+      this.queued = false;
+      this.report();
+    });
+  }
+  report(force = false) {
+    const session = this.currentSession();
+    if (!session) return;
+    if (session !== this.session) {
+      this.session = session;
+      this.populated = false;
+    }
+    const report = this.snapshot();
+    const populated = !!(report.calls.length || report.shells.length);
+    if (!force && !populated && !this.populated) return;
+    this.populated = populated;
+    this.send(report);
+  }
+};
+
+// ../packages/client/host/tab-command-events.ts
+function commandSnapshot(pending6, owner2, shells) {
+  const calls2 = [];
+  for (const [id, call] of pending6) {
+    if (call.taskOwner && call.taskOwner !== owner2) continue;
+    calls2.push({ id, output: call.output?.last() ?? "" });
+    if (calls2.length === 128) break;
+  }
+  return { calls: calls2, shells, instance: CLIENT_INSTANCE };
+}
+function mcpActivity(requestId, call, ending) {
+  return {
+    requestId,
+    toolName: call.toolName,
+    input: call.input,
+    timestamp: Date.now(),
+    ..."type" in ending ? outcomeActivity(ending) : ending
+  };
+}
+
+// ../packages/contracts/engine-capabilities.ts
+var CLAUDE = {
+  usageLines: "assistant",
+  transcript: "native",
+  transcriptSuccessors: true,
+  switchMarkers: "sidecar",
+  hookMark: null,
+  bareRenameRejected: false,
+  planDecisionsInTranscript: true,
+  autoAskStoredWithoutOrigin: false,
+  reconcileEarlyEcho: false,
+  guardPickerFocus: false,
+  // Claude Code 2.1.336 (claude-mode-switch.ts): Shift+Tab cycles Manual →
+  // Accept edits → Plan → Bypass (launched with --dangerously-skip-permissions
+  // or --allow-dangerously-skip-permissions) → Auto (when the account has it)
+  // → Manual; Don't Ask only leaves to Manual, so it is entered by a launch.
+  // set_permission_mode is a control request of `claude -p` only.
+  modeSwitchInPlace: { always: ["default", "acceptEdits", "plan"], bypassLaunch: ["bypassPermissions"] },
+  network: {
+    trust: "node",
+    caEnv: ["NODE_EXTRA_CA_CERTS"],
+    proxyEnv: ["https_proxy", "HTTPS_PROXY", "http_proxy", "HTTP_PROXY"],
+    loopbackNoProxy: false,
+    interception: true
+  }
+};
+var CODEX = {
+  usageLines: "api-usage",
+  transcript: "projection",
+  transcriptSuccessors: "unverified",
+  switchMarkers: "transcript",
+  hookMark: "codexToolHook",
+  bareRenameRejected: "unverified",
+  planDecisionsInTranscript: "unverified",
+  autoAskStoredWithoutOrigin: false,
+  reconcileEarlyEcho: true,
+  guardPickerFocus: false,
+  // Its modes (collaboration, workspace permission) are turn settings of the
+  // live thread, not this chat mode selector (session-ws.ts).
+  modeSwitchInPlace: false,
+  network: {
+    trust: "native",
+    caEnv: ["CODEX_CA_CERTIFICATE", "SSL_CERT_FILE"],
+    proxyEnv: ["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"],
+    loopbackNoProxy: true,
+    interception: false
+  }
+};
+var ANTIGRAVITY = {
+  usageLines: "api-usage",
+  transcript: "projection",
+  // agy `/clear` starts an independent chat in the same settings directory.
+  transcriptSuccessors: false,
+  switchMarkers: "transcript",
+  hookMark: "antigravityHook",
+  // "Please provide a new name for the conversation."
+  bareRenameRejected: true,
+  planDecisionsInTranscript: "unverified",
+  // PR 1397 wrote Antigravity's automatic 'ask' without recording its origin.
+  autoAskStoredWithoutOrigin: true,
+  reconcileEarlyEcho: false,
+  guardPickerFocus: true,
+  // Its launch modes restart agy (permission-modes.ts); its Shift+Tab cycle
+  // serves only gateway plan approval so far.
+  modeSwitchInPlace: false,
+  network: {
+    trust: "native",
+    caEnv: ["AGY_CA_CERT"],
+    proxyEnv: ["AGY_LLM_GATEWAY_PROXY_URL", "https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY"],
+    loopbackNoProxy: false,
+    interception: false
+  }
+};
+var ENGINE_CAPABILITIES = {
+  claude: CLAUDE,
+  codex: CODEX,
+  antigravity: ANTIGRAVITY
+};
+function capabilitiesOf(engine) {
+  if (engine === void 0 || engine === null) return CLAUDE;
+  return typeof engine === "string" && Object.prototype.hasOwnProperty.call(ENGINE_CAPABILITIES, engine) ? ENGINE_CAPABILITIES[engine] : null;
+}
+
+// ../packages/contracts/claude-chat-commands.ts
+var SLASH_COMMANDS = [
+  { name: "/add-dir", description: "Add a new working directory" },
+  { name: "/advisor", description: "Configure the advisor model" },
+  { name: "/agents", description: "Manage agent configurations" },
+  { name: "/branch", description: "Create a branch of the current conversation at this point" },
+  { name: "/brief", description: "Toggle brief-only mode" },
+  { name: "/btw", description: "Ask a quick side question without interrupting the main conversation" },
+  { name: "/bug", description: "Report a bug" },
+  { name: "/chrome", description: "Claude in Chrome (Beta) settings" },
+  { name: "/clear", description: "Clear conversation history and free up context" },
+  { name: "/color", description: "Set the prompt bar color for this session" },
+  { name: "/commit", description: "Create a git commit" },
+  { name: "/commit-push-pr", description: "Commit, push, and open a PR" },
+  {
+    name: "/compact",
+    description: "Clear conversation history but keep a summary in context. Optional: /compact [instructions]"
+  },
+  { name: "/config", description: "Open config panel" },
+  { name: "/context", description: "Visualize current context usage as a colored grid" },
+  { name: "/copy", description: "Copy Claude's last response to clipboard (or /copy N for the Nth-latest)" },
+  { name: "/cost", description: "Show the total cost and duration of the current session" },
+  { name: "/desktop", description: "Continue the current session in Claude Desktop" },
+  { name: "/diff", description: "View uncommitted changes and per-turn diffs" },
+  { name: "/doctor", description: "Diagnose and verify your Claude Code installation and settings" },
+  { name: "/effort", description: "Set effort level for model usage" },
+  { name: "/exit", description: "Exit the REPL" },
+  { name: "/export", description: "Export the current conversation to a file or clipboard" },
+  { name: "/cd", description: "Change the working directory" },
+  { name: "/fast", description: "Toggle fast mode (Opus with faster output)" },
+  { name: "/feedback", description: "Submit feedback about Claude Code" },
+  { name: "/files", description: "List all files currently in context" },
+  { name: "/help", description: "Show help and available commands" },
+  { name: "/hooks", description: "View hook configurations for tool events" },
+  { name: "/ide", description: "Manage IDE integrations and show status" },
+  { name: "/init", description: "Initialize a new CLAUDE.md file with codebase documentation" },
+  { name: "/insights", description: "Generate a report analyzing your Claude Code sessions" },
+  { name: "/install-github-app", description: "Set up Claude GitHub Actions for a repository" },
+  { name: "/install-slack-app", description: "Install the Claude Slack app" },
+  { name: "/keybindings", description: "Open or create your keybindings configuration file" },
+  { name: "/login", description: "Sign in to your Anthropic account" },
+  { name: "/logout", description: "Sign out from your Anthropic account" },
+  { name: "/mcp", description: "Manage MCP servers" },
+  { name: "/memory", description: "Edit Claude's memory files (CLAUDE.md)" },
+  { name: "/mobile", description: "Show QR code to download the Claude mobile app" },
+  { name: "/model", description: "Set the AI model for Claude Code (e.g. /model opus, /model sonnet)" },
+  { name: "/output-style", description: "Deprecated: use /config to change output style" },
+  { name: "/passes", description: "Show available referrer-reward passes" },
+  { name: "/permissions", description: "Manage allow & deny tool permission rules" },
+  { name: "/plan", description: "Enable plan mode or view the current session plan" },
+  { name: "/plugin", description: "Manage Claude Code plugins" },
+  { name: "/pr-comments", description: "Get comments from a GitHub pull request" },
+  { name: "/privacy-settings", description: "View and update your privacy settings" },
+  { name: "/quit", description: "Exit Claude Code" },
+  { name: "/rate-limit-options", description: "Show options when rate limit is reached" },
+  { name: "/release-notes", description: "View release notes" },
+  { name: "/reload-plugins", description: "Activate pending plugin changes in the current session" },
+  { name: "/remote-control", description: "Remote-control (bridge) settings" },
+  { name: "/remote-env", description: "Configure the default remote environment for teleport sessions" },
+  { name: "/recap", description: "Show a recap of recent work in this session" },
+  { name: "/reload-skills", description: "Reload skills from disk into the current session" },
+  { name: "/rename", description: "Rename the current conversation" },
+  { name: "/resume", description: "Resume a previous conversation" },
+  { name: "/review", description: "Review a pull request" },
+  { name: "/goal", description: "Set a goal the session keeps working toward" },
+  { name: "/sandbox", description: "Toggle sandboxed command execution" },
+  { name: "/security-review", description: "Complete a security review of the pending changes on the current branch" },
+  { name: "/session", description: "Show remote session URL and QR code" },
+  { name: "/skills", description: "List available skills" },
+  { name: "/stats", description: "Show your Claude Code usage statistics and activity" },
+  { name: "/status", description: "Show session status for the current engine" },
+  { name: "/statusline", description: "Set up Claude Code's status line UI" },
+  { name: "/tag", description: "Toggle a searchable tag on the current session" },
+  { name: "/teleport", description: "Continue the current session on a remote environment" },
+  { name: "/usage-credits", description: "Configure extra usage to keep working when limits are hit" },
+  { name: "/terminal-setup", description: "Configure the terminal for Claude Code's best experience" },
+  { name: "/theme", description: "Change the theme" },
+  { name: "/think", description: "Enable extended thinking" },
+  { name: "/think-back", description: "Your 2025 Claude Code Year in Review" },
+  { name: "/ultrareview", description: "~10\u201320 min \xB7 Finds and verifies bugs in your branch (runs on the web)" },
+  {
+    name: "/ultraplan",
+    description: "~10\u201330 min \xB7 Drafts an advanced plan you can edit and approve (runs on the web)"
+  },
+  { name: "/upgrade", description: "Upgrade to Max for higher rate limits and more Opus" },
+  { name: "/usage", description: "Show plan usage limits" },
+  { name: "/version", description: "Print the version this session is running (not what autoupdate downloaded)" },
+  { name: "/vim", description: "Toggle between Vim and Normal editing modes" },
+  { name: "/voice", description: "Toggle voice mode" },
+  { name: "/web-setup", description: "Setup Claude Code on the web (requires connecting your GitHub account)" }
+];
+
+// ../packages/contracts/bridge-prompt-commands.ts
+var BRIDGE_PROMPT_COMMANDS = [
+  { name: "/init", description: "Create an AGENTS.md with documentation of this codebase", prompt: true },
+  { name: "/review", description: "Review a pull request", prompt: true },
+  {
+    name: "/security-review",
+    description: "Security review of the pending changes on the current branch",
+    prompt: true
+  },
+  { name: "/pr-comments", description: "Get comments from a GitHub pull request", prompt: true },
+  { name: "/commit", description: "Create a git commit", prompt: true },
+  { name: "/commit-push-pr", description: "Commit, push, and open a pull request", prompt: true }
+];
+function withBridgePrompts(own) {
+  const names = new Set(own.map((entry) => entry.name));
+  return [...own, ...BRIDGE_PROMPT_COMMANDS.filter((entry) => !names.has(entry.name))];
+}
+
+// ../packages/contracts/codex-chat-commands.ts
+var CODEX_CHAT_COMMANDS = withBridgePrompts([
+  { name: "/help", description: "Show the commands of this chat" },
+  { name: "/model", description: "Show the model, or set it for the next turns: /model <id>" },
+  { name: "/status", description: "Show the account, model and effort of this chat" },
+  { name: "/compact", description: "Compact conversation context" },
+  { name: "/rename", description: "Rename the conversation" },
+  { name: "/clear", description: "Start a new conversation in this chat" },
+  { name: "/new", description: "Start a new conversation in this chat" },
+  { name: "/resume", description: "Resume another conversation of this chat" },
+  { name: "/plan", description: "Switch to Plan mode; with a request, plan it" },
+  { name: "/review", description: "Review uncommitted changes; with instructions, review by them" },
+  { name: "/mcp", description: "List MCP servers and their status" },
+  { name: "/skills", description: "List available skills" },
+  { name: "/cost", description: "Show the estimated cost of this conversation" },
+  { name: "/branch", description: "Branch this conversation here and continue on the branch" },
+  { name: "/hooks", description: "List the hooks of this chat" },
+  { name: "/goal", description: "Not available: codex goals are off in Bridge" },
+  { name: "/memory", description: "Not available: codex memories are off in Bridge" },
+  { name: "/plugin", description: "Not available here: use Customize \u2192 Plugins" }
+]);
+
+// ../packages/contracts/antigravity-chat-commands.ts
+var commands2 = [
+  ["add-dir", "Add a directory to the workspace"],
+  ["agents", "List available custom agents"],
+  ["artifact", "View and review artifacts"],
+  ["btw", "Ask a side question without interrupting the current task"],
+  ["changelog", "Show release notes"],
+  ["clear", "Clear the conversation and start a new one"],
+  ["codesearch", "Search code in the workspace"],
+  ["config", "Open settings"],
+  ["context", "Visualize context usage"],
+  ["copy", "Copy the last planner response"],
+  ["credits", "Show remaining credits"],
+  ["diff", "View uncommitted and per-turn changes"],
+  ["effort", "Choose reasoning effort"],
+  ["exit", "Exit the CLI"],
+  ["feedback", "Send feedback"],
+  ["fork", "Branch the current conversation"],
+  ["help", "Show commands and keybindings"],
+  ["hooks", "Configure tool event hooks"],
+  ["keybindings", "Customize keybindings"],
+  ["logout", "Sign out of the CLI"],
+  ["mcp", "Manage MCP servers"],
+  ["model", "Choose a model"],
+  ["open", "Open a file or view opened and edited files"],
+  ["permissions", "Manage tool permissions"],
+  ["plugin", "Manage plugins"],
+  ["projects", "Create and edit projects"],
+  ["record", "Dictate a prompt"],
+  ["remote-control", "Turn on remote control"],
+  ["rename", "Rename the conversation"],
+  ["resume", "Browse and resume past conversations"],
+  ["rewind", "Return to a previous message"],
+  ["skills", "List available skills"],
+  ["statusline", "Toggle the status line"],
+  ["tasks", "View background tasks"],
+  ["thinking", "Toggle streaming of full model thinking"],
+  ["title", "Set the terminal title"],
+  ["usage", "Show model quotas"],
+  ["voice", "Dictate or talk to the agent"],
+  ["goal", "Run until a goal is complete"],
+  ["compact", "Summarize and compact the conversation"],
+  ["schedule", "Schedule recurring instructions"],
+  ["browser", "Run browser tasks"],
+  ["plan", "Plan carefully before executing a task"],
+  ["grill-me", "Interview to align on a plan"],
+  ["teamwork", "Work with a team of agents"],
+  ["learn", "Reflect on successes and corrections"],
+  ["boost", "Boost the multi-agent orchestrator"],
+  ["agy-customizations", "Guide to customizations"],
+  ["antigravity-guide", "Quick reference guide"],
+  ["run-workflow", "Write and run a dynamic workflow"],
+  ["swarm", "Preview the quota-heavy swarm"]
+];
+var aliases = {
+  clear: ["new"],
+  codesearch: ["cs", "search"],
+  config: ["settings"],
+  exit: ["quit"],
+  fork: ["branch"],
+  resume: ["switch", "conversation"],
+  rewind: ["undo"],
+  usage: ["quota"]
+};
+var completions = { clear: "clear", resume: "resume", rewind: "rewind", compact: "compact" };
+var ANTIGRAVITY_COMMAND_OPERATIONS = commands2.map(([name, description]) => ({
+  name,
+  description,
+  spellings: [name, ...aliases[name] ?? [], ...name === "clear" ? ["reset"] : []],
+  completion: completions[name]
+}));
+var ANTIGRAVITY_TERMINAL_COMMANDS = Object.fromEntries(
+  ANTIGRAVITY_COMMAND_OPERATIONS.flatMap(
+    (operation) => operation.completion ? operation.spellings.map((name) => [name, operation.completion]) : []
+  )
+);
+var ANTIGRAVITY_CHAT_COMMANDS = withBridgePrompts(
+  ANTIGRAVITY_COMMAND_OPERATIONS.flatMap(
+    (operation) => operation.spellings.filter((name) => name !== "reset").map((name) => ({ name: `/${name}`, description: operation.description }))
+  )
+);
+
+// ../packages/contracts/engine-types.ts
+function undescribedEngine(id) {
+  return {
+    id,
+    name: id,
+    icon: "fa-robot",
+    newChats: `New chats run ${id}`,
+    cliName: id,
+    modes: "session",
+    reportsEffort: false,
+    hasConsole: false,
+    supportsUserCommands: false,
+    consoleModeHint: null,
+    consoleWaitsForOutput: false,
+    saysNoPlanLimits: false,
+    pricing: "unpriced",
+    slashCommands: []
+  };
+}
+var LEGACY_ENGINE = "claude";
+var KNOWN_ENGINES = [
+  {
+    hasConsole: true,
+    supportsUserCommands: true,
+    brandIcon: ENGINE_ICONS.claude,
+    id: "claude",
+    name: "Claude",
+    icon: "fa-gem",
+    newChats: "New chats run Claude Code",
+    cliName: "Claude Code",
+    modes: "session",
+    reportsEffort: false,
+    consoleWaitsForOutput: false,
+    saysNoPlanLimits: false,
+    pricing: "anthropic",
+    slashCommands: SLASH_COMMANDS,
+    consoleModeHint: "At the idle prompt, use Shift+Tab for Manual, Accept edits, Plan and any extra modes enabled by Claude Code."
+  },
+  {
+    hasConsole: true,
+    supportsUserCommands: true,
+    brandIcon: ENGINE_ICONS.codex,
+    id: "codex",
+    name: "ChatGPT",
+    icon: "fa-robot",
+    newChats: "New chats run ChatGPT through Codex",
+    cliName: "Codex",
+    slashCommands: CODEX_CHAT_COMMANDS,
+    modes: "collaboration",
+    immediateClarification: true,
+    reportsEffort: true,
+    consoleModeHint: null,
+    consoleWaitsForOutput: true,
+    saysNoPlanLimits: true,
+    pricing: "openai"
+  },
+  {
+    hasConsole: true,
+    supportsUserCommands: true,
+    brandIcon: ENGINE_ICONS.antigravity,
+    id: "antigravity",
+    name: "Antigravity",
+    icon: "fa-rocket",
+    newChats: "New chats run the Antigravity CLI",
+    cliName: "Antigravity CLI",
+    modes: "session",
+    reportsEffort: true,
+    consoleModeHint: null,
+    consoleWaitsForOutput: false,
+    saysNoPlanLimits: false,
+    pricing: "google",
+    workspacePermissionsFollowMode: true,
+    immediateClarification: true,
+    slashCommands: ANTIGRAVITY_CHAT_COMMANDS
+  }
+];
+
+// ../packages/client/composer/draft.ts
+var emptyDraft = () => ({ text: "", attachments: [] });
+function draftOf(value2) {
+  if (!value2 || typeof value2 !== "object") return void 0;
+  const { text: text5, attachments } = value2;
+  if (typeof text5 !== "string") return void 0;
+  const kept2 = [];
+  const paths2 = /* @__PURE__ */ new Set();
+  const unrestored = [];
+  for (const item of Array.isArray(attachments) ? attachments : []) {
+    if (!validAttachment(item)) {
+      unrestored.push(attachmentLabel(item));
+      continue;
+    }
+    const { path: path94, name, ext, dataUri } = item;
+    if (paths2.has(path94)) continue;
+    paths2.add(path94);
+    kept2.push({ path: path94, name, ext, ...dataUri === void 0 ? {} : { dataUri } });
+  }
+  return { draft: { text: text5, attachments: kept2 }, unrestored };
+}
+function validAttachment(item) {
+  const { path: path94, name, ext, dataUri } = item && typeof item === "object" ? item : {};
+  return typeof path94 === "string" && !!path94 && typeof name === "string" && typeof ext === "string" && (dataUri === void 0 || hasImageDataPrefix(dataUri));
+}
+function attachmentLabel(item) {
+  const { name, path: path94 } = item && typeof item === "object" ? item : {};
+  if (typeof name === "string" && name) return name;
+  if (typeof path94 === "string" && path94) return path94.split(/[\\/]/).pop() || path94;
+  return "an attachment";
+}
+function unrestoredNotice(unrestored) {
+  return `Not returned to the draft: ${unrestored.join(", ")} (incomplete file reference; attach it again).`;
+}
+var MAX_DRAFT_BYTES = 8 * 1024 * 1024;
+var formatBytes = (bytes) => bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(1)} MB` : `${(bytes / 1024).toFixed(1)} KB`;
+function hasImageDataPrefix(value2) {
+  return typeof value2 === "string" && value2.startsWith("data:image/");
+}
+
+// ../packages/client/composer/attachment-formats.ts
+var MAX_REOPEN_IMAGE_BYTES = 16 * 1024 * 1024;
+var formats = new Map(Object.entries({
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  gif: "image/gif",
+  webp: "image/webp",
+  svg: "image/svg+xml",
+  avif: "image/avif",
+  bmp: "image/bmp"
+}));
+var imageExtensions = [...formats.keys()];
+function imageMime(file) {
+  const dot = file.lastIndexOf(".");
+  if (dot <= Math.max(file.lastIndexOf("/"), file.lastIndexOf("\\")) + 1) return;
+  return formats.get(file.slice(dot + 1).toLowerCase());
+}
+function imageFileName(name, mime) {
+  if (imageMime(name) === mime) return name;
+  const extension = imageExtensions.find((ext) => formats.get(ext) === mime);
+  if (!extension) return name;
+  const dot = name.lastIndexOf(".");
+  return (dot > 0 ? name.slice(0, dot) : name) + "." + extension;
+}
+function clipboardImageName(mime) {
+  if (typeof mime !== "string") throw new Error("Invalid clipboard image type");
+  const name = imageFileName("pasted-image", mime.toLowerCase());
+  if (!imageMime(name)) throw new Error("Unsupported clipboard image type");
+  return name;
 }
 
 // ../packages/client/session/tab-engine.ts
@@ -53696,67 +56572,6 @@ var TabEngine = class {
     };
   }
 };
-
-// ../packages/client/session/permission-policy.ts
-var DEFAULT_WORKSPACE_PERMISSION = "bypassPermissions";
-var PERMISSION_OPTIONS = [
-  {
-    value: "ask",
-    icon: "fa-shield-halved",
-    name: "Manual",
-    description: "Use approval rules. Ask before tools that need approval."
-  },
-  {
-    value: "readOnly",
-    icon: "fa-book-open",
-    name: "Plan",
-    description: "Read and plan only. Block edits and commands."
-  },
-  {
-    value: "acceptEdits",
-    icon: "fa-code",
-    name: "Accept edits",
-    description: "Allow file edits. Ask before commands that need approval."
-  },
-  { value: "dontAsk", icon: "fa-ban", name: "Deny on prompt", description: "Deny tools that would require approval." },
-  {
-    value: "bypassPermissions",
-    icon: "fa-shield-halved",
-    name: "Bypass permissions",
-    description: "Run tools without engine or Bridge approval questions."
-  }
-];
-var PERMISSION_RESET_NOTICE = "Permissions for this chat were reset to the default (Bypass permissions). Choose another mode in the permissions menu.";
-function permissionSelection(value2) {
-  const legacy = workspacePermission(value2);
-  if (legacy) return { workspace: legacy, engine: legacy, origin: "manual" };
-  if (!value2 || typeof value2 !== "object") return;
-  const record6 = value2;
-  const workspace3 = workspacePermission(record6.workspace);
-  if (!workspace3 || record6.origin !== "manual" && record6.origin !== "default") return;
-  return {
-    workspace: workspace3,
-    engine: workspacePermission(record6.engine),
-    origin: record6.origin,
-    ...record6.beforePlan && workspacePermission(record6.beforePlan.workspace) ? {
-      beforePlan: {
-        workspace: workspacePermission(record6.beforePlan.workspace),
-        engine: workspacePermission(record6.beforePlan.engine)
-      }
-    } : {}
-  };
-}
-function workspacePermission(value2) {
-  if (value2 === "default" || value2 === "auto") return "ask";
-  if (value2 === "plan") return "readOnly";
-  return PERMISSION_OPTIONS.find((option) => option.value === value2)?.value;
-}
-function nativePermission(policy, gateway) {
-  if (policy === "ask") return "default";
-  if (policy === "readOnly") return "plan";
-  if (gateway && (policy === "bypassPermissions" || policy === "dontAsk")) return "default";
-  return policy;
-}
 
 // ../packages/client/session/connection-permission-sync.ts
 function changeCodexCollaboration(mode, sessionId, activeSessionId, collaboration, send) {
@@ -53979,195 +56794,6 @@ var TabPermissions = class {
     noteCollaboration(this, value2);
   }
 };
-
-// ../packages/client/session/mcp-tool-name.ts
-function stripMcpPrefix(raw) {
-  const m = raw.match(/^mcp__[^_]+(?:_[^_]+)*__(.+)$/);
-  return m ? m[1] : raw;
-}
-
-// ../packages/client/session/tools-projection.ts
-var AGENT_TOOLS = /* @__PURE__ */ new Set(["Agent", "TeamCreate", "TeamDelete", "SendMessage"]);
-var INPUT_TOOLS = /* @__PURE__ */ new Set([...AGENT_TOOLS, "Task", "TaskCreate", "TaskUpdate", "TodoWrite"]);
-var MARKERS = /Task #|\bname:|\bagent_id:|\bagentId:|Async agent launched|receive instructions via mailbox|<task-notification>|<teammate-message/i;
-function hasMarker(content) {
-  if (typeof content === "string") return MARKERS.test(content);
-  return Array.isArray(content) && content.some((b) => typeof b?.text === "string" && MARKERS.test(b.text));
-}
-function assistant(entry, content, agentsOnly = false) {
-  const calls2 = content.filter((b) => b?.type === "tool_use" && (!agentsOnly || AGENT_TOOLS.has(String(b.name))));
-  if (!calls2.length) return void 0;
-  const slim = calls2.map((b) => {
-    const tool2 = stripMcpPrefix(String(b.name ?? ""));
-    if (!INPUT_TOOLS.has(tool2)) return { ...b, input: {} };
-    if ((tool2 === "Agent" || tool2 === "Task") && b.input && typeof b.input === "object") {
-      const { name, description, team_name, subagent_type } = b.input;
-      return { ...b, input: { name, description, team_name, subagent_type } };
-    }
-    return b;
-  });
-  return { ...entry, message: { ...entry.message, content: slim } };
-}
-function user(entry, content) {
-  if (typeof content === "string") return MARKERS.test(content) ? entry : void 0;
-  if (!Array.isArray(content)) return void 0;
-  const kept2 = [];
-  for (const b of content) {
-    if (b?.type === "tool_result") {
-      const { content: result2, ...rest } = b;
-      if (!hasMarker(result2)) kept2.push(rest);
-      else if (Array.isArray(result2)) {
-        const content2 = result2.map((part) => typeof part?.text === "string" ? { type: part.type, text: part.text } : { type: part?.type });
-        kept2.push({ ...rest, content: content2 });
-      } else kept2.push(b);
-    } else if (b?.type === "text" && typeof b.text === "string" && MARKERS.test(b.text)) kept2.push(b);
-  }
-  if (!kept2.length) return void 0;
-  const result = entry.toolUseResult;
-  const stats = result && typeof result === "object" ? Object.fromEntries(["status", "agentType", "agentId", "totalTokens", "totalToolUseCount", "totalDurationMs"].filter((key2) => key2 in result).map((key2) => [key2, result[key2]])) : void 0;
-  const { toolUseResult: _drop, ...base } = entry;
-  return { ...base, ...stats ? { toolUseResult: stats } : {}, message: { ...entry.message, content: kept2 } };
-}
-function hasAgentCalls(records2) {
-  return records2.some((raw) => {
-    const entry = raw;
-    const content = entry?.message?.content;
-    return entry?.type === "assistant" && Array.isArray(content) && content.some((b) => b?.type === "tool_use" && AGENT_TOOLS.has(b.name));
-  });
-}
-function projectForTools(entries2) {
-  const out = [];
-  for (const raw of entries2) {
-    const entry = raw;
-    const content = entry?.message?.content;
-    const kept2 = entry?.type === "assistant" ? Array.isArray(content) ? assistant(entry, content) : void 0 : entry?.type === "user" ? user(entry, content) : entry;
-    if (kept2) out.push(kept2);
-  }
-  return out;
-}
-
-// ../packages/client/session/transport-failure.ts
-var labels = {
-  refused: "Connection refused. Check the Bridge address and port.",
-  reset: "The connection to Bridge was reset.",
-  timeout: "Bridge did not respond in time.",
-  dns: "The Bridge hostname could not be resolved.",
-  unreachable: "The Bridge network is unreachable.",
-  denied: "The connection to Bridge was denied.",
-  tls: "The secure connection to Bridge failed. Check the certificate.",
-  upgrade: "The endpoint did not accept a WebSocket connection.",
-  address: "Check the Bridge server URL.",
-  network: "The connection to Bridge failed."
-};
-function knownFailure(value2) {
-  return typeof value2 === "string" && Object.hasOwn(labels, value2) ? value2 : void 0;
-}
-function failureLabel(code) {
-  return labels[knownFailure(code) ?? "network"];
-}
-function transportFailure(err) {
-  const { code, message } = err ?? {};
-  switch (code) {
-    case "ECONNREFUSED":
-      return "refused";
-    case "ECONNRESET":
-    case "EPIPE":
-      return "reset";
-    case "EAI_AGAIN":
-    case "ENOTFOUND":
-      return "dns";
-    case "EHOSTUNREACH":
-    case "ENETUNREACH":
-      return "unreachable";
-    case "ETIMEDOUT":
-      return "timeout";
-    case "EACCES":
-    case "EPERM":
-      return "denied";
-    case "ERR_INVALID_URL":
-      return "address";
-  }
-  if (typeof code === "string" && /^(ERR_TLS_|ERR_SSL_|CERT_|DEPTH_ZERO_|SELF_SIGNED_|UNABLE_TO_VERIFY_|UNABLE_TO_GET_ISSUER_)/.test(code)) return "tls";
-  if (typeof message === "string") {
-    if (message === "Opening handshake has timed out") return "timeout";
-    if (/^Unexpected server response: (401|403)$/.test(message)) return "denied";
-    if (message.startsWith("Unexpected server response:")) return "upgrade";
-    if (message.startsWith("Invalid URL:") || message.startsWith("The URL's protocol")) return "address";
-  }
-  return "network";
-}
-function socketError(err) {
-  const transportFailureCode = transportFailure(err);
-  return { status: "error", transportFailure: transportFailureCode, error: failureLabel(transportFailureCode) };
-}
-
-// ../packages/client/transport/endpoint.ts
-function sessionEndpoint(serverUrl) {
-  const base = serverUrl.replace(/^http/, "ws").replace(/\/+$/, "").replace(/\/ws\/session$/, "").replace(/\/\/localhost(?=[:/]|$)/i, "//127.0.0.1");
-  return `${base}/ws/session`;
-}
-
-// ../packages/client/session/recent-tool-usage.ts
-function recentToolUsage(entries2, name, limit, order = cacheReorderIfNeeded(entries2) ?? null) {
-  if (!name || !Number.isSafeInteger(limit) || limit <= 0) return [];
-  const selected = /* @__PURE__ */ new Set();
-  const ids = /* @__PURE__ */ new Set();
-  let start = entries2.length;
-  for (let i = entries2.length - 1; i >= 0 && selected.size < limit; i--) {
-    const row = entries2[order?.[i] ?? i];
-    if (row.type !== "assistant") continue;
-    const content = row.message?.content;
-    if (!Array.isArray(content)) continue;
-    for (let j = content.length - 1; j >= 0 && selected.size < limit; j--) {
-      const block = content[j];
-      if (block?.type !== "tool_use" || typeof block.name !== "string" || stripMcpPrefix(block.name) !== name) continue;
-      if (block.id && ids.has(block.id)) continue;
-      if (block.id) ids.add(block.id);
-      selected.add(block);
-      start = i;
-    }
-  }
-  const out = [];
-  for (let i = start; i < entries2.length; i++) {
-    const row = entries2[order?.[i] ?? i];
-    const content = row.message?.content;
-    if (!Array.isArray(content)) continue;
-    const kept2 = row.type === "assistant" ? content.filter((block) => selected.has(block)) : row.type === "user" ? content.filter((block) => block?.type === "tool_result" && ids.has(block.tool_use_id)) : [];
-    if (kept2.length) out.push(kept2.length === content.length ? row : { ...row, message: { ...row.message, content: kept2 } });
-  }
-  return out;
-}
-
-// ../packages/client/host/transcript-storage.ts
-var installed;
-function useTranscriptStorage(storage) {
-  installed = storage;
-}
-function transcriptStorage() {
-  if (!installed) throw new Error("No transcript storage: import @kamin/bridge-client/node or call useTranscriptStorage()");
-  return installed;
-}
-function byteLength(text5) {
-  return installed ? installed.byteLength(text5) : utf8Length(text5);
-}
-var decoder = new TextDecoder();
-function utf8Text(bytes, start = 0, end = bytes.length) {
-  return decoder.decode(bytes.subarray(start, end));
-}
-
-// ../packages/client/session/chat-stored-entries.ts
-var CHAT_STORED_ENTRY_TYPES = /* @__PURE__ */ new Set([
-  "user",
-  "assistant",
-  "system",
-  "attachment",
-  "mode",
-  "permission-mode",
-  "queue-operation"
-]);
-function isChatStoredEntry(entry) {
-  return typeof entry?.type === "string" && CHAT_STORED_ENTRY_TYPES.has(entry.type);
-}
 
 // ../packages/client/host/mirror-records.ts
 var MAX_APPEND_GAP_BYTES = 256 * 1024;
@@ -54667,394 +57293,6 @@ async function loadOlderPage(beforePos, count, range) {
   });
 }
 
-// ../packages/client/session/chat-replay-window.ts
-var REPLAY_TAIL_MAX = 4500;
-var position2 = (row) => cachePosition(row) ?? Infinity;
-var keyOf = (row) => row.uuid || row._pos;
-var ChatReplayWindow = class {
-  index = /* @__PURE__ */ new Map();
-  rows = [];
-  unordered = false;
-  append(entries2) {
-    const rows = this.rows;
-    const floor = rows.length >= REPLAY_TAIL_MAX && !this.unordered && rows[rows.length - 1]._pos !== void 0 ? position2(rows[0]) : -Infinity;
-    let last = rows.length ? position2(rows[rows.length - 1]) : -Infinity;
-    let replaced = false;
-    for (const row of entries2) {
-      if (!isChatStoredEntry(row)) continue;
-      const key2 = keyOf(row);
-      const rank = position2(row);
-      const previous = key2 === void 0 ? void 0 : this.index.get(key2);
-      if (previous) {
-        if (previous._pos !== void 0 || row._pos === void 0) continue;
-        replaced = true;
-      } else if (rank < floor) continue;
-      if (key2 !== void 0) this.index.set(key2, row);
-      if (rank < last) this.unordered = true;
-      last = rank;
-      rows.push(row);
-    }
-    if (replaced) {
-      let kept2 = 0;
-      for (const row of rows) {
-        const key2 = keyOf(row);
-        if (key2 === void 0 || this.index.get(key2) === row) rows[kept2++] = row;
-      }
-      rows.length = kept2;
-    }
-    if (rows.length > REPLAY_TAIL_MAX) {
-      this.order();
-      for (const row of rows.splice(0, rows.length - REPLAY_TAIL_MAX)) {
-        const key2 = keyOf(row);
-        if (key2 !== void 0) this.index.delete(key2);
-      }
-    }
-  }
-  order() {
-    if (!this.unordered) return;
-    this.rows.sort((a, b) => position2(a) - position2(b));
-    this.unordered = false;
-  }
-  tail(count) {
-    this.order();
-    return count > 0 ? this.rows.slice(-count) : [];
-  }
-  reset() {
-    this.rows.length = 0;
-    this.unordered = false;
-    this.index.clear();
-  }
-};
-
-// ../packages/client/host/jsonl-entry-queue.ts
-var MAX_ENTRIES_PER_IPC = 150;
-var EntryQueue = class {
-  rows = [];
-  head = 0;
-  get length() {
-    return this.rows.length - this.head;
-  }
-  append(entries2) {
-    for (const entry of entries2) this.rows.push(entry);
-  }
-  take() {
-    const end = Math.min(this.rows.length, this.head + MAX_ENTRIES_PER_IPC);
-    const chunk = this.rows.slice(this.head, end);
-    this.rows.fill(void 0, this.head, end);
-    this.head = end;
-    if (end === this.rows.length || end >= 4096 && end * 2 >= this.rows.length) {
-      this.rows = this.rows.slice(end);
-      this.head = 0;
-    }
-    return chunk;
-  }
-};
-
-// ../packages/client/host/jsonl-batcher.ts
-init_page_events();
-var BATCH_MS = 50;
-var JsonlBatcher = class {
-  constructor(window8, tabId) {
-    this.window = window8;
-    this.tabId = tabId;
-  }
-  window;
-  tabId;
-  // Background (warm-pool) tab: its transcript is cached extension-side but NOT
-  // forwarded live — a boot-time warm pool replaying several sessions at once
-  // saturated the host→shell pipe with multi-MB frames for tens of seconds and
-  // control messages (tab:switched) queued behind them. The webview pulls the
-  // cache on demand when the tab is first shown (JsonlViewer's empty-store
-  // replay request), so nothing is lost — only the unwatched firehose.
-  muted = false;
-  withheld = false;
-  mainBatch = new EntryQueue();
-  // Two distinct timers, and `drainTimer !== null` IS "a drain is in flight" —
-  // an explicit `draining` flag drifted out of sync with the timer it described.
-  mainTimer = null;
-  // BATCH_MS coalescing window
-  drainTimer = null;
-  // yield between chunks
-  subagentBatch = /* @__PURE__ */ new Map();
-  subagentTimer = null;
-  // Continuation of an in-flight `drainMainThen`. Held here (not captured in the
-  // step closure) so flushMain/clear can RUN or drop it deterministically — an
-  // orphaned continuation means the replay's trailing sends never happen.
-  pendingAfter = null;
-  /** Toggle background mode (see `muted`). Un-muting does NOT replay what was
-   *  dropped — the webview's activation-time replay request serves the cache. */
-  setMuted(muted) {
-    this.muted = muted;
-  }
-  /** Entries were withheld while muted (since the last call): a view that had
-   *  this tab's transcript is now behind. */
-  takeWithheld() {
-    const withheld = this.withheld;
-    this.withheld = false;
-    return withheld;
-  }
-  queueMain(entries2) {
-    if (entries2.length === 0) return;
-    if (this.muted) {
-      this.withheld = true;
-      return;
-    }
-    this.mainBatch.append(entries2);
-    if (this.mainTimer === null && this.drainTimer === null) {
-      this.mainTimer = setTimeout(() => this.drainMain(), BATCH_MS);
-    }
-  }
-  /** One bounded chunk onto the wire. False = window gone, nothing more to do. */
-  sendChunk() {
-    if (this.window.isDestroyed()) {
-      this.mainBatch = new EntryQueue();
-      return false;
-    }
-    const chunk = this.mainBatch.take();
-    if (chunk.length > 0) emitPageEvent(this.window.webContents, "jsonl-entries", this.tabId, chunk);
-    return true;
-  }
-  /** Normal path: one chunk per turn, yielding so the renderer keeps pumping. */
-  drainMain() {
-    this.mainTimer = null;
-    this.drainTimer = null;
-    if (!this.sendChunk()) return;
-    if (this.mainBatch.length > 0) this.drainTimer = setTimeout(() => this.drainMain(), 0);
-  }
-  /** Put everything queued on the wire NOW, in order, before the caller sends
-   *  something else. `replayJsonlToRenderer` DEPENDS on that: it dumps its own
-   *  snapshot on the next line, so anything still in flight must already be out
-   *  or the two interleave (overlapping entries → dedup + scroll-pin confusion).
-   *  This must therefore NOT no-op when a drain is already in flight — that was
-   *  the bug: the leftover chunks kept trickling via the yield timer and landed
-   *  AFTER the snapshot, which is exactly what the caller flushes to prevent.
-   *  Chunking still holds (many bounded IPCs, never one huge one) — only the
-   *  yield between them is given up, and this is a reload path, not a hot one. */
-  flushMain() {
-    if (this.mainTimer !== null) {
-      clearTimeout(this.mainTimer);
-      this.mainTimer = null;
-    }
-    if (this.drainTimer !== null) {
-      clearTimeout(this.drainTimer);
-      this.drainTimer = null;
-    }
-    while (this.mainBatch.length > 0) {
-      if (!this.sendChunk()) break;
-    }
-    this.runPendingAfter();
-  }
-  runPendingAfter() {
-    const after = this.pendingAfter;
-    this.pendingAfter = null;
-    if (after) after();
-  }
-  /** Send `entries` in bounded, YIELDING chunks, then run `after`.
-   *
-   *  WHY this exists: `replayJsonlToRenderer` used to `webContents.send` the
-   *  ENTIRE cached transcript in ONE ipc, bypassing MAX_ENTRIES_PER_IPC — the
-   *  only jsonl-entries send that did. Measured on a real session: a 46MB frame,
-   *  191ms just to JSON.parse in the renderer; at the 20k cache cap ≈169MB and
-   *  ≈985ms of serialization in ONE uninterruptible task. Prod freeze logs show
-   *  its signature exactly: `lastCh=kamin:webview:post`, `counts=[]` (the
-   *  renderer processed NOTHING — one long task, not a flood) and heap spiking
-   *  to ~105MB against a 27MB baseline.
-   *
-   *  The hard part is ORDER, not chunking. Once the snapshot itself yields, the
-   *  caller's trailing sends would overtake the still-draining chunks — so they
-   *  must ride `after`, not the next line of the caller. */
-  drainMainThen(entries2, after) {
-    this.flushMain();
-    this.mainBatch.append(entries2);
-    this.pendingAfter = after;
-    const step = () => {
-      this.drainTimer = null;
-      if (!this.sendChunk()) {
-        this.runPendingAfter();
-        return;
-      }
-      if (this.mainBatch.length > 0) this.drainTimer = setTimeout(step, 0);
-      else this.runPendingAfter();
-    };
-    step();
-  }
-  queueSubagent(cacheKey, agentName, agentId, entries2) {
-    if (entries2.length === 0) return;
-    if (this.muted) {
-      this.withheld = true;
-      return;
-    }
-    const slot = this.subagentBatch.get(cacheKey) ?? { agentName, agentId, entries: new EntryQueue() };
-    slot.entries.append(entries2);
-    this.subagentBatch.set(cacheKey, slot);
-    if (this.subagentTimer === null) {
-      this.subagentTimer = setTimeout(() => this.drainSubagent(), BATCH_MS);
-    }
-  }
-  sendSubagentChunk() {
-    if (this.window.isDestroyed()) {
-      this.subagentBatch.clear();
-      return;
-    }
-    const next = this.subagentBatch.entries().next();
-    if (next.done) return;
-    const [key2, slot] = next.value;
-    const chunk = slot.entries.take();
-    this.subagentBatch.delete(key2);
-    if (slot.entries.length) this.subagentBatch.set(key2, slot);
-    emitPageEvent(this.window.webContents, "jsonl-subagent-entries", this.tabId, slot.agentName, chunk, slot.agentId);
-  }
-  drainSubagent() {
-    this.subagentTimer = null;
-    this.sendSubagentChunk();
-    if (this.subagentBatch.size && !this.subagentTimer) this.subagentTimer = setTimeout(() => this.drainSubagent(), 0);
-  }
-  flushSubagent() {
-    if (this.subagentTimer !== null) clearTimeout(this.subagentTimer);
-    this.subagentTimer = null;
-    while (this.subagentBatch.size) this.sendSubagentChunk();
-  }
-  /** Drop in-flight batches — used on compaction so pre-compact entries
-   *  don't leak into the new file's stream. */
-  clear() {
-    this.mainBatch = new EntryQueue();
-    if (this.mainTimer) {
-      clearTimeout(this.mainTimer);
-      this.mainTimer = null;
-    }
-    if (this.drainTimer) {
-      clearTimeout(this.drainTimer);
-      this.drainTimer = null;
-    }
-    this.pendingAfter = null;
-    this.subagentBatch.clear();
-    if (this.subagentTimer) {
-      clearTimeout(this.subagentTimer);
-      this.subagentTimer = null;
-    }
-  }
-};
-
-// ../packages/client/session/streaming-delta.ts
-var STREAM_STUB_TTL_MS = 2e4;
-function appendStreamingText(entry, delta) {
-  if (entry?.__streaming !== true || entry.message?.id !== delta.msgId || !Number.isSafeInteger(delta.blockIdx) || delta.blockIdx < 0 || typeof delta.appendText !== "string") return false;
-  const content = entry.message?.content;
-  if (!Array.isArray(content)) return false;
-  const block = content[delta.blockIdx];
-  if (delta.kind === "text" && block?.type === "text") block.text = (block.text ?? "") + delta.appendText;
-  else if (delta.kind === "thinking" && block?.type === "thinking") block.thinking = (block.thinking ?? "") + delta.appendText;
-  else return false;
-  return true;
-}
-
-// ../packages/client/host/live-stream-cache.ts
-function writableStream(entry) {
-  const content = entry.message?.content;
-  if (!Array.isArray(content)) return entry;
-  const blocks2 = content.map((b) => b?.type === "text" || b?.type === "thinking" ? { ...b } : b);
-  return { ...entry, message: { ...entry.message, content: blocks2 } };
-}
-var MAX_PENDING = 16;
-var LiveStreamCache = class {
-  pending = /* @__PURE__ */ new Map();
-  imageProgress = null;
-  imageWithheld = false;
-  timer;
-  // One wake-up per tab, even when every token extends the deadline.
-  scheduleSweep(delay) {
-    this.timer = setTimeout(() => {
-      this.timer = void 0;
-      const now = Date.now();
-      let next = Infinity;
-      for (const [id, slot] of this.pending) {
-        if (slot.entry.__compaction) continue;
-        const remaining = slot.updated + STREAM_STUB_TTL_MS + 1 - now;
-        if (remaining <= 0) this.pending.delete(id);
-        else next = Math.min(next, remaining);
-      }
-      if (next !== Infinity) this.scheduleSweep(next);
-    }, delay);
-    this.timer.unref?.();
-  }
-  set(entry, muted) {
-    if (entry.__imageGeneration) {
-      this.imageProgress = { __imageGeneration: true, __streaming: entry.__streaming === true };
-      this.imageWithheld = muted;
-      return;
-    }
-    const id = entry.message?.id;
-    if (!id) return;
-    if (!entry.__streaming) {
-      this.pending.delete(id);
-      if (!this.pending.size) this.clearText();
-      return;
-    }
-    const now = Date.now();
-    if (!this.pending.has(id) && this.pending.size >= MAX_PENDING) {
-      let oldest;
-      let time = Infinity;
-      for (const [key2, slot] of this.pending) {
-        if (slot.updated < time) {
-          oldest = key2;
-          time = slot.updated;
-        }
-      }
-      if (oldest !== void 0) this.pending.delete(oldest);
-    }
-    this.pending.set(id, { entry, updated: now, withheld: muted, shared: !muted });
-    if (!entry.__compaction && !this.timer) this.scheduleSweep(STREAM_STUB_TTL_MS + 1);
-  }
-  append(delta, muted) {
-    const slot = this.pending.get(delta.msgId);
-    const now = Date.now();
-    if (!slot || now - slot.updated > STREAM_STUB_TTL_MS) return;
-    if (slot.shared) {
-      slot.entry = writableStream(slot.entry);
-      slot.shared = false;
-    }
-    if (!appendStreamingText(slot.entry, delta)) return;
-    slot.updated = now;
-    if (muted) slot.withheld = true;
-  }
-  reconcile(entries2) {
-    for (const [id, slot] of this.pending) {
-      if (!slot.entry.__compaction) continue;
-      if (!entries2.some((e) => e.type === "system" && e.subtype === "compact_boundary" || e.isCompactSummary)) return;
-      this.pending.delete(id);
-    }
-  }
-  clearText() {
-    this.pending.clear();
-    clearTimeout(this.timer);
-    this.timer = void 0;
-  }
-  snapshot() {
-    return this.collect(false);
-  }
-  takeWithheld() {
-    return this.collect(true);
-  }
-  collect(withheldOnly) {
-    const entries2 = [];
-    const cutoff = Date.now() - STREAM_STUB_TTL_MS;
-    for (const [id, slot] of this.pending) {
-      if (!slot.entry.__compaction && slot.updated < cutoff) {
-        this.pending.delete(id);
-        continue;
-      }
-      if (!withheldOnly || slot.withheld) {
-        slot.shared = true;
-        entries2.push(slot.entry);
-      }
-      if (withheldOnly) slot.withheld = false;
-    }
-    if (this.imageProgress && (!withheldOnly || this.imageWithheld)) entries2.push(this.imageProgress);
-    if (withheldOnly) this.imageWithheld = false;
-    return entries2;
-  }
-};
-
 // ../packages/client/host/chat-history-replay.ts
 init_page_events();
 var REPLAY_FRAME_ENTRIES = 150;
@@ -55128,167 +57366,6 @@ function replayJsonlToRenderer(opts = {}) {
   } else if (toReplay.length > 0) this.batcher.drainMainThen(toReplay, tail3);
   else tail3();
 }
-
-// ../packages/client/session/entry-key-index.ts
-function entryKey(entry) {
-  const row = entry;
-  return row?._pos ?? row?.uuid;
-}
-var EntryKeyIndex = class {
-  of = null;
-  length = 0;
-  keys = /* @__PURE__ */ new Set();
-  /** How many times the key set was rebuilt from a cache (for tests). */
-  rebuilds = 0;
-  appendNew(cache2, entries2, limit = Infinity, accept) {
-    if (this.of !== cache2 || this.length !== cache2.length) {
-      this.keys = /* @__PURE__ */ new Set();
-      for (const row of cache2) {
-        const key2 = entryKey(row);
-        if (key2 !== void 0) this.keys.add(key2);
-      }
-      this.of = cache2;
-      this.rebuilds++;
-    }
-    const added = [];
-    for (const row of entries2) {
-      const key2 = entryKey(row);
-      if (key2 !== void 0 && this.keys.has(key2)) continue;
-      if (accept && !accept(row)) continue;
-      if (key2 !== void 0) this.keys.add(key2);
-      added.push(row);
-    }
-    for (const row of added) cache2.push(row);
-    this.length = cache2.length;
-    if (cache2.length > limit) this.dropPrefix(cache2, cache2.length - limit);
-    return added;
-  }
-  dropPrefix(cache2, count) {
-    for (const row of cache2.splice(0, count)) {
-      const key2 = entryKey(row);
-      if (key2 !== void 0) this.keys.delete(key2);
-    }
-    this.length = cache2.length;
-  }
-  reset() {
-    this.of = null;
-    this.length = 0;
-    this.keys = /* @__PURE__ */ new Set();
-  }
-};
-
-// ../packages/client/session/segment-index-cache.ts
-function mergeSegmentIndex(prev, index) {
-  if (!index || !prev) return index;
-  return {
-    ...prev.agentRows && { agentRows: prev.agentRows },
-    ...prev.childAgents && { childAgents: prev.childAgents },
-    ...index
-  };
-}
-
-// ../packages/client/session/agent-retention.ts
-function compareAgentRows(a, b) {
-  if (typeof a?._pos === "number" && typeof b?._pos === "number") return a._pos - b._pos;
-  if (a?.timestamp && b?.timestamp) return String(a.timestamp).localeCompare(String(b.timestamp));
-  return 0;
-}
-function agentReplayFloor(rows, limit) {
-  return rows.length >= limit ? rows[0]?._pos ?? -Infinity : -Infinity;
-}
-var AGENT_RETENTION = { entries: 600, slots: 64, slotBytes: 4 * 1024 * 1024, totalBytes: 32 * 1024 * 1024 };
-
-// ../packages/client/host/subagent-cache.ts
-var SUBAGENT_CACHE_LIMITS = {
-  maxSlots: AGENT_RETENTION.slots,
-  maxPerSlot: AGENT_RETENTION.entries,
-  maxRecords: AGENT_RETENTION.entries * AGENT_RETENTION.slots,
-  slotBytes: AGENT_RETENTION.slotBytes,
-  totalBytes: AGENT_RETENTION.totalBytes
-};
-var SubagentCache = class {
-  constructor(limits = SUBAGENT_CACHE_LIMITS) {
-    this.limits = limits;
-  }
-  limits;
-  // Map order is recency: a slot is moved to the end when it hears records.
-  slots = /* @__PURE__ */ new Map();
-  records = 0;
-  bytes = 0;
-  push(key2, agentName, agentId, entries2) {
-    const limit = Math.min(this.limits.maxPerSlot, this.limits.maxRecords);
-    if (limit <= 0 || this.limits.maxSlots <= 0 || !entries2.length) return;
-    const existing = this.slots.get(key2);
-    const revision3 = entries2[0]?._agentRev;
-    if (existing && revision3 && existing.slot.entries[0]?._agentRev !== revision3) {
-      this.slots.delete(key2);
-      this.records -= existing.slot.entries.length;
-      this.bytes -= existing.bytes;
-    }
-    const held = this.slots.get(key2) ?? { slot: { agentName, agentId, entries: [] }, index: new EntryKeyIndex(), sizes: [], bytes: 0 };
-    const rows = held.slot.entries;
-    const before = rows.length;
-    const floor = agentReplayFloor(rows, limit);
-    let last = rows[before - 1];
-    let unordered = false;
-    const previous = held.bytes;
-    const total = this.limits.totalBytes ?? AGENT_RETENTION.totalBytes;
-    const budget = Math.min(total, this.limits.slotBytes ?? AGENT_RETENTION.slotBytes);
-    const added = held.index.appendNew(rows, entries2, Infinity, (row) => {
-      if (typeof row?._pos === "number" && row._pos < floor) return false;
-      const size = byteLength(JSON.stringify(row) ?? "");
-      if (size > budget) return false;
-      if (compareAgentRows(last, row) > 0) unordered = true;
-      last = row;
-      held.sizes.push(size);
-      held.bytes += size;
-      return true;
-    });
-    if (!added.length) return;
-    let lastNew = rows.length - 1;
-    if (unordered) {
-      const ordered = rows.map((row, i) => ({ row, size: held.sizes[i], fresh: i >= before }));
-      ordered.sort((a, b) => compareAgentRows(a.row, b.row));
-      for (let i = 0; i < ordered.length; i++) {
-        if (ordered[i].fresh) lastNew = i;
-        rows[i] = ordered[i].row;
-        held.sizes[i] = ordered[i].size;
-      }
-    }
-    let drop = 0;
-    while (held.bytes > budget || held.sizes.length - drop > limit) {
-      held.bytes -= held.sizes[drop++];
-    }
-    if (drop) {
-      held.sizes.splice(0, drop);
-      held.index.dropPrefix(held.slot.entries, drop);
-    }
-    if (lastNew < drop) return;
-    this.slots.delete(key2);
-    this.slots.set(key2, held);
-    this.bytes += held.bytes - previous;
-    this.records += held.slot.entries.length - before;
-    for (const [oldest, { slot, bytes }] of this.slots) {
-      if (this.slots.size <= this.limits.maxSlots && this.records <= this.limits.maxRecords && this.bytes <= total) break;
-      if (oldest === key2) break;
-      this.slots.delete(oldest);
-      this.records -= slot.entries.length;
-      this.bytes -= bytes;
-    }
-  }
-  /** Agents held now. */
-  get size() {
-    return this.slots.size;
-  }
-  clear() {
-    this.slots.clear();
-    this.records = 0;
-    this.bytes = 0;
-  }
-  *[Symbol.iterator]() {
-    for (const [key2, { slot }] of this.slots) yield [key2, slot];
-  }
-};
 
 // ../packages/client/host/transcript-download.ts
 var DOWNLOAD_TIMEOUT_MS = 3e4;
@@ -55593,112 +57670,6 @@ var ChatHistoryStore = class {
   }
 };
 
-// ../packages/client/host/connection-state.ts
-function nextState(prev, state, identityHeld, intentional) {
-  if (identityHeld && state.status !== "authenticated") state = { ...state, resumeNotFound: true };
-  const refusal = stickyRefusal(prev.refusal, state, intentional);
-  if (refusal !== state.refusal) state = { ...state, refusal };
-  if (state.inputBytes === void 0 && prev.inputBytes !== void 0) state = { ...state, inputBytes: prev.inputBytes };
-  return state;
-}
-function peerClosedState(code, reason, prev) {
-  return {
-    status: "disconnected",
-    error: reason ? `Connection closed (code ${code})` : void 0,
-    closeCode: code,
-    transportFailure: code === 1006 ? prev.transportFailure : void 0
-  };
-}
-function retryingState({ delay, attempt, at: at2 }, prev) {
-  return {
-    status: "connecting",
-    error: `Reconnecting... (attempt ${attempt}, ${Math.ceil(delay / 1e3)}s)`,
-    nextRetryAt: at2,
-    retryAttempt: attempt,
-    transportFailure: prev.transportFailure
-  };
-}
-function toRendererConnectionState(state, authority, authorityGeneration, authoritySequence, revision3, workspaceSyncFailed = false) {
-  return {
-    status: state.status === "authenticated" ? "connected" : state.status === "connected" ? "connecting" : state.status,
-    authority,
-    authorityGeneration,
-    authoritySequence,
-    revision: revision3,
-    sessionId: state.sessionId,
-    error: state.error,
-    resumeNotFound: state.resumeNotFound,
-    nextRetryAt: state.nextRetryAt,
-    retryAttempt: state.retryAttempt,
-    refusal: state.refusal,
-    transportFailure: state.transportFailure,
-    // Diagnostics classify a disconnect by this number when the server closed
-    // without a reason text — dropping it here turned every such close into an
-    // unknown cause downstream (INC-2026-0027).
-    closeCode: state.closeCode,
-    inputBytes: state.inputBytes,
-    ...workspaceSyncFailed ? { workspaceSyncFailed } : {}
-  };
-}
-var TOKEN_REFUSED = "The Bridge server refused this token. Set a valid token in the Bridge connection settings.";
-function terminalClose(code) {
-  return code === INVALID_TOKEN_CLOSE_CODE ? TOKEN_REFUSED : void 0;
-}
-
-// ../packages/client/host/deletion.ts
-var DELETION_TIMEOUT_MS = 6e4;
-var ConversationDeletion = class {
-  constructor(port) {
-    this.port = port;
-  }
-  port;
-  pending = /* @__PURE__ */ new Map();
-  delete(conversationId, timeoutMs = DELETION_TIMEOUT_MS) {
-    if (!this.port.ready())
-      return Promise.resolve({ ok: false, error: "Bridge is not connected; the conversation was not deleted." });
-    this.pending.get(conversationId)?.({ ok: false, error: "A newer deletion of this conversation replaced this one." });
-    return new Promise((resolve2) => {
-      const timer = setTimeout(() => {
-        if (this.pending.get(conversationId) !== finish) return;
-        this.pending.delete(conversationId);
-        resolve2({ ok: false, error: "The server did not confirm the deletion; check the conversation and try again." });
-      }, timeoutMs);
-      const finish = (result) => {
-        clearTimeout(timer);
-        resolve2(result);
-      };
-      this.pending.set(conversationId, finish);
-      this.port.request(conversationId);
-    });
-  }
-  /** `session:delete-result`. */
-  settle(conversationId, ok, error) {
-    const settle = this.pending.get(conversationId);
-    this.pending.delete(conversationId);
-    settle?.(ok ? { ok } : { ok, error: error ?? "The server could not delete this conversation." });
-  }
-};
-
-// ../packages/client/host/frame-identity.ts
-var FrameIdentity = class {
-  sessionId;
-  warned = /* @__PURE__ */ new Set();
-  accept(frame, state) {
-    if (this.sessionId !== state.sessionId) {
-      this.sessionId = state.sessionId;
-      this.warned.clear();
-    }
-    const reason = state.status !== "authenticated" ? "unauthenticated" : !frame.sessionId ? "missing sessionId" : frame.sessionId !== state.sessionId ? "sessionId mismatch" : void 0;
-    if (!reason) return true;
-    const key2 = `${frame.type}: ${reason}`;
-    if (!this.warned.has(key2)) {
-      this.warned.add(key2);
-      console.warn(`[Bridge protocol] Dropped ${key2}; check client/server compatibility`);
-    }
-    return false;
-  }
-};
-
 // ../packages/client/host/handler-ctx.ts
 function createHandlerCtx(host) {
   const { port, permissions, engine, history, core, events, frame } = host;
@@ -55763,1046 +57734,6 @@ function createHandlerCtx(host) {
   };
 }
 
-// ../packages/client/host/mcp-task-executor.ts
-var McpTaskExecutor = class {
-  constructor(journal) {
-    this.journal = journal;
-  }
-  journal;
-  delivering = /* @__PURE__ */ new Map();
-  id() {
-    return this.journal.id();
-  }
-  cancel(owner2, id) {
-    this.journal.cancel(owner2, id);
-  }
-  attachCancellation(owner2, id, cancel) {
-    this.journal.attachCancellation(owner2, id, cancel);
-  }
-  deliver(outcome, transport) {
-    const key2 = JSON.stringify([outcome.taskOwner, outcome.requestId]);
-    if (!transport.current() || this.delivering.has(key2)) return;
-    const pending6 = transport.deliver(outcome).catch((error) => {
-      console.warn("[Bridge] MCP journal outcome delivery failed; announcement will retry", error);
-    }).finally(() => {
-      if (this.delivering.get(key2) === pending6) this.delivering.delete(key2);
-    });
-    this.delivering.set(key2, pending6);
-  }
-  async reconcile(transport) {
-    if (!transport.owner) return;
-    const executorId = await this.id();
-    for (const entry of await this.journal.pending(transport.owner)) {
-      if (!transport.current()) return;
-      if (entry.state === "completed") this.deliver(entry.outcome, transport);
-      else transport.send({
-        type: "mcp:receipt",
-        sessionId: transport.sessionId,
-        taskOwner: entry.owner,
-        requestId: entry.requestId,
-        executorId,
-        state: "acknowledged"
-      });
-    }
-  }
-  async offer(msg, transport) {
-    if (!transport.current() || !msg.taskOwner || msg.taskOwner !== transport.owner || msg.executorId !== await this.id() || !transport.current()) return;
-    const claim = await this.journal.claim(msg.taskOwner, msg.requestId, msg.rerunLost === true);
-    this.announce(msg, claim, transport);
-    if (msg.cancelRequested) this.cancel(msg.taskOwner, msg.requestId);
-    if (claim.state !== "new") return;
-    try {
-      await transport.execute({ ...msg, cancelRequested: msg.cancelRequested || !transport.current() });
-    } catch (error) {
-      this.journal.abandon(msg.taskOwner, msg.requestId);
-      throw error;
-    }
-  }
-  async status(msg, transport) {
-    if (!transport.current() || msg.taskOwner !== transport.owner || msg.executorId !== await this.id() || !transport.current()) return;
-    this.announce(msg, await this.journal.status(msg.taskOwner, msg.requestId), transport);
-    if (msg.cancelRequested) this.cancel(msg.taskOwner, msg.requestId);
-  }
-  announce(msg, claim, transport) {
-    if (claim.state === "completed") {
-      this.deliver(claim.outcome, transport);
-      return;
-    }
-    if (transport.current()) {
-      try {
-        transport.send({
-          type: "mcp:receipt",
-          sessionId: transport.sessionId,
-          taskOwner: msg.taskOwner,
-          requestId: msg.requestId,
-          executorId: msg.executorId,
-          state: claim.state === "indeterminate" || claim.state === "lost" || claim.state === "acknowledged" ? claim.state : "running"
-        });
-      } catch (error) {
-        console.warn("[Bridge] MCP receipt delivery failed; next offer retries", error);
-      }
-    }
-  }
-  complete(outcome) {
-    if (!outcome.executorId || !outcome.taskOwner) return Promise.resolve(outcome);
-    return this.journal.complete(outcome.taskOwner, outcome);
-  }
-  async acknowledge(msg, owner2) {
-    if (msg.accepted && msg.taskOwner && msg.taskOwner === owner2 && msg.executorId === await this.id()) {
-      await this.journal.acknowledge(msg.taskOwner, msg.requestId);
-      return true;
-    }
-    return false;
-  }
-  async release(msg, owner2) {
-    if (msg.taskOwner === owner2 && msg.executorId === await this.id()) await this.journal.forget(msg.taskOwner, msg.requestId);
-  }
-};
-
-// ../packages/client/host/mcp-frames.ts
-function receiveMcpFrame(tab, msg) {
-  const port = tab.port;
-  const requestId = msg.requestId;
-  switch (msg.type) {
-    case "commands:request":
-      port.send({
-        type: "commands:report",
-        report: {
-          calls: [...tab.calls].filter(([, call]) => !call.taskOwner || call.taskOwner === tab.owner).slice(0, 128).map(([id, call]) => ({ id, output: call.output?.last() ?? "" })),
-          shells: port.shells.snapshot(tab.owner)
-        }
-      });
-      return true;
-    case "commands:stop-shell":
-      if (msg.owner === tab.owner) port.shells.stop(tab.owner, msg.id);
-      return true;
-    case "mcp:todo-result":
-      tab.calls.get(requestId)?.finishTaskHook?.(msg.allowed, msg.reason);
-      return true;
-    case "mcp:permission-result":
-      tab.calls.get(requestId)?.finishPermissionHook?.(msg.ask, msg.reason);
-      return true;
-    case "mcp:cancel": {
-      const owner2 = msg.taskOwner;
-      if (owner2 === tab.owner && owner2) port.existingExecutor()?.cancel(owner2, requestId);
-      tab.cancel(requestId, owner2);
-      return true;
-    }
-    case "mcp:call":
-    case "mcp:task-status":
-      if (!msg.executorId) return tab.seen(requestId);
-      durable(tab, msg);
-      return true;
-    case "mcp:receipt-ack":
-      if (msg.sessionId === tab.sessionId)
-        void tab.executor.release(msg, tab.owner).catch((error) => port.warn("[Bridge] MCP receipt cleanup failed; announcement will retry", error));
-      return true;
-    case "mcp:result-ack":
-      acknowledged(tab, msg);
-      return true;
-  }
-  return false;
-}
-function durable(tab, msg) {
-  const sessionId = tab.sessionId;
-  if (!sessionId) return;
-  const port = tab.port;
-  const transport = {
-    ...tab.bound(sessionId),
-    send: (frame) => port.send(frame),
-    deliver: (outcome) => port.results.deliver(sessionId, outcome)
-  };
-  void (msg.type === "mcp:task-status" ? tab.executor.status(msg, transport) : tab.executor.offer(msg, { ...transport, execute: (offer) => port.run(offer) })).catch((error) => {
-    port.warn("[Bridge] Durable MCP offer/outcome will be retried", error);
-    port.deliveryFailed();
-  });
-}
-function acknowledged(tab, msg) {
-  const port = tab.port;
-  if (msg.sessionId === tab.sessionId && tab.calls.has(msg.requestId)) tab.recent.set(msg.requestId, Date.now() + 12e4);
-  if (!msg.executorId || msg.sessionId !== tab.sessionId) return port.results.acknowledge(msg.sessionId, msg.requestId, msg.accepted);
-  const socket = port.socket();
-  const owner2 = tab.owner;
-  void tab.executor.acknowledge(msg, owner2).then((accepted) => {
-    if (!accepted) return;
-    port.results.acknowledge(msg.sessionId, msg.requestId, msg.accepted);
-    if (msg.accepted && msg.taskOwner === owner2 && port.socket() === socket && tab.sessionId === msg.sessionId)
-      port.send({
-        type: "mcp:receipt",
-        sessionId: msg.sessionId,
-        requestId: msg.requestId,
-        taskOwner: msg.taskOwner,
-        executorId: msg.executorId,
-        state: "acknowledged"
-      });
-  }).catch((error) => port.warn("[Bridge] MCP receipt acknowledgement will be retried", error));
-}
-
-// ../packages/client/host/mcp-calls.ts
-var RECENT_CALL_MS = 12e4;
-var RECENT_CALL_LIMIT = 4096;
-var TabMcpCalls = class {
-  constructor(port) {
-    this.port = port;
-  }
-  port;
-  /** requestId → the call while it runs or awaits delivery. */
-  calls = /* @__PURE__ */ new Map();
-  /** requestId → the permission question it waits on. */
-  permissions = /* @__PURE__ */ new Map();
-  /** requestId → until when a repeated offer of it is ignored. */
-  recent = /* @__PURE__ */ new Map();
-  /** The server session the calls belong to. */
-  sessionId = null;
-  /** The task owner of this tab's session (durable calls outlive a socket). */
-  owner;
-  announcement;
-  get executor() {
-    return this.port.executor();
-  }
-  /** The `mcp:*` and `commands:request`/`commands:stop-shell` frames. True when
-   *  the frame was consumed; a new `mcp:call` goes on to the host's handler. */
-  receive(frame) {
-    return receiveMcpFrame(this, frame);
-  }
-  /** Whether the transport of a step started now is still the one it started on. */
-  bound(sessionId) {
-    const owner2 = this.owner;
-    const socket = this.port.socket();
-    return {
-      owner: owner2,
-      sessionId,
-      current: () => this.port.socket() === socket && this.sessionId === sessionId && this.owner === owner2 && this.port.authenticated()
-    };
-  }
-  /** A call id seen now; true when it was already running or delivered recently. */
-  seen(requestId) {
-    const now = Date.now();
-    for (const [id, expires] of this.recent) if (now >= expires) this.recent.delete(id);
-    if (this.calls.has(requestId) || this.recent.has(requestId)) return true;
-    this.recent.set(requestId, now + RECENT_CALL_MS);
-    if (this.recent.size > RECENT_CALL_LIMIT) this.recent.delete(this.recent.keys().next().value);
-    return false;
-  }
-  /** Tell the server this tab's executor is ready and reconcile its journal. */
-  announce() {
-    if (this.port.hibernating() || this.announcement || !this.port.authenticated() || !this.sessionId || !this.owner) return;
-    const step = this.bound(this.sessionId);
-    const sessionId = step.sessionId;
-    const socket = this.port.socket();
-    this.announcement = Promise.resolve().then(() => this.executor.id()).then(async (executorId) => {
-      if (this.port.socket() !== socket || this.sessionId !== sessionId || !this.port.authenticated()) return;
-      this.port.send({ type: "mcp:executor-ready", executorId });
-      await this.executor.reconcile({
-        ...step,
-        send: (frame) => this.port.send(frame),
-        deliver: (outcome) => this.port.results.deliver(sessionId, outcome)
-      });
-    }).catch((error) => {
-      this.port.warn("[Bridge] MCP executor journal unavailable; heartbeat will retry", error);
-      this.port.deliveryFailed();
-    }).finally(() => {
-      this.announcement = void 0;
-    });
-  }
-  /** Legacy clients can settle an outstanding question. Once approved, only
-   *  the executor may report what actually happened, including during ack wait. */
-  claimRendererReply(requestId) {
-    const call = this.calls.get(requestId);
-    const resolve2 = this.permissions.get(requestId);
-    if (!call || call.rendererSettled || call.executorId || call.taskOwner || call.preparation) return false;
-    if (call.controller && (!resolve2 || call.controller.signal.aborted)) return false;
-    call.rendererSettled = true;
-    resolve2?.("cancelled");
-    return this.calls.get(requestId) === call;
-  }
-  /** Deliver an outcome and end its call; a failed delivery is reported. */
-  async deliver(outcome) {
-    const call = this.calls.get(outcome.requestId);
-    if (!call) return;
-    try {
-      outcome = await this.queue(outcome);
-      if (this.calls.get(outcome.requestId) === call) this.port.activity(outcome.requestId, call, outcome);
-    } catch (error) {
-      if (this.calls.get(outcome.requestId) !== call) return;
-      this.port.deliveryFailed();
-      this.port.activity(outcome.requestId, call, { status: "failed", result: `Delivery failed: ${String(error)}` });
-    } finally {
-      if (this.calls.get(outcome.requestId) === call) {
-        this.calls.delete(outcome.requestId);
-        this.port.commandsChanged?.();
-      }
-    }
-  }
-  /** Hand an outcome to its transport: the socket (a resume's read), the
-   *  executor's journal, or the results outbox of the current session. */
-  async queue(outcome) {
-    const call = this.calls.get(outcome.requestId);
-    if (call?.preparation && call.toolName === "Read" && !call.executorId) {
-      if (!this.port.sendNow(outcome)) throw new Error("Workspace disconnected during resume");
-      return outcome;
-    }
-    outcome = { ...outcome, taskOwner: call?.taskOwner, executorId: call?.executorId };
-    if (outcome.executorId) outcome = await this.executor.complete(outcome);
-    if (outcome.executorId && (!this.sessionId || outcome.taskOwner !== this.owner)) return outcome;
-    if (!this.sessionId) throw new Error("MCP server session ended");
-    return this.port.results.deliver(this.sessionId, outcome);
-  }
-  /** A server session that ended cannot acknowledge its pending calls. */
-  abandon(requestId) {
-    const call = this.calls.get(requestId);
-    if (!call) return;
-    call.controller?.abort();
-    this.permissions.get(requestId)?.("disconnected");
-    if (call.executorId) return;
-    this.calls.delete(requestId);
-    this.port.commandsChanged?.();
-    this.port.activity(requestId, call, { status: "denied", result: "MCP call cancelled: session ended" });
-  }
-  /** Cancel a call the server withdrew (only its own owner's). */
-  cancel(requestId, taskOwner) {
-    const call = this.calls.get(requestId);
-    if (!call || call.taskOwner !== taskOwner) return;
-    call.controller?.abort();
-    this.permissions.get(requestId)?.("cancelled");
-  }
-  /** End every open question of the running calls (a permission change, a disconnect). */
-  withdrawAsks(reason, decision) {
-    for (const call of this.calls.values()) {
-      call.finishPermissionHook?.(false, reason);
-      call.finishTaskHook?.(false, reason);
-    }
-    for (const resolve2 of [...this.permissions.values()]) resolve2(decision);
-  }
-  /** The session is confirmed: calls of a replaced session end, results flow to this one. */
-  confirmed(sessionId) {
-    if (this.sessionId && this.sessionId !== sessionId) {
-      for (const [id, call] of this.calls) if (!call.taskOwner || call.taskOwner !== this.owner) this.abandon(id);
-      this.port.nextSession();
-      this.recent.clear();
-    }
-    this.sessionId = sessionId;
-    this.port.results.attach(sessionId, this.owner);
-    this.port.announce();
-  }
-  /** The session is not confirmed any more (a transport loss, a reconnect). The
-   *  server keeps the session's calls while its client is away and does not
-   *  offer them again (the reattach reports them), so a card the person has not
-   *  answered stays open: its answer runs once and its outcome goes out through
-   *  the results outbox when the session is back. Another session (confirmed)
-   *  or the end of this one (detached) cancels it. A check that waits on the
-   *  server's own answer (a permission or task hook) cannot get it over the
-   *  lost socket and ends now. */
-  lost() {
-    this.port.results.detach();
-    for (const call of this.calls.values()) {
-      call.finishPermissionHook?.(false, "Permission request disconnected");
-      call.finishTaskHook?.(false, "Permission request disconnected");
-    }
-  }
-  /** After a reattach: `held` are the calls the server still waits on for this
-   *  session. An open question of any other call cannot be answered any more
-   *  (the server timed it out or ended it while the socket was away): it closes
-   *  with the connection's reason. Task-owned calls reconcile through their journal. */
-  reconcile(held) {
-    const open = new Set(held);
-    for (const [id, resolve2] of [...this.permissions]) {
-      const call = this.calls.get(id);
-      if (!open.has(id) && !call?.taskOwner) resolve2("disconnected");
-    }
-  }
-  /** The socket went away (`terminal`: the session ended for good). */
-  detached(terminal) {
-    this.port.results.detach();
-    if (!terminal) return;
-    this.port.results.dispose();
-    this.sessionId = null;
-    this.recent.clear();
-    for (const id of this.calls.keys()) this.abandon(id);
-  }
-};
-
-// ../packages/client/host/reconnect-resync.ts
-var RECONNECT_RELOAD_GRACE_MS = 3e4;
-var RECONNECT_RELOAD_DEBOUNCE_MS = 6e4;
-var ReconnectResync = class {
-  constructor(now = Date.now) {
-    this.now = now;
-  }
-  now;
-  /** True once the socket has opened: a later open is a reconnect. */
-  openedBefore = false;
-  lastOpenAt = 0;
-  lastResyncAt = 0;
-  /** The socket opened. True when the webview should resync now. */
-  opened() {
-    const now = this.now();
-    const sinceLastOpen = this.lastOpenAt ? now - this.lastOpenAt : Infinity;
-    this.lastOpenAt = now;
-    const isReconnect = this.openedBefore;
-    this.openedBefore = true;
-    if (!isReconnect || sinceLastOpen <= RECONNECT_RELOAD_GRACE_MS || now - this.lastResyncAt <= RECONNECT_RELOAD_DEBOUNCE_MS)
-      return false;
-    this.lastResyncAt = now;
-    return true;
-  }
-};
-
-// ../packages/client/host/refusal-restores.ts
-var MAX_REFUSAL_RESTORES = 64;
-var RefusalRestores = class {
-  items = /* @__PURE__ */ new Map();
-  note(id, checked) {
-    if (!id || this.items.has(id)) return;
-    this.items.set(id, checked);
-    while (this.items.size > MAX_REFUSAL_RESTORES) this.items.delete(this.items.keys().next().value);
-  }
-  claim(ids) {
-    const wanted = ids ? [...this.items.keys()].filter((id) => ids.includes(id)) : [...this.items.keys()];
-    return wanted.map((id) => {
-      const { draft: draft2, unrestored } = this.items.get(id);
-      this.items.delete(id);
-      return { id, draft: draft2, unrestored };
-    });
-  }
-};
-
-// ../packages/client/session/session-activity.ts
-var SessionActivity = class {
-  sessionId;
-  working;
-  ready;
-  read(frame) {
-    const hookDriven = frame.hookDriven === true;
-    const hibernation = typeof frame.hibernation === "string" ? frame.hibernation : void 0;
-    const working = typeof frame.isWorking === "boolean" ? frame.isWorking : void 0;
-    const ready = typeof frame.promptReady === "boolean" ? frame.promptReady : void 0;
-    if (this.sessionId !== frame.sessionId || hibernation) {
-      this.sessionId = frame.sessionId;
-      this.working = this.ready = void 0;
-    }
-    if (hookDriven && !hibernation && working !== void 0) {
-      this.working = working;
-      this.ready = ready;
-    }
-    const partial = hookDriven && !hibernation && working === void 0;
-    const isWorking = partial ? this.working : working;
-    const promptReady = partial ? ready ?? this.ready : ready;
-    return {
-      hookDriven,
-      rawTitle: typeof frame.rawTitle === "string" ? frame.rawTitle : void 0,
-      ...isWorking !== void 0 ? { isWorking } : {},
-      ...promptReady !== void 0 ? { promptReady } : {},
-      ...typeof frame.waiting === "boolean" ? { waiting: frame.waiting } : {},
-      ...typeof frame.lastMessage === "string" ? { lastMessage: frame.lastMessage } : {},
-      ...hibernation ? { hibernation } : {}
-    };
-  }
-};
-
-// ../packages/client/host/info-frames.ts
-init_page_events();
-function infoFrame(msg, ctx) {
-  const rules = ctx.rules;
-  switch (msg.type) {
-    // Engine-level replies (not bound to the transcript): the user's main
-    // agent, the GPT model list and the ChatGPT sign-in gate of a codex chat.
-    case "agent:preferences": {
-      const { type: _type, ...data } = msg;
-      if (rules.isAgentEngine(data.defaultEngine)) ctx.notifyAgentPreferences?.(data.defaultEngine);
-      if (Array.isArray(data.engines)) ctx.noteEngines?.(data.engines.filter((info) => rules.isAgentEngine(info?.id)));
-      emitPageEvent(ctx.window.webContents, "agent-preferences", ctx.tabId, data);
-      break;
-    }
-    case "codex:models": {
-      const { type: _type, ...data } = msg;
-      emitPageEvent(ctx.window.webContents, "codex-models", ctx.tabId, { ...data, models: Array.isArray(data.models) ? data.models : [] });
-      break;
-    }
-    case "engine:models": {
-      const { type: _type, ...data } = msg;
-      emitPageEvent(ctx.window.webContents, "engine-models", ctx.tabId, {
-        ...data,
-        engine: rules.isAgentEngine(data.engine) ? data.engine : null,
-        models: Array.isArray(data.models) ? data.models : []
-      });
-      break;
-    }
-    case "codex:auth": {
-      const { type: _type, sessionId: _sessionId, ...data } = msg;
-      emitPageEvent(ctx.window.webContents, "codex-auth", ctx.tabId, data);
-      break;
-    }
-    case "mcp:call":
-      ctx.handleMcpCall(msg);
-      break;
-    case "hook:execute":
-      ctx.handleHookExecute(msg);
-      break;
-    case "elicitation:request": {
-      const requestId = msg.requestId;
-      const toolName = msg.toolName;
-      const message = msg.message;
-      if (ctx.notifyElicitationRequest({ requestId, toolName, message }) === false) break;
-      emitPageEvent(ctx.window.webContents, "elicitation-request", ctx.tabId, {
-        requestId,
-        toolName,
-        message,
-        requestedSchema: msg.requestedSchema,
-        ...msg.permission ? { permission: msg.permission } : {}
-      });
-      break;
-    }
-    case "elicitation:resolved": {
-      const requestId = msg.requestId;
-      if (typeof requestId === "string") ctx.settleElicitation(requestId);
-      break;
-    }
-    case "session:open-requests": {
-      const ids = (list) => Array.isArray(list) ? list.filter((id) => typeof id === "string") : null;
-      const elicitations = ids(msg.elicitations);
-      const mcpCalls = ids(msg.mcpCalls);
-      if (elicitations && mcpCalls) ctx.reconcileOpenRequests({ elicitations, mcpCalls });
-      break;
-    }
-    case "session:agent-spawned":
-      emitPageEvent(ctx.window.webContents, "agent-spawned", ctx.tabId, {
-        parentSessionId: msg.parentSessionId,
-        childSessionId: msg.childSessionId,
-        agentName: msg.agentName,
-        description: msg.description
-      });
-      break;
-    case "session:usage": {
-      const usage = msg.usage;
-      if (usage && typeof usage === "object") {
-        ctx.noteUsage(usage);
-        emitPageEvent(ctx.window.webContents, "session:usage", ctx.tabId, usage);
-      }
-      break;
-    }
-    case "session:cost": {
-      const cost = msg.cost;
-      if (cost && typeof cost === "object") {
-        ctx.noteCost(cost);
-        emitPageEvent(ctx.window.webContents, "session:cost", ctx.tabId, cost);
-      }
-      break;
-    }
-    case "session:title": {
-      const title = msg.title;
-      if (title) {
-        emitPageEvent(ctx.window.webContents, "session:title", ctx.tabId, title);
-        ctx.notifySessionTitle(title);
-      }
-      break;
-    }
-    case "session:conversation-id": {
-      const conversationId = msg.conversationId;
-      if (conversationId && ctx.setConversationId(conversationId, msg.revision, msg.sessionId)) {
-        ctx.notifyConversationId(conversationId, typeof msg.continues === "string" ? msg.continues : void 0);
-      }
-      break;
-    }
-    case "session:tree-update":
-      ctx.notifyTreeUpdate(msg.tree);
-      break;
-    case "session:submission":
-      emitPageEvent(ctx.window.webContents, "session:submission", ctx.tabId, msg);
-      break;
-    case "session:activity": {
-      const activity = (ctx.activity ??= new SessionActivity()).read(msg);
-      emitPageEvent(ctx.window.webContents, "session:activity", ctx.tabId, activity);
-      if (activity.hibernation || typeof msg.isWorking !== "boolean") break;
-      ctx.trackActivityForIdle(activity.rawTitle, msg.isWorking, activity.hookDriven);
-      ctx.notifyActivity(msg.isWorking, activity.hookDriven);
-      break;
-    }
-    case "session:claude-permissions": {
-      if (typeof msg.sessionId !== "string" || !Array.isArray(msg.available)) break;
-      const { available: available2, selected, requested, reason } = msg;
-      ctx.noteClaudePermissions?.({
-        available: available2.filter((mode) => typeof mode === "string"),
-        selected: typeof selected === "string" ? selected : void 0,
-        requested: typeof requested === "string" ? requested : void 0,
-        reason: typeof reason === "string" ? reason : void 0
-      }, msg.sessionId);
-      ctx.notifySessionInfo();
-      break;
-    }
-    case "session:delete-result": {
-      if (typeof msg.conversationId !== "string") break;
-      ctx.settleDeletion?.(msg.conversationId, msg.ok === true, typeof msg.error === "string" ? msg.error : void 0);
-      break;
-    }
-    case "session:codex-collaboration":
-      if (typeof msg.sessionId !== "string" || !msg.sessionId || !rules.isCollaborationState(msg.codexCollaboration)) break;
-      ctx.noteCollaboration?.(msg.codexCollaboration);
-      ctx.notifySessionInfo();
-      break;
-    default:
-      return false;
-  }
-  return true;
-}
-
-// ../packages/client/host/session-frames.ts
-init_page_events();
-init_wire_versions();
-
-// ../packages/client/session/session-error-frame.ts
-var SESSION_ERROR_FALLBACK = "Session error";
-function classifySessionError(received) {
-  const frame = received;
-  const error = typeof frame.error === "string" ? frame.error : SESSION_ERROR_FALLBACK;
-  if (frame.configurationRejected === true) return { kind: "configuration", error };
-  if (frame.fatal === false) return { kind: "action", error };
-  return { kind: "terminal", error, retry: frame.retry !== false, awaitClosed: frame.awaitClosed === true };
-}
-
-// ../packages/client/host/session-frames.ts
-function sessionFrame(msg, ctx) {
-  const rules = ctx.rules;
-  switch (msg.type) {
-    case "session:created": {
-      const wire = readWireAnswer("session", msg.wire);
-      if (!wire.ok) {
-        ctx.holdRefusal(wire.refusal.message);
-        ctx.terminateSessionWithError(wire.refusal.message, false);
-        break;
-      }
-      ctx.resetReconnectAttempt();
-      ctx.noteSessionCreated();
-      emitPageEvent(ctx.window.webContents, "jsonl-status", ctx.tabId, { status: "searching" });
-      ctx.noteIdentityConfirmed();
-      const inputBytes = msg.inputBytes;
-      ctx.setState({
-        status: "authenticated",
-        sessionId: msg.sessionId,
-        ...Number.isSafeInteger(inputBytes) && inputBytes > 0 ? { inputBytes } : {}
-      });
-      const settingsDir = msg.settingsDir;
-      if (settingsDir) ctx.setSettingsDir(settingsDir);
-      const engine = rules.isAgentEngine(msg.engine) ? msg.engine : void 0;
-      const engineNotice = typeof msg.engineNotice === "string" && msg.engineNotice ? msg.engineNotice : void 0;
-      if (msg.effort || msg.model || engine || engineNotice) {
-        emitPageEvent(ctx.window.webContents, "session-restarted", ctx.tabId, {
-          sessionId: msg.sessionId,
-          effort: msg.effort,
-          model: msg.model,
-          ...engine ? { engine } : {},
-          ...engineNotice ? { engineNotice } : {}
-        });
-      }
-      ctx.noteSessionEngine?.(engine, msg.model);
-      ctx.noteClaudePermissions?.(void 0);
-      ctx.noteCollaboration?.(rules.isCollaborationState(msg.codexCollaboration) ? msg.codexCollaboration : void 0);
-      ctx.notifySessionInfo(msg.effort, msg.model);
-      ctx.notifyAuthenticated();
-      break;
-    }
-    // The CLI of a chat shown before it ran (session:created + cliPending)
-    // started: its settings, engine and owner arrive now. The transcript the
-    // chat already shows goes on; nothing is searched again.
-    case "session:started": {
-      ctx.setState({ status: "authenticated", sessionId: msg.sessionId });
-      if (msg.settingsDir) ctx.setSettingsDir(msg.settingsDir);
-      const engine = rules.isAgentEngine(msg.engine) ? msg.engine : void 0;
-      emitPageEvent(ctx.window.webContents, "session-restarted", ctx.tabId, {
-        sessionId: msg.sessionId,
-        effort: msg.effort,
-        model: msg.model,
-        ...engine ? { engine } : {}
-      });
-      ctx.noteSessionEngine?.(engine, msg.model);
-      ctx.noteClaudePermissions?.(void 0);
-      ctx.noteCollaboration?.(rules.isCollaborationState(msg.codexCollaboration) ? msg.codexCollaboration : void 0);
-      ctx.notifySessionInfo(msg.effort, msg.model);
-      break;
-    }
-    case "session:output": {
-      const mark = ctx.markConsoleFrame?.(msg.total);
-      if (mark === void 0) emitPageEvent(ctx.window.webContents, "pty-output", ctx.tabId, msg.data);
-      else emitPageEvent(ctx.window.webContents, "pty-output", ctx.tabId, msg.data, mark);
-      break;
-    }
-    case "session:exit":
-      emitPageEvent(ctx.window.webContents, "pty-exit", ctx.tabId, msg.code);
-      ctx.setState({ status: "disconnected" });
-      ctx.noteSessionExit();
-      if (!ctx.isIntentionallyDisconnected()) ctx.scheduleReconnect();
-      break;
-    case "session:error": {
-      const refused2 = classifySessionError(msg);
-      if (refused2.kind === "configuration") ctx.rejectConfiguration(refused2.error);
-      else if (refused2.kind === "action")
-        emitPageEvent(ctx.window.webContents, "session-restarted", ctx.tabId, { inPlace: true, engineNotice: refused2.error });
-      else {
-        if (!refused2.retry) ctx.holdRefusal(refused2.error);
-        ctx.terminateSessionWithError(refused2.error, refused2.awaitClosed);
-      }
-      break;
-    }
-    case "session:model-changed":
-      emitPageEvent(ctx.window.webContents, "session-restarted", ctx.tabId, {
-        sessionId: msg.sessionId,
-        effort: msg.effort,
-        model: msg.model,
-        // PTY не перезапускался — консоль чистить нечего. Признак несёт
-        // сервер; его отсутствие (сервер старого образца) читается как
-        // настоящий перезапуск, то есть прежнее поведение (INC-2026-0053).
-        inPlace: msg.inPlace === true
-      });
-      ctx.notifySessionInfo(msg.effort, msg.model);
-      break;
-    case "session:restarted": {
-      ctx.resetReconnectAttempt();
-      if (msg.historyKept !== true) ctx.clearJsonlCache();
-      ctx.setState({ status: "authenticated", sessionId: msg.sessionId });
-      const engine = rules.isAgentEngine(msg.engine) ? msg.engine : void 0;
-      emitPageEvent(ctx.window.webContents, "session-restarted", ctx.tabId, {
-        sessionId: msg.sessionId,
-        effort: msg.effort,
-        model: msg.model,
-        ...engine ? { engine } : {},
-        ...rules.switchTimingFields(msg.engineSwitch),
-        ...msg.engineNotice ? { engineNotice: msg.engineNotice } : {}
-      });
-      if (engine) ctx.noteSessionEngine?.(engine, msg.model);
-      ctx.noteClaudePermissions?.(void 0);
-      ctx.noteCollaboration?.(rules.isCollaborationState(msg.codexCollaboration) ? msg.codexCollaboration : void 0);
-      if (msg.engineSwitch || engine) ctx.settleEngineSwitch?.(true);
-      ctx.notifySessionInfo(msg.effort, msg.model);
-      break;
-    }
-    case "session:engine-switch-progress":
-      if (ENGINE_SWITCH_STEPS.includes(msg.step))
-        emitPageEvent(ctx.window.webContents, "engine-switch-progress", ctx.tabId, { step: msg.step });
-      break;
-    case "session:engine-switch-failed":
-      ctx.settleEngineSwitch?.(false);
-      emitPageEvent(ctx.window.webContents, "session-restarted", ctx.tabId, {
-        inPlace: true,
-        engineNotice: `Could not switch the agent: ${msg.error}`
-      });
-      break;
-    default:
-      return false;
-  }
-  return true;
-}
-
-// ../packages/client/host/transcript-frames.ts
-init_page_events();
-var JSONL_CACHE_MAX = 2e4;
-var JSONL_CACHE_SLACK = 1e3;
-function trimJsonlCache(cached3) {
-  const over = cached3.length - JSONL_CACHE_MAX;
-  if (over < JSONL_CACHE_SLACK) return;
-  const order = cacheReorderIfNeeded(cached3);
-  if (!order) {
-    cached3.splice(0, over);
-    return;
-  }
-  const drop = new Uint8Array(cached3.length);
-  for (let i = 0; i < over; i++) drop[order[i]] = 1;
-  let kept2 = 0;
-  for (let i = 0; i < cached3.length; i++) if (!drop[i]) cached3[kept2++] = cached3[i];
-  cached3.length = kept2;
-}
-function transcriptFrame(msg, ctx) {
-  switch (msg.type) {
-    case "streaming:entry": {
-      const entry = msg.entry;
-      if (entry) {
-        const muted = !!ctx.isRendererMuted?.();
-        ctx.streams?.set(entry, muted);
-        if (!muted) emitPageEvent(ctx.window.webContents, "streaming-entry", ctx.tabId, entry);
-      }
-      break;
-    }
-    case "streaming:delta": {
-      const d = msg;
-      const muted = !!ctx.isRendererMuted?.();
-      ctx.streams?.append(d, muted);
-      if (muted) break;
-      emitPageEvent(ctx.window.webContents, "streaming-delta", ctx.tabId, {
-        msgId: d.msgId,
-        blockIdx: d.blockIdx,
-        appendText: d.appendText,
-        kind: d.kind
-      });
-      break;
-    }
-    case "streaming:status": {
-      emitPageEvent(ctx.window.webContents, "streaming-status", ctx.tabId, {
-        code: msg.code,
-        retryAfterMs: msg.retryAfterMs
-      });
-      break;
-    }
-    case "jsonl:entries": {
-      const entries2 = msg.entries;
-      ctx.pushJsonlCache(entries2, msg.replay === true);
-      ctx.streams?.reconcile(entries2);
-      trimJsonlCache(ctx.getCachedJsonl());
-      ctx.batcher.queueMain(entries2);
-      break;
-    }
-    case "jsonl:status": {
-      const history = historyStatus(msg);
-      const replayComplete = history.replayComplete;
-      const statusData = {
-        status: msg.status,
-        filePath: msg.filePath,
-        error: msg.error,
-        compacted: msg.compacted,
-        ...replayComplete === void 0 ? {} : { replayComplete },
-        // Live byte-progress of the historical replay → the renderer's "loading
-        // history … N%". Transient like `compacted`: NOT cached below, or a
-        // renderer reload would replay a frozen bar at whatever % it last saw.
-        replayProgress: msg.replayProgress
-      };
-      if (history.fileHead) ctx.noteTranscriptFingerprint(history.fileHead);
-      if (statusData.replayComplete) ctx.noteReplayCompleteForIdle();
-      if (statusData.compacted) {
-        ctx.clearJsonlCache();
-        ctx.batcher.clear();
-        ctx.resetTranscriptMirror();
-        ctx.setSegmentIndex(null);
-      }
-      const segmentIndex = history.segmentIndex;
-      if (segmentIndex) {
-        ctx.setSegmentIndex(segmentIndex);
-        emitPageEvent(ctx.window.webContents, "jsonl:boundaries-result", ctx.tabId, segmentIndex);
-      }
-      if (statusData.replayComplete || statusData.compacted) {
-        ctx.batcher.flushMain();
-        ctx.batcher.flushSubagent();
-      }
-      const { compacted: _oneShot, replayProgress: _transient, ...cacheableStatus } = statusData;
-      if (statusData.status !== "watching" || replayComplete !== void 0) {
-        ctx.setCachedJsonlStatus(cacheableStatus);
-      }
-      emitPageEvent(ctx.window.webContents, "jsonl-status", ctx.tabId, statusData);
-      break;
-    }
-    case "jsonl:segment-response": {
-      const answer = historyPage(msg);
-      if (answer.kind === "invalid") console.warn(`[Bridge] ${answer.page.reason}`);
-      else if (answer.kind === "older") emitPageEvent(ctx.window.webContents, "jsonl:older-page", ctx.tabId, answer.page);
-      else emitPageEvent(ctx.window.webContents, "jsonl:segment-page", ctx.tabId, answer.page);
-      break;
-    }
-    case "jsonl:subagent-entries": {
-      const agentName = msg.agentName;
-      const agentId = msg.agentId;
-      const subEntries = msg.entries;
-      const revision3 = subEntries[0]?._agentRev;
-      if (typeof revision3 === "string") {
-        for (let i = 1; i < subEntries.length; i++) subEntries[i]._agentRev = revision3;
-      }
-      const cacheKey = agentId || agentName;
-      ctx.pushSubagentCache(cacheKey, agentName, agentId, subEntries);
-      ctx.batcher.queueSubagent(cacheKey, agentName, agentId, subEntries);
-      break;
-    }
-    case "jsonl:download-response":
-      ctx.resolveDownload(msg);
-      break;
-    // Chunked transfer for a big transcript. One 36MB frame meant one huge
-    // stringify on the server and one huge parse here, with nothing to report
-    // in between — the UI could only spin. Chunks make the progress real.
-    case "jsonl:download-begin":
-      ctx.beginDownload(msg);
-      break;
-    case "jsonl:download-chunk":
-      ctx.appendDownloadChunk(msg);
-      break;
-    case "jsonl:download-end":
-      ctx.endDownload(msg);
-      break;
-    default:
-      return false;
-  }
-  return true;
-}
-
-// ../packages/client/host/server-frames.ts
-function handleServerMessage(msg, ctx) {
-  void (transcriptFrame(msg, ctx) || sessionFrame(msg, ctx) || infoFrame(msg, ctx));
-}
-
-// ../packages/client/host/session-close.ts
-var closing = /* @__PURE__ */ new Set();
-function closeSessionEndTransports() {
-  for (const close of [...closing]) close();
-}
-function waitForSessionClosed(sock, runHook2, onMessage = () => {
-}, onClosed = () => {
-}, handoffSession) {
-  let closed = false;
-  const finish = () => {
-    if (closed) return;
-    closed = true;
-    closing.delete(finish);
-    onClosed();
-    if (sock.readyState === SOCKET_OPEN || sock.readyState === SOCKET_CONNECTING) sock.close();
-  };
-  const send = (reply) => {
-    if (sock.readyState === SOCKET_OPEN) writeFrame(sock, reply);
-  };
-  sock.removeAllListeners();
-  sock.on("error", finish);
-  sock.on("close", finish);
-  sock.on("message", (raw) => {
-    if (closed) return;
-    const msg = parseFrame(raw);
-    if (!msg) return;
-    if (msg.type === "hook:execute") void runHook2(msg, send).catch(() => {
-    });
-    else if (msg.type === "session:closed" || msg.type === "session:handoff" && handoffSession && msg.sessionId === handoffSession) finish();
-    else onMessage(msg);
-  });
-  closing.add(finish);
-}
-
-// ../packages/client/host/session-help-snapshots.ts
-var SessionHelpSnapshots = class {
-  constructor(card) {
-    this.card = card;
-  }
-  card;
-  cards = /* @__PURE__ */ new Map();
-  /** A read `/help` receipt without its card: resolve the card, then hand the
-   *  receipt with it to `redispatch`. True when the receipt waits for it. */
-  intercept(msg, info, read2, redispatch) {
-    const receipt = msg;
-    if (msg.type !== "session:submission" || receipt.localResponseKind !== "session-help") return false;
-    if (receipt.state !== "read" || receipt.localResponseTitle) return false;
-    void this.resolve(receipt, info(receipt.localResponseEngine), read2).then(redispatch);
-    return true;
-  }
-  resolve(receipt, info, read2) {
-    const previous = this.cards.get(receipt.id);
-    if (previous) return previous;
-    const card = Promise.resolve().then(async () => {
-      let skills = [];
-      let error = "";
-      if (info.supportsUserCommands) {
-        try {
-          skills = await read2();
-        } catch {
-          error = "\n\nUser commands could not be read for this conversation. Try /help again.";
-        }
-      }
-      return {
-        ...receipt,
-        localResponseEngine: info.id,
-        localResponseTitle: `${info.name} \xB7 Session help`,
-        localResponse: this.card(info, skills) + error
-      };
-    });
-    this.cards.set(receipt.id, card);
-    return card;
-  }
-};
-
-// ../packages/client/host/session-idle-tracker.ts
-var DEBOUNCE_MS = 500;
-var OSC_CONFIRM_MS = 4e3;
-var RECENT_WORK_WINDOW_MS = 6e4;
-var SETTLE_MS = 4e3;
-var SETTLE_HARD_CAP_MS = 6e4;
-var POST_REPLAY_GRACE_MS = 1500;
-var SessionIdleTracker = class {
-  constructor(onIdle) {
-    this.onIdle = onIdle;
-  }
-  onIdle;
-  debounceTimer = null;
-  lastWorkingAt = 0;
-  wasWorking = false;
-  settleUntil = 0;
-  awaitingReplaySince = 0;
-  /** Сервер шлёт состояния жизненного цикла (`UserPromptSubmit`/`Stop`).
-   *  Влияет ТОЛЬКО на то, сколько ждать подтверждения эвристического простоя:
-   *  считать, что раз пришёл хоть один хук, то придёт и хук завершения витка,
-   *  нельзя — в поле это неверно. */
-  hookSeen = false;
-  /** Call on every socket (re)open — starts a window during which an idle
-   *  transition won't fire a toast (covers the attach-replay blip). */
-  armSettle() {
-    this.settleUntil = Date.now() + SETTLE_MS;
-    this.awaitingReplaySince = Date.now();
-  }
-  /** Реплей закрыт сервером — снять «ждём реплей» и дать грацию на хвост. */
-  noteReplayComplete() {
-    this.awaitingReplaySince = 0;
-    this.settleUntil = Math.max(this.settleUntil, Date.now() + POST_REPLAY_GRACE_MS);
-  }
-  settleActive() {
-    if (Date.now() < this.settleUntil) return true;
-    return this.awaitingReplaySince > 0 && Date.now() - this.awaitingReplaySince < SETTLE_HARD_CAP_MS;
-  }
-  /**
-   *  `hookDriven` — состояние пришло из хука жизненного цикла CLI, а не из
-   *  эвристики заголовка OSC.
-   *
-   *  BR-23: оба вида состояний шли сюда неразличимо, а трекер не знает границ
-   *  витка. Простой OSC-мигание «работает → простаивает» посреди оркестрации
-   *  Agent Teams снова разрешало тост, и до ЕДИНСТВЕННОГО `Stop` главного витка
-   *  успевало накопиться несколько «Session finished». Поэтому как только
-   *  сервер показал, что умеет хуки, виток закрывает ТОЛЬКО хук: эвристический
-   *  простой по-прежнему отслеживается, но тоста не даёт.
-   */
-  track(rawTitle, isWorking, hookDriven = false) {
-    if (hookDriven) this.hookSeen = true;
-    if (isWorking) {
-      this.lastWorkingAt = Date.now();
-      this.wasWorking = true;
-      if (this.debounceTimer) {
-        clearTimeout(this.debounceTimer);
-        this.debounceTimer = null;
-      }
-      return;
-    }
-    if (!this.wasWorking) return;
-    const wait2 = this.hookSeen && !hookDriven ? OSC_CONFIRM_MS : DEBOUNCE_MS;
-    if (this.debounceTimer) clearTimeout(this.debounceTimer);
-    this.debounceTimer = setTimeout(() => {
-      this.debounceTimer = null;
-      if (!this.wasWorking) return;
-      this.wasWorking = false;
-      if (this.settleActive()) return;
-      if (Date.now() - this.lastWorkingAt > RECENT_WORK_WINDOW_MS) return;
-      this.onIdle(rawTitle ?? "");
-    }, wait2);
-  }
-  /** Снять висящий debounce при закрытии таба/сессии: иначе таймер стрелял
-   *  тостом «Session finished» для уже закрытого таба (клик вёл в никуда). */
-  dispose() {
-    if (this.debounceTimer) {
-      clearTimeout(this.debounceTimer);
-      this.debounceTimer = null;
-    }
-    this.wasWorking = false;
-  }
-};
-
-// ../packages/client/host/session-start-fields.ts
-function hostStartFields(basePrompt, externalTools, host) {
-  const storage = transcriptStorage();
-  const cacheDir = storage.cacheDirectory();
-  const transcriptMirrorDir = cacheDir ? storage.join(cacheDir, "transcripts") : void 0;
-  return {
-    ...basePrompt ? { basePrompt } : {},
-    ...transcriptMirrorDir ? { transcriptMirrorDir } : {},
-    ...externalTools.length > 0 ? { externalTools } : {},
-    ...host ? { host } : {}
-  };
-}
-
 // ../packages/client/host/tab-hooks.ts
 var TabHooks = class {
   /** The registered engines as the server last described them (agent:preferences). */
@@ -56862,70 +57793,6 @@ var TabHooks = class {
   // The tab closed its socket: the host marks it dormant until the user acts in it.
   onNotRunning = null;
   onActivity = null;
-};
-
-// ../packages/client/host/terminal-drawn-relay.ts
-var DRAWN_REPORT_STEP = 32 * 1024;
-var TerminalDrawnRelay = class {
-  constructor(report) {
-    this.report = report;
-  }
-  report;
-  nextMark = 0;
-  // Marks are consecutive. Store only counts, with nextMark at the tail.
-  pending = [];
-  settled = 0;
-  lastReset = 0;
-  /** Last mark each counted view has drawn. */
-  views = /* @__PURE__ */ new Map();
-  reported = 0;
-  /** A stamped frame (server count `total` at its end) goes to the views. */
-  sent(total) {
-    const mark = ++this.nextMark;
-    if (this.views.size) this.pending.push(total);
-    else {
-      this.settled = mark;
-      this.reportProgress(total);
-    }
-    return mark;
-  }
-  /** `view` has drawn every frame up to `mark`. */
-  drawn(view, mark) {
-    if (typeof mark !== "number" || !Number.isSafeInteger(mark) || mark < 0 || mark > this.nextMark) return;
-    if (mark !== 0 && mark <= this.lastReset) return;
-    const previous = this.views.get(view);
-    if (previous !== void 0 && mark <= previous) return;
-    this.views.set(view, mark);
-    this.settle();
-  }
-  /** `view` no longer draws this console. */
-  forget(view) {
-    if (this.views.delete(view)) this.settle();
-  }
-  /** A new connection: the server counts from zero again. Marks keep growing,
-   *  so a view's report about an earlier connection's frame settles nothing. */
-  reset() {
-    this.lastReset = this.settled = this.nextMark;
-    this.pending = [];
-    this.reported = 0;
-  }
-  settle() {
-    let floor = this.nextMark;
-    for (const mark of this.views.values()) if (mark < floor) floor = mark;
-    if (floor <= this.settled) return;
-    const consumed = this.pending.length - (this.nextMark - floor);
-    const total = this.pending[consumed - 1];
-    this.settled = floor;
-    if (floor === this.nextMark) this.pending.length = 0;
-    else if (consumed >= 1024 && consumed * 2 >= this.pending.length)
-      this.pending = this.pending.slice(consumed);
-    this.reportProgress(total);
-  }
-  reportProgress(total) {
-    if (total >= this.reported && total - this.reported < DRAWN_REPORT_STEP) return;
-    this.reported = total;
-    this.report(total);
-  }
 };
 
 // ../packages/client/host/session-tab.ts
@@ -57374,6 +58241,7 @@ var SessionTab = class {
         this.unsentPick = null;
       },
       adopted: () => this.ensureMirror(),
+      switchedConversation: (id, continues) => this.tabHooks.onConversationId?.(this.tabId, id, continues),
       detached: (id) => this.tabHooks.onDetachedConversation?.(this.tabId, id),
       disconnect: (opts) => this.disconnect(opts),
       rebinding: () => {
@@ -57395,7 +58263,7 @@ var SessionTab = class {
     this.drawnRelay.reset();
     this.setState({ status: "connected" });
     this.idleTracker.armSettle();
-    if (this.resync.opened() && !this.rendererMuted) {
+    if (this.resync.opened(!this.rendererMuted)) {
       try {
         emitPageEvent(this.window.webContents, "bridge:reconnected");
       } catch {
@@ -57442,7 +58310,7 @@ var SessionTab = class {
     const cold = this.cachedJsonlEntries.length === 0;
     const resume = this.conversationId && !this.pendingNewConversation && !(cold && this.stateAuthorityGeneration > 1);
     const cursor = resume ? await this.getMirrorCursor() : null;
-    const needsPage = cold && cursor && hasAgentCalls(await this.mirror?.readTail(MIRROR_PAINT_RECORDS2, isChatStoredEntry) ?? []);
+    const needsPage = cold && cursor && needsReplayPage(await this.mirror?.readTail(MIRROR_PAINT_RECORDS2, isChatStoredEntry) ?? []);
     if (this.ws !== sock || sock.readyState !== OPEN2) return;
     this.sessionHost = host;
     const basePrompt = this.tabHooks.getBasePrompt?.(this.config.cwd) ?? "";
@@ -57588,7 +58456,7 @@ var SessionTab = class {
     if (this.disposed) return;
     this.disposed = true;
     this.desk.returnHeld(CLOSED_WARNING);
-    if (this.handoffWait) this.desk.handoff.end([], false);
+    if (this.handoffWait) this.core.handoff.end([], false);
     this.commands.dispose();
     this.disconnect(opts);
     this.core.handoffWait = void 0;
@@ -57820,8 +58688,7 @@ var SessionTab = class {
     const own = this.core.receive(msg);
     if (!own) return;
     msg = own;
-    const gate = { authenticated: this.state.status === "authenticated", sessionId: this.state.sessionId, held: !!this.identityHold };
-    if (!admits(msg, { ...gate, bound: (frame) => this.frameIdentity.accept(frame, this.state), holdsHistory: (frame) => this.core.holdsHistory(frame) })) return;
+    if (!this.core.admit(msg, (frame) => this.frameIdentity.accept(frame, this.state))) return;
     if (this.hooks.receive(msg)) return;
     if (msg.type === "session:created" || msg.type === "session:started") this.sessionEndProtocol = msg.sessionEndProtocol === 1;
     if (msg.type === "session:created" || msg.type === "session:restarted" || msg.type === "session:started") {
@@ -57836,7 +58703,7 @@ var SessionTab = class {
     }
     if (this.commands.receiveFrame(msg, this.state.sessionId) || this.mcp.receive(msg)) return;
     handleTabFrame(msg, createHandlerCtx(this.ctxHost(msg)));
-    if (msg.type === "session:conversation-id") this.core.releaseHistory((frame) => this.dispatchMessage(frame));
+    if (msg.type === "session:conversation-id" || msg.type === "session:restarted") this.core.releaseHistory((frame) => this.dispatchMessage(frame));
   }
   ctxHost(msg) {
     return {
@@ -57983,7 +58850,10 @@ var SessionTab = class {
   /** Update internal state and notify renderer via IPC. */
   setState(state) {
     state = nextState(this.state, state, this.identityHold !== null, this.link.intentional);
-    if (state.status !== "authenticated" || state.sessionId !== this.state.sessionId) this.stopImageProgress();
+    if (state.status !== "authenticated" || state.sessionId !== this.state.sessionId) {
+      this.stopImageProgress();
+      this.streams.clearCompaction();
+    }
     this.state = state;
     this.stateRevision++;
     if (state.status === "authenticated") {
@@ -58030,6 +58900,48 @@ var SessionTab = class {
     reply({ type: "hook:response", requestId: msg.requestId, result });
   }
 };
+
+// ../packages/client/host/session-record.ts
+function sessionChoice(tab) {
+  const choice = {};
+  for (const key2 of ["model", "effort"]) {
+    const value2 = tab?.[key2];
+    if (typeof value2 === "string" && value2 && value2.length <= 256) choice[key2] = value2;
+  }
+  return choice;
+}
+function choiceUpdate(kid, tab, previous) {
+  if (!kid || !tab) return;
+  const choice = { ...sessionChoice(tab), ...tab.engine ? { engine: tab.engine } : {} };
+  const key2 = `${kid}:${JSON.stringify(choice)}`;
+  if (previous === key2 || !previous && !Object.keys(choice).length) return;
+  return { key: key2, ...choice };
+}
+function sessionRecordOf(saved, choice, cwd = (dir) => dir) {
+  const chosen = sessionChoice(saved);
+  return {
+    cwd: cwd(saved.cwd),
+    conversationId: saved.conversationId ?? void 0,
+    title: saved.sessionTitle,
+    ...choice === "replace" ? { engine: saved.engine, model: chosen.model } : {
+      ...saved.engine ? { engine: saved.engine } : {},
+      ...chosen.model ? { model: chosen.model } : {}
+    },
+    ...chosen.effort ? { effort: chosen.effort } : {},
+    workspacePermission: saved.workspacePermission,
+    permissionSelection: saved.permissionSelection
+  };
+}
+function openSessionRecord(tabs, base, record6, creation = {}) {
+  const config = { ...base, cwd: record6.cwd };
+  for (const key2 of ["engine", "model", "effort"]) if (key2 in record6) Object.assign(config, { [key2]: record6[key2] });
+  const opts = {
+    ...creation,
+    workspacePermission: record6.workspacePermission,
+    permissionSelection: record6.permissionSelection
+  };
+  return record6.conversationId ? tabs.resumeSession({ ...config, conversationId: record6.conversationId, sessionLabel: record6.title }, opts) : tabs.createTab(config, opts);
+}
 
 // ../packages/client/node/transcript-storage.ts
 var import_node_crypto3 = require("node:crypto");
@@ -58116,262 +59028,6 @@ function mcpDiagnostic(phase, metadata) {
 var import_node_fs13 = require("node:fs");
 var import_node_path14 = __toESM(require("node:path"), 1);
 var import_node_crypto5 = require("node:crypto");
-
-// ../packages/client/host/mcp-receipts.ts
-function reservationBytes() {
-  return EXECUTOR_LIMITS.resultBytes + 4096;
-}
-function receiptKey(store2, owner2, id) {
-  return store2.hash(JSON.stringify([owner2, id]));
-}
-async function readReceipt(store2, key2, identity2) {
-  const name = key2 + ".json";
-  try {
-    const size = await store2.size(name);
-    if (size === void 0) throw new Error("MCP executor receipt is missing");
-    if (size > reservationBytes()) throw new Error("MCP executor receipt exceeds capacity");
-    const json = (await store2.read(name) ?? "").trim();
-    const entry = JSON.parse(json);
-    if (!entry || typeof entry.owner !== "string" || typeof entry.requestId !== "string" || receiptKey(store2, entry.owner, entry.requestId) !== key2 || !["running", "completed", "acknowledged"].includes(entry.state) || entry.state === "completed" && (entry.outcome?.requestId !== entry.requestId || entry.outcome.taskOwner !== entry.owner || entry.outcome.executorId !== identity2)) {
-      throw new Error("Invalid MCP executor receipt");
-    }
-    return { entry, json };
-  } catch (error) {
-    console.warn("[Bridge] MCP executor receipt unavailable; execution remains unresolved", { name, error });
-    return void 0;
-  }
-}
-var ReceiptIndex = class {
-  constructor(byteLength2 = utf8Length) {
-    this.byteLength = byteLength2;
-  }
-  byteLength;
-  records = /* @__PURE__ */ new Map();
-  total = 0;
-  get bytes() {
-    return this.total;
-  }
-  set(key2, entry, json) {
-    const bytes = entry.state === "running" ? reservationBytes() : this.byteLength(json);
-    this.total += bytes - (this.records.get(key2)?.bytes ?? 0);
-    this.records.set(key2, { owner: entry.owner, state: entry.state, json, bytes });
-  }
-  delete(key2) {
-    this.total -= this.records.get(key2)?.bytes ?? 0;
-    this.records.delete(key2);
-  }
-  state(key2) {
-    return this.records.get(key2)?.state;
-  }
-  get(key2) {
-    const record6 = this.records.get(key2);
-    return record6 && JSON.parse(record6.json);
-  }
-  pending(owner2) {
-    const pending6 = [];
-    for (const record6 of this.records.values()) {
-      if (record6.owner === owner2 && record6.state !== "running") pending6.push(JSON.parse(record6.json));
-    }
-    return pending6;
-  }
-};
-
-// ../packages/client/host/mcp-journal.ts
-var McpExecutorJournal = class {
-  constructor(store2, now = Date.now) {
-    this.store = store2;
-    this.now = now;
-    this.byteLength = store2.byteLength ? (text5) => store2.byteLength(text5) : utf8Length;
-    this.entries = new ReceiptIndex(this.byteLength);
-  }
-  store;
-  now;
-  tail = Promise.resolve();
-  entries;
-  active = /* @__PURE__ */ new Map();
-  unsaved = /* @__PURE__ */ new Map();
-  unreadable = /* @__PURE__ */ new Set();
-  loaded = false;
-  identity;
-  byteLength;
-  key(owner2, id) {
-    return receiptKey(this.store, owner2, id);
-  }
-  run(work) {
-    const result = this.tail.then(async () => {
-      await this.load();
-      return work();
-    });
-    this.tail = result.catch(() => {
-    });
-    return result;
-  }
-  async load() {
-    if (this.loaded) return;
-    await this.store.open();
-    let identity2 = await this.store.read("identity.json");
-    if (identity2 === void 0) {
-      await this.store.write("identity.json", JSON.stringify(this.store.uuid()), true);
-      identity2 = await this.store.read("identity.json");
-    }
-    this.identity = JSON.parse(identity2 ?? "null");
-    if (typeof this.identity !== "string" || !/^[a-f0-9-]{36}$/.test(this.identity)) throw new Error("Invalid MCP executor identity");
-    for (const name of await this.store.list()) {
-      if (!/^[a-f0-9]{64}\.json$/.test(name)) continue;
-      this.unreadable.add(name.slice(0, -5));
-    }
-    this.loaded = true;
-    await this.retryReads();
-  }
-  async persist(key2, entry, exclusive = false) {
-    const json = JSON.stringify(entry);
-    if (!await this.store.write(key2 + ".json", json, exclusive)) return false;
-    this.entries.set(key2, entry, json);
-    return true;
-  }
-  async retryReads(keys = this.unreadable) {
-    const iterator = keys[Symbol.iterator]();
-    for (; ; ) {
-      const batch = [];
-      while (batch.length < 8) {
-        const next = iterator.next();
-        if (next.done) break;
-        batch.push(next.value);
-      }
-      if (!batch.length) return;
-      const reads = await Promise.all(batch.map((key2) => readReceipt(this.store, key2, this.identity)));
-      for (const [i, key2] of batch.entries()) {
-        const value2 = reads[i];
-        if (!value2) {
-          this.entries.delete(key2);
-          continue;
-        }
-        this.entries.set(key2, value2.entry, value2.json);
-        this.unreadable.delete(key2);
-      }
-    }
-  }
-  id() {
-    return this.run(async () => this.identity);
-  }
-  async lookup(key2) {
-    if (this.unreadable.has(key2)) {
-      await this.retryReads([key2]);
-      if (this.unreadable.has(key2)) return { state: "indeterminate" };
-    }
-    const pending6 = this.unsaved.get(key2);
-    if (pending6) await this.saveOutcome(key2, pending6.taskOwner, pending6.requestId, pending6);
-    const existing = this.entries.get(key2);
-    if (existing?.state === "acknowledged") return { state: "acknowledged" };
-    if (existing?.state === "completed") return { state: "completed", outcome: existing.outcome };
-    if (existing) return { state: this.active.has(key2) ? "running" : this.lost(existing) ? "lost" : "indeterminate" };
-    return void 0;
-  }
-  status(owner2, requestId) {
-    return this.run(async () => {
-      const key2 = this.key(owner2, requestId);
-      if (!this.active.has(key2) && !this.unsaved.has(key2)) this.unreadable.add(key2);
-      return await this.lookup(key2) ?? { state: "indeterminate" };
-    });
-  }
-  /** A run another process claimed and that process is gone: nothing can finish it. */
-  lost(entry) {
-    return entry.state === "running" && entry.runner !== void 0 && entry.runner !== this.store.runner?.() && this.store.runnerGone?.(entry.runner) === true;
-  }
-  /** `rerunLost`: the server re-offers a lost run of a tool that only reads; it runs again here. */
-  claim(owner2, requestId, rerunLost = false) {
-    return this.run(async () => {
-      const key2 = this.key(owner2, requestId);
-      const existing = await this.lookup(key2);
-      if (existing?.state === "lost" && rerunLost) {
-        await this.persist(key2, { owner: owner2, requestId, state: "running", ...this.runnerField() });
-        this.active.set(key2, void 0);
-        return { state: "new" };
-      }
-      if (existing) return existing;
-      const reservation = reservationBytes();
-      let temporaryBytes = 0;
-      for (const name of await this.store.list()) {
-        if (name.endsWith(".tmp")) temporaryBytes += await this.store.size(name) ?? 0;
-      }
-      const reserved = this.entries.bytes + this.unreadable.size * reservation + temporaryBytes;
-      if (reserved + reservation > EXECUTOR_LIMITS.bytes) throw new Error("MCP executor journal is full; awaiting acknowledgement or available storage");
-      const entry = { owner: owner2, requestId, state: "running", ...this.runnerField() };
-      if (!await this.persist(key2, entry, true)) {
-        this.unreadable.add(key2);
-        return await this.lookup(key2) ?? { state: "indeterminate" };
-      }
-      this.active.set(key2, void 0);
-      return { state: "new" };
-    });
-  }
-  runnerField() {
-    return this.store.runner ? { runner: this.store.runner() } : {};
-  }
-  attachCancellation(owner2, id, cancel) {
-    this.active.set(this.key(owner2, id), cancel);
-  }
-  cancel(owner2, id) {
-    this.active.get(this.key(owner2, id))?.();
-  }
-  abandon(owner2, id) {
-    this.active.delete(this.key(owner2, id));
-  }
-  async saveOutcome(key2, owner2, requestId, outcome) {
-    const entry = { owner: owner2, requestId, state: "completed", outcome };
-    await this.persist(key2, entry);
-    this.unsaved.delete(key2);
-    this.active.delete(key2);
-    return outcome;
-  }
-  complete(owner2, outcome) {
-    return this.run(async () => {
-      const key2 = this.key(owner2, outcome.requestId);
-      const entry = this.entries.get(key2);
-      if (!entry) throw new Error("MCP executor result has no admission receipt");
-      if (entry.state === "acknowledged") throw new Error("MCP executor result was already acknowledged");
-      if (entry.state === "completed") return entry.outcome;
-      const saved = this.unsaved.get(key2) ?? boundedOutcome({ ...outcome, taskOwner: owner2, executorId: this.identity }, this.byteLength);
-      this.unsaved.set(key2, saved);
-      return this.saveOutcome(key2, owner2, outcome.requestId, saved);
-    });
-  }
-  acknowledge(owner2, id) {
-    return this.run(async () => {
-      const key2 = this.key(owner2, id);
-      if (this.entries.state(key2) !== "completed") return;
-      const entry = { owner: owner2, requestId: id, state: "acknowledged", acknowledgedAt: this.now() };
-      await this.persist(key2, entry);
-    });
-  }
-  pending(owner2) {
-    return this.run(async () => {
-      await this.retryReads();
-      for (const [key2, outcome] of this.unsaved) {
-        if (outcome.taskOwner === owner2) await this.saveOutcome(key2, owner2, outcome.requestId, outcome);
-      }
-      return this.entries.pending(owner2);
-    });
-  }
-  forget(owner2, id) {
-    return this.run(async () => {
-      const key2 = this.key(owner2, id);
-      if (this.entries.state(key2) !== "acknowledged") return;
-      await this.store.remove(key2 + ".json");
-      this.entries.delete(key2);
-    });
-  }
-};
-function boundedOutcome(outcome, byteLength2) {
-  if (outcome.type === "mcp:denied") return { ...outcome, reason: outcome.reason.slice(0, 1024) };
-  if (byteLength2(JSON.stringify(outcome.result) ?? "") <= DURABLE_RESULT_BYTES) return outcome;
-  const result = outcome.result;
-  const text5 = typeof outcome.result === "string" ? outcome.result : JSON.stringify(result.content ?? result);
-  const head2 = new TextDecoder().decode(new TextEncoder().encode(text5).subarray(0, (EXECUTOR_LIMITS.resultBytes - 8192) / 6));
-  return { ...outcome, result: { isError: result.isError, exitCode: result.exitCode, outputTruncated: true, content: [{ type: "text", text: head2 + "\n[Output truncated; execution outcome preserved.]" }] } };
-}
-
-// ../packages/client/node/journal-store.ts
 var missing = (error) => error.code === "ENOENT";
 async function syncDirectory(directory) {
   if (process.platform === "win32") return;
@@ -58980,427 +59636,6 @@ function installIncidentDiagnostics(logDir, subscribe) {
 
 // ../packages/host/shared/session-todos.ts
 init_todo_view();
-
-// ../packages/client/host/commands.ts
-var KEPT_ON_CLEAR = ["running", "stopping", "disconnected", "indeterminate"];
-var TabCommands = class {
-  /** `publish` gets every change: a local shell that starts, ends or stops, a
-   *  server snapshot. Local changes also notify the server. */
-  constructor(shells, publish2, ask = () => {
-  }) {
-    this.shells = shells;
-    this.publish = publish2;
-    this.ask = ask;
-    this.offShells = shells.onChange(() => {
-      this.list(this.sessionId);
-      this.ask();
-    });
-  }
-  shells;
-  publish;
-  ask;
-  remote;
-  published;
-  sessionId = "";
-  offShells;
-  receive(snapshot2) {
-    this.remote = snapshot2;
-    this.list(snapshot2.sessionId);
-  }
-  /** `commands:snapshot` and `commands:output`; true when the frame was the view's. */
-  receiveFrame(frame, sessionId) {
-    const msg = frame;
-    if (msg.type === "commands:snapshot") {
-      const snapshot2 = msg.snapshot;
-      if (snapshot2.sessionId === sessionId) this.receive(snapshot2);
-      return true;
-    }
-    if (msg.type !== "commands:output") return false;
-    if (typeof msg.id === "string" && typeof msg.output === "string") this.publish("commands:output", { id: msg.id, output: msg.output });
-    return true;
-  }
-  /** The view's action: list (`id` 'refresh' after mount), clear, or stop/output of a row. */
-  action(action, id, sessionId, send) {
-    if (action === "list") {
-      this.list(sessionId, id === "refresh");
-      if (this.needsServerList(sessionId)) send({ type: "commands:list" });
-    } else if (action === "clear") {
-      this.clear();
-      this.list(sessionId);
-      send({ type: "commands:clear" });
-    } else if (!this.localAction(action, id)) send({ type: action === "stop" ? "commands:stop" : "commands:output", id });
-  }
-  reset() {
-    this.sessionId = "";
-    this.remote = void 0;
-    this.published = void 0;
-  }
-  dispose() {
-    this.offShells();
-    this.reset();
-  }
-  /** A new view needs a snapshot only when this connection has none. */
-  needsServerList(sessionId) {
-    return this.remote?.sessionId !== sessionId;
-  }
-  /** Publish the merged snapshot when it differs from the last one published,
-   *  or always with `force` (a view that just mounted has none). */
-  list(sessionId, force = false) {
-    this.sessionId = sessionId;
-    const shells = this.shells.snapshot(false);
-    const serverAvailable = this.remote?.sessionId === sessionId;
-    const localIds = serverAvailable && shells.length ? new Set(shells.map((s) => s.id)) : void 0;
-    const commands8 = serverAvailable ? this.remote.commands.filter((c) => !localIds?.has(c.id)) : [];
-    for (const shell2 of shells) if (!shell2.hiddenFromCommands) commands8.push(this.shells.row(shell2));
-    commands8.sort((a, b) => Number(b.background) - Number(a.background) || a.startedAt - b.startedAt);
-    const snapshot2 = { sessionId, commands: commands8, serverAvailable };
-    if (!force && sameData(snapshot2, this.published)) return;
-    this.published = snapshot2;
-    this.publish("commands:snapshot", snapshot2);
-  }
-  clear() {
-    this.shells.clearCompleted();
-    if (this.remote)
-      this.remote = {
-        ...this.remote,
-        commands: this.remote.commands.filter((c) => KEPT_ON_CLEAR.includes(c.status))
-      };
-  }
-  localAction(action, id) {
-    const shell2 = this.shells.snapshot(action === "output", id).find((s) => s.id === id);
-    if (!shell2) return false;
-    if (action === "stop") this.shells.stop(id);
-    else this.publish("commands:output", { id, output: shell2.output ?? "" });
-    return true;
-  }
-};
-function sameData(a, b) {
-  if (Object.is(a, b)) return true;
-  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
-  if (Array.isArray(a) !== Array.isArray(b)) return false;
-  const keysA = Object.keys(a);
-  const keysB = Object.keys(b);
-  if (keysA.length !== keysB.length) return false;
-  const recordA = a;
-  const recordB = b;
-  return keysA.every((key2) => Object.prototype.hasOwnProperty.call(b, key2) && sameData(recordA[key2], recordB[key2]));
-}
-
-// ../packages/elicitation-contract/index.ts
-var CLIENT_ELICITATION_VERSION = 1;
-var CLIENT_ELICITATION_FEATURE = "clientElicitation";
-var CLIENT_ELICITATION_RECONNECT = "clientElicitationReconnect";
-var CLIENT_ELICITATION_REQUEST = "client-elicitation:request";
-var CLIENT_ELICITATION_CANCEL = "client-elicitation:cancel";
-var CLIENT_ELICITATION_ANSWER = "client-elicitation:answer";
-var LIMITS = {
-  id: 128,
-  serverName: 256,
-  message: 64 * 1024,
-  url: 8 * 1024,
-  elicitationId: 256,
-  schemaBytes: 256 * 1024
-};
-var isRecord = (value2) => !!value2 && typeof value2 === "object" && !Array.isArray(value2);
-var text3 = (value2, max) => typeof value2 === "string" && value2.length <= max ? value2 : void 0;
-function identity(value2, type) {
-  if (!isRecord(value2) || value2.type !== type) return { error: "not a " + type + " message" };
-  const id = typeof value2.id === "string" && value2.id && value2.id.length <= LIMITS.id ? value2.id : void 0;
-  if (!id) return { error: "missing or invalid id" };
-  if (value2.v !== CLIENT_ELICITATION_VERSION) return { error: "unsupported version " + String(value2.v), id };
-  return { id };
-}
-function httpUrl(value2) {
-  const candidate = text3(value2, LIMITS.url);
-  if (!candidate) return void 0;
-  try {
-    const protocol = new URL(candidate).protocol;
-    return protocol === "http:" || protocol === "https:" ? candidate : void 0;
-  } catch {
-    return void 0;
-  }
-}
-function schema(value2) {
-  if (value2 === void 0) return void 0;
-  if (!isRecord(value2)) return null;
-  try {
-    return JSON.stringify(value2).length <= LIMITS.schemaBytes ? value2 : null;
-  } catch {
-    return null;
-  }
-}
-function parseClientElicitationRequest(value2) {
-  const head2 = identity(value2, CLIENT_ELICITATION_REQUEST);
-  if ("error" in head2) return head2;
-  const msg = value2;
-  const { id } = head2;
-  const serverName = text3(msg.serverName, LIMITS.serverName);
-  const message = text3(msg.message, LIMITS.message);
-  if (!serverName) return { error: "missing or invalid serverName", id };
-  if (message === void 0) return { error: "missing or invalid message", id };
-  const elicitationId = msg.elicitationId === void 0 ? void 0 : text3(msg.elicitationId, LIMITS.elicitationId);
-  if (msg.elicitationId !== void 0 && elicitationId === void 0) return { error: "invalid elicitationId", id };
-  const common = { type: CLIENT_ELICITATION_REQUEST, v: CLIENT_ELICITATION_VERSION, id, serverName, message };
-  const extra = { ...elicitationId ? { elicitationId } : {}, ...msg.reconnect === true ? { reconnect: true } : {} };
-  if (msg.mode === "url") {
-    const url = httpUrl(msg.url);
-    return url ? { ...common, mode: "url", url, ...extra } : { error: "url mode needs an http or https url", id };
-  }
-  if (msg.mode !== "form") return { error: "unknown mode", id };
-  const requestedSchema = schema(msg.requestedSchema);
-  if (requestedSchema === null) return { error: "invalid requestedSchema", id };
-  return { ...common, mode: "form", ...requestedSchema ? { requestedSchema } : {}, ...extra };
-}
-var ACTIONS = /* @__PURE__ */ new Set(["accept", "decline", "cancel"]);
-function parseClientElicitationAnswer(value2) {
-  const head2 = identity(value2, CLIENT_ELICITATION_ANSWER);
-  if ("error" in head2) return head2;
-  const msg = value2;
-  if (!ACTIONS.has(msg.action)) return { error: "unknown action", id: head2.id };
-  if (msg.content !== void 0 && !isRecord(msg.content)) return { error: "invalid content", id: head2.id };
-  const action = msg.action;
-  const content = action === "accept" && isRecord(msg.content) ? { content: msg.content } : {};
-  return { type: CLIENT_ELICITATION_ANSWER, v: CLIENT_ELICITATION_VERSION, id: head2.id, action, ...content };
-}
-function advertisesClientElicitation(frame) {
-  return isRecord(frame) && frame[CLIENT_ELICITATION_FEATURE] === CLIENT_ELICITATION_VERSION;
-}
-function keepsClientElicitations(frame) {
-  return advertisesClientElicitation(frame) && frame[CLIENT_ELICITATION_RECONNECT] === true;
-}
-
-// ../packages/client/host/elicitation-relay.ts
-var CANCEL = { action: "cancel" };
-var RELAY_WATCHED = ['"type":"session:created"', '"type":"session:started"', '"type":"client-elicitation:answer"'];
-function settleAll(questions) {
-  questions.cancels.clear();
-  for (const finish of [...questions.pending.values()]) finish(CANCEL);
-}
-var ElicitationRelays = class {
-  links = /* @__PURE__ */ new Map();
-  /** Watches a tab's new session socket. The tab's open questions move to it
-   *  (they settle if it turns out to carry another session); closed sockets
-   *  without questions are forgotten. Returns the socket's frame reader (`head`
-   *  is the frame's start, `text` reads all of it) and its close. */
-  attach(socket, tabId) {
-    const earlier = this.links.get(tabId);
-    for (const [id, link2] of this.links) if (link2.socket.closed() && !link2.questions.pending.size) this.links.delete(id);
-    const link = { socket, supported: false, keeps: false, questions: earlier?.questions ?? { pending: /* @__PURE__ */ new Map(), cancels: /* @__PURE__ */ new Set() } };
-    this.links.set(tabId, link);
-    return {
-      frame: (head2, text5) => {
-        if (this.links.get(tabId) === link && RELAY_WATCHED.some((marker) => head2.includes(marker))) this.receive(link, text5);
-      },
-      // A cut link keeps its questions for the reconnect when the server does;
-      // the caller's own end (its tool call, the tab's disposal) still cancels them.
-      closed: () => {
-        if (this.links.get(tabId) !== link) return;
-        if (!link.keeps) settleAll(link.questions);
-        if (!link.questions.pending.size) this.links.delete(tabId);
-      }
-    };
-  }
-  /** Sends the question to the tab's server, or returns undefined when that
-   *  server cannot take it (no socket, not open, older server, or a question
-   *  the contract refuses): the caller then asks in its own dialog. */
-  relay(tabId, question, signal) {
-    const link = this.links.get(tabId);
-    if (!link?.supported || !link.socket.open() || signal.aborted) return void 0;
-    const request2 = parseClientElicitationRequest({ ...question, type: CLIENT_ELICITATION_REQUEST, v: CLIENT_ELICITATION_VERSION, id: newId(), ...link.keeps ? { reconnect: true } : {} });
-    if ("error" in request2) return void 0;
-    try {
-      writeFrame(link.socket, request2);
-    } catch {
-      return void 0;
-    }
-    const { questions } = link;
-    return new Promise((resolve2) => {
-      const finish = (answer) => {
-        if (!questions.pending.delete(request2.id)) return;
-        signal.removeEventListener("abort", abort);
-        resolve2(answer);
-      };
-      const abort = () => {
-        if (!questions.pending.has(request2.id)) return;
-        const current2 = this.links.get(tabId);
-        if (current2?.questions !== questions || !this.cancel(current2, request2.id)) questions.cancels.add(request2.id);
-        finish(CANCEL);
-      };
-      questions.pending.set(request2.id, finish);
-      signal.addEventListener("abort", abort, { once: true });
-    });
-  }
-  /** Tells the server the question is withdrawn; false when the socket cannot carry it. */
-  cancel(link, id) {
-    if (!link.socket.open()) return false;
-    try {
-      writeFrame(link.socket, { type: CLIENT_ELICITATION_CANCEL, v: CLIENT_ELICITATION_VERSION, id });
-      return true;
-    } catch {
-      return false;
-    }
-  }
-  receive(link, text5) {
-    const frame = parseFrame(text5());
-    if (!frame) return;
-    if (frame.type === "session:created" || frame.type === "session:started") {
-      link.supported = advertisesClientElicitation(frame);
-      link.keeps = keepsClientElicitations(frame);
-      const sessionId = typeof frame.sessionId === "string" ? frame.sessionId : void 0;
-      const { questions } = link;
-      if (questions.sessionId && sessionId !== questions.sessionId) settleAll(questions);
-      questions.sessionId = sessionId;
-      for (const id of [...questions.cancels]) if (this.cancel(link, id)) questions.cancels.delete(id);
-      return;
-    }
-    const answer = parseClientElicitationAnswer(frame);
-    if ("error" in answer) return;
-    link.questions.pending.get(answer.id)?.(answer.content ? { action: answer.action, content: answer.content } : { action: answer.action });
-  }
-};
-
-// ../packages/client/host.ts
-init_http();
-
-// ../packages/client/session/conversation-delete.ts
-init_http();
-var HTTP_DELETION_TIMEOUT_MS = 45e3;
-var LEGACY_NOT_FOUND = "Conversation not found in caller token namespace";
-async function deleteConversationOnServer(server, conversationId, connection = () => null, fetch2 = runtimeFetch()) {
-  if (!server.serverUrl || !server.token) return { ok: false, error: "Bridge is not set up; the conversation was not deleted." };
-  const result = await deleteConversation(server.serverUrl, server.token, conversationId, connection, fetch2);
-  if (result.ok) void forgetConversationStats(server.serverUrl, server.token, conversationId, fetch2);
-  return result;
-}
-async function deleteConversation(serverUrl, token, conversationId, connection, fetch2) {
-  let result;
-  try {
-    const http2 = new BridgeHttp(bridgeHttpBase(serverUrl), void 0, { fetch: fetch2 });
-    result = await http2.call("conversation.delete", { params: { id: conversationId }, headers: { Authorization: `Bearer ${token}` }, timeoutMs: HTTP_DELETION_TIMEOUT_MS });
-  } catch (error) {
-    const cause = error instanceof HttpError ? error.cause : error;
-    if (error instanceof HttpError && error.reason === "timeout" || cause?.name === "TimeoutError") return { ok: false, error: "The server did not confirm the deletion in time; try again." };
-    return { ok: false, error: "The Bridge server could not be reached; the conversation was not deleted." };
-  }
-  const { status, data: body } = result;
-  if (result.ok && body?.ok === true) return { ok: true };
-  const answer = body && typeof body === "object" ? body : {};
-  if (status === 404 && answer.code === "not-found") return { ok: true };
-  if (typeof answer.error === "string") return { ok: false, error: answer.error };
-  if (status === 404) {
-    const conn = connection();
-    if (!conn) return { ok: false, error: "This Bridge server deletes only from an open chat; open one or update the server." };
-    const result2 = await conn.deleteConversationData(conversationId);
-    return result2.error === LEGACY_NOT_FOUND ? { ok: true } : result2;
-  }
-  return { ok: false, error: `The server refused the deletion (HTTP ${String(status)}); the conversation was not deleted.` };
-}
-async function forgetConversationStats(serverUrl, token, conversationId, fetch2) {
-  try {
-    const http2 = new BridgeHttp(bridgeHttpBase(serverUrl), token, { pinned: true, fetch: fetch2 });
-    await http2.call("dashboard.session.delete", { params: { id: conversationId }, query: { rmFile: 1 }, headers: { Authorization: `Bearer ${token}` } });
-  } catch {
-  }
-}
-
-// ../packages/client/session/transcript-export.ts
-init_http_routes();
-var TRANSCRIPTS_ROUTE = HTTP_ROUTES["dashboard.transcripts"].path;
-var TRANSCRIPT_RANGE_BYTES = 4 * 1024 * 1024;
-function validTranscript(item) {
-  const id = item?.conversationId;
-  return typeof id === "string" && /^[a-zA-Z0-9_-]{1,200}$/.test(id) && !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(id) && Number.isSafeInteger(item.size) && item.size >= 0;
-}
-async function* transcriptRanges(state, get2, report) {
-  do {
-    const offset = state.bytes;
-    const len = offset === 0 ? TRANSCRIPT_RANGE_BYTES : Math.min(TRANSCRIPT_RANGE_BYTES, state.size - offset);
-    const response = await get2(offset, len);
-    const reader = response.body?.getReader();
-    try {
-      if (!response.ok) throw new Error("HTTP " + response.status + " at offset " + offset);
-      const value2 = response.headers.get("x-total-size");
-      if (value2 !== null) {
-        const size = Number(value2);
-        if (!/^\d+$/.test(value2) || !Number.isSafeInteger(size) || size < state.size) throw new Error("Transcript shrank or has an invalid size");
-        if (!offset) state.size = size;
-      }
-      const end = Math.min(state.size, offset + len);
-      while (reader) {
-        const part = await reader.read();
-        if (part.done || !part.value) break;
-        if (state.bytes + part.value.length > end) throw new Error("Oversized transcript range");
-        state.bytes += part.value.length;
-        yield part.value;
-      }
-      if (state.bytes !== end) throw new Error("Incomplete transcript range at offset " + offset);
-    } finally {
-      await reader?.cancel();
-    }
-    if (state.bytes < state.size) report({ ...state });
-  } while (state.bytes < state.size);
-}
-async function exportTranscripts(http2, token, sink, report) {
-  const headers = { Authorization: "Bearer " + token };
-  const listed = await http2.call("dashboard.transcripts", { headers }).catch(() => ({ ok: false, status: 0, data: null }));
-  if (!listed.ok) return { success: false, error: "List failed (HTTP " + listed.status + ")" };
-  const items = listed.data?.transcripts;
-  if (!Array.isArray(items)) return { success: false, error: "Invalid transcript list" };
-  const seen = /* @__PURE__ */ new Set();
-  const errors = [];
-  let done = 0;
-  for (const [fileIndex, item] of items.entries()) {
-    if (!validTranscript(item) || seen.has(item.conversationId.toLowerCase())) {
-      errors.push("Invalid or duplicate transcript at index " + fileIndex);
-      continue;
-    }
-    const { conversationId, size } = item;
-    seen.add(conversationId.toLowerCase());
-    const state = { fileIndex, fileTotal: items.length, conversationId, size, bytes: 0 };
-    const get2 = (offset, len) => http2.callResponse("dashboard.transcript", { params: { id: conversationId }, query: { offset, len }, headers, timeoutMs: 3e4 });
-    const error = await exportOne(state, transcriptRanges(state, get2, report), sink);
-    if (error) errors.push(conversationId + ": " + error);
-    else done += 1;
-    report({ ...state, fileIndex: fileIndex + 1 });
-  }
-  return errors.length ? { success: false, count: done, error: errors.length + "/" + items.length + " failed: " + errors.slice(0, 3).join("; ") } : { success: true, count: done };
-}
-async function exportOne(state, ranges, sink) {
-  let finished3 = false;
-  let failure3;
-  const watched = {
-    [Symbol.asyncIterator]: () => ({
-      next: async () => {
-        try {
-          const step = await ranges.next();
-          if (step.done) finished3 = true;
-          return step;
-        } catch (error) {
-          failure3 ??= error;
-          throw error;
-        }
-      },
-      return: async () => {
-        await ranges.return(void 0);
-        return { done: true, value: void 0 };
-      }
-    })
-  };
-  let result;
-  try {
-    result = await sink(state, watched);
-  } catch (error) {
-    failure3 ??= error;
-  } finally {
-    await ranges.return(void 0).catch(() => {
-    });
-  }
-  if (result?.error) return result.error;
-  if (failure3 !== void 0) return failure3 instanceof Error ? failure3.message : String(failure3);
-  return finished3 ? null : "The sink did not read the transcript to its end";
-}
-
-// ../packages/host/shared/session-todos.ts
 function todoCall(block) {
   return block?.type === "tool_use" && typeof block.name === "string" && stripMcpPrefix(block.name) === "TodoWrite";
 }
@@ -59635,7 +59870,7 @@ var import_path6 = __toESM(require("path"), 1);
 var import_os5 = __toESM(require("os"), 1);
 
 // ../packages/host/main/sync/sync-publication.ts
-init_http();
+init_http2();
 init_publication_budget();
 
 // ../packages/host/sync-namespace.ts
@@ -62270,57 +62505,6 @@ function bindSentDrafts(submissions, drafts) {
 var import_node_fs44 = __toESM(require("node:fs"), 1);
 var import_node_path53 = __toESM(require("node:path"), 1);
 
-// ../packages/client/session/transcript-claims.ts
-var MAX_CLAIM_TABS = 500;
-var MAX_CLAIM_ROWS = 1e4;
-function trimClaims(sizes, discard2) {
-  if (sizes.reduce((sum, size) => sum + size, 0) <= MAX_CLAIM_ROWS) return;
-  const order = sizes.map((_, i) => i).sort((a, b) => sizes[a] - sizes[b]);
-  let remaining = MAX_CLAIM_ROWS;
-  for (const [i, index] of order.entries()) {
-    const size = sizes[index];
-    const keep = Math.min(size, Math.floor(remaining / (order.length - i)));
-    if (keep < size) discard2(index, size - keep);
-    remaining -= keep;
-  }
-}
-function boundClaims(groups) {
-  const recent = groups.slice(-MAX_CLAIM_TABS);
-  trimClaims(recent.map(([, rows]) => rows.length), (index, count) => {
-    const [tab, rows] = recent[index];
-    recent[index] = [tab, rows.slice(count)];
-  });
-  return recent;
-}
-var TranscriptClaims = class extends Map {
-  remember(tab, matches2) {
-    this.rememberIdentities(tab, matches2.map(({ entry }) => queueRowIdentity(entry)));
-  }
-  rememberIdentities(tab, identities) {
-    const rows = this.get(tab) ?? /* @__PURE__ */ new Set();
-    for (const id of identities) if (id) rows.add(id);
-    if (rows.size) this.set(tab, rows);
-  }
-  // Native tabs are restored individually, interleaved with new submissions.
-  set(tab, rows) {
-    this.delete(tab);
-    super.set(tab, rows);
-    if (this.size > MAX_CLAIM_TABS) this.delete(this.keys().next().value);
-    const groups = [...this.values()];
-    trimClaims(groups.map((group) => group.size), (index, count) => {
-      const group = groups[index];
-      for (const key2 of group) {
-        group.delete(key2);
-        if (--count === 0) break;
-      }
-    });
-    return this;
-  }
-  snapshot() {
-    return Array.from(this, ([id, rows]) => [id, [...rows]]);
-  }
-};
-
 // ../packages/host/presentation.ts
 var import_node_crypto17 = require("node:crypto");
 
@@ -63264,10 +63448,11 @@ var ViewOutbox = class {
     });
   }
   /** A lazily produced sequence (a snapshot); later posts wait behind it.
-   *  `each` hears whether the transport took each of its frames. */
-  stream(frames, each) {
+   *  `each` hears whether the transport took each of its frames. When a
+   *  snapshot is superseded, discard the unsent tail before posting it. */
+  stream(frames, each, current2) {
     if (this.closed) return;
-    this.waiting.push({ frames: frames[Symbol.iterator](), each });
+    this.waiting.push({ frames: frames[Symbol.iterator](), each, current: current2 });
     this.pump();
   }
   close() {
@@ -63282,6 +63467,10 @@ var ViewOutbox = class {
         this.waiting.shift();
         this.live--;
         return head2;
+      }
+      if (head2.current && !head2.current()) {
+        this.waiting.shift();
+        continue;
       }
       const step = head2.frames.next();
       if (!step.done) return { frame: step.value, each: head2.each };
@@ -63336,6 +63525,7 @@ var NEUTRAL = /* @__PURE__ */ new Set([
   "streaming-entry",
   "streaming-delta",
   "streaming-status",
+  "jsonl-display",
   "jsonl-entries",
   "jsonl-subagent-entries",
   "jsonl-status",
@@ -64154,7 +64344,7 @@ function registerSkillsAgentsIPC(ctx) {
 }
 
 // ../packages/host/main/ipc/hooks.ts
-init_http();
+init_http2();
 init_host_compat();
 
 // ../packages/host/main/ipc/hook-edit.ts
@@ -70802,38 +70992,6 @@ function folderReceiver(storage) {
 // ../packages/host/core-ipc.ts
 var import_node_crypto28 = require("node:crypto");
 
-// ../packages/contracts/attachment-formats.ts
-var MAX_REOPEN_IMAGE_BYTES = 16 * 1024 * 1024;
-var formats = new Map(Object.entries({
-  png: "image/png",
-  jpg: "image/jpeg",
-  jpeg: "image/jpeg",
-  gif: "image/gif",
-  webp: "image/webp",
-  svg: "image/svg+xml",
-  avif: "image/avif",
-  bmp: "image/bmp"
-}));
-var imageExtensions = [...formats.keys()];
-function imageMime(file) {
-  const dot = file.lastIndexOf(".");
-  if (dot <= Math.max(file.lastIndexOf("/"), file.lastIndexOf("\\")) + 1) return;
-  return formats.get(file.slice(dot + 1).toLowerCase());
-}
-function imageFileName(name, mime) {
-  if (imageMime(name) === mime) return name;
-  const extension = imageExtensions.find((ext) => formats.get(ext) === mime);
-  if (!extension) return name;
-  const dot = name.lastIndexOf(".");
-  return (dot > 0 ? name.slice(0, dot) : name) + "." + extension;
-}
-function clipboardImageName(mime) {
-  if (typeof mime !== "string") throw new Error("Invalid clipboard image type");
-  const name = imageFileName("pasted-image", mime.toLowerCase());
-  if (!imageMime(name)) throw new Error("Unsupported clipboard image type");
-  return name;
-}
-
 // ../packages/host/upload-image.ts
 var import_node_crypto26 = require("node:crypto");
 var import_promises29 = __toESM(require("node:fs/promises"), 1);
@@ -71365,7 +71523,6 @@ function registerSyncIPC(ctx) {
 
 // ../packages/host/invoke-diagnostics.ts
 var import_node_crypto29 = require("node:crypto");
-init_wire_versions();
 var key = (0, import_node_crypto29.randomBytes)(32);
 var boot = (0, import_node_crypto29.randomBytes)(8).toString("hex");
 var MAX_INPUT_CHARS = 256;
@@ -71510,6 +71667,7 @@ var ACK_WAIT_MS = 9e3;
 var RESTORE_SETTLE_RECORDS = 200;
 var transportLog = new import_node_console.Console({ stdout: process.stderr, stderr: process.stderr });
 var HEAVY_SESSION_CHANNELS = /* @__PURE__ */ new Set([
+  "jsonl-display",
   "jsonl-entries",
   "jsonl-subagent-entries",
   "streaming-entry",
@@ -71524,7 +71682,7 @@ var STREAMING_ONLY_CHANNELS = /* @__PURE__ */ new Set([
   "streaming-status"
 ]);
 var RESYNC_ON_REVEAL_CHANNELS = /* @__PURE__ */ new Set(["tab:switched", "tab:list-changed"]);
-var CHAT_ONLY_CHANNELS = /* @__PURE__ */ new Set(["commands:snapshot", "commands:output"]);
+var CHAT_ONLY_CHANNELS = /* @__PURE__ */ new Set(["commands:snapshot", "commands:output", "tree-update"]);
 var CUSTOMIZE_ONLY_CHANNELS = /* @__PURE__ */ new Set(["mcp:test-log", "mcp:test-log-cleared", "logs:entry", "logs:cleared"]);
 var BridgeHost = class {
   // Every Bridge webview view attaches here (chat, the tools panels, the
@@ -71601,6 +71759,7 @@ var BridgeHost = class {
     const missed = this.loadingViews?.get(view);
     if (missed === void 0) return;
     this.loading.delete(view);
+    this.tellFolderChange(view);
     if (missed) catchUp(this, [view], { list: true, switched: true, delivery: true });
   }
   onResyncNeeded;
@@ -71966,22 +72125,35 @@ var BridgeHost = class {
     this.invokeDiagnostics.setHidden(webview, !visible);
     if (!visible) this.tabManager.forgetTerminalView(webview);
     if (visible) void this.flushDeferredReplies(webview);
-    if (this.resync.isHidden(webview) !== !visible) this.resyncRuns?.reset(webview);
+    if (this.resync.isHidden(webview) !== !visible) {
+      const gap = this.resyncRuns?.reset(webview);
+      if (!visible && gap) this.resync.markStale(webview);
+    }
     if (this.resync.setVisible(webview, visible)) this.resyncs.need(webview);
     if (visible) this.tellFolderChange(webview);
   }
   /** A view hidden during a folder switch learns of it when it is shown. */
   tellFolderChange(view) {
+    if (this.loadingViews?.has(view)) return;
     this.folderChanges.deliver(view, this.resync.isHidden(view), (frame) => this.sendTo(view, frame));
   }
+  // A reveal can overtake a negative acknowledgement from the shell.
+  // One retry per new reveal, never a timer or a second handler execution.
+  replyReveals;
   /** Send the invoke replies this view refused while it was hidden, oldest
    *  first. A reply the view still refuses stays held for the next reveal. */
   async flushDeferredReplies(webview) {
+    const reveals = this.replyReveals ??= /* @__PURE__ */ new WeakMap();
+    reveals.set(webview, {});
     for (const ticket of this.deferredReplies.phases(webview)) await this.deliverPhase(webview, ticket);
+    await this.drainReplies(webview);
+  }
+  async drainReplies(webview) {
     const pending6 = this.deferredReplies.take(webview);
     for (let i = 0; i < pending6.length; i++) {
       if (!this.deferredReplies.isCurrent(webview, pending6[i].ticket)) continue;
       let accepted = false;
+      const reveal = this.replyReveals?.get(webview);
       try {
         accepted = await this.sendTo(webview, pending6[i].frame);
       } catch {
@@ -71989,6 +72161,10 @@ var BridgeHost = class {
       pending6[i].flushed(accepted);
       if (!this.deferredReplies.isCurrent(webview, pending6[i].ticket)) continue;
       if (!accepted) {
+        if (this.replyReveals?.get(webview) !== reveal) {
+          i--;
+          continue;
+        }
         this.deferredReplies.restore(webview, pending6.slice(i));
         return;
       }
@@ -71999,14 +72175,15 @@ var BridgeHost = class {
     if (ticket.deliveringPhase) return ticket.deliveringPhase;
     ticket.deliveringPhase = (async () => {
       while (ticket.phase && this.deferredReplies.isCurrent(view, ticket)) {
+        const reveal = this.replyReveals?.get(view);
         const phase = ticket.phase;
         let accepted = false;
         try {
           accepted = await this.sendTo(view, phase);
         } catch {
         }
-        if (!accepted) return;
-        if (ticket.phase === phase) ticket.phase = void 0;
+        if (!accepted && this.replyReveals?.get(view) === reveal) return;
+        if (accepted && ticket.phase === phase) ticket.phase = void 0;
       }
     })();
     try {
@@ -72070,6 +72247,10 @@ var BridgeHost = class {
   setResyncStalledHandler(fn) {
     this.onResyncStalled = fn;
   }
+  /** An old warning may still be on screen after the panel recovered. */
+  isResyncStalled(view) {
+    return this.resyncRuns?.stalled(view) === true;
+  }
   deliveryResult(view, resyncable, accepted) {
     if (!this.webviews.has(view)) return;
     if (accepted) {
@@ -72091,8 +72272,10 @@ var BridgeHost = class {
   /** One resync of `views`: `produce` sends its frames through the given sink
    *  (synchronously, as catchUp does). Each view's frames are judged together. */
   runResync(views, produce) {
-    for (const view of views) this.viewFrames.forget(view);
-    const runs = new Map(views.map((view) => [view, this.resyncs.begin(view)]));
+    const active3 = views.filter((view) => this.webviews.has(view) && this.resyncs.requested(view));
+    if (!active3.length) return;
+    for (const view of active3) this.viewFrames.forget(view);
+    const runs = new Map(active3.map((view) => [view, this.resyncs.begin(view)]));
     try {
       produce((channel, ...args) => {
         const msg = { kind: "event", channel, args };
@@ -72105,9 +72288,10 @@ var BridgeHost = class {
           }
           run2.sent();
           this.outbox(wv).box.stream([this.forView(wv, msg)], (accepted) => {
+            if (!run2.current()) return;
             if (!accepted) this.tabManager.forgetTerminalView(wv);
             run2.settled(accepted);
-          });
+          }, run2.current);
         }
       });
     } finally {
@@ -72334,9 +72518,13 @@ var BridgeHost = class {
       const reply = async (frame) => {
         if (!this.deferredReplies.isCurrent(source, ticket)) return;
         const full = invokeReply(msg, frame);
+        const reveal = this.replyReveals?.get(source);
         const outcome = await trace.reply(() => this.sendTo(source, full));
-        if (outcome === "refused") this.deferredReplies.defer(source, { ticket, frame: full, flushed: trace.deferred() });
-        else this.deferredReplies.release(source, ticket);
+        if (outcome === "refused") {
+          this.deferredReplies.defer(source, { ticket, frame: full, flushed: trace.deferred() });
+          if (this.replyReveals?.get(source) !== reveal && this.deferredReplies.isCurrent(source, ticket))
+            await this.drainReplies(source);
+        } else this.deferredReplies.release(source, ticket);
       };
       if (!ipcMain.hasHandler(msg.channel)) {
         trace.handler("unregistered");
@@ -72773,50 +72961,6 @@ init_session_activation();
 var import_fs34 = __toESM(require("fs"), 1);
 var import_path36 = __toESM(require("path"), 1);
 var import_crypto12 = require("crypto");
-
-// ../packages/client/host/session-record.ts
-function sessionChoice(tab) {
-  const choice = {};
-  for (const key2 of ["model", "effort"]) {
-    const value2 = tab?.[key2];
-    if (typeof value2 === "string" && value2 && value2.length <= 256) choice[key2] = value2;
-  }
-  return choice;
-}
-function choiceUpdate(kid, tab, previous) {
-  if (!kid || !tab) return;
-  const choice = { ...sessionChoice(tab), ...tab.engine ? { engine: tab.engine } : {} };
-  const key2 = `${kid}:${JSON.stringify(choice)}`;
-  if (previous === key2 || !previous && !Object.keys(choice).length) return;
-  return { key: key2, ...choice };
-}
-function sessionRecordOf(saved, choice, cwd = (dir) => dir) {
-  const chosen = sessionChoice(saved);
-  return {
-    cwd: cwd(saved.cwd),
-    conversationId: saved.conversationId ?? void 0,
-    title: saved.sessionTitle,
-    ...choice === "replace" ? { engine: saved.engine, model: chosen.model } : {
-      ...saved.engine ? { engine: saved.engine } : {},
-      ...chosen.model ? { model: chosen.model } : {}
-    },
-    ...chosen.effort ? { effort: chosen.effort } : {},
-    workspacePermission: saved.workspacePermission,
-    permissionSelection: saved.permissionSelection
-  };
-}
-function openSessionRecord(tabs, base, record6, creation = {}) {
-  const config = { ...base, cwd: record6.cwd };
-  for (const key2 of ["engine", "model", "effort"]) if (key2 in record6) Object.assign(config, { [key2]: record6[key2] });
-  const opts = {
-    ...creation,
-    workspacePermission: record6.workspacePermission,
-    permissionSelection: record6.permissionSelection
-  };
-  return record6.conversationId ? tabs.resumeSession({ ...config, conversationId: record6.conversationId, sessionLabel: record6.title }, opts) : tabs.createTab(config, opts);
-}
-
-// src/native-respawn-state.ts
 var NativeRespawnState = class {
   constructor(storageDir, tm, config, tabToNative, nativeToTab, nativeActive) {
     this.tm = tm;
@@ -73574,7 +73718,13 @@ var CUSTOMIZE_VIEW_IDS = [
 
 // src/index.ts
 var CHAT_VIEW_ID = "claudeBridgeChat";
-var TOOLS_VIEW_IDS = ["claudeBridgePlanView", "claudeBridgeTodosView", "claudeBridgeAgentsView", "claudeBridgeConsoleView", "claudeBridgeToolsUsageView"];
+var TOOLS_VIEWS = /* @__PURE__ */ new Map([
+  ["claudeBridgePlanView", "Plan"],
+  ["claudeBridgeTodosView", "Todos"],
+  ["claudeBridgeAgentsView", "Agents"],
+  ["claudeBridgeConsoleView", "Console"],
+  ["claudeBridgeToolsUsageView", "Tools"]
+]);
 function activate(context3) {
   setTimeout(() => sweepOutputDirectory(), 0).unref?.();
   const kWindow = kaminide7.window;
@@ -73594,7 +73744,7 @@ function activate(context3) {
     void vscode8.commands.executeCommand(`${CHAT_VIEW_ID}.focus`).then(void 0, () => vscode8.commands.executeCommand("workbench.view.extension.claudeBridge"));
   };
   const openTools = () => {
-    void vscode8.commands.executeCommand(`${TOOLS_VIEW_IDS[0]}.focus`);
+    void vscode8.commands.executeCommand("claudeBridgePlanView.focus");
   };
   const host = new BridgeHost2(context3, {
     // A KaminIDE page takes at most 1 MiB in one post.
@@ -73632,12 +73782,18 @@ function activate(context3) {
   const viewLifetimes = new ViewLifetimes();
   context3.subscriptions.push(viewLifetimes);
   const reloads = /* @__PURE__ */ new WeakMap();
-  host.setResyncStalledHandler((webview) => {
+  host.setResyncStalledHandler(async (webview) => {
     const panel = reloads.get(webview);
-    if (!panel) return;
-    void vscode8.window.showWarningMessage(`The Bridge ${panel.name} panel is not responding.`, "Reload").then((choice) => {
-      if (choice === "Reload") panel.reload();
-    });
+    if (!panel || panel.warned) return;
+    panel.warned = true;
+    try {
+      const choice = await vscode8.window.showWarningMessage(`The Bridge ${panel.name} panel is not responding.`, "Reload");
+      if (choice === "Reload" && reloads.get(webview) === panel && host.isResyncStalled(webview)) panel.reload();
+    } catch (error) {
+      console.warn("[bridge] panel recovery failed", error);
+    } finally {
+      panel.warned = false;
+    }
   });
   const registerView = (viewId, htmlFile, role) => {
     const provider = {
@@ -73651,14 +73807,15 @@ function activate(context3) {
           view.webview.html = loads++ ? `${html}<!-- reload ${loads} -->` : html;
         };
         load();
-        reloads.set(view.webview, { name: view.title ?? role, reload: load });
+        const webview = view.webview;
+        reloads.set(webview, { name: view.title || TOOLS_VIEWS.get(viewId) || role, reload: load });
         const attached = host.attach(view.webview, role, {
           untilReady: true,
           agents: viewId === "claudeBridgeAgentsView",
           console: viewId === "claudeBridgeConsoleView"
         });
         if (viewId === "claudeBridgeConsoleView") permissionConsole.attach(view);
-        const owned = [attached];
+        const owned = [attached, { dispose: () => reloads.delete(webview) }];
         const visibility = () => host.setWebviewVisible(view.webview, view.visible);
         visibility();
         owned.push(view.onDidChangeVisibility(visibility));
@@ -73671,7 +73828,7 @@ function activate(context3) {
   };
   host.setResyncHandler((views) => sessionsBridge.resyncActive(views));
   registerView(CHAT_VIEW_ID, "chat.html", "chat");
-  for (const id of TOOLS_VIEW_IDS) registerView(id, "tools.html", "tools");
+  for (const id of TOOLS_VIEWS.keys()) registerView(id, "tools.html", "tools");
   for (const id of CUSTOMIZE_VIEW_IDS) registerView(id, "customize.html", "customize");
   context3.subscriptions.push(
     vscode8.commands.registerCommand("claude-bridge.openChat", openChat),

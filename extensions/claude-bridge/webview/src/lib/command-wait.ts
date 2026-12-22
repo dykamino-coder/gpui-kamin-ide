@@ -6,7 +6,7 @@
 // quiescence — the state must not only be actionable, it must hold still — so a
 // script observes the settled result instead of the gap.
 import { boundTabId } from '../signals/session-binding'
-import { resumeNotFoundError } from '@kamin/bridge-client/session/resume-not-found'
+import { resumeNotFoundError } from '@kamin/bridge-client/transcript'
 import { refusalLabel } from './connection-refusal'
 import { snapshot } from './command-state'
 import { quiescenceKey, type BridgeState } from './command-model'

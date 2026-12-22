@@ -1,14 +1,13 @@
-// project_session_outline and project_session_brief (INC-2026-0072).
-// Both stream the whole transcript once and keep only bounded aggregates:
-// capped maps, a ring of recent turns and the latest compact summary.
-
+// One transcript pass for outline and brief (INC-2026-0072).
+// Bound maps and recent turns and keep only the latest compact summary.
+import { bounds } from './tool-schemas'
 import { isEngineUsageLine, isUsagelessItemLine } from '@kamin/bridge-contracts/engine-accounting'
 import { logMap } from './log-map'
 import { digestOf } from '../engine/transcript-digest'
 import { intArg } from './args'
 import { openTranscript, readLines } from './line-reader'
 import { redact } from './redact'
-import { assistantText, classify, oneLine, parseEntry, promptText, timestampOf, type Entry, type Kind } from './render'
+import { assistantText, classify, oneLine, promptText, timestampOf, type Entry, type Kind } from './render'
 import type { CallerContext } from './scope'
 import { resolveTarget } from './target'
 import type { ToolOutput } from './types'
@@ -72,7 +71,7 @@ export async function outlineSession(ctx: CallerContext, args: Record<string, un
         oversized++
         continue
       }
-      const entry = parseEntry(line.text)
+      const entry = target.entry(line.text)
       if (!entry) {
         if (line.text.trim()) unparsable++
         continue
@@ -196,8 +195,8 @@ const TURN_ANSWER_CHARS = 6000
 const SUMMARY_KEEP_CHARS = 120_000
 
 export async function briefSession(ctx: CallerContext, args: Record<string, unknown>): Promise<ToolOutput> {
-  const turnsWanted = intArg(args.turns, 'turns', 10, 1, 50)
-  const maxChars = intArg(args.max_chars, 'max_chars', 40_000, 2000, 200_000)
+  const turnsWanted = intArg(args.turns, 'turns', bounds.turns)
+  const maxChars = intArg(args.max_chars, 'max_chars', bounds.briefChars)
   const target = await resolveTarget(ctx, args)
   const ring: Turn[] = []
   const files = new Map<string, number>()
@@ -208,7 +207,7 @@ export async function briefSession(ctx: CallerContext, args: Record<string, unkn
   const fh = await openTranscript(target.file)
   try {
     for await (const line of readLines(fh, 0, 0, undefined, ctx.signal)) {
-      const entry = parseEntry(line.text)
+      const entry = target.entry(line.text)
       if (!entry) continue
       const kind = classify(entry)
       const ts = timestampOf(entry)

@@ -16,6 +16,15 @@ import { TurnErrorNotice } from './TurnErrorNotice'
 import { conversationText } from '@kamin/bridge-contracts/conversation-records'
 import { assistantHasVisibleContent, systemEntryDraws, toolGroupDraws } from './entry-draws'
 
+/** Committed prose has no tool-result dependencies. Provisional snapshots,
+ * even a final streaming stub, must pass through the canonical hand-off. */
+export function isSettledProse(entry: JsonlEntryData): boolean {
+  if (entry.__streaming !== undefined || entry.submissionId || (entry.type !== 'user' && entry.type !== 'assistant'))
+    return false
+  const content = entry.message?.content
+  return typeof content === 'string' || (Array.isArray(content) && content.every(b => b.type === 'text'))
+}
+
 interface JsonlEntryProps {
   entry: JsonlEntryData
   toolResults?: ToolResultMap

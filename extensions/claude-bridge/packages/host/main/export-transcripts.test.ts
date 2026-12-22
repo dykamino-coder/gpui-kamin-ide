@@ -3,7 +3,7 @@ import path from 'node:path'
 import os from 'node:os'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { exportTranscripts } from './export-transcripts'
-import { WIRE, WIRE_HEADER } from '@kamin/bridge-client/transport/wire-versions'
+import { WIRE, WIRE_HEADER } from '@kamin/bridge-client/protocol'
 
 let dir: string
 const base = 'https://fixture.invalid/api/dashboard/transcripts'

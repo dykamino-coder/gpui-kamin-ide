@@ -250,7 +250,7 @@ describe('turn shapes', () => {
   })
 
   // D4: the CLI resumes ONE branch (leaf → root); a rewound-away branch must not
-  // stay on screen as its own leaf (compute-chain-uuids.ts).
+  // stay on screen as its own leaf (activeBranchIds).
   it('rewind: the abandoned branch is hidden like in the CLI (D4)', () => {
     const b = conversation(2)
     const fork = b.parent!

@@ -3,7 +3,7 @@
 // committed reply once it is in the transcript (`jsonl:entries`), and the turn
 // starting and ending (`session:activity`). Every engine the server runs
 // speaks these frames. Subagent (sidechain) messages are not the chat's reply.
-import { mergeAssistantEntry } from './assistant-parts.js'
+import { assistantBlocks, mergeAssistantEntry } from './assistant-parts.js'
 import type { ContentBlock, TranscriptRecord } from './history.js'
 import { SessionActivity } from './session-activity.js'
 import { appendStreamingText, type StreamingTextDelta } from './streaming-delta.js'
@@ -16,10 +16,8 @@ export interface AssistantReply {
   thinking: string
   /** Committed to the transcript; a streaming reply is not. */
   final: boolean
-  /** From a history replay, not an answer of this session: it came while the
-   *  server replayed the transcript and never streamed here. (A transcript the
-   *  engine writes only after its first turn replays that turn too: the reply
-   *  streamed before, so it is not `replayed`.) */
+  /** Seen only in the transcript replay. A new chat may first write its
+   *  transcript after taking the first question, including its answer. */
   replayed: boolean
   /** The conversation the session was bound to when it came. */
   conversationId: string | null
@@ -33,18 +31,16 @@ export interface TurnChange {
 export function recordText(record: Pick<TranscriptRecord, 'message'>): { text: string; thinking: string } {
   const content = record.message?.content
   if (typeof content === 'string') return { text: content, thinking: '' }
-  const blocks = Array.isArray(content) ? content : []
   const text: string[] = []
   const thinking: string[] = []
   // A record off the wire is unchecked: a block may lack its field.
-  for (const block of blocks) {
+  for (const block of assistantBlocks(record)) {
     if (block?.type === 'text' && typeof block.text === 'string') text.push(block.text)
     else if (block?.type === 'thinking' && typeof block.thinking === 'string') thinking.push(block.thinking)
   }
   return { text: text.join('\n'), thinking: thinking.join('\n') }
 }
 
-const STREAMING_LIMIT = 64
 const MESSAGE_LIMIT = 64
 const SEEN_LIMIT = 1024
 
@@ -55,7 +51,7 @@ export class SessionReplies {
   private readonly replies: Channel<AssistantReply>
   private readonly turns: Channel<TurnChange>
   private activity = new SessionActivity()
-  private readonly streaming = new Map<string, { __streaming: true; message: { id: string; content: ContentBlock[] } }>()
+  private readonly streaming = new Map<string, { __streaming: true; message: { id: string; content: ContentBlock[] | string } }>()
   /** Committed records seen (by uuid): a repeat is not a new block. */
   private readonly committed = new Set<string>()
   /** The latest messages joined so far from their records. */
@@ -95,9 +91,15 @@ export class SessionReplies {
   /** The conversation changed: nothing of the old one (its streams, the
    *  records seen, its turn) belongs to the new one. A running turn ends. */
   reset(): void {
+    this.committed.clear()
+    this.restarted()
+  }
+
+  // A replacement CLI has its own stream and turn. A replay of the same
+  // conversation must not publish its already committed records twice.
+  restarted(): void {
     this.streaming.clear()
     this.messages.clear()
-    this.committed.clear()
     this.streamed.clear()
     this.activity = new SessionActivity()
     if (!this.busy) return
@@ -107,11 +109,12 @@ export class SessionReplies {
 
   private snapshot(entry: TranscriptRecord | undefined): void {
     const id = entry?.message?.id
-    if (!entry || !id || entry.isSidechain || !Array.isArray(entry.message?.content)) return
-    const copy = { __streaming: true as const, message: { id, content: entry.message.content.map((block) => ({ ...block })) } }
-    this.streaming.delete(id)
-    this.streaming.set(id, copy)
-    if (this.streaming.size > STREAMING_LIMIT) this.streaming.delete(this.streaming.keys().next().value!)
+    const content = entry?.message?.content
+    if (!entry || !id || entry.isSidechain || (typeof content !== 'string' && !Array.isArray(content))) return
+    const copy = { __streaming: true as const, message: {
+      id, content: typeof content === 'string' ? content : content.map(block => ({ ...block })),
+    } }
+    keepMessage(this.streaming, id, copy)
     remember(this.streamed, id)
     this.emit(id, copy, false, false)
   }
@@ -132,9 +135,7 @@ export class SessionReplies {
     remember(this.committed, key)
     const prior = this.messages.get(id)
     const message = prior ? mergeAssistantEntry(prior, record) : record
-    this.messages.delete(id)
-    this.messages.set(id, message)
-    if (this.messages.size > MESSAGE_LIMIT) this.messages.delete(this.messages.keys().next().value!)
+    keepMessage(this.messages, id, message)
     this.streaming.delete(id)
     this.emit(id, message, true, !this.context.replayComplete() && !this.streamed.has(id))
   }
@@ -150,6 +151,12 @@ export class SessionReplies {
     const { text, thinking } = recordText(record)
     this.replies.emit({ messageId, text, thinking, final, replayed, conversationId: this.context.conversationId() })
   }
+}
+
+function keepMessage<T>(messages: Map<string, T>, id: string, value: T): void {
+  messages.delete(id)
+  messages.set(id, value)
+  if (messages.size > MESSAGE_LIMIT) messages.delete(messages.keys().next().value!)
 }
 
 function remember(seen: Set<string>, id: string): void {

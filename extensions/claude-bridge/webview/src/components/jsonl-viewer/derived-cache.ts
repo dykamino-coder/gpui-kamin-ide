@@ -24,7 +24,7 @@
 
 import type { JsonlEntryData } from '../../types/jsonl'
 import { getToolResults, dropToolResults, type ToolResultMap } from '../../lib/tool-result-cache'
-import { computeChainUuids } from './compute-chain-uuids'
+import { activeBranchIds } from '@kamin/bridge-client/transcript'
 import {
   groupChatSegment,
   buildInterruptSkipFlags,
@@ -98,7 +98,7 @@ function computeModel(
   // per tab (see getToolResults): every segment model referencing the SAME map
   // instead of building its own is what stopped the duplication.
   const toolResults = tools.map
-  const chainUuids = isLatestSegment ? computeChainUuids(scopedEntries) : null
+  const chainUuids = isLatestSegment ? activeBranchIds(scopedEntries) : null
   const visCtx = { toolResults, isLatestSegment, chainUuids }
   const { interruptFlags, skippedFlags } = buildInterruptSkipFlags(merged)
 

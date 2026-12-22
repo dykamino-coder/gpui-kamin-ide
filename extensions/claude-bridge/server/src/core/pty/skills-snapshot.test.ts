@@ -52,6 +52,19 @@ describe('replaceSkillsOverlay', () => {
     expect(copied.size).toBe(64 * 1024 * 1024)
     if (process.platform !== 'win32') expect(copied.mode & 0o777).toBe(0o755)
   })
+  it('creates each destination directory only once for a tree of sibling resources', () => {
+    const root = tempDir()
+    const user = path.join(root, 'user')
+    for (let i = 0; i < 12; i++) write(user, 'shared/' + i, String(i))
+    const create = vi.spyOn(fs, 'mkdirSync')
+    try {
+      replaceSkillsOverlay(path.join(root, 'session', 'skills'), user)
+      expect(create.mock.calls.filter(([dir]) => path.basename(String(dir)) === 'shared')).toHaveLength(1)
+    } finally {
+      create.mockRestore()
+    }
+  })
+
   it('uses user skills as the base and project skills as the override', () => {
     const root = tempDir()
     const user = path.join(root, 'user')
@@ -67,6 +80,32 @@ describe('replaceSkillsOverlay', () => {
     expect(fs.readFileSync(path.join(destination, 'shared/SKILL.md'), 'utf-8')).toBe('project')
     expect(fs.readFileSync(path.join(destination, 'user-only/SKILL.md'), 'utf-8')).toBe('user-only')
     expect(fs.readFileSync(path.join(destination, 'project-only/SKILL.md'), 'utf-8')).toBe('project-only')
+  })
+
+  it('keeps the last generation on I/O failure and never exposes a rejected project override', () => {
+    const root = tempDir()
+    const user = path.join(root, 'user')
+    const project = path.join(root, 'project')
+    const destination = path.join(root, 'session', 'skills')
+    write(destination, 'active/SKILL.md', 'live')
+    write(user, 'shared/SKILL.md', 'user')
+    write(project, 'shared/SKILL.md', 'project')
+    const reject = vi.fn()
+    const disk = Object.assign(new Error('disk'), { syscall: 'read' })
+    expect(() =>
+      replaceSkillsOverlay(destination, user, project, reject, () => {
+        throw disk
+      }),
+    ).toThrow('disk')
+    expect(reject).not.toHaveBeenCalled()
+    expect(fs.readFileSync(path.join(destination, 'active/SKILL.md'), 'utf8')).toBe('live')
+    expect(fs.readdirSync(path.dirname(destination))).toEqual(['skills'])
+    replaceSkillsOverlay(destination, user, project, reject, (source) => {
+      if (source.startsWith(project)) throw new Error('invalid')
+      return 'user'
+    })
+    expect(reject).toHaveBeenCalledOnce()
+    expect(fs.existsSync(path.join(destination, 'shared/SKILL.md'))).toBe(false)
   })
 
   it('removes stale files when a complete snapshot deletes a skill', () => {

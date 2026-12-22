@@ -2,7 +2,7 @@
 // ChildAgentIndex and root links the paged watcher publishes), with each child's
 // calls and answer read from the side chain Bridge wrote for it.
 import path from 'node:path'
-import { AgentHistoryIndex } from '@kamin/bridge-client/session/agent-history-index'
+import { AgentHistoryIndex } from '@kamin/bridge-client/transcript'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { ChildAgentIndex } from '../pty/child-agent-index'
 import { readJsonl, scanJournal } from './claude-shape'

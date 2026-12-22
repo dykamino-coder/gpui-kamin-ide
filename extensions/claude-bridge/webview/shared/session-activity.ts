@@ -1,1 +1,1 @@
-export type { SessionActivityFrame } from '@kamin/bridge-client/session/session-activity-frame'
+export type { SessionActivityFrame } from '@kamin/bridge-client/protocol'

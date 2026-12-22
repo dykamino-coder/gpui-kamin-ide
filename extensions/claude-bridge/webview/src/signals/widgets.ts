@@ -1,6 +1,12 @@
 import { computed, signal } from '@preact/signals'
+import { clearStreamRetry } from './stream-retry'
 
 export type WidgetType = 'elicitation' | 'permission' | 'askUser' | 'mcpElicitation'
+
+export const QUESTION_KINDS: Record<string, WidgetType> = {
+  'permission-request': 'permission', 'elicitation-request': 'elicitation',
+  'ask-user-question': 'askUser', 'mcp-elicitation-request': 'mcpElicitation',
+}
 
 export interface ActiveWidget {
   requestId: string
@@ -35,6 +41,10 @@ export function endQuestionSnapshot(): void {
 // request ids come from different sources (each server session, each tool) and
 // can repeat across tabs, so the id alone never names one card.
 const tabOf = (widget: ActiveWidget): string => widget.data?.tabId ?? ''
+export function hasPendingQuestion(tabId: string): boolean {
+  return activeWidgets.value.some(w => !w.resolved && !w.closed && (!tabOf(w) || tabOf(w) === tabId))
+}
+
 const same = (widget: ActiveWidget, tabId: string, type: WidgetType, requestId: string): boolean =>
   widget.requestId === requestId && widget.type === type && tabOf(widget) === tabId
 
@@ -48,6 +58,7 @@ export function showQuestion(tabId: string, type: WidgetType, requestId: string,
   // draft only for identical input, never for a changed schema or prompt.
   const previous = list[at]
   if (previous?.closed) return
+  clearStreamRetry(tabId)
   if (previous && JSON.stringify(previous.data) === JSON.stringify(data)) {
     unseen?.delete(previous.data)
     if (!previous.resolved) return

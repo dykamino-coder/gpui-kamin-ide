@@ -13,7 +13,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { Readable } from 'node:stream'
 import { promisify } from 'node:util'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { startCodexMock } from '../../../test-support/codex-mock.mjs'
 import { startTestProxy } from '../../../test-support/http-proxy.mjs'
 import { closeToolNotificationStream, notifyToolListChanged, openToolNotificationStream } from '../pty/mcp-tool-notify'
@@ -32,8 +32,8 @@ const tool = (name: string) => ({
   description: 'fixture',
   inputSchema: { type: 'object', properties: { path: { type: 'string' } } },
 })
-const LIST = "text(ALL_TOOLS.filter(t => t.name.startsWith('mcp__bridge__')).map(t => t.name).sort().join(','))"
-const exec = (callId: string) => [{ type: 'custom', name: 'exec', namespace: 'functions', callId, input: LIST }]
+const LIST = "text(ALL_TOOLS.filter(t => t.name.startsWith('mcp__bridge')).map(t => t.name).sort().join(','))"
+const exec = (callId: string, input = LIST) => [{ type: 'custom', name: 'exec', namespace: 'functions', callId, input }]
 
 function outputOf(requests: Array<{ body: any }>, callId: string): string {
   for (const { body } of requests) {
@@ -43,9 +43,13 @@ function outputOf(requests: Array<{ body: any }>, callId: string): string {
   return ''
 }
 
-it.runIf(enabled)(
-  'a changed Bridge tool list reaches the next code-mode turn of a running thread, and only after the change',
-  async () => {
+it.runIf(enabled).each([
+  { scenario: 'a changed tool list reaches the next code-mode turn only after the change', outage: false },
+  { scenario: 'interactive tools recover after a temporary HTTP startup failure in the same thread', outage: true },
+])(
+  '$scenario',
+  async ({ outage }) => {
+    let offline = outage
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-tool-list-'))
     const home = path.join(root, 'home'),
       cwd = path.join(root, 'ws')
@@ -69,7 +73,9 @@ it.runIf(enabled)(
       )
       const prepared = prepareCodexHome(home, catalog)
       mock = await startCodexMock({
-        mcpTools: [tool('Read'), tool('Bash')],
+        mcpTools: [tool('Read'), tool('Bash'), tool('AskUserQuestion')],
+        mcpToken: 'fixture-token',
+        unavailableOnInitialize: (url) => offline && url.searchParams.get('client') === 'interactive',
         // Bridge's stream registry serves the endpoint's GET, as handleMcpGet does.
         mcpStream: (req, res, url) => {
           const gone = new AbortController()
@@ -90,7 +96,12 @@ it.runIf(enabled)(
             [{ type: 'message', text: '1' }],
             exec('same'),
             [{ type: 'message', text: '2' }],
-          ].concat([exec('changed'), [{ type: 'message', text: '3' }]]),
+            exec(
+              'changed',
+              outage ? LIST + ";text(await tools.mcp__bridge_interactive__AskUserQuestion({path:'fixture'}))" : LIST,
+            ),
+            [{ type: 'message', text: '3' }],
+          ],
         },
       })
       proxy = await startTestProxy({ hosts: { [MODEL_HOST]: '127.0.0.1:' + mock.port } })
@@ -128,6 +139,32 @@ it.runIf(enabled)(
       }
       const lists = () => mock!.mcpRequests.filter((r) => r.body?.method === 'tools/list').length
       await turn('one')
+      if (outage) {
+        const first = outputOf(mock.responsesRequests, 'first')
+        expect(first).toContain('mcp__bridge__Read')
+        expect(first).not.toContain('AskUserQuestion')
+        offline = false
+        await turn('two')
+        // The retry starts in the background. The turn that triggers it may
+        // have already built its tool list. Wait for the actual MCP request.
+        const interactive = () => mock!.mcpRequests.filter((r) => r.query === '?client=interactive')
+        await vi.waitFor(() => expect(interactive().some((r) => r.body.method === 'tools/list')).toBe(true), {
+          timeout: 5000,
+        })
+        await turn('three')
+        const recovered = outputOf(mock.responsesRequests, 'changed')
+        expect(recovered).toContain('mcp__bridge_interactive__AskUserQuestion')
+        expect(recovered).not.toContain('mcp__bridge__AskUserQuestion')
+        expect(recovered).not.toContain('mcp__bridge_interactive__Read')
+        expect(recovered).toContain('MCP-OK AskUserQuestion')
+        expect(
+          interactive()
+            .filter((r) => r.body.method === 'tools/call')
+            .map((r) => r.body.params.name),
+        ).toEqual(['AskUserQuestion'])
+        expect(mock.mcpRequests.every((r) => r.authorized)).toBe(true)
+        return
+      }
       // Each of the two clients listens on a stream of its own.
       const streams = mock.mcpRequests.filter((r) => r.body?.method === 'GET').map((r) => r.query)
       expect(new Set(streams)).toEqual(new Set(['', '?client=interactive']))

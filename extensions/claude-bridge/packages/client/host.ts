@@ -156,3 +156,11 @@ export { SessionHelpSnapshots, type HelpCard } from './host/session-help-snapsho
 export { BridgeHttp, bridgeHttpBase, deadline, responseText, runtimeFetch, withSyncAuthorization, type BridgeHttpOptions, type HttpAnswer, type HttpBody, type HttpFetch, type HttpRequest, type HttpResponse } from './transport/http.js'
 export { deleteConversationOnServer, HTTP_DELETION_TIMEOUT_MS, type DeletionConnection, type DeletionServer } from './session/conversation-delete.js'
 export { exportTranscripts, transcriptRanges, validTranscript, TRANSCRIPTS_ROUTE, TRANSCRIPT_RANGE_BYTES, type ExportResult, type FetchRange, type Transcript, type TranscriptProgress, type TranscriptSink } from './session/transcript-export.js'
+
+// Shared tab lifecycle and host policies for the native and standalone adapters.
+export { SessionTab, type ExtendedConnectionState, type PermissionMode } from './host/session-tab.js'
+export type { SessionTabs } from './host/session-tabs.js'
+export { choiceUpdate, openSessionRecord, sessionChoice, sessionRecordOf, type SessionRecord } from './host/session-record.js'
+export { type HookResult, type SessionTabPorts } from './host/session-tab-ports.js'
+export { TabHooks } from './host/tab-hooks.js'
+export { stripMcpPrefix } from './session/mcp-tool-name.js'

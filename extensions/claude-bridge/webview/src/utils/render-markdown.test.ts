@@ -1,8 +1,27 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
+import hljs from 'highlight.js/lib/common'
 import { renderMarkdown } from './render-markdown'
 
 /** Strip inline styles so assertions read as structure, not CSS. */
 const html = (md: string): string => renderMarkdown(md).replace(/ style="[^"]*"/g, '')
+
+it('evicts by source and markup length while keeping a frequently read message warm', () => {
+  const highlight = vi.spyOn(hljs, 'highlight')
+  const block = (id: string) => '```js\nconst marker = "' + id + '";\n```'
+  try {
+    const cold = renderMarkdown(block('oldest'))
+    const hot = renderMarkdown(block('recent'))
+    for (let i = 0; i < 8; i++) {
+      renderMarkdown(i + ' ' + 'large answer '.repeat(6000))
+      expect(renderMarkdown(block('recent'))).toBe(hot)
+    }
+    expect(highlight).toHaveBeenCalledTimes(2)
+    expect(renderMarkdown(block('oldest'))).toBe(cold)
+    expect(highlight).toHaveBeenCalledTimes(3)
+  } finally {
+    highlight.mockRestore()
+  }
+})
 
 describe('renderMarkdown — lists', () => {
   it('does not put <br> between list items', () => {
@@ -64,6 +83,15 @@ describe('renderMarkdown — paragraphs', () => {
 })
 
 describe('renderMarkdown — fenced code blocks', () => {
+  it('keeps unlabelled output literal and highlights an explicit language', () => {
+    for (const label of ['', 'unregistered-format']) {
+      const out = html('```' + label + '\nconst tag = "<b>";\n```')
+      expect(out).toContain('const tag = &quot;&lt;b&gt;&quot;;')
+      expect(out).not.toContain('hljs-keyword')
+    }
+    expect(html('```js\nconst tag = "hi";\n```')).toContain('hljs-keyword')
+  })
+
   // The tag mask used `\x00` and stripped it from the text, which broke the
   // `\x00CODEBLOCKn\x00` placeholders: the chat showed "CODEBLOCK0".
   it('renders a fenced block next to inline code, bold and lists', () => {

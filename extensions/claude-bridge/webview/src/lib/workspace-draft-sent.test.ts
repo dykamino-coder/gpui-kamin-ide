@@ -1,7 +1,7 @@
 // The host clears a tab's draft with the message it accepts. That clear is not
 // another page's text: what is typed next must still be saved.
 import { expect, it } from 'vitest'
-import { WorkspaceDraftClient } from './workspace-draft-client'
+import { WorkspaceDraftClient } from '@kamin/bridge-client/composer'
 import type { WorkspaceDraftReply } from '@kamin/bridge-contracts/workspace-draft'
 
 const value = (text: string) => ({ text, attachments: [] })

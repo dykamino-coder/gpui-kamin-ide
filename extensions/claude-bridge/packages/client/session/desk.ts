@@ -4,7 +4,7 @@ import type { SubmitFrame } from '../transport/frames.js'
 // two queues of a session (sent-but-unconfirmed, held-while-reconnecting) and
 // the rules of what is sent, held, re-sent or returned to the composer.
 import { SubmissionContractError, type SubmissionAction, type SubmissionReceipt, type SubmissionUpdate } from '@kamin/bridge-submissions'
-import { SubmissionHandoff } from './handoff.js'
+import { SubmissionLedger } from './handoff.js'
 import { CHANGED_WARNING, ReconnectOutbox } from './outbox.js'
 import { newId } from './util.js'
 
@@ -45,11 +45,9 @@ export interface DeskHost {
 }
 
 export class SubmissionDesk {
-  readonly handoff: SubmissionHandoff
   readonly outbox: ReconnectOutbox
 
-  constructor(private readonly host: DeskHost) {
-    this.handoff = new SubmissionHandoff((update) => this.host.emit(update))
+  constructor(private readonly host: DeskHost, readonly handoff = new SubmissionLedger((update) => host.emit(update))) {
     this.outbox = new ReconnectOutbox((update) => this.host.emit(update))
   }
 

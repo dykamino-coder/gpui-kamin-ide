@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { JsonlEntryData } from '../../types/jsonl'
 import { foldTurnSteps, isTurnSteps, workedMs, type TurnStepsEntry } from './turn-steps'
 
@@ -29,6 +29,18 @@ const say = (id: string, s: number): JsonlEntryData => ({
 const fold = (rows: JsonlEntryData[], working = false): TurnStepsEntry => foldTurnSteps(rows, { working }).rows.find(isTurnSteps)!
 
 describe('worked time leaves out the wait for the person', () => {
+  it('parses each immutable timestamp only once across waits and repeated folds', () => {
+    const group = call('q', 3, 'AskUserQuestion', 9)
+    const rows = [prompt('p', 0), call('a', 1, 'Read', 2), group, say('end', 10)]
+    const parse = vi.spyOn(Date, 'parse')
+    try {
+      const first = fold(rows)._turnSteps
+      expect(first.waitMs).toBe(6000)
+      expect(fold(rows)._turnSteps).toEqual(first)
+      expect(parse.mock.calls.filter(([stamp]) => stamp === at(1))).toHaveLength(1)
+    } finally { parse.mockRestore() }
+  })
+
   it('a question cancelled 13 min later', () => {
     const info = fold([prompt('p', 0), call('a', 1, 'Read', 3), call('q', 7, 'AskUserQuestion', 7 + 804)])._turnSteps
     expect(workedMs(info, Date.parse(at(2000)))).toBe(6000)

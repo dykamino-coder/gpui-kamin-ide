@@ -5,6 +5,8 @@ import type { JsonlStatus } from './jsonl-types.js'
 /** The transcript: live entries and streaming, replay, older pages, compact segments, downloads and running commands. */
 export interface HistoryApi {
   // ─── JSONL Viewer (per-tab) ──────────────────────────
+  /** Live text override by journal UUID. Never part of history or model context. */
+  onMessageDisplay?(cb: (tabId: string, messageId: string, displayContent: string) => void): () => void
   onJsonlEntries(cb: (tabId: string, entries: any[]) => void): () => void
   onJsonlStatus(cb: (tabId: string, status: JsonlStatus) => void): () => void
   onJsonlSubagentEntries(cb: (tabId: string, agentName: string, entries: any[], agentId?: string) => void): () => void

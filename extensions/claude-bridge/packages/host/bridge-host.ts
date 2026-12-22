@@ -17,7 +17,7 @@ import { ViewResyncs } from "./view-resyncs"
 import { FolderChanges } from "./folder-change"
 import { DeferredReplies, type InvokeTicket } from "./deferred-replies"
 import { withHumanWait } from './human-interaction'
-import { QUESTION_CHANNELS, type QuestionFrame } from '@kamin/bridge-client/session/question-ledger'
+import { QUESTION_CHANNELS, type QuestionFrame } from '@kamin/bridge-client/transcript'
 import type { BrowserWindow, WebContents } from "@kaminide/host-compat"
 import { ipcMain } from "@kaminide/host-compat"
 import { TabManager } from "./main/tab-manager"
@@ -34,7 +34,7 @@ import { ViewOutbox } from "./view-outbox"
 import { CONSOLE_OUTPUT, ViewFrames } from "./view-frames"
 import { catchUp } from "./catch-up"
 import { projectForChat } from "@kamin/bridge-contracts/chat-preview"
-import { projectForTools } from "@kamin/bridge-client/session/tools-projection"
+import { projectForTools } from "@kamin/bridge-client/transcript"
 import { bridgeStatePath } from "./main/bridge-state"
 import { registerSkillsAgentsIPC } from "./main/ipc/skills-agents"
 import { registerHooksIPC } from "./main/ipc/hooks"
@@ -95,6 +95,7 @@ export type WebviewRole = "chat" | "tools" | "customize"
  *  (mcp-servers-changed, config-ready, toast:route, …) are NOT here; customize
  *  still needs them. */
 const HEAVY_SESSION_CHANNELS = new Set<string>([
+  "jsonl-display",
   "jsonl-entries",
   "jsonl-subagent-entries",
   "streaming-entry",
@@ -125,10 +126,9 @@ const STREAMING_ONLY_CHANNELS = new Set<string>([
 // cannot reach a chat it does not know (restart 1.0.165). The catch-up sends it.
 const RESYNC_ON_REVEAL_CHANNELS = new Set<string>(["tab:switched", "tab:list-changed"])
 
-/** Channels only the chat header renders (the commands popover and badge).
- *  The tools and customize panels never show it, and in an idle KaminIDE the
- *  snapshot reached all four open views twice a second. */
-const CHAT_ONLY_CHANNELS = new Set<string>(["commands:snapshot", "commands:output"])
+/** Commands and the session tree API belong to the chat and browser shell.
+ *  The Agents panel builds its tree from transcript records. */
+const CHAT_ONLY_CHANNELS = new Set<string>(["commands:snapshot", "commands:output", "tree-update"])
 
 /** Diagnostic streams only the customize sections render: the connector test
  *  log and the Logs section (in KaminIDE their own views; the browser shell
@@ -232,6 +232,7 @@ export class BridgeHost {
     const missed = this.loadingViews?.get(view)
     if (missed === undefined) return
     this.loading.delete(view)
+    this.tellFolderChange(view)
     if (missed) catchUp(this, [view], { list: true, switched: true, delivery: true })
   }
   private onResyncNeeded: ((views: vscode.Webview[]) => void) | undefined
@@ -646,29 +647,49 @@ export class BridgeHost {
     if (visible) void this.flushDeferredReplies(webview)
     // Showing or hiding a view starts its resync bookkeeping over: a panel
     // reported as not responding is tried again when the user shows it.
-    if (this.resync.isHidden(webview) !== !visible) this.resyncRuns?.reset(webview)
+    if (this.resync.isHidden(webview) !== !visible) {
+      const gap = this.resyncRuns?.reset(webview)
+      if (!visible && gap) this.resync.markStale(webview)
+    }
     if (this.resync.setVisible(webview, visible)) this.resyncs.need(webview)
     if (visible) this.tellFolderChange(webview)
   }
 
   /** A view hidden during a folder switch learns of it when it is shown. */
   private tellFolderChange(view: vscode.Webview): void {
+    // FolderChanges remembers the newest switch until both ready and visible.
+    if (this.loadingViews?.has(view)) return
     // Through the view's ordered queue, so it never overtakes a catch-up.
     this.folderChanges.deliver(view, this.resync.isHidden(view), frame => this.sendTo(view, frame))
   }
 
+  // A reveal can overtake a negative acknowledgement from the shell.
+  // One retry per new reveal, never a timer or a second handler execution.
+  private replyReveals?: WeakMap<vscode.Webview, object>
+
   /** Send the invoke replies this view refused while it was hidden, oldest
    *  first. A reply the view still refuses stays held for the next reveal. */
   async flushDeferredReplies(webview: vscode.Webview): Promise<void> {
+    const reveals = this.replyReveals ??= new WeakMap()
+    reveals.set(webview, {})
     for (const ticket of this.deferredReplies.phases(webview)) await this.deliverPhase(webview, ticket)
+    await this.drainReplies(webview)
+  }
+
+  private async drainReplies(webview: vscode.Webview): Promise<void> {
     const pending = this.deferredReplies.take(webview)
     for (let i = 0; i < pending.length; i++) {
       if (!this.deferredReplies.isCurrent(webview, pending[i].ticket)) continue
       let accepted = false
+      const reveal = this.replyReveals?.get(webview)
       try { accepted = await this.sendTo(webview, pending[i].frame) } catch { /* view gone: nothing to keep */ }
       pending[i].flushed(accepted)
       if (!this.deferredReplies.isCurrent(webview, pending[i].ticket)) continue
       if (!accepted) {
+        if (this.replyReveals?.get(webview) !== reveal) {
+          i--
+          continue
+        }
         // `i` was refused again (hidden once more): keep it and the rest.
         this.deferredReplies.restore(webview, pending.slice(i))
         return
@@ -681,11 +702,12 @@ export class BridgeHost {
     if (ticket.deliveringPhase) return ticket.deliveringPhase
     ticket.deliveringPhase = (async () => {
       while (ticket.phase && this.deferredReplies.isCurrent(view, ticket)) {
+        const reveal = this.replyReveals?.get(view)
         const phase = ticket.phase
         let accepted = false
         try { accepted = await this.sendTo(view, phase) } catch { /* retain until the next delivery */ }
-        if (!accepted) return
-        if (ticket.phase === phase) ticket.phase = undefined
+        if (!accepted && this.replyReveals?.get(view) === reveal) return
+        if (accepted && ticket.phase === phase) ticket.phase = undefined
       }
     })()
     try { await ticket.deliveringPhase } finally { ticket.deliveringPhase = undefined }
@@ -751,6 +773,11 @@ export class BridgeHost {
     this.onResyncStalled = fn
   }
 
+  /** An old warning may still be on screen after the panel recovered. */
+  isResyncStalled(view: vscode.Webview): boolean {
+    return this.resyncRuns?.stalled(view) === true
+  }
+
   private deliveryResult(view: vscode.Webview, resyncable: boolean, accepted: boolean): void {
     if (!this.webviews.has(view)) return
     if (accepted) { this.deliveryFailures?.delete(view); return }
@@ -772,8 +799,12 @@ export class BridgeHost {
   /** One resync of `views`: `produce` sends its frames through the given sink
    *  (synchronously, as catchUp does). Each view's frames are judged together. */
   runResync(views: vscode.Webview[], produce: (send: (channel: string, ...args: unknown[]) => void) => void): void {
-    for (const view of views) this.viewFrames.forget(view)
-    const runs = new Map(views.map(view => [view, this.resyncs.begin(view)] as const))
+    // SessionsBridge batches requests for 300 ms. A hide, reload or detach
+    // can cancel the last request before that timer fires.
+    const active = views.filter(view => this.webviews.has(view) && this.resyncs.requested(view))
+    if (!active.length) return
+    for (const view of active) this.viewFrames.forget(view)
+    const runs = new Map(active.map(view => [view, this.resyncs.begin(view)] as const))
     try {
       produce((channel, ...args) => {
         const msg = { kind: "event", channel, args } as HostFrame
@@ -783,9 +814,10 @@ export class BridgeHost {
           if (this.resync.isHidden(wv)) { this.resync.markStale(wv); continue }
           run.sent()
           this.outbox(wv).box.stream([this.forView(wv, msg)], accepted => {
+            if (!run.current()) return
             if (!accepted) this.tabManager.forgetTerminalView(wv)
             run.settled(accepted)
-          })
+          }, run.current)
         }
       })
     } finally {
@@ -1040,11 +1072,15 @@ export class BridgeHost {
       const reply = async (frame: InvokeOutcome): Promise<void> => {
         if (!this.deferredReplies.isCurrent(source, ticket)) return
         const full = invokeReply(msg, frame)
+        const reveal = this.replyReveals?.get(source)
         const outcome = await trace.reply(() => this.sendTo(source, full))
         // Refused by a hidden view: the requesting page is alive and waits for
         // this answer, so hold it until the view is shown (see DeferredReplies).
-        if (outcome === "refused") this.deferredReplies.defer(source, { ticket, frame: full, flushed: trace.deferred() })
-        else this.deferredReplies.release(source, ticket)
+        if (outcome === "refused") {
+          this.deferredReplies.defer(source, { ticket, frame: full, flushed: trace.deferred() })
+          if (this.replyReveals?.get(source) !== reveal && this.deferredReplies.isCurrent(source, ticket))
+            await this.drainReplies(source)
+        } else this.deferredReplies.release(source, ticket)
       }
       if (!ipcMain.hasHandler(msg.channel)) {
         trace.handler('unregistered')

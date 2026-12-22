@@ -5,7 +5,7 @@
 // The tarball name is stable: kaminide-bridge-workspace-host-<version>.tgz.
 // Its version defaults to the Bridge server version of this checkout, the
 // server it is released and tested with.
-import { execFileSync } from 'node:child_process'
+import { runNpm } from '../packages/pack-npm.mjs'
 import { builtinModules } from 'node:module'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -62,8 +62,8 @@ fs.writeFileSync(path.join(stage, 'package.json'), JSON.stringify({
   dependencies: Object.fromEntries(Object.entries(dependencies).sort(([a], [b]) => a.localeCompare(b))),
 }, null, 2) + '\n')
 
-const [packed] = JSON.parse(execFileSync('npm', ['pack', '--json', '--pack-destination', destination], {
-  cwd: stage, encoding: 'utf8', shell: process.platform === 'win32',
+const [packed] = JSON.parse(runNpm(['pack', '--json', '--pack-destination', destination], {
+  cwd: stage, encoding: 'utf8',
 }))
 const expected = `kaminide-bridge-workspace-host-${version}.tgz`
 if (packed.filename !== expected) throw new Error(`Unexpected tarball name ${packed.filename}`)

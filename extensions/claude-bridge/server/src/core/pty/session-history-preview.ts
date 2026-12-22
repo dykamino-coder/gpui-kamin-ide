@@ -29,6 +29,7 @@ export function previewHistory(options: {
   sessionId: string
   engine: AgentEngineId | undefined
   conversation: boolean
+  settingsDir?: string
   transcript: string | null
   history: History | undefined
 }): HistoryPreview {
@@ -39,7 +40,7 @@ export function previewHistory(options: {
     settle()
     return { done, continuation: () => undefined, stop: () => {} }
   }
-  const frames = transcriptFrames(options.engine, options.conversation, sessionId)
+  const frames = transcriptFrames(options.engine, options.conversation, sessionId, options.settingsDir)
   let finished = false
   const finish = () => {
     if (finished) return

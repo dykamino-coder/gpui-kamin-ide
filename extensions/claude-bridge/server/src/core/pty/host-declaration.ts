@@ -6,7 +6,7 @@
 import { readHookOperations } from '@kamin/bridge-contracts/hook-operations'
 import { unavailableClientTool } from '@kamin/bridge-contracts/client-tools'
 import type { HostDeclaration } from '../types/pty'
-import { MCP_TOOLS, POWERSHELL_GUIDANCE, READ_ONLY } from '@kamin/bridge-contracts/mcp-tools'
+import { MCP_TOOLS, POWERSHELL_GUIDANCE, READ_ONLY, readToolDescription } from '@kamin/bridge-contracts/mcp-tools'
 import { engineDescriptor, isAgentEngineId } from '../engine/engines'
 
 export type { HostDeclaration }
@@ -105,7 +105,7 @@ function describe(tool: McpTool, host: HostDeclaration, shells: string[]): strin
   const text = tool.description
   switch (tool.name) {
     case 'Read':
-      return text.replace("from the user's filesystem", () => `from the filesystem of ${host.place}`)
+      return readToolDescription(host.place)
     case 'WebFetch':
       return text.replace("on the user's machine", () => `on ${host.place}`)
     case 'PowerShell':

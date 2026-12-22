@@ -14,10 +14,13 @@ const result = await build({
   platform: 'browser',
   format: 'esm',
   target: 'es2022',
-  // No source map: the bundle is readable ESM, and a map would carry every
-  // bundled module's source text into the published tarball.
+  // Keep ESM exports, property names and line breaks. Shorten local bindings
+  // without shipping the bundled sources in a map.
+  minifyIdentifiers: true,
   sourcemap: false,
   logLevel: 'warning',
+  minifySyntax: true,
+  charset: 'utf8',
   metafile: true,
 })
 // Bytes each source module adds to each bundle, for the release size budget

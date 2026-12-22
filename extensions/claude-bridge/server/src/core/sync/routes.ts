@@ -302,7 +302,7 @@ export function createSyncRoutes(): Hono {
         const telemetry = skillsUpdate.present
           ? recordSkillsSnapshot(hash, 'user', undefined, body.skills!, skillsUpdate.changed)
           : undefined
-        refreshUserConfigurations(hash, undefined, telemetry, transaction.validation)
+        refreshUserConfigurations(hash, undefined, telemetry, transaction)
         return c.json({
           ok: true,
           ...(transaction.configurationErrors.length ? { configurationErrors: transaction.configurationErrors } : {}),
@@ -444,7 +444,7 @@ export function createSyncRoutes(): Hono {
         const telemetry = skillsUpdate.present
           ? recordSkillsSnapshot(hash, 'project', body.projectPath, body.skills!, skillsUpdate.changed)
           : undefined
-        refreshUserConfigurations(hash, body.projectPath, telemetry, transaction.validation)
+        refreshUserConfigurations(hash, body.projectPath, telemetry, transaction)
         return c.json({
           ok: true,
           ...(transaction.configurationErrors.length ? { configurationErrors: transaction.configurationErrors } : {}),

@@ -4,6 +4,7 @@ import path from 'node:path'
 import { expect } from 'vitest'
 
 import type { PtySession } from '../types/pty'
+import { prepareMessageFile } from '../pty/message-file'
 import { computeProjectSlug } from '../conversation/native-paths'
 
 export async function checkEngineNeighbours(
@@ -19,6 +20,9 @@ export async function checkEngineNeighbours(
     const dir = seed(token, id, id, 'question-' + engine)
     session(id, token, dir, id).engine = engine
     const file = path.join(projects, computeProjectSlug(dir), id + '.jsonl')
+    const receipt = await prepareMessageFile(dir, 'x'.repeat(22000) + '\nпоследняя строка ' + engine)
+    const request = { type: 'user', timestamp: '2026-10-20T10:00:30.000Z', message: { role: 'user', content: receipt } }
+    fs.appendFileSync(file, JSON.stringify(request) + '\n')
     const row = {
       type: 'assistant',
       ...(capabilitiesOf(engine)?.hookMark === null ? {} : { engine }),
@@ -40,6 +44,11 @@ export async function checkEngineNeighbours(
       if (reader === writer) continue
       const session_id = 'history-' + writer
       expect.soft(list).toContainEqual(expect.objectContaining({ session_id, engine: writer, self: false }))
+      const marker = 'последняя строка ' + writer
+      expect(await call('project_session_search', { query: marker, kinds: ['user'] })).toContain(session_id)
+      expect(await call('project_session_read', { session_id, kinds: ['user'], tail: 1, max_chars: 32000 })).toContain(
+        marker,
+      )
       const query = 'answer-' + writer
       expect(await call('project_session_search', { query })).toContain(session_id)
       const read = await call('project_session_read', { session_id, kinds: ['assistant'], tail: 1 })
