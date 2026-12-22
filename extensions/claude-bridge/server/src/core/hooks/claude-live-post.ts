@@ -9,6 +9,10 @@ import type { HookHandler, HookSource, RegisteredHook } from './types'
 const events = ['PostToolUse', 'PostToolUseFailure'] as const
 const synchronous = (handler: HookHandler) => handler.type === 'command' && !handler.async && !handler.asyncRewake
 
+/** Claude reads its hooks once, at launch; Bridge refreshes only these in an open chat. */
+export const refreshedInOpenChats = (event: string, handler: HookHandler) =>
+  events.some((name) => name === event) && synchronous(handler)
+
 // Match repeated declarations in order, without scanning the session per command.
 function key(event: string, matcher: string | undefined, source: HookSource, handler: HookHandler) {
   return JSON.stringify([

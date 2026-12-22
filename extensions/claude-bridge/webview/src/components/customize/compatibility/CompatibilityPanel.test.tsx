@@ -32,7 +32,7 @@ const report: CompatibilityReport = {
         {
           event: 'PostToolBatch',
           summary: 'node batch.mjs',
-          engines: { claude: { runs: true }, codex: { runs: false, reason: 'ChatGPT has no tool batch event' } },
+          engines: { claude: { runs: true, newChatsOnly: true }, codex: { runs: false, reason: 'ChatGPT has no tool batch event' } },
         },
       ],
       agents: [
@@ -81,6 +81,8 @@ it('shows each plugin per engine with the reasons, its MCP servers on this host 
   server.fetch.mockResolvedValue({ ok: true, status: 200, data: report })
   bridge.getMcpServers.mockResolvedValue([
     { id: 'm1', name: 'kit-tracker', pluginName: 'kit', pluginServerName: 'tracker', status: 'error', error: 'spawn ENOENT', tools: [] },
+    { id: 'm3', name: 'kit-cached', pluginName: 'kit', pluginServerName: 'cached', status: 'disconnected', onDemand: true, tools: ['a', 'b'] },
+    { id: 'm4', name: 'kit-off', pluginName: 'kit', pluginServerName: 'off', status: 'disconnected', tools: [] },
     { id: 'm2', name: 'other', pluginName: 'elsewhere', status: 'connected', tools: ['a'] },
   ])
   await show(() => !!root.querySelector('[data-plugin]'))
@@ -99,6 +101,11 @@ it('shows each plugin per engine with the reasons, its MCP servers on this host 
   expect(card.textContent).toContain('Not carried to any engine: apps: ChatGPT app connectors')
   expect(card.textContent).toContain('deploy')
   expect(card.querySelector('[data-state="not-run"]')!.textContent).toContain('ChatGPT has no tool batch event')
+  expect(card.querySelector('[data-state="runs"]')!.textContent).toContain('Applies to new chats')
+  expect(card.textContent!.match(/Applies to new chats/g)).toHaveLength(1)
+  // A server held for its first call is not a server that failed to start.
+  expect(card.querySelector('[data-state="on-demand"]')!.textContent).toBe('Starts on first tool call · 2 tools')
+  expect(card.querySelector('[data-state="disconnected"]')!.textContent).toBe('Not started')
   const partial = card.querySelector('[data-state="partial"]')!.textContent!
   expect(partial).toContain('Tools: Read, Grep')
   expect(partial).toContain('Without maxTurns')
