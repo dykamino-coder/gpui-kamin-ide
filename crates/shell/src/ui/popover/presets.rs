@@ -182,7 +182,7 @@ pub(crate) fn presets_section(tx: &Sender<ShellEvent>, p: &Palette) -> gpui::Div
                     "\u{ea81}", // codicon-trash
                     false,
                     "Delete layout",
-                    ShellEvent::DeleteLayoutPreset(name.clone()),
+                    ShellEvent::DeleteLayoutPreset(name),
                     tx.clone(),
                 )),
         );
