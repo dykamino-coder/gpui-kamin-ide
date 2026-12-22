@@ -179,8 +179,7 @@ fn host_audit_r7_a4_project_round_trip_resets_ui_by_old_owner(cx: &mut TestAppCo
                 ShellEvent::Term(TermEvent::ForceViewLoadError(id.into())),
                 cx,
             );
-            root.webview_cover
-                .insert(a.clone(), (std::time::Instant::now(), None));
+            root.webview_cover.insert(a.clone(), Default::default());
             assert_eq!(root.view_resolve_tries.get(&a), Some(&45));
             owner::workspace(Some("r7-ui-B".into()), &tx);
             let b = owner::key(id);
@@ -204,4 +203,48 @@ fn host_audit_r7_a4_project_round_trip_resets_ui_by_old_owner(cx: &mut TestAppCo
             assert!(!root.view_resolve_tries.contains_key(&b));
         });
     });
+}
+
+#[gpui::test]
+fn retry_after_a_successful_resolve_without_html_requests_a_new_document(cx: &mut TestAppContext) {
+    let _serial = super::view_resolution::serial_test();
+    let (tx, _rx) = smol::channel::unbounded();
+    let id = "panel-retry-view";
+    owner::workspace(Some("panel-retry".into()), &tx);
+    register(&tx, id, "retry.ui", "panel-retry");
+    let owner = owner::key(id);
+    let (fixture, visual) = cx.add_window_view(|_, cx| {
+        Fixture(cx.new(|cx| crate::root::RootView::initial_state(tx.clone(), cx)))
+    });
+    visual.update(|_, cx| {
+        let root = fixture.read(cx).0.clone();
+        root.update(cx, |root, cx| {
+            super::view_resolution::PreparedRequest::new(id).run(|| Ok(()));
+            let requested = || {
+                crate::host_link::view_resolution()
+                    .lock()
+                    .unwrap()
+                    .is_requested(&owner)
+            };
+            assert!(requested());
+            root.apply(
+                ShellEvent::Term(TermEvent::ForceViewLoadError(id.into())),
+                cx,
+            );
+            root.webview_cover.entry(owner.clone()).or_default();
+            root.webviews_alive.insert(owner.clone());
+            root.apply(ShellEvent::Term(TermEvent::RetryView(id.into())), cx);
+            assert!(!requested());
+            assert!(!root.webview_cover.contains_key(&owner));
+            assert!(!root.webviews_alive.contains(&owner));
+            assert!(!root.view_resolve_tries.contains_key(&owner));
+            let mut resolved = false;
+            super::view_resolution::PreparedRequest::new(id).run(|| {
+                resolved = true;
+                Ok(())
+            });
+            assert!(resolved);
+        });
+    });
+    owner::workspace(None, &tx);
 }

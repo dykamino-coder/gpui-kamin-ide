@@ -141,7 +141,7 @@ cef::wrap_request_handler! {
             kamin_crash::note_renderer_termination(&self.id, &status, error_code);
             super::diag::renderer_died();
             let _ = browser;
-            super::browsers::failed(&self.id, self.incarnation);
+            super::browsers::failed(&self.id, self.incarnation, super::browsers::Failure::RendererExit);
             super::repaint_requested();
         }
     }

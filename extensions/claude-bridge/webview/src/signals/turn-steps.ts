@@ -2,8 +2,8 @@ import { storage } from '@bridge/storage'
 import { signal } from '@preact/signals'
 
 /** How a turn's intermediate steps show: one folded row (default) or every
- *  row as before. A layout preference, read and written exactly like
- *  hideSystemLines: the host's getLayout/setLayout (our KaminIDE and browser
+ *  row as before. A layout preference, read and written through
+ *  the host's getLayout/setLayout (our KaminIDE and browser
  *  hosts, or an embedder's host) with webview storage as the fallback.
  *  Setting it is also "expand all"/"collapse all": it clears per-turn choices. */
 export type TurnStepsMode = 'folded' | 'expanded'
