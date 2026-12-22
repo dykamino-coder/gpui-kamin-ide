@@ -1,3 +1,4 @@
+import { sampleTool } from './hook-display'
 import type { JSX } from 'preact'
 import { useState, useMemo } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
@@ -40,14 +41,11 @@ function samplePayload(event: string, matcher?: string): Record<string, unknown>
     cwd: IS_WIN ? 'C:\\Users\\me\\proj' : '/home/me/proj',
     hook_event_name: event,
   }
-  // Pick the first concrete tool from a matcher like "Read|Edit|Write".
-  const firstTool = (matcher || '').split('|')[0].trim()
-
   switch (event) {
     case 'PreToolUse':
     case 'PostToolUse':
     case 'PostToolUseFailure': {
-      const toolName = firstTool || 'Read'
+      const toolName = sampleTool(matcher)
       const tool_input = toolInputFor(toolName)
       const payload: Record<string, unknown> = { ...base, tool_name: toolName, tool_input }
       if (event !== 'PreToolUse') {

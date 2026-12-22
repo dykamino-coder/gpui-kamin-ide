@@ -61,6 +61,7 @@ export function ConnectorsList({ servers, filter, selectedId, onSelect }: Props)
 
       {onDemand.length > 0 && (
         <ConnectorGroup title="On demand">
+          <div style="padding:4px 16px;font-size:var(--fs-xs);color:var(--text-secondary)">Starts on the first tool call.</div>
           {onDemand.map(s => (
             <ConnectorItem key={s.id} server={s} isActive={selectedId === s.id} onClick={() => onSelect(s.id)} />
           ))}
