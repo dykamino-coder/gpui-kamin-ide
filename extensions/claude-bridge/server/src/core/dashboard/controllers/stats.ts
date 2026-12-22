@@ -19,7 +19,7 @@ import { parseDeleteFilter, parseListQuery, toRequestLogEntry } from './request-
 import { getUserTimeSeries } from '../../stats/database/aggregates'
 import { clearAll, deleteRequestsByFilter } from '../../stats/database/crud'
 import { getAllSessions } from '../../pty/session-manager'
-import { denyApiToken, denyForeignUser, denyForeignSubject } from '../authz'
+import { apiUserName, denyApiToken, denyForeignUser, denyForeignSubject } from '../authz'
 import { nullableEngineClause, parseEngineFilter } from '../../stats/engine-filter'
 import { ADMIN_ENGINES } from '../../engine/engines'
 import { clearRevisionCaches, createRevisionCache } from '../../stats/database/revision-cache'
@@ -294,8 +294,8 @@ export function registerStatsRoutes(api: Hono): void {
     const range = (c.req.query('range') || 'all') as 'all' | '30d' | '7d'
     // API-token callers are pinned to their own userName by the auth
     // middleware; admin/session callers may pass ?token to slice by user.
-    const apiUserName = (c as any).get('apiUserName') as string | undefined
-    const tokenId = apiUserName || c.req.query('token') || null
+    const ownName = apiUserName(c)
+    const tokenId = ownName || c.req.query('token') || null
     const compact = c.req.query('agg') === 'hm'
     // JS getTimezoneOffset() semantics: UTC − local, minutes. Clamped to
     // the real-world range so the interpolated INTERVAL stays a plain int.
@@ -322,7 +322,7 @@ export function registerStatsRoutes(api: Hono): void {
   // when nothing changed the answer is `{ unchanged: true }` and the page
   // keeps its state without re-rendering.
   api.get('/api/dashboard/stats/users-overview', async (c) => {
-    const apiUser = (c as any).get('apiUserName') as string | undefined
+    const apiUser = apiUserName(c)
     const subjectRaw = c.req.query('subject') || null
     // A per-user token may only see its own card.
     const subject = apiUser ?? subjectRaw
@@ -604,7 +604,7 @@ export function registerStatsRoutes(api: Hono): void {
        ORDER BY period ASC`,
         [sinceIso],
       )
-    ).getRowObjects() as any[]
+    ).getRowObjects()
     return c.json(
       rows.map((r) => ({
         period: String(r.period),
@@ -632,7 +632,7 @@ export function registerStatsRoutes(api: Hono): void {
        ORDER BY timestamp DESC LIMIT ?`,
         [limit],
       )
-    ).getRowObjects() as any[]
+    ).getRowObjects()
     return c.json(
       rows.map((r) => ({
         timestamp: String(r.timestamp),

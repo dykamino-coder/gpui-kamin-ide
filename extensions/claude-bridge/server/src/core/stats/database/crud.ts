@@ -3,6 +3,7 @@ import { warnLog } from '../../logging'
 // Database CRUD — insert, update, delete, query operations
 // ============================================================================
 
+import type { DuckDBValue } from '@duckdb/node-api'
 import type { RequestLogEntry, RequestFilter } from '../types'
 import { getDb } from './lifecycle'
 import { withStatsWrite } from './write-lock'
@@ -95,7 +96,7 @@ export async function insertRequest(entry: RequestLogEntry): Promise<void> {
 export async function deleteRequestsByFilter(filter: RequestFilter): Promise<number> {
   const d = await getDb()
   const wheres: string[] = []
-  const values: unknown[] = []
+  const values: DuckDBValue[] = []
 
   if (filter.endpoint) {
     wheres.push('endpoint = ?')
@@ -126,11 +127,11 @@ export async function deleteRequestsByFilter(filter: RequestFilter): Promise<num
 
   const whereClause = wheres.join(' AND ')
   const cntRow = (
-    await d.runAndReadAll(`SELECT COUNT(*) AS n FROM requests WHERE ${whereClause}`, values as any[])
-  ).getRowObjects()[0] as any
+    await d.runAndReadAll(`SELECT COUNT(*) AS n FROM requests WHERE ${whereClause}`, values)
+  ).getRowObjects()[0]
   const cnt = Number(cntRow?.n ?? 0)
   if (cnt === 0) return 0
-  await d.run(`DELETE FROM requests WHERE ${whereClause}`, values as any[])
+  await d.run(`DELETE FROM requests WHERE ${whereClause}`, values)
   return cnt
 }
 
