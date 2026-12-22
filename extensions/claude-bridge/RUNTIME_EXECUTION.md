@@ -26,11 +26,17 @@ merge Diagnostic PR. Отсутствие PR реализации или стр�
 возобновляет ранее порученный snapshot. Изменение правил запуска не продвигает
 задачи и не меняет состав или статус существующих пачек.
 
-## Release prerequisite for bridge-1222-connectors-console
+## bridge-1222-connectors-console
 
-Source `a93732aa2`. [INC-2026-0191](runtime-issues/INC-2026-0191.md) blocks
+[KaminIDE 1.0.193 / Bridge 6.3.270](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.193) (`889d6a6b8`, [#2006](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2006)) includes the changes from [#1999](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1999) for proxy settings, connectors, hooks and the Codex console. The [main build](https://github.com/dykamino-coder/gpui-kamin-ide/actions/runs/51172136992) and [publication](https://github.com/dykamino-coder/gpui-kamin-ide/actions/runs/51178295024) passed. The operator owns deployment and the live GitHub access check.
+
+[INC-2026-0191](runtime-issues/INC-2026-0191.md) — done in [#2005](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2005) (`64c05e1c5`). The [package validation](https://github.com/dykamino-coder/gpui-kamin-ide/actions/runs/51157268883) included the CEF libraries and locales. On candidate `cd7a82dffd2f6bb888d005a337a28c5d243f9ced` from [#2006](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2006), the [clean install](https://github.com/dykamino-coder/gpui-kamin-ide/actions/runs/51171471153) launched with the packaged CEF files. The [upgrade test](https://github.com/dykamino-coder/gpui-kamin-ide/actions/runs/51171400765) installed 1.0.191 and the published 1.0.192, then used the running client to update and restart. Both profiles showed 1.0.193 in the UI, version file and registry. Explorer registration and the installation log passed.
+
+### Original prerequisite at `a93732aa2`
+
+Source `a93732aa2`. [INC-2026-0191](runtime-issues/INC-2026-0191.md) blocked
 [#2003](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2003).
-The maintainer will check the Cargo output layout, make packaging fail on missing
+The original plan was to check the Cargo output layout, fail packaging on missing
 CEF files and verify both a clean installation and an upgrade from a running
 1.0.192. Automated packaging checks precede release-candidate Windows acceptance.
 No other backlog items enter this batch.
