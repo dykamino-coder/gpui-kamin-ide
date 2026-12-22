@@ -18,10 +18,10 @@ import { manifestFieldsNotCarried } from '@kamin/bridge-contracts/plugin-manifes
 import { codexRoleReport } from '../codex/agent-roles'
 import { AGENT_ENGINES } from '../engine/engines'
 import { engineCliStatus } from '../engine/cli-status'
-import { refreshedInOpenChats } from '../hooks/claude-live-post'
 import { selectEngineHooks } from '../hooks/hook-capabilities'
 import { mergeClientHooks } from '../hooks/source-merger'
 import type { HookHandler, HookMatcher, HookSource } from '../hooks/types'
+import { engineDriver } from '../pty/engine-drivers'
 import { userConfigSnapshot } from '../pty/user-config-snapshot'
 import { parseUserFrontmatter } from '../user-frontmatter'
 import { requireOwnedToken } from './routes'
@@ -106,8 +106,8 @@ function pluginHooks(settings: string[], pluginsFile: string): Map<string, Plugi
           AGENT_ENGINES.map((engine) => {
             const reason = refused.get(engine)?.get(handler)
             if (reason) return [engine, { runs: false, reason }]
-            // A synced change reaches the open chats of the other engines (refresh-configurations.ts).
-            const newChatsOnly = engine === 'claude' && !refreshedInOpenChats(event, handler)
+            // A synced change reaches open chats (refresh-configurations.ts), unless the driver says otherwise.
+            const newChatsOnly = engineDriver(engine).userConfiguration?.hookInOpenChats?.(event, handler) === false
             return [engine, { runs: true, ...(newChatsOnly ? { newChatsOnly } : {}) }]
           }),
         )
