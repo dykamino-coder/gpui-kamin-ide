@@ -621,9 +621,8 @@ export function fromDigest(digest: TurnDigest, source: HandoffSource, total: num
       const cut = bytes(recent) + (kept.at(-1)?.omitted ?? 0) - recentBudget
       recent = `[… ${cut} bytes cut …]${tailBytes(recent, recentBudget)}`
     }
-    // The request list gets what the recent turns left (its header and the
-    // separator take ~150 bytes); should anything still overflow, the oldest
-    // text goes, never the newest turn.
+    // The request list gets what the recent turns left (header and separator: ~150 bytes).
+    // On overflow the oldest text goes, never the newest turn.
     const room = Math.max(0, budget - bytes(recent) - 150)
     const earlier =
       start > 0 && room > 0 ? `${earlierSummary(d, start, room)}\n\n--- The most recent turns, verbatim ---\n\n` : ''
