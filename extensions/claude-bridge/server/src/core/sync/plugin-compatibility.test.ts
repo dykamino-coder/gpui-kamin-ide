@@ -54,6 +54,11 @@ it("reports each plugin's skills, hooks and agents per engine, with the reasons"
   )
   write('alice/user/plugins/kit/agents/broken.md', '---\nname: broken\ndescription: B\ntools: 7\n---\nB.\n')
 
+  write(
+    'alice/user/plugins/kit/agents/committer.md',
+    '---\nname: committer\ntools: Read, Bash(git add *, git rm *)\ndisallowedTools: [Write(/etc/**)]\n---\nCommit.\n',
+  )
+
   const report = await pluginCompatibility('alice')
 
   expect(report.scope).toEqual({ kind: 'user' })
@@ -84,6 +89,17 @@ it("reports each plugin's skills, hooks and agents per engine, with the reasons"
       'hooks (Bridge does not pass it to an Antigravity subagent)',
     ],
   })
+  // Both hold whole tools, so a pattern that widens or narrows one is said.
+  const committer = kit!.agents.find((agent) => agent.name === 'kit:committer')!
+  for (const engine of ['codex', 'antigravity'] as const)
+    expect(committer.engines[engine]).toEqual({
+      runs: true,
+      limit: { allow: ['Read', 'Bash'], deny: ['Write'] },
+      notCarried: [
+        'the pattern of Bash(git add *, git rm *) (the whole tool is allowed)',
+        'the pattern of Write(/etc/**) (the whole tool is denied)',
+      ],
+    })
   // A limit that cannot be read is not guessed at: the agent is not offered.
   const broken = kit!.agents.find((agent) => agent.name === 'kit:broken')!
   for (const engine of ['codex', 'antigravity'] as const)
