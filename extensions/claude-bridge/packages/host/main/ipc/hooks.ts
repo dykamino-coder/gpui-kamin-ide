@@ -10,7 +10,7 @@ import os from 'os'
 import path from 'path'
 import { readJsonObject, writeJsonAtomic } from '../json-settings'
 import { bridgeStatePath } from '../bridge-state'
-import { announceHookReview, getHookApprovalReviewMarker, listPendingHookApprovals, reviewedHashes, type SeenReview } from './plugins/handlers-install'
+import { announceHookReview, getHookApprovalReviewMarker, listPendingHookApprovals, reviewedHashes, trackHookUpload, type SeenReview } from './plugins/handlers-install'
 import { readEffectivePluginManifestSync } from '../plugin-helpers'
 import { installedPluginsFile } from '../plugins/installed'
 import { findPluginManifest } from '../plugins/manifest-file'
@@ -320,7 +320,7 @@ export function registerHooksIPC(ctx: HooksIpcContext): void {
   })
 
   // ── Plugin hook approval store. ──
-  ipcMain.handle('hooks:list-pending-plugin-approvals', async () => listPendingHookApprovals())
+  ipcMain.handle('hooks:list-pending-plugin-approvals', async (_e, opts?: { uploaded?: boolean }) => listPendingHookApprovals(opts?.uploaded === true))
 
   ipcMain.handle('hooks:get-plugin-approval', async (_e, pluginId: string) => {
     try {
@@ -341,7 +341,7 @@ export function registerHooksIPC(ctx: HooksIpcContext): void {
       // A previous upload can predate the review. Refresh both user and project snapshots.
       const cfg = ctx.configStore.get()
       if (!cfg?.serverUrl || !cfg.token) return { ok: true }
-      const result = await forceSync(ctx)
+      const result = await trackHookUpload(forceSync(ctx))
       if (!result.ok) return { ok: false, error: 'Saved locally. ' + result.error }
       announceHookReview(pluginId) // the server's compatibility report has them now
       const { enabled, off } = homeSyncSettings()

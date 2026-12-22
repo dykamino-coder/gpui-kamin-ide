@@ -116,6 +116,21 @@ describe('INC-2026-0111 profile-owned Bridge state', () => {
     expect(answers.map(answer => answer.ok).sort()).toEqual([false, true])
   })
 
+  it('answers a report only after the review saved before it has reached the server', async () => {
+    const { listPendingHookApprovals, trackHookUpload } = await import('./ipc/plugins/handlers-install')
+    initBridgeState(profile('a'))
+    for (const finish of ['sent', 'failed']) {
+      let end!: () => void
+      const saving = trackHookUpload(new Promise<void>((resolve, reject) => { end = finish === 'sent' ? resolve : () => reject(new Error('HTTP 503')) })).catch(() => {})
+      let answered = false
+      const report = listPendingHookApprovals(true).then(() => { answered = true })
+      await listPendingHookApprovals() // the review window does not wait for the upload
+      expect(answered).toBe(false)
+      end()
+      await Promise.all([saving, report])
+    }
+  })
+
   it('imports legacy files only once for the default profile, preserving source and existing state', () => {
     const names = ['tabs-state.json', 'plugin-hook-approvals.json', 'mcp-servers.json', 'mcp-tool-schemas.json']
     for (const name of names) fs.writeFileSync(path.join(legacy, name), JSON.stringify({ legacy: name }))

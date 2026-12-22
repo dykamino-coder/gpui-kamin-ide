@@ -182,9 +182,10 @@ it('shows the approved hook without Reload, and never an older report over a new
   const settle = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 20)) })
   bridge.reviewed('kit@market')
   await settle()
-  expect(root.querySelector('[data-hook-waiting]')).toBeNull()
+  expect(root.querySelector('[data-hook-waiting]')).not.toBeNull() // not "no hooks" in between
   bridge.reviewed('kit@market')
   await settle()
+  expect(root.querySelector('[data-hook-waiting]')).toBeNull()
   expect(root.querySelector('[data-plugin="kit@market"]')!.textContent).toContain('Stop')
   slow(withHook('SessionStart'))
   await settle()
@@ -205,4 +206,38 @@ it('reads the report again when its page is shown after a missed event', async (
   page(true)
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)) })
   expect(root.querySelector('[data-plugin="kit@market"]')).not.toBeNull()
+})
+it('goes from waiting for the read straight to the result when its page is shown', async () => {
+  const page = (shown: boolean) => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value: !shown })
+    document.dispatchEvent(new Event('visibilitychange'))
+  }
+  const settle = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 20)) })
+  const waits = { pluginId: 'kit@market', hooks: [{ event: 'Stop', handler: { type: 'command', command: 'node done.mjs' }, hash: 'h1' }], approvedHashes: [] }
+  const kit = report.plugins[0]!
+  server.fetch.mockResolvedValue({ ok: true, status: 200, data: { ...report, plugins: [{ ...kit, hooks: [] }] } })
+  bridge.getMcpServers.mockResolvedValue([])
+  bridge.hooksListPendingPluginApprovals.mockResolvedValueOnce([waits])
+  await show(() => !!root.querySelector('[data-hook-waiting]'))
+
+  page(false)
+  await settle()
+  expect(root.querySelector('[data-plugin]')).toBeNull() // what the first frame after showing has
+  // Approved in the chat. The host answers first, the server later.
+  let answer!: (value: unknown) => void
+  server.fetch.mockReturnValue(new Promise(resolve => { answer = resolve }))
+  const cards: string[] = []
+  const observer = new MutationObserver(() => {
+    const card = root.querySelector('[data-plugin]')
+    if (card) cards.push(card.querySelector('[data-hook-waiting]') ? 'waiting' : card.querySelector('[data-state="runs"]') ? 'runs' : 'no hooks')
+  })
+  observer.observe(root, { childList: true, subtree: true, characterData: true })
+  page(true)
+  await settle()
+  expect(root.querySelector('[data-plugin]')).toBeNull()
+  answer({ ok: true, status: 200, data: { ...report, plugins: [{ ...kit, agents: [] }] } })
+  await settle()
+  observer.disconnect()
+  expect(new Set(cards)).toEqual(new Set(['runs']))
+  expect(bridge.hooksListPendingPluginApprovals).toHaveBeenLastCalledWith({ uploaded: true })
 })
