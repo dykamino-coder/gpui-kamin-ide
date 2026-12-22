@@ -7,7 +7,7 @@ import { TokenSessionsList, TokensStatsGrid } from './components/dashboard/Stats
 import { selectedTokenId, selectTokenId } from './signals/ui'
 import { Modal } from './components/shared'
 import { serverHealth, serverStats, serverStatus, isConnected, ptySessions, feedWireRefusal } from './signals/server'
-import { errorLog, clearErrors, capturedLog } from './signals/requests'
+import { errorLog, clearErrors } from './signals/requests'
 import { api } from './services/api-client'
 import { wsClient } from './services/ws-client'
 import { createPoll, pollAge, type PollState } from './services/dashboard-poll'
@@ -112,12 +112,6 @@ export function SingleDashboard() {
       (data) => wsClient.reconcileSessions(data.sessions, data.revision),
       sessionsPoll,
     )
-    api
-      .getRequests(100)
-      .then((entries) => {
-        capturedLog.value = entries
-      })
-      .catch(() => {})
     fetchStatus()
     refreshSessionStats()
     wsClient.onReconnect = () => {
