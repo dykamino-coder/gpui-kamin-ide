@@ -51,9 +51,18 @@ try {
     env: { ...process.env, KAMIN_GPUI_UPDATE_URL: origin + "/latest.json" } });
   await new Promise((resolve, reject) => { old.once("spawn", resolve); old.once("error", reject); });
   closeSync(out); closeSync(err);
+  old.on("exit", code => {
+    evidence.baselineExit = typeof code === "number" ? "0x" + (code >>> 0).toString(16) : "signalled";
+    console.log("Baseline exit", evidence.baselineExit);
+  });
   old.unref();
   await boundary("baseline-running-and-checking-feed", async () => {
-    assert.equal((await probe({cmd:"ping"})).version, before);
+    const ping = await probe({cmd:"ping"}).catch(error => {
+      evidence.baselineProbe = error.reason ?? "probe failed";
+      throw error;
+    });
+    evidence.baselineProbe = ping.version === before ? "expected version" : "unexpected version";
+    assert.equal(ping.version, before);
     assert.ok(evidence.feedRequests > 0);
   });
   await boundary("update-pill-starts-installer-download", async () => {
@@ -78,5 +87,12 @@ try {
   server.close();
   server.closeAllConnections();
   evidence.runtime = await readRuntimeDiagnostics(capture);
+  console.log(JSON.stringify({
+    baselineProbe: evidence.baselineProbe,
+    baselineExit: evidence.baselineExit ?? "still running",
+    feedRequests: evidence.feedRequests,
+    installerRequests: evidence.installerRequests,
+    runtime: evidence.runtime,
+  }));
   await writeFile(path.join(output, "upgrade.json"), JSON.stringify(evidence, null, 2) + "\n");
 }
