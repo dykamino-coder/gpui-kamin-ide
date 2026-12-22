@@ -250,7 +250,7 @@ test('IDE chat and browser share assistant surfaces, gutters and telemetry-spann
   }
   await ide.getByRole('button', { name: 'Attach files or folder' }).click()
   await ide.getByRole('menuitem', { name: 'Folder', exact: true }).click()
-  await ide.locator('.attachment-item[data-tooltip="C:\\\\Projects\\\\Native folder"] .fa-folder').waitFor({ timeout: 3000 })
+  await ide.locator('.attachment-item[data-tooltip="Native folder"] .fa-folder').waitFor({ timeout: 3000 })
   const folder = await mkdtemp(join(tmpdir(), 'composer-drop-'))
   t.after(() => rm(folder, { recursive: true, force: true }))
   const file = join(folder, 'drop proof.txt'), bytes = Buffer.from('drag proof\0✓')
