@@ -53,7 +53,7 @@ try {
     $env:KAMIN_PROBE_TOKEN = [guid]::NewGuid().ToString('N')
     $versionFile = Join-Path $installDir 'version.txt'
     $stage = 'verify-clean-cef'
-    foreach ($required in @('libcef.dll','chrome_elf.dll','icudtl.dat','resources.pak','locales\en-US.pak','libEGL.dll','libGLESv2.dll','v8_context_snapshot.bin')) {
+    foreach ($required in @('libcef.dll','chrome_elf.dll','icudtl.dat','resources.pak','locales\en-US.pak','d3dcompiler_47.dll','dxil.dll','dxcompiler.dll','vk_swiftshader.dll','vk_swiftshader_icd.json','vulkan-1.dll','v8_context_snapshot.bin')) {
         if ((Get-Item -LiteralPath (Join-Path $installDir $required)).Length -le 0) { throw "Empty $required" }
     }
     $checks.cefFiles = $true
