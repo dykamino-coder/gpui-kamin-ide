@@ -8,6 +8,7 @@ import os from 'os'
 import { resolvePluginSource } from '../../plugins/source'
 import { countPluginContents } from './content-scan'
 import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
+import { installedPluginRows } from '../../plugins/installed'
 import { findPluginManifest, findMarketplaceFile, hasPluginManifest } from '../../plugins/manifest-file'
 
 export function registerBrowseHandlers(): void {
@@ -21,21 +22,9 @@ export function registerBrowseHandlers(): void {
 
       const baseDir = marketplace.installLocation
 
-      let installedKeys = new Set<string>()
-      // Parse installed_plugins.json ONCE (was re-read + re-parsed per plugin
-      // inside the loop for the isCached check — a real N+1 on a 400-plugin
-      // marketplace). Keep the plugins map to resolve installPath below.
-      let installedPluginsMap: Record<string, Array<{ installPath?: string }>> = {}
-      const installedFile = path.join(os.homedir(), '.claude', 'plugins', 'installed_plugins.json')
-      if (fs.existsSync(installedFile)) {
-        try {
-          const instData = JSON.parse(fs.readFileSync(installedFile, 'utf-8'))
-          if (instData.version === 2 && instData.plugins) {
-            installedKeys = new Set(Object.keys(instData.plugins))
-            installedPluginsMap = instData.plugins
-          }
-        } catch {}
-      }
+      // Read once: a marketplace can list hundreds of plugins.
+      const installedPluginsMap = installedPluginRows()
+      const installedKeys = new Set(Object.keys(installedPluginsMap))
 
       const results: any[] = []
 
@@ -293,14 +282,8 @@ export function registerBrowseHandlers(): void {
       const mktData = JSON.parse(fs.readFileSync(mktJson, 'utf-8'))
       const nestedName: string = typeof mktData?.name === 'string' ? mktData.name : path.basename(pluginPath)
       const plugins: any[] = Array.isArray(mktData?.plugins) ? mktData.plugins : []
-      const installedFile = path.join(os.homedir(), '.claude', 'plugins', 'installed_plugins.json')
-      let installedKeys = new Set<string>()
-      if (fs.existsSync(installedFile)) {
-        try {
-          const inst = JSON.parse(fs.readFileSync(installedFile, 'utf-8'))
-          if (inst?.version === 2 && inst?.plugins) installedKeys = new Set(Object.keys(inst.plugins))
-        } catch {}
-      }
+      const installed = installedPluginRows()
+      const installedKeys = new Set(Object.keys(installed))
       const results: any[] = []
       for (const p of plugins) {
         const name: string = p.name || 'unknown'
@@ -322,11 +305,8 @@ export function registerBrowseHandlers(): void {
         const counts = childDir ? countPluginContents(childDir, { marketplaceRoot: pluginPath, name, marketplace: nestedName }) : { commands: 0, agents: 0, skills: 0, lspServers: 0, mcpServers: 0, hooks: 0 }
         let isCached = false
         if (installedKeys.has(key)) {
-          try {
-            const instData = JSON.parse(fs.readFileSync(installedFile, 'utf-8'))
-            const ie = instData.plugins?.[key]?.[0]
-            if (ie?.installPath && fs.existsSync(ie.installPath)) isCached = true
-          } catch {}
+          const ie = installed[key]?.[0]
+          if (ie?.installPath && fs.existsSync(ie.installPath)) isCached = true
         }
         results.push({
           name,
