@@ -74,3 +74,32 @@ it('says on the hook itself why it cannot be changed', async () => {
   expect(await note('shared')).toContain('comes from the project')
   expect(await note('builtin')).toContain('comes with Bridge')
 })
+
+it('separates a matcher from a script, searches arguments and shows the registered host', async () => {
+  const matcher = 'mcp__.*__(alpha_|beta_).*'
+  const hook = {
+    id: 'sample', event: 'PostToolUseFailure', matcher, effectiveHost: 'local',
+    handler: { type: 'command', command: 'node', args: ['C:\\Example Plugin\\report.mjs'] },
+    source: { kind: 'plugin', pluginId: 'sample-kit' },
+  }
+  window.kaminBridge = {
+    hooksList: async () => ({ hooks: {} }), hooksActive: async () => ({ hooks: [hook] }),
+  } as unknown as typeof window.kaminBridge
+  tabs.value = [{ id: 'tab', status: 'connected', sessionId: 'probe' } as TabInfo]
+  activeTabId.value = 'tab'
+  await act(async () => { render(<ActiveHooks />, container) })
+  await vi.waitFor(() => expect(container.textContent).toContain('node report.mjs'))
+  const row = container.querySelector<HTMLButtonElement>('button[aria-pressed]')!
+  expect(row.textContent).toContain('After a tool fails')
+  expect(row.textContent).toContain('MCP tools starting with alpha_ or beta_')
+  expect(row.textContent).not.toContain(matcher)
+  await act(async () => { row.click() })
+  expect(container.textContent).toContain(matcher)
+  expect(container.textContent).toContain('Local')
+  expect(container.textContent).toContain('ChatGPT')
+  const search = container.querySelector('input')!
+  for (const q of ['sample-kit', 'report.mjs', 'after a tool fails']) {
+    act(() => { search.value = q; search.dispatchEvent(new Event('input')) })
+    expect(container.textContent).toContain('Arguments')
+  }
+})

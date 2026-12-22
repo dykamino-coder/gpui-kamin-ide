@@ -1,4 +1,9 @@
 .item {
+  width: 100%;
+  background: transparent;
+  border: none;
+  text-align: left;
+  font: inherit;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -34,6 +39,11 @@
 }
 
 .name {
+  display: flex;
+  align-items: center;
+}
+
+.label {
   font-size: var(--fs-sm);
   color: var(--text-primary);
   overflow: hidden;
