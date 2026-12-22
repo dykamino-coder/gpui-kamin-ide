@@ -9,6 +9,8 @@ const bridge = vi.hoisted(() => ({
   getMcpServers: vi.fn(),
   getConfig: vi.fn(async () => ({ serverUrl: 'ws://bridge.test/ws', token: 'fixture-token' })),
   hooksListPendingPluginApprovals: vi.fn(async () => [] as unknown[]),
+  reviewed: (_pluginId: string) => {},
+  onPluginHooksReviewed: (listener: (pluginId: string) => void) => { bridge.reviewed = listener; return () => {} },
 }))
 const server = vi.hoisted(() => ({ fetch: vi.fn() }))
 vi.mock('../../../hooks/useBridge', () => ({ useBridge: () => bridge }))
@@ -164,4 +166,43 @@ it('marks hooks that wait for approval in every engine column, with one Approve 
   act(() => approve.click())
   expect(requestedHookApproval.value).toEqual({ pluginId: 'kit@market' })
   requestedHookApproval.value = null
+})
+it('shows the approved hook without Reload, and never an older report over a newer one', async () => {
+  const withHook = (event: string) => ({ ok: true, status: 200, data: { ...report, plugins: [{ ...report.plugins[0]!, hooks: [{ ...report.plugins[0]!.hooks[0]!, event }] }] } })
+  server.fetch.mockResolvedValueOnce({ ok: true, status: 200, data: { ...report, plugins: [{ ...report.plugins[0]!, hooks: [] }] } })
+  bridge.getMcpServers.mockResolvedValue([])
+  bridge.hooksListPendingPluginApprovals.mockResolvedValueOnce([
+    { pluginId: 'kit@market', hooks: [{ event: 'Stop', handler: { type: 'command', command: 'node done.mjs' }, hash: 'h1' }], approvedHashes: [] },
+  ])
+  await show(() => !!root.querySelector('[data-hook-waiting]'))
+
+  // Saved on the host: nothing waits. The server gets the hook a moment later, and the event comes again.
+  let slow!: (answer: unknown) => void
+  server.fetch.mockReturnValueOnce(new Promise(resolve => { slow = resolve })).mockResolvedValueOnce(withHook('Stop'))
+  const settle = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 20)) })
+  bridge.reviewed('kit@market')
+  await settle()
+  expect(root.querySelector('[data-hook-waiting]')).toBeNull()
+  bridge.reviewed('kit@market')
+  await settle()
+  expect(root.querySelector('[data-plugin="kit@market"]')!.textContent).toContain('Stop')
+  slow(withHook('SessionStart'))
+  await settle()
+  expect(root.querySelector('[data-plugin="kit@market"]')!.textContent).not.toContain('SessionStart')
+})
+it('reads the report again when its page is shown after a missed event', async () => {
+  const page = (shown: boolean) => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value: !shown })
+    document.dispatchEvent(new Event('visibilitychange'))
+  }
+  server.fetch.mockResolvedValue({ ok: true, status: 200, data: { ...report, plugins: [] } })
+  bridge.getMcpServers.mockResolvedValue([])
+  await show(() => root.textContent!.includes('No plugins are synced'))
+  page(false)
+  server.fetch.mockResolvedValue({ ok: true, status: 200, data: report })
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)) })
+  expect(root.querySelector('[data-plugin]')).toBeNull()
+  page(true)
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)) })
+  expect(root.querySelector('[data-plugin="kit@market"]')).not.toBeNull()
 })

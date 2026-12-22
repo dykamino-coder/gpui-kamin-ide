@@ -90,9 +90,11 @@ export interface HooksApi {
       approvedHashes: string[]
     }>
   >
+  /** `seen`: what the review showed. The host refuses to save a review of anything else. */
   hooksSetPluginApproval(
     pluginId: string,
     hashes: string[],
+    seen?: { hooks: string[]; approved: string[] },
   ): Promise<{ ok: boolean; error?: string; restartRequired?: boolean }>
   onPluginHooksAwaitingApproval(
     cb: (data: {
@@ -106,4 +108,6 @@ export interface HooksApi {
       approvedHashes?: string[]
     }) => void,
   ): () => void
+  /** A plugin's hook review was saved, in any page; sent again once the server has the plugins it allows. */
+  onPluginHooksReviewed(cb: (pluginId: string) => void): () => void
 }

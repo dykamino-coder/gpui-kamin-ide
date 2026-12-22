@@ -13,7 +13,7 @@ vi.mock('../../plugin-helpers', async importOriginal => ({
 
 import { BrowserWindow, registerShimWindow, unregisterShimWindow } from '@kaminide/host-compat'
 import { initBridgeState } from '../../bridge-state'
-import { getPendingHookApproval, requestHookApproval } from './handlers-install'
+import { announceHookReview, getPendingHookApproval, requestHookApproval } from './handlers-install'
 
 let root: string
 beforeEach(() => {
@@ -55,4 +55,11 @@ it('does not prompt any sink for an already reviewed hook', async () => {
   }))
   await requestHookApproval('sample@local', root)
   expect(chat).not.toHaveBeenCalled()
+})
+
+it('tells every open page that a review was saved', () => {
+  const [customize, disposed, chat] = [sink(), sink(true), sink()]
+  announceHookReview('sample@local')
+  for (const send of [customize, chat]) expect(send.mock.calls).toEqual([['plugin-hooks:reviewed', 'sample@local']])
+  expect(disposed).not.toHaveBeenCalled()
 })
