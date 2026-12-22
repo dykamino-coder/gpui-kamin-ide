@@ -68,7 +68,7 @@ fn census_empty_and_non_element_groups_have_no_elements() {
         let (spots, all) = census_of(
             children,
             &TreeIndex::new(
-                crate::values::DocumentValues::detached(Default::default()).clone(),
+                crate::values::DocumentValues::detached(Default::default()),
                 false,
             ),
         );
