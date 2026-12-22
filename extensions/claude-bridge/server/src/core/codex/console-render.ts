@@ -9,6 +9,7 @@
 // ============================================================================
 
 import type { AgentEvent, AgentToolOutput, AgentToolRef } from '@kamin/bridge-contracts/agent-events'
+import { withoutContextBlocks } from '../engine/handoff'
 
 const RESET = '\x1b[0m'
 const DIM = '\x1b[2m'
@@ -41,6 +42,17 @@ function toolName(tool: AgentToolRef): string {
   return plainText(tool.server ? `${tool.server}.${tool.name}` : tool.name)
 }
 
+function inputPreview(input: unknown): string {
+  if (input && typeof input === 'object') {
+    const args = input as Record<string, unknown>
+    for (const key of ['description', 'file_path', 'path', 'command']) {
+      const value = args[key]
+      if (typeof value === 'string' && value.trim()) return preview(value, 200)
+    }
+  }
+  return preview(JSON.stringify(input ?? {}), 200)
+}
+
 function outputText(output: AgentToolOutput[]): string {
   return output
     .map((o) => (o.type === 'text' ? o.text : o.type === 'image' ? '[image]' : JSON.stringify(o.value)))
@@ -70,7 +82,7 @@ export function consoleBanner(info: {
 /** One message line for Bridge's own notices (restart, stall, sign-in). */
 export function consoleNotice(level: 'info' | 'warning' | 'error', message: string, at = Date.now()): string {
   const color = level === 'error' ? RED : level === 'warning' ? YELLOW : DIM
-  return toTerminal(`${DIM}${clock(at)}${RESET} ${color}${level}${RESET} ${plainText(message)}\n`)
+  return toTerminal(`${DIM}${clock(at)}${RESET} ${color}Bridge · ${level}${RESET} ${plainText(message)}\n`)
 }
 
 /** Continuation lines stay under the role header, including streamed newlines. */
@@ -159,8 +171,12 @@ export class CodexConsoleRenderer {
         const error = event.error ? `: ${plainText(event.error.message)}` : ''
         return this.close() + toTerminal(`${t}${color}── turn ${event.status}${took}${error}${RESET}\n`)
       }
-      case 'message.user':
-        return this.close() + heading('❯', 'You', BOLD, event.at) + body(event.text) + '\r\n'
+      case 'message.user': {
+        // Use the same authenticated boundaries as transcript replay. Keep literal user markup.
+        const visible = withoutContextBlocks(event.text)
+        if (!visible.trim()) return ''
+        return this.close() + heading('❯', 'You', BOLD + GREEN, event.at) + body(visible) + '\r\n'
+      }
       case 'message.assistant.delta': {
         let head = ''
         if (this.streaming !== 'message:' + event.id) {
@@ -200,17 +216,17 @@ export class CodexConsoleRenderer {
         return (
           this.close() +
           toTerminal(
-            `${t}${CYAN}→ ${toolName(event.tool)}${RESET}\n  ${DIM}${body(preview(JSON.stringify(event.input ?? {}), 200))}${RESET}\n`,
+            `${t}${CYAN}→ Tool · ${toolName(event.tool)}${RESET}\n  ${DIM}${body(inputPreview(event.input))}${RESET}\n`,
           )
         )
       case 'tool.completed': {
         const color = event.status === 'completed' ? GREEN : RED
         const took = event.durationMs !== undefined ? ` ${(event.durationMs / 1000).toFixed(1)} s` : ''
-        const body = event.error ?? outputText(event.output)
+        const result = event.error ?? outputText(event.output)
         return (
           this.close() +
           toTerminal(
-            `${t}${color}← ${toolName(event.tool)} ${event.status}${took}${RESET}${body ? `\n  ${DIM}${preview(body).replaceAll('\n', '\n  ')}${RESET}` : ''}\n`,
+            `${t}${color}← Result · ${toolName(event.tool)} ${event.status}${took}${RESET}${result ? `\n  ${DIM}${body(preview(result))}${RESET}` : ''}\n`,
           )
         )
       }
