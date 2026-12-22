@@ -50,6 +50,7 @@
         { "id": "claudeBridgeCzMcp", "name": "MCP Servers", "type": "webview", "icon": "plug" },
         { "id": "claudeBridgeCzHooks", "name": "Hooks", "type": "webview", "icon": "link" },
         { "id": "claudeBridgeCzPlugins", "name": "Plugins", "type": "webview", "icon": "extensions" },
+        { "id": "claudeBridgeCzCompatibility", "name": "Compatibility", "type": "webview", "icon": "table" },
         { "id": "claudeBridgeCzMonitors", "name": "Monitors", "type": "webview", "icon": "pulse" },
         { "id": "claudeBridgeCzSync", "name": "Synced data", "type": "webview", "icon": "cloud" },
         { "id": "claudeBridgeCzLogs", "name": "Logs", "type": "webview", "icon": "output" },
