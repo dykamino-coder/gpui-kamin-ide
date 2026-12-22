@@ -1,9 +1,7 @@
 import { signal } from '@preact/signals'
 import type { RequestLogEntry } from '../types'
 
-export const captureMode = signal(false)
 export const capturedLog = signal<RequestLogEntry[]>([])
-export const selectedRequest = signal<RequestLogEntry | null>(null)
 
 /** Accumulated error entries (newest first) */
 export const errorLog = signal<RequestLogEntry[]>([])
@@ -12,9 +10,6 @@ export function addRequest(entry: RequestLogEntry) {
   // Always prepend to the log (dedup by id)
   if (!capturedLog.value.some(r => r.id === entry.id)) {
     capturedLog.value = [entry, ...capturedLog.value].slice(0, 100)
-  }
-  if (captureMode.value) {
-    captureMode.value = false
   }
 }
 

@@ -4,11 +4,8 @@ import { AppShell } from './components/layout/AppShell'
 import { SingleDashboard } from './SingleDashboard'
 import { CompactConfig } from './components/config/CompactConfig'
 import { ApiTokens } from './components/tokens/ApiTokens'
-import { RequestListModal } from './components/requests/RequestListModal'
-import { SectionHeader, Modal } from './components/shared'
 import { Login } from './components/auth/Login'
 import { wsClient } from './services/ws-client'
-import { showRequestList, requestListFilter, closeRequestList } from './signals/ui'
 import { isAuthenticated, authChecked, checkSession } from './signals/auth'
 import { currentRoute, terminalEverOpened } from './router'
 import styles from './components/layout/AppShell.module.css'
@@ -77,16 +74,6 @@ export function App() {
         </div>
       )}
     </AppShell>
-
-    {/* Global Request List Modal — accessible from any route */}
-    <Modal
-      isOpen={showRequestList.value}
-      onClose={closeRequestList}
-      title={`Requests: ${requestListFilter.value.label}`}
-      size="xl"
-    >
-      <RequestListModal filter={requestListFilter.value} />
-    </Modal>
     </>
   )
 }
