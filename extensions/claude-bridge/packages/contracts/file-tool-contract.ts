@@ -17,7 +17,7 @@ export const READ_MEDIA = {
     type: 'integer',
     minimum: 1,
     maximum: READ_MEDIA_BYTES,
-    description: 'Maximum attachment bytes: base64 for bridge-media://, text for bridge-upload://.',
+    description: 'Maximum attachment bytes to return.',
   },
 } as const
 export const GREP_RANGES = {
