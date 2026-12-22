@@ -57,9 +57,26 @@ try {
     $versionFile = Join-Path $installDir 'version.txt'
     if ((Get-Content $versionFile -Raw).Trim() -ne $previous) { throw 'Previous release did not install' }
     $checks.previousVersion = $true
+    $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+    $dumpbin = & $vswhere -latest -products '*' -find 'VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe' | Select-Object -First 1
+    if ($dumpbin) {
+        $deps = & $dumpbin /dependents $exe | Where-Object { $_ -match '^\s*[\w.-]+\.dll\s*$' } | ForEach-Object { $_.Trim() }
+        foreach ($name in $deps) {
+            $local = Test-Path (Join-Path $installDir $name)
+            $system = Test-Path (Join-Path $env:SystemRoot "System32\$name")
+            if (!$system -and $name -notmatch '^(api|ext)-ms-') { Write-Host "Dependency $name app=$local system=$system" }
+        }
+        Write-Host "Imported libraries $($deps.Count)"
+    }
+    Get-ChildItem $installDir -File -Filter '*.dll' | ForEach-Object { Write-Host "Packaged $($_.Name)" }
     $stage = 'in-app-update'
     node (Join-Path $PSScriptRoot 'upgrade.mjs') $exe $package.FullName $previous $metadata.versions.app $evidence $capture
-    if ($LASTEXITCODE) { throw 'In-app update or automatic restart failed. See upgrade.json.' }
+    if ($LASTEXITCODE) {
+        Get-WinEvent -FilterHashtable @{LogName='Application';StartTime=(Get-Date).AddMinutes(-4)} -ErrorAction SilentlyContinue |
+          Where-Object { $_.Message -match 'kaminide-gpui' } | ForEach-Object {
+              [regex]::Matches($_.Message, '(?i)[\w.-]{1,90}\.dll\b') | ForEach-Object { Write-Host "Startup event library $($_.Value)" }
+          }
+        throw 'In-app update or automatic restart failed. See upgrade.json.' }
     # The self-updater starts a detached process. Bind keyboard input to the
     # process that served the authenticated candidate ping after restart.
     $listeners = @(Get-NetTCPConnection -State Listen -LocalAddress '127.0.0.1' -LocalPort ([int]$env:KAMIN_PROBE_PORT))
