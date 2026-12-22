@@ -314,9 +314,7 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
     try {
       const signal = AbortSignal.any([stopped.signal, c.req.raw.signal, disconnected.signal])
       const reason = await hooks.before((tool, input, why) => askForHook(session!, tool, input, why, signal))
-      if (reason) return reason
-      if (stopped.signal.aborted || c.req.raw.signal.aborted || session?.teardown)
-        return 'Tool cancelled before execution.'
+      return reason || (signal.aborted || session?.teardown ? 'Tool cancelled before execution.' : undefined)
     } finally {
       untrack()
     }
