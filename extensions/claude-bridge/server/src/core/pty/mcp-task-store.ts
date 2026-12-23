@@ -702,7 +702,7 @@ export class McpTaskStore {
         task.status !== 'working' ||
         !task.delivered ||
         task.cancelRequested ||
-        !(this.now() < taskDeadline(task))
+        !(this.now() < taskDeadline(task, this.now()))
       )
         return
       return { toolName: task.toolName, input: includeInput ? structuredClone(task.input) : undefined }
