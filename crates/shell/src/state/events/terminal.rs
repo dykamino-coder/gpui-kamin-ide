@@ -13,7 +13,8 @@ impl RootView {
     /// Терминал: профили, ввод, скролл, меню профилей, закрытие вкладок.
     pub(crate) fn apply_terminal(&mut self, event: ShellEvent, cx: &mut Context<Self>) {
         match event {
-            ShellEvent::Term(TermEvent::TermWakeup) => {} // кадр заказывает насос (`frame_need`)
+            // Кадр заказывает насос (`frame_need`).
+            ShellEvent::Term(TermEvent::TermWakeup) => self.term_find_recount(cx),
             ShellEvent::Term(TermEvent::TermExited { id, code }) => self.terminal_exited(id, code),
             ShellEvent::Term(TermEvent::TermRestart) => self.restart_terminal(),
             ShellEvent::Term(TermEvent::TermClipboard(text)) => {
@@ -67,6 +68,7 @@ impl RootView {
             }
             ShellEvent::Term(TermEvent::TermSelect(i)) if i < self.term.terminals.len() => {
                 self.term.term_active = i;
+                self.term_find_recount(cx);
             }
             ShellEvent::Term(TermEvent::TermClose(i)) => {
                 self.close_terminal(i);

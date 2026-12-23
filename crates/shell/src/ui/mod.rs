@@ -92,6 +92,8 @@ pub mod status_bar;
 pub mod status_update_pill;
 pub mod sticky_scroll;
 pub mod term_canvas;
+pub mod term_find;
+pub mod term_scrollbar;
 pub mod term_exit;
 pub mod term_shell_menu;
 pub mod term_tab;

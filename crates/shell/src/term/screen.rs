@@ -47,6 +47,8 @@ pub struct Row {
     pub spans: Vec<Span>,
     /// Выделенные ячейки, `начало..конец`.
     pub selected: Option<(usize, usize)>,
+    /// Совпадения поиска, `начало..конец`.
+    pub found: Vec<(usize, usize)>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -86,6 +88,7 @@ pub fn capture<T: EventListener>(term: &Term<T>, ink: &Ink) -> Screen {
             Row {
                 spans: spans(cells, ink, term.colors()),
                 selected,
+                found: Vec::new(),
             }
         })
         .collect();
