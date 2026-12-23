@@ -10267,6 +10267,34 @@ var init_commands = __esm({
   }
 });
 
+// ../packages/host/main/mcp/tools/output-filter.ts
+function filterLines(text5, pattern) {
+  let regex;
+  try {
+    regex = new RegExp(pattern);
+  } catch {
+    return { text: text5, note: "The filter is not a valid regular expression: all lines are shown." };
+  }
+  try {
+    const kept2 = import_node_vm.default.runInNewContext(
+      "text.split('\\n').filter((line) => regex.test(line)).join('\\n')",
+      { text: text5, regex },
+      { timeout: TIME_LIMIT_MS }
+    );
+    return { text: kept2 };
+  } catch {
+    return { text: text5, note: "The filter took too long on this output and was stopped: all lines are shown." };
+  }
+}
+var import_node_vm, TIME_LIMIT_MS;
+var init_output_filter = __esm({
+  "../packages/host/main/mcp/tools/output-filter.ts"() {
+    "use strict";
+    import_node_vm = __toESM(require("node:vm"), 1);
+    TIME_LIMIT_MS = 1e3;
+  }
+});
+
 // ../packages/host/main/mcp/tools/shell-background-id.ts
 function backgroundShellId(input) {
   const raw = input.bash_id ?? input.shell_id ?? input.id;
@@ -11220,19 +11248,16 @@ async function readBackgroundOutput(input, context3) {
   let newStdout = stdoutPart.fresh;
   const newStderr = stderrPart.fresh;
   const filter = typeof input.filter === "string" ? input.filter : null;
-  if (filter && newStdout) {
-    try {
-      const re = new RegExp(filter);
-      newStdout = newStdout.split("\n").filter((line) => re.test(line)).join("\n");
-    } catch {
-    }
-  }
+  const filtered = filter && newStdout ? filterLines(newStdout, filter) : void 0;
+  if (filtered) newStdout = filtered.text;
   const parts = [`Status: ${shellStatus(out)}`];
   if (out.pipesOpen) parts.push("\nOutput pipes stayed open after exit. A descendant may still be running.");
   const lostNote = (stream, lost) => `
 [${lost} characters of ${stream} were dropped before this read: only the last ${BG_OUTPUT_CAP} are kept]`;
   if (stdoutPart.lost) parts.push(lostNote("stdout", stdoutPart.lost));
   if (stderrPart.lost) parts.push(lostNote("stderr", stderrPart.lost));
+  if (filtered?.note) parts.push(`
+[${filtered.note}]`);
   if (newStdout) parts.push(`
 <stdout>
 ${newStdout}
@@ -11324,6 +11349,7 @@ var init_shell = __esm({
     "use strict";
     init_commands();
     init_shell_limits();
+    init_output_filter();
     init_shell_background_id();
     init_shell_output_tail();
     init_shell_foreground();
@@ -22249,6 +22275,11 @@ function needsLinearRegex(pattern) {
   }
   return false;
 }
+function longestTestedLine(pattern) {
+  const bare = pattern.replace(/\\./gu, "x").replace(/\[[^\]]*\]/gu, "x");
+  const open = bare.match(/[*+]|\{\d+,\}|\{\d*,?\d{3,}\}/gu)?.length ?? 0;
+  return [Infinity, 16384, 1024][open] ?? 256;
+}
 function lineMatcher(pattern, caseInsensitive) {
   const src = translateRustRegex(pattern);
   if (src === null) return null;
@@ -22370,6 +22401,7 @@ function searchFile(o, re, file, withName, search) {
     const line = text5.slice(start, end < 0 ? text5.length : end);
     start = end < 0 ? text5.length : end + 1;
     if ((number++ & 1023) === 0 && performance.now() > search.deadline) throw new WalkBudgetExceeded("time");
+    if (line.length > search.longestLine) throw new WalkAbort();
     if (!re.test(line)) continue;
     if (!exact) throw new WalkAbort();
     count++;
@@ -22415,6 +22447,7 @@ function localGrep(o, budget = defaultBudget()) {
     bytes: budget.bytes,
     recordsLeft: o.contentLimit || Infinity,
     wholeText: filesOnly && literal,
+    longestLine: longestTestedLine(o.pattern),
     emitFile(file, mtime) {
       if (!newest) return search.emit(file + "\n");
       remaining -= Buffer.byteLength(file) + 1;
