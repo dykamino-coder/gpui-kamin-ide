@@ -134,7 +134,7 @@ export function hasManifest(dir: string): boolean {
  *  of several engines: Bridge names it after the chat (planSwitch), while any
  *  other chat's directory is named before its engine chooses the chat's id. */
 export function isConversationDir(dir: string, id: string): boolean {
-  return dir.endsWith(id)
+  return dir.endsWith(id) || hasManifest(dir)
 }
 /** The manifest's structure, segments' engines not yet read. */
 function readManifestFile(dir: string): ConversationManifest | null {
