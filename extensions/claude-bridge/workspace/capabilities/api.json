@@ -607,6 +607,17 @@
     }
   },
   {
+    "id": "api:pluginCompatibility",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "invoke:plugins:compatibility"
+    ],
+    "sources": {
+      "packages/contracts/api-plugins.ts": 1
+    }
+  },
+  {
     "id": "api:getPluginContents",
     "status": "supported-in-browser-host",
     "provider": "routes",
@@ -1793,6 +1804,17 @@
     ],
     "sources": {
       "packages/contracts/api-hooks.ts": 1
+    }
+  },
+  {
+    "id": "api:onPluginCompatibilityChanged",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "event:plugins:compatibility-changed"
+    ],
+    "sources": {
+      "packages/contracts/api-plugins.ts": 1
     }
   },
   {

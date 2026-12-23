@@ -23,6 +23,7 @@
     "./antigravity-chat-commands": "./antigravity-chat-commands.ts",
     "./api-app": "./api-app.ts",
     "./plugin-compatibility": "./plugin-compatibility.ts",
+    "./server-unreachable": "./server-unreachable.ts",
     "./api-prompts": "./api-prompts.ts",
     "./attention": "./attention.ts",
     "./attachment-formats": "./attachment-formats.ts",

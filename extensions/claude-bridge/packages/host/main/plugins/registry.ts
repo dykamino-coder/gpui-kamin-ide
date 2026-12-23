@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { PluginCatalog } from './catalog'
 import { cacheParent, ownedCache } from './cache-paths'
 import { installedPluginsFile } from './installed'
+import { pluginStateChanged } from './plugin-state'
 import { readJsonObject, writeJsonAtomic } from '../json-settings'
 
 const skip = new Set(['node_modules', '.git', '__pycache__', '.venv'])
@@ -160,7 +161,10 @@ let tail = Promise.resolve()
 export function changePlugins<T>(run: (registry: PluginRegistry) => Promise<T>): Promise<T> {
   const result = tail.then(async () => {
     const registry = new PluginRegistry()
-    try { return await run(registry) } finally { await registry.discard() }
+    try { return await run(registry) } finally {
+      await registry.discard()
+      pluginStateChanged('changed')
+    }
   })
   tail = result.then(() => {}, () => {})
   return result
