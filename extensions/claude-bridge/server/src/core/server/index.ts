@@ -9,7 +9,6 @@ import path from 'path'
 import { handleHealth } from './handlers'
 import { handleMcpRequest, handleMcpGet, handleMcpDelete } from '../pty/mcp-http-handler'
 import { createDashboardRoutes } from '../dashboard/routes'
-import { createOtelRoutes } from '../telemetry/otlp-receiver'
 import { createTestRoutes } from '../test-api/routes'
 import { createSyncApi } from '../sync/snapshot-removal'
 import { createHooksRoutes } from '../hooks/routes'
@@ -75,9 +74,6 @@ export function createApp() {
   app.post('/mcp/:sessionId', handleMcpRequest)
   app.get('/mcp/:sessionId', handleMcpGet)
   app.delete('/mcp/:sessionId', handleMcpDelete)
-
-  // OTel OTLP receiver — Claude Code CLI sends metrics and logs here
-  app.route('/otel', createOtelRoutes())
 
   // Test API — for testing MCP/elicitation without real Claude CLI
   if (process.env.NODE_ENV !== 'production') {

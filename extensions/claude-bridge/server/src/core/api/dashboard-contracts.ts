@@ -243,7 +243,7 @@ export const dashboardContracts: Contract[] = [
   d(
     'GET',
     '/stats',
-    'Telemetry statistics and live sessions',
+    'Usage statistics and live sessions',
     z.object({
       requests: s.num,
       errors: s.num,
@@ -256,9 +256,6 @@ export const dashboardContracts: Contract[] = [
       userModelTokens: s.object,
       requestLog: z.array(s.requestLog),
       lastRequestTimes: z.record(s.str, s.str),
-      tokenUsage: s.object,
-      cost: s.object,
-      metrics: s.object,
       sessions: z.array(s.object),
     }),
     admin,
@@ -315,11 +312,6 @@ export const dashboardContracts: Contract[] = [
   d('GET', '/user-chat/:userName', 'Export user messages', z.array(s.requestLog), {
     query: z.object({ limit: s.integerQuery.optional() }),
   }),
-  d('GET', '/requests', 'Recent telemetry request log', z.array(s.requestLog), {
-    ...admin,
-    query: s.pageQuery.extend({ userName: s.str.optional(), status: s.str.optional(), endpoint: s.str.optional() }),
-    description: 'Unsupported filters are rejected by the handler rather than silently ignored.',
-  }),
   d('DELETE', '/requests', 'Clear all request history', s.ok, admin),
   d(
     'DELETE',
@@ -328,8 +320,6 @@ export const dashboardContracts: Contract[] = [
     s.ok.extend({ deleted: s.num, events: s.num, metrics: s.num, legacy: s.num }),
     { query: z.object({ userName: s.str, status: s.str.optional(), endpoint: s.str.optional() }) },
   ),
-  d('GET', '/requests/:id', 'Request log detail', s.requestLog, admin),
-  d('DELETE', '/requests/:id', 'Delete one request log entry', s.ok, admin),
   d(
     'GET',
     '/errors/count',

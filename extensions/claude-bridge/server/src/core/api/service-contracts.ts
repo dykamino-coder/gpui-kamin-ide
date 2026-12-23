@@ -65,16 +65,6 @@ export const serviceContracts: Contract[] = [
         'MCP JSON-RPC 2.0 session transport. POST carries request/notification or batch; GET opens SSE; DELETE closes transport. Session ownership and protocol validation remain in the MCP handler.',
     }),
   ),
-  op('POST', '/otel/v1/metrics', 'Receive OTLP JSON metrics', z.object({}), {
-    tag: 'Telemetry',
-    security: [],
-    body: z.object({ resourceMetrics: z.array(s.object) }),
-  }),
-  op('POST', '/otel/v1/logs', 'Receive OTLP JSON logs', z.object({}), {
-    tag: 'Telemetry',
-    security: [],
-    body: z.object({ resourceLogs: z.array(s.object) }),
-  }),
   op(
     'GET',
     '/api/sync/:tokenId/reload-diagnostics',

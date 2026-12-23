@@ -2,12 +2,10 @@ import { useEffect, useState } from 'preact/compat'
 import { signal } from '@preact/signals'
 import { StatusCard } from './components/dashboard/StatusCard'
 import { formatDiskSize, storageItems } from './components/dashboard/chat-disk'
-import { ErrorLog } from './components/errors/ErrorLog'
 import { TokenSessionsList, TokensStatsGrid } from './components/dashboard/StatsCard'
 import { selectedTokenId, selectTokenId } from './signals/ui'
 import { Modal } from './components/shared'
 import { serverHealth, serverStats, serverStatus, isConnected, ptySessions, feedWireRefusal } from './signals/server'
-import { errorLog, clearErrors } from './signals/requests'
 import { api } from './services/api-client'
 import { wsClient } from './services/ws-client'
 import { createPoll, pollAge, type PollState } from './services/dashboard-poll'
@@ -23,7 +21,6 @@ import styles from './SingleDashboard.module.css'
 
 const showHealthModal = signal(false)
 const showResponseModal = signal(false)
-const showErrorsModal = signal(false)
 const selectedTokenSessionCount = signal<number | null>(null)
 
 function SelectedTokenModal() {
@@ -295,24 +292,6 @@ export function SingleDashboard() {
         >
           {health?.testResponse || health?.error || '—'}
         </pre>
-      </Modal>
-
-      {/* Errors Modal */}
-      <Modal
-        isOpen={showErrorsModal.value}
-        onClose={() => {
-          showErrorsModal.value = false
-        }}
-        title={`Errors (${errorLog.value.length})`}
-        size="lg"
-      >
-        <ErrorLog
-          errors={errorLog.value}
-          onClear={() => {
-            clearErrors()
-            showErrorsModal.value = false
-          }}
-        />
       </Modal>
 
       {/* Health Check Modal */}
