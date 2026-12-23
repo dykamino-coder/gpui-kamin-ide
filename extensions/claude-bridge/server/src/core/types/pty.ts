@@ -125,6 +125,8 @@ export interface PtySession {
     dispose(): void
     /** The client has drawn console output up to this `total` of the current connection. */
     taken(total: unknown): void
+    /** Keeps the output back from the client; off sends what was kept. */
+    hold(on: boolean): void
   }
   /** ms timestamp of the last client `session:resize`. A visible KaminIDE
    *  console heartbeats a resize every ~5s; silence ⇒ nobody's watching this
