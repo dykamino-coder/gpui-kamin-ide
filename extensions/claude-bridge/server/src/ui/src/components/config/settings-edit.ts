@@ -1,7 +1,7 @@
 import type { ProxySettings } from '../../services/api-client'
 
 const network = ['httpProxy', 'httpsProxy', 'noProxy', 'caCert'] as const
-const editable = [...network, 'logLevel', 'maxRequests'] as const
+const editable = [...network, 'githubReleasesMirror', 'logLevel', 'maxRequests'] as const
 
 export function networkChanged(before: ProxySettings, after: ProxySettings): boolean {
   return network.some((key) => before[key] !== after[key])
