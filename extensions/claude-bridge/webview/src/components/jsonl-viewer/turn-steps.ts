@@ -24,7 +24,7 @@
 // instead of joining the turn of whatever prompt row happens to sit above it.
 
 import type { JsonlEntryData } from '../../types/jsonl'
-import { isPromptRow, isStep, isThinkingOnly, latestTime, members, stepLabel, toolUses, turnTiming } from './turn-step-rows'
+import { isPromptRow, isStep, isSystemRow, isThinkingOnly, latestTime, members, stepLabel, toolUses, turnTiming } from './turn-step-rows'
 import { prettyToolName } from './utils'
 import { serviceCounts } from './service-counts'
 import { workPauses, type WorkPauses } from './turn-work-pauses'
@@ -122,7 +122,7 @@ function foldTurn(rows: readonly JsonlEntryData[], from: number, started: boolea
   const prompted = started && isPromptRow(first)
   const turn = prompted ? name : started ? `unprompted-${name}` : 'continued'
   let timing: ReturnType<typeof turnTiming> | undefined
-  const foldable = (row: JsonlEntryData) => !(options.showSystemLines && row.type === 'system') && isStep(row)
+  const foldable = (row: JsonlEntryData) => isStep(row) && !(options.showSystemLines && isSystemRow(row))
   // Find the last run once. Copying the suffix at every prose break is quadratic.
   let lastStep = rows.length - 1
   while (lastStep >= 0 && !foldable(rows[lastStep]!)) lastStep--

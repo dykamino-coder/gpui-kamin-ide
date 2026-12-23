@@ -1,3 +1,4 @@
+import { useState } from 'preact/hooks'
 import type { JsonlEntryData } from '../../types/jsonl'
 import { conversationContent, conversationRecordKind } from '@kamin/bridge-contracts/conversation-records'
 import { userText } from '@kamin/bridge-contracts/transcript-roles'
@@ -15,6 +16,22 @@ export function ServiceEntry({ entry }: { entry: JsonlEntryData }) {
   if (entry.type === 'system') return <div class="service-entry"><SystemEntry entry={entry} /></div>
   if (kind === 'teammate') return <div class="service-entry"><TeammateEntry entry={entry} /></div>
   const content = conversationContent(entry)
-  const text = userText(content).trim() || JSON.stringify(entry.attachment ?? content ?? entry, null, 2)
-  return <div class="service-entry"><pre>{text}</pre></div>
+  const text = userText(content).trim()
+  if (text) return <div class="service-entry"><pre>{text}</pre></div>
+  return <ServiceData entry={entry} data={entry.attachment ?? content ?? entry} />
+}
+
+/** A record with no text for a reader is one named line; its data opens on demand. */
+function ServiceData({ entry, data }: { entry: JsonlEntryData; data: unknown }) {
+  const [open, setOpen] = useState(false)
+  const name = String(entry.attachment?.type ?? entry.type).replace(/[_-]+/g, ' ')
+  return (
+    <div class="service-entry">
+      <button class="service-data-toggle" type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <i class={`fas fa-chevron-${open ? 'down' : 'right'}`} aria-hidden="true" />
+        {name.charAt(0).toUpperCase() + name.slice(1)}
+      </button>
+      {open && <pre>{JSON.stringify(data, null, 2)}</pre>}
+    </div>
+  )
 }
