@@ -49,6 +49,7 @@
     "./conversation-messages": "./conversation-messages.ts",
     "./conversation-records": "./conversation-records.ts",
     "./cost-window": "./cost-window.ts",
+    "./download-mirror": "./download-mirror.ts",
     "./dashboard-wire": "./dashboard-wire.ts",
     "./dashboard-engines": "./dashboard-engines.ts",
     "./engine-account": "./engine-account.ts",

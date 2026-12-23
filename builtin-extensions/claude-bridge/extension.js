@@ -11618,6 +11618,18 @@ var init_publication_budget = __esm({
   }
 });
 
+// ../packages/host/sync-namespace.ts
+function tokenHash(token) {
+  return (0, import_node_crypto8.createHash)("sha256").update(token).digest("hex").slice(0, 16);
+}
+var import_node_crypto8;
+var init_sync_namespace = __esm({
+  "../packages/host/sync-namespace.ts"() {
+    "use strict";
+    import_node_crypto8 = require("node:crypto");
+  }
+});
+
 // ../packages/host/main/utils/working-directory.ts
 function isDirectory(candidate) {
   try {
@@ -49311,6 +49323,29 @@ var init_oauth_resource = __esm({
   }
 });
 
+// ../packages/contracts/download-mirror.ts
+function githubReleaseBase(value2) {
+  if (value2 === null) return null;
+  const invalid2 = () => new Error("Use an HTTPS base URL without credentials, query, fragment or relative paths.");
+  if (typeof value2 !== "string") throw invalid2();
+  const base = value2.trim();
+  if (!base) return null;
+  if (base.length > 2048 || !/^https:\/\/[a-z0-9.-]+(?::\d{1,5})?(?:\/[a-z0-9._~-]+)*\/?$/i.test(base) || base.split("/").some((part) => part === "." || part === "..")) throw invalid2();
+  try {
+    const url = new URL(base);
+    if (url.hostname.split(".").some((label) => !label || label.startsWith("-") || label.endsWith("-"))) throw invalid2();
+    if (!url.pathname.endsWith("/")) url.pathname += "/";
+    return url.href;
+  } catch {
+    throw invalid2();
+  }
+}
+var init_download_mirror = __esm({
+  "../packages/contracts/download-mirror.ts"() {
+    "use strict";
+  }
+});
+
 // ../packages/host/main/mcp/transports/github-release.ts
 function githubProxy(env4) {
   return {
@@ -49333,7 +49368,7 @@ function downloadAgent(proxyEnv) {
 }
 function request(url, agent, signal) {
   return new Promise((resolve2, reject) => {
-    import_node_https2.default.get(url, { agent, signal, headers: { "User-Agent": "KaminIDE" } }, resolve2).once("error", reject);
+    import_node_https2.default.get(url, { agent, signal, rejectUnauthorized: true, headers: { "User-Agent": "KaminIDE" } }, resolve2).once("error", reject);
   });
 }
 function diagnostic(host, error, signal) {
@@ -49342,20 +49377,21 @@ function diagnostic(host, error, signal) {
   const reason = signal.aborted ? "timed out" : code && allowed.test(code) ? code : "network error";
   return new DownloadError(`GitHub MCP download failed at ${host} (${reason}). Check HTTPS access from this PC and the proxy settings.`);
 }
-async function downloadGithubArchive(arch, proxy = githubProxy()) {
+async function downloadGithubArchive(arch, proxy = githubProxy(), mirror = null) {
   try {
-    return await fetchArchive(arch, proxy);
+    return await fetchArchive(arch, proxy, githubReleaseBase(mirror));
   } catch (error) {
     const message = error instanceof DownloadError ? error.message : "GitHub MCP download failed.";
     console.warn("[github-mcp]", message);
     throw new Error(message);
   }
 }
-async function fetchArchive(arch, proxy) {
+async function fetchArchive(arch, proxy, mirror) {
   const asset = releases[arch];
   const agent = downloadAgent(proxy);
   const signal = AbortSignal.timeout(9e4);
-  let url = new URL("https://github.com/github/github-mcp-server/releases/download/v" + githubVersion + "/" + asset.file);
+  const path94 = "github/github-mcp-server/releases/download/v" + githubVersion + "/" + asset.file;
+  let url = new URL(path94, mirror ?? "https://github.com/");
   try {
     for (let hop = 0; hop < 4; hop++) {
       const res = await request(url, agent, signal).catch((error) => {
@@ -49364,6 +49400,7 @@ async function fetchArchive(arch, proxy) {
       try {
         const status = res.statusCode ?? 0;
         if ([301, 302, 303, 307, 308].includes(status)) {
+          if (mirror) throw new DownloadError("The GitHub release mirror must serve the archive without redirects.");
           const location = res.headers.location;
           const next = location && URL.canParse(location, url.href) ? new URL(location, url) : null;
           if (!next || next.protocol !== "https:" || next.username || next.password || next.port || !["github.com", "release-assets.githubusercontent.com"].includes(next.hostname))
@@ -49408,6 +49445,7 @@ var init_github_release = __esm({
     import_node_crypto21 = require("node:crypto");
     import_node_http2 = __toESM(require("node:http"), 1);
     import_node_https2 = __toESM(require("node:https"), 1);
+    init_download_mirror();
     githubVersion = "2.4.1";
     releases = {
       arm64: {
@@ -49461,11 +49499,11 @@ function githubExecutable(zip) {
   }
   throw new Error("GitHub MCP executable missing or damaged");
 }
-async function install(proxy) {
+async function install(proxy, mirror) {
   const arch = process.arch;
   if (process.platform !== "win32" || arch !== "x64" && arch !== "arm64" && arch !== "ia32")
     throw new Error("The GitHub MCP preset requires Windows x64, ARM64 or x86");
-  const image = githubExecutable(await downloadGithubArchive(arch, proxy));
+  const image = githubExecutable(await downloadGithubArchive(arch, proxy, mirror));
   const directory = bridgeStatePath("connectors", "github", githubVersion, arch);
   await import_promises26.default.mkdir(directory, { recursive: true });
   const target = import_node_path55.default.join(directory, executable);
@@ -49483,17 +49521,17 @@ async function install(proxy) {
   }
   return target;
 }
-function installGitHubMcp(env4) {
+function installGitHubMcp(env4, mirror = null) {
   const proxy = githubProxy(env4);
   if (pending5) {
-    if (pending5.proxy.HTTPS_PROXY !== proxy.HTTPS_PROXY || pending5.proxy.NO_PROXY !== proxy.NO_PROXY)
-      return Promise.reject(new Error("A GitHub installation with different proxy settings is in progress. Retry when it finishes."));
+    if (pending5.mirror !== mirror || pending5.proxy.HTTPS_PROXY !== proxy.HTTPS_PROXY || pending5.proxy.NO_PROXY !== proxy.NO_PROXY)
+      return Promise.reject(new Error("A GitHub installation with different proxy or mirror settings is in progress. Retry when it finishes."));
     return pending5.result;
   }
-  const result = install(proxy).finally(() => {
+  const result = install(proxy, mirror).finally(() => {
     pending5 = void 0;
   });
-  pending5 = { proxy, result };
+  pending5 = { proxy, mirror, result };
   return result;
 }
 var import_node_crypto22, import_promises26, import_node_path55, import_node_zlib, executable, pending5;
@@ -49507,6 +49545,33 @@ var init_github_preset = __esm({
     init_bridge_state();
     init_github_release();
     executable = "github-mcp-server.exe";
+  }
+});
+
+// ../packages/host/main/mcp/download-mirrors.ts
+var download_mirrors_exports = {};
+__export(download_mirrors_exports, {
+  readGitHubMirror: () => readGitHubMirror
+});
+async function readGitHubMirror(serverUrl, token) {
+  if (!serverUrl && !token) return null;
+  try {
+    if (serverUrl && token) {
+      const api = new BridgeHttp(bridgeHttpBase(serverUrl), token, { pinned: true, maxBytes: 8192 });
+      const { status, data } = await api.request("/api/sync/" + tokenHash(token) + "/download-mirrors");
+      if (status === 200 && data && typeof data === "object" && "githubReleasesMirror" in data)
+        return githubReleaseBase(data.githubReleasesMirror);
+    }
+  } catch {
+  }
+  throw new Error("Cannot read GitHub download settings. Check your connection and update Bridge before retrying.");
+}
+var init_download_mirrors = __esm({
+  "../packages/host/main/mcp/download-mirrors.ts"() {
+    "use strict";
+    init_http2();
+    init_download_mirror();
+    init_sync_namespace();
   }
 });
 
@@ -49701,7 +49766,7 @@ function startCallbackServer(port, expectedState, signal) {
       codeResolve = res;
       codeReject = rej;
     });
-    const server = (0, import_http7.createServer)((req, res) => {
+    const server = (0, import_http8.createServer)((req, res) => {
       try {
         if (!req.url || !req.url.startsWith("/callback")) {
           res.writeHead(404).end("Not found");
@@ -49770,11 +49835,11 @@ function renderCallbackHtml(message) {
 h1{margin:0 0 8px;font-size:18px}p{margin:0;color:#a6adc8;font-size:14px}</style>
 </head><body><div class="card"><h1>Open Claude Bridge</h1><p>${safe}</p></div></body></html>`;
 }
-var import_http7, import_crypto7;
+var import_http8, import_crypto7;
 var init_oauth_flow = __esm({
   "../packages/host/main/mcp/oauth-flow.ts"() {
     "use strict";
-    import_http7 = require("http");
+    import_http8 = require("http");
     import_crypto7 = require("crypto");
     init_oauth_resource();
   }
@@ -51863,7 +51928,7 @@ var SubmissionLedger = class {
     for (const item of [...this.pending.values()]) {
       if (this.ready.has(item.id) || item.retryable) continue;
       if (this.confirmed.has(item.id)) {
-        if (sameSession || item.state !== "queued" || item.committed || item.uuid) continue;
+        if (sameSession || item.committed || item.uuid) continue;
         this.confirmed.delete(item.id);
       }
       if (sameSession) {
@@ -57753,6 +57818,44 @@ function createHandlerCtx(host) {
   };
 }
 
+// ../packages/client/host/open-turn.ts
+var OpenTurn = class {
+  session = null;
+  working = false;
+  /** When another session took the place of the one that worked, and when that one's socket dropped. */
+  cut = null;
+  get open() {
+    return this.working || !!this.cut && (this.cut.droppedAt ?? Date.now()) - this.cut.at < STABLE_RESET_MS;
+  }
+  receive(msg) {
+    const from = typeof msg.sessionId === "string" ? msg.sessionId : this.session;
+    if (msg.type === "session:restarted") {
+      this.session = from;
+      this.end();
+    } else if (msg.type === "session:created" || msg.type === "session:started") this.answeredBy(from);
+    else if (msg.type === "session:activity" && typeof msg.isWorking === "boolean") {
+      this.answeredBy(from);
+      if (msg.hibernation === "asleep") this.end();
+      else this.working = msg.isWorking;
+    }
+  }
+  /** The socket closed without this side asking. */
+  dropped() {
+    if (this.cut && this.cut.droppedAt === null) this.cut.droppedAt = Date.now();
+  }
+  answeredBy(session) {
+    if (session === this.session) return;
+    if (this.session !== null && this.open) this.cut = { at: Date.now(), droppedAt: null };
+    else this.cut = null;
+    this.session = session;
+    this.working = false;
+  }
+  end() {
+    this.working = false;
+    this.cut = null;
+  }
+};
+
 // ../packages/client/host/tab-hooks.ts
 var TabHooks = class {
   /** The registered engines as the server last described them (agent:preferences). */
@@ -58030,7 +58133,7 @@ var SessionTab = class {
   idleTracker;
   activity = new SessionActivity();
   hibernating = false;
-  turnRunning = false;
+  turn = new OpenTurn();
   permissionManager;
   tabId;
   get lastEffort() {
@@ -58140,7 +58243,7 @@ var SessionTab = class {
       opened: (sock) => (this.ports.opened?.(sock, this.tabId), this.socketOpened(sock)),
       start: (sock) => void this.startSession(sock),
       dispatch: (msg) => this.dispatchMessage(msg),
-      socketClosed: () => this.history.download.dispose(),
+      socketClosed: () => (this.turn.dropped(), this.history.download.dispose()),
       disconnected: () => this.setState({ status: "disconnected" }),
       peerClosed: (code, reason) => this.setState(peerClosedState(code, reason, this.state)),
       retrying: (plan) => this.setState(retryingState(plan, this.state)),
@@ -58213,7 +58316,7 @@ var SessionTab = class {
   /** The next start only shows the chat (startAsleep); the user's act or a started session ends it. */
   openToRead = false;
   nothingWaits() {
-    return !this.turnRunning && this.desk.idle && !this.pendingMcpCalls.size && !this.tabEngine.unsent && !this.permissionPending() && !this.ports.shells.snapshot(this.tabId, this.mcpTaskOwner).some((shell2) => shell2.running);
+    return !this.turn.open && this.desk.idle && !this.pendingMcpCalls.size && !this.tabEngine.unsent && !this.permissionPending() && !this.ports.shells.snapshot(this.tabId, this.mcpTaskOwner).some((shell2) => shell2.running);
   }
   noteNotRunning() {
     if (this.mayStayAsleep()) {
@@ -58601,7 +58704,7 @@ var SessionTab = class {
       this.mcpTaskOwner = msg.mcpTaskOwner;
     }
     if (msg.type === "session:activity" && msg.hibernation) this.hibernating = msg.hibernation !== "awake";
-    if (msg.type === "session:activity" && typeof msg.isWorking === "boolean") this.turnRunning = msg.isWorking;
+    this.turn.receive(msg);
     if (msg.type === "commands:request") {
       this.commandReporter.report(true);
       return;
@@ -59777,12 +59880,7 @@ var import_os5 = __toESM(require("os"), 1);
 // ../packages/host/main/sync/sync-publication.ts
 init_http2();
 init_publication_budget();
-
-// ../packages/host/sync-namespace.ts
-var import_node_crypto8 = require("node:crypto");
-function tokenHash(token) {
-  return (0, import_node_crypto8.createHash)("sha256").update(token).digest("hex").slice(0, 16);
-}
+init_sync_namespace();
 
 // ../packages/host/main/sync/home-sync.ts
 var import_node_fs18 = __toESM(require("node:fs"), 1);
@@ -60989,6 +61087,7 @@ var TabManager = class {
 // ../packages/host/main/config/store.ts
 var import_fs7 = __toESM(require("fs"), 1);
 var import_path9 = __toESM(require("path"), 1);
+init_sync_namespace();
 var defaults = { serverUrl: "ws://localhost:3456", token: "" };
 var withoutCount = ({ messageCount: _, ...entry }) => entry;
 var notificationsDefaults = { backgroundToasts: true };
@@ -65673,7 +65772,17 @@ function registerMcpIPC(ctx) {
     if (!manager) return null;
     if (config.type === "stdio" && config.command === "kamin:github-mcp-server") {
       const { installGitHubMcp: installGitHubMcp2 } = await Promise.resolve().then(() => (init_github_preset(), github_preset_exports));
-      const command = await installGitHubMcp2(config.env);
+      const { readGitHubMirror: readGitHubMirror2 } = await Promise.resolve().then(() => (init_download_mirrors(), download_mirrors_exports));
+      const { serverUrl, token } = ctx.config() ?? {};
+      const checkConnection = () => {
+        const current2 = ctx.config();
+        if (serverUrl !== current2?.serverUrl || token !== current2?.token)
+          throw new Error("Bridge connection changed. Please retry.");
+      };
+      const mirror = await readGitHubMirror2(serverUrl, token);
+      checkConnection();
+      const command = await installGitHubMcp2(config.env, mirror);
+      checkConnection();
       if (manager !== mgr()) throw new Error("Connector manager restarted. Please retry.");
       return manager.addInstalledPreset({ ...config, command });
     }
@@ -66733,6 +66842,7 @@ function explainServerError(httpBase, error) {
 }
 
 // ../packages/host/main/plugins/compatibility-report.ts
+init_sync_namespace();
 var FOLDERS = 4;
 var UNASKED_MS = 10 * 6e4;
 var failed = (error) => ({ report: null, waiting: [], error });
@@ -71898,6 +72008,7 @@ var BridgeHost = class {
     };
     registerHooksIPC({ configStore: this.configStore, getProjectPaths });
     registerMcpIPC({
+      config: () => this.configStore.get(),
       getMcpServerManager: () => this.mcpManager,
       openUrlInBrowser: async (url) => {
         if (await vscode5.env.openExternal(vscode5.Uri.parse(url)) === false) throw new Error("Authorization page was not opened");

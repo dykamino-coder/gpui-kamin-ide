@@ -12,6 +12,16 @@ const base = {
 const newer = { ...base, httpsProxy: 'http://other.example:8080' }
 
 describe('Configuration edits', () => {
+  it('saves and clears the mirror independently of proxy restarts and detects concurrent edits', () => {
+    const changed = { ...base, githubReleasesMirror: 'https://mirror.example/' }
+    const clear = changedSettings(changed, { ...changed, githubReleasesMirror: null })
+    expect(clear).toEqual({ githubReleasesMirror: null })
+    expect(changedSettings(base, changed)).toEqual({ githubReleasesMirror: changed.githubReleasesMirror })
+    expect(networkChanged(base, changed)).toBe(false)
+    expect(hasConflict(changed, base, clear)).toBe(true)
+    expect(hasConflict(base, changed, { logLevel: 'debug' })).toBe(false)
+  })
+
   it('preserves a proxy saved in a different tab when only the log level is edited', () => {
     const changes = changedSettings(base, { ...base, logLevel: 'info', sessionCache: false })
     expect(changes).toEqual({ logLevel: 'info' })
