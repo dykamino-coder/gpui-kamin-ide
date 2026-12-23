@@ -54,6 +54,7 @@ mod frames;
 mod gpu_mode;
 mod gpu_texture;
 mod handoff;
+pub(crate) mod ime;
 mod input;
 mod key_codes;
 mod keyboard;
