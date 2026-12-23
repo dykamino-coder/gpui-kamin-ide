@@ -78,6 +78,12 @@ jobs:
                 ! "$PUSH_BEFORE" =~ ^0+$ ]]; then
             base_sha="$PUSH_BEFORE"
           fi
+          # A manual run names no base. HEAD^ of a branch that just merged main would
+          # put all of main into the comparison; compare with the fork point instead.
+          if [[ -z "$base_sha" && "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            fork_point="$(git merge-base origin/main HEAD)"
+            if [[ "$fork_point" != "$(git rev-parse HEAD)" ]]; then base_sha="$fork_point"; fi
+          fi
           if [[ -z "$base_sha" ]]; then base_sha="$(git rev-parse HEAD^)"; fi
           echo "base_sha=$base_sha" >> "$GITHUB_OUTPUT"
 
