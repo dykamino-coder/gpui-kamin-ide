@@ -3,7 +3,7 @@
 // Three sources scanned concurrently:
 //   1. Installed plugins: <installPath>/.mcp.json + plugin.json:mcpServers
 //   2. User's Claude config: ~/.claude.json → mcpServers
-//   3. Project-level <cwd>/.mcp.json for every open tab's cwd
+//   3. The open chats' folders: ./project-scope.ts
 //
 // Also exports the `.mcp.json` → ExternalMcpServerConfig parser and the
 // env-var / home / user_config / CLAUDE_PLUGIN_ROOT expansion helpers,
@@ -258,25 +258,58 @@ export async function discoverPluginConfigs(pluginsDir: string): Promise<Externa
   return nested.flat()
 }
 
-/** Scan every registered project root for a `<cwd>/.mcp.json`. */
-export async function discoverProjectConfigs(projectRoots: Iterable<string>): Promise<ExternalMcpServerConfig[]> {
-  const roots = [...projectRoots]
-  const nested = await Promise.all(roots.map(async (root) => {
-    const mcpJson = path.join(root, '.mcp.json')
-    let raw: string
-    try { raw = await fs.promises.readFile(mcpJson, 'utf-8') }
-    catch { return [] }
-    let parsed: any
-    try { parsed = JSON.parse(raw) } catch { return [] }
-    const configs = parseMcpJson(parsed, mcpJson)
-    for (const config of configs) {
-      config.sourceType = 'project'
-      config.projectRoot = root
-      config.description = `From ${path.basename(root)}/.mcp.json`
+/** The connectors as `claude mcp add` writes them into ~/.claude.json. */
+export function configsFromClaudeJson(mcpServers: Record<string, unknown>, sourcePath: string): ExternalMcpServerConfig[] {
+  const collected: ExternalMcpServerConfig[] = []
+  for (const [name, entry] of Object.entries(mcpServers)) {
+    if (typeof entry !== 'object' || entry === null) continue
+    const e = entry as Record<string, any>
+    if (e.disabled === true) continue
+    const serverType = e.type === 'sse' ? 'sse' : e.type === 'http' ? 'http' : e.type === 'ws' ? 'ws' : 'stdio'
+    const config: ExternalMcpServerConfig = {
+      id: randomUUID(),
+      name,
+      type: serverType,
+      enabled: true,
+      autoDiscovered: true,
+      sourcePath: sourcePath,
+      sourceType: 'claude-config',
+      description: `From ${path.basename(sourcePath)}`,
     }
-    return configs
-  }))
-  return nested.flat()
+    if (serverType === 'http' || serverType === 'sse' || serverType === 'ws') {
+      config.url = typeof e.url === 'string' ? resolveEnvVars(e.url) : e.url
+      if (e.headers && typeof e.headers === 'object') {
+        config.headers = {}
+        for (const [k, v] of Object.entries(e.headers)) {
+          config.headers[k] = resolveEnvVars(String(v))
+        }
+      }
+      // Carry OAuth config across restarts. Without this, a server we
+      // already finished DCR for would get re-discovered without its
+      // clientId/secret, the first connect would see no oauth config,
+      // fall through to "OAuth required" even though tokens exist.
+      if (e.oauth && typeof e.oauth === 'object') {
+        const o = e.oauth as Record<string, unknown>
+        if (typeof o.authServerUrl === 'string' && typeof o.clientId === 'string') {
+          config.oauth = {
+            authServerUrl: o.authServerUrl,
+            clientId: o.clientId,
+            ...(typeof o.clientSecret === 'string' ? { clientSecret: o.clientSecret } : {}),
+            ...(typeof o.scope === 'string' ? { scope: o.scope } : {}),
+            ...(typeof o.callbackPort === 'number' ? { callbackPort: o.callbackPort } : {}),
+          }
+        }
+      }
+    } else {
+      config.command = e.command
+      config.args = e.args
+      if (e.env && typeof e.env === 'object') {
+        config.env = e.env
+      }
+    }
+    collected.push(config)
+  }
+  return collected
 }
 
 /** Discover MCP servers from ~/.claude.json mcpServers section (async). */
@@ -295,56 +328,7 @@ export async function discoverFromClaudeJsonAsync(claudeDir: string): Promise<Ex
     let parsed: any
     try { parsed = JSON.parse(r.raw) } catch { continue }
     const mcpServers = parsed.mcpServers
-    if (!mcpServers || typeof mcpServers !== 'object') continue
-
-    for (const [name, entry] of Object.entries(mcpServers)) {
-      if (typeof entry !== 'object' || entry === null) continue
-      const e = entry as Record<string, any>
-      if (e.disabled === true) continue
-      const serverType = e.type === 'sse' ? 'sse' : e.type === 'http' ? 'http' : e.type === 'ws' ? 'ws' : 'stdio'
-      const config: ExternalMcpServerConfig = {
-        id: randomUUID(),
-        name,
-        type: serverType,
-        enabled: true,
-        autoDiscovered: true,
-        sourcePath: r.path,
-        sourceType: 'claude-config',
-        description: `From ${path.basename(r.path)}`,
-      }
-      if (serverType === 'http' || serverType === 'sse' || serverType === 'ws') {
-        config.url = typeof e.url === 'string' ? resolveEnvVars(e.url) : e.url
-        if (e.headers && typeof e.headers === 'object') {
-          config.headers = {}
-          for (const [k, v] of Object.entries(e.headers)) {
-            config.headers[k] = resolveEnvVars(String(v))
-          }
-        }
-        // Carry OAuth config across restarts. Without this, a server we
-        // already finished DCR for would get re-discovered without its
-        // clientId/secret, the first connect would see no oauth config,
-        // fall through to "OAuth required" even though tokens exist.
-        if (e.oauth && typeof e.oauth === 'object') {
-          const o = e.oauth as Record<string, unknown>
-          if (typeof o.authServerUrl === 'string' && typeof o.clientId === 'string') {
-            config.oauth = {
-              authServerUrl: o.authServerUrl,
-              clientId: o.clientId,
-              ...(typeof o.clientSecret === 'string' ? { clientSecret: o.clientSecret } : {}),
-              ...(typeof o.scope === 'string' ? { scope: o.scope } : {}),
-              ...(typeof o.callbackPort === 'number' ? { callbackPort: o.callbackPort } : {}),
-            }
-          }
-        }
-      } else {
-        config.command = e.command
-        config.args = e.args
-        if (e.env && typeof e.env === 'object') {
-          config.env = e.env
-        }
-      }
-      collected.push(config)
-    }
+    if (mcpServers && typeof mcpServers === 'object') collected.push(...configsFromClaudeJson(mcpServers, r.path))
   }
   return collected
 }
