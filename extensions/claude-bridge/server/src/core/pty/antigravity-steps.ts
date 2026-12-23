@@ -203,17 +203,6 @@ export function userRequest(content: string, modeCommands: readonly string[] = [
   return command ? text.slice(command.length + 1) : text
 }
 
-/** A message one agy agent sent another, as the shared peer envelope. agy files
- *  it as a SYSTEM_MESSAGE step with its own header (live agy 1.6.1). */
-export function peerDelivery(type: string, content: string): { from: string; text: string } | null {
-  if (type !== 'SYSTEM_MESSAGE') return null
-  const match =
-    /<SYSTEM_MESSAGE>\n\[Message\] timestamp=\S+ sender=([\w-]+) priority=\S+ content=([\s\S]*?)\n?<\/SYSTEM_MESSAGE>/.exec(
-      content,
-    )
-  return match ? { from: match[1]!, text: `<agent-message from="${match[1]!}">\n${match[2]!}\n</agent-message>` } : null
-}
-
 const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 
 /** Tool call arguments: agy writes each value JSON-encoded ("\"ls\"", "5000",
