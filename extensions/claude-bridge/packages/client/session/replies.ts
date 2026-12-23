@@ -5,9 +5,10 @@
 // speaks these frames. Subagent (sidechain) messages are not the chat's reply.
 import { assistantBlocks, mergeAssistantEntry } from './assistant-parts.js'
 import type { ContentBlock, TranscriptRecord } from './history.js'
+import { isSubagentRecord } from './transcript-roles.js'
 import { SessionActivity } from './session-activity.js'
 import { appendStreamingText, type StreamingTextDelta } from './streaming-delta.js'
-import { Channel, type Unsubscribe } from './util.js'
+import { Channel, keepLatest, type Unsubscribe } from './util.js'
 
 export interface AssistantReply {
   messageId: string
@@ -110,11 +111,11 @@ export class SessionReplies {
   private snapshot(entry: TranscriptRecord | undefined): void {
     const id = entry?.message?.id
     const content = entry?.message?.content
-    if (!entry || !id || entry.isSidechain || (typeof content !== 'string' && !Array.isArray(content))) return
+    if (!entry || !id || isSubagentRecord(entry) || (typeof content !== 'string' && !Array.isArray(content))) return
     const copy = { __streaming: true as const, message: {
       id, content: typeof content === 'string' ? content : content.map(block => ({ ...block })),
     } }
-    keepMessage(this.streaming, id, copy)
+    keepLatest(this.streaming, id, copy, MESSAGE_LIMIT)
     remember(this.streamed, id)
     this.emit(id, copy, false, false)
   }
@@ -128,14 +129,14 @@ export class SessionReplies {
    *  (one per block, the same message id) is joined as each record comes and
    *  reported whole so far; a record seen before (a repeat, a replay) is not new. */
   private commit(record: TranscriptRecord): void {
-    if (record?.type !== 'assistant' || record.isSidechain) return
+    if (record?.type !== 'assistant' || isSubagentRecord(record)) return
     const id = record.message?.id ?? record.uuid
     const key = record.uuid ?? id
     if (!id || !key || this.committed.has(key)) return
     remember(this.committed, key)
     const prior = this.messages.get(id)
     const message = prior ? mergeAssistantEntry(prior, record) : record
-    keepMessage(this.messages, id, message)
+    keepLatest(this.messages, id, message, MESSAGE_LIMIT)
     this.streaming.delete(id)
     this.emit(id, message, true, !this.context.replayComplete() && !this.streamed.has(id))
   }
@@ -151,12 +152,6 @@ export class SessionReplies {
     const { text, thinking } = recordText(record)
     this.replies.emit({ messageId, text, thinking, final, replayed, conversationId: this.context.conversationId() })
   }
-}
-
-function keepMessage<T>(messages: Map<string, T>, id: string, value: T): void {
-  messages.delete(id)
-  messages.set(id, value)
-  if (messages.size > MESSAGE_LIMIT) messages.delete(messages.keys().next().value!)
 }
 
 function remember(seen: Set<string>, id: string): void {

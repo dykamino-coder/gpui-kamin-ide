@@ -22,6 +22,8 @@ export interface TabCreation {
   id?: string
   /** Shows its local history but attaches no CLI until the user acts in it. */
   dormant?: boolean
+  /** A stored chat opened to be read: its engine starts at the first act in it. */
+  toRead?: boolean
 }
 
 export interface SessionTabs<Info extends { id: string } = { id: string }, S extends TabSocket = TabSocket> {

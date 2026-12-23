@@ -1,3 +1,6 @@
+// @vitest-environment jsdom
+import { render } from 'preact'
+import { act } from 'preact/test-utils'
 import { expect, it } from 'vitest'
 import type { JsonlEntryData } from '../../types/jsonl'
 import { ServiceEntry } from './ServiceEntry'
@@ -15,4 +18,17 @@ it.each([
   expect(node.props.class).toBe('service-entry')
   expect(node.type).toBe('div')
   expect(node.props.children.type).toBe(renderer)
+})
+
+it('shows a record without readable text as one named line and its data on demand', () => {
+  const root = document.createElement('div')
+  const entry = { type: 'attachment', uuid: 'a1', attachment: { type: 'deferred_tools_delta', names: ['Alpha'] } } as unknown as JsonlEntryData
+  act(() => render(<ServiceEntry entry={entry} />, root))
+  const toggle = root.querySelector<HTMLButtonElement>('.service-data-toggle')!
+  expect(root.textContent).toBe('Deferred tools delta')
+  expect(toggle.getAttribute('aria-expanded')).toBe('false')
+  act(() => toggle.click())
+  expect(toggle.getAttribute('aria-expanded')).toBe('true')
+  expect(root.querySelector('pre')?.textContent).toContain('Alpha')
+  act(() => render(null, root))
 })
