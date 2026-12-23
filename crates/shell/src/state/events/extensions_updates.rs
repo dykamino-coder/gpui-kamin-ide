@@ -64,10 +64,10 @@ impl RootView {
                             sticky: false,
                         }));
                 } else if self.update_progress.is_none()
-                    && let Some((_, url)) = self.update_available.clone()
+                    && let Some(info) = self.update_available.clone()
                 {
                     self.update_progress = Some((0, None));
-                    crate::updater::install(url, self.tx.clone());
+                    crate::updater::install(info, self.tx.clone());
                 }
             }
             ShellEvent::Cz(CzEvent::UpdateProgress(done, total)) => {
