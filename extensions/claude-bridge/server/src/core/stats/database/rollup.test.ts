@@ -16,9 +16,12 @@ let q: typeof import('./stats-queries')
 let cards: typeof import('./cards-overview')
 let db: DuckDBConnection
 
+// Usage belongs to its owner whether or not the chat was deleted; lists and chat
+// counts are of live chats.
 const RAW = `FROM jsonl_accounting_events e
-  INNER JOIN session_tokens st ON st.session_id = e.session_id AND st.deleted = 0
+  INNER JOIN session_tokens st ON st.session_id = e.session_id
   WHERE (e.model IS NULL OR e.model != '<synthetic>')`
+const LIVE_CHATS = 'COUNT(DISTINCT e.session_id) FILTER (WHERE st.deleted = 0)'
 const TOKEN_SUM = `(COALESCE(e.input_tokens,0) + COALESCE(e.cache_read_tokens,0) + COALESCE(e.cache_write_tokens,0))`
 
 async function all(sql: string, params: unknown[] = []): Promise<Array<Record<string, unknown>>> {
@@ -62,7 +65,8 @@ async function rawUserTotals() {
       SUM(CASE WHEN e.type='assistant' THEN COALESCE(e.output_tokens,0) ELSE 0 END) AS output_tokens,
       SUM(CASE WHEN e.type='assistant' THEN COALESCE(e.cache_read_tokens,0) ELSE 0 END) AS cache_read,
       SUM(CASE WHEN e.type='assistant' THEN COALESCE(e.cache_write_tokens,0) ELSE 0 END) AS cache_creation,
-      MIN(e.timestamp) AS first_seen, MAX(e.timestamp) AS last_seen
+      MIN(e.timestamp) FILTER (WHERE st.deleted = 0) AS first_seen,
+      MAX(e.timestamp) FILTER (WHERE st.deleted = 0) AS last_seen
       ${RAW} AND st.user_name IS NOT NULL AND st.user_name != '' GROUP BY 1 ORDER BY 1`),
   )
 }
@@ -74,7 +78,7 @@ async function rawCost() {
       (${TOKEN_SUM} > ${OPENAI_LONG_CONTEXT_TOKENS}) AS long_context,
       SUM(COALESCE(e.input_tokens,0)) AS input_tokens, SUM(COALESCE(e.output_tokens,0)) AS output_tokens,
       SUM(COALESCE(e.cache_read_tokens,0)) AS cache_read_tokens, SUM(COALESCE(e.cache_write_tokens,0)) AS cache_write_tokens,
-      SUM(COALESCE(e.cache_write_1h_tokens,0)) AS cache_write_1h_tokens
+      SUM(COALESCE(e.cache_write_1h_tokens,0)) AS cache_write_1h_tokens, 0 AS estimated_tokens
       ${RAW} AND st.user_name IS NOT NULL AND st.user_name != '' AND e.type IN ('assistant', 'service')
       GROUP BY 1, 2, 3, 4, 5
       HAVING SUM(COALESCE(e.input_tokens,0) + COALESCE(e.output_tokens,0) + COALESCE(e.cache_read_tokens,0) + COALESCE(e.cache_write_tokens,0)) > 0
@@ -116,7 +120,7 @@ async function checkOverview(range: 'all' | '30d' | '7d', tokenId: string | null
   ].join(' AND ')
   const got = (await q.legacyOverview(db, { range, tokenId, compact: false, tzOffsetMin: 0 })) as any
   const counters = num(
-    await all(`SELECT COUNT(DISTINCT e.session_id) AS sessions, SUM(CASE WHEN e.type='user' THEN 1 ELSE 0 END) AS um,
+    await all(`SELECT ${LIVE_CHATS} AS sessions, SUM(CASE WHEN e.type='user' THEN 1 ELSE 0 END) AS um,
       SUM(CASE WHEN e.type='assistant' THEN 1 ELSE 0 END) AS am ${RAW} AND ${f}`),
   )[0]!
   expect([got.sessions, got.userMessages, got.assistantMessages]).toEqual([
@@ -131,7 +135,8 @@ async function checkOverview(range: 'all' | '30d' | '7d', tokenId: string | null
   )
   expect(got.models.map((m: any) => ({ name: m.name, in: m.in, out: m.out }))).toEqual(models)
   const hourly = num(
-    await all(`SELECT strftime(e.timestamp::TIMESTAMP, '%Y-%m-%dT%H') AS utcHour, e.model AS model, e.session_id AS sessionId,
+    await all(`SELECT strftime(e.timestamp::TIMESTAMP, '%Y-%m-%dT%H') AS utcHour, e.model AS model,
+      CASE WHEN st.deleted = 0 THEN e.session_id ELSE '' END AS sessionId,
       SUM(CASE WHEN e.type='user' THEN 1 ELSE 0 END) AS userMessages,
       SUM(CASE WHEN e.type='assistant' THEN 1 ELSE 0 END) AS assistantMessages,
       SUM(CASE WHEN e.type='assistant' THEN ${TOKEN_SUM} ELSE 0 END) AS tokens
@@ -165,9 +170,11 @@ async function checkOverview(range: 'all' | '30d' | '7d', tokenId: string | null
     expect(csort(compact.hourly)).toEqual(csort(ch))
     const daily = num(
       await all(`SELECT strftime(e.timestamp::TIMESTAMP - INTERVAL (${tzOffsetMin}) MINUTE, '%Y-%m-%d') AS date,
-        COUNT(DISTINCT e.session_id) AS sessions ${RAW} AND ${f} GROUP BY 1 ORDER BY 1`),
+        ${LIVE_CHATS} AS sessions ${RAW} AND ${f} GROUP BY 1 ORDER BY 1`),
     )
-    expect(compact.dailySessions).toEqual(daily)
+    // A day only deleted chats were active on counts no chat, listed or not.
+    const counted = (days: Array<Record<string, unknown>>) => days.filter((day) => Number(day.sessions) > 0)
+    expect(counted(compact.dailySessions)).toEqual(counted(daily))
   }
 }
 
@@ -188,7 +195,7 @@ async function checkCards(range: 'all' | '30d' | '7d', zoneKey: keyof typeof ZON
   const local = `(e.timestamp::TIMESTAMP + INTERVAL ${offset} MINUTE)` // neither zone has DST
   const days = num(
     await all(`SELECT COALESCE(st.user_name, '') AS u, strftime(${local}, '%Y-%m-%d') AS d,
-      COUNT(DISTINCT e.session_id) AS ss, SUM(CASE WHEN e.type='user' THEN 1 ELSE 0 END) AS um
+      ${LIVE_CHATS} AS ss, SUM(CASE WHEN e.type='user' THEN 1 ELSE 0 END) AS um
       ${RAW} AND ${f} GROUP BY ALL ORDER BY 1, 2`),
   )
   const hours = num(
@@ -229,7 +236,7 @@ async function checkSessions(user: string): Promise<void> {
         SUM(CASE WHEN e.type='assistant' THEN COALESCE(e.output_tokens,0) ELSE 0 END) AS out_tokens,
         arg_max(e.model, e.timestamp) FILTER (WHERE e.type='assistant' AND COALESCE(e.is_subagent,0)=0
           AND e.model IS NOT NULL AND e.model != '') AS model
-      ${RAW} AND st.user_name = ? GROUP BY 1 ORDER BY last_activity_at DESC, session_id DESC`,
+      ${RAW} AND st.deleted = 0 AND st.user_name = ? GROUP BY 1 ORDER BY last_activity_at DESC, session_id DESC`,
       [user],
     ),
   )
@@ -417,11 +424,15 @@ describe('stats rollup equals the raw-event formulas', () => {
       (await all(`SELECT session_id FROM session_tokens WHERE user_name = 'user02' AND deleted = 0 LIMIT 1`))[0]!
         .session_id,
     )
+    const spend = await q.userCostRows(db)
+    const page = await q.userSessionsPage(db, 'user02')
     await db.run('UPDATE session_tokens SET deleted = 1 WHERE session_id = ?', [sid])
     // As the soft-delete route does.
     await rollup.markRollupSessionsDirty(db, [sid])
     await rollup.drainRollup(() => lc.getDb())
     await checkDerived()
+    expect(await q.userCostRows(db)).toEqual(expect.arrayContaining(spend))
+    expect((await q.userSessionsPage(db, 'user02')).total).toBe(page.total - 1)
     await checkUsers()
     await checkSessions('user02')
     await checkOverview('all', null)

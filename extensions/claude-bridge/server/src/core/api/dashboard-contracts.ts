@@ -237,7 +237,8 @@ export const dashboardContracts: Contract[] = [
     s.ok.extend({ softDeleted: s.bool, fileRemoved: s.bool }),
     {
       query: z.object({ rmFile: z.enum(['0', '1']).optional() }),
-      description: 'Soft-deletes statistics/transcript data. Does not terminate a live process; use /kill.',
+      description:
+        'Removes the chat from the lists; its usage and cost stay. rmFile=1 also deletes its journals, archive and folders as DELETE /api/conversations/:id does, and answers 409 with code "active" while the chat is open.',
     },
   ),
   d(

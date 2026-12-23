@@ -587,7 +587,7 @@ export function TokenSessionsList({ tokenId, onCountChange }: TokenSessionsListP
   async function softDelete(sessionId: string) {
     if (
       !confirm(
-        'Soft-delete this session? It will drop out of stats and the JSONL file will be removed. History stays in the DB.',
+        'Delete this chat? Its messages, files and archive are removed for good. What it cost stays in the statistics.',
       )
     )
       return
@@ -803,7 +803,7 @@ export function TokenSessionsList({ tokenId, onCountChange }: TokenSessionsListP
                     </button>
                     <button
                       onClick={() => softDelete(s.sessionId)}
-                      title="Soft-delete"
+                      title="Delete chat"
                       style={{
                         background: 'transparent',
                         border: '1px solid var(--border-secondary)',

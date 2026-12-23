@@ -446,12 +446,16 @@ describe('engine price tables from the registry in the cost chip', () => {
     ])
   })
 
+  // The checkpoint names no model: it is priced as the response before it.
+  const twice = expect.closeTo(['response', 'checkpoint'].reduce((sum, id, i) =>
+    sum + computeContextStats([agyUsage(id, 'gemini-4-carbon', i ? 7000 : 1000, 0, 50)] as any, false, null)!.engineCosts[0]!.usd, 0), 9)
+
   it('rev59-10 excludes an old untagged CHECKPOINT from the archived context, retaining its cost', () => {
     const identity = { sessionId: 'old', parentUuid: 'parent', timestamp: '2026-12-01T12:00:00Z' }
     const rows = [agyUsage('response', 'gemini-4-carbon', 1000, 0, 50),
       { ...agyUsage('checkpoint', '', 7000, 0, 50), ...identity },
       { type: 'system', subtype: 'compact_boundary', engine: 'antigravity', uuid: 'boundary', ...identity }]
-    expect(computeContextStats(rows as any, false, null)).toMatchObject({ used: 1000, engineCosts: [{ unpricedTokens: 7050 }] })
+    expect(computeContextStats(rows as any, false, null)).toMatchObject({ used: 1000, engineCosts: [{ unpricedTokens: 0, modelEstimated: true, usd: twice }] })
   })
 
   it('rev59-10 keeps service usage in cost without replacing post-compact native context', () => {
@@ -462,7 +466,7 @@ describe('engine price tables from the registry in the cost chip', () => {
       { type: 'system', subtype: 'engine_context', engine: 'antigravity', contextTokens: 400 },
     ]
     expect(computeContextStats(rows as any, true, null)).toMatchObject({
-      used: 400, freshness: 'usage', engineCosts: [{ unpricedTokens: 7050 }],
+      used: 400, freshness: 'usage', engineCosts: [{ unpricedTokens: 0, modelEstimated: true, usd: twice }],
     })
   })
 })

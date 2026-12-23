@@ -43,6 +43,7 @@ export interface SpendRow {
   cache_read_tokens: bigint | number
   cache_write_tokens: bigint | number
   cache_write_1h_tokens?: bigint | number
+  estimated_tokens?: bigint | number
 }
 
 /** The registry's price table of an engine; an engine this server does not
@@ -78,10 +79,19 @@ export interface SpendAcc {
   estimated: boolean
   /** Tokens of models without a published price, by model. */
   unpriced: Map<string, number>
+  /** Tokens priced by the model of the nearest response. */
+  estimatedModelTokens: number
 }
 
 export function newSpend(engine: string): SpendAcc {
-  return { pricing: pricingOf(engine), tableUsd: 0, reportedUsd: 0, estimated: false, unpriced: new Map() }
+  return {
+    pricing: pricingOf(engine),
+    tableUsd: 0,
+    reportedUsd: 0,
+    estimated: false,
+    unpriced: new Map(),
+    estimatedModelTokens: 0,
+  }
 }
 
 /** Adds (sign 1) or removes (sign -1, a session the engine priced itself) a row. */
@@ -89,6 +99,7 @@ export function addTableRow(acc: SpendAcc, r: SpendRow, sign: 1 | -1 = 1): void 
   const usd = tableCost(acc.pricing, r)
   if (usd !== null) {
     acc.tableUsd += sign * usd
+    acc.estimatedModelTokens += sign * Number(r.estimated_tokens ?? 0)
     return
   }
   const tokens =
@@ -116,6 +127,7 @@ export function spendSummary(acc: SpendAcc): EngineSpend {
     estimated: acc.estimated,
     unpricedTokens: unpriced.reduce((sum, [, tokens]) => sum + tokens, 0),
     unpricedModels: unpriced.map(([model]) => model).sort(),
+    ...(acc.estimatedModelTokens > 0 ? { estimatedModelTokens: acc.estimatedModelTokens } : {}),
     pricesAsOf: pricesAsOf(acc.pricing),
     note: pricingNote(acc.pricing),
     basis: pricingBasis(acc.pricing),
