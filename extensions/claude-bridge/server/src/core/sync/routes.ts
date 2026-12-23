@@ -192,6 +192,12 @@ export async function syncSkillsSnapshot(
   return { present: true, changed, count: Object.keys(incoming).length }
 }
 
+/** Mirror one file: absent in the upload means absent here. */
+async function writeOptional(file: string, text: string | undefined): Promise<void> {
+  if (text !== undefined) await fsp.writeFile(file, text, 'utf-8')
+  else await fsp.rm(file, { force: true })
+}
+
 /** Identity of an upload's content: the same body onto the tree it built is not written again. */
 function uploadDigest(body: unknown): string {
   return crypto.createHash('sha256').update(JSON.stringify(body)).digest('hex')
@@ -276,20 +282,16 @@ export function createSyncRoutes(): Hono {
 
           // Write settings.json
           await fsp.mkdir(userDir, { recursive: true })
-          if (body.settings !== undefined)
-            await fsp.writeFile(path.join(userDir, 'settings.json'), body.settings, 'utf-8')
-          else await fsp.rm(path.join(userDir, 'settings.json'), { force: true })
+          await writeOptional(path.join(userDir, 'settings.json'), body.settings)
           debugLog('[sync] User settings.json synced', { tokenId: hash, present: body.settings !== undefined })
 
           // Write CLAUDE.md
-          if (body.claudeMd !== undefined) await fsp.writeFile(path.join(userDir, 'CLAUDE.md'), body.claudeMd, 'utf-8')
-          else await fsp.rm(path.join(userDir, 'CLAUDE.md'), { force: true })
+          await writeOptional(path.join(userDir, 'CLAUDE.md'), body.claudeMd)
           debugLog('[sync] User CLAUDE.md synced', { tokenId: hash, present: body.claudeMd !== undefined })
 
           // Write AGENTS.md — same present/absent mirroring as CLAUDE.md. Both
           // files are kept; session apply decides which one feeds instructions.
-          if (body.agentsMd !== undefined) await fsp.writeFile(path.join(userDir, 'AGENTS.md'), body.agentsMd, 'utf-8')
-          else await fsp.rm(path.join(userDir, 'AGENTS.md'), { force: true })
+          await writeOptional(path.join(userDir, 'AGENTS.md'), body.agentsMd)
           debugLog('[sync] User AGENTS.md synced', { tokenId: hash, present: body.agentsMd !== undefined })
 
           await fsp.writeFile(
@@ -381,12 +383,8 @@ export function createSyncRoutes(): Hono {
             count: Object.keys(body.commands ?? {}).length,
           })
 
-          if (body.settings !== undefined)
-            await fsp.writeFile(path.join(projDir, 'settings.json'), body.settings, 'utf-8')
-          else await fsp.rm(path.join(projDir, 'settings.json'), { force: true })
-          const localFile = path.join(projDir, 'settings.local.json')
-          if (body.localSettings !== undefined) await fsp.writeFile(localFile, body.localSettings, 'utf-8')
-          else await fsp.rm(localFile, { force: true })
+          await writeOptional(path.join(projDir, 'settings.json'), body.settings)
+          await writeOptional(path.join(projDir, 'settings.local.json'), body.localSettings)
           debugLog('[sync] Project settings.json synced', {
             tokenId: hash,
             project: body.projectPath,
@@ -394,8 +392,7 @@ export function createSyncRoutes(): Hono {
           })
 
           // Write root CLAUDE.md
-          if (body.claudeMd !== undefined) await fsp.writeFile(path.join(projDir, 'CLAUDE.md'), body.claudeMd, 'utf-8')
-          else await fsp.rm(path.join(projDir, 'CLAUDE.md'), { force: true })
+          await writeOptional(path.join(projDir, 'CLAUDE.md'), body.claudeMd)
           debugLog('[sync] Project CLAUDE.md synced', {
             tokenId: hash,
             project: body.projectPath,
@@ -411,8 +408,7 @@ export function createSyncRoutes(): Hono {
           } else await fsp.rm(path.join(projDir, '.claude', 'CLAUDE.md'), { force: true })
 
           // Write root AGENTS.md and .claude/AGENTS.md beside the CLAUDE.md pair.
-          if (body.agentsMd !== undefined) await fsp.writeFile(path.join(projDir, 'AGENTS.md'), body.agentsMd, 'utf-8')
-          else await fsp.rm(path.join(projDir, 'AGENTS.md'), { force: true })
+          await writeOptional(path.join(projDir, 'AGENTS.md'), body.agentsMd)
           if (body.dotAgentsMd !== undefined) {
             await fsp.mkdir(path.join(projDir, '.claude'), { recursive: true })
             await fsp.writeFile(path.join(projDir, '.claude', 'AGENTS.md'), body.dotAgentsMd, 'utf-8')
@@ -425,9 +421,7 @@ export function createSyncRoutes(): Hono {
           })
 
           // Write .claude.json
-          if (body.claudeJson !== undefined)
-            await fsp.writeFile(path.join(projDir, '.claude.json'), body.claudeJson, 'utf-8')
-          else await fsp.rm(path.join(projDir, '.claude.json'), { force: true })
+          await writeOptional(path.join(projDir, '.claude.json'), body.claudeJson)
           debugLog('[sync] Project .claude.json synced', {
             tokenId: hash,
             project: body.projectPath,
