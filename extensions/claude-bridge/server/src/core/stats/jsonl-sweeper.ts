@@ -59,7 +59,7 @@ import { EngineCostProjection, type CostState } from '@kamin/bridge-contracts/en
 import { legacyServiceUsage } from '@kamin/bridge-contracts/legacy-usage'
 import { rescanCodexTranscriptsOnce } from './codex-rescan'
 import { sweepCache, type JsonlFileInfo } from './sweep-cache'
-import { projectsDir } from '../conversation/native-paths'
+import { projectsDir, transcriptIdOf } from '../conversation/native-paths'
 import { registeredTimers } from '../utils/registered-timers'
 import { isIdeCachedTitle } from '../pty/session-title'
 
@@ -242,7 +242,7 @@ async function* listJsonlFiles(): AsyncGenerator<JsonlFileInfo> {
       continue
     }
     for (const e of entries) {
-      if (e.isFile() && e.name.endsWith('.jsonl')) {
+      if (e.isFile() && transcriptIdOf(e.name)) {
         yield { path: path.join(slugDir, e.name), isSubagent: false, parentSessionId: null }
       } else if (e.isDirectory()) {
         // Subagent JSONLs live under <slug>/<convId>/subagents/*.jsonl —
