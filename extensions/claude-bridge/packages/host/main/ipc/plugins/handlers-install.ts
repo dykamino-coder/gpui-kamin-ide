@@ -79,7 +79,17 @@ export function reviewedHashes(pluginId: string, stored: unknown, hashes: string
   return [...new Set(hashes)]
 }
 
-export async function listPendingHookApprovals(): Promise<PendingPluginHookApproval[]> {
+const uploads = new Set<Promise<unknown>>()
+
+/** Reviewed hooks going to the server: until then they neither wait nor are known there. */
+export async function trackHookUpload<T>(upload: Promise<T>): Promise<T> {
+  uploads.add(upload)
+  try { return await upload } finally { uploads.delete(upload) }
+}
+
+/** `uploaded`: answers once the reviews saved so far have reached the server, or failed to. */
+export async function listPendingHookApprovals(uploaded = false): Promise<PendingPluginHookApproval[]> {
+  if (uploaded) await Promise.allSettled(uploads)
   const pending = await Promise.all((await listEnabledInstalledPlugins())
     .map(plugin => getPendingHookApproval(plugin.key, plugin.installPath)))
   return pending.filter((entry): entry is PendingPluginHookApproval => entry !== null)

@@ -78,7 +78,8 @@ export interface HooksApi {
     effectiveHost?: string
   }>
   hooksGetPluginApproval(pluginId: string): Promise<{ approved: boolean; hashes: string[] }>
-  hooksListPendingPluginApprovals(): Promise<
+  /** `uploaded`: answers once the reviews saved so far have reached the server, or failed to. */
+  hooksListPendingPluginApprovals(opts?: { uploaded?: boolean }): Promise<
     Array<{
       pluginId: string
       hooks: Array<{
