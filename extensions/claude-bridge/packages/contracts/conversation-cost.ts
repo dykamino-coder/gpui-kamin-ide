@@ -68,6 +68,9 @@ interface Unnamed {
   group: string
   tokens: Tokens
 }
+/** What `modelEstimated` means, for the tooltips. */
+export const NEAREST_MODEL = 'partly an estimate: usage without a model is priced as the nearest response'
+
 export class ConversationCost {
   private projection = new EngineCostProjection()
   private claude = 0

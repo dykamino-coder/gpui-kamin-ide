@@ -8,7 +8,7 @@
 //
 // Per-million-token rates in USD.
 import { engineContextFactOf, engineCostOf, isEngineUsageLine, isServiceUsage } from '@kamin/bridge-contracts/engine-accounting'
-import { ConversationCost, type ConversationCostTotals, type EngineCost } from '@kamin/bridge-contracts/conversation-cost'
+import { ConversationCost, NEAREST_MODEL, type ConversationCostTotals, type EngineCost } from '@kamin/bridge-contracts/conversation-cost'
 import { legacyServiceUsage, type LegacyUsageState } from '@kamin/bridge-contracts/legacy-usage'
 import { pricingNote, type PricingTable } from '@kamin/bridge-contracts/engine-pricing'
 import { KNOWN_ENGINES, LEGACY_ENGINE, type AgentEngineInfo } from '@kamin/bridge-contracts/types'
@@ -106,10 +106,8 @@ export interface ContextStats {
   /** Cumulative session cost (deduped by message.id). */
   cost: number
   /** Other engines' responses (usage lines), one entry per engine in order of
-   *  first use: the API-equivalent list price of priced models under the
-   *  engine's registry table, and the tokens of models without a price. */
+   *  first use: list price under the engine's registry table, or tokens. */
   engineCosts: EngineCost[]
-  /** Part of `cost` is priced by the nearest response's model. */
   modelEstimated?: boolean
   /** Model id used to estimate the limit (empty when none is known). */
   model: string
@@ -308,8 +306,7 @@ export function computeContextStats(
     limitSource: cliLimit ? 'cli' : engineLimit ? 'engine' : 'model',
     autoCompactPercent: isLiveSegment ? contextOccupancy(session?.autoCompactAt, limit) : null,
     cost: cumulativeCost,
-    engineCosts,
-    ...(modelEstimated ? { modelEstimated } : {}),
+    engineCosts, ...(modelEstimated ? { modelEstimated } : {}),
     model: modelForLimit,
     freshness,
   }
@@ -319,7 +316,6 @@ export function computeContextStats(
 export interface CostPart { engine: string; text: string }
 /** What the cost chip shows while no engine has reported usage: unknown, never $0.00. */
 export const NO_COST_DATA = 'no data'
-const NEAREST_MODEL = ' (partly an estimate: usage without a model is priced as the nearest response)'
 
 /** The chip's cost amounts, each with its agent (the chip draws the agent's
  *  icon before it: the same icons as the engine-switch dividers), and the
@@ -342,7 +338,7 @@ export function costDisplay(
   const notes: string[] = []
   if (s.engineCosts.length === 0 || s.cost > 0) {
     parts.push({ engine: LEGACY_ENGINE, text: formatCost(s.cost) })
-    notes.push(`${name(LEGACY_ENGINE)} ${formatCost(s.cost)}: ${pricingNote(enginePricing(LEGACY_ENGINE, list))}${s.modelEstimated ? NEAREST_MODEL : ''}`)
+    notes.push(`${name(LEGACY_ENGINE)} ${formatCost(s.cost)}: ${pricingNote(enginePricing(LEGACY_ENGINE, list))}${s.modelEstimated ? ` (${NEAREST_MODEL})` : ''}`)
   }
   for (const c of s.engineCosts) {
     if (c.usd > 0 || c.unpricedTokens === 0) {
@@ -350,7 +346,7 @@ export function costDisplay(
       const note = c.reported
         ? `cost reported by ${name(c.engine)}${c.estimated ? ' (its estimate)' : ''}${c.tablePriced ? ` + ${pricingNote(enginePricing(c.engine, list))} for uncovered requests` : ''}`
         : pricingNote(enginePricing(c.engine, list))
-      notes.push(`${name(c.engine)} ${formatCost(c.usd)}: ${note}${c.modelEstimated ? NEAREST_MODEL : ''}`)
+      notes.push(`${name(c.engine)} ${formatCost(c.usd)}: ${note}${c.modelEstimated ? ` (${NEAREST_MODEL})` : ''}`)
     }
     if (c.unpricedTokens > 0) {
       const tokens = formatTokenCount(c.unpricedTokens)

@@ -3,9 +3,8 @@
 // Level 1, `stats_rollup`: one row per (session, UTC 15-minute bucket, model,
 // engine, long-prompt flag) with the additive counters every dashboard metric
 // is built from, plus the session's owner `u` (NULL without a session_tokens row)
-// and `live`: a deleted chat leaves the lists, chat counts and context figures,
-// never its owner's spend. 15 minutes is the coarsest UTC grain that maps exactly
-// onto every real time-zone offset.
+// and `live`: a deleted chat leaves lists, counts and context, never the spend.
+// 15 minutes is the coarsest UTC grain that maps onto every real time-zone offset.
 //
 // Level 2/3 are what the dashboard actually reads, sized by users × time, not
 // by sessions or raw events:
