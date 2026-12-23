@@ -63,6 +63,32 @@ const put = (body: unknown) =>
   })
 
 describe('proxy settings routes', () => {
+  it('stores a normalized mirror and permits clearing it', async () => {
+    const saved = await put({ githubReleasesMirror: '  https://MIRROR.example/github  ' })
+    expect(await saved.json()).toMatchObject({ githubReleasesMirror: 'https://mirror.example/github/' })
+    expect(await (await put({ githubReleasesMirror: '' })).json()).toMatchObject({ githubReleasesMirror: null })
+  })
+
+  it.each([
+    false,
+    42,
+    'http://mirror.example',
+    'https://user:pass' + '@mirror.example',
+    'https://mirror.example?token=private',
+    'https://mirror.example/#x',
+    'https://mirror.example/%2e%2e',
+    'https://mirror.example/a/../b',
+    'https://mirror.example/a\\b',
+    'https://mirror.example:99999',
+    'https://mirror.example/' + 'a'.repeat(2050),
+  ])('rejects unsafe mirror input before writing any setting', async (githubReleasesMirror) => {
+    store.setSetting.mockClear()
+    const result = await put({ githubReleasesMirror, logLevel: 'info' })
+    expect(result.status).toBe(400)
+    expect(await result.text()).not.toContain('private')
+    expect(store.setSetting).not.toHaveBeenCalled()
+  })
+
   it('persists the request-history limit edited in Configuration', async () => {
     const res = await put({ maxRequests: 2500 })
     expect(res.status).toBe(200)
