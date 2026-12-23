@@ -14,12 +14,12 @@ describe('renderMarkdown — blockquotes', () => {
   })
 
   it('interrupts prose and ends before an unmarked line without lazy continuation', () => {
-    expect(html('before\n> quoted\nafter')).toBe('<p>before</p>\n<blockquote><p>quoted</p></blockquote>\n<p>after</p>')
+    expect(html('before\n> quoted\nafter')).toBe('<p>before</p><blockquote><p>quoted</p></blockquote><p>after</p>')
   })
 
   it('accepts up to three spaces, optional marker spacing and nested quotes', () => {
     expect(html('   >outer\n > > inner')).toBe(
-      '<blockquote><p>outer</p>\n<blockquote><p>inner</p></blockquote></blockquote>',
+      '<blockquote><p>outer</p><blockquote><p>inner</p></blockquote></blockquote>',
     )
     expect(html('> one\n\n> two').match(/<blockquote>/g)).toHaveLength(2)
     expect(html('    > indented')).not.toContain('<blockquote>')
@@ -39,7 +39,7 @@ describe('renderMarkdown — blockquotes', () => {
     expect(out).not.toContain('<blockquote>')
     expect(out).toContain('a &gt; b')
     expect(out).toContain('<code>&gt; inline</code>')
-    expect(out).toContain('&amp;gt; entity')
+    expect(out).toContain('<br>&gt; entity')
   })
 
   it('does not parse markers inside fenced code and renders quoted fenced code', () => {

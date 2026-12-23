@@ -71360,7 +71360,8 @@ function parseWorkspaceLocation(destination) {
   }
   const line = Number(match[2] ?? match[4] ?? 1);
   const column = Number(match[3] ?? match[5] ?? 1);
-  if (!/^[a-z]:[\\/]/i.test(file) || /[<>:"|?*]/.test(file.slice(2))) return null;
+  const drive = /^[a-z]:[\\/]/i.test(file);
+  if (!file || !drive && /^[\\/]/.test(file) || /[<>:"|?*]/.test(drive ? file.slice(2) : file)) return null;
   if ([...file].some((c) => c.charCodeAt(0) < 32)) return null;
   if (![line, column].every((n) => Number.isSafeInteger(n) && n > 0 && n <= 4294967295)) return null;
   return { path: file, line, column };
@@ -71378,11 +71379,19 @@ async function projectTextFile(root, file) {
     return null;
   }
 }
+async function encodedFile(root, file) {
+  if (!file.includes("%")) return null;
+  try {
+    return await projectTextFile(root, import_node_path61.default.resolve(root, decodeURIComponent(file)));
+  } catch {
+    return null;
+  }
+}
 async function workspaceLocation(root, destination) {
   if (process.platform !== "win32") return null;
   const location = parseWorkspaceLocation(destination);
   if (!location) return null;
-  const target = await projectTextFile(root, location.path);
+  const target = await projectTextFile(root, import_node_path61.default.resolve(root, location.path)) ?? await encodedFile(root, location.path);
   return target ? { ...location, path: target } : null;
 }
 

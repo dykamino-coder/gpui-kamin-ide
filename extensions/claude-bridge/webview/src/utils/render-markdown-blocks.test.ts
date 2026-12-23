@@ -1,0 +1,91 @@
+import { describe, expect, it } from 'vitest'
+import { GrowingMarkdown, renderMarkdown } from './render-markdown'
+
+const bare = (html: string): string =>
+  html
+    .replace(/<button[\s\S]*?<\/button>/g, '')
+    .replace(/ style="[^"]*"/g, '')
+    .replace(/<span class="hljs-[^"]*">|<\/span>/g, '')
+const html = (md: string): string => bare(renderMarkdown(md, { workspaceLinks: true }))
+const code = (lang: string, text: string): string =>
+  `<pre class="hljs-block"><div class="hljs-header"><span>${lang}</div><code class="hljs">${text}</code></pre>`
+const F = '```'
+
+describe('code blocks', () => {
+  it.each(['c#', 'c++', 'objective-c', 'shell-session'])('reads the whole name of %s', (lang) => {
+    expect(html(`${F}${lang}\nint a;\n${F}`)).toBe(code(lang, 'int a;'))
+  })
+  it('keeps a block inside a longer fence, a tilde fence and an unfinished one', () => {
+    expect(html(`${F}\`md\n${F}js\nlet a\n${F}\n${F}\``)).toBe(code('md', `${F}js\nlet a\n${F}`))
+    expect(html('~~~js\nlet a\n~~~')).toBe(code('js', 'let a'))
+    expect(html(`text\n${F}js\nlet a = 1 < 2`)).toBe(`<p>text</p>${code('js', 'let a = 1 &lt; 2')}`)
+    expect(html(`${F}ts title="a.ts"\nlet a\n${F}`)).toBe(code('ts', 'let a'))
+  })
+})
+
+describe('text that is not a mark', () => {
+  it.each([
+    ['2 * 3 * 4', '<p>2 * 3 * 4</p>'],
+    ['~5 MB or ~7 MB', '<p>~5 MB or ~7 MB</p>'],
+    ['C:\\Users\\me\\.claude\\-x and C:\\a_b\\c_d', '<p>C:\\Users\\me\\.claude\\-x and C:\\a_b\\c_d</p>'],
+    ['[x](javascript:alert(1)) [y](//host/a)', '<p>[x](javascript:alert(1)) [y](//host/a)</p>'],
+    ['<b>x</b> <!-- c -->', '<p>&lt;b&gt;x&lt;/b&gt; &lt;!-- c --&gt;</p>'],
+  ])('%s', (md, expected) => expect(html(md)).toBe(expected))
+
+  it('shows an answer that starts with a rule, and hides only the header of a file', () => {
+    const md = '---\nname: a\n---\nbody'
+    expect(html(md)).toContain('name: a')
+    expect(renderMarkdown(md, { document: true })).not.toContain('name: a')
+  })
+  it('never hides a long text', () => {
+    expect(html('word '.repeat(30_000))).toContain('word word')
+    expect(html('1. '.repeat(20_000) + 'end')).toContain('end')
+  }, 20_000)
+})
+
+describe('marks', () => {
+  it.each([
+    ['_a_ __b__ ~~c~~', '<p><em>a</em> <strong>b</strong> <del>c</del></p>'],
+    ['**Итог:**готово, `**`x**', '<p><strong>Итог:</strong>готово, <code>**</code>x**</p>'],
+    ['- [ ] a\n- [x] b', '<ul><li><input type="checkbox" disabled>a</li><li><input type="checkbox" disabled checked>b</li></ul>'],
+    ['##### five', '<h5>five</h5>'],
+    ['| a |\n|---|\n| `x\\|y` |', '<table><thead><tr><th>a</th></tr></thead><tbody><tr><td><code>x|y</code></td></tr></tbody></table>'],
+  ])('%s', (md, expected) => expect(html(md)).toBe(expected))
+
+  it('links a national domain, a picture and a file named from the root of the project', () => {
+    expect(html('см. https://пример.рф/путь.')).toBe(
+      '<p>см. <a data-ext-link href="https://пример.рф/путь" title="https://пример.рф/путь">https://пример.рф/путь</a>.</p>',
+    )
+    expect(html('www.example.com')).toContain('href="https://www.example.com"')
+    expect(html('![pic](https://e.com/a.png)')).toContain('href="https://e.com/a.png"')
+    expect(html('[a.ts](src/a.ts:12)')).toBe(
+      '<p><a href="#" data-workspace-location="src/a.ts:12" class="workspace-location">a.ts</a></p>',
+    )
+    expect(html('[a](C:/a b/c.ts:3)')).toContain('data-workspace-location="C:/a b/c.ts:3"')
+    expect(bare(renderMarkdown('[a.ts](src/a.ts:12)'))).toBe('<p><span title="src/a.ts:12">a.ts</p>')
+  })
+})
+
+describe('an answer that is being written', () => {
+  const answer = [
+    'Intro **bold**', '', '- one', '- two', '', '  more of two', 'lazy', '', '| a | b |', '|---|---|', '| 1 | 2 |', 'after',
+    '', '> quote', '> - in', '', `${F}text`, 'a', '', '# not a title', F, '', 'Title', '---', '', '1. x', '', '   y', '', '2. z', '', 'end', '',
+  ]
+  it('is the same after every line as the text drawn at once', () => {
+    const growing = new GrowingMarkdown()
+    for (let i = 1; i <= answer.length; i++) {
+      const text = answer.slice(0, i).join('\n') + '\n'
+      expect(growing.render(text, { workspaceLinks: true }).join('')).toBe(renderMarkdown(text, { workspaceLinks: true }))
+    }
+  })
+  it('starts over when the text was replaced', () => {
+    const growing = new GrowingMarkdown()
+    growing.render('a\n\nb\n\nc\n\nd\n')
+    expect(growing.render('x\n\ny\n').join('')).toBe(renderMarkdown('x\n\ny\n'))
+  })
+  it('highlights a block once, when it is whole', () => {
+    const growing = new GrowingMarkdown()
+    expect(growing.render(`${F}js\nconst a = 1\n`).join('')).not.toContain('hljs-keyword')
+    expect(growing.render(`${F}js\nconst a = 1\n${F}\n`).join('')).toContain('hljs-keyword')
+  })
+})
