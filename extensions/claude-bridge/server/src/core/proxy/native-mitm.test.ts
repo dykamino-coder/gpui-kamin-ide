@@ -646,7 +646,10 @@ it.each([
       { role: 'user', content: variant === 'quoted' ? `Why does "${COMPACTION_SYSTEM_PROMPT}" show up?` : 'hi' },
     ]
     if (variant === 'last')
-      messages.push({ role: 'assistant', content: 'hello' }, { role: 'user', content: `\n\ne conversation so far.` })
+      messages.push(
+        { role: 'assistant', content: 'hello' },
+        { role: 'user', content: `${COMPACTION_MESSAGE_START}\n\n${COMPACTION_MESSAGE_TASK}e conversation so far.` },
+      )
     const system =
       compaction && variant !== 'last'
         ? [

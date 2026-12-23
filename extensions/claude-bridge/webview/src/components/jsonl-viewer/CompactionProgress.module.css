@@ -3,7 +3,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  margin: var(--space-3) var(--chat-gutter);
+  margin: var(--space-3) 0;
   padding: var(--space-3) var(--space-4);
   overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--accent-primary) 35%, transparent);
