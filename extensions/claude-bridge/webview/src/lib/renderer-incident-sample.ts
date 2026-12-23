@@ -1,4 +1,5 @@
 import { SCROLL_UP_MAX, STORE_WINDOW } from '../signals/jsonl'
+import { scrollCounters } from '../components/jsonl-viewer/scroll-motion'
 import { readSharedHeapMB } from './host-ready'
 
 import type { AgentRetentionCounters, IncidentSampleRole, RendererIncidentSample } from '@kamin/bridge-contracts/renderer-sample'
@@ -41,5 +42,6 @@ export function buildRendererIncidentSample(
     scrollUpMax: SCROLL_UP_MAX,
     windowState: activeEntries > SCROLL_UP_MAX ? 'over-configured-window' : 'within-configured-window',
     ...(agentRetention ? { agentRetention } : {}),
+    ...(role === 'chat' ? { scroll: { ...scrollCounters } } : {}),
   }
 }

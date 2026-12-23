@@ -18,6 +18,7 @@ describe('renderer incident samples', () => {
       role: 'chat', heapMB: 123, retainedTabs: 2, retainedEntries: 3,
       activeEntries: 2, storeWindow: STORE_WINDOW, scrollUpMax: SCROLL_UP_MAX,
       windowState: 'within-configured-window',
+      scroll: { steps: 0, easedSteps: 0, writes: 0, upJumps: 0, maxLagMs: 0 },
     })
     expect(serialized).not.toContain(secretTab)
     expect(serialized).not.toContain('private transcript')

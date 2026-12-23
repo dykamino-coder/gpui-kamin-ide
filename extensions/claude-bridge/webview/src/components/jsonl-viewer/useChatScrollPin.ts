@@ -4,7 +4,7 @@
 
 import { useEffect, useRef } from 'preact/hooks'
 import { listenForScrollInput } from './scroll-input'
-import { createScrollMotion } from './scroll-motion'
+import { createScrollMotion, ownScroll, scrollCounters } from './scroll-motion'
 import { activeTabId } from '../../signals/tabs'
 import { chatAtBottom } from '../../signals/ui'
 import { viewportUnfilled } from './fill-viewport'
@@ -58,6 +58,12 @@ export function useChatScrollPin(
     return el.scrollHeight - el.scrollTop - el.clientHeight
   }
 
+  /** Pinned: the motion keeps the view at the end. Not pinned: the browser keeps the reader's place. */
+  function pin(on: boolean, el = host()): void {
+    stickRef.current = chatAtBottom.value = on
+    if (el) ownScroll(el, on)
+  }
+
   const motion = motionRef.current ??= createScrollMotion(
     () => stickRef.current ? host() : null,
     top => { prevTopRef.current = top },
@@ -89,8 +95,7 @@ export function useChatScrollPin(
           el.scrollTop = el.scrollHeight
         }
         const atBottom = distFromBottom(el) < AT_BOTTOM_PX
-        stickRef.current = atBottom
-        chatAtBottom.value = atBottom
+        pin(atBottom, el)
         prevTopRef.current = el.scrollTop
         requestAnimationFrame(() => { if (!cancelled) restoringRef.current = false })
       })
@@ -104,8 +109,7 @@ export function useChatScrollPin(
     const prev = viewRef.current
     viewRef.current = { tab: currentTabId, key: viewKey }
     if (prev.tab !== currentTabId || prev.key === viewKey) return
-    stickRef.current = true
-    chatAtBottom.value = true
+    pin(true)
     motion.follow(true)
   }, [currentTabId, viewKey])
 
@@ -125,7 +129,7 @@ export function useChatScrollPin(
     const intendsUp = (): boolean => dragging || performance.now() - upIntentAt < USER_INTENT_MS
     const markUp = (): void => {
       upIntentAt = performance.now()
-      motion.cancel()
+      motion.yieldToReader()
     }
     // A fold can remove overflow, leaving no scroll event to trigger the next page.
     const fillIfShort = () => {
@@ -148,8 +152,7 @@ export function useChatScrollPin(
       if (restoringRef.current || h.scrollTop > 1 || h.clientHeight <= 0) return
       const fill = viewportUnfilled(h.scrollHeight, h.clientHeight, NEAR_TOP_PX)
       if (!fill) {
-        stickRef.current = false
-        chatAtBottom.value = false
+        pin(false, h)
         recordPosition(h.scrollTop)
       }
       onNearTopRef.current?.(fill)
@@ -173,7 +176,8 @@ export function useChatScrollPin(
         // offscreen rows can immediately clamp scrollTop in the same gesture.
         if (movedDown && gap <= 1) upIntentAt = -Infinity
       }
-      chatAtBottom.value = stickRef.current
+      pin(stickRef.current, h)
+      if (movedUp && stickRef.current && !restoringRef.current) scrollCounters.upJumps++
       prevTopRef.current = top
       if (restoringRef.current) return
       // Scrolled near the top → auto-load the next chunk of older messages
@@ -211,8 +215,7 @@ export function useChatScrollPin(
       if (opts?.onlyIfPinned && !stickRef.current) return
       motion.cancel()
       el.scrollTop = el.scrollHeight
-      stickRef.current = true
-      chatAtBottom.value = true
+      pin(true, el)
       prevTopRef.current = el.scrollTop
       const id = tabRef.current
       if (id) rememberScroll(id, { scrollTop: el.scrollTop, atBottom: true })
@@ -236,8 +239,7 @@ export function useChatScrollPin(
     const el = host()
     if (!el) return
     el.scrollTop = el.scrollHeight
-    stickRef.current = true
-    chatAtBottom.value = true
+    pin(true, el)
   }
 
   return { containerRef, scrollToBottom, reader }

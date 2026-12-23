@@ -60,6 +60,12 @@ describe("incident diagnostics", () => {
     })
   })
 
+  it("keeps the scroll counters as plain counts", () => {
+    const raw = { role: "chat", scroll: { steps: 9.7, easedSteps: 2, writes: 12, upJumps: -1, maxLagMs: "x", tab: "secret-tab" } }
+    expect(normalizeRendererSample(raw).scroll).toEqual({ steps: 9, easedSteps: 2, writes: 12, upJumps: 0, maxLagMs: 0 })
+    expect(normalizeRendererSample({ role: "chat" })).not.toHaveProperty("scroll")
+  })
+
   it("classifies abnormal WebSocket closes without persisting the reason", () => {
     const record = normalizeConnectionTransition("tab", {
       status: "disconnected",

@@ -14,6 +14,21 @@ export interface RendererIncidentSample {
    *  extension host forwards it to the incident log only when the debug
    *  acceptance switch KAMIN_DEBUG_AGENT_RETENTION=1 is set. Counts only. */
   agentRetention?: AgentRetentionCounters
+  /** How the chat followed its end since the page loaded. */
+  scroll?: ScrollCounters
+}
+
+/** Counts only, for the follow-the-end budget of the pinned chat. */
+export interface ScrollCounters {
+  /** Moves to a new end, and how many of them were eased. */
+  steps: number
+  easedSteps: number
+  /** Frames on which the panel was scrolled: each repaints it whole. */
+  writes: number
+  /** Moves up that the reader did not make while the view was pinned. */
+  upJumps: number
+  /** Longest time the end was more than 80 px away before the panel moved. */
+  maxLagMs: number
 }
 
 export interface AgentRetentionCounters {
