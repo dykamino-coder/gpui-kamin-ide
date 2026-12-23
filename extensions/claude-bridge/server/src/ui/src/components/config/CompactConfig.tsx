@@ -1,3 +1,5 @@
+import { githubReleaseBase } from '@kamin/bridge-contracts/download-mirror'
+import { DownloadMirrors } from './DownloadMirrors'
 import { useEffect } from 'preact/hooks'
 import { useSignal } from '@preact/signals'
 import { api } from '../../services/api-client'
@@ -55,6 +57,15 @@ export function CompactConfig() {
   async function save(reset = false) {
     const base = savedSettings.value
     if (!form || !base || saving.value) return
+    if (!reset && 'githubReleasesMirror' in changed) {
+      try {
+        changed.githubReleasesMirror = githubReleaseBase(changed.githubReleasesMirror)
+      } catch (e) {
+        saved.value = false
+        error.value = (e as Error).message
+        return
+      }
+    }
     saving.value = true
     saved.value = false
     error.value = ''
@@ -91,9 +102,7 @@ export function CompactConfig() {
 
   return (
     <div class={styles.grid}>
-      {/* Left column — Server + Base URLs */}
       <div class={styles.leftCol}>
-        {/* Server Info — read-only */}
         <Card className={styles.section}>
           <h4 class={styles.sectionTitle}>
             <i class="fa-solid fa-gear" /> Server
@@ -111,7 +120,6 @@ export function CompactConfig() {
         </Card>
       </div>
 
-      {/* Right column — Editable Settings */}
       {form && (
         <Card className={styles.section}>
           <h4 class={styles.sectionTitle}>
@@ -193,10 +201,15 @@ export function CompactConfig() {
                 onClear={() => updateForm({ caCert: null })}
               />
             </div>
+            <DownloadMirrors
+              value={form.githubReleasesMirror}
+              dirty={'githubReleasesMirror' in changed}
+              onChange={(githubReleasesMirror) => updateForm({ githubReleasesMirror })}
+            />
           </fieldset>
           <p role="status" class={restart.value ? styles.restartNotice : styles.proxyHint}>
             {restart.value ? 'Network settings saved. ' : ''}
-            Running sessions can keep their previous proxy. Restart Bridge to apply network changes to everyone. This
+            Running sessions can keep their previous proxy. Restart Bridge to apply proxy changes to everyone. This
             interrupts active sessions.
           </p>
           {error.value && (

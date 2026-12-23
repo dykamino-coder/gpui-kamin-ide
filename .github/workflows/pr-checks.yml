@@ -831,8 +831,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cargo build --release --locked --timings
-          node scripts/build_setup_rust.mjs
+          # Only a stub produced by this workspace build may be packaged.
+          test ! -e target/release/kaminide-setup.exe
+          cargo build --release --locked --workspace --timings
+          test -s target/release/kaminide-setup.exe
+          KAMIN_SETUP_STUB=1 node scripts/build_setup_rust.mjs
 
       - name: Create and verify installer provenance
         env:
