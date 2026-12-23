@@ -1,6 +1,7 @@
 import type { ContentBlock, JsonlEntryData } from '../../types/jsonl'
 import type { ToolResultMap } from '../../lib/tool-result-cache'
-import { blocks, isPromptRow, isReaderTool, toolUses } from './turn-step-rows'
+import { isReaderTool } from './reader-tools'
+import { blocks, isPromptRow, toolUses } from './turn-step-rows'
 import { prettyToolName } from './utils'
 
 function progress(block: ContentBlock): boolean {
