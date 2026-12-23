@@ -415,7 +415,7 @@ export class BridgeHost {
     }
     // Plugins + marketplace (install/uninstall/clone/browse). Runtime refresh
     // updates sync metadata, MCP servers and per-session host monitors.
-    const reloadPlugins = registerPluginsIPC({ reloadPluginRuntime })
+    const reloadPlugins = registerPluginsIPC({ reloadPluginRuntime, compatibility: { config: () => this.configStore.get(), servers: () => this.mcpManager?.getServers() ?? [] } })
     this.cancelMarketplaceStartup = registerMarketplaceIPC(() => this.sink, reloadPlugins)
     this.releaseLogs = registerLogsIPC(this.sink)
     registerSyncIPC({
