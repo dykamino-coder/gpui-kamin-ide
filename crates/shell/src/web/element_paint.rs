@@ -10,6 +10,12 @@ pub(super) fn paint(id: &str, radius: f32, bounds: Bounds<Pixels>, window: &mut 
         (f32::from(bounds.size.width) * scale_pre).round() as i32,
         (f32::from(bounds.size.height) * scale_pre).round() as i32,
     );
+    if super::reveal::covers(id) {
+        // Кадр без перерисовки окна сюда не попадёт: его конец ожидания закажет сам.
+        super::page_frame::painted(id, None, want);
+        window.paint_quad(gpui::fill(bounds, p_bg()).corner_radii(Corners::all(px(radius))));
+        return;
+    }
     let _tex_started = std::time::Instant::now();
     let got = super::shared_texture::texture_for(id, window, want);
     super::diag::tex_took(_tex_started.elapsed().as_micros() as u32);

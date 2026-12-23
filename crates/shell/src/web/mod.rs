@@ -78,6 +78,7 @@ mod render_handler;
 pub(crate) mod resource_counts;
 mod resources;
 mod respawn;
+pub(crate) mod reveal;
 mod scheme;
 mod shared_texture;
 mod subprocess;
@@ -387,11 +388,7 @@ pub(crate) fn document_ready(id: &str, incarnation: u64, document: u64) -> bool 
     }
     accepted
 }
-pub(crate) fn dispose(id: &str) {
-    browsers::dispose(id);
-}
-
-pub(crate) use browsers::dispose_owner;
+pub(crate) use browsers::{dispose, dispose_owner};
 #[cfg(test)]
 pub(crate) use visibility::notify_view_state;
 

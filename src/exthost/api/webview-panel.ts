@@ -4,6 +4,7 @@ import { splitCreateOptions, viewColumnOf } from "./webview-options.js"
 import type { WebviewPostQueue } from "./webview-post-queue.js"
 import type { CreateWebviewOptions, PanelControls, PersistedPanel, WebviewOptions } from "./webview-types.js"
 import { asWebviewUriFor, resolveRoots, WEBVIEW_CSP_SOURCE } from "./webview-uris.js"
+import { WithheldPosts } from "./webview-withheld.js"
 import type { WebviewWorkspace } from "./webview-workspace.js"
 
 interface PanelHost {
@@ -36,6 +37,7 @@ export function createEditorPanel(host: PanelHost, id: string, owner: string, vi
 
   const workspaceRoots = (): readonly string[] => host.workspace.roots()
   let effectiveOptions = webviewOptions
+  const withheld = new WithheldPosts((channel, payload) => { host.posts.revoke(channel, payload) }, id, owner)
   const webview = {
     get options(): WebviewOptions { return effectiveOptions },
     set options(value: WebviewOptions) {
@@ -59,7 +61,8 @@ export function createEditorPanel(host: PanelHost, id: string, owner: string, vi
       // that set retainContextWhenHidden"; the option note@10076 says never).
       // We follow the postMessage doc, which is what real VS Code does and
       // what retaining is FOR. Views differ (no retained DOM) and refuse.
-      if (state.disposed || (!state.visible && !panelOptions.retainContextWhenHidden)) return Promise.resolve(false)
+      if (state.disposed) return Promise.resolve(false)
+      if (!state.visible && !panelOptions.retainContextWhenHidden) { withheld.note(); return Promise.resolve(false) }
       return enqueuePost(id, msg, owner, `${owner}:${state.revision}`)
     },
     onDidReceiveMessage: recv.event,
@@ -132,6 +135,7 @@ export function createEditorPanel(host: PanelHost, id: string, owner: string, vi
     setViewState: (active, visible, column) => {
       if (active === state.active && visible === state.visible && (column === undefined || column === state.viewColumn)) return
       if (column !== undefined) state.viewColumn = column
+      if (visible !== state.visible) withheld.reset()
       state.active = active; state.visible = visible
       onViewState.fire({ webviewPanel: panel })
     },

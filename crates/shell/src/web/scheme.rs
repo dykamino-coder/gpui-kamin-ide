@@ -147,8 +147,9 @@ wrap_scheme_handler_factory! {
                 // Сообщение страницы расширению.
                 "__ipc" => {
                     let result = if frame.is_main()==1 { post_body(request).map(|body| {
-                        let valid=serde_json::from_str::<serde_json::Value>(&body).ok().is_some_and(|v|v["__view"].as_str()==Some(current.as_str()));
-                        if valid { crate::host::webview_inbound::submit(body) } else { "rejected" }
+                        let value=serde_json::from_str::<serde_json::Value>(&body).ok().filter(|v|v["__view"].as_str()==Some(current.as_str()));
+                        if let Some(number)=value.as_ref().and_then(|v|v["__kaminShown"].as_u64()) { super::reveal::answered(&current,number); return "ok"; }
+                        if value.is_some() { crate::host::webview_inbound::submit(body) } else { "rejected" }
                     }).unwrap_or("rejected") } else { "rejected" };
                     reply("text/plain", result.as_bytes().to_vec())
                 }

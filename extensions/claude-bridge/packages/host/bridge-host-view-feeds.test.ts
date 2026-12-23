@@ -209,3 +209,18 @@ it('defers a hidden page to reveal and forgets a disposed loading page', async (
   await settle()
   expect(f.seen.get('live')?.map(m => m.args)).toEqual([[1]])
 })
+
+it('tells KaminIDE that a hidden page missed a frame, also one that no resync brings back', async () => {
+  const f = host()
+  const noted: string[] = []
+  const page = (name: string) => Object.assign(f.view(name), { noteWithheld: () => { noted.push(name) } })
+  const chat = page('chat'), customize = page('customize')
+  f.bridge.attach(chat as never, 'chat')
+  f.bridge.attach(customize as never, 'customize')
+  f.bridge.setWebviewVisible(customize as never, false)
+  f.bridge.broadcast('plugin-hooks:reviewed', 'kit@market')
+  await settle()
+  expect(noted).toEqual(['customize'])
+  expect(f.seen.get('customize')!.some(m => m.channel === 'plugin-hooks:reviewed')).toBe(false)
+  expect(f.seen.get('chat')!.some(m => m.channel === 'plugin-hooks:reviewed')).toBe(true)
+})

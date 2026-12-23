@@ -272,9 +272,8 @@ pub fn theme_block(p: &Palette, light: bool) -> String {
     )
 }
 
-/// Доставить АКТИВНУЮ тему во все живые вью без перезагрузки: страница ловит
-/// `__kaminTheme` (слушатель из [`theme_block`]) и переписывает переменные.
-/// Звать после `theme_sync::apply` (палитра уже переключена).
+/// Доставить АКТИВНУЮ тему во все живые вью без перезагрузки (слушатель
+/// `__kaminTheme` из [`theme_block`]); кадр спящего вью ею устаревает. Звать после `theme_sync::apply` (палитра уже переключена).
 pub fn push_live() {
     let p = kamin_theme::current_palette();
     let light = kamin_theme::current_is_light();
@@ -284,6 +283,7 @@ pub fn push_live() {
     let ids = crate::web::all_view_ids();
     eprintln!("[theme] push_live {kind} → {ids:?} ({} байт js)", js.len());
     for id in ids {
+        crate::web::reveal::outdated(&id);
         crate::web::execute_script(&id, &js);
     }
 }

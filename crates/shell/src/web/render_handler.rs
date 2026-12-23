@@ -150,7 +150,10 @@ cef::wrap_render_handler! {
             super::page_frame::arrived(&self.id);
             painted = true;
             });
-            if painted { super::browsers::proof(&self.id, self.incarnation, false, true); }
+            if painted {
+                super::browsers::proof(&self.id, self.incarnation, false, true);
+                super::reveal::frame(&self.id);
+            }
         }
 
         /// Готовый кадр в оперативке — запасной путь: без GPU (виртуалка,
@@ -235,7 +238,10 @@ cef::wrap_render_handler! {
             super::repaint_requested();
             painted = true;
             });
-            if painted { super::browsers::proof(&self.id, self.incarnation, false, true); }
+            if painted {
+                super::browsers::proof(&self.id, self.incarnation, false, true);
+                super::reveal::frame(&self.id);
+            }
         }
     }
 }

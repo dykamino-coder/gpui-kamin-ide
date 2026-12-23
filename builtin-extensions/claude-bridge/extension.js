@@ -49989,6 +49989,9 @@ var ResyncTracker = class {
     return this.stale.has(view);
   }
 };
+function noteWithheld(view) {
+  view.noteWithheld?.();
+}
 
 // ../packages/host/view-resyncs.ts
 var MAX_FAILURES = 6;
@@ -71664,9 +71667,6 @@ var InvokeDiagnostics = class {
   }
 };
 
-// ../packages/host/bridge-host.ts
-init_bridge_state();
-
 // ../packages/contracts/socket-limits.ts
 var MAX_FRAME = 16 * 1024 * 1024;
 var MAX_BUFFER = 32 * 1024 * 1024;
@@ -72110,6 +72110,7 @@ var BridgeHost = class {
         if (this.withheldWhileLoading(wv, true)) continue;
         if (this.resync.isHidden(wv)) {
           this.resync.markStale(wv);
+          noteWithheld(wv);
           continue;
         }
         this.outbox(wv).box.stream([this.forView(wv, msg)], (accepted) => this.deliveryResult(wv, true, accepted));
@@ -72313,6 +72314,7 @@ var BridgeHost = class {
           if (this.withheldWhileLoading(wv, true)) continue;
           if (this.resync.isHidden(wv)) {
             this.resync.markStale(wv);
+            noteWithheld(wv);
             continue;
           }
           run2.sent();
@@ -72479,6 +72481,7 @@ var BridgeHost = class {
       if (args && channel === CONSOLE_OUTPUT && !this.drawsConsole(wv, args[0])) continue;
       if (this.withheldWhileLoading(wv, resyncable)) continue;
       if (this.resync.isHidden(wv)) {
+        noteWithheld(wv);
         if (resyncable) this.resync.markStale(wv);
         continue;
       }

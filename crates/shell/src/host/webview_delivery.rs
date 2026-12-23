@@ -29,6 +29,7 @@ pub(crate) fn route(payload: &Value) {
                 super::webview_page::reject(id, &envelope, "unavailable-document");
                 continue;
             }
+            crate::web::reveal::posted(id);
             crate::web::deliver(
                 id,
                 target["owner"].as_str().unwrap(),

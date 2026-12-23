@@ -73,6 +73,12 @@ pub(crate) fn handle(on_event_tx: &Sender<ShellEvent>, channel: &str, payload: &
             }
         }
         "kamin:webview:post" => crate::host::webview_delivery::route(payload),
+        // Скрытому вью не отдали сообщение: его последний кадр устарел.
+        "kamin:webview:outdated" => {
+            if let Some(owner) = payload["owner"].as_str() {
+                crate::web::reveal::outdated(&crate::host::webview_owner::view_id(owner));
+            }
+        }
         // Тост от хоста (showInformationMessage/…)
         _ => return false,
     }

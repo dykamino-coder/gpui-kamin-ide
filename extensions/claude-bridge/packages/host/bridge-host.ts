@@ -12,7 +12,7 @@ import { mcpStartup } from './main/mcp/startup'
 import * as vscode from "vscode"
 import path from "node:path"
 import { Console } from "node:console"
-import { ResyncTracker } from "./resync-tracker"
+import { noteWithheld, ResyncTracker } from "./resync-tracker"
 import { ViewResyncs } from "./view-resyncs"
 import { FolderChanges } from "./folder-change"
 import { DeferredReplies, type InvokeTicket } from "./deferred-replies"
@@ -35,7 +35,7 @@ import { CONSOLE_OUTPUT, ViewFrames } from "./view-frames"
 import { catchUp } from "./catch-up"
 import { projectForChat } from "@kamin/bridge-contracts/chat-preview"
 import { projectForTools } from "@kamin/bridge-client/transcript"
-import { bridgeStatePath } from "./main/bridge-state"
+import { bridgeStatePath, initBridgeState } from "./main/bridge-state"
 import { registerSkillsAgentsIPC } from "./main/ipc/skills-agents"
 import { registerHooksIPC } from "./main/ipc/hooks"
 import { registerLogsIPC } from "./main/ipc/logs"
@@ -60,7 +60,6 @@ import { registerCoreIpc, wireConnectionCallbacks } from "./core-ipc"
 import { registerSyncIPC } from "./main/ipc/sync"
 import { installIncidentDiagnostics, recordBridgeOutbound, recordInvokeBoundary } from "./incident-diagnostics"
 import { InvokeDiagnostics } from './invoke-diagnostics'
-import { initBridgeState } from './main/bridge-state'
 import { eventForView, type QueueEntry } from '@kamin/bridge-submissions'
 import { postsFor } from '@kamin/bridge-contracts/message-parts'
 
@@ -604,7 +603,7 @@ export class BridgeHost {
       for (const wv of views) {
         if (!this.webviews.has(wv) || !this.renders(wv, channel)) continue
         if (this.withheldWhileLoading(wv, true)) continue
-        if (this.resync.isHidden(wv)) { this.resync.markStale(wv); continue }
+        if (this.resync.isHidden(wv)) { this.resync.markStale(wv); noteWithheld(wv); continue }
         this.outbox(wv).box.stream([this.forView(wv, msg)], accepted => this.deliveryResult(wv, true, accepted))
       }
     }
@@ -811,7 +810,7 @@ export class BridgeHost {
         for (const [wv, run] of runs) {
           if (!this.webviews.has(wv) || !this.renders(wv, channel)) continue
           if (this.withheldWhileLoading(wv, true)) continue
-          if (this.resync.isHidden(wv)) { this.resync.markStale(wv); continue }
+          if (this.resync.isHidden(wv)) { this.resync.markStale(wv); noteWithheld(wv); continue }
           run.sent()
           this.outbox(wv).box.stream([this.forView(wv, msg)], accepted => {
             if (!run.current()) return
@@ -992,6 +991,7 @@ export class BridgeHost {
       // as stale-making — a dropped one-shot (toast, dialog) isn't recoverable
       // by resync and must not latch a full replay on every later reveal.
       if (this.resync.isHidden(wv)) {
+        noteWithheld(wv)
         if (resyncable) this.resync.markStale(wv)
         continue
       }

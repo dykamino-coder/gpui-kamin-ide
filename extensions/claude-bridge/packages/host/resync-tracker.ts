@@ -55,3 +55,10 @@ export class ResyncTracker<V> {
     return this.stale.has(view)
   }
 }
+
+/** Tells KaminIDE that a hidden view missed something, so that it does not draw
+ *  the view's last picture when the view is shown. Any skipped frame counts, one
+ *  that no resync brings back too. An older shell and other hosts lack it. */
+export function noteWithheld(view: unknown): void {
+  (view as { noteWithheld?: () => void }).noteWithheld?.()
+}

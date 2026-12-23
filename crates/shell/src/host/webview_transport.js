@@ -177,6 +177,13 @@
       }
     }
   };
+  // The shell shows this page again. A frame drawn after two of its own animation
+  // frames is one of a page that knows it is visible (web/reveal.rs).
+  window.__kaminShown=function(number){
+    requestAnimationFrame(function(){requestAnimationFrame(function(){
+      fetch('/__ipc',{method:'POST',body:JSON.stringify({__kaminShown:number,__view:V,document:d})}).catch(function(){/* the shell's limit shows the page */});
+    })});
+  };
   window.__kaminPull=function(){window.__kaminChain=(window.__kaminChain||Promise.resolve())
     .then(function(){return fetch('/__pull/'+V+'?document='+d).then(function(r){return r.json()})
       .then(function(batch){window.__kaminDeliver(batch)}).catch(function(e){console.warn('KaminIDE pull failed',e)})})};

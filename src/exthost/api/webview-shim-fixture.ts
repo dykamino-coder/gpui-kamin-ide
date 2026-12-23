@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 
 // Execute the production native shim, without CEF or a browser.
-export function fixture(loading = false, address = { id: 'test', owner: 'owner', document: 'document' }) {
+export function fixture(loading = false, address = { id: 'test', owner: 'owner', document: 'document' },
+  requestAnimationFrame: (callback: () => void) => void = () => { /* no frames */ }) {
   const source = readFileSync('crates/shell/src/host/webview_shim.rs', 'utf8')
   const body = source.split('let body = concat!(')[1]?.split('\n    );')[0] ?? ''
   const script = (
@@ -57,6 +58,7 @@ export function fixture(loading = false, address = { id: 'test', owner: 'owner',
     console,
     setTimeout,
     clearTimeout,
+    requestAnimationFrame,
     XMLHttpRequest: class {
       status = 200
       responseText = 'ok'

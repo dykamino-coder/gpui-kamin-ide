@@ -59,6 +59,7 @@ pub(crate) fn painted(id: &str, key: Option<FrameKey>, want: (i32, i32)) {
 
 /// Forget a closed view.
 pub(crate) fn forget(id: &str) {
+    super::reveal::forget(id);
     if let Ok(mut painted) = PAINTED.lock() {
         painted.remove(id);
     }

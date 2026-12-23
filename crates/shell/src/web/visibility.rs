@@ -223,6 +223,11 @@ fn set_hidden(id: &str, hidden: bool) {
             ));
         }
     });
+    if hidden {
+        super::reveal::hidden(id)
+    } else {
+        super::reveal::shown(id)
+    }
 }
 
 /// Сообщить exthost, что вью скрыто/показано (`kamin:webview:viewState`).
