@@ -212,13 +212,15 @@ export function TeammateMessageCard({ id, color, body, parsed }: TeammateMessage
   }
 
   const icon = id === 'system' ? 'fa-gear' : 'fa-user'
+  // A subagent started without a name signs with its internal id.
+  const name = /^a[0-9a-f]{16}$/.test(id) ? 'Subagent' : id
   const nameColor = id === 'system' ? 'var(--text-muted)' : accentColor
 
   return (
     <div style={`margin:4px 0;padding:6px 8px;background:var(--overlay-soft);border-radius:var(--radius-sm);`}>
       <div style="display:flex;align-items:center;gap:6px;margin-bottom:2px;">
         <span style="font-size:12px"><i class={`fas ${icon}`} /></span>
-        <span style={`font-size:var(--fs-sm);font-weight:600;color:${nameColor}`}>{id}</span>
+        <span style={`font-size:var(--fs-sm);font-weight:600;color:${nameColor}`}>{name}</span>
       </div>
       {renderBody()}
     </div>
