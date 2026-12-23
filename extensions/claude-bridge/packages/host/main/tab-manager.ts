@@ -461,15 +461,15 @@ export class TabManager {
   }
 
   /** A dormant tab attaches to its conversation without a user act (restored
-   *  unconfirmed messages need the server's list); a live one is left alone. */
-  attachDormant(tabId: string): void {
-    this.wake(tabId)
-  }
+   *  unconfirmed messages need the server's list); a live one is left alone.
+   *  `toRead`: the user only opened it, so no engine starts for it. */
+  attachDormant(tabId: string, toRead = false): void { this.wake(tabId, toRead) }
 
   /** First user act in a dormant tab: attach it to its conversation. */
-  private wake(tabId: string): boolean {
+  private wake(tabId: string, toRead = false): boolean {
     const tab = this.tabs.get(tabId)
     if (!tab || !this.dormant.delete(tabId)) return false
+    tab.connection.openToRead = toRead
     tab.connection.setRendererMuted(tabId !== this.activeTabId)
     this.pendingConnect.add(tabId)
     this.connectAfterSync(tab)

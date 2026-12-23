@@ -1,3 +1,4 @@
+import { warnLog } from '../logging'
 import { registeredTimers } from '../utils/registered-timers'
 import { runtimeCounter } from '../utils/runtime-counters'
 
@@ -69,7 +70,7 @@ export async function startupStep<T>(
           if (finished) {
             void Promise.resolve()
               .then(() => late?.(value))
-              .catch(() => {})
+              .catch((error) => warnLog('Undoing a late startup step failed', { err: String(error) }))
             return
           }
           finished = true
