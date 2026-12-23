@@ -17,6 +17,14 @@ vi.mock('node:child_process', async (original) => ({
   execFile: versionProbe,
 }))
 
+interface Frame {
+  type: string
+  id?: string
+  state?: string
+  warning?: string
+  cliLink?: { state: string; silentMs?: number } | null
+}
+
 const cleanups: Array<() => void> = []
 beforeEach(() => vi.useFakeTimers())
 afterEach(() => {
@@ -28,7 +36,7 @@ afterEach(() => {
 })
 
 function chat() {
-  const frames: any[] = []
+  const frames: Frame[] = []
   const session = {
     id: 'session-a',
     state: 'running',
@@ -39,7 +47,7 @@ function chat() {
   const control = new SessionCliControl(session, transport)
   cleanups.push(() => (control.close(), transport.dispose()))
   const request = (route: string, extra: object = {}) =>
-    new Promise<any>((resolve) => {
+    new Promise<{ commands: Array<{ kind: string }> }>((resolve) => {
       const body = { protocol: 1, session: 'session-a', instance: 'one', version: CLI_MOD_VERSION, turnId: null }
       const req = Object.assign(Readable.from([Buffer.from(JSON.stringify({ ...body, ...extra }))]), {
         method: 'POST',
@@ -147,7 +155,7 @@ it('delivers a message sent during a short pause once, without a word about it',
   expect(c.control.submit('are you there', 'm1')).toBe(true)
   vi.advanceTimersByTime(3000)
   expect(c.row('m1')).toMatchObject({ state: 'queued' })
-  expect(c.row('m1').warning).toBeUndefined()
+  expect(c.row('m1')?.warning).toBeUndefined()
   await c.request('/hello')
   const taken = [(await c.request('/poll')).commands, (await c.request('/poll')).commands].flat()
   expect(taken.filter((command) => command.kind === 'submit')).toMatchObject([{ text: 'are you there' }])
