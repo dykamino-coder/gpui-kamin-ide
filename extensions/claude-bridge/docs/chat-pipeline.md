@@ -15,7 +15,7 @@ All fixtures are synthetic. No text, id or timing comes from a real session.
 | 1 | CLI writes the session JSONL | Claude Code CLI | the canonical transcript (file) |
 | 2 | Server watcher / pages / replay | `server/src/core/pty/jsonl-watcher.ts`, `jsonl-page.ts`, `jsonl-replay.ts` | consumed byte offset, segment index |
 | 3 | Host cache + mirror | `extension/src/main/ws/connection-manager.ts`, `handle-server-message.ts`, `transcript-mirror.ts`, `jsonl-batcher.ts` | `cachedJsonlEntries` (cap 20 000), `cachedStreamingEntry`, disk mirror + cursor |
-| 4 | Webview listeners | `webview/src/hooks/useBridgeListeners.ts` | per-tab live flags, compaction clear |
+| 4 | Webview listeners | `webview/src/hooks/bridge-listeners/` | per-tab live flags, compaction clear |
 | 5 | Store | `webview/src/signals/jsonl.ts` | `jsonlEntriesByTab`, seen-uuid set, seen-ord set, structure version, refill debt, archived gate |
 | 6 | Render model | `components/jsonl-viewer/derived-cache.ts`, `utils.ts`, `compute-chain-uuids.ts`, `prepare-jsonl-entries.ts` | per (tab, segment, structure version) memo |
 | 7 | Drawable window + viewer | `render-window.ts`, `JsonlViewer.tsx`, `useChatScrollPin.ts` | `renderCap`, page cursor, `reachedStart`, vnode cache |
