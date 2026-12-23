@@ -417,7 +417,6 @@ async function launchClaude(launch: EngineLaunch): Promise<PtySession> {
     if (cliMod) args.push('--plugin-dir', cliMod.hookConditions ? cliMod.conditionsPlugin() : CLI_MOD_PLUGIN)
     pty = await spawnInteractivePty(launch, claudeCmd, [...(developmentCli?.prefix ?? []), ...args], env)
     pty.onExit(removeCliSettings)
-    pty.onExit(() => cliMod?.dispose())
 
     const session: PtySession = {
       ...interactiveSession(launch, pty, mcpToken, mcpEndpoint),
@@ -429,6 +428,7 @@ async function launchClaude(launch: EngineLaunch): Promise<PtySession> {
     carryHeldNotices(session, config.resumeConversationId)
 
     const inputScreen = attachClaudeInputControl(session, cliMod)
+    pty.onExit(() => cliMod?.dispose()) // after the queue settled what the CLI never claimed
     noteLaunchedClaudeMode(session, args)
     host.register(session)
     registered = true
