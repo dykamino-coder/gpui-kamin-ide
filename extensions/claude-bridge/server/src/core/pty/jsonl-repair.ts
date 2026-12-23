@@ -189,15 +189,13 @@ export async function analyseWindow(buf: Buffer, winStart: number, canGrow = tru
   // again. It goes together with the results of its own tool calls; what the
   // person wrote after the last finished answer stays in the chat.
   const kept = lines.filter((l) => !l.drop)
-  const isAnchor = ({ obj }: Line) => {
+  const anchors = kept.map(({ obj }) => {
     const e = obj as Entry
     return isCompletedRealAssistant(e) || isInterruptedRealAssistant(e) || isCompactCheckpoint(e)
-  }
-  let anchor = kept.length - 1
-  while (anchor >= 0 && !isAnchor(kept[anchor]!)) anchor--
-  // The anchor is older than this window, and a broken assistant may sit
-  // between it and the window start: decide on a wider window. Past the
-  // bound only the certain repairs (torn/synthetic lines) are applied.
+  })
+  const anchor = anchors.lastIndexOf(true)
+  // The anchor is older than this window, a broken assistant may sit between: decide on a
+  // wider window. Past the bound only the certain repairs (torn/synthetic lines) are applied.
   if (anchor < 0 && winStart > 0 && canGrow) return 'grow'
   let droppedUnfinished = 0
   const unfinishedCalls = new Set<string>()
