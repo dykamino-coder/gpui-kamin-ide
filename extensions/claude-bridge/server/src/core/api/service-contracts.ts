@@ -34,8 +34,7 @@ const test = {
 }
 const binary = { ...publicRoute, tag: 'Distribution', responseMedia: 'application/octet-stream' }
 const resumable = { ...binary, statuses: [200, 206] }
-// These protocols carry user-defined JSON (hook input, OTLP attributes, MCP tool
-// schemas). JSON-valued extension fields are intentional, not missing contracts.
+// User-defined JSON (hook input, OTLP attributes, MCP tool schemas): untyped values are intentional.
 const fileMap = z.record(s.str, s.str)
 const syncBody = z.looseObject({
   skills: fileMap.optional(),
