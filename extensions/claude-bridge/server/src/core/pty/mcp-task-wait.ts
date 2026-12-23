@@ -1,5 +1,6 @@
 import type { McpTaskStore, TaskRecord } from './mcp-task-store'
 import { personWaitMs } from './mcp-task-record'
+import { OPEN_CARD_CHECK_MS } from './mcp-task-person'
 import { registeredTimers } from '../utils/registered-timers'
 
 const { clearTimeout, setTimeout } = registeredTimers('core.pty.mcp-task-wait')
@@ -22,13 +23,14 @@ export async function waitForTask(
       const task = await store.get(owner, taskId)
       const deadline = started + graceMs + (task ? personWaitMs(task) : 0)
       if (!task || task.status !== 'working' || Date.now() >= deadline || signal?.aborted) return task
+      const least = task.person?.since === undefined ? 0 : Math.min(graceMs, OPEN_CARD_CHECK_MS)
       let timer: ReturnType<typeof setTimeout> | undefined
       signal?.addEventListener('abort', wake, { once: true })
       try {
         await Promise.race([
           woken,
           new Promise<void>((resolve) => {
-            timer = setTimeout(resolve, Math.max(0, deadline - Date.now()))
+            timer = setTimeout(resolve, Math.max(least, deadline - Date.now()))
           }),
         ])
       } finally {

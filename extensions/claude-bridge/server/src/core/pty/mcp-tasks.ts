@@ -1,7 +1,7 @@
 // Tasks remain owned by the token's settings directory across PTY replacement.
 import { startingEndpoints } from './mcp-endpoints'
 export { holdMcpEndpoint } from './mcp-endpoints'
-import type { McpTaskOutcome } from './mcp-task-record'
+import type { McpTaskOutcome, TaskRecord } from './mcp-task-record'
 import { taskRoot } from './mcp-identity'
 import path from 'node:path'
 import type { PtySession } from '../types/pty'
@@ -9,11 +9,11 @@ import { taskOffer } from '../hooks/call-offer'
 import { notifyTaskChanged } from './mcp-tool-notify'
 import { sendToClient } from './session-io'
 import { traceSent } from './mcp-trace'
-import { McpTaskStore, taskDeadline, taskPending, taskView, type TaskRecord } from './mcp-task-store'
+import { McpTaskStore, taskDeadline, taskPending, taskView } from './mcp-task-store'
 import { errorLog } from '../logging'
 import { commandsChanged } from './commands-change'
 import { waitForTask } from './mcp-task-wait'
-import { setPersonWait } from './mcp-task-person'
+import { deadlineCheckAt, endLostWait } from './mcp-task-person'
 import { registeredTimers } from '../utils/registered-timers'
 
 const { clearTimeout, setTimeout } = registeredTimers('core.pty.mcp-tasks')
@@ -210,9 +210,7 @@ async function drainOnce(): Promise<void> {
     }
     try {
       const session = resolveMcpEndpoint(task.owner)
-      // Nobody can answer a card without its client (a restarted server knows it only from the record).
-      if (task.person?.since !== undefined && session?.ws.readyState !== 1)
-        task = (await mcpTasks.update(task.owner, task.taskId, (record) => setPersonWait(record, false))) ?? task
+      task = await endLostWait(mcpTasks, task, session)
       const legacyUnresolved = task.delivered && !task.delivery && task.status === 'working'
       if (Date.now() >= taskDeadline(task) && (!task.cancelRequested || legacyUnresolved)) {
         task = (await mcpTasks.update(task.owner, task.taskId, (record) => {
@@ -227,7 +225,7 @@ async function drainOnce(): Promise<void> {
       }
       if (!taskPending(task)) continue
       if (session) await dispatch(task, session)
-      if (Date.now() < taskDeadline(task)) wakeDelivery(taskDeadline(task))
+      if (Date.now() < taskDeadline(task)) wakeDelivery(deadlineCheckAt(task))
       // An offer/cancellation needs a receipt; a running executor sends its
       // outcome itself. Reconnect registration reconciles disconnected work.
       if (session?.ws.readyState === 1 && (task.cancelRequested || (!task.delivered && !task.delivery?.accepted)))
