@@ -8,6 +8,7 @@ import path from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import type { PtySession } from '../types/pty'
+import { applyDeterministicStatus } from '../hooks/bridge-status-hooks'
 import { readLogEntriesWithSwitches } from '../conversation/unified-log'
 import { TURN_INTERRUPTED, interruptedTurn } from './restart-notice'
 import { transcriptFrames } from './session-jsonl-wiring'
@@ -29,10 +30,10 @@ beforeEach(() => {
 })
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }))
 
-function session(work: 'turn' | 'submission' | null) {
+function session(work: 'turn' | 'submission' | null, id = 's1') {
   const frames: Record<string, unknown>[] = []
   const live = {
-    id: 's1',
+    id,
     engine: 'claude',
     ws: { readyState: 1, bufferedAmount: 0, send: (text: string) => frames.push(JSON.parse(text)) },
     agentInput: { liveWork: () => work },
@@ -67,4 +68,14 @@ it('records nothing for an idle chat or one only sending a message', () => {
     expect(frames).toEqual([])
   }
   expect(replayed(readLogEntriesWithSwitches(file).map((item) => item.entry))).toHaveLength(2)
+})
+
+it('keeps the client on the turn it saw when the stopped CLI reports idle before the socket closes', () => {
+  const { live, frames } = session('turn', 's2')
+  applyDeterministicStatus(live, 'UserPromptSubmit', {} as never)
+  const record = interruptedTurn(live)
+  applyDeterministicStatus(live, 'SessionEnd', {} as never)
+  record?.()
+  expect(frames.filter((frame) => frame.type === 'session:activity').map((frame) => frame.isWorking)).toEqual([true])
+  expect(frames.at(-1)).toMatchObject({ type: 'jsonl:entries' })
 })

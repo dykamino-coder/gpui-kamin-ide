@@ -13,6 +13,7 @@ import { lastUuidIn } from '../conversation/unified-log'
 import { warnLog } from '../logging'
 import { sessionCliControl } from './session-cli-control'
 import { sendToClient } from './session-io'
+import { freezeTurnState } from './session-publication'
 
 export const TURN_INTERRUPTED = 'turn_interrupted'
 const SUFFIX = '.bridge-notices.jsonl'
@@ -49,10 +50,11 @@ export function withBridgeNotices(transcript: string, entries: readonly JsonlEnt
   return out
 }
 
-/** For a session in a turn when the server shuts down: the function that
- *  records and sends its notice once its transcript is final; else undefined. */
+/** Called as the shutdown starts to end a session. For one in a turn: the function
+ *  that records and sends its notice once its transcript is final; else undefined. */
 export function interruptedTurn(session: PtySession): (() => void) | undefined {
   const work = session.agentInput?.liveWork?.() ?? sessionCliControl(session)?.liveWork()
+  freezeTurnState(session.id)
   if (work !== 'turn') return undefined
   return () => {
     const transcript = session.jsonlWatcher?.getFilePath()
