@@ -31,6 +31,7 @@ const bridgeMock = vi.hoisted(() => {
 
 vi.mock('../../hooks/useBridge', () => ({ useBridge: () => bridgeMock }))
 
+import { showSystemLines } from '../../signals/turn-steps'
 import { ArchivePages } from './ArchivePages'
 import { JsonlViewer } from './JsonlViewer'
 import { activeTabId, tabs } from '../../signals/tabs'
@@ -62,6 +63,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  showSystemLines.value = false
   act(() => render(null, root))
   clearTabLoad(TAB)
   activeTabId.value = null
@@ -131,7 +133,9 @@ it('anchors a newly prepended archive page once without jumping back out of a re
   // of a page already under the reader (e.g. text wrapped after a resize).
   let height = 300
   const reply = () => act(() => {
-    for (const fn of bridgeMock.pageListeners) fn(TAB, { beforePos: 500, nextPos: 300, records: [] })
+    for (const fn of bridgeMock.pageListeners) fn(TAB, { beforePos: 500, nextPos: 300, records: [
+      { type: 'system', subtype: 'hook_response', uuid: 'archived-hook', _pos: 320, content: 'Archived hook' },
+    ] })
   })
   panel.scrollTop = 20
   act(() => render(<ArchivePages tab={TAB} before={500} />, root))
@@ -153,6 +157,12 @@ it('anchors a newly prepended archive page once without jumping back out of a re
   reply()
   expect(panel.scrollTop).toBe(0)
   expect(page.dataset.loaded).toBe('yes')
+  expect(page.textContent).not.toContain('Archived hook')
+  act(() => { showSystemLines.value = true })
+  expect(page.textContent).toContain('Archived hook')
+  act(() => { showSystemLines.value = false })
+  expect(page.textContent).not.toContain('Archived hook')
+  expect(bridgeMock.loadOlderPage).toHaveBeenCalledTimes(2)
 })
 
 function shortPanel(height: () => number, prefix: object[] = []) {
@@ -187,9 +197,14 @@ it('fills a short conversation when its panel becomes visible without a scroll e
   expect(bridgeMock.loadOlderPage).toHaveBeenCalledExactlyOnceWith(TAB, 900, expect.any(Number), undefined)
   olderPage({ nextPos: 0, records: [
     { type: 'user', uuid: 'previous', _pos: 0, timestamp: '2026-12-21T00:00:00Z', message: { role: 'user', content: 'earlier prompt' } },
+    { type: 'system', subtype: 'hook_response', uuid: 'previous-hook', _pos: 300, content: 'Previous hook' },
     { type: 'system', subtype: 'compact_boundary', uuid: 'boundary', timestamp: '2026-12-21T01:00:00Z', _pos: 650 },
   ] })
   expect(root.textContent).toContain('earlier prompt')
+  expect(root.textContent).not.toContain('Previous hook')
+  act(() => { showSystemLines.value = true })
+  expect(root.textContent).toContain('Previous hook')
+  act(() => { showSystemLines.value = false })
   expect(root.textContent).toContain('recent')
 })
 

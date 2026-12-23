@@ -69,10 +69,16 @@ describe('ChatHeaderStrip', () => {
     expect(panel.hidden).toBe(false)
     expect(panel.querySelector<HTMLButtonElement>('.delete-session')!.disabled).toBe(false)
     expect(Array.from(panel.querySelectorAll('button'), b => b.textContent)).toEqual([
-      'Expand all stepsCtrl+Shift+E', 'Pin session', 'Auto-rename from chat',
+      'Expand all stepsCtrl+Shift+E', 'Show system lines', 'Pin session', 'Auto-rename from chat',
       'Download session log', 'Save session diagnostic', 'Open in', 'Background tasks',
       'Memory usage', 'Chat statistics', 'Delete session',
     ])
+    const filter = panel.querySelector<HTMLButtonElement>('button:has(.fa-filter)')!
+    expect(filter.getAttribute('aria-pressed')).toBe('false')
+    await act(async () => filter.click())
+    expect(filter.getAttribute('aria-pressed')).toBe('true')
+    await act(async () => filter.click())
+    expect(filter.getAttribute('aria-pressed')).toBe('false')
     const confirm = vi.fn(async () => false)
     vi.stubGlobal('__showConfirmModal', confirm)
     try {

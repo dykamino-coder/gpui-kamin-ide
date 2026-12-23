@@ -105,6 +105,7 @@ export class NativeRespawnState {
         {
           background: true,
           dormant: tab.dormant === true,
+          toRead: tab.id !== saved.activeTabId,
           restored: { id: tab.id, label: tab.label, createdAt: tab.createdAt },
         },
       )

@@ -80,9 +80,14 @@ async function ask(opened: SessionTab<never>, word: string) {
   await answered(opened, word)
 }
 
-it.each(['claude', 'codex', 'antigravity'])(
-  'the client opens a sleeping %s chat without an engine, and a permission change starts it',
-  async (engine) => {
+it.each([
+  ['claude', 'permission change'],
+  ['codex', 'permission change'],
+  ['antigravity', 'permission change'],
+  ['codex', 'manual reconnect'],
+])(
+  'the client opens a sleeping %s chat without an engine, and a %s starts it',
+  async (engine, act) => {
     const client = await Client.open(port)
     expect(await createChat(client, { engine })).toMatchObject({ engine })
     await say(client, 'remember the harbour', 'first')
@@ -102,7 +107,8 @@ it.each(['claude', 'codex', 'antigravity'])(
     expect(sent.mock.calls.map(([frame]) => frame.type)).toContain('session:workspace-permission')
     expect(await sessions()).toHaveLength(0)
 
-    tab.setPermissionMode('readOnly')
+    if (act === 'permission change') tab.setPermissionMode('readOnly')
+    else tab.reconnect()
     await vi.waitFor(async () => expect(await sessions()).toHaveLength(1), 30_000)
   },
   90_000,

@@ -29,8 +29,8 @@ export interface SocketContext {
   heldForStart: Map<string, string>
   returnHeldForStart(warning: string): void
   liveAttach: Omit<LiveAttach, 'live' | 'tokenId' | 'msg'>
-  /** The chat on this socket was opened to be read and has not started. */
-  readonly unstarted: SleepingChat['unstarted']
+  /** The transcript of the sleeping chat on this socket; undefined while a session runs. */
+  readonly sleepingTranscript: SleepingChat['transcript'] | undefined
   /** Leaves the chat asleep without a session; `show` sends what the client sees of it. */
   fallAsleep(session: SleepingChat, show: () => void): void
   beginStartup(reason: DestroyReason): SocketStartup
