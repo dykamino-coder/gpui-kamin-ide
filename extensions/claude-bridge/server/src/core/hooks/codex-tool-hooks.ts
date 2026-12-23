@@ -6,6 +6,7 @@ import fs from 'node:fs'
 import { withSyncSnapshotLock } from '../sync/lock'
 import { getProjectSyncDir, getUserSyncDir, syncTurnedOff } from '../sync/storage'
 import { INTERACTIVE_TOOLS } from '../pty/interactive-tools'
+import { projectSettingsFiles } from '../pty/user-config-snapshot'
 import { record } from '../pty/mcp-modern'
 import type { PtySession } from '../types/pty'
 import { mergeClientHooks, unavailableHooks } from './source-merger'
@@ -39,7 +40,7 @@ export function registerCodexToolHooks(session: PtySession, incomingProtocol?: n
   const user = getUserSyncDir(session.bearerHash)
   const settings = [path.join(user, 'settings.json')]
   const scope = session.cwd ? getProjectSyncDir(session.bearerHash, session.cwd) : user
-  if (session.cwd) settings.push(path.join(scope, 'settings.json'))
+  if (session.cwd) settings.push(...projectSettingsFiles(scope))
   const scopedPlugins = path.join(scope, 'codex-tool-hooks.json')
   let merged
   try {

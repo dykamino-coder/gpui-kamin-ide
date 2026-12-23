@@ -4,6 +4,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createSyncRoutes, tokenHash } from './routes'
+import { mergeAllHooks } from '../hooks/source-merger'
+import { userConfigSnapshot } from '../pty/user-config-snapshot'
 
 const state = vi.hoisted(() => ({
   sessions: [] as unknown[],
@@ -48,11 +50,11 @@ afterEach(() => {
   fs.rmSync(root, { recursive: true, force: true })
 })
 
-async function sync(value: string) {
+async function sync(value: string, extra: Record<string, unknown> = {}) {
   const response = await createSyncRoutes().request('/api/sync/' + token + '/project', {
     method: 'POST',
     headers: { Authorization: 'Bearer test', 'Content-Type': 'application/json' },
-    body: JSON.stringify({ projectPath: '/workspace', skills: { 'demo/SKILL.md': value } }),
+    body: JSON.stringify({ projectPath: '/workspace', skills: { 'demo/SKILL.md': value }, ...extra }),
   })
   expect(response.status).toBe(200)
 }
@@ -85,4 +87,18 @@ it('rechecks a rejection before activation and keeps the last intact generation'
   expect(state.prepare).not.toHaveBeenCalled()
   expect(state.queue).not.toHaveBeenCalled()
   expect(state.activate).not.toHaveBeenCalled()
+})
+
+it("adds the hooks of the person's own project settings until the file is gone", async () => {
+  const hooks = (command: string) => JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command }] }] } })
+  const commands = () =>
+    mergeAllHooks('/workspace', userConfigSnapshot(token, '/workspace').settings).hooks.Stop?.flatMap((group) =>
+      group.hooks.map((hook) => 'command' in hook && hook.command),
+    )
+  vi.stubEnv('HOME', root)
+  vi.stubEnv('USERPROFILE', root)
+  await sync('one', { settings: hooks('shared'), localSettings: hooks('mine') })
+  expect(commands()).toEqual(['shared', 'mine'])
+  await sync('two', { settings: hooks('shared') })
+  expect(commands()).toEqual(['shared'])
 })

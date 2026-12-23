@@ -106,6 +106,19 @@ async function safeReadFile(filePath: string): Promise<string | undefined> {
   }
 }
 
+/** What the server applies from a person's own project settings. The file also
+ *  holds private `env` values and permission answers: they stay on this machine. */
+async function localSettings(file: string): Promise<string | undefined> {
+  const text = (await safeReadFile(file))?.replace(/^\uFEFF/, '')
+  if (!text?.trim()) return undefined
+  try {
+    const { hooks, disableAllHooks, statusLine } = JSON.parse(text)
+    return JSON.stringify({ hooks, disableAllHooks, statusLine })
+  } catch {
+    return '' // unreadable: the server must not take it for "no hooks"
+  }
+}
+
 async function userData(budget: ResourceBudget): Promise<SyncUserData> {
   const claudeDir = path.join(os.homedir(), '.claude')
   const componentSources: Record<string, string> = {}
@@ -148,6 +161,7 @@ async function projectData(projectPath: string, budget: ResourceBudget): Promise
     agents,
     commands,
     settings,
+    local,
     claudeMd,
     dotClaudeMd,
     claudeJson,
@@ -161,6 +175,7 @@ async function projectData(projectPath: string, budget: ResourceBudget): Promise
     readEntrypointMd(path.join(dotClaudeDir, 'agents'), 'agents'),
     readEntrypointMd(path.join(dotClaudeDir, 'commands'), 'commands', componentSources),
     safeReadFile(path.join(dotClaudeDir, 'settings.json')),
+    localSettings(path.join(dotClaudeDir, 'settings.local.json')),
     safeReadFile(path.join(projectPath, 'CLAUDE.md')),
     safeReadFile(path.join(dotClaudeDir, 'CLAUDE.md')),
     safeReadFile(path.join(projectPath, '.claude.json')),
@@ -176,6 +191,7 @@ async function projectData(projectPath: string, budget: ResourceBudget): Promise
     agents,
     commands,
     settings,
+    localSettings: local,
     claudeMd,
     dotClaudeMd,
     claudeJson,

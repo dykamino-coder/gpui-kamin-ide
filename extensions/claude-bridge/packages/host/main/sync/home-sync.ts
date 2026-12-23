@@ -90,6 +90,7 @@ export function withoutDisabled<T extends SyncUserData | SyncProjectData>(data: 
   }
   if (drop.has('settings')) {
     delete out.settings
+    delete out.localSettings
     delete out.claudeJson
   }
   if (drop.has('plugins')) {

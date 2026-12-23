@@ -60094,6 +60094,7 @@ function withoutDisabled(data, off) {
   }
   if (drop.has("settings")) {
     delete out.settings;
+    delete out.localSettings;
     delete out.claudeJson;
   }
   if (drop.has("plugins")) {
@@ -60318,6 +60319,16 @@ async function safeReadFile(filePath) {
     return void 0;
   }
 }
+async function localSettings(file) {
+  const text5 = (await safeReadFile(file))?.replace(/^\uFEFF/, "");
+  if (!text5?.trim()) return void 0;
+  try {
+    const { hooks, disableAllHooks, statusLine } = JSON.parse(text5);
+    return JSON.stringify({ hooks, disableAllHooks, statusLine });
+  } catch {
+    return "";
+  }
+}
 async function userData(budget) {
   const claudeDir = import_path6.default.join(import_os5.default.homedir(), ".claude");
   const componentSources = {};
@@ -60356,6 +60367,7 @@ async function projectData(projectPath, budget) {
     agents,
     commands8,
     settings2,
+    local,
     claudeMd,
     dotClaudeMd,
     claudeJson,
@@ -60370,6 +60382,7 @@ async function projectData(projectPath, budget) {
     readEntrypointMd(import_path6.default.join(dotClaudeDir, "agents"), "agents"),
     readEntrypointMd(import_path6.default.join(dotClaudeDir, "commands"), "commands", componentSources),
     safeReadFile(import_path6.default.join(dotClaudeDir, "settings.json")),
+    localSettings(import_path6.default.join(dotClaudeDir, "settings.local.json")),
     safeReadFile(import_path6.default.join(projectPath, "CLAUDE.md")),
     safeReadFile(import_path6.default.join(dotClaudeDir, "CLAUDE.md")),
     safeReadFile(import_path6.default.join(projectPath, ".claude.json")),
@@ -60385,6 +60398,7 @@ async function projectData(projectPath, budget) {
     agents,
     commands: commands8,
     settings: settings2,
+    localSettings: local,
     claudeMd,
     dotClaudeMd,
     claudeJson,
@@ -65624,8 +65638,10 @@ function mergeHooksOnHost(cwd) {
   const userHooks = readHooksAtPath(USER_SETTINGS);
   if (userHooks) pushAll(userHooks, { kind: "user" });
   if (cwd) {
-    const projectHooks = readHooksAtPath(import_path19.default.join(cwd, ".claude", "settings.json"));
-    if (projectHooks) pushAll(projectHooks, { kind: "project", projectPath: cwd });
+    for (const file of ["settings.json", "settings.local.json"]) {
+      const projectHooks = readHooksAtPath(import_path19.default.join(cwd, ".claude", file));
+      if (projectHooks) pushAll(projectHooks, { kind: "project", projectPath: cwd });
+    }
   }
   for (const p of loadEnabledPluginsHost()) {
     const hooks = readPluginHooksHost(p.installPath);

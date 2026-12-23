@@ -384,6 +384,9 @@ export function createSyncRoutes(): Hono {
           if (body.settings !== undefined)
             await fsp.writeFile(path.join(projDir, 'settings.json'), body.settings, 'utf-8')
           else await fsp.rm(path.join(projDir, 'settings.json'), { force: true })
+          const localFile = path.join(projDir, 'settings.local.json')
+          if (body.localSettings !== undefined) await fsp.writeFile(localFile, body.localSettings, 'utf-8')
+          else await fsp.rm(localFile, { force: true })
           debugLog('[sync] Project settings.json synced', {
             tokenId: hash,
             project: body.projectPath,

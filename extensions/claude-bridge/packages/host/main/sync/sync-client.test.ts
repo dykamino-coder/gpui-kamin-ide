@@ -51,6 +51,24 @@ it('publishes edits, renames and deletion before use even inside the ordinary sy
   for (const upload of uploads.slice(4)) expect(upload.body.commands).toEqual({})
 })
 
+it('publishes the hooks of settings.local.json and keeps its private values here', async () => {
+  root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-local-settings-'))
+  const file = path.join(root, '.claude', 'settings.local.json')
+  fs.mkdirSync(path.dirname(file))
+  const sent: unknown[] = []
+  vi.stubGlobal('fetch', vi.fn(async (_url, options) => {
+    sent.push(JSON.parse(options.body).localSettings)
+    return new Response('{}')
+  }))
+  const hooks = { Stop: [{ hooks: [{ type: 'command', command: 'mine' }] }] }
+  for (const text of [`\uFEFF${JSON.stringify({ hooks, env: { TOKEN: 'private' }, permissions: { allow: ['Bash'] } })}`, '', '{"hooks":']) {
+    fs.writeFileSync(file, text)
+    await syncProjectData('ws://test', root, root, { force: true })
+  }
+  // An empty file is no settings; a broken one is not "no hooks".
+  expect(sent).toEqual([JSON.stringify({ hooks }), undefined, ''])
+})
+
 it('ordinary sync joins forced publication instead of racing it with an older upload', async () => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-component-serialization-'))
   vi.spyOn(os, 'homedir').mockReturnValue(root)

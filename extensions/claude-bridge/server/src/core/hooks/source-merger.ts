@@ -174,11 +174,11 @@ export function mergeAllHooks(
 
   appendClientSettings(merged, sourceByMatcher, userCwd, syncedSettingsFiles)
 
-  // ── 2. project (<cwd>/.claude/settings.json) ───────────────
+  // ── 2. project (<cwd>/.claude/settings.json, settings.local.json) ──
   if (userCwd) {
-    const projectFile = path.join(userCwd, '.claude', 'settings.json')
-    const projectHooks = readJsonHooks(projectFile)
-    if (projectHooks) {
+    for (const file of ['settings.json', 'settings.local.json']) {
+      const projectHooks = readJsonHooks(path.join(userCwd, '.claude', file))
+      if (!projectHooks) continue
       pushAll(merged, projectHooks)
       for (const matchers of Object.values(projectHooks)) {
         if (Array.isArray(matchers))

@@ -158,6 +158,20 @@ it.each([false, true])('lists hooks referenced by plugin manifests (array=%s)', 
   expect(hooks.map((item: any) => item.handler.command)).toEqual(array ? refs : refs.slice(0, 1))
 })
 
+it('lists the hooks of both project settings files', async () => {
+  const cwd = path.join(root, 'project')
+  fs.mkdirSync(path.join(cwd, '.claude'), { recursive: true })
+  for (const file of ['settings.json', 'settings.local.json']) {
+    const hooks = { Stop: [{ hooks: [{ type: 'command', command: file }] }] }
+    fs.writeFileSync(path.join(cwd, '.claude', file), JSON.stringify({ hooks }))
+  }
+  const { hooks } = await invoke('list-all', cwd)
+  expect(hooks.map((item: any) => [item.handler.command, item.source.kind])).toEqual([
+    ['settings.json', 'project'],
+    ['settings.local.json', 'project'],
+  ])
+})
+
 it('announces a review once it is saved, and again once the server has it', async () => {
   const steps: string[] = []
   announce.mockImplementation((id: string) => {

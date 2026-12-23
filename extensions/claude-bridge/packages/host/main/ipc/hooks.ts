@@ -148,8 +148,10 @@ function mergeHooksOnHost(cwd?: string): { hooks: FlatHook[] } {
 
   // 2. project
   if (cwd) {
-    const projectHooks = readHooksAtPath(path.join(cwd, '.claude', 'settings.json'))
-    if (projectHooks) pushAll(projectHooks, { kind: 'project', projectPath: cwd })
+    for (const file of ['settings.json', 'settings.local.json']) {
+      const projectHooks = readHooksAtPath(path.join(cwd, '.claude', file))
+      if (projectHooks) pushAll(projectHooks, { kind: 'project', projectPath: cwd })
+    }
   }
 
   // 3. plugins

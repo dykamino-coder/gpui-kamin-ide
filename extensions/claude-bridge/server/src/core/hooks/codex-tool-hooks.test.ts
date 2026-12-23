@@ -29,10 +29,10 @@ const chat = (id: string, owner: string, cwd: string, protocol?: number) =>
     launchConfig: { codexHookProtocol: protocol },
   }) as PtySession
 let sessions: [PtySession, PtySession, PtySession]
-function write(parts: string[], data: unknown) {
+function write(parts: string[], data: unknown, file = 'settings.json') {
   const folder = path.join(paths.home, ...parts)
   fs.mkdirSync(folder, { recursive: true })
-  fs.writeFileSync(path.join(folder, 'settings.json'), JSON.stringify(data))
+  fs.writeFileSync(path.join(folder, file), JSON.stringify(data))
 }
 function guard(event: string, matcher: string) {
   return { hooks: { [event]: [{ matcher, hooks: [local] }] } }
@@ -92,6 +92,14 @@ describe('workspace tool hook policy', () => {
     expect(await codexToolCall(a, 'Read', {})?.before(unasked)).toBeUndefined()
     expect(dispatchHook).toHaveBeenCalledOnce()
     expect(codexToolCall({ ...a, engine: 'claude' }, 'Read', {})).toBeUndefined()
+  })
+
+  it("runs the hooks of the person's own project settings", async () => {
+    const [a, b] = sessions
+    write(['owner', 'a'], guard('PreToolUse', 'Grep'), 'settings.local.json')
+    for (const session of [a, b]) registerCodexToolHooks(session)
+    expect(await codexToolCall(a, 'Grep', {})?.before(unasked)).toContain('project commands')
+    expect(codexToolCall(b, 'Grep', {})).toBeUndefined()
   })
 
   it('uses the exact project plugin snapshot even when other projects and a legacy user index have the same plugin', async () => {

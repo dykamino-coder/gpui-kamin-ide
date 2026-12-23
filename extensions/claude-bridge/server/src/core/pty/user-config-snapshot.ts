@@ -32,6 +32,11 @@ export interface UserConfigRoots {
   project?: string
 }
 
+/** A project's synced settings; the person's own file comes last and wins. */
+export function projectSettingsFiles(project: string): string[] {
+  return [path.join(project, 'settings.json'), path.join(project, 'settings.local.json')]
+}
+
 export function userConfigSnapshot(tokenHash: string, cwd?: string, roots?: UserConfigRoots) {
   const user = roots?.user ?? getUserSyncDir(tokenHash)
   const project = roots ? roots.project : cwd ? getProjectSyncDir(tokenHash, cwd) : undefined
@@ -39,7 +44,7 @@ export function userConfigSnapshot(tokenHash: string, cwd?: string, roots?: User
   return {
     user,
     project,
-    settings: [path.join(user, 'settings.json'), ...(project ? [path.join(project, 'settings.json')] : [])],
+    settings: [path.join(user, 'settings.json'), ...(project ? projectSettingsFiles(project) : [])],
     plugins: path.join(pluginOwner, 'plugins.json'),
     pluginRoot: path.join(pluginOwner, 'plugins'),
     overlay(destination: string, component: string, reject?: ConfigurationRejection, render?: SkillRenderer) {
