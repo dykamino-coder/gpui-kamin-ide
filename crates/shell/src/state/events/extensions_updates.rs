@@ -36,12 +36,22 @@ impl RootView {
                 }
                 let tx = self.tx.clone();
                 std::thread::spawn(move || {
-                    if let Some(c) = host_link::client() {
-                        crate::host::rpc::request_on(
-                            &c,
-                            "kamin:extensions:uninstall",
-                            vec![serde_json::json!(id)],
-                        );
+                    let result = host_link::client()
+                        .ok_or_else(|| "host is not connected".to_string())
+                        .and_then(|client| {
+                            let args = vec![serde_json::json!(id)];
+                            client.request("kamin:extensions:uninstall", args)
+                        });
+                    if let Err(error) = result {
+                        let _ = tx.try_send(ShellEvent::Toast(crate::ui::toasts::Toast {
+                            id: "ext-uninstall-failed".into(),
+                            severity: "error".into(),
+                            title: None,
+                            message: format!("Could not uninstall {id}: {error}"),
+                            actions: Vec::new(),
+                            duration_ms: None,
+                            sticky: false,
+                        }));
                     }
                     request_extensions_blocking(&tx);
                 });

@@ -2,7 +2,7 @@
 
 use crate::colors::rgba;
 use crate::probe::registry::probe_area;
-use crate::ui::file_tree::drag::{DraggedFile, FileDragGhost};
+use crate::ui::file_tree::drag::{DraggedFile, FileDragGhost, drop_target};
 use crate::ui::file_tree::model::{DirEntry, TreeState, same_path};
 use crate::ui::file_tree::row_content as content;
 
@@ -80,56 +80,8 @@ pub(crate) fn row_of(
         .when(!is_selected, |r| {
             r.hover(move |s| s.bg(hover_bg).text_color(hover_fg))
         });
-    // `.dropTarget` (`FileTreeView.module.css:97-102`): папка под
-    // перетаскиваемым файлом — accent 22 % + рамка accent (offset −1,
-    // у нас рамка строки уже зарезервирована).
     if e.is_dir {
-        let accent = rgba(p.accent_primary);
-        row = row.drag_over::<DraggedFile>(move |st, _, _, _| {
-            let mut fill = accent;
-            fill.a = 0.22;
-            st.bg(fill).border_color(accent)
-        });
-        // Drop внутреннего драга на папку = MOVE набора;
-        // guard от «в саму себя» и no-op в свой каталог — в обработчике.
-        // tx в row_of не пробрасывается (только колбэки) — глобальный
-        // event_tx, как у probe.
-        let dest = path.clone();
-        row = row.on_drop(move |df: &DraggedFile, _, _| {
-            if let Some(tx) = crate::host_link::event_tx() {
-                let _ = tx.try_send(crate::host_link::ShellEvent::Ed(
-                    crate::events::EdEvent::FsDropMove {
-                        dest: dest.clone(),
-                        paths: df.paths.to_vec(),
-                        copy: false,
-                    },
-                ));
-            }
-        });
-        // Внешний drop из ОС на папку = COPY внутрь (та же подсветка цели).
-        let accent2 = rgba(p.accent_primary);
-        row = row.drag_over::<gpui::ExternalPaths>(move |st, _, _, _| {
-            let mut fill = accent2;
-            fill.a = 0.22;
-            st.bg(fill).border_color(accent2)
-        });
-        let dest_ext = path.clone();
-        row = row.on_drop(move |ext: &gpui::ExternalPaths, _, _| {
-            if let Some(tx) = crate::host_link::event_tx() {
-                let paths: Vec<String> = ext
-                    .paths()
-                    .iter()
-                    .map(|p| p.display().to_string())
-                    .collect();
-                let _ = tx.try_send(crate::host_link::ShellEvent::Ed(
-                    crate::events::EdEvent::FsDropMove {
-                        dest: dest_ext.clone(),
-                        paths,
-                        copy: true,
-                    },
-                ));
-            }
-        });
+        row = drop_target(row, &path, rgba(p.accent_primary));
     }
     if is_selected {
         // .rowSelected: градиент accent 26→14% + бордер 45% (css:89-94)

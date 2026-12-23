@@ -70,20 +70,7 @@ pub fn apply_contributed(path: &str, dark_ui: bool, cx: &mut App) -> bool {
     let Ok(text) = std::fs::read_to_string(path) else {
         return false;
     };
-    // Тем-JSON бывает с комментариями (jsonc) — срежем // построчно
-    let clean: String = text
-        .lines()
-        .map(|l| {
-            if let Some(i) = l.find("//")
-                && (!l[..i].contains('"') || l[..i].matches('"').count() % 2 == 0)
-            {
-                return &l[..i];
-            }
-            l
-        })
-        .collect::<Vec<_>>()
-        .join("\n");
-    let Ok(v) = serde_json::from_str::<serde_json::Value>(&clean) else {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(&crate::jsonc::to_json(&text)) else {
         return false;
     };
     // Кэшируем только разобранную тему: битый JSON не заменяет рабочий кэш.
