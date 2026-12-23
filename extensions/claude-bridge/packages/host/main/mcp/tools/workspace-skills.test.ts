@@ -46,6 +46,15 @@ describe('workspace skill discovery and ordinary Read', { timeout: 30_000 }, () 
     expect(spoofed.isError).toBe(true)
   })
 
+  it('finds a skill whose folder is a link, under the name of the link', async () => {
+    const installed = path.join(home, '.agents', 'skills')
+    await skill(installed, 'real-name')
+    const local = path.join(project, '.claude', 'skills')
+    await fs.mkdir(local, { recursive: true })
+    await fs.symlink(path.join(installed, 'real-name'), path.join(local, 'linked'), 'junction')
+    for (let round = 0; round < 2; round++)
+      expect(await catalog(project)).toMatchObject([{ name: 'linked', source: 'project', file_path: path.join(local, 'linked', 'SKILL.md') }])
+  })
   it('reuses unchanged text and notices edits and opt-outs on the next call', async () => {
     const local = path.join(project, '.claude', 'skills')
     await skill(local, 'one')

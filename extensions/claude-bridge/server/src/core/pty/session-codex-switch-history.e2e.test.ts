@@ -11,6 +11,10 @@ describe('engine switch inside one chat', () => {
     await createChat(client, { engine: 'claude' })
     await say(client, '/fake-note 31', 'd1')
     await client.entry((e) => e.type === 'assistant' && text(e) === 'noted: 31', 15_000)
+    // As the real client does. The server repeats an unacknowledged id every
+    // second, also between this switch's request and its start.
+    const { sessionId, conversationId, revision } = await client.next((f) => f.type === 'session:conversation-id')
+    client.send({ type: 'session:conversation-id-ack', sessionId, conversationId, revision })
     const from = client.frames.length
     client.send({ type: 'session:switch-engine', engine: 'codex', model: 'gpt-fake' })
     client.send({ type: 'session:switch-engine', engine: 'codex', model: 'gpt-fake' })

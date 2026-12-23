@@ -3,6 +3,7 @@ import type { PluginContentCounts } from '@kamin/bridge-contracts/types'
 import { useState } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
 import { prettifyPluginName } from '../../../utils/prettify-plugin-name'
+import { showToast } from '../../../signals/toasts'
 import { PluginCardHeader } from './PluginCardHeader'
 import { PluginCardInfo } from './PluginCardInfo'
 import { PluginBadges } from './PluginBadges'
@@ -52,6 +53,8 @@ interface Props {
   onOpenAsMarketplace?: (marketplaceName: string) => void
 }
 
+const errorText = (error: unknown): string => error instanceof Error ? error.message : String(error)
+
 export function PluginCard({
   name,
   version,
@@ -97,7 +100,7 @@ export function PluginCard({
       setInstallError(null)
       onRefresh()
     } catch (error) {
-      setInstallError(error instanceof Error ? error.message : String(error))
+      setInstallError(errorText(error))
     }
     setInstalling(false)
   }
@@ -112,9 +115,8 @@ export function PluginCard({
     setUninstalling(true)
     bridge.uninstallPlugin(name, marketplace)
       .then(() => { onRefresh() })
-      // Always clear the spinner. The old code only reset in catch, so if the
-      // card didn't unmount after refresh (e.g. uninstall no-op'd) the
-      // "Uninstalling…" spinner stuck forever.
+      // A plugin another enabled one needs is refused: say which.
+      .catch((err) => showToast({ type: 'error', title: `${displayName} was not uninstalled`, message: errorText(err) }))
       .finally(() => { setUninstalling(false) })
   }
 

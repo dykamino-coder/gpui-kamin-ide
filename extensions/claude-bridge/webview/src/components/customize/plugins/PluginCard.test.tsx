@@ -3,8 +3,9 @@ import { render } from 'preact'
 import { act } from 'preact/test-utils'
 import { afterEach, expect, it, vi } from 'vitest'
 import { PluginCard } from './PluginCard'
+import { toasts } from '../../../signals/toasts'
 
-const bridge = vi.hoisted(() => ({ getPluginContents: vi.fn(), installPlugin: vi.fn(), retryPluginSource: vi.fn(), getPluginSourcePath: vi.fn() }))
+const bridge = vi.hoisted(() => ({ getPluginContents: vi.fn(), installPlugin: vi.fn(), uninstallPlugin: vi.fn(), syncPluginCache: vi.fn(), getPluginOptionsSchema: vi.fn(async () => null), retryPluginSource: vi.fn(), getPluginSourcePath: vi.fn() }))
 vi.mock('../../../hooks/useBridge', () => ({ useBridge: () => bridge }))
 const root = document.createElement('div')
 const preview = (server: string) => ({ skills: [], commands: [], agents: [], hooks: [], mcpServers: [server] })
@@ -20,6 +21,7 @@ function toggle() {
 afterEach(() => {
   act(() => render(null, root))
   for (const call of Object.values(bridge)) call.mockReset()
+  toasts.value = []
 })
 
 it('loads only on demand and isolates late responses when the source directory changes', async () => {
@@ -73,4 +75,18 @@ it('explains a plugin that cannot be installed and offers no install', () => {
   act(() => render(<PluginCard name="sample" marketplace="demo" cloneFailed cloneError="Bridge cannot download it" onRefresh={vi.fn()} />, root))
   expect(root.textContent).toContain('Bridge cannot download it')
   expect(button('Install').disabled).toBe(true)
+})
+
+it('says why a plugin was not uninstalled or updated', async () => {
+  bridge.getPluginOptionsSchema.mockResolvedValue(null)
+  bridge.uninstallPlugin.mockRejectedValueOnce(new Error('required by enabled plugin(s): other@demo'))
+  bridge.syncPluginCache.mockRejectedValueOnce(new Error('disk is full'))
+  const refreshed = vi.fn()
+  await act(async () => render(<PluginCard name="sample" marketplace="demo" isInstalled isCached onRefresh={refreshed} />, root))
+  act(() => button('Uninstall').click())
+  await act(async () => button('Confirm?').click())
+  await act(async () => button('Update').click())
+  expect(toasts.value.map(t => t.message)).toEqual(['required by enabled plugin(s): other@demo', 'disk is full'])
+  expect(button('Update').disabled).toBe(false)
+  expect(refreshed).not.toHaveBeenCalled()
 })
