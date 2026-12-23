@@ -5,7 +5,7 @@ import { ipcMain, type IpcMainInvokeEvent } from '@kaminide/host-compat'
 import path from 'path'
 import { readJsonObject, writeJsonAtomic } from '../../json-settings'
 import { installedPluginDir } from '../../plugins/installed'
-import fs from 'fs'
+import { readPluginJson } from '../../plugins/json-file'
 import os from 'os'
 import { readEffectivePluginManifest } from '../../plugin-helpers'
 
@@ -45,11 +45,8 @@ export function registerOptionsHandlers(reloadRuntime: () => Promise<void>): voi
     const schema = (manifest?.userConfig && typeof manifest.userConfig === 'object') ? manifest.userConfig : {}
 
     const nonSensitive: Record<string, unknown> = {}
-    try {
-      const settings = JSON.parse(fs.readFileSync(path.join(os.homedir(), '.claude', 'settings.json'), 'utf-8'))
-      const opts = settings?.pluginConfigs?.[pluginId]?.options
-      if (opts && typeof opts === 'object') Object.assign(nonSensitive, opts)
-    } catch {}
+    const opts = readPluginJson(path.join(os.homedir(), '.claude', 'settings.json'))?.pluginConfigs?.[pluginId]?.options
+    if (opts && typeof opts === 'object') Object.assign(nonSensitive, opts)
     const sensitiveKeys: string[] = []
     for (const [k, s] of Object.entries(schema)) {
       if (s && typeof s === 'object' && (s as any).sensitive === true && !sensitiveKeys.includes(k)) {
