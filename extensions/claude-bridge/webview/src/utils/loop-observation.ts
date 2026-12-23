@@ -1,5 +1,6 @@
 import type { JsonlEntryData } from '../types/jsonl'
 import { hasCliXmlTags, isCaveatOnlyEntry, isSyntheticUserText } from '../components/jsonl-viewer/utils'
+import { isMainChatUserEntry } from '../lib/transcript-roles'
 import { isInterruptUserEntry, isSkippedUserEntry } from '../components/jsonl-viewer/prepare-jsonl-entries'
 
 export interface TurnObservation {
@@ -84,7 +85,8 @@ function activePrompt(entries: readonly JsonlEntryData[]): number {
         .map((b) => b.text ?? '')
         .join('\n')
     }
-    if (!isSyntheticUserText(userText) && !hasCliXmlTags(userText) && !isCaveatOnlyEntry(e)) return i
+    if (isMainChatUserEntry(e) && !isSyntheticUserText(userText) && !hasCliXmlTags(userText) && !isCaveatOnlyEntry(e))
+      return i
   }
   return -1
 }
