@@ -50,18 +50,17 @@ export function systemEntryDraws(entry: JsonlEntryData): boolean {
   return typeof content === 'string' && content.trim().length > 0
 }
 
+/** The Claude CLI's note to the model between the summary's opening line and the
+ *  summary itself: the list of tools used so far. */
+const SUMMARY_NOTE = /^([^\n<]*\n\s*)<(system-reminder|tools-used-before-summary)>[\s\S]*?<\/\2>\s*/
+
 /** Text a compact-summary row shows; empty means it draws nothing. */
 export function compactSummaryText(entry: JsonlEntryData): string {
   const content = entry.message?.content
-  if (typeof content === 'string') return content.trim()
-  if (Array.isArray(content)) {
-    return (content as ContentBlock[])
-      .filter((b) => b.type === 'text')
-      .map((b) => b.text || '')
-      .join('\n\n')
-      .trim()
-  }
-  return ''
+  const text = Array.isArray(content)
+    ? (content as ContentBlock[]).filter((b) => b.type === 'text').map((b) => b.text || '').join('\n\n')
+    : typeof content === 'string' ? content : ''
+  return text.trim().replace(SUMMARY_NOTE, '$1')
 }
 
 /** A tool group draws only when it wraps at least one call. */

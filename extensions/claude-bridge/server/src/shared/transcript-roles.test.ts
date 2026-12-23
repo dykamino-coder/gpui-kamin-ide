@@ -40,6 +40,8 @@ const PEER_FORMS: Record<string, string> = {
   'mid-turn prefix line': `${PEER_PREFIX} while you were working:\n${tag('child-e', 'EPSILON')}\n\n${NOTE}`,
   'system notice with the shut-down child': `${PEER_PREFIX}:\n${shutdown}\n\n${NOTE}`,
   'several messages in one delivery': `${idle('child-a')}\n\n${tag('child-b', 'BETA 2')}`,
+  'agent report': '<agent-message from="reviewer">\nReview done\n</agent-message>',
+  'agent report after the prefix line': `${PEER_PREFIX}:\n<agent-message from="reviewer">\nReview done\n</agent-message>\n\n${NOTE}`,
   'cross-session wrapper': '<cross-session-message from="peer">hello</cross-session-message>',
 }
 
