@@ -72,5 +72,12 @@ impl RootView {
             crate::probe::registry::record_shape(req.text, w);
         }
         crate::ui::focus_ring::begin_frame(window, cx);
+        let focused = self.terminal_focus.is_focused(window) && window.is_window_active();
+        if std::mem::replace(&mut self.term.focused, focused) != focused {
+            self.term.marked.clear();
+            if let Some(term) = self.active_terminal() {
+                term.report_focus(focused);
+            }
+        }
     }
 }

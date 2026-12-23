@@ -48,11 +48,13 @@ export async function cancelEndedSessionTasks(session: PtySession): Promise<void
 }
 
 /** The answer to a call whose client never came back within the detach window (INC-2026-0186). */
-export function abandonedRunReason(graceMs: number): string {
-  return (
-    `The KaminIDE app that ran this call did not come back within ${Math.round(graceMs / 60_000)} minutes, ` +
-    'so its result is lost and the call ends here. Run it again if it is still needed.'
-  )
+export function abandonedRunReason(graceMs: number, asked = false): string {
+  const away = `did not come back within ${Math.round(graceMs / 60_000)} minutes`
+  return asked
+    ? `The KaminIDE app ${away}. When it was last connected this call was still waiting for the user's ` +
+        'permission and had not been started. Run it again if it is still needed.'
+    : `The KaminIDE app that ran this call ${away}, so its result is lost and the call ends here. ` +
+        'Run it again if it is still needed.'
 }
 
 /** The tab's client did not come back within the detach window: nothing will ever answer its calls.
@@ -61,9 +63,9 @@ export function abandonedRunReason(graceMs: number): string {
 export async function settleAbandonedTasks(session: PtySession, graceMs: number): Promise<void> {
   const owner = session.mcpEndpoint?.id
   if (!owner) return
-  const result = { isError: true, content: [{ type: 'text', text: abandonedRunReason(graceMs) }] }
   for (const task of await mcpTasks.working()) {
     if (task.owner !== owner) continue
+    const result = { isError: true, content: [{ type: 'text', text: abandonedRunReason(graceMs, task.person?.asked) }] }
     try {
       const ended = task.delivered
         ? await mcpTasks.settle(owner, task.taskId, result, undefined, task.delivery?.executorId)

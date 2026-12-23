@@ -14,20 +14,52 @@ const ARROW_LEFT: &str = "\u{ea9b}";
 const ARROW_RIGHT: &str = "\u{ea9c}";
 const REFRESH: &str = "\u{eb37}";
 
-/// Нормализация ввода адреса: схема как есть; «домен.tld» → https://; иначе
-/// поиск Google.
+/// Ввод адресной строки → адрес: схема как есть, имя узла → протокол по
+/// правилам браузера, остальное → поиск.
 pub fn normalize_url(input: &str) -> String {
     let v = input.trim();
     if v.is_empty() {
         return "about:blank".into();
     }
-    if v.starts_with("http://") || v.starts_with("https://") || v.starts_with("about:") {
+    if v.contains("://") || v.starts_with("about:") {
         return v.to_string();
     }
-    if !v.contains(' ') && v.contains('.') {
+    let host = v.split(['/', '?', '#']).next().unwrap_or(v);
+    let (name, port) = match host.rsplit_once(':') {
+        Some((name, port)) if port.parse::<u16>().is_ok() => (name, true),
+        _ => (host, false),
+    };
+    // Местным серверам сертификат взять негде — им http, как в браузерах.
+    let local = name.eq_ignore_ascii_case("localhost")
+        || name.to_ascii_lowercase().ends_with(".localhost")
+        || name.parse::<std::net::Ipv4Addr>().is_ok()
+        || (name.starts_with('[') && name.ends_with(']'));
+    if v.contains(char::is_whitespace) {
+        return search(v);
+    }
+    if local || (port && !name.contains('.')) {
+        return format!("http://{v}");
+    }
+    if name.contains('.') {
         return format!("https://{v}");
     }
-    format!("https://www.google.com/search?q={}", v.replace(' ', "+"))
+    search(v)
+}
+
+fn search(query: &str) -> String {
+    use std::fmt::Write as _;
+    let mut url = String::from("https://www.google.com/search?q=");
+    for byte in query.bytes() {
+        match byte {
+            b' ' => url.push('+'),
+            b'-' | b'_' | b'.' | b'~' => url.push(byte as char),
+            _ if byte.is_ascii_alphanumeric() => url.push(byte as char),
+            _ => {
+                let _ = write!(url, "%{byte:02X}");
+            }
+        }
+    }
+    url
 }
 
 fn nav_btn(
@@ -137,4 +169,37 @@ pub fn visual_frame(
                 .child(viewport),
         )
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::normalize_url;
+
+    #[test]
+    fn addresses_keep_their_scheme_and_local_servers_get_http() {
+        for (input, url) in [
+            ("https://a.org/x y", "https://a.org/x y"),
+            ("about:blank", "about:blank"),
+            ("example.org/a?b=1", "https://example.org/a?b=1"),
+            ("example.org:8443", "https://example.org:8443"),
+            ("localhost:3000/app", "http://localhost:3000/app"),
+            ("127.0.0.1:8080", "http://127.0.0.1:8080"),
+            ("[::1]:8080", "http://[::1]:8080"),
+            ("server:9000", "http://server:9000"),
+        ] {
+            assert_eq!(normalize_url(input), url);
+        }
+    }
+
+    #[test]
+    fn a_search_survives_symbols_that_mean_something_in_an_address() {
+        assert_eq!(
+            normalize_url("c++ a&b #1"),
+            "https://www.google.com/search?q=c%2B%2B+a%26b+%231"
+        );
+        assert_eq!(
+            normalize_url("мир"),
+            "https://www.google.com/search?q=%D0%BC%D0%B8%D1%80"
+        );
+    }
 }

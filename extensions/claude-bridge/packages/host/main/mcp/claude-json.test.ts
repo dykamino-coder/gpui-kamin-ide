@@ -12,6 +12,11 @@ vi.mock('./transports/stdio', () => ({
   connectStdio: vi.fn(async (ctx: { servers: Map<string, { status: string }> }, id: string) => { ctx.servers.get(id)!.status = 'connected' }),
   callStdioTool: vi.fn(), stdioWorkingDirectory: () => '/fixture',
 }))
+// No address of the fixtures is asked for: a runner without DNS waits past the test's time.
+vi.mock('./transports/http', () => ({
+  connectHttp: vi.fn(async (ctx: { servers: Map<string, { status: string }> }, id: string) => { ctx.servers.get(id)!.status = 'connected' }),
+  callHttpTool: vi.fn(), retryableHttpHandshake: () => false,
+}))
 
 import { mergeClaudeJsonEntry, mutateClaudeJson, saveEntry } from './claude-json'
 import { McpServerManager } from './manager'
