@@ -2,7 +2,7 @@ import path from 'path'
 import { randomUUID } from 'crypto'
 import type { BrowserWindow } from '@kaminide/host-compat'
 import { ConnectionManager } from './ws/kaminide-tab'
-import { TabHooks, closeSessionEndTransports } from '@kamin/bridge-client/host'
+import { TabHooks, closeSessionEndTransports, type TabCreation } from '@kamin/bridge-client/host'
 import { closeOwnedNotices, tabNoticeOwner } from './notifications/owned-notices'
 import { syncUserData, syncProjectData } from './sync/sync-client'
 import { uniqueQuestionOwner } from '@kamin/bridge-client/transcript'
@@ -25,20 +25,6 @@ export interface Tab {
   sessionTitle?: string // auto-generated topic from CLI ("Fix auth bug")
   conversationId?: string // CLI conversation UUID (for resume)
   settingsDir?: string // server-side settings directory path
-}
-
-/** Trusted host restoration metadata; never accepted directly from renderer IPC. */
-interface TabCreationOptions {
-  background?: boolean
-  workspacePermission?: unknown
-  permissionSelection?: unknown
-  restored?: Pick<Tab, 'id' | 'label' | 'createdAt' | 'effort'>
-  /** Caller-minted tab id: the caller knows the id before the host replies, so
-   *  a reply that is lost or late can never leave it targeting another tab. */
-  id?: string
-  /** Restored tab: shows its local history but attaches no CLI until the user
-   *  acts in it (types, sends, reconnects). Switching to it is not an act. */
-  dormant?: boolean
 }
 
 export class TabManager {
@@ -120,7 +106,7 @@ export class TabManager {
     }
   }
 
-  private openTab(config: ConnectionConfig, opts: TabCreationOptions, tabId: string,
+  private openTab(config: ConnectionConfig, opts: TabCreation, tabId: string,
     resume?: { conversationId: string; sessionLabel?: string }): Tab {
     const folderName = config.cwd ? path.basename(config.cwd) : 'default'
 
@@ -143,7 +129,10 @@ export class TabManager {
       effort: opts.restored?.effort ?? config.effort,
     }
 
-    if (resume) rememberResume(tab, resume.conversationId)
+    if (resume) {
+      rememberResume(tab, resume.conversationId)
+      connection.openToRead = !!opts.toRead
+    }
     this.registerTab(tab, opts)
     emitPageEvent(this.window.webContents, 'tab:created', this.getTabInfo(tab))
     if (!opts.background) this.emitSwitched(tabId)
@@ -160,7 +149,7 @@ export class TabManager {
     return tab
   }
 
-  private registerTab(tab: Tab, opts: TabCreationOptions): void {
+  private registerTab(tab: Tab, opts: TabCreation): void {
     this.tabs.set(tab.id, tab)
     if (opts.dormant) this.dormant.add(tab.id)
     if (!opts.background && !opts.dormant) this.pendingConnect.add(tab.id)
@@ -188,7 +177,7 @@ export class TabManager {
    * Create a new tab with its own ConnectionManager.
    * Automatically connects and becomes the active tab.
    */
-  createTab(config: ConnectionConfig, opts: TabCreationOptions = {}): string {
+  createTab(config: ConnectionConfig, opts: TabCreation = {}): string {
     const tabId = opts.restored?.id ?? opts.id ?? randomUUID()
     // Idempotent by id: a retried create must not open a second tab. An id that
     // names a different live tab is the caller's error, never a silent no-op.
@@ -574,7 +563,7 @@ export class TabManager {
       conversationId: string
       sessionLabel?: string
     },
-    opts: TabCreationOptions = {},
+    opts: TabCreation = {},
   ): string {
     const tabId = opts.restored?.id ?? opts.id ?? randomUUID()
     const existing = this.tabs.get(tabId)

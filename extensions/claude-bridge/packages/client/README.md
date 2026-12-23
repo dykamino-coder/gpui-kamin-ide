@@ -34,6 +34,36 @@ Inside this repository the package is resolved by name (`@kamin/bridge-client`)
 through tsconfig `paths`, Vite/Vitest aliases and esbuild plugins, from source;
 it is never installed with a `file:` dependency.
 
+### Main chat and agent transcripts
+
+`@kamin/bridge-client/transcript` exposes the same message rules used by the
+chat and server segment index. Apply them to ordered journal records.
+
+```ts
+import { ConversationMessageCounter, conversationRecordKind, isSubagentRecord } from '@kamin/bridge-client/transcript'
+
+const counter = new ConversationMessageCounter()
+for (const row of entries) {
+  if (isSubagentRecord(row)) renderAgentActivity(row)
+  else renderChatRow(conversationRecordKind(row), row)
+  total += counter.add(row)
+}
+```
+
+`conversationRecordKind` distinguishes human, assistant, action, tool, thought,
+task, teammate and system records. Use `conversationText` for reader-facing text
+and `isConversationMessage` for countable prose and prompts. A visible API error
+can be an assistant notice without being an answer. The counter de-duplicates
+replayed rows and split replies. Keep one counter per conversation, save
+`checkpoint()` alongside the running total and restore it with
+`ConversationMessageCounter.resume(keys)`. For one array use
+`countConversationMessages(entries)`.
+
+`onReply` and `ask()` follow the main agent. A top-level `agentId`,
+`subagentId` or `isSidechain` marks a child record. Its transcript remains
+available through history. A nested tool result naming a child does not
+change the parent record's origin.
+
 ### Live presentation
 
 `MessageDisplay` from `@kamin/bridge-client/transcript` applies a live

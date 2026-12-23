@@ -5,6 +5,7 @@ import { useBridge } from '../../hooks/useBridge'
 import { buildToolResultMap } from '../../lib/tool-result-cache'
 import { trimHeavyToolResults } from '../../signals/heavy-tool-result'
 import { foldAssistantEntries } from '../../signals/merge-assistant'
+import { showSystemLines } from '../../signals/turn-steps'
 import { displaySegments } from '../../signals/compact-segments'
 import type { JsonlEntryData } from '../../types/jsonl'
 import { rowKey } from './scroll-anchor'
@@ -158,12 +159,13 @@ function ArchiveContent({ tab, entries }: { tab: string; entries: JsonlEntryData
     if (!timestamp || !segments.length || segments[0]?.resident) return undefined
     return segments.find((seg) => !seg.toTs || timestamp < seg.toTs)?.toTs
   }
+  const inline = showSystemLines.value
   const { rows, tools } = useMemo(() => {
     const tools = buildToolResultMap(entries)
     const model = archiveModel(entries, tools)
-    const { rows } = displayRows(model, entries, undefined, false, turnBoundaryContext(tab))
+    const { rows } = displayRows(model, entries, undefined, false, { ...turnBoundaryContext(tab), showSystemLines: inline })
     return { rows, tools }
-  }, [entries, tab])
+  }, [entries, tab, inline])
   return (
     <>
       {rows.map((entry, index) => (

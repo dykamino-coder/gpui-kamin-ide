@@ -16,8 +16,7 @@ export async function handleJsonlSegmentRequest(
     ctx.sendError(ctx.ws, 'Not authenticated')
     return
   }
-  // A chat asleep since it was opened has no session: its own opening reads its pages.
-  const shown = ctx.unstarted
+  const shown = ctx.sleepingTranscript
   const session = getSession(ctx.authenticatedSessionId)
   const root = shown ? shown.root : (session?.conversation?.dir ?? session?.settingsDir)
   const watcherOf = (id: string) => (shown ? shown.reader() : getSession(id)?.jsonlWatcher)

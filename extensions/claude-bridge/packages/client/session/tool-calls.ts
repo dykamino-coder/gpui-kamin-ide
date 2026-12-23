@@ -10,7 +10,7 @@ import type { ClientMessage } from './client-frames.js'
 // session and dropped with an ended one. `mcp:cancel` aborts the handler's signal.
 import type { ServerFrame } from '../transport/frames.js'
 import { McpResultOutbox, type McpOutcome } from './mcp-results.js'
-import { CLIENT_INSTANCE, describe } from './util.js'
+import { CLIENT_INSTANCE, describe, keepLatest } from './util.js'
 
 /** What a tool handler gets besides the call. */
 export interface ToolCallContext {
@@ -150,9 +150,7 @@ export class SessionToolCalls {
   }
 
   private remember(requestId: string): void {
-    this.recent.delete(requestId)
-    this.recent.set(requestId, Date.now() + RECENT_MS)
-    if (this.recent.size > RECENT_LIMIT) this.recent.delete(this.recent.keys().next().value!)
+    keepLatest(this.recent, requestId, Date.now() + RECENT_MS, RECENT_LIMIT)
   }
 
   /** True when `requestId` runs now, its outcome waits for the acknowledgement,
