@@ -288,7 +288,7 @@ async function prepareDb(pending: DuckDBConnection[]): Promise<void> {
   // Explicit budget: DuckDB's defaults (80% of RAM, one thread per core)
   // ignore the V8 heap, Buffers and the CLI children sharing this process.
   const budget = duckDbBudget()
-  instance = await DuckDBInstance.create(DUCKDB_PATH, { memory_limit: budget.memory_limit, threads: budget.threads })
+  instance = await DuckDBInstance.create(DUCKDB_PATH, { ...budget })
   infoLog('DuckDB resource budget', { ...budget })
   for (let i = 0; i < POOL_SIZE; i++) {
     pending.push(await instance.connect())
