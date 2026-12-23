@@ -74,7 +74,7 @@ export function saveOAuthTokensFor(
 /** Merge newly registered OAuth credentials (Dynamic Client Registration)
  *  into the server's persisted config. Called by the oauth-connect handler
  *  after a successful RFC 7591 registration. Returns true if state was
- *  modified (caller should call saveConfigs/notifyChanged). */
+ *  modified (caller should call saveConfig/notifyChanged). */
 export function setOAuthClientCredentialsFor(
   state: McpServerState | undefined,
   clientId: string,
