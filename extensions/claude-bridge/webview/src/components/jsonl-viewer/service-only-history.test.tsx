@@ -15,6 +15,7 @@ const bridgeMock = vi.hoisted(() => ({
 
 vi.mock('../../hooks/useBridge', () => ({ useBridge: () => bridgeMock }))
 
+import { showSystemLines } from '../../signals/turn-steps'
 import { JsonlViewer } from './JsonlViewer'
 import { activeTabId, tabs } from '../../signals/tabs'
 import { appendJsonlEntries, clearJsonlEntries, jsonlEntriesByTab } from '../../signals/jsonl'
@@ -33,6 +34,7 @@ beforeEach(() => {
 
 afterEach(() => {
   act(() => render(null, root))
+  showSystemLines.value = false
 })
 
 describe('a chat with service records only', () => {
@@ -56,6 +58,12 @@ describe('a chat with service records only', () => {
 
     expect(root.textContent).toContain('2 system events')
     expect(root.textContent).not.toContain('No messages yet.')
+
+    act(() => { showSystemLines.value = true })
+    expect(root.querySelector('.turn-steps-summary')).toBeNull()
+    expect(root.textContent).toContain('SessionEnd hook did not finish')
+    act(() => { showSystemLines.value = false })
+    expect(root.textContent).not.toContain('SessionEnd hook did not finish')
 
     const showBtn = root.querySelector<HTMLButtonElement>('.turn-steps-summary')!
     act(() => showBtn.click())

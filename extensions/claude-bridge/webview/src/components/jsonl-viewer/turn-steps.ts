@@ -79,6 +79,7 @@ export function isTurnSteps(entry: JsonlEntryData): entry is TurnStepsEntry {
 }
 
 export interface FoldOptions {
+  showSystemLines?: boolean
   /** The chat is working on its last turn. */
   working: boolean
   /** tool_use_id → result, to count failed calls. */
@@ -121,22 +122,26 @@ function foldTurn(rows: readonly JsonlEntryData[], from: number, started: boolea
   const prompted = started && isPromptRow(first)
   const turn = prompted ? name : started ? `unprompted-${name}` : 'continued'
   let timing: ReturnType<typeof turnTiming> | undefined
+  const foldable = (row: JsonlEntryData) => !(options.showSystemLines && row.type === 'system') && isStep(row)
+  // Find the last run once. Copying the suffix at every prose break is quadratic.
+  let lastStep = rows.length - 1
+  while (lastStep >= 0 && !foldable(rows[lastStep]!)) lastStep--
   let i = 0
   while (i < rows.length) {
     const row = rows[i]!
-    if ((prompted && i === 0) || !isStep(row)) {
+    if ((prompted && i === 0) || i > lastStep || !foldable(row)) {
       out.push(row)
       i++
       continue
     }
     // Prose splits runs, including progress reports before the final answer.
-    let j = i
-    while (j < rows.length && isStep(rows[j]!)) j++
+    let j = i + 1
+    while (j <= lastStep && foldable(rows[j]!)) j++
     const steps = rows.slice(i, j)
     const calls = steps.flatMap(toolUses)
     const key = `steps-${String(steps[0]!.uuid ?? `${turn}-${from + i}`)}`
     timing ??= turnTiming(rows, pauses.spans)
-    const last = !rows.slice(j).some(isStep)
+    const last = j > lastStep
     const endMs = last ? timing.end : latestTime(steps)
     const info: TurnSteps = {
       turn,
@@ -184,7 +189,7 @@ export function foldTurnSteps(rows: readonly JsonlEntryData[], options: FoldOpti
     const running = options.working && to === liveEnd
     const turnRows = rows.slice(from, to)
     const fold = () => foldTurn(turnRows, from, started, running, pauses, options)
-    const turn = running ? fold() : foldSettled(turnRows, from, started, pauses.spans, options.toolResults, fold)
+    const turn = running ? fold() : foldSettled(turnRows, from, started, pauses.spans, options, fold)
     for (const row of turn.out) out.push(row)
     for (const item of turn.folds) folds.set(String(item.uuid), item)
   }

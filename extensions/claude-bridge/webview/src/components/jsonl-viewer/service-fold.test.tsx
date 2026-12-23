@@ -26,6 +26,8 @@ it.each(['claude', 'codex', 'antigravity'])('%s folds service deliveries without
   ].map(entry => ({ ...entry, engine }))
   const result = foldTurnSteps(groupChatSegment(source), { working: false })
   expect(result.rows.filter(entry => !isTurnSteps(entry)).map(entry => entry.uuid)).toEqual(['human0', 'speech6'])
+  const inline = foldTurnSteps(groupChatSegment(source), { working: false, showSystemLines: true })
+  expect(inline.rows.filter(entry => !isTurnSteps(entry)).map(entry => entry.uuid)).toEqual(['human0', 'hook4', 'speech6'])
   const folds = result.rows.filter(isTurnSteps)
   const originals = folds.flatMap(fold => fold._stepEntries.flatMap(entry => entry._groupEntries ?? [entry]))
   expect(originals.map(entry => entry.uuid)).toEqual(['call1', 'task2', 'peer3', 'hook4', 'call5', 'task7'])
