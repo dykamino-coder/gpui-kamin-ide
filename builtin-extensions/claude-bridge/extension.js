@@ -57842,7 +57842,7 @@ var SessionTab = class {
     this.stateAuthorityGeneration = ports.generation;
     this.permissionManager = ports.permissionRules();
     this.helpSnapshots = new SessionHelpSnapshots(ports.helpCard);
-    this.todos = ports.todos(conversationId ? () => this.cachedJsonlEntries : void 0);
+    this.todos = ports.todos(conversationId ? () => this.history.cachedJsonlEntries : void 0);
     this.window = window8;
     this.tabId = tabId;
     this.permissions = new TabPermissions({
@@ -57856,7 +57856,7 @@ var SessionTab = class {
         publishState: () => this.publishState()
       },
       authenticated: () => this.state.status === "authenticated",
-      engineModes: () => this.engineModes(),
+      engineModes: () => this.tabEngine.engineModes(),
       engines: () => this.tabHooks.engines,
       conversationId: () => this.conversationId,
       sendRaw: (msg) => this.sendRaw(msg),
@@ -57884,7 +57884,7 @@ var SessionTab = class {
       conversationId: () => this.conversationId,
       engines: () => this.tabHooks.engines,
       basePrompt: () => this.tabHooks.getBasePrompt?.(this.config.cwd),
-      entries: () => this.cachedJsonlEntries,
+      entries: () => this.history.cachedJsonlEntries,
       infoChanged: (effort, model) => this.tabHooks.onSessionInfo?.(this.tabId, effort, model)
     }, config);
     this.history = new ChatHistoryStore({
@@ -57908,7 +57908,7 @@ var SessionTab = class {
     );
     this.core = new SessionCore(this.coreHost(), ports.socket, conversationId ?? null, (entry) => ports.recordIdentity?.(this.tabId, entry));
     this.idleTracker = new SessionIdleTracker((rawTitle) => {
-      this.retryPermissionChoice();
+      this.permissions.retryPermissionChoice();
       this.tabHooks.onSessionIdle?.(this.tabId, rawTitle);
     });
   }
@@ -58027,72 +58027,12 @@ var SessionTab = class {
     ready: () => this.ws?.readyState === OPEN2 && this.state.status === "authenticated",
     request: (conversationId) => this.sendRaw({ type: "session:delete-data", conversationId })
   });
-  get lastUsage() {
-    return this.history.lastUsage;
-  }
-  set lastUsage(value2) {
-    this.history.lastUsage = value2;
-  }
   idleTracker;
-  get cachedJsonlEntries() {
-    return this.history.cachedJsonlEntries;
-  }
-  set cachedJsonlEntries(value2) {
-    this.history.cachedJsonlEntries = value2;
-  }
-  get cachedSubagentEntries() {
-    return this.history.cachedSubagentEntries;
-  }
-  set cachedSubagentEntries(value2) {
-    this.history.cachedSubagentEntries = value2;
-  }
-  get chatWindow() {
-    return this.history.chatWindow;
-  }
-  get cachedJsonlStatus() {
-    return this.history.cachedJsonlStatus;
-  }
-  set cachedJsonlStatus(value2) {
-    this.history.cachedJsonlStatus = value2;
-  }
-  get streams() {
-    return this.history.streams;
-  }
-  get batcher() {
-    return this.history.batcher;
-  }
-  set batcher(value2) {
-    this.history.batcher = value2;
-  }
-  get permissionMode() {
-    return this.permissions.permissionMode;
-  }
-  set permissionMode(value2) {
-    this.permissions.permissionMode = value2;
-  }
-  get permissionChoice() {
-    return this.permissions.permissionChoice;
-  }
-  set permissionChoice(value2) {
-    this.permissions.permissionChoice = value2;
-  }
-  get appliedPermissionChoice() {
-    return this.permissions.appliedPermissionChoice;
-  }
-  set appliedPermissionChoice(value2) {
-    this.permissions.appliedPermissionChoice = value2;
-  }
   activity = new SessionActivity();
   hibernating = false;
   turnRunning = false;
   permissionManager;
   tabId;
-  get lastModel() {
-    return this.tabEngine.lastModel;
-  }
-  set lastModel(value2) {
-    this.tabEngine.lastModel = value2;
-  }
   get lastEffort() {
     return this.tabEngine.lastEffort;
   }
@@ -58100,38 +58040,17 @@ var SessionTab = class {
     this.tabEngine.lastEffort = value2;
   }
   settingsDir = null;
-  get download() {
-    return this.history.download;
-  }
-  get mirror() {
-    return this.history.mirror;
-  }
-  set mirror(value2) {
-    this.history.mirror = value2;
-  }
-  get mirrorHead() {
-    return this.history.mirrorHead;
-  }
-  set mirrorHead(value2) {
-    this.history.mirrorHead = value2;
-  }
-  get engine() {
-    return this.tabEngine.engine;
-  }
-  set engine(value2) {
-    this.tabEngine.engine = value2;
-  }
   rendererMuted = false;
   rendererShown = false;
   /** First reveal pulls its snapshot. A returning tab may have missed only live text. */
   setRendererMuted(muted) {
     const returning = !muted && this.rendererMuted && this.rendererShown;
-    const behind = !muted && this.batcher.takeWithheld();
+    const behind = !muted && this.history.batcher.takeWithheld();
     this.rendererMuted = muted;
-    this.batcher.setMuted(muted);
+    this.history.batcher.setMuted(muted);
     if (muted) return;
     this.rendererShown = true;
-    const withheld = this.streams.takeWithheld();
+    const withheld = this.history.streams.takeWithheld();
     if (returning && behind) this.replayJsonlToRenderer();
     else if (returning) for (const entry of withheld) emitPageEvent(this.window.webContents, "streaming-entry", this.tabId, entry);
   }
@@ -58174,17 +58093,11 @@ var SessionTab = class {
   permissionPending() {
     return this.permissions.permissionPending();
   }
-  retryPermissionChoice() {
-    return this.permissions.retryPermissionChoice();
-  }
   getPermissionSelection() {
     return this.permissions.getPermissionSelection();
   }
   finishPlanMode(nativeExit = false) {
     return this.permissions.finishPlanMode(nativeExit);
-  }
-  permissionNotice() {
-    return this.permissions.permissionNotice();
   }
   getSessionId() {
     return this.state.sessionId;
@@ -58209,9 +58122,9 @@ var SessionTab = class {
   coreHost() {
     const manager = this;
     const reset = () => {
-      if (this.mirror) void this.mirror.close();
-      this.mirror = null;
-      this.mirrorHead = null;
+      if (this.history.mirror) void this.history.mirror.close();
+      this.history.mirror = null;
+      this.history.mirrorHead = null;
     };
     return {
       get label() {
@@ -58227,7 +58140,7 @@ var SessionTab = class {
       opened: (sock) => (this.ports.opened?.(sock, this.tabId), this.socketOpened(sock)),
       start: (sock) => void this.startSession(sock),
       dispatch: (msg) => this.dispatchMessage(msg),
-      socketClosed: () => this.download.dispose(),
+      socketClosed: () => this.history.download.dispose(),
       disconnected: () => this.setState({ status: "disconnected" }),
       peerClosed: (code, reason) => this.setState(peerClosedState(code, reason, this.state)),
       retrying: (plan) => this.setState(retryingState(plan, this.state)),
@@ -58244,8 +58157,8 @@ var SessionTab = class {
       }),
       closeChoice: () => this.ports.notices.closeChoice(this.tabId),
       leavingConversation: () => {
-        this.unsentEffort = void 0;
-        this.unsentPick = null;
+        this.tabEngine.unsentEffort = void 0;
+        this.tabEngine.unsentPick = null;
       },
       conversationReset: (kind) => {
         if (kind === "not-found") return reset();
@@ -58256,8 +58169,8 @@ var SessionTab = class {
           emitPageEvent(this.window.webContents, "bridge:console-reset", this.tabId);
           return;
         }
-        this.unsentEffort = void 0;
-        this.unsentPick = null;
+        this.tabEngine.unsentEffort = void 0;
+        this.tabEngine.unsentPick = null;
       },
       adopted: () => this.ensureMirror(),
       switchedConversation: (id, continues) => this.tabHooks.onConversationId?.(this.tabId, id, continues),
@@ -58331,10 +58244,10 @@ var SessionTab = class {
       this.hooks.synced(ready);
     }
     const host = catalog?.current;
-    const cold = this.cachedJsonlEntries.length === 0;
+    const cold = this.history.cachedJsonlEntries.length === 0;
     const resume = this.conversationId && !this.pendingNewConversation && !(cold && this.stateAuthorityGeneration > 1);
     const cursor = resume ? await this.getMirrorCursor() : null;
-    const needsPage = cold && cursor && needsReplayPage(await this.mirror?.readTail(MIRROR_PAINT_RECORDS2, isChatStoredEntry) ?? []);
+    const needsPage = cold && cursor && needsReplayPage(await this.history.mirror?.readTail(MIRROR_PAINT_RECORDS2, isChatStoredEntry) ?? []);
     if (this.ws !== sock || sock.readyState !== OPEN2) return;
     this.sessionHost = host;
     const basePrompt = this.tabHooks.getBasePrompt?.(this.config.cwd) ?? "";
@@ -58429,7 +58342,7 @@ var SessionTab = class {
     this.core.disconnectForRebind();
   }
   disconnect(opts = {}) {
-    this.download.dispose();
+    this.history.download.dispose();
     const terminal = opts.endSession || this.disposed;
     let waitingForClose = false;
     this.link.halt();
@@ -58442,8 +58355,8 @@ var SessionTab = class {
         sent = false;
       }
       if (sent && this.sessionEndProtocol && opts.linger !== false) {
-        const mirror = this.mirror;
-        const mirrorHead = this.mirrorHead;
+        const mirror = this.history.mirror;
+        const mirrorHead = this.history.mirrorHead;
         waitingForClose = true;
         waitForSessionClosed(
           this.link.release(),
@@ -58460,12 +58373,12 @@ var SessionTab = class {
       }
     }
     this.link.teardown();
-    if (this.disposed && opts.endSession) this.batcher.clear();
+    if (this.disposed && opts.endSession) this.history.batcher.clear();
     else {
-      this.batcher.flushMain();
-      this.batcher.flushSubagent();
+      this.history.batcher.flushMain();
+      this.history.batcher.flushSubagent();
     }
-    if (terminal && !waitingForClose) void this.mirror?.close();
+    if (terminal && !waitingForClose) void this.history.mirror?.close();
     if (terminal) this.idleTracker.dispose();
     if (terminal) {
       this.ports.shells.disposeAll(this.tabId);
@@ -58484,7 +58397,7 @@ var SessionTab = class {
     this.commands.dispose();
     this.disconnect(opts);
     this.core.handoffWait = void 0;
-    this.clearJsonlCache();
+    this.history.clearJsonlCache();
   }
   /** Returns current connection state. Maps ExtendedConnectionState to
    *  ConnectionState for IPC compatibility. */
@@ -58587,12 +58500,6 @@ var SessionTab = class {
   async replayFromMirror(maxRecords = MIRROR_PAINT_RECORDS2, to) {
     return this.history.replayFromMirror(maxRecords, to);
   }
-  memoryReaches(copyEnd) {
-    return this.history.memoryReaches(copyEnd);
-  }
-  emptyBeforeFirstTurn(streams) {
-    return this.history.emptyBeforeFirstTurn(streams);
-  }
   getChatEntries(maxRecords = 200) {
     return this.history.getChatEntries(maxRecords);
   }
@@ -58601,12 +58508,6 @@ var SessionTab = class {
   }
   replayJsonlToRenderer(opts = {}) {
     return this.history.replayJsonlToRenderer(opts);
-  }
-  stopImageProgress() {
-    return this.history.stopImageProgress();
-  }
-  clearJsonlCache() {
-    return this.history.clearJsonlCache();
   }
   toolUsageEntries(toolName, max = 60) {
     return this.history.toolUsageEntries(toolName, max);
@@ -58619,38 +58520,20 @@ var SessionTab = class {
   respondElicitation(requestId, action, content) {
     return this.elicitations.respond(requestId, action, content);
   }
-  get unsentEffort() {
-    return this.tabEngine.unsentEffort;
-  }
-  set unsentEffort(value2) {
-    this.tabEngine.unsentEffort = value2;
-  }
   changeEffort(effort) {
     return this.tabEngine.changeEffort(effort);
   }
   changeModel(model, picked, shownTurn) {
     return this.tabEngine.changeModel(model, picked, shownTurn);
   }
-  get unsentPick() {
-    return this.tabEngine.unsentPick;
-  }
-  set unsentPick(value2) {
-    this.tabEngine.unsentPick = value2;
-  }
   updateBasePrompt() {
     return this.tabEngine.updateBasePrompt();
-  }
-  settleEngineSwitch(ok) {
-    return this.tabEngine.settleEngineSwitch(ok);
   }
   getEngine() {
     return this.tabEngine.getEngine();
   }
   hasConsole() {
     return this.tabEngine.hasConsole();
-  }
-  engineModes() {
-    return this.tabEngine.engineModes();
   }
   requestCodexModels() {
     return this.tabEngine.requestCodexModels();
@@ -58660,9 +58543,6 @@ var SessionTab = class {
   }
   setDefaultEngine(engine) {
     return this.tabEngine.setDefaultEngine(engine);
-  }
-  noteSessionEngine(engine, model) {
-    return this.tabEngine.noteSessionEngine(engine, model);
   }
   /** Resume a previous session by conversationId. */
   resume(conversationId) {
@@ -58706,7 +58586,7 @@ var SessionTab = class {
   }
   dispatchMessage(msg) {
     if (this.disposed) return;
-    const helpInfo = (id = this.engine ?? LEGACY_ENGINE) => this.tabHooks.engines.find((info) => info.id === id) ?? KNOWN_ENGINES.find((info) => info.id === id) ?? undescribedEngine(id);
+    const helpInfo = (id = this.tabEngine.engine ?? LEGACY_ENGINE) => this.tabHooks.engines.find((info) => info.id === id) ?? KNOWN_ENGINES.find((info) => info.id === id) ?? undescribedEngine(id);
     const skills = () => this.ports.skills(this.window, this.tabId);
     if (this.helpSnapshots.intercept(msg, helpInfo, skills, (card) => this.dispatchMessage({ ...msg, ...card }))) return;
     if (msg.type === "session:not-running") return this.noteNotRunning();
@@ -58850,7 +58730,7 @@ var SessionTab = class {
       pendingMcpCalls: this.pendingMcpCalls,
       pendingPermissions: this.pendingPermissions,
       runHook: (frame) => this.ports.runHook(frame, this.ports.workingDirectory(this.config.cwd), this.tabId),
-      permissionMode: () => this.permissionMode,
+      permissionMode: () => this.permissions.permissionMode,
       permissionManager: this.permissionManager,
       denyMcp: (requestId, reason) => void this.mcp.deliver({ type: "mcp:denied", requestId, reason })
     };
@@ -58876,8 +58756,8 @@ var SessionTab = class {
   setState(state) {
     state = nextState(this.state, state, this.identityHold !== null, this.link.intentional);
     if (state.status !== "authenticated" || state.sessionId !== this.state.sessionId) {
-      this.stopImageProgress();
-      this.streams.clearCompaction();
+      this.history.stopImageProgress();
+      this.history.streams.clearCompaction();
     }
     this.state = state;
     this.stateRevision++;
@@ -65139,7 +65019,7 @@ function assertSeen(pluginId, seen, now) {
 async function getHookApprovalReviewMarker(pluginId, seen) {
   const plugin = (await listEnabledInstalledPlugins()).find((candidate) => candidate.key === pluginId);
   const hooks = plugin ? (await collectHookApprovalEntries(pluginId, plugin.installPath)).hooks.map((hook) => hook.hash) : [];
-  if (seen) assertSeen(pluginId, seen.hooks, hooks);
+  if (seen?.hooks) assertSeen(pluginId, seen.hooks, hooks);
   return plugin ? hookReviewMarker(hooks) : null;
 }
 function reviewedHashes(pluginId, stored, hashes, seen) {

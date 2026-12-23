@@ -13,7 +13,6 @@ import { switchTimingFields, type EngineSwitchTiming } from '@kamin/bridge-contr
 import type { ClientMessage, ServerMessage } from '@kamin/bridge-contracts/mcp-protocol'
 import type {
   AgentEngine,
-  AgentEngineInfo,
   ConnectionConfig,
   ConnectionState,
   PermissionDecision,
@@ -208,42 +207,17 @@ export class SessionTab<S extends TabSocket = TabSocket> {
     ready: () => this.ws?.readyState === OPEN && this.state.status === 'authenticated',
     request: (conversationId) => this.sendRaw({ type: 'session:delete-data', conversationId }),
   })
-  get lastUsage(): ChatHistoryStore['lastUsage'] { return this.history.lastUsage }
-  set lastUsage(value: ChatHistoryStore['lastUsage']) { this.history.lastUsage = value }
 
   private idleTracker: SessionIdleTracker
-  get cachedJsonlEntries(): ChatHistoryStore['cachedJsonlEntries'] { return this.history.cachedJsonlEntries }
-  set cachedJsonlEntries(value: ChatHistoryStore['cachedJsonlEntries']) { this.history.cachedJsonlEntries = value }
-  get cachedSubagentEntries(): ChatHistoryStore['cachedSubagentEntries'] { return this.history.cachedSubagentEntries }
-  set cachedSubagentEntries(value: ChatHistoryStore['cachedSubagentEntries']) { this.history.cachedSubagentEntries = value }
-  get chatWindow(): ChatHistoryStore['chatWindow'] { return this.history.chatWindow }
-  get cachedJsonlStatus(): ChatHistoryStore['cachedJsonlStatus'] { return this.history.cachedJsonlStatus }
-  set cachedJsonlStatus(value: ChatHistoryStore['cachedJsonlStatus']) { this.history.cachedJsonlStatus = value }
-  get streams(): ChatHistoryStore['streams'] { return this.history.streams }
-  get batcher(): ChatHistoryStore['batcher'] { return this.history.batcher }
-  set batcher(value: ChatHistoryStore['batcher']) { this.history.batcher = value }
-  private get permissionMode(): TabPermissions['permissionMode'] { return this.permissions.permissionMode }
-  private set permissionMode(value: TabPermissions['permissionMode']) { this.permissions.permissionMode = value }
-  get permissionChoice(): TabPermissions['permissionChoice'] { return this.permissions.permissionChoice }
-  set permissionChoice(value: TabPermissions['permissionChoice']) { this.permissions.permissionChoice = value }
-  get appliedPermissionChoice(): TabPermissions['appliedPermissionChoice'] { return this.permissions.appliedPermissionChoice }
-  set appliedPermissionChoice(value: TabPermissions['appliedPermissionChoice']) { this.permissions.appliedPermissionChoice = value }
   private readonly activity = new SessionActivity()
   private hibernating = false
   private turnRunning = false
   private readonly permissionManager: McpPermissionPolicy
 
   private tabId: string
-  get lastModel(): TabEngine['lastModel'] { return this.tabEngine.lastModel }
-  set lastModel(value: TabEngine['lastModel']) { this.tabEngine.lastModel = value }
   get lastEffort(): TabEngine['lastEffort'] { return this.tabEngine.lastEffort }
   set lastEffort(value: TabEngine['lastEffort']) { this.tabEngine.lastEffort = value }
   private settingsDir: string | null = null
-  get download(): ChatHistoryStore['download'] { return this.history.download }
-  get mirror(): ChatHistoryStore['mirror'] { return this.history.mirror }
-  set mirror(value: ChatHistoryStore['mirror']) { this.history.mirror = value }
-  get mirrorHead(): ChatHistoryStore['mirrorHead'] { return this.history.mirrorHead }
-  set mirrorHead(value: ChatHistoryStore['mirrorHead']) { this.history.mirrorHead = value }
 
   constructor(
     config: ConnectionConfig,
@@ -265,14 +239,14 @@ export class SessionTab<S extends TabSocket = TabSocket> {
     this.stateAuthorityGeneration = ports.generation
     this.permissionManager = ports.permissionRules()
     this.helpSnapshots = new SessionHelpSnapshots(ports.helpCard)
-    this.todos = ports.todos(conversationId ? () => this.cachedJsonlEntries : undefined)
+    this.todos = ports.todos(conversationId ? () => this.history.cachedJsonlEntries : undefined)
     this.window = window
     this.tabId = tabId
     this.permissions = new TabPermissions({
       autoAskStoredWithoutOrigin: engine => capabilitiesOf(engine)?.autoAskStoredWithoutOrigin === true,
       port: { send: msg => this.trySend(msg), sessionId: () => this.getSessionId(), engine: () => this.getEngine(),
         window: () => this.window, tabId: () => this.tabId, publishState: () => this.publishState() },
-      authenticated: () => this.state.status === 'authenticated', engineModes: () => this.engineModes(),
+      authenticated: () => this.state.status === 'authenticated', engineModes: () => this.tabEngine.engineModes(),
       engines: () => this.tabHooks.engines, conversationId: () => this.conversationId,
       sendRaw: msg => this.sendRaw(msg), pendingMcpCalls: this.pendingMcpCalls, pendingPermissions: this.pendingPermissions,
       workspaceChanged: mode => this.tabHooks.onWorkspacePermission?.(this.tabId, mode),
@@ -286,7 +260,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
       authenticated: () => this.state.status === 'authenticated', socketOpen: () => this.ws?.readyState === OPEN,
       identityHeld: () => !!this.identityHold, pendingNewConversation: () => this.pendingNewConversation,
       conversationId: () => this.conversationId, engines: () => this.tabHooks.engines,
-      basePrompt: () => this.tabHooks.getBasePrompt?.(this.config.cwd), entries: () => this.cachedJsonlEntries,
+      basePrompt: () => this.tabHooks.getBasePrompt?.(this.config.cwd), entries: () => this.history.cachedJsonlEntries,
       infoChanged: (effort, model) => this.tabHooks.onSessionInfo?.(this.tabId, effort, model),
     }, config)
     this.history = new ChatHistoryStore({
@@ -304,12 +278,10 @@ export class SessionTab<S extends TabSocket = TabSocket> {
     this.core = new SessionCore(this.coreHost(), ports.socket, conversationId ?? null, (entry) =>
       ports.recordIdentity?.(this.tabId, entry))
     this.idleTracker = new SessionIdleTracker((rawTitle) => {
-      this.retryPermissionChoice()
+      this.permissions.retryPermissionChoice()
       this.tabHooks.onSessionIdle?.(this.tabId, rawTitle)
     })
   }
-  get engine(): TabEngine['engine'] { return this.tabEngine.engine }
-  set engine(value: TabEngine['engine']) { this.tabEngine.engine = value }
 
   private rendererMuted = false
   private rendererShown = false
@@ -317,12 +289,12 @@ export class SessionTab<S extends TabSocket = TabSocket> {
   /** First reveal pulls its snapshot. A returning tab may have missed only live text. */
   setRendererMuted(muted: boolean): void {
     const returning = !muted && this.rendererMuted && this.rendererShown
-    const behind = !muted && this.batcher.takeWithheld()
+    const behind = !muted && this.history.batcher.takeWithheld()
     this.rendererMuted = muted
-    this.batcher.setMuted(muted)
+    this.history.batcher.setMuted(muted)
     if (muted) return
     this.rendererShown = true
-    const withheld = this.streams.takeWithheld()
+    const withheld = this.history.streams.takeWithheld()
     if (returning && behind) this.replayJsonlToRenderer()
     else if (returning) for (const entry of withheld) emitPageEvent(this.window.webContents, 'streaming-entry', this.tabId, entry)
   }
@@ -339,10 +311,8 @@ export class SessionTab<S extends TabSocket = TabSocket> {
   setPermissionMode(value: string): boolean { return this.permissions.setPermissionMode(value) }
   selectPermissionMode(value: string, workspaceOnly = false): boolean { return this.permissions.selectPermissionMode(value, workspaceOnly) }
   permissionPending(): boolean { return this.permissions.permissionPending() }
-  private retryPermissionChoice(): void { return this.permissions.retryPermissionChoice() }
   getPermissionSelection(): PermissionSelection | undefined { return this.permissions.getPermissionSelection() }
   finishPlanMode(nativeExit = false): void { return this.permissions.finishPlanMode(nativeExit) }
-  permissionNotice(): any[] { return this.permissions.permissionNotice() }
 
   getSessionId(): string | undefined { return this.state.sessionId }
 
@@ -366,9 +336,9 @@ export class SessionTab<S extends TabSocket = TabSocket> {
     // The tab id is assigned after field initialisers: read it when logging.
     const manager = this
     const reset = () => {
-      if (this.mirror) void this.mirror.close()
-      this.mirror = null
-      this.mirrorHead = null
+      if (this.history.mirror) void this.history.mirror.close()
+      this.history.mirror = null
+      this.history.mirrorHead = null
     }
     return {
       get label() {
@@ -384,7 +354,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
       opened: (sock) => (this.ports.opened?.(sock, this.tabId), this.socketOpened(sock)),
       start: (sock) => void this.startSession(sock),
       dispatch: (msg) => this.dispatchMessage(msg),
-      socketClosed: () => this.download.dispose(),
+      socketClosed: () => this.history.download.dispose(),
       disconnected: () => this.setState({ status: 'disconnected' }),
       peerClosed: (code, reason) => this.setState(peerClosedState(code, reason, this.state)),
       retrying: (plan) => this.setState(retryingState(plan, this.state)),
@@ -403,8 +373,8 @@ export class SessionTab<S extends TabSocket = TabSocket> {
         }),
       closeChoice: () => this.ports.notices.closeChoice(this.tabId),
       leavingConversation: () => {
-        this.unsentEffort = undefined
-        this.unsentPick = null
+        this.tabEngine.unsentEffort = undefined
+        this.tabEngine.unsentPick = null
       },
       conversationReset: (kind) => {
         // The new session's records must not land in the stored conversation's
@@ -420,8 +390,8 @@ export class SessionTab<S extends TabSocket = TabSocket> {
           emitPageEvent(this.window.webContents, 'bridge:console-reset', this.tabId)
           return
         }
-        this.unsentEffort = undefined
-        this.unsentPick = null
+        this.tabEngine.unsentEffort = undefined
+        this.tabEngine.unsentPick = null
       },
       adopted: () => this.ensureMirror(),
       switchedConversation: (id, continues) => this.tabHooks.onConversationId?.(this.tabId, id, continues),
@@ -502,10 +472,10 @@ export class SessionTab<S extends TabSocket = TabSocket> {
       this.hooks.synced(ready)
     }
     const host = catalog?.current
-    const cold = this.cachedJsonlEntries.length === 0
+    const cold = this.history.cachedJsonlEntries.length === 0
     const resume = this.conversationId && !this.pendingNewConversation && !(cold && this.stateAuthorityGeneration > 1)
     const cursor = resume ? await this.getMirrorCursor() : null
-    const needsPage = cold && cursor && needsReplayPage(await this.mirror?.readTail(MIRROR_PAINT_RECORDS, isChatStoredEntry) ?? [])
+    const needsPage = cold && cursor && needsReplayPage(await this.history.mirror?.readTail(MIRROR_PAINT_RECORDS, isChatStoredEntry) ?? [])
     // A reconnect may have swapped the socket during the reads.
     if (this.ws !== sock || sock.readyState !== OPEN) return
     this.sessionHost = host
@@ -604,7 +574,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
   }
 
   disconnect(opts: { endSession?: boolean; linger?: boolean; acknowledged?: boolean } = {}): void {
-    this.download.dispose()
+    this.history.download.dispose()
     const terminal = opts.endSession || this.disposed
     let waitingForClose = false
     this.link.halt()
@@ -619,8 +589,8 @@ export class SessionTab<S extends TabSocket = TabSocket> {
       }
       // Continue the relay until the server acknowledges all SessionEnd work.
       if (sent && this.sessionEndProtocol && opts.linger !== false) {
-        const mirror = this.mirror
-        const mirrorHead = this.mirrorHead
+        const mirror = this.history.mirror
+        const mirrorHead = this.history.mirrorHead
         waitingForClose = true
         waitForSessionClosed(this.link.release()!, (msg, send) => this.runHook(msg, send),
           (msg) => {
@@ -636,14 +606,14 @@ export class SessionTab<S extends TabSocket = TabSocket> {
     this.link.teardown()
 
     // A temporary disconnect still owes the renderer its final entries.
-    if (this.disposed && opts.endSession) this.batcher.clear()
+    if (this.disposed && opts.endSession) this.history.batcher.clear()
     else {
-      this.batcher.flushMain()
-      this.batcher.flushSubagent()
+      this.history.batcher.flushMain()
+      this.history.batcher.flushSubagent()
     }
 
     // A transient disconnect keeps the mirror. SessionEnd owns it until its last write.
-    if (terminal && !waitingForClose) void this.mirror?.close()
+    if (terminal && !waitingForClose) void this.history.mirror?.close()
     // Висящий idle-debounce умирает вместе с сессией: иначе тост «Session
     // finished» стрелял для уже закрытого таба (аудит #70 C14).
     if (terminal) this.idleTracker.dispose()
@@ -671,7 +641,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
     this.commands.dispose()
     this.disconnect(opts)
     this.core.handoffWait = undefined
-    this.clearJsonlCache()
+    this.history.clearJsonlCache()
   }
 
   /** Returns current connection state. Maps ExtendedConnectionState to
@@ -783,8 +753,6 @@ export class SessionTab<S extends TabSocket = TabSocket> {
     maxRecords = MIRROR_PAINT_RECORDS,
     to?: (channel: string, ...args: unknown[]) => void,
   ): Promise<number> { return this.history.replayFromMirror(maxRecords, to) }
-  memoryReaches(copyEnd: number): boolean { return this.history.memoryReaches(copyEnd) }
-  emptyBeforeFirstTurn(streams: number): boolean { return this.history.emptyBeforeFirstTurn(streams) }
   getChatEntries(maxRecords = 200): any[] { return this.history.getChatEntries(maxRecords) }
   getViewSnapshot(maxRecords = 200): {
     entries: any[]
@@ -794,8 +762,6 @@ export class SessionTab<S extends TabSocket = TabSocket> {
     boundaries: { boundaries: { ts: string }[]; counts: number[] } | null
   } { return this.history.getViewSnapshot(maxRecords) }
   replayJsonlToRenderer(opts: { mirrorPainted?: boolean; to?: (channel: string, ...args: unknown[]) => void } = {}): void { return this.history.replayJsonlToRenderer(opts) }
-  private stopImageProgress(): void { return this.history.stopImageProgress() }
-  private clearJsonlCache(): void { return this.history.clearJsonlCache() }
   toolUsageEntries(toolName: string, max = 60): unknown[] { return this.history.toolUsageEntries(toolName, max) }
   resendUsage(to?: (channel: string, ...args: unknown[]) => void): void { return this.history.resendUsage(to) }
 
@@ -808,22 +774,15 @@ export class SessionTab<S extends TabSocket = TabSocket> {
   ): 'answered' | 'unknown' {
     return this.elicitations.respond(requestId, action, content)
   }
-  get unsentEffort(): TabEngine['unsentEffort'] { return this.tabEngine.unsentEffort }
-  set unsentEffort(value: TabEngine['unsentEffort']) { this.tabEngine.unsentEffort = value }
   changeEffort(effort: string): boolean { return this.tabEngine.changeEffort(effort) }
   changeModel(model: string, picked?: AgentEngine, shownTurn?: unknown): void { return this.tabEngine.changeModel(model, picked, shownTurn) }
-  get unsentPick(): TabEngine['unsentPick'] { return this.tabEngine.unsentPick }
-  set unsentPick(value: TabEngine['unsentPick']) { this.tabEngine.unsentPick = value }
   updateBasePrompt(): void { return this.tabEngine.updateBasePrompt() }
-  settleEngineSwitch(ok: boolean): void { return this.tabEngine.settleEngineSwitch(ok) }
   getEngine(): AgentEngine { return this.tabEngine.getEngine() }
 
   hasConsole(): boolean { return this.tabEngine.hasConsole() }
-  private engineModes(): AgentEngineInfo['modes'] { return this.tabEngine.engineModes() }
   requestCodexModels(): void { return this.tabEngine.requestCodexModels() }
   requestEngineModels(engine: AgentEngine, preferences = false, hold = false): boolean { return this.tabEngine.requestEngineModels(engine, preferences, hold) }
   setDefaultEngine(engine: AgentEngine): void { return this.tabEngine.setDefaultEngine(engine) }
-  noteSessionEngine(engine: AgentEngine | undefined, model: string | undefined): void { return this.tabEngine.noteSessionEngine(engine, model) }
 
   /** Resume a previous session by conversationId. */
   resume(conversationId: string): void {
@@ -854,7 +813,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
 
   private dispatchMessage(msg: ServerMessage): void {
     if (this.disposed) return
-    const helpInfo = (id = this.engine ?? LEGACY_ENGINE) =>
+    const helpInfo = (id = this.tabEngine.engine ?? LEGACY_ENGINE) =>
       this.tabHooks.engines.find((info) => info.id === id) ?? KNOWN_ENGINES.find((info) => info.id === id) ?? undescribedEngine(id)
     const skills = () => this.ports.skills(this.window, this.tabId)
     if (this.helpSnapshots.intercept(msg, helpInfo, skills, (card) => this.dispatchMessage({ ...msg, ...card } as ServerMessage))) return
@@ -1014,7 +973,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
       registerCancellation: (owner, id, cancel) => this.taskExecutor.attachCancellation(owner, id, cancel),
       pendingMcpCalls: this.pendingMcpCalls, pendingPermissions: this.pendingPermissions,
       runHook: (frame) => this.ports.runHook(frame, this.ports.workingDirectory(this.config.cwd), this.tabId),
-      permissionMode: () => this.permissionMode,
+      permissionMode: () => this.permissions.permissionMode,
       permissionManager: this.permissionManager,
       denyMcp: (requestId, reason) => void this.mcp.deliver({ type: 'mcp:denied', requestId, reason }),
     }
@@ -1045,8 +1004,8 @@ export class SessionTab<S extends TabSocket = TabSocket> {
   private setState(state: ExtendedConnectionState): void {
     state = nextState(this.state, state, this.identityHold !== null, this.link.intentional)
     if (state.status !== 'authenticated' || state.sessionId !== this.state.sessionId) {
-      this.stopImageProgress()
-      this.streams.clearCompaction()
+      this.history.stopImageProgress()
+      this.history.streams.clearCompaction()
     }
     this.state = state
     this.stateRevision++
