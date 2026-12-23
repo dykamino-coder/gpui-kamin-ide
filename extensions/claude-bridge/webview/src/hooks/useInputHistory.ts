@@ -1,5 +1,6 @@
 import { useRef, useCallback, useEffect } from 'preact/hooks'
 import type { JsonlEntryData } from '../types/jsonl'
+import { isMainChatUserEntry } from '../lib/transcript-roles'
 import { hasCliXmlTags, isSyntheticUserText } from '../components/jsonl-viewer/utils'
 
 const LIMIT = 100
@@ -47,7 +48,7 @@ export function useInputHistory(openTabs: readonly { id: string }[]) {
         for (const b of content) if (b.type === 'text' && b.text) text += (text ? '\n' : '') + b.text
       }
       const clean = text.trim()
-      if (!clean || clean.includes('<teammate-message')) continue
+      if (!clean || !isMainChatUserEntry(entry)) continue
       if (clean.includes('<local-command-caveat>') && !clean.includes('<command-name>')) continue
       if (commandBody) { commandBody = false; continue }
       if (/<command-name>/i.test(clean)) { commandBody = true; continue }

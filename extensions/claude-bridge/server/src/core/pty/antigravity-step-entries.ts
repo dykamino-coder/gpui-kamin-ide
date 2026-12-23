@@ -9,6 +9,7 @@ import { ENGINE_USAGE_SUBTYPE, type EngineUsageBlock } from '@kamin/bridge-contr
 import {
   HIDDEN_STATUSES,
   canonicalAntigravityToolUses,
+  peerDelivery,
   stepKind,
   userRequest,
   withoutStepTimes,
@@ -191,12 +192,18 @@ export function projectStep(row: Record<string, unknown> & { type: string; statu
           : []
       if (content.length) writeImages(content)
       // The model's context, not the conversation: hidden like Claude's meta lines.
-      if (text || failure)
+      if (text || failure) {
+        const peer = peerDelivery(row.type, text)
         write({
           ...base(id(), 'user'),
           isMeta: true,
-          message: { role: 'user', content: [{ type: 'text', text: `${row.type}: ${text || failure}` }] },
+          ...(peer ? { origin: { kind: 'peer', from: peer.from } } : {}),
+          message: {
+            role: 'user',
+            content: [{ type: 'text', text: peer?.text ?? `${row.type}: ${text || failure}` }],
+          },
         })
+      }
       return
     }
     case 'error':

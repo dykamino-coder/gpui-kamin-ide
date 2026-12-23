@@ -12,12 +12,23 @@ export interface ConversationRecord extends TranscriptUserRow {
   attachment?: { type?: string; prompt?: unknown; [key: string]: unknown }
 }
 
-const noiseTags = 'local-command-caveat|system-reminder|environment[_-]details|claude-mem-context|claude_background_info|fast_mode_info|env|task-notification|command-message|command-args|command-name|local-command-stdout|local-command-stderr'
+const noiseTags = 'local-command-caveat|system-reminder|environment[_-]details|claude-mem-context|claude_background_info|fast_mode_info|env|task-notification|command-message|command-args|command-name|local-command-stdout|local-command-stderr|bash-stdout|bash-stderr|bash-exit-code|system-note'
 const noise = new RegExp(`<(${noiseTags})[\\s>][\\s\\S]*?<\\/\\1>`, 'g')
 
 export function conversationContent(row: ConversationRecord): unknown {
   return row.type === 'attachment' && row.attachment?.type === 'queued_command' ? row.attachment.prompt
     : row.type === 'system' ? row.content ?? row.message?.content : row.message?.content
+}
+
+/** A message delivered inside a running turn is an attachment that carries its
+ *  own provenance: read it as the user record it stands for. */
+function asUserRecord(row: ConversationRecord): ConversationRecord {
+  if (row.type !== 'attachment' || row.attachment?.type !== 'queued_command') return row
+  const { prompt, origin, isMeta } = row.attachment
+  return {
+    ...row, type: 'user', message: { content: prompt },
+    origin: row.origin ?? origin, isMeta: row.isMeta || isMeta === true,
+  }
 }
 
 /** Text addressed to the reader, excluding model-only envelopes. */
@@ -36,12 +47,12 @@ export function conversationRecordKind(row: ConversationRecord): ConversationRec
   const content = conversationContent(row)
   const text = userText(content).trim()
   if (taskNotificationContent(content) !== null) return 'task'
-  if (isPeerEnvelope(text) || isSubagentRecord(row)) return 'teammate'
+  const delivered = asUserRecord(row)
+  const peer = (delivered.origin as { kind?: unknown } | null | undefined)?.kind === 'peer'
+  if (peer || isPeerEnvelope(text) || isSubagentRecord(row)) return 'teammate'
   const blocks = Array.isArray(content) ? content : []
   if (blocks.some(b => b?.type === 'tool_result')) return 'tool'
-  const human = row.type === 'attachment' && row.attachment?.type === 'queued_command'
-    ? isMainChatUserEntry({ ...row, type: 'user', message: { content } }) : isMainChatUserEntry(row)
-  if (human && (readerText(text) || blocks.some(b => b?.type === 'image'))) return 'human'
+  if (isMainChatUserEntry(delivered) && (readerText(text) || blocks.some(b => b?.type === 'image'))) return 'human'
   if (row.type === 'assistant' && !row.isMeta && !row.isVisibleInTranscriptOnly) {
     if (readerText(text)) return 'assistant'
     if (blocks.some(b => b?.type === 'tool_use' && /(?:^|__)(AskUserQuestion|ExitPlanMode|ShowWidget)$/.test(String(b.name)))) return 'action'

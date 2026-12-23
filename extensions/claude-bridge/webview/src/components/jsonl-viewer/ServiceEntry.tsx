@@ -1,7 +1,9 @@
 import { useState } from 'preact/hooks'
 import type { JsonlEntryData } from '../../types/jsonl'
 import { conversationContent, conversationRecordKind } from '@kamin/bridge-contracts/conversation-records'
-import { userText } from '@kamin/bridge-contracts/transcript-roles'
+import { isServiceEnvelope, userText } from '@kamin/bridge-contracts/transcript-roles'
+import { hasCliXmlTags } from './cli-xml'
+import { CliXmlContent } from './CliXmlContent'
 import { SystemEntry } from './SystemEntry'
 import { TeammateEntry } from './TeammateEntry'
 import { CompactSummaryEntry } from './CompactSummaryEntry'
@@ -17,7 +19,7 @@ export function ServiceEntry({ entry }: { entry: JsonlEntryData }) {
   if (kind === 'teammate') return <div class="service-entry"><TeammateEntry entry={entry} /></div>
   const content = conversationContent(entry)
   const text = userText(content).trim()
-  if (text) return <div class="service-entry"><pre>{text}</pre></div>
+  if (text) return <div class="service-entry">{hasCliXmlTags(text) || isServiceEnvelope(text) ? <CliXmlContent text={text} /> : <pre>{text}</pre>}</div>
   return <ServiceData entry={entry} data={entry.attachment ?? content ?? entry} />
 }
 

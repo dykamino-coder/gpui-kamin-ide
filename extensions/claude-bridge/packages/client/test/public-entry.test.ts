@@ -134,6 +134,7 @@ const TRANSCRIPT = [
   'PEER_PREFIX',
   'isPeerEnvelope',
   'isPeerMessage',
+  'isServiceEnvelope',
   'isMainChatUserEntry',
   'userText',
   'TASK_STATUSES',
