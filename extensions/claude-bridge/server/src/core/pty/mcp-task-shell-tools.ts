@@ -13,7 +13,7 @@
 
 import { cancelMcpTask, mcpTasks } from './mcp-tasks'
 import { taskPending, type TaskRecord } from './mcp-task-store'
-import { TASK_CANCEL_REASON, type TaskCancelReason } from './mcp-task-record'
+import { TASK_ASKED, TASK_CANCEL_REASON, type TaskCancelReason } from './mcp-task-record'
 import type { PtySession } from '../types/pty'
 
 export interface ShellToolResult {
@@ -54,6 +54,7 @@ function describe(task: TaskRecord): ShellToolResult {
         true,
       )
     case 'working':
+      if (task.person?.asked && !task.cancelRequested) return text(`Task: ${label}. ${TASK_ASKED}`)
       return text(
         `${label} is still running${task.cancelRequested ? ' (stop requested)' : ''}. Its output arrives with the task's completion notification; KillShell with this id stops it.`,
       )
