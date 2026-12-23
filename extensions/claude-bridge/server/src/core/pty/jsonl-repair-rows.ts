@@ -66,3 +66,21 @@ export function isBrokenAssistant(e: Entry | null): boolean {
   if (m.stop_reason === null && !isInterruptedRealAssistant(e)) return true
   return false
 }
+
+const blocks = (e: Entry): { type?: unknown; id?: unknown; tool_use_id?: unknown }[] =>
+  Array.isArray(e.message?.content) ? (e.message.content as { type?: unknown }[]).filter(Boolean) : []
+
+/** The tool calls an assistant record makes. */
+export function toolCallIds(e: Entry): string[] {
+  return blocks(e).flatMap((b) => (b.type === 'tool_use' && typeof b.id === 'string' ? [b.id] : []))
+}
+
+/** A user record that holds nothing but the results of these tool calls. */
+export function answersOnly(e: Entry, calls: ReadonlySet<string>): boolean {
+  const content = blocks(e)
+  return (
+    e.type === 'user' &&
+    content.length > 0 &&
+    content.every((b) => b.type === 'tool_result' && typeof b.tool_use_id === 'string' && calls.has(b.tool_use_id))
+  )
+}
