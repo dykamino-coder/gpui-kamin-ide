@@ -3,6 +3,7 @@ import { generatorText, pendingImage, registerGenerator, generatorReply, type Im
 import { hash } from 'node:crypto'
 import { resultOwner, toolResults, type PendingCall } from './antigravity-results'
 import { antigravityMedia } from './antigravity-media'
+import { contextMessage } from './antigravity-context-message'
 import { noteToolOverflow } from './antigravity-overflow'
 import type { ContentBlock, JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { ENGINE_USAGE_SUBTYPE, type EngineUsageBlock } from '@kamin/bridge-contracts/engine-accounting'
@@ -191,12 +192,7 @@ export function projectStep(row: Record<string, unknown> & { type: string; statu
           : []
       if (content.length) writeImages(content)
       // The model's context, not the conversation: hidden like Claude's meta lines.
-      if (text || failure)
-        write({
-          ...base(id(), 'user'),
-          isMeta: true,
-          message: { role: 'user', content: [{ type: 'text', text: `${row.type}: ${text || failure}` }] },
-        })
+      if (text || failure) write({ ...base(id(), 'user'), isMeta: true, ...contextMessage(row.type, text || failure) })
       return
     }
     case 'error':
