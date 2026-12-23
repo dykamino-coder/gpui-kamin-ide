@@ -7,6 +7,7 @@
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
+import { transcriptIdOf } from '../conversation/native-paths'
 import { watchActivity, type ActivityWatch } from '../utils/file-activity'
 import { registeredTimers } from '../utils/registered-timers'
 
@@ -56,7 +57,7 @@ export class CompactionScanner {
         sub.dir,
         (name) => {
           if (!name || state.dirty.size >= CACHE_LIMIT) state.fullAt = -Infinity
-          else if (name.endsWith('.jsonl')) state.dirty.add(name)
+          else if (transcriptIdOf(name)) state.dirty.add(name)
           this.schedule(sub.dir)
         },
         async () => {
@@ -120,7 +121,7 @@ export class CompactionScanner {
         if (full) {
           try {
             names = (await fsp.readdir(dir, { withFileTypes: true }))
-              .filter((d) => d.isFile() && d.name.endsWith('.jsonl'))
+              .filter((d) => d.isFile() && transcriptIdOf(d.name))
               .map((d) => d.name)
           } catch {
             continue
