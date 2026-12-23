@@ -64,6 +64,15 @@ describe('sendMessageToTab', () => {
     sendMessageToTab(bridge, 'tab-1', 'next')
     expect(bridge.submitText).toHaveBeenLastCalledWith('tab-1', 'next', expect.any(String), undefined)
   })
+  it('does not hold the draft of a refused send', () => {
+    const bridge = fakeBridge()
+    tabs.value = [{ id: 'tab-1', inputBytes: 1 } as TabInfo]
+    rememberOriginal('tab-1', 'wire', { text: 'mine', attachments: [] })
+    expect(() => sendMessageToTab(bridge, 'tab-1', 'wire')).toThrow(/^Not sent/)
+    tabs.value = []
+    sendMessageToTab(bridge, 'tab-1', 'wire')
+    expect(bridge.submitText).toHaveBeenCalledExactlyOnceWith('tab-1', 'wire', expect.any(String), undefined)
+  })
   it.each([false, true])('keeps the submission identity when immediate clarification is %s', (steer) => {
     const bridge = fakeBridge()
     sendMessageToTab(bridge, 'tab-1', 'clarification', steer)

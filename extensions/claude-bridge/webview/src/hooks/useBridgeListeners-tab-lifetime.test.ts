@@ -19,6 +19,7 @@ import { activeSegmentTsByTab } from '../signals/compact-segments'
 import { usageByTab } from '../signals/session-usage'
 import { enqueueLocal, localQueue, consumedRowCount, reconcileQueueWithEntries } from '../signals/queue'
 import { tabScrollMemory } from '../signals/scroll-memory'
+import { keptRefusals, noteKept } from '../signals/kept-refusals'
 import { isAgentReplayStaging } from '../signals/agent-replay'
 import type { KaminBridgeApi, TabInfo } from '@kamin/bridge-contracts/types'
 
@@ -110,6 +111,18 @@ it('a closed tab leaves no paging generation, refill mark or scroll position beh
   expect(tabNeedsRefill('gone')).toBe(false)
   expect(getJsonlGeneration('gone')).toBe(0)
   expect(tabScrollMemory.has('gone')).toBe(false)
+})
+
+it('a closed tab takes its kept refusals with it and leaves those of the others', () => {
+  const emit = listen()
+  for (const id of ['gone', 'other']) {
+    emit('onTabCreated', tab(id))
+    noteKept(id, { id: 'm1', bytes: 10, warning: 'too large' })
+  }
+  emit('onTabClosed', 'gone')
+  expect([...keptRefusals.peek().keys()]).toEqual(['other'])
+  emit('onTabClosed', 'other')
+  expect(keptRefusals.peek().size).toBe(0)
 })
 
 it.each(['close', 'snapshot'])('releases only the removed tab on %s, including host-owned queue entries', mode => {

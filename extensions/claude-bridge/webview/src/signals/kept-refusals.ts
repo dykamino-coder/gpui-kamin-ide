@@ -2,6 +2,7 @@
 // they exceeded a draft). The host keeps each one whole; the composer shows a
 // notice per message until it is put back or discarded (KeptRefusalNotice).
 import { signal } from '@preact/signals'
+import { removeTabValue } from './tab-value'
 
 export interface KeptRefusal {
   id: string
@@ -24,4 +25,9 @@ export function dropKept(tabId: string, id: string): void {
   if (rest.length) next.set(tabId, rest)
   else next.delete(tabId)
   keptRefusals.value = next
+}
+
+/** The tab closed: the host drops its kept messages with it. */
+export function forgetKept(tabId: string): void {
+  removeTabValue(keptRefusals, tabId)
 }

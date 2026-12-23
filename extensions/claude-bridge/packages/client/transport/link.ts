@@ -125,9 +125,11 @@ export class SessionLink<S extends SessionSocket = SessionSocket, M extends { ty
     this.socket = socket
   }
 
-  /** Stop hearing the owned socket and give it to the caller (it keeps it open). */
+  /** Stop hearing and watching the owned socket; the caller gets it, still open. */
   release(): S | null {
     const socket = this.socket
+    this.liveness.stop()
+    this.clearEstablish()
     this.adopt(null)
     return socket
   }
@@ -246,12 +248,9 @@ export class SessionLink<S extends SessionSocket = SessionSocket, M extends { ty
   }
 
   private closed(code: number, reason: string): void {
-    this.liveness.stop()
-    this.clearEstablish()
+    this.release()
     // Dropped before proving stable: keep the escalating backoff.
     this.retry.clearStability()
-    this.socket = null
-    this.route = null
     this.host.closed(code, reason, this.intentional)
   }
 }

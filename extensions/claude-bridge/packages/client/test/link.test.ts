@@ -56,6 +56,29 @@ it('a released socket is no longer heard, and teardown never reconnects', () => 
   expect(net.sockets).toHaveLength(2)
 })
 
+it('a closed socket is no longer heard', () => {
+  const { link: l, net, calls } = link()
+  l.connect('ws://x/ws/session')
+  const socket = net.latest()
+  socket.open()
+  socket.drop()
+  const before = [...calls]
+  socket.open()
+  socket.drop()
+  expect(calls).toEqual(before)
+})
+
+it('a released socket leaves no watchdog behind', () => {
+  const { link: l, net } = link(true)
+  l.connect('ws://x/ws/session')
+  net.latest().open()
+  l.armEstablish()
+  l.release()
+  expect(vi.getTimerCount()).toBe(0)
+  vi.advanceTimersByTime(60_000)
+  expect(l.establishFailures).toBe(0)
+})
+
 it('terminates a socket that missed two ping cycles; pongs and frames keep it alive', () => {
   const { link: l, net, calls } = link(true)
   l.connect('ws://x/ws/session')
