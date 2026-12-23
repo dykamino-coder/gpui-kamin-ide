@@ -67,24 +67,11 @@ async function varcharCols(db: Awaited<ReturnType<typeof getDb>>, table: string)
   return rows.map((r) => String((r as { column_name: unknown }).column_name))
 }
 
-/** Per-table row counts + VARCHAR text megabytes + file size. Mirrors the
- *  user's manual MODE=diag script, but in-process. */
-export async function dbDiag(): Promise<DbDiag> {
+/** File size and block accounting: what decides a compaction. Reads no table, so
+ *  the periodic tick leaves DuckDB's buffer pool as it was; a scan of the tables
+ *  would keep their pages in the server's memory until the next one. */
+export async function dbSize(): Promise<Pick<DbDiag, 'fileMB' | 'freeBlockRatio'>> {
   const db = await getDb()
-  const out: TableDiag[] = []
-  let sumText = 0
-  for (const table of await listTables(db)) {
-    const cols = await varcharCols(db, table)
-    const lenExpr = cols.length ? cols.map((c) => `COALESCE(strlen("${c}"),0)`).join('+') : '0'
-    const row = (
-      await db.runAndReadAll(`SELECT COUNT(*) AS n, COALESCE(SUM(${lenExpr}),0) AS b FROM "${table}"`)
-    ).getRowObjects()[0] as { n: unknown; b: unknown }
-    const mb = num(row.b) / 1048576
-    sumText += mb
-    out.push({ table, rows: num(row.n), textMB: Math.round(mb) })
-  }
-  out.sort((a, b) => b.textMB - a.textMB)
-
   let fileMB = 0
   try {
     fileMB = Math.round(fs.statSync(getDuckDbPath()).size / 1048576)
@@ -105,8 +92,28 @@ export async function dbDiag(): Promise<DbDiag> {
   } catch (error) {
     warnLog('stats: database block accounting read failed', { error: String(error) })
   }
+  return { fileMB, freeBlockRatio }
+}
 
-  return { fileMB, tables: out, sumTextMB: Math.round(sumText), freeBlockRatio }
+/** Per-table row counts + VARCHAR text megabytes + file size, for a person who
+ *  asks: it reads every text column. Mirrors the user's manual MODE=diag script,
+ *  but in-process. */
+export async function dbDiag(): Promise<DbDiag> {
+  const db = await getDb()
+  const out: TableDiag[] = []
+  let sumText = 0
+  for (const table of await listTables(db)) {
+    const cols = await varcharCols(db, table)
+    const lenExpr = cols.length ? cols.map((c) => `COALESCE(strlen("${c}"),0)`).join('+') : '0'
+    const row = (
+      await db.runAndReadAll(`SELECT COUNT(*) AS n, COALESCE(SUM(${lenExpr}),0) AS b FROM "${table}"`)
+    ).getRowObjects()[0] as { n: unknown; b: unknown }
+    const mb = num(row.b) / 1048576
+    sumText += mb
+    out.push({ table, rows: num(row.n), textMB: Math.round(mb) })
+  }
+  out.sort((a, b) => b.textMB - a.textMB)
+  return { ...(await dbSize()), tables: out, sumTextMB: Math.round(sumText) }
 }
 
 /** Nightly retention: delete provably-unread old rows, then CHECKPOINT to
@@ -340,7 +347,8 @@ async function serverIsIdle(): Promise<boolean> {
   }
 }
 
-async function maintenanceTick(): Promise<void> {
+/** One scheduled pass (exported for tests). */
+export async function maintenanceTick(): Promise<void> {
   try {
     // Retention once per calendar day (UTC).
     const today = new Date().toISOString().slice(0, 10)
@@ -367,12 +375,11 @@ async function maintenanceTick(): Promise<void> {
 
     // Compaction (shrinks the file below its high-water mark) only when no
     // session is running: it holds the exclusive window for the whole COPY.
-    const diag = await dbDiag()
+    const diag = await dbSize()
     const fragmented = diag.freeBlockRatio === null || diag.freeBlockRatio > 0.2
-    const idle = await serverIsIdle()
     const overHardCeiling = diag.fileMB >= COMPACT_HARD_MB
     if (diag.fileMB >= COMPACT_THRESHOLD_MB && (fragmented || overHardCeiling)) {
-      if (idle) {
+      if (await serverIsIdle()) {
         infoLog('[db-maint] compacting', {
           fileMB: diag.fileMB,
           freeBlockRatio: diag.freeBlockRatio,
