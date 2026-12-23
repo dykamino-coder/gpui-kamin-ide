@@ -13593,184 +13593,19 @@ var init_user_deny_shell = __esm({
   }
 });
 
-// ../packages/host/main/mcp/user-deny-shell-commands.ts
-function programName(word) {
-  const base = word.replaceAll("\\", "/").split("/").pop() ?? word;
-  return base.replace(/\.exe$/i, "").toLowerCase();
-}
+// ../packages/host/main/mcp/user-deny-powershell.ts
 function canonicalPowerShellCommand(word) {
   return POWERSHELL_ALIASES[word.toLowerCase()] ?? word;
 }
-function isOption(word) {
-  return word !== void 0 && word.value.length > 1 && word.value.startsWith("-");
+function assignedCommand(segment3) {
+  let rest = segment3;
+  for (let match = ASSIGNMENT.exec(rest); match; match = ASSIGNMENT.exec(rest)) rest = rest.slice(match[0].length);
+  return /^['"$@([{\d+-]/.test(rest) ? segment3 : rest;
 }
-function joinValues(words) {
-  return words.map((w) => w.value).join(" ");
-}
-function wrapperArgument(spec, words, name) {
-  if (name === "command" && /^-[vV]/.test(words[1]?.value ?? "")) return null;
-  if (spec.scriptFlag) {
-    const flag = words.findIndex((w, j) => j > 0 && (w.value === spec.scriptFlag || w.value === "--command"));
-    if (flag !== -1 && words[flag + 1]) return { scripts: [{ body: words[flag + 1].value, dialect: "bash" }] };
-  }
-  let i = 1;
-  while (i < words.length && isOption(words[i])) {
-    const flag = words[i].value;
-    i++;
-    if (flag === "--") break;
-    if (spec.valued?.includes(flag)) i++;
-  }
-  if (name === "env") while (i < words.length && ASSIGNMENT.test(words[i].value)) i++;
-  if (name === "su" || name === "runuser") return null;
-  return { skip: i + (spec.positionals ?? 0) };
-}
-function decodePowerShell(encoded) {
-  try {
-    return Buffer.from(encoded, "base64").toString("utf16le");
-  } catch {
-    return encoded;
-  }
-}
-function commandArgument(words, dialect) {
-  const first = words[0].value;
-  const name = programName(first);
-  const rest = words.slice(1);
-  if (POSIX_SHELLS.has(name)) {
-    const flag = rest.findIndex((w) => /^-[A-Za-z]*c[A-Za-z]*$/.test(w.value));
-    return flag !== -1 && rest[flag + 1] ? { scripts: [{ body: rest[flag + 1].value, dialect: "bash" }] } : null;
-  }
-  if (POWERSHELLS.has(name)) {
-    const flag = rest.findIndex((w) => /^-(c|command|encodedcommand|ec|e)$/i.test(w.value));
-    if (flag === -1 || !rest[flag + 1]) return null;
-    const plain = { body: joinValues(rest.slice(flag + 1)), dialect: "powershell" };
-    if (!/^-(encodedcommand|ec|e)$/i.test(rest[flag].value)) return { scripts: [plain] };
-    return { scripts: [plain, { body: decodePowerShell(rest[flag + 1].value), dialect: "powershell" }] };
-  }
-  if (name === "cmd") {
-    const flag = rest.findIndex((w) => /^\/[ck]$/i.test(w.value));
-    return flag !== -1 ? { scripts: [{ body: joinValues(rest.slice(flag + 1)), dialect: "powershell" }] } : null;
-  }
-  if (dialect === "bash" && (name === "eval" || name === "trap")) {
-    const args = rest.filter((w) => !isOption(w));
-    const body = name === "trap" ? args[0]?.value ?? "" : joinValues(args);
-    return body ? { scripts: [{ body, dialect: "bash" }] } : null;
-  }
-  if (dialect === "powershell" && canonicalPowerShellCommand(first).toLowerCase() === "invoke-expression") {
-    const body = joinValues(rest.filter((w) => !/^-(command|c)$/i.test(w.value)));
-    return body ? { scripts: [{ body, dialect: "powershell" }] } : null;
-  }
-  if (name === "find") {
-    const scripts = [];
-    for (let i = 0; i < rest.length; i++) {
-      if (!FIND_EXEC.has(rest[i].value)) continue;
-      const end = rest.findIndex((w, j) => j > i && (w.value === ";" || w.value === "+"));
-      const body = rest.slice(i + 1, end === -1 ? void 0 : end);
-      if (body.length > 0) scripts.push({ body: body.map((w) => w.raw).join(" "), dialect: "bash" });
-      if (end === -1) break;
-      i = end;
-    }
-    return scripts.length > 0 ? { scripts } : null;
-  }
-  const spec = WRAPPERS[name];
-  return spec ? wrapperArgument(spec, words, name) : null;
-}
-function simpleCommand(segment3, dialect) {
-  let words = splitRedirections(shellWords(segment3, dialect)).words;
-  if (dialect === "bash") words = words.flatMap(expandBraces);
-  const scripts = [];
-  for (let guard = 0; guard < 32 && words.length > 0; guard++) {
-    const first = words[0];
-    if (dialect === "bash") {
-      if (BASH_KEYWORDS.has(first.value) || ASSIGNMENT.test(first.value)) {
-        words = words.slice(1);
-        continue;
-      }
-      if (first.value === "case") {
-        const inIndex = words.findIndex((w, i) => i > 0 && w.value === "in");
-        words = inIndex === -1 ? [] : words.slice(inIndex + 1);
-        continue;
-      }
-      if (first.raw.endsWith(")") && words.length > 1) {
-        words = words.slice(1);
-        continue;
-      }
-    }
-    if (dialect === "powershell" && (first.value === "&" || first.value === ".")) {
-      words = words.slice(1);
-      continue;
-    }
-    const argument = commandArgument(words, dialect);
-    if (!argument) break;
-    if ("scripts" in argument) {
-      scripts.push(...argument.scripts);
-      break;
-    }
-    if (argument.skip <= 0) break;
-    words = words.slice(argument.skip);
-  }
-  while (words.length > 0 && /^[)}]+$/.test(words[words.length - 1].value)) words = words.slice(0, -1);
-  return { words, scripts };
-}
-function shellCommandCandidates(command, dialect, depth = 0) {
-  const out = /* @__PURE__ */ new Set();
-  const add = (text5) => {
-    const trimmed = text5.trim();
-    if (trimmed) out.add(trimmed);
-  };
-  add(command);
-  for (const segment3 of extractShellSubcommands(command, dialect)) {
-    add(segment3);
-    const { words, scripts } = simpleCommand(segment3, dialect);
-    if (words.length > 0) {
-      const rest = words.slice(1).map((w) => w.raw);
-      const first = words[0].value;
-      add([first, ...rest].join(" "));
-      add([programName(first), ...rest].join(" "));
-      if (dialect === "powershell") add([canonicalPowerShellCommand(first), ...rest].join(" "));
-    }
-    if (depth >= MAX_DEPTH3) continue;
-    for (const script of scripts)
-      for (const inner of shellCommandCandidates(script.body, script.dialect, depth + 1)) add(inner);
-  }
-  return [...out];
-}
-function escapeRegex2(text5) {
-  return text5.replace(/[.+^${}()|[\]\\]/g, "\\$&");
-}
-function shellRuleRegex(rule, ignoreCase) {
-  const pattern = rule.endsWith(":*") ? `${rule.slice(0, -2)} *` : rule;
-  let out = "^";
-  for (let i = 0; i < pattern.length; i++) {
-    const ch = pattern[i];
-    if (ch === "\\" && i + 1 < pattern.length) out += escapeRegex2(pattern[++i]);
-    else if (ch === "*") out += "[\\s\\S]*";
-    else out += escapeRegex2(ch);
-  }
-  const stars = (pattern.match(/(?<!\\)\*/g) ?? []).length;
-  if (stars === 1 && out.endsWith(" [\\s\\S]*")) out = `${out.slice(0, -" [\\s\\S]*".length)}(?:\\s[\\s\\S]*)?`;
-  return new RegExp(`${out}$`, ignoreCase ? "i" : "");
-}
-function shellCommandMatchesRule(specifier, command, dialect = "bash") {
-  const rule = specifier.trim();
-  if (!rule || !command.trim()) return false;
-  const patterns = [shellRuleRegex(rule, dialect === "powershell")];
-  const [head2 = "", ...tail3] = rule.split(" ");
-  const bareHead = head2.replace(/:\*$/, "");
-  const canonical = canonicalPowerShellCommand(bareHead);
-  if (canonical.toLowerCase() !== bareHead.toLowerCase()) {
-    const rebuilt = head2.endsWith(":*") ? `${canonical}:*` : [canonical, ...tail3].join(" ");
-    patterns.push(shellRuleRegex(rebuilt, true));
-  }
-  return shellCommandCandidates(command, dialect).some((candidate) => patterns.some((p) => p.test(candidate)));
-}
-var MAX_DEPTH3, BASH_KEYWORDS, ASSIGNMENT, POWERSHELL_ALIASES, WRAPPERS, POSIX_SHELLS, POWERSHELLS, FIND_EXEC;
-var init_user_deny_shell_commands = __esm({
-  "../packages/host/main/mcp/user-deny-shell-commands.ts"() {
+var POWERSHELL_ALIASES, ASSIGNMENT;
+var init_user_deny_powershell = __esm({
+  "../packages/host/main/mcp/user-deny-powershell.ts"() {
     "use strict";
-    init_user_deny_shell();
-    MAX_DEPTH3 = 8;
-    BASH_KEYWORDS = /* @__PURE__ */ new Set(["if", "then", "else", "elif", "do", "while", "until", "!", "coproc", "function"]);
-    ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
     POWERSHELL_ALIASES = {
       gci: "Get-ChildItem",
       ls: "Get-ChildItem",
@@ -13829,6 +13664,189 @@ var init_user_deny_shell_commands = __esm({
       "?": "Where-Object",
       where: "Where-Object"
     };
+    ASSIGNMENT = /^\s*(?:\[[^\]]*\]\s*)*\$(?:\{[^}]*\}|[\w:]+)(?:\.\w+|\[[^\]]*\])*\s*(?:\?\?|[-+*/%])?=(?!=)\s*/;
+  }
+});
+
+// ../packages/host/main/mcp/user-deny-shell-commands.ts
+function programName(word) {
+  const base = word.replaceAll("\\", "/").split("/").pop() ?? word;
+  return base.replace(/\.exe$/i, "").toLowerCase();
+}
+function isOption(word) {
+  return word !== void 0 && word.value.length > 1 && word.value.startsWith("-");
+}
+function joinValues(words) {
+  return words.map((w) => w.value).join(" ");
+}
+function wrapperArgument(spec, words, name) {
+  if (name === "command" && /^-[vV]/.test(words[1]?.value ?? "")) return null;
+  if (spec.scriptFlag) {
+    const flag = words.findIndex((w, j) => j > 0 && (w.value === spec.scriptFlag || w.value === "--command"));
+    if (flag !== -1 && words[flag + 1]) return { scripts: [{ body: words[flag + 1].value, dialect: "bash" }] };
+  }
+  let i = 1;
+  while (i < words.length && isOption(words[i])) {
+    const flag = words[i].value;
+    i++;
+    if (flag === "--") break;
+    if (spec.valued?.includes(flag)) i++;
+  }
+  if (name === "env") while (i < words.length && ASSIGNMENT2.test(words[i].value)) i++;
+  if (name === "su" || name === "runuser") return null;
+  return { skip: i + (spec.positionals ?? 0) };
+}
+function decodePowerShell(encoded) {
+  try {
+    return Buffer.from(encoded, "base64").toString("utf16le");
+  } catch {
+    return encoded;
+  }
+}
+function commandArgument(words, dialect) {
+  const first = words[0].value;
+  const name = programName(first);
+  const rest = words.slice(1);
+  if (POSIX_SHELLS.has(name)) {
+    const flag = rest.findIndex((w) => /^-[A-Za-z]*c[A-Za-z]*$/.test(w.value));
+    return flag !== -1 && rest[flag + 1] ? { scripts: [{ body: rest[flag + 1].value, dialect: "bash" }] } : null;
+  }
+  if (POWERSHELLS.has(name)) {
+    const flag = rest.findIndex((w) => /^-(c|command|encodedcommand|ec|e)$/i.test(w.value));
+    if (flag === -1 || !rest[flag + 1]) return null;
+    const plain = { body: joinValues(rest.slice(flag + 1)), dialect: "powershell" };
+    if (!/^-(encodedcommand|ec|e)$/i.test(rest[flag].value)) return { scripts: [plain] };
+    return { scripts: [plain, { body: decodePowerShell(rest[flag + 1].value), dialect: "powershell" }] };
+  }
+  if (name === "cmd") {
+    const flag = rest.findIndex((w) => /^\/[ck]$/i.test(w.value));
+    return flag !== -1 ? { scripts: [{ body: joinValues(rest.slice(flag + 1)), dialect: "powershell" }] } : null;
+  }
+  if (dialect === "bash" && (name === "eval" || name === "trap")) {
+    const args = rest.filter((w) => !isOption(w));
+    const body = name === "trap" ? args[0]?.value ?? "" : joinValues(args);
+    return body ? { scripts: [{ body, dialect: "bash" }] } : null;
+  }
+  if (dialect === "powershell" && canonicalPowerShellCommand(first).toLowerCase() === "invoke-expression") {
+    const body = joinValues(rest.filter((w) => !/^-(command|c)$/i.test(w.value)));
+    return body ? { scripts: [{ body, dialect: "powershell" }] } : null;
+  }
+  if (name === "find") {
+    const scripts = [];
+    for (let i = 0; i < rest.length; i++) {
+      if (!FIND_EXEC.has(rest[i].value)) continue;
+      const end = rest.findIndex((w, j) => j > i && (w.value === ";" || w.value === "+"));
+      const body = rest.slice(i + 1, end === -1 ? void 0 : end);
+      if (body.length > 0) scripts.push({ body: body.map((w) => w.raw).join(" "), dialect: "bash" });
+      if (end === -1) break;
+      i = end;
+    }
+    return scripts.length > 0 ? { scripts } : null;
+  }
+  const spec = WRAPPERS[name];
+  return spec ? wrapperArgument(spec, words, name) : null;
+}
+function simpleCommand(segment3, dialect) {
+  const command = dialect === "powershell" ? assignedCommand(segment3) : segment3;
+  let words = splitRedirections(shellWords(command, dialect)).words;
+  if (dialect === "bash") words = words.flatMap(expandBraces);
+  const scripts = [];
+  for (let guard = 0; guard < 32 && words.length > 0; guard++) {
+    const first = words[0];
+    if (dialect === "bash") {
+      if (BASH_KEYWORDS.has(first.value) || ASSIGNMENT2.test(first.value)) {
+        words = words.slice(1);
+        continue;
+      }
+      if (first.value === "case") {
+        const inIndex = words.findIndex((w, i) => i > 0 && w.value === "in");
+        words = inIndex === -1 ? [] : words.slice(inIndex + 1);
+        continue;
+      }
+      if (first.raw.endsWith(")") && words.length > 1) {
+        words = words.slice(1);
+        continue;
+      }
+    }
+    if (dialect === "powershell" && (first.value === "&" || first.value === ".")) {
+      words = words.slice(1);
+      continue;
+    }
+    const argument = commandArgument(words, dialect);
+    if (!argument) break;
+    if ("scripts" in argument) {
+      scripts.push(...argument.scripts);
+      break;
+    }
+    if (argument.skip <= 0) break;
+    words = words.slice(argument.skip);
+  }
+  while (words.length > 0 && /^[)}]+$/.test(words[words.length - 1].value)) words = words.slice(0, -1);
+  return { words, scripts };
+}
+function shellCommandCandidates(command, dialect, depth = 0) {
+  const out = /* @__PURE__ */ new Set();
+  const add = (text5) => {
+    const trimmed = text5.trim();
+    if (trimmed) out.add(trimmed);
+  };
+  add(command);
+  for (const segment3 of extractShellSubcommands(command, dialect)) {
+    add(segment3);
+    const { words, scripts } = simpleCommand(segment3, dialect);
+    if (words.length > 0) {
+      const first = words[0].value;
+      const names = [first, programName(first)];
+      if (dialect === "powershell") names.push(canonicalPowerShellCommand(first));
+      for (const form of ["raw", "value"]) {
+        const rest = words.slice(1).map((w) => w[form]);
+        for (const name of names) add([name, ...rest].join(" "));
+      }
+    }
+    if (depth >= MAX_DEPTH3) continue;
+    for (const script of scripts)
+      for (const inner of shellCommandCandidates(script.body, script.dialect, depth + 1)) add(inner);
+  }
+  return [...out];
+}
+function escapeRegex2(text5) {
+  return text5.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+function shellRuleRegex(rule, ignoreCase) {
+  const pattern = rule.endsWith(":*") ? `${rule.slice(0, -2)} *` : rule;
+  let out = "^";
+  for (let i = 0; i < pattern.length; i++) {
+    const ch = pattern[i];
+    if (ch === "\\" && i + 1 < pattern.length) out += escapeRegex2(pattern[++i]);
+    else if (ch === "*") out += "[\\s\\S]*";
+    else out += escapeRegex2(ch);
+  }
+  const stars = (pattern.match(/(?<!\\)\*/g) ?? []).length;
+  if (stars === 1 && out.endsWith(" [\\s\\S]*")) out = `${out.slice(0, -" [\\s\\S]*".length)}(?:\\s[\\s\\S]*)?`;
+  return new RegExp(`${out}$`, ignoreCase ? "i" : "");
+}
+function shellCommandMatchesRule(specifier, command, dialect = "bash") {
+  const rule = specifier.trim();
+  if (!rule || !command.trim()) return false;
+  const patterns = [shellRuleRegex(rule, dialect === "powershell")];
+  const [head2 = "", ...tail3] = rule.split(" ");
+  const bareHead = head2.replace(/:\*$/, "");
+  const canonical = canonicalPowerShellCommand(bareHead);
+  if (canonical.toLowerCase() !== bareHead.toLowerCase()) {
+    const rebuilt = head2.endsWith(":*") ? `${canonical}:*` : [canonical, ...tail3].join(" ");
+    patterns.push(shellRuleRegex(rebuilt, true));
+  }
+  return shellCommandCandidates(command, dialect).some((candidate) => patterns.some((p) => p.test(candidate)));
+}
+var MAX_DEPTH3, BASH_KEYWORDS, ASSIGNMENT2, WRAPPERS, POSIX_SHELLS, POWERSHELLS, FIND_EXEC;
+var init_user_deny_shell_commands = __esm({
+  "../packages/host/main/mcp/user-deny-shell-commands.ts"() {
+    "use strict";
+    init_user_deny_shell();
+    init_user_deny_powershell();
+    MAX_DEPTH3 = 8;
+    BASH_KEYWORDS = /* @__PURE__ */ new Set(["if", "then", "else", "elif", "do", "while", "until", "!", "coproc", "function"]);
+    ASSIGNMENT2 = /^[A-Za-z_][A-Za-z0-9_]*=/;
     WRAPPERS = {
       // Claude Code's documented set.
       timeout: { valued: ["-s", "-k", "--signal", "--kill-after"], positionals: 1 },
@@ -13952,6 +13970,7 @@ var init_user_deny_shell_files = __esm({
   "../packages/host/main/mcp/user-deny-shell-files.ts"() {
     "use strict";
     init_user_deny_shell();
+    init_user_deny_powershell();
     init_user_deny_shell_commands();
     READ_ONLY = /* @__PURE__ */ new Set([
       "cat",
