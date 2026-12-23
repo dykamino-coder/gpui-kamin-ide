@@ -101,6 +101,31 @@ describe('exclusive DB maintenance window', () => {
     expect(Number(n.n)).toBe(2)
   })
 
+  it('decides about compaction without reading the tables', async () => {
+    const raw = await lc.getDbForMaintenance()
+    const db = await lc.getDb()
+    await db.run(`INSERT INTO t_probe VALUES (15, 'text')`)
+    const { fileMB, freeBlockRatio } = await (await import('./size')).dbSize()
+    expect(await (await import('./size')).dbDiag()).toMatchObject({ fileMB, freeBlockRatio })
+
+    const statements: string[] = []
+    const read = Object.getPrototypeOf(raw).runAndReadAll
+    const spy = vi.spyOn(Object.getPrototypeOf(raw), 'runAndReadAll').mockImplementation(function (
+      this: unknown,
+      ...args: unknown[]
+    ) {
+      statements.push(String(args[0]))
+      return read.apply(this, args)
+    })
+    try {
+      await maint.maintenanceTick()
+    } finally {
+      spy.mockRestore()
+    }
+    expect(statements).toContain('PRAGMA database_size')
+    expect(statements.filter((sql) => sql.includes('strlen('))).toEqual([])
+  })
+
   it('keeps handles held across a compaction usable and the data intact', async () => {
     const held = await lc.getDbByIndex(3)
     await held.run(`INSERT INTO t_probe VALUES (20, 'before')`)
