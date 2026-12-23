@@ -16,8 +16,11 @@ export async function handleJsonlSegmentRequest(
     ctx.sendError(ctx.ws, 'Not authenticated')
     return
   }
+  // A chat asleep since it was opened has no session: its own opening reads its pages.
+  const shown = ctx.unstarted
   const session = getSession(ctx.authenticatedSessionId)
-  const root = session?.conversation?.dir ?? session?.settingsDir
+  const root = shown ? shown.root : (session?.conversation?.dir ?? session?.settingsDir)
+  const watcherOf = (id: string) => (shown ? shown.reader() : getSession(id)?.jsonlWatcher)
   const { fromTs, toTs } = msg // WsMsgJsonlSegmentRequest — already narrowed
   if (msg.paged) {
     if (msg.beforePos !== undefined && (!Number.isSafeInteger(msg.beforePos) || msg.beforePos < 0)) {
@@ -25,7 +28,7 @@ export async function handleJsonlSegmentRequest(
       return
     }
     const sessionId = ctx.authenticatedSessionId
-    const watcher = session?.jsonlWatcher
+    const watcher = watcherOf(sessionId)
     const file = watcher?.getFilePath()
     try {
       const range = fromTs || toTs ? await watcher?.segmentRange?.(fromTs, toTs) : { lower: 0, upper: Infinity }
@@ -36,7 +39,7 @@ export async function handleJsonlSegmentRequest(
       // A switch or rewrite invalidates the positions captured above.
       if (
         ctx.authenticatedSessionId !== sessionId ||
-        getSession(sessionId)?.jsonlWatcher !== watcher ||
+        watcherOf(sessionId) !== watcher ||
         watcher?.getFilePath() !== file
       )
         return
@@ -68,7 +71,7 @@ export async function handleJsonlSegmentRequest(
     }
     return
   }
-  const segPath = session?.jsonlWatcher?.getFilePath()
+  const segPath = watcherOf(ctx.authenticatedSessionId)?.getFilePath()
   const records: JsonlEntry[] = []
   let truncated = false
   if (segPath) {

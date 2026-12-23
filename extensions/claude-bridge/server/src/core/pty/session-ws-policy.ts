@@ -1,6 +1,8 @@
 // The session socket's message policy: which messages wake a sleeping chat,
 // the protocol fields every session:created advertises, and the handler of
 // the messages outside the socket's own switch (the client's MCP question relay).
+import { workspacePermission } from '@kamin/bridge-contracts/permission-policy'
+import type { SleepingChat } from './session-wake'
 export { handleClientWsMessage, SESSION_PROTOCOLS } from './client-elicitation'
 
 /** Messages from the user that need the CLI: their wake goes to the front of
@@ -15,6 +17,20 @@ export const URGENT_WAKE = new Set([
   'session:change-model',
   'session:switch-engine',
 ])
+
+/** Hibernation as the client sees it, on the ordinary activity frame: an
+ *  asleep chat is idle at its prompt (typing into it sends `session:warm`),
+ *  a waking one shows a working status until its new CLI reports itself. */
+export const hibernationFrame = (sessionId: string, hibernation: 'asleep' | 'waking' | 'awake') => ({
+  type: 'session:activity' as const,
+  sessionId,
+  hookDriven: true,
+  rawTitle: hibernation === 'waking' ? 'Waking up the session…' : '',
+  isWorking: hibernation === 'waking',
+  waiting: false,
+  ...(hibernation === 'asleep' ? { promptReady: true } : {}),
+  hibernation,
+})
 
 type SleepAction = 'wake' | 'warm' | 'pass' | 'ignore' | 'release'
 const sleepActions: Readonly<Record<string, SleepAction>> = {
@@ -49,4 +65,17 @@ const sleepActions: Readonly<Record<string, SleepAction>> = {
 }
 export function sleepAction(type: string): SleepAction {
   return Object.hasOwn(sleepActions, type) ? sleepActions[type]! : type.startsWith('commands:') ? 'pass' : 'wake'
+}
+
+/** What a message does to this sleeping chat. The client repeats its permission
+ *  mode after every session:created: only a different one is the user's act. While
+ *  a wake runs every mode counts, or a change back would be lost. A chat opened to
+ *  be read has its older pages served by its opening, without an engine. */
+export function actionInSleep(msg: { type: string; mode?: unknown }, chat: SleepingChat, waking: boolean): SleepAction {
+  if (chat.unstarted && msg.type === 'jsonl:segment-request') return 'pass'
+  if (msg.type === 'session:workspace-permission' && !waking) {
+    const mode = workspacePermission(msg.mode)
+    if (mode && mode === chat.launchConfig?.workspacePermission) return 'ignore'
+  }
+  return sleepAction(msg.type)
 }

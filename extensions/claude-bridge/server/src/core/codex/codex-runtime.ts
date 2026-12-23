@@ -308,7 +308,7 @@ export class CodexRuntime {
       .then((status) => {
         for (const listener of this.accountListeners) listener(status)
       })
-      .catch(() => undefined)
+      .catch((error) => warnLog('Refreshing the ChatGPT account failed', { err: String(error) }))
   }
 
   /** Last account state read from the app-server, without starting one; null
@@ -532,7 +532,7 @@ export class CodexRuntime {
       .then((status) => {
         for (const listener of this.accountListeners) listener(status)
       })
-      .catch(() => undefined)
+      .catch((error) => warnLog('Refreshing the ChatGPT account failed', { err: String(error) }))
   }
 
   /** auth.json names another sign-in than the app-server for new threads was

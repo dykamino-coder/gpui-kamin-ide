@@ -885,11 +885,6 @@
       "count": 1
     }
   },
-  "src/core/sync/routes.ts": {
-    "no-empty": {
-      "count": 2
-    }
-  },
   "src/core/sync/skills-reload-telemetry.test.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 2
