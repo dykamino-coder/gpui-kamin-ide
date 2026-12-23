@@ -5,6 +5,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
 import { replaceState, syncDirectory } from './atomic-state.js'
+import { removeUnusedManifests, setAside } from './draft-files.js'
 import { emptyDraft, MAX_DRAFT_BYTES, validAttachment, type WorkspaceDraft, type WorkspaceDraftState, type WorkspaceDraftWireState } from '@kamin/bridge-contracts/workspace-draft'
 import { workspaceScope } from './workspace-credentials.js'
 
@@ -69,8 +70,10 @@ export class WorkspaceDrafts {
       let draft: WorkspaceDraft
       if (version === 1) draft = value(state.value)
       else {
-        const attachments = readManifest(state.manifest)
         if (typeof state.text !== 'string' || Buffer.byteLength(state.text) > MAX_DRAFT_BYTES) throw new Error('Invalid workspace draft')
+        let attachments: WorkspaceDraft['attachments'] = []
+        try { attachments = readManifest(state.manifest) }
+        catch (error) { console.warn('[bridge] The attachments of a saved draft could not be read; its text is kept', error) }
         draft = { text: state.text, attachments }
       }
       const size = this.bytes(draft)
@@ -95,12 +98,15 @@ export class WorkspaceDrafts {
     const files = fs.existsSync(this.directory) ? fs.readdirSync(this.directory).filter(name => name.endsWith('.json')) : []
     for (const name of files) {
       const file = path.join(this.directory, name)
-      const physical = fs.statSync(file).size
-      if (physical > MAX_STORE) throw new Error('Workspace draft store exceeds 32 MiB')
-      const saved: unknown = JSON.parse(fs.readFileSync(file, 'utf8'))
-      if (!object(saved) || saved.version !== 3 || typeof saved.id !== 'string' || this.fileName(saved.id) !== name) throw new Error('Invalid workspace draft store')
-      accept(saved.id, saved, 3, physical)
+      try {
+        const physical = fs.statSync(file).size
+        if (physical > MAX_STORE) throw new Error('Workspace draft store exceeds 32 MiB')
+        const saved: unknown = JSON.parse(fs.readFileSync(file, 'utf8'))
+        if (!object(saved) || saved.version !== 3 || typeof saved.id !== 'string' || this.fileName(saved.id) !== name) throw new Error('Invalid workspace draft store')
+        accept(saved.id, saved, 3, physical)
+      } catch (error) { setAside(file, error) }
     }
+    removeUnusedManifests(this.manifests, this.directory, new Set(loaded.keys()))
     if (Object.keys(this.states).length > 128) throw new Error('Invalid workspace draft sessions')
     if (this.total('bytes') > MAX_STORE || this.total('physical') > MAX_STORE) throw new Error('Workspace draft store exceeds 32 MiB')
   }
@@ -210,9 +216,9 @@ export class WorkspaceDrafts {
     if (this.persisted.has(manifest.hash)) { manifest.json = undefined; return }
     fs.mkdirSync(this.manifests, { recursive: true, mode: 0o700 })
     const file = path.join(this.manifests, manifest.hash + '.json')
-    if (fs.existsSync(file)) {
-      if (createHash('sha256').update(fs.readFileSync(file)).digest('hex') !== manifest.hash) throw new Error('Invalid draft manifest digest')
-    } else replaceState(file, manifest.json ?? JSON.stringify(draft.attachments))
+    // A damaged file under this name is written again.
+    if (!fs.existsSync(file) || createHash('sha256').update(fs.readFileSync(file)).digest('hex') !== manifest.hash)
+      replaceState(file, manifest.json ?? JSON.stringify(draft.attachments))
     this.persisted.add(manifest.hash)
     // Keep identity/digest metadata, not a second retained copy of every preview.
     manifest.json = undefined
