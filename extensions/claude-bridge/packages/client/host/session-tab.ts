@@ -62,7 +62,7 @@ import { SessionIdleTracker } from './session-idle-tracker.js'
 import { hostStartFields } from './session-start-fields.js'
 import type { HookResult, SessionTabPorts, TabCommandsView, TabSocket, TabTodos, TabView } from './session-tab-ports.js'
 import { TabHooks, type TabToolCatalog } from './tab-hooks.js'
-import { TerminalDrawnRelay } from './terminal-drawn-relay.js'
+import { TabConsole } from './tab-console.js'
 import type { DownloadResult } from './transcript-download.js'
 import { emitPageEvent, tabEventPublisher } from '@kamin/bridge-contracts/page-events'
 
@@ -110,9 +110,9 @@ export class SessionTab<S extends TabSocket = TabSocket> {
   private get handoffWait() {
     return this.core.handoffWait
   }
-  // The server holds this chat's CLI while its console output is not drawn;
-  // the views report what they drew, the server hears the slowest view.
-  private drawnRelay = new TerminalDrawnRelay<unknown>((total) => this.send({ type: 'session:drawn', total }))
+  /** The chat's console between the server and the views that draw it. */
+  readonly console = new TabConsole({ tabId: () => this.tabId, send: (frame) => this.send(frame),
+    toViews: (...frame) => emitPageEvent(this.window.webContents, 'pty-output', ...frame) })
   private sessionHost?: TabToolCatalog['current']
 
   /** The link's socket; assigning adopts an already open socket (handover, tests). */
@@ -415,8 +415,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
   }
 
   private socketOpened(sock: S): void {
-    // The server counts console output per connection.
-    this.drawnRelay.reset()
+    this.console.opened()
     this.setState({ status: 'connected' })
     // Suppress the "Session finished" toast for the attach-replay window: the
     // server resends cached status (possibly a stale isWorking:true) right after
@@ -716,11 +715,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
     this.send({ type: 'session:resize', cols, rows })
   }
 
-  /** `view` has drawn this console up to `mark`; null: it no longer draws it. */
-  terminalDrawn(view: unknown, mark: unknown): void {
-    if (mark === null) this.drawnRelay.forget(view)
-    else this.drawnRelay.drawn(view, mark)
-  }
+  terminalDrawn(view: unknown, mark: unknown): void { this.console.drawn(view, mark) }
 
   respondPermission(requestId: string, decision: PermissionDecision): void {
     this.pendingPermissions.get(requestId)?.(decision)
@@ -826,7 +821,10 @@ export class SessionTab<S extends TabSocket = TabSocket> {
     if (!this.core.admit(msg, (frame) => this.frameIdentity.accept(frame as never, this.state))) return
 
     if (this.hooks.receive(msg as Parameters<ConfigHandshake<S>['receive']>[0])) return
-    if (msg.type === 'session:created' || msg.type === 'session:started') this.sessionEndProtocol = msg.sessionEndProtocol === 1
+    if (msg.type === 'session:created' || msg.type === 'session:started') {
+      this.sessionEndProtocol = msg.sessionEndProtocol === 1
+      this.console.started(msg)
+    }
     if (msg.type === 'session:created' || msg.type === 'session:restarted' || msg.type === 'session:started') {
       this.hibernating = this.openToRead = false
       this.mcpTaskOwner = msg.mcpTaskOwner
@@ -905,8 +903,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
       },
       events: {
         activity: this.activity,
-        markConsoleFrame: (total) =>
-          typeof total === 'number' && Number.isSafeInteger(total) && total >= 0 ? this.drawnRelay.sent(total) : undefined,
+        consoleOutput: (data, total, screen) => this.console.output(data, total, screen),
         setSettingsDir: (d) => {
           this.settingsDir = d
         },

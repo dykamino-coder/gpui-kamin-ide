@@ -53698,6 +53698,49 @@ var TerminalDrawnRelay = class {
   }
 };
 
+// ../packages/client/host/tab-console.ts
+var TabConsole = class {
+  constructor(port) {
+    this.port = port;
+    this.drawnRelay = new TerminalDrawnRelay((total) => port.send({ type: "session:drawn", total }));
+  }
+  port;
+  drawnRelay;
+  /** The server of this connection answers `session:console-request`. */
+  replays = false;
+  /** Views the next answer goes to. */
+  asking = [];
+  /** A new connection: the server counts from zero and sends every view the console itself. */
+  opened() {
+    this.drawnRelay.reset();
+    this.replays = false;
+    this.asking = [];
+  }
+  started(frame) {
+    this.replays = frame.consoleReplay === 1;
+  }
+  /** The view behind `to` lacks the console. The first answer serves every view
+   *  that waits; one that a sleeping chat never sent holds up no later request. */
+  attach(to) {
+    if (!this.replays) return;
+    this.asking.push(to);
+    this.port.send({ type: "session:console-request" });
+  }
+  /** `view` has drawn this console up to `mark`; null: it no longer draws it. */
+  drawn(view, mark) {
+    if (mark === null) this.drawnRelay.forget(view);
+    else this.drawnRelay.drawn(view, mark);
+  }
+  output(data, total, screen) {
+    const tabId = this.port.tabId();
+    if (screen) {
+      for (const to of screen === "asked" ? this.asking.splice(0) : [this.port.toViews]) to(tabId, data, void 0, true);
+    } else if (typeof total === "number" && Number.isSafeInteger(total) && total >= 0) {
+      this.port.toViews(tabId, data, this.drawnRelay.sent(total));
+    } else this.port.toViews(tabId, data);
+  }
+};
+
 // ../packages/client/host/frame-identity.ts
 var FrameIdentity = class {
   sessionId;
@@ -55510,12 +55553,9 @@ function sessionFrame(msg, ctx) {
       ctx.notifySessionInfo(msg.effort, msg.model);
       break;
     }
-    case "session:output": {
-      const mark = ctx.markConsoleFrame?.(msg.total);
-      if (mark === void 0) emitPageEvent(ctx.window.webContents, "pty-output", ctx.tabId, msg.data);
-      else emitPageEvent(ctx.window.webContents, "pty-output", ctx.tabId, msg.data, mark);
+    case "session:output":
+      ctx.consoleOutput(msg.data, msg.total, msg.screen);
       break;
-    }
     case "session:exit":
       emitPageEvent(ctx.window.webContents, "pty-exit", ctx.tabId, msg.code);
       ctx.setState({ status: "disconnected" });
@@ -58042,9 +58082,12 @@ var SessionTab = class {
   get handoffWait() {
     return this.core.handoffWait;
   }
-  // The server holds this chat's CLI while its console output is not drawn;
-  // the views report what they drew, the server hears the slowest view.
-  drawnRelay = new TerminalDrawnRelay((total) => this.send({ type: "session:drawn", total }));
+  /** The chat's console between the server and the views that draw it. */
+  console = new TabConsole({
+    tabId: () => this.tabId,
+    send: (frame) => this.send(frame),
+    toViews: (...frame) => emitPageEvent(this.window.webContents, "pty-output", ...frame)
+  });
   sessionHost;
   /** The link's socket; assigning adopts an already open socket (handover, tests). */
   get ws() {
@@ -58300,7 +58343,7 @@ var SessionTab = class {
     };
   }
   socketOpened(sock) {
-    this.drawnRelay.reset();
+    this.console.opened();
     this.setState({ status: "connected" });
     this.idleTracker.armSettle();
     if (this.resync.opened(!this.rendererMuted)) {
@@ -58573,10 +58616,8 @@ var SessionTab = class {
   resize(cols, rows) {
     this.send({ type: "session:resize", cols, rows });
   }
-  /** `view` has drawn this console up to `mark`; null: it no longer draws it. */
   terminalDrawn(view, mark) {
-    if (mark === null) this.drawnRelay.forget(view);
-    else this.drawnRelay.drawn(view, mark);
+    this.console.drawn(view, mark);
   }
   respondPermission(requestId, decision) {
     this.pendingPermissions.get(requestId)?.(decision);
@@ -58704,7 +58745,10 @@ var SessionTab = class {
     msg = own;
     if (!this.core.admit(msg, (frame) => this.frameIdentity.accept(frame, this.state))) return;
     if (this.hooks.receive(msg)) return;
-    if (msg.type === "session:created" || msg.type === "session:started") this.sessionEndProtocol = msg.sessionEndProtocol === 1;
+    if (msg.type === "session:created" || msg.type === "session:started") {
+      this.sessionEndProtocol = msg.sessionEndProtocol === 1;
+      this.console.started(msg);
+    }
     if (msg.type === "session:created" || msg.type === "session:restarted" || msg.type === "session:started") {
       this.hibernating = this.openToRead = false;
       this.mcpTaskOwner = msg.mcpTaskOwner;
@@ -58777,7 +58821,7 @@ var SessionTab = class {
       },
       events: {
         activity: this.activity,
-        markConsoleFrame: (total) => typeof total === "number" && Number.isSafeInteger(total) && total >= 0 ? this.drawnRelay.sent(total) : void 0,
+        consoleOutput: (data, total, screen) => this.console.output(data, total, screen),
         setSettingsDir: (d) => {
           this.settingsDir = d;
         },
@@ -60875,10 +60919,6 @@ var TabManager = class {
   resize(tabId, cols, rows) {
     this.tabs.get(tabId)?.connection.resize(cols, rows);
   }
-  /** `view` has drawn the tab's console up to `mark` (null: it stopped drawing it). */
-  terminalDrawn(tabId, view, mark) {
-    this.tabs.get(tabId)?.connection.terminalDrawn(view, mark);
-  }
   /** `view` draws no console any more (gone, hidden or refusing delivery). */
   forgetTerminalView(view) {
     for (const tab of this.tabs.values()) tab.connection.terminalDrawn(view, null);
@@ -61449,6 +61489,18 @@ function loadTabsState(token) {
   return parsed.tabs;
 }
 
+// ../packages/host/main/ipc/console.ts
+init_host_compat();
+function registerConsoleIpc(tabs) {
+  ipcMain.on("pty-drawn", (event, tabId, mark) => {
+    if (typeof tabId === "string") tabs()?.getConnection(tabId)?.terminalDrawn(event.view ?? event.sender, mark);
+  });
+  ipcMain.on("pty-attach", (event, tabId) => {
+    const { to } = event;
+    if (typeof tabId === "string" && to) tabs()?.getConnection(tabId)?.console.attach((...frame) => to("pty-output", ...frame));
+  });
+}
+
 // ../packages/host/main/ipc/sessions.ts
 init_page_events();
 function tabConfigProblem(config) {
@@ -61588,10 +61640,7 @@ function registerSessionsIPC(ctx) {
   ipcMain.on("pty-resize", (_event, tabId, cols, rows) => {
     tm()?.resize(tabId, cols, rows);
   });
-  ipcMain.on("pty-drawn", (event, tabId, mark) => {
-    if (typeof tabId !== "string") return;
-    tm()?.terminalDrawn(tabId, event.view ?? event.sender, mark);
-  });
+  registerConsoleIpc(tm);
   ipcMain.on("permission-response", (_event, requestId, decision, tabId) => {
     tm()?.respondPermission(requestId, decision, typeof tabId === "string" ? tabId : void 0);
   });
@@ -63590,6 +63639,7 @@ function* entryFrames(entries2, frame) {
 
 // ../packages/host/view-frames.ts
 var CONSOLE_OUTPUT = "pty-output";
+var CONSOLE_MISSED = "pty-missed";
 var NEUTRAL = /* @__PURE__ */ new Set([
   "pty-output",
   "streaming-entry",
@@ -63620,6 +63670,26 @@ var ViewFrames = class {
   held = /* @__PURE__ */ new WeakMap();
   /** Chats whose CLI reports its state by hooks: their pages ignore console output. */
   hooked = /* @__PURE__ */ new Set();
+  /** Per view, the chats whose console output it was not given. */
+  missed = /* @__PURE__ */ new WeakMap();
+  /** `view` did not get this frame. Lost console output cannot be sent again
+   *  from here: the view is told, and asks for the consoles it draws. */
+  miss(view, { channel, args }) {
+    if (!Array.isArray(args) || channel !== CONSOLE_OUTPUT && channel !== CONSOLE_MISSED) return;
+    const tabs = channel === CONSOLE_OUTPUT ? args.slice(0, 1) : args[0];
+    let missed = this.missed.get(view);
+    if (!missed) this.missed.set(view, missed = /* @__PURE__ */ new Set());
+    for (const tabId of tabs) if (typeof tabId === "string") missed.add(tabId);
+  }
+  /** The chats `views` missed console output of, once. */
+  takeMissed(views) {
+    const tabs = /* @__PURE__ */ new Set();
+    for (const view of views) {
+      for (const tabId of this.missed.get(view) ?? []) tabs.add(tabId);
+      this.missed.delete(view);
+    }
+    return [...tabs];
+  }
   /** What a frame says about its chat, before it goes to any view. */
   observe(channel, args) {
     const tabId = args[0];
@@ -63666,6 +63736,26 @@ var ViewFrames = class {
   }
 };
 
+// ../packages/host/view-channels.ts
+var HEAVY_SESSION_CHANNELS = /* @__PURE__ */ new Set([
+  "jsonl-display",
+  "jsonl-entries",
+  "jsonl-subagent-entries",
+  "streaming-entry",
+  "streaming-delta",
+  "streaming-status",
+  "pty-output",
+  "pty:data"
+]);
+var STREAMING_ONLY_CHANNELS = /* @__PURE__ */ new Set([
+  "streaming-entry",
+  "streaming-delta",
+  "streaming-status"
+]);
+var RESYNC_ON_REVEAL_CHANNELS = /* @__PURE__ */ new Set(["tab:switched", "tab:list-changed"]);
+var CHAT_ONLY_CHANNELS = /* @__PURE__ */ new Set(["commands:snapshot", "commands:output", "tree-update"]);
+var CUSTOMIZE_ONLY_CHANNELS = /* @__PURE__ */ new Set(["mcp:test-log", "mcp:test-log-cleared", "logs:entry", "logs:cleared"]);
+
 // ../packages/host/catch-up.ts
 init_page_events();
 function receiptChat(frame) {
@@ -63690,6 +63780,8 @@ function catchUp(host, views, parts, sink) {
     const { tabId, seq, generation: generation3 } = tabs.activeSwitch();
     send("tab:switched", tabId, seq, generation3);
   }
+  const consoles = host.takeMissedConsoles?.(views) ?? [];
+  if (consoles.length) send("pty-missed", consoles);
   const transcript = parts.transcript && (!host.needsTranscript || views.some((view) => host.needsTranscript?.(view))) ? parts.transcript : void 0;
   if (transcript?.source === "replay") {
     tabs.getConnection(transcript.tabId)?.replayJsonlToRenderer({ to: send, mirrorPainted: transcript.mirrorPainted });
@@ -72045,24 +72137,6 @@ function partsOf(json, partChars = PART_CHARS) {
 var ACK_WAIT_MS = 9e3;
 var RESTORE_SETTLE_RECORDS = 200;
 var transportLog = new import_node_console.Console({ stdout: process.stderr, stderr: process.stderr });
-var HEAVY_SESSION_CHANNELS = /* @__PURE__ */ new Set([
-  "jsonl-display",
-  "jsonl-entries",
-  "jsonl-subagent-entries",
-  "streaming-entry",
-  "streaming-delta",
-  "streaming-status",
-  "pty-output",
-  "pty:data"
-]);
-var STREAMING_ONLY_CHANNELS = /* @__PURE__ */ new Set([
-  "streaming-entry",
-  "streaming-delta",
-  "streaming-status"
-]);
-var RESYNC_ON_REVEAL_CHANNELS = /* @__PURE__ */ new Set(["tab:switched", "tab:list-changed"]);
-var CHAT_ONLY_CHANNELS = /* @__PURE__ */ new Set(["commands:snapshot", "commands:output", "tree-update"]);
-var CUSTOMIZE_ONLY_CHANNELS = /* @__PURE__ */ new Set(["mcp:test-log", "mcp:test-log-cleared", "logs:entry", "logs:cleared"]);
 var BridgeHost = class {
   // Every Bridge webview view attaches here (chat, the tools panels, the
   // customize sections). Events fan out to all — except the per-session heavy
@@ -72433,6 +72507,10 @@ var BridgeHost = class {
     );
     return scope && "receipts" in scope ? latest : [...this.openQuestions(), ...latest];
   }
+  /** The chats `views` missed console output of since the last catch-up. */
+  takeMissedConsoles(views) {
+    return this.viewFrames.takeMissed(views);
+  }
   /** Every message's delivery state, the latest state of each chat and the
    *  questions still waiting, as frames for a view that lost everything. */
   deliverySnapshot(scope) {
@@ -72459,10 +72537,10 @@ var BridgeHost = class {
         if (!this.webviews.has(wv) || !this.renders(wv, channel)) continue;
         if (this.withheldWhileLoading(wv, true)) continue;
         if (this.resync.isHidden(wv)) {
-          this.resync.markStale(wv);
+          this.missedBy(wv, msg);
           continue;
         }
-        this.outbox(wv).box.stream([this.forView(wv, msg)], (accepted) => this.deliveryResult(wv, true, accepted));
+        this.outbox(wv).box.stream([this.forView(wv, msg)], (accepted) => this.deliveryResult(wv, true, accepted, msg));
       }
     };
   }
@@ -72630,7 +72708,12 @@ var BridgeHost = class {
   isResyncStalled(view) {
     return this.resyncRuns?.stalled(view) === true;
   }
-  deliveryResult(view, resyncable, accepted) {
+  /** A resyncable frame did not reach `view`: its next reveal catches it up. */
+  missedBy(view, frame) {
+    this.viewFrames.miss(view, frame);
+    this.resync.markStale(view);
+  }
+  deliveryResult(view, resyncable, accepted, frame) {
     if (!this.webviews.has(view)) return;
     if (accepted) {
       this.deliveryFailures?.delete(view);
@@ -72642,7 +72725,7 @@ var BridgeHost = class {
       return;
     }
     (this.deliveryFailures ??= /* @__PURE__ */ new Set()).add(view);
-    this.resync.markStale(view);
+    this.missedBy(view, frame);
     this.tabManager.forgetTerminalView(view);
     if (this.resync.isHidden(view) || this.resyncs.stalled(view)) return;
     this.resync.setVisible(view, true);
@@ -72662,11 +72745,12 @@ var BridgeHost = class {
           if (!this.webviews.has(wv) || !this.renders(wv, channel)) continue;
           if (this.withheldWhileLoading(wv, true)) continue;
           if (this.resync.isHidden(wv)) {
-            this.resync.markStale(wv);
+            this.missedBy(wv, msg);
             continue;
           }
           run2.sent();
           this.outbox(wv).box.stream([this.forView(wv, msg)], (accepted) => {
+            if (!accepted) this.viewFrames.miss(wv, msg);
             if (!run2.current()) return;
             if (!accepted) this.tabManager.forgetTerminalView(wv);
             run2.settled(accepted);
@@ -72829,13 +72913,13 @@ var BridgeHost = class {
       if (args && channel === CONSOLE_OUTPUT && !this.drawsConsole(wv, args[0])) continue;
       if (this.withheldWhileLoading(wv, resyncable)) continue;
       if (this.resync.isHidden(wv)) {
-        if (resyncable) this.resync.markStale(wv);
+        if (resyncable) this.missedBy(wv, msg);
         continue;
       }
       if (args && !this.viewFrames.admit(wv, channel, args)) continue;
       void this.sendTo(wv, this.forView(wv, msg)).then(
-        (accepted) => this.deliveryResult(wv, resyncable, accepted),
-        () => this.deliveryResult(wv, resyncable, false)
+        (accepted) => this.deliveryResult(wv, resyncable, accepted, msg),
+        () => this.deliveryResult(wv, resyncable, false, msg)
       );
     }
   }
