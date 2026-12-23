@@ -173,7 +173,11 @@ test('a Claude retry releases the live line on new output, waiting and the next 
   activity(false)
   await line.waitFor({ state: 'detached' })
   await original.dispose()
-  send({ type: 'jsonl:entries', entries: [{ type: 'user', uuid: 'q2', _ord: 2, message: { role: 'user', content: 'Next turn' } }] })
+  // The journal closes the live answer before the next question.
+  send({ type: 'jsonl:entries', entries: [
+    { type: 'assistant', uuid: 'a1', _ord: 2, message: { id: 'a', role: 'assistant', content: [{ type: 'text', text: 'Progress resumed' }] } },
+    { type: 'user', uuid: 'q2', _ord: 3, message: { role: 'user', content: 'Next turn' } },
+  ] })
   activity(true)
   await line.filter({ hasText: 'Working' }).waitFor()
   assert.doesNotMatch(await line.textContent(), /retrying|SHOULD_NOT_LEAK/)
