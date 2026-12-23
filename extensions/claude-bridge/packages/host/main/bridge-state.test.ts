@@ -102,8 +102,9 @@ describe('INC-2026-0111 profile-owned Bridge state', () => {
     expect(await rejectAll({ hooks: ['other'], approved: current })).toMatchObject({ ok: false })
     expect(read(bridgeStatePath('plugin-hook-approvals.json'))).toEqual(approved)
 
-    // A review of what is stored now still can withdraw it.
-    expect(await rejectAll({ hooks: [hash], approved: current })).toEqual({ ok: true })
+    // Withdrawing what is stored now still works, also without the hooks (the browser client).
+    expect(await rejectAll({ approved: [] })).toMatchObject({ ok: false })
+    expect(await rejectAll({ approved: current })).toEqual({ ok: true })
     expect(read(bridgeStatePath('plugin-hook-approvals.json'))['sample@local']).not.toContain(hash)
   })
 
