@@ -117,6 +117,11 @@ spinner" class is one of these copies diverging from (1) (§10).
 - `compact_boundary` (parentUuid null, `logicalParentUuid`) starts a segment.
   `compactSegments` splits the resident store at boundaries; the latest segment
   is shown by default; older resident segments are selectable.
+- The segment index (`jsonl:status`, `jsonl:boundaries-result`) also carries what
+  Agents, Todos and Plan show of rows no page holds any more: `agentRows`,
+  `childAgents` and `lists` (`packages/contracts/task-history-index.ts`). A
+  panel applies its own rows from `lists.end` on top. Each field is sent when it
+  changed; the host and the page keep the last one.
 - An out-of-window segment is loaded from the mirror by `replaceWindowWithSegment`
   with `setArchivedView(tab, ts)`. While archived, live rows and stream snapshots
   are buffered (capped) and replayed into the live window on return to Current.

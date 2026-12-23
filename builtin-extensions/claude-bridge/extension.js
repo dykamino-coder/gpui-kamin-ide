@@ -53865,6 +53865,7 @@ function mergeSegmentIndex(prev, index) {
   if (!index || !prev) return index;
   return {
     ...prev.agentRows && { agentRows: prev.agentRows },
+    ...prev.lists && { lists: prev.lists },
     ...prev.childAgents && { childAgents: prev.childAgents },
     ...index
   };

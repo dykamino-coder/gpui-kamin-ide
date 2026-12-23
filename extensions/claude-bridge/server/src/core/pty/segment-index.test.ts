@@ -190,8 +190,9 @@ describe('turn start of a boundary', () => {
     ])
     const builder = new SegmentIndexBuilder()
     for (const e of all) builder.add(e)
-    expect(builder.build()).toEqual(idx)
-    expect(builder.clone().build()).toEqual(idx)
+    const lists = { rows: [], end: 0 }
+    expect(builder.build()).toEqual({ ...idx, lists })
+    expect(builder.clone().build()).toEqual({ ...idx, lists })
   })
 
   it('has no turn start before the first prompt', () => {

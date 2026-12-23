@@ -98,6 +98,20 @@ it('finds the answer of a call read back on another page', async () => {
   expect((await manager.toolUsageHistory('Slow')).map((r: any) => r.uuid)).toEqual(['r0', 'r590'])
 })
 
+it('gives a reloaded page the lists and agents of the whole chat after their records went', async () => {
+  const { manager, history, push, send } = chat()
+  const index = { boundaries: [], counts: [1], lists: { rows: [{ type: 'assistant' }], end: POS }, agentRows: [{}], childAgents: [] }
+  push(step(0, 'TodoWrite', { todos: [{ content: 'Ship it', status: 'pending', activeForm: 'Shipping' }] }))
+  const status = (segmentIndex: unknown) => (manager as any).dispatchMessage({ type: 'jsonl:status', status: 'watching', segmentIndex })
+  status(index)
+  for (let n = 4; n < 304; n += 20) { push(steps(n, 10)); await settled(history) }
+  status({ boundaries: [], counts: [300] })
+  expect(manager.getChatEntries().some((r) => r.uuid === 'r0')).toBe(false)
+  send.mockClear()
+  manager.loadBoundaries()
+  expect(send).toHaveBeenCalledWith('jsonl:boundaries-result', 'tab-c1', { ...index, counts: [300] })
+})
+
 it('replaces the kept todo list with a later one', async () => {
   const { manager, history, push } = chat()
   push(step(0, 'TodoWrite', { todos: [{ content: 'First', status: 'pending', activeForm: 'First' }] }))
