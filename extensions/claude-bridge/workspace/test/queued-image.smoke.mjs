@@ -7,7 +7,7 @@ import { firstConversation } from './fixtures/host-read.mjs'
 
 import { openFilePicker } from '../acceptance/attachments-settings.mjs'
 
-test('image-only send in a busy session survives restart and identical submissions keep their own receipts', { timeout: 60000 }, async t => {
+for (let run = 1; run <= 12; run++) test(run + ' image-only send in a busy session survives restart and identical submissions keep their own receipts', { timeout: 60000 }, async t => {
   const fixture = await previewFixture(t, { conversations: true })
   const browser = await chromium.launch({ headless: true })
   t.after(() => browser.close())
@@ -78,8 +78,21 @@ test('image-only send in a busy session survives restart and identical submissio
   // Bring the row into the viewport before looking for its lazy thumbnail.
   const panel = view.locator('.chat-panel')
   await panel.hover()
+  await view.evaluate(() => {
+    const el = document.querySelector('.chat-panel'), log = window.__trace = []
+    const d = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop')
+    const at = (what, extra) => log.push([Math.round(performance.now() * 10) / 10, what, Math.round(d.get.call(el)), el.scrollHeight, el.clientHeight, extra ?? ''].join(' '))
+    Object.defineProperty(el, 'scrollTop', { configurable: true, get() { return d.get.call(this) }, set(v) { at('before-write', v); d.set.call(this, v); at('write', v) } })
+    el.addEventListener('wheel', e => at('wheel', e.deltaY), { passive: true, capture: true })
+    el.addEventListener('scroll', () => at('scroll'), { capture: true })
+    new MutationObserver(m => at('mutation', m.length + ':' + (m[0].target.className ?? m[0].target.nodeName))).observe(el, { childList: true, subtree: true, characterData: true })
+    at('start', document.elementFromPoint(180, 300)?.className)
+  })
   await view.mouse.wheel(0, -10000)
-  await view.waitForFunction(() => document.querySelector('.chat-panel').scrollTop < 2)
+  await view.waitForFunction(() => document.querySelector('.chat-panel').scrollTop < 2, null, { timeout: 3000 }).catch(() => {})
+  const trace = await view.evaluate(() => [document.querySelector('.chat-panel').scrollTop, ...window.__trace])
+  console.log('TRACE ' + run + ' ' + (trace[0] < 2 ? 'ok' : 'LOST') + '\n' + trace.slice(0, 60).join('\n'))
+  assert.ok(trace[0] < 2, 'wheel lost')
   await thumb(view).click()
   await modal.evaluate(img => img.decode())
   assert.ok(await modal.getAttribute('src') === png, 'committed image bytes')
