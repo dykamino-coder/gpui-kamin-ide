@@ -65,7 +65,7 @@ it('a chat that reconnected off screen brings what it missed when it is shown', 
   const replay = vi.spyOn(background!, 'replayJsonlToRenderer').mockImplementation(() => {})
   background!.setRendererMuted(false)
   background!.setRendererMuted(true)
-  ;(background as any).batcher.queueMain([{ type: 'user', uuid: 'missed', message: { role: 'user', content: 'missed' } }])
+  ;(background as any).history.batcher.queueMain([{ type: 'user', uuid: 'missed', message: { role: 'user', content: 'missed' } }])
   vi.advanceTimersByTime(1_000)
   background!.setRendererMuted(false)
   expect(replay).toHaveBeenCalled()

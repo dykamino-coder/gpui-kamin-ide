@@ -118,8 +118,8 @@ it.each([
     await watcher.scanSubagents()
     const stale = (watcher as any).subagentWatchers.get(child(A))
     if (stale) await vi.waitFor(() => expect(stale.getLastOffset()).toBeGreaterThan(0))
-    client.batcher.flushSubagent()
-    expect.soft(client.cachedSubagentEntries.size).toBe(0)
+    client.history.batcher.flushSubagent()
+    expect.soft(client.history.cachedSubagentEntries.size).toBe(0)
     expect.soft(publish.mock.calls.slice(boundary).filter(([channel]) => channel === 'jsonl-subagent-entries')).toEqual([])
     expect.soft(frames.filter(f => f.type === 'jsonl:subagent-entries' && f.conversationId === B)).toEqual([])
     expect((watcher as any).subagentWatchers.has(child(A))).toBe(false)
@@ -128,14 +128,14 @@ it.each([
     await fsp.mkdir(path.dirname(child(B)), { recursive: true })
     await fsp.writeFile(child(B), JSON.stringify({ type: 'assistant', uuid: 'B_ONLY', message: { content: 'own B' } }) + '\n')
     await watcher.scanSubagents()
-    await vi.waitFor(() => expect(client.cachedSubagentEntries.size).toBe(1))
-    client.batcher.flushSubagent()
-    expect([...client.cachedSubagentEntries].flatMap(([, slot]: [string, any]) => slot.entries.map((entry: any) => entry.uuid))).toEqual(['B_ONLY'])
+    await vi.waitFor(() => expect(client.history.cachedSubagentEntries.size).toBe(1))
+    client.history.batcher.flushSubagent()
+    expect([...client.history.cachedSubagentEntries].flatMap(([, slot]: [string, any]) => slot.entries.map((entry: any) => entry.uuid))).toEqual(['B_ONLY'])
     expect(frames.filter(f => f.type === 'jsonl:subagent-entries' && f.conversationId === B).flatMap(f => f.entries.map((entry: any) => entry.uuid))).toEqual(['B_ONLY'])
     expect(publish.mock.calls.slice(boundary).filter(([channel]) => channel === 'jsonl-subagent-entries')).toHaveLength(1)
 
     // The same file name now identifies a new transcript, including offset zero.
-    const cached = () => [...client.cachedSubagentEntries][0][1].entries
+    const cached = () => [...client.history.cachedSubagentEntries][0][1].entries
     const oldRevision = cached()[0]._agentRev
     expect(oldRevision).toMatch(/^[0-9a-f]{16}$/)
     const replacement = ['new-1', 'new-2'].map(uuid => JSON.stringify({ type: 'assistant', uuid }) + '\n').join('')
@@ -146,7 +146,7 @@ it.each([
       await reader.checkForNew()
       expect(cached().map((row: any) => row.uuid)).toEqual(['new-1', 'new-2'])
     })
-    client.batcher.flushSubagent()
+    client.history.batcher.flushSubagent()
     expect(cached()[0]._agentRev).not.toBe(oldRevision)
     expect(cached()[1]._agentRev).toBe(cached()[0]._agentRev)
     const latest = publish.mock.calls.filter(([channel]) => channel === 'jsonl-subagent-entries').at(-1)
