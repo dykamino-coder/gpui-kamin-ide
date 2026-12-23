@@ -15,7 +15,7 @@ import { NO_REPAIR, repairJsonlTail, type JsonlRepairStats } from './jsonl-repai
 import { transcriptEngine } from './transcript-engine'
 import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
 import { projectOwner, type ProjectOwner } from '../conversation/project-owner'
-import { MANIFEST_FILE } from '../conversation/manifest'
+import { hasManifest, isConversationDir } from '../conversation/manifest'
 import {
   computeProjectSlug,
   projectsDir as cliProjectsDir,
@@ -85,7 +85,8 @@ async function locateSettingsDir(
       // A multi-engine conversation's log is Bridge's own (conversation/
       // unified-log.ts): no CLI resumes it, and the Claude repair would read
       // its codex segments as broken entries and cut them.
-      const unified = existing !== null && fs.existsSync(path.join(existing, MANIFEST_FILE))
+      const unified =
+        isConversationDir(existing ?? slug, conversationId) || (existing !== null && hasManifest(existing))
       // Repair before CLI reads it — without this CLI will pick a
       // synthetic <synthetic> UUID as previous_message_id → 400 forever,
       // or choke on a torn line / broken parentUuid chain left by a
