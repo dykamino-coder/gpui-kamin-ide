@@ -4,17 +4,11 @@
 // the same projected shape.
 
 import type { ContentBlock, JsonlEntryData } from '../../types/jsonl'
+import { isReaderTool } from './reader-tools'
 import { isToolResultEntry, prettyToolName } from './utils'
 import { conversationRecordKind } from '@kamin/bridge-contracts/conversation-records'
 import { recordTime as timeOf } from '@kamin/bridge-client/transcript'
 import { turnEndNotice } from '@kamin/bridge-contracts/turn-end-notice'
-
-/** Tools whose rows hold something the reader answers or must see. */
-const READER_TOOLS = new Set(['AskUserQuestion', 'ExitPlanMode', 'ShowWidget'])
-
-export function isReaderTool(block: ContentBlock): boolean {
-  return READER_TOOLS.has(prettyToolName(block.name ?? ''))
-}
 
 export function blocks(entry: JsonlEntryData): ContentBlock[] {
   const content = entry.message?.content
