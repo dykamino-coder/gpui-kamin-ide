@@ -31,7 +31,7 @@ vi.mock('./mcp-tasks', () => ({
   drainMcpTasks: vi.fn(async () => undefined),
   settleMcpTask: vi.fn(async () => false),
   cancelEndedSessionTasks: vi.fn(async () => undefined),
-  mcpTasks: { hasWorkingOwner: () => false },
+  mcpTasks: { hasWorkingOwner: () => false, working: async () => [] },
 }))
 vi.mock('./session-settings', () => ({
   get SESSIONS_BASE() {
