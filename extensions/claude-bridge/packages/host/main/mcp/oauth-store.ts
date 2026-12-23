@@ -33,6 +33,7 @@ import os from 'os'
 import crypto from 'crypto'
 import { app, safeStorage } from '@kaminide/host-compat'
 import type { OAuthTokens } from './oauth-flow'
+import { readJsonObject, writeJsonAtomic } from '../json-settings'
 
 export interface StoredTokens extends OAuthTokens {
   /** Issuer/authorization server URL this token belongs to. */
@@ -73,20 +74,18 @@ interface CredentialsFile {
 
 const CREDS_PATH = path.join(os.homedir(), '.claude', '.credentials.json')
 
+// The file also holds the user's Claude sign-in and the plugins' secrets. A
+// change starts from what the file really says: when it cannot be read whole
+// (the CLI is writing it), the change fails instead of leaving only our entry.
+const credsToChange = (): CredentialsFile => readJsonObject(CREDS_PATH)
+
+/** For lookups: an unreadable file has no tokens for us. */
 function readCreds(): CredentialsFile {
-  try {
-    const raw = fs.readFileSync(CREDS_PATH, 'utf-8')
-    const parsed = JSON.parse(raw)
-    if (parsed && typeof parsed === 'object') return parsed as CredentialsFile
-  } catch { /* missing or malformed — treat as empty */ }
-  return {}
+  try { return credsToChange() } catch { return {} }
 }
 
 function writeCreds(data: CredentialsFile): void {
-  fs.mkdirSync(path.dirname(CREDS_PATH), { recursive: true })
-  fs.writeFileSync(CREDS_PATH, JSON.stringify(data, null, 2), 'utf-8')
-  // Best-effort chmod 600 — silently ignored on Windows where the ACL model differs.
-  try { fs.chmodSync(CREDS_PATH, 0o600) } catch { /* noop */ }
+  writeJsonAtomic(CREDS_PATH, data)
 }
 
 function hashUrl(url: string): string {
@@ -109,7 +108,7 @@ function findKeyByServerUrl(map: Record<string, ClaudeCodeEntry>, serverUrl: str
 }
 
 export function saveTokens(ctx: TokenContext, tokens: StoredTokens): void {
-  const creds = readCreds()
+  const creds = credsToChange()
   if (!creds.mcpOAuth) creds.mcpOAuth = {}
   const mcpOAuth = creds.mcpOAuth as Record<string, ClaudeCodeEntry>
   const existingKey = findKeyByServerUrl(mcpOAuth, ctx.serverUrl)
@@ -153,7 +152,7 @@ export function loadTokens(serverUrl: string): StoredTokens | null {
 }
 
 export function deleteTokens(serverUrl: string): void {
-  const creds = readCreds()
+  const creds = credsToChange()
   if (!creds.mcpOAuth) return
   const map = creds.mcpOAuth as Record<string, ClaudeCodeEntry>
   const key = findKeyByServerUrl(map, serverUrl)
