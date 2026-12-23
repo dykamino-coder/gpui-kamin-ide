@@ -5,6 +5,7 @@ import type { JsonlEntryData } from '../../types/jsonl'
 import { toolNamesInEntry, prettyToolName } from './utils'
 import { JsonlEntry } from './JsonlEntry'
 import { failedCalls, ToolGroupSummary } from './ToolGroupSummary'
+import { QuestionEntry, questionOf } from './QuestionEntry'
 import { getAgentColor } from '../../utils/agent-color'
 import { activeTabId, tabs } from '../../signals/tabs'
 
@@ -26,6 +27,8 @@ export function ToolGroupEntry({ entry, toolResults }: ToolGroupEntryProps): JSX
   const [expanded, setExpanded] = useStepExpansion(`group-${entry.uuid}`)
   const groupEntries = entry._groupEntries as JsonlEntryData[]
   if (!groupEntries?.length) return <></>
+  const question = questionOf(groupEntries)
+  if (question) return <QuestionEntry block={question} rowKey={`question-${entry.uuid}`} timestamp={groupEntries[0]!.timestamp} toolResults={toolResults} />
 
   // Match the active session's assistant-accent color so the burst block
   // visually belongs to the same "agent lane" as the bubbles above and below it.
