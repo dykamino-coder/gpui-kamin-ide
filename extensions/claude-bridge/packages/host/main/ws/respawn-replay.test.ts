@@ -45,8 +45,8 @@ it.each([false, true])('keeps the visible dialog across raw cache eviction, newe
     if (!newestFirst) push(noise)
     push(noise.slice(0, 1100))
     expect(manager.getViewSnapshot().entries).toEqual(rows)
-    expect(internal.cachedJsonlEntries[0]._pos).toBe(1030)
-    expect(internal.cachedJsonlEntries).toHaveLength(20000)
+    expect(internal.history.cachedJsonlEntries[0]._pos).toBe(1030)
+    expect(internal.history.cachedJsonlEntries).toHaveLength(20000)
     push(rows)
     push([{ type: 'user', uuid: 'live' }])
     const to = vi.fn()
@@ -72,7 +72,7 @@ it.each([true, false])('counts a live row and its file replay once, live first %
     expect(manager.getChatEntries(1)).toEqual(page.slice(-1))
     expect(manager.getViewSnapshot(2).entries).toEqual(page)
     expect(manager.getChatEntries()).toEqual(page)
-    expect(internal.cachedJsonlEntries).toHaveLength(3)
+    expect(internal.history.cachedJsonlEntries).toHaveLength(3)
   } finally { manager.dispose() }
 })
 
@@ -94,8 +94,8 @@ describe('BR-04 replay from a replacement child', () => {
     const readTail = vi.fn(async () => file
       ? [{ type: 'user', sentAsFile: file === 'original', message: { content: '<!-- bridge-message-file:' + 'f'.repeat(64) + ' -->' } }]
       : [{ type: 'assistant', message: { content: [{ type: 'tool_use', name: tool }] } }])
-    internal.mirror = { readTail }
-    if (cached) internal.cachedJsonlEntries = [{ type: 'assistant', uuid: 'known' }]
+    internal.history.mirror = { readTail }
+    if (cached) internal.history.cachedJsonlEntries = [{ type: 'assistant', uuid: 'known' }]
     const socket = { readyState: 1 }
     internal.ws = socket
     const send = vi.spyOn(internal, 'sendRaw').mockImplementation(() => {})
@@ -107,7 +107,7 @@ describe('BR-04 replay from a replacement child', () => {
       if (cached || generation > 1) expect(readTail).not.toHaveBeenCalled()
     } finally {
       internal.ws = null
-      internal.mirror = undefined
+      internal.history.mirror = undefined
       manager.dispose()
     }
   })
@@ -151,7 +151,7 @@ describe('BR-04 replay from a replacement child', () => {
     const { manager, internal, send } = child()
     internal.conversationId = null
     internal.state = { status: 'authenticated' }
-    internal.streams.set({ __streaming: true, message: { id: 'one' } }, false)
+    internal.history.streams.set({ __streaming: true, message: { id: 'one' } }, false)
     manager.replayJsonlToRenderer()
     expect(send.mock.calls.map(([channel]) => channel)).toEqual(['streaming-entry'])
     expect(manager.getViewSnapshot().status.replayComplete).toBe(false)
@@ -176,9 +176,9 @@ describe('BR-04 replay from a replacement child', () => {
     const rows = ['one', 'two'].map(name => ({ type: 'assistant', uuid: name,
       message: { role: 'assistant', content: [{ type: 'tool_use', name: 'Agent', id: name, input: { name } }] } }))
     internal.dispatchMessage({ type: 'jsonl:entries', entries: rows, replay: true })
-    internal.batcher.flushMain()
+    internal.history.batcher.flushMain()
     send.mockClear()
-    internal.cachedJsonlStatus = { status: 'watching', replayComplete: true }
+    internal.history.cachedJsonlStatus = { status: 'watching', replayComplete: true }
     manager.replayJsonlToRenderer()
     expect(send.mock.calls).toEqual([
       ['jsonl-status', 'stable-tab', { status: 'watching', replayComplete: false }],
@@ -197,8 +197,8 @@ describe('BR-04 replay from a replacement child', () => {
 it('replays the bounded agent tail before completing the snapshot', () => {
   const { manager, internal, send } = child()
   const rows = Array.from({ length: 800 }, (_, uuid) => ({ uuid: String(uuid) }))
-  internal.cachedJsonlStatus = { status: 'watching', replayComplete: true }
-  internal.cachedSubagentEntries.push('a', 'reader', 'a', rows)
+  internal.history.cachedJsonlStatus = { status: 'watching', replayComplete: true }
+  internal.history.cachedSubagentEntries.push('a', 'reader', 'a', rows)
   manager.replayJsonlToRenderer()
   const frames = send.mock.calls.filter(([name]) => name === 'jsonl-subagent-entries')
   expect(frames.map(frame => frame[3].length)).toEqual([150, 150, 150, 150])

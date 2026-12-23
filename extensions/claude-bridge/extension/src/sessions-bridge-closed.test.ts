@@ -64,7 +64,7 @@ it('a background alias cannot take a chat, and selecting it reveals the existing
   expect(f.priv.kaminToTab.has(session.id)).toBe(false)
 
   f.priv.onActive(session, true)
-  expect(f.tm.attachDormant).toHaveBeenCalledWith('tab-1')
+  expect(f.tm.attachDormant).toHaveBeenCalledWith('tab-1', true)
   expect(f.tm.switchTab).toHaveBeenCalledWith('tab-1')
   expect(f.priv.tabToKamin.get('tab-1')).toBe(session.id)
   expect(f.priv.kaminToTab.has(other.id)).toBe(false)
