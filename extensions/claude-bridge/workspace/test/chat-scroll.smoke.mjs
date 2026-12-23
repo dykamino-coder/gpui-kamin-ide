@@ -134,7 +134,7 @@ test('long assistant prose stays complete and readable across streaming and cano
       for (const marker of markers) assert.equal(texts.join('\n').split(marker).length - 1, 1)
       for (let i = 0; i < texts.length; i++) {
         for (const line of blocks[i + 1].text.split('\n').filter(Boolean)) {
-          assert(texts[i].includes(line.replace(/^- /, '')), 'every prose line reaches the DOM')
+          assert(texts[i].includes(line.replace(/^- /, '').trimEnd()), 'every prose line reaches the DOM')
         }
       }
       // A characterData mutation while already at bottom requests two no-op
