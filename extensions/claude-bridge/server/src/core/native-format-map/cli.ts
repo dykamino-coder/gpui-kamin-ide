@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path'
 import { performance } from 'node:perf_hooks'
 import { addCorpus } from './corpus.js'
 import { compare, mappingProblems, markdown } from './compare.js'
+import { runMarkers } from './markers.js'
 import { auditAllDecisionTables, summarizeDecisionTable } from './field-decisions.js'
 import { generateAllDecisionTables, loadDecisionOverrides, writeDecisionTables } from './generate-decisions.js'
 import {
@@ -121,6 +122,7 @@ export async function main(argv: string[]): Promise<number> {
     check: ['--config', '--check', '--mapping'],
     snapshot: ['--config', '--out', '--check', '--mapping', '--mapping-out'],
     diff: ['--capture-before', '--capture-after', '--before-out', '--after-out', '--mapping', '--out', '--json'],
+    markers: ['--config', '--out', '--journals'],
     decisions: ['--snapshot', '--overrides', '--out-dir', '--verify'],
   }
   for (const name of options.keys())
@@ -131,6 +133,13 @@ export async function main(argv: string[]): Promise<number> {
     const value = options.get(name)
     if (!value) throw new Error(`Required: ${name}`)
     return value
+  }
+  const markers = fileURLToPath(new URL('./data/markers.json', import.meta.url))
+  if (command === 'markers') {
+    const config = await json<Config>(required('--config'))
+    const problems = await runMarkers(config, markers, options.get('--out'), options.get('--journals'))
+    console.log(JSON.stringify({ seconds: (performance.now() - started) / 1000, problems }))
+    return problems.length ? 1 : 0
   }
   if (command === 'inspect') {
     const name = required('--engine')
@@ -155,6 +164,7 @@ export async function main(argv: string[]): Promise<number> {
       if (hash(await readFile(client.binary)) !== pinned.engines[engine].fingerprint)
         problems.push(`${engine}: client fingerprint differs`)
     }
+    problems.push(...(await runMarkers(config, markers)))
     if (options.has('--mapping'))
       problems.push(
         ...mappingProblems(
@@ -242,6 +252,6 @@ export async function main(argv: string[]): Promise<number> {
     return problems.length ? 1 : 0
   }
   throw new Error(
-    'Usage: native-format-map inspect --engine ENGINE --config capture.json --out client.json; snapshot --config capture.json --out snapshot.json [--check baseline.json] [--mapping mapping.json] [--mapping-out candidate.json]; diff A.json B.json --mapping mapping.json --out diff.md [--json diff.json] [--capture-before config.json --capture-after config.json]; check --config image.json --check baseline.json [--mapping mapping.json]; decisions [--snapshot data/managed-cli.json] [--overrides data/decision-overrides.json] [--out-dir data/decisions] [--verify]',
+    'Usage: native-format-map inspect --engine ENGINE --config capture.json --out client.json; snapshot --config capture.json --out snapshot.json [--check baseline.json] [--mapping mapping.json] [--mapping-out candidate.json]; diff A.json B.json --mapping mapping.json --out diff.md [--json diff.json] [--capture-before config.json --capture-after config.json]; check --config image.json --check baseline.json [--mapping mapping.json]; markers --config image.json [--out data/markers.json] [--journals DIR]; decisions [--snapshot data/managed-cli.json] [--overrides data/decision-overrides.json] [--out-dir data/decisions] [--verify]',
   )
 }
