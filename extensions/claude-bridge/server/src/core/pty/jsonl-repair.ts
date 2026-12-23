@@ -7,7 +7,7 @@
 // Only the CLI's own `<synthetic>` placeholders are removed. An answer whose id
 // is not `msg_…` is still an answer (a gateway's, or an earlier import): it gets
 // an id the API accepts. A log that holds another engine's records is Bridge's
-// own, addressed by byte offsets, and is never rewritten here.
+// own: it keeps every record (its pictures are claude-log-images.ts).
 
 import { createHash } from 'node:crypto'
 import fsp from 'fs/promises'
@@ -139,6 +139,19 @@ export async function analyseWindow(buf: Buffer, winStart: number, canGrow = tru
   const droppedParent = new Map<string, string | null>()
   let lastKeptUuid: string | null = null
   const rawText = (l: Line): string => buf.toString('utf8', l.start - winStart, l.end - winStart)
+  const rewrite = (changeStart: number, stats: JsonlRepairStats): Plan => {
+    const parts: Buffer[] = []
+    for (const l of lines) {
+      if (l.start < changeStart || l.drop) continue
+      if (l.rewritten !== null) parts.push(Buffer.from(l.rewritten + '\n', 'utf8'))
+      else {
+        const raw = buf.subarray(l.start - winStart, l.end - winStart)
+        parts.push(raw)
+        if (raw[raw.length - 1] !== 0x0a) parts.push(Buffer.from('\n'))
+      }
+    }
+    return { changeStart, replacement: Buffer.concat(parts), stats }
+  }
 
   if (lines.some((l) => isForeign(l.obj))) return null
 
@@ -237,21 +250,13 @@ export async function analyseWindow(buf: Buffer, winStart: number, canGrow = tru
       break
     }
   }
-  const parts: Buffer[] = []
-  for (const l of lines) {
-    if (l.start < changeStart || l.drop) continue
-    if (l.rewritten !== null) parts.push(Buffer.from(l.rewritten + '\n', 'utf8'))
-    else {
-      const raw = buf.subarray(l.start - winStart, l.end - winStart)
-      parts.push(raw)
-      if (raw[raw.length - 1] !== 0x0a) parts.push(Buffer.from('\n'))
-    }
-  }
-  return {
-    changeStart,
-    replacement: Buffer.concat(parts),
-    stats: { repaired: true, droppedUnparseable, droppedSynthetic, relinkedParents, droppedUnfinished },
-  }
+  return rewrite(changeStart, {
+    repaired: true,
+    droppedUnparseable,
+    droppedSynthetic,
+    relinkedParents,
+    droppedUnfinished,
+  })
 }
 
 async function applyPlan(
