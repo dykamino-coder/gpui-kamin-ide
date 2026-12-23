@@ -88,7 +88,7 @@ export function registerStatusRoutes(api: Hono, runtime: () => CodexRuntime = co
   // GET /api/dashboard/db/diag -- per-table size diagnostics (in-process
   // version of the manual MODE=diag maintenance script).
   api.get('/api/dashboard/db/diag', async (c) => {
-    const { dbDiag } = await import('../../stats/database/maintenance')
+    const { dbDiag } = await import('../../stats/database/size')
     return c.json(await dbDiag())
   })
 

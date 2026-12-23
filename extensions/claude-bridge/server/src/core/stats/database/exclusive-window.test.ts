@@ -105,8 +105,8 @@ describe('exclusive DB maintenance window', () => {
     const raw = await lc.getDbForMaintenance()
     const db = await lc.getDb()
     await db.run(`INSERT INTO t_probe VALUES (15, 'text')`)
-    const { fileMB, freeBlockRatio } = await maint.dbSize()
-    expect(await maint.dbDiag()).toMatchObject({ fileMB, freeBlockRatio })
+    const { fileMB, freeBlockRatio } = await (await import('./size')).dbSize()
+    expect(await (await import('./size')).dbDiag()).toMatchObject({ fileMB, freeBlockRatio })
 
     const statements: string[] = []
     const read = Object.getPrototypeOf(raw).runAndReadAll
