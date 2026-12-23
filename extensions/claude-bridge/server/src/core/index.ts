@@ -26,7 +26,7 @@ export { eventBus } from './events/bus'
 export type { BridgeEvent, BridgeEventType } from './events/bus'
 
 // WebSocket
-export { attachWebSocket, installUpgradeHandler } from './server/ws'
+export { attachWebSocket, installUpgradeHandler, stopAcceptingClients } from './server/ws'
 export { attachTerminalWebSocket, cleanupTerminal } from './server/terminal'
 // PTY Session Management
 export {
