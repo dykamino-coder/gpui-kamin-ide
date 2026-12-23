@@ -8,9 +8,11 @@ import path from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import type { PtySession } from '../types/pty'
+import { applyDeterministicStatus } from '../hooks/bridge-status-hooks'
 import { readLogEntriesWithSwitches } from '../conversation/unified-log'
 import { TURN_INTERRUPTED, interruptedTurn } from './restart-notice'
 import { transcriptFrames } from './session-jsonl-wiring'
+import { publishSubmission, recordSubmissionRow, registerSubmission } from './submission-receipts'
 
 let dir: string
 let file: string
@@ -29,10 +31,10 @@ beforeEach(() => {
 })
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }))
 
-function session(work: 'turn' | 'submission' | null) {
+function session(work: 'turn' | 'submission' | null, id = 's1') {
   const frames: Record<string, unknown>[] = []
   const live = {
-    id: 's1',
+    id,
     engine: 'claude',
     ws: { readyState: 1, bufferedAmount: 0, send: (text: string) => frames.push(JSON.parse(text)) },
     agentInput: { liveWork: () => work },
@@ -68,3 +70,50 @@ it('records nothing for an idle chat or one only sending a message', () => {
   }
   expect(replayed(readLogEntriesWithSwitches(file).map((item) => item.entry))).toHaveLength(2)
 })
+
+it('keeps the client on the turn it saw when the stopped CLI reports idle before the socket closes', () => {
+  const { live, frames } = session('turn', 's2')
+  applyDeterministicStatus(live, 'UserPromptSubmit', {} as never)
+  const record = interruptedTurn(live)
+  applyDeterministicStatus(live, 'SessionEnd', {} as never)
+  record?.()
+  expect(frames.filter((frame) => frame.type === 'session:activity').map((frame) => frame.isWorking)).toEqual([true])
+  expect(frames.at(-1)).toMatchObject({ type: 'jsonl:entries' })
+})
+
+const retryOf = (frames: Record<string, unknown>[]) =>
+  (frames.findLast((frame) => frame.type === 'jsonl:entries') as { entries: { retry?: unknown }[] }).entries[0]!.retry
+
+it.each(['claude', 'codex', 'antigravity'] as const)(
+  'names the message of a cut %s turn, never the ones that waited behind it',
+  (engine) => {
+    const { live, frames } = session('turn', `retry-${engine}`)
+    live.engine = engine
+    const original = { text: 'run the build', attachments: [{ path: '/tmp/a.png', name: 'a.png', ext: 'png' }] }
+    const receipt = (id: string, text: string, state: 'queued' | 'read', more = {}) => {
+      registerSubmission(live, id, text, id === 'm1' ? { original } : undefined)
+      if (state === 'read') recordSubmissionRow(live, id, `row-${id}`)
+      publishSubmission(live, {
+        type: 'session:submission',
+        sessionId: live.id,
+        id,
+        text,
+        state,
+        createdAt: 1,
+        ...more,
+      } as never)
+    }
+    receipt('m0', 'earlier', 'read')
+    receipt('m1', 'run the build\n/tmp/a.png', 'read')
+    receipt('m2', 'and then test', 'queued')
+    interruptedTurn(live)?.()
+    expect(retryOf(frames)).toMatchObject({
+      uuids: ['row-m1'],
+      text: 'run the build\n/tmp/a.png',
+      draft: { text: 'run the build' },
+    })
+    receipt('m3', 'with coverage', 'read', { cutIn: true })
+    interruptedTurn(live)?.()
+    expect(retryOf(frames)).toEqual({ uuids: ['row-m1', 'row-m3'], text: 'run the build\n/tmp/a.png\n\nwith coverage' })
+  },
+)
