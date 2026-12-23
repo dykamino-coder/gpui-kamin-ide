@@ -19,6 +19,7 @@ import {
   computeProjectSlug,
   projectsDir as cliProjectsDir,
   slugDirOf,
+  transcriptIdOf,
   transcriptPathOf,
 } from '../conversation/native-paths'
 
@@ -228,11 +229,10 @@ export async function resolveNewestInChain(settingsDir: string, conversationId: 
       return null
     }
     const files: { id: string; mtime: number; size: number }[] = []
-    for (const f of names) {
-      if (!f.endsWith('.jsonl')) continue
+    for (const id of names.flatMap((name) => transcriptIdOf(name) ?? [])) {
       try {
-        const st = await fsp.stat(path.join(dir, f))
-        if (st.size > 0) files.push({ id: f.slice(0, -'.jsonl'.length), mtime: st.mtimeMs, size: st.size })
+        const st = await fsp.stat(path.join(dir, `${id}.jsonl`))
+        if (st.size > 0) files.push({ id, mtime: st.mtimeMs, size: st.size })
       } catch {
         /* vanished */
       }
