@@ -78,6 +78,12 @@ test('image-only send in a busy session survives restart and identical submissio
   // Bring the row into the viewport before looking for its lazy thumbnail.
   const panel = view.locator('.chat-panel')
   await panel.hover()
+  // The view still glides to the new row. A wheel during a step of that motion
+  // is added to it and ends the same few pixels short of the start.
+  await view.waitForFunction(() => {
+    const el = document.querySelector('.chat-panel')
+    return el.scrollHeight - el.clientHeight - el.scrollTop < 1
+  })
   await view.mouse.wheel(0, -10000)
   await view.waitForFunction(() => document.querySelector('.chat-panel').scrollTop < 2)
   await thumb(view).click()
