@@ -1,7 +1,5 @@
 // What one transcript record is to the resume repair (jsonl-repair.ts).
-import type { ContentBlock } from '@kamin/bridge-contracts/jsonl-types'
 import { LEGACY_AGENT_ENGINE } from '../engine/engines'
-import { claudeContent } from './claude-content'
 
 export type Entry = {
   type?: string
@@ -17,15 +15,6 @@ export type Entry = {
 /** A record of another engine: the log is a chat that ran on several engines. */
 export function isForeign(row: Record<string, unknown> | null): boolean {
   return typeof row?.engine === 'string' && row.engine !== LEGACY_AGENT_ENGINE
-}
-
-/** The record with its pictures in Claude's form, or null when they already are. */
-export function withClaudeImages(row: Record<string, unknown>): string | null {
-  const message = row.message as { content?: unknown } | undefined
-  if (row.type !== 'user' || !Array.isArray(message?.content)) return null
-  const content = claudeContent(message.content as ContentBlock[])
-  if (JSON.stringify(content) === JSON.stringify(message.content)) return null
-  return JSON.stringify({ ...row, message: { ...message, content } })
 }
 
 /** True iff the entry came from a real /v1/messages response that completed. */

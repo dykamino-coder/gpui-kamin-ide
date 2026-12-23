@@ -229,6 +229,20 @@ for (const engine of ['claude', 'codex', 'antigravity'] as const) {
   }
 }
 
+it('refuses a chat whose list of engines is damaged once: the same start would end the same way', async () => {
+  fs.writeFileSync(path.join(h.root, 'conversation.json'), '{"version":1,')
+  const refused = context()
+  await handleSessionResume(refused, { type: 'session:resume', token: 'synthetic', conversationId: logical })
+  expect(refused.sendError).toHaveBeenCalledExactlyOnceWith(
+    socket,
+    expect.stringContaining('conversation.json'),
+    undefined,
+    undefined,
+    false,
+  )
+  expect(h.launch).not.toHaveBeenCalled()
+})
+
 for (const engine of ['claude', 'codex', 'antigravity'] as const) {
   it(`${engine}: a wake racing a cold reconnect shares its process`, async () => {
     saveConversation(engine)
