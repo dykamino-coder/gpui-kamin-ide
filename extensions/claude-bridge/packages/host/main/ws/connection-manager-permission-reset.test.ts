@@ -54,9 +54,9 @@ describe('Antigravity permission reset notice and hibernation heartbeat', () => 
       { type: 'cost-state', _pos: 6 },
     ] })
     const snapshot = manager.getViewSnapshot(1)
-    const streams = vi.spyOn(internal.streams, 'snapshot')
-    internal.cachedSubagentEntries.push('worker', 'agent', 'worker', [{ type: 'user', uuid: 'sub' }])
-    const agents = vi.spyOn(internal.cachedSubagentEntries, Symbol.iterator)
+    const streams = vi.spyOn(internal.history.streams, 'snapshot')
+    internal.history.cachedSubagentEntries.push('worker', 'agent', 'worker', [{ type: 'user', uuid: 'sub' }])
+    const agents = vi.spyOn(internal.history.cachedSubagentEntries, Symbol.iterator)
     const rows = manager.getChatEntries(1)
     expect(rows).toEqual(snapshot.entries)
     expect(rows.map(row => row.uuid)).toEqual(['new', 'permissions-reset:ledger'])
