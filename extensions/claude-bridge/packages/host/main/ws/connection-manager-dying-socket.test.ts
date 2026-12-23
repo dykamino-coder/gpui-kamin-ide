@@ -75,3 +75,16 @@ it('asks the user to check and retry when another session answers: it may have r
   f.manager.submissionAction('unsure', 'push')
   expect(f.submits(next)).toEqual([{ type: 'session:submitText', data: 'maybe ran', submissionId: 'unsure' }])
 })
+
+it('keeps a message that waited behind a turn a server restart cut, and sends it only on the word of the user', () => {
+  const f = fixture()
+  f.manager.submitText('waited', 'behind')
+  f.internal.dispatchMessage({ type: 'session:submission', sessionId: 'live', id: 'behind', text: 'waited', state: 'queued' })
+  f.drop()
+  const next = f.back('restarted')
+  f.internal.dispatchMessage({ type: 'session:submission', sessionId: 'restarted', id: '', known: [] })
+  expect(f.submits(next)).toEqual([])
+  expect(f.rows().filter(row => row.id === 'behind').at(-1)).toMatchObject({ text: 'waited', state: 'uncertain', retryable: true, actions: ['push', 'cancel'] })
+  f.manager.submissionAction('behind', 'push')
+  expect(f.submits(next)).toEqual([{ type: 'session:submitText', data: 'waited', submissionId: 'behind' }])
+})
