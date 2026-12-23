@@ -192,8 +192,7 @@ export function projectStep(row: Record<string, unknown> & { type: string; statu
           : []
       if (content.length) writeImages(content)
       // The model's context, not the conversation: hidden like Claude's meta lines.
-      if (text || failure)
-        write({ ...base(id(), 'user'), isMeta: true, ...contextMessage(row.type, text || failure) })
+      if (text || failure) write({ ...base(id(), 'user'), isMeta: true, ...contextMessage(row.type, text || failure) })
       return
     }
     case 'error':
