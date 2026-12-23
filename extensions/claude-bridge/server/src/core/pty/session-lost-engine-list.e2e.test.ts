@@ -4,7 +4,7 @@
 // the first message.
 import {
   chat,
-  type Client,
+  type HostClient,
   connect,
   type Engine,
   ENGINES,
@@ -13,9 +13,9 @@ import {
   say,
   switchTo,
   teach,
-  text,
 } from './session-three-engines.test-support'
 import { state } from './session-test-server.test-support'
+import { text } from '../../../test-support/session-client'
 import fs from 'node:fs'
 import path from 'node:path'
 import { expect, it } from 'vitest'
@@ -26,7 +26,7 @@ const files = (name: string): string[] =>
     .map((file) => path.join(state.home, String(file)))
     .filter((file) => path.basename(file) === name)
 
-async function end(client: Client): Promise<void> {
+async function end(client: HostClient): Promise<void> {
   const { sessions } = await import('./session-core')
   const { sessionId } = client.frames.findLast((f) => ['session:created', 'session:restarted'].includes(f.type))!
   client.send({ type: 'session:end' })
@@ -56,7 +56,11 @@ async function lostList(
   return { id, log: files(`${id}.jsonl`)[0]! }
 }
 
-async function reopen(id: string, engine: Engine, startAsleep: boolean): Promise<{ client: Client; session: string }> {
+async function reopen(
+  id: string,
+  engine: Engine,
+  startAsleep: boolean,
+): Promise<{ client: HostClient; session: string }> {
   const client = await connect()
   client.send({
     type: 'session:resume',

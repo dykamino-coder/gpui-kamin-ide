@@ -7,7 +7,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, expect, vi } from 'vitest'
-import WebSocket from 'ws'
+import { Client, type Frame, text } from '../../../test-support/session-client'
 
 // The administrator enabled Antigravity (it is off by default).
 vi.mock('../engine/engine-enablement', async (original) => ({
@@ -17,61 +17,39 @@ vi.mock('../engine/engine-enablement', async (original) => ({
 
 const FAKE_CODEX = fileURLToPath(new URL('../../../test-support/fake-codex.mjs', import.meta.url))
 type Engine = 'claude' | 'codex' | 'antigravity'
-type Frame = Record<string, any> & { type: string }
+type Entry = ReturnType<Client['entries']>[number]
 const MODEL: Record<Engine, string> = {
   claude: 'claude-sonnet-5-5',
   codex: 'gpt-fake',
   antigravity: 'fake-google-model',
 }
 
-async function until<T>(find: () => T | undefined, what: string, timeoutMs = 20_000): Promise<T> {
-  const deadline = Date.now() + timeoutMs
-  for (;;) {
-    const hit = find()
-    if (hit !== undefined) return hit
-    if (Date.now() > deadline) throw new Error(`not seen: ${what}`)
-    await new Promise((r) => setTimeout(r, 25))
-  }
-}
-const shown = (frames: Frame[]): Record<string, any>[] =>
-  frames.filter((f) => f.type === 'jsonl:entries').flatMap((f) => f.entries as Record<string, any>[])
-
-class Client {
-  readonly frames: Frame[] = []
-
-  constructor(readonly ws: WebSocket) {
-    ws.on('message', (raw) => {
-      const frame = JSON.parse(String(raw)) as Frame
-      this.frames.push(frame)
-      // The KaminIDE host: every hook succeeds, every MCP tool answers.
-      const result =
-        frame.type === 'hook:execute'
-          ? { exitCode: 0, outcome: 'success', stdout: '{}', stderr: '', durationMs: 1 }
-          : { content: [{ type: 'text', text: 'ok' }] }
-      if (frame.type === 'hook:execute' || frame.type === 'mcp:call')
-        this.send({ type: frame.type.replace(/:.*/, ':response'), requestId: frame.requestId, result })
-    })
+/** The KaminIDE host: every hook succeeds, every MCP tool answers. */
+class HostClient extends Client {
+  static override async open(port: number): Promise<HostClient> {
+    return new HostClient(await this.connect(port), 20_000)
   }
 
-  send(msg: Frame): void {
-    this.ws.send(JSON.stringify(msg))
+  protected override respond(frame: Frame): void {
+    if (frame.type !== 'hook:execute') return super.respond(frame)
+    const result = { exitCode: 0, outcome: 'success', stdout: '{}', stderr: '', durationMs: 1 }
+    this.send({ type: 'hook:response', requestId: frame.requestId, result })
   }
 
-  next(pred: (f: Frame) => boolean, from = 0, timeoutMs = 20_000): Promise<Frame> {
-    return until(() => this.frames.slice(from).find(pred), `a frame after ${from}`, timeoutMs)
-  }
-
-  /** A new chat entry after frame `from`: a switch replays the earlier ones. */
-  entry(pred: (e: Record<string, any>) => boolean, from: number): Promise<Record<string, any>> {
+  /** A chat entry that came after frame `from`: a switch replays the earlier ones. */
+  added(pred: (e: Entry) => boolean, from: number): Promise<Entry> {
+    const shown = (frames: Frame[]) => frames.filter((f) => f.type === 'jsonl:entries').flatMap((f) => f.entries)
     const old = new Set(shown(this.frames.slice(0, from)).map((e) => e.uuid))
-    return until(() => shown(this.frames.slice(from)).find((e) => !old.has(e.uuid) && pred(e)), `entry after ${from}`)
+    return vi.waitFor(
+      () => {
+        const hit = shown(this.frames.slice(from)).find((e) => !old.has(e.uuid) && pred(e))
+        if (!hit) throw new Error(`no such entry after frame ${from}`)
+        return hit
+      },
+      { timeout: 20_000, interval: 25 },
+    )
   }
 }
-
-const text = (e: Record<string, any>): string =>
-  typeof e.message?.content === 'string'
-    ? e.message.content
-    : (e.message?.content ?? []).map((b: any) => b.text ?? '').join('')
 
 let port = 0
 let server: import('node:http').Server
@@ -111,14 +89,10 @@ afterAll(async () => {
   vi.unstubAllEnvs()
 }, 30_000)
 
-async function connect(): Promise<Client> {
-  const ws = new WebSocket(`ws://127.0.0.1:${port}/ws/session`)
-  await new Promise((resolve, reject) => ws.once('open', resolve).once('error', reject))
-  return new Client(ws)
-}
+const connect = () => HostClient.open(port)
 
 /** A new chat on `engine`. */
-async function chat(engine: Engine): Promise<Client> {
+async function chat(engine: Engine): Promise<HostClient> {
   const client = await connect()
   client.send({ type: 'session:create', token: 'tok-a', protocolVersion: 1, engine, cwd: '/work/project' })
   expect(await client.next((f) => f.type === 'session:created' || f.type === 'session:error')).toMatchObject({
@@ -128,66 +102,76 @@ async function chat(engine: Engine): Promise<Client> {
   return client
 }
 
-async function say(client: Client, message: string, id: string): Promise<number> {
+async function say(client: HostClient, message: string, id: string): Promise<number> {
   const from = client.frames.length
   client.send({ type: 'session:submitText', data: message, submissionId: id })
   const settled = ['read', 'fallback', 'uncertain']
-  await client.next((f) => f.type === 'session:submission' && f.id === id && settled.includes(f.state), from)
+  await client.next((f) => f.type === 'session:submission' && f.id === id && settled.includes(f.state), 20_000, from)
   return from
 }
 
 /** The engine's turn that puts `word` into the conversation, and its answer. */
-async function teach(client: Client, engine: Engine, word: string): Promise<void> {
-  const typed = engine === 'claude' ? `/fake-note ${word}` : `remember ${word}`
-  const answer =
-    engine === 'claude' ? `noted: ${word}` : engine === 'codex' ? `echo: ${typed}` : `Fake response: ${typed}`
+const TEACH: Record<Engine, (word: string) => { typed: string; answer: string }> = {
+  claude: (word) => ({ typed: `/fake-note ${word}`, answer: `noted: ${word}` }),
+  codex: (word) => ({ typed: `remember ${word}`, answer: `echo: remember ${word}` }),
+  antigravity: (word) => ({ typed: `remember ${word}`, answer: `Fake response: remember ${word}` }),
+}
+async function teach(client: HostClient, engine: Engine, word: string): Promise<void> {
+  const { typed, answer } = TEACH[engine](word)
   const from = await say(client, typed, `teach-${word}`)
-  await client.entry((e) => e.type === 'assistant' && text(e).startsWith(answer), from)
+  await client.added((e) => e.type === 'assistant' && text(e).startsWith(answer), from)
 }
 
 /** What the engine itself has of the conversation: Claude's and ChatGPT's
  *  context (their fakes answer from it), Antigravity's native database. */
-async function knows(client: Client, engine: Engine, sessionId: string, word: string): Promise<void> {
-  if (engine === 'antigravity') {
-    const { getSession } = await import('./session-core')
-    const { antigravityDatabase } = await import('./antigravity-journal')
-    const { engineDriver } = await import('./engine-drivers')
-    const { default: Database } = await import('better-sqlite3')
-    // The conversation agy has open: the one its --conversation named (the fake
-    // records its launch flags in the session directory).
-    // A session that started a new conversation names it itself.
-    const steps = () => {
-      const session = getSession(sessionId)
-      const launched = session && path.join(session.settingsDir, 'fake-args.json')
-      if (!launched || !fs.existsSync(launched)) return ''
-      const args = JSON.parse(fs.readFileSync(launched, 'utf8')) as string[]
-      const resumed = args.includes('--conversation') && args[args.indexOf('--conversation') + 1]
-      const file = antigravityDatabase(resumed || engineDriver('antigravity').openedNativeId?.(session) || '')
-      if (!file || !fs.existsSync(file)) return ''
-      const db = new Database(file, { readonly: true })
-      try {
-        const rows = db.prepare('SELECT step_payload AS p FROM steps').all() as { p: Buffer }[]
-        return rows.map((row) => Buffer.from(row.p).toString('latin1')).join('\n')
-      } finally {
-        db.close()
-      }
-    }
-    await expect.poll(steps, { timeout: 20_000 }).toContain(word)
-    return
-  }
+const KNOWS: Record<Engine, (client: HostClient, sessionId: string, word: string) => Promise<void>> = {
+  claude: recalls,
+  codex: recalls,
+  antigravity: hasStep,
+}
+const knows = (client: HostClient, engine: Engine, sessionId: string, word: string) =>
+  KNOWS[engine](client, sessionId, word)
+
+async function recalls(client: HostClient, _sessionId: string, word: string): Promise<void> {
   const from = await say(client, `/fake-recall ${word}`, `recall-${word}-${client.frames.length}`)
-  const recall = await client.entry((e) => e.type === 'assistant' && text(e).startsWith('recall:'), from)
-  expect(text(recall), `${engine} knows ${word}`).toContain(word)
+  const recall = await client.added((e) => e.type === 'assistant' && text(e).startsWith('recall:'), from)
+  expect(text(recall)).toContain(word)
 }
 
-async function switchTo(client: Client, engine: Engine): Promise<string> {
+async function hasStep(_client: HostClient, sessionId: string, word: string): Promise<void> {
+  const { getSession } = await import('./session-core')
+  const { antigravityDatabase } = await import('./antigravity-journal')
+  const { engineDriver } = await import('./engine-drivers')
+  const { default: Database } = await import('better-sqlite3')
+  // The conversation agy has open: the one its --conversation named (the fake
+  // records its launch flags in the session directory), else the one it began.
+  const steps = () => {
+    const session = getSession(sessionId)
+    const launched = session && path.join(session.settingsDir, 'fake-args.json')
+    if (!launched || !fs.existsSync(launched)) return ''
+    const args = JSON.parse(fs.readFileSync(launched, 'utf8')) as string[]
+    const resumed = args.includes('--conversation') && args[args.indexOf('--conversation') + 1]
+    const file = antigravityDatabase(resumed || engineDriver('antigravity').openedNativeId?.(session) || '')
+    if (!file || !fs.existsSync(file)) return ''
+    const db = new Database(file, { readonly: true })
+    try {
+      const rows = db.prepare('SELECT step_payload AS p FROM steps').all() as { p: Buffer }[]
+      return rows.map((row) => Buffer.from(row.p).toString('latin1')).join('\n')
+    } finally {
+      db.close()
+    }
+  }
+  await expect.poll(steps, { timeout: 20_000 }).toContain(word)
+}
+
+async function switchTo(client: HostClient, engine: Engine): Promise<string> {
   const from = client.frames.length
   client.send({ type: 'session:switch-engine', engine, model: MODEL[engine] })
   // A sleeping chat wakes first, on the engine it was on.
   const restarted = await client.next(
     (f) => (f.type === 'session:restarted' && !!f.engineSwitch) || f.type === 'session:engine-switch-failed',
-    from,
     30_000,
+    from,
   )
   expect(restarted, JSON.stringify(restarted)).toMatchObject({ type: 'session:restarted', engine })
   expect(restarted.engineNotice).toBeUndefined()
@@ -209,7 +193,6 @@ export {
   say,
   switchTo,
   teach,
-  text,
-  type Client,
+  type HostClient,
   type Engine,
 }

@@ -5,7 +5,7 @@
 import {
   chat,
   claudeSignedIn,
-  type Client,
+  type HostClient,
   knows,
   MODEL,
   PAIRS,
@@ -40,8 +40,8 @@ describe('engine switch there and back keeps the history, for every pair of engi
 // A switch that does not commit always answers: KaminIDE keeps the chat's
 // engine request pending until it hears, and a silent end left it waiting.
 describe('every engine switch gets an answer', () => {
-  const answer = (client: Client, from: number) =>
-    client.next((f) => f.type === 'session:restarted' || f.type === 'session:engine-switch-failed', from, 10_000)
+  const answer = (client: HostClient, from: number) =>
+    client.next((f) => f.type === 'session:restarted' || f.type === 'session:engine-switch-failed', 10_000, from)
 
   it('when the sign-in check of the joining engine breaks', async () => {
     const client = await chat('codex')
