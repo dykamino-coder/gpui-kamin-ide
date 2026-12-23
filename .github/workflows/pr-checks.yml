@@ -7,6 +7,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      installer:
+        description: Build the Windows installer of this branch as a test artifact
+        type: boolean
+        default: false
 
 concurrency:
   # A later main push must not cancel the exact quality run a release needs.
@@ -58,6 +63,7 @@ jobs:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           EVENT_NAME: ${{ github.event_name }}
           PUSH_BEFORE: ${{ github.event.before }}
+          INSTALLER_REQUESTED: ${{ inputs.installer }}
         shell: bash
         run: |
           set -euo pipefail
@@ -86,7 +92,8 @@ jobs:
           echo "release_candidate=$release_candidate" >> "$GITHUB_OUTPUT"
 
           installer_candidate="$release_candidate"
-          if grep -Eq '^(\.github/workflows/(docker|pr-checks)\.yml$|scripts/(build-runtime-payload|build_installer|build_setup_rust)\.mjs$|scripts/release/|scripts/ci/installer-cache\.mjs$)' "$changed_files"; then
+          if [[ "$INSTALLER_REQUESTED" == "true" ]] || \
+             grep -Eq '^(\.github/workflows/(docker|pr-checks)\.yml$|scripts/(build-runtime-payload|build_installer|build_setup_rust)\.mjs$|scripts/release/|scripts/ci/installer-cache\.mjs$)' "$changed_files"; then
             installer_candidate=true
           fi
           echo "installer_candidate=$installer_candidate" >> "$GITHUB_OUTPUT"
