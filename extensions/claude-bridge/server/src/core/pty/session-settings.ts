@@ -294,24 +294,6 @@ export function writeSessionClaudeMd(settingsDir: string, host?: HostDeclaration
   debugLog('Session CLAUDE.md written')
 }
 
-// Глобальный файл не дублирует правила сессии и не содержит данных пользователя.
-export const GLOBAL_BRIDGE_CLAUDE_MD =
-  'Bridge standing instructions are in the CLAUDE.md at the current session working directory.\n'
-
-export function ensureGlobalBridgeClaudeMd(): void {
-  try {
-    const globalClaudeMd = path.join(os.homedir(), '.claude', 'CLAUDE.md')
-    fs.mkdirSync(path.dirname(globalClaudeMd), { recursive: true })
-    const existing = fs.existsSync(globalClaudeMd) ? fs.readFileSync(globalClaudeMd, 'utf-8') : ''
-    if (existing !== GLOBAL_BRIDGE_CLAUDE_MD) {
-      fs.writeFileSync(globalClaudeMd, GLOBAL_BRIDGE_CLAUDE_MD, 'utf-8')
-      debugLog('Global ~/.claude/CLAUDE.md set to session pointer')
-    }
-  } catch (e) {
-    debugLog('Failed to write global bridge CLAUDE.md', { error: String(e) })
-  }
-}
-
 /**
  * Remove `# User Instructions (synced)` and/or `# Project Instructions (synced)`
  * blocks from a CLAUDE.md so we can re-append fresh copies idempotently.
@@ -429,17 +411,9 @@ export function applySyncData(
     // session restart (same contract as Claude Code's plugin configuration).
     // No snapshot (sync turned off) removes the earlier copy.
     replaceSkillsOverlay(path.join(settingsDir, '.bridge-plugins'), path.join(userDir, 'plugins'), undefined, reject)
-    if (fs.existsSync(userDir)) {
-      // NEVER mirror to global ~/.claude/CLAUDE.md — the bridge container
-      // shares HOME across all tokens and a "last-token-wins" mirror leaks
-      // one user's instructions (corp proxy whitelists, custom MCP routing,
-      // company-internal rules) into every other concurrent session.
-      // Session CLAUDE.md sits at <settingsDir>/CLAUDE.md and already has
-      // the synced user content appended above — CLI picks it up via cwd.
-      // Older bridge builds wrote per-token content into the global file;
-      // re-pin it back to the tenant-agnostic default on every spawn.
-      ensureGlobalBridgeClaudeMd()
-    }
+    // Never mirrored to the global ~/.claude/CLAUDE.md: all tokens of a server share
+    // its HOME, and one user's instructions would reach every other session. The
+    // CLI reads the synced content from the session's own CLAUDE.md, its cwd.
 
     // ─── Project-level sync ───
     if (userCwd) {

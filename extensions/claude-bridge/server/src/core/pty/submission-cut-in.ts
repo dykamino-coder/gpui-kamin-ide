@@ -35,6 +35,9 @@ export function actionNotTaken(action: string, busy: boolean, why?: string): str
 /** "Interrupt and send" was asked of the engine: the row says so until the turn ends. */
 export const INTERRUPTING = 'Interrupting the current turn before delivering this message.'
 
+/** The turn asked about has ended; the CLI already runs the message that was next. */
+export const INTERRUPTED = 'The turn was interrupted. This message goes after the one the CLI has just taken.'
+
 /** An action on a message that no longer waits (or that this session never held). */
 export function notWaiting(state?: string): string {
   if (state === 'sending' || state === 'native' || state === 'fallback')
