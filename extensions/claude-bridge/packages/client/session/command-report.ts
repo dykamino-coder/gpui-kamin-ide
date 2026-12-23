@@ -37,7 +37,8 @@ export interface ShellSnapshot {
   output: string
 }
 export interface CommandReport {
-  calls: Array<{ id: string; output: string }>
+  /** `waiting`: its permission card is open, so the server does not count the time. */
+  calls: Array<{ id: string; output: string; waiting?: true }>
   shells: ShellSnapshot[]
   /** The reporting client process (one per process, not per socket): the server
    *  answers a call delivered to an earlier process as lost instead of running it again. */

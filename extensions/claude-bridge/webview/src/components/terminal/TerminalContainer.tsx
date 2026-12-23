@@ -4,6 +4,8 @@ import { useTerminal } from '../../hooks/useTerminal'
 import { useTerminalResize } from '../../hooks/useTerminalResize'
 import styles from './TerminalPanel.module.css'
 import { activeTabId, tabs } from '../../signals/tabs'
+import { askConsole } from '../../signals/terminal-cold'
+import { tabHibernation } from '../../signals/ui'
 import { engineInfo } from '../../signals/agent'
 import { snd, sub } from '../../lib/bridge-transport'
 import { isBrowserHost } from '../../lib/webview-api'
@@ -23,9 +25,13 @@ export function TerminalContainer({ tabId, active, fill = false }: TerminalConta
 
   const tab = tabs.value.find(item => item.id === tabId)
   const atSessionLimit = waitingForSessionSlot(tab)
+  // No CLI runs until the user writes: a restored chat, or one the server put to sleep.
+  const asleep = tab?.status === 'disconnected' ? tab.dormant === true : tabHibernation.value.get(tabId) === 'asleep'
   const waitingForOutput = engineInfo(tab?.engine).consoleWaitsForOutput && tab?.status === 'connected'
 
   useTerminalResize({ containerRef, terminalRef, fitAddonRef, tabId })
+  // After useTerminal has registered the terminal that takes the answer.
+  useEffect(() => askConsole(tabId), [tabId])
 
   useEffect(() => {
     // Only the standalone native Console hosts the explicit permission action.
@@ -87,13 +93,13 @@ export function TerminalContainer({ tabId, active, fill = false }: TerminalConta
             <><strong>Session limit reached</strong><span>{SESSION_LIMIT_NOTICE}</span></>
           ) : tab?.status === 'error' ? (
             <span>{tab.error || 'Session connection failed.'}</span>
+          ) : asleep ? (
+            // Static on purpose: the running bar's frames cost the renderer,
+            // the GPU process and the shell ~9.6 s CPU a minute, and a sleeping
+            // chat waits for the user, not for a connect.
+            <span>{engineInfo(tab?.engine).cliName} starts when you send a message.</span>
           ) : waitingForOutput ? (
             <span>{engineInfo(tab?.engine).cliName} is connected. Waiting for console output.</span>
-          ) : tab?.dormant && tab.status === 'disconnected' ? (
-            // Static on purpose: the running bar's frames cost the renderer,
-            // the GPU process and the shell ~9.6 s CPU a minute, and a dormant
-            // chat waits for the user, not for a connect.
-            <span>{engineInfo(tab.engine).cliName} starts when you send a message.</span>
           ) : tab?.status === 'disconnected' ? (
             <span>Not connected.</span>
           ) : <LoadingCue compact title="Connecting to session…" />}

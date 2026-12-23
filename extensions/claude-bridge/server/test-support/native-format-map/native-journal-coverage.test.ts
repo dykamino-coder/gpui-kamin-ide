@@ -34,9 +34,11 @@ import { engines, type Engine, type Snapshot } from './model.js'
 import { claudeRecords } from '../../src/core/pty/claude-journal.js'
 import { codexItems } from '../../src/core/pty/codex-continuation.js'
 import { antigravityContinuation, antigravityDatabase } from '../../src/core/pty/antigravity-journal.js'
-import type { LogItem } from '../../src/core/conversation/unified-log.js'
 
-vi.mock('../../src/core/conversation/media', () => ({ nativeMedia: async (items: readonly LogItem[]) => items }))
+vi.mock('../../src/core/conversation/media', async (real) => ({
+  ...(await real<object>()),
+  nativeMedia: async <T>(i: T) => i,
+}))
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const SERVER_ROOT = path.resolve(HERE, '../..')

@@ -2,6 +2,7 @@
 // PTY Session Types
 // ============================================================================
 
+import type { OutputDebounce } from './output-debounce'
 import type { WebSocket as WS } from 'ws'
 import type { ToolDefinition } from '@kamin/bridge-contracts/session-create-message'
 import type {
@@ -119,16 +120,8 @@ export interface PtySession {
   outputBuffer: string[]
   /** Running byte total of outputBuffer: the hot output path never re-sums the buffer. */
   outputBufferBytes: number
-  /** Private output batching lifecycle; reset on attachment changes, dispose on teardown. */
-  outputDebounce?: {
-    reset(): void
-    dispose(): void
-    /** The client has drawn console output up to this `total` of the current connection. */
-    taken(total: unknown): void
-  }
-  /** ms timestamp of the last client `session:resize`. A visible KaminIDE
-   *  console heartbeats a resize every ~5s; silence ⇒ nobody's watching this
-   *  console. Used by the opt-in idle-console PTY shrink. */
+  outputDebounce?: OutputDebounce
+  /** Time (ms) of the last client `session:resize`: a shown console sends one every ~5 s. */
   lastResizeAt: number
   /** The PTY is held at the tiny idle-console size (opt-in shrink) until a real client resize. */
   consoleShrunk: boolean

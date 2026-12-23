@@ -94,3 +94,19 @@ it('defers a binary file to ripgrep even for a literal match before the NUL', ()
   fs.writeFileSync(file, 'é\n\0')
   expect(search(file, { outputMode: 'files_with_matches' })).toBeNull()
 })
+
+it('leaves a line that would hold the search for seconds to ripgrep', () => {
+  const file = path.join(dir, 'packed.js')
+  fs.writeFileSync(file, 'short c\n' + 'ab'.repeat(3000) + '\nabc')
+  const wide = { bytes: 100_000, entries: 100, deadline: Infinity }
+  const run = (pattern: string, caseInsensitive = false) => localGrep({
+    pattern, searchPath: file, outputMode: 'content', globs: [], vcsDirectories: [],
+    caseInsensitive, showLineNumbers: true, multiline: false, maxColumns: 500,
+  }, wide)
+  expect(run('a.*b.*c')).toBeNull()
+  expect(run('a{2,}.*c')).toBeNull()
+  // One open repetition and a plain word stay cheap on this length.
+  expect(run('b.*c')?.stdout).toBe('3:abc\n')
+  expect(run('[.*+]\\*C', true)?.stdout).toBe('')
+  expect(run('SHORT', true)?.stdout).toBe('1:short c\n')
+})

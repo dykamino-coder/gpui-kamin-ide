@@ -20,9 +20,9 @@ vi.mock('./state-persistence', () => ({
   getMcpStore: () => ({ get: () => [], set: () => {} }),
   loadToolSchemaCache: () => hoisted.cache,
   saveToolSchemaCache: vi.fn(),
-  mutateClaudeJson: vi.fn(async () => {}),
-  configToClaudeJsonEntry: (c: unknown) => c,
 }))
+vi.mock('./claude-json', () => ({ saveEntry: vi.fn(async () => {}), removeEntry: vi.fn(async () => {}), mutateClaudeJson: vi.fn(async () => {}), configToClaudeJsonEntry: (c: unknown) => c }))
+vi.mock('./switched-off', () => ({ SwitchedOff: class { has() { return false } set() {} } }))
 vi.mock('./oauth-store', () => ({ migrateLegacyStore: () => 0, deleteTokens: vi.fn(), loadTokens: () => null }))
 vi.mock('../hooks/emit-bridge-event', () => ({ emitBridgeHookEvent: vi.fn() }))
 vi.mock('./discovery', () => ({
