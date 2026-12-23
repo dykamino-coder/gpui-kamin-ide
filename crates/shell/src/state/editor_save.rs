@@ -3,7 +3,7 @@
 use crate::events::TreeEvent;
 use crate::file_names::basename_of;
 use crate::host_link::ShellEvent;
-use crate::state::fs_ops::restore_from_trash;
+use crate::state::fs_ops::{rename_new, restore_from_trash};
 use crate::state::model::RootView;
 use gpui::{Context, Window};
 impl RootView {
@@ -125,14 +125,14 @@ impl RootView {
                 FsUndo::Create(p) => trash::delete(&p)
                     .map(|_| format!("Removed {}", basename_of(&p)))
                     .map_err(|e| e.to_string()),
-                FsUndo::Rename { from, to } => std::fs::rename(&to, &from)
+                FsUndo::Rename { from, to } => rename_new(to.as_ref(), from.as_ref())
                     .map(|_| format!("Renamed back to {}", basename_of(&from)))
                     .map_err(|e| e.to_string()),
                 FsUndo::Delete(p) => {
                     restore_from_trash(&p).map(|_| format!("Restored {}", basename_of(&p)))
                 }
                 FsUndo::Paste { dst, cut_src } => match cut_src {
-                    Some(src) => std::fs::rename(&dst, &src)
+                    Some(src) => rename_new(dst.as_ref(), src.as_ref())
                         .map(|_| format!("Moved back {}", basename_of(&src)))
                         .map_err(|e| e.to_string()),
                     None => trash::delete(&dst)
