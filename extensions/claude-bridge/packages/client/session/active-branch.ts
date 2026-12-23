@@ -1,4 +1,4 @@
-import { isMainChatUserEntry, type TranscriptUserRow } from './transcript-roles.js'
+import { isMainChatUserEntry, isSubagentRecord, type TranscriptUserRow } from './transcript-roles.js'
 
 export interface BranchRow extends TranscriptUserRow {
   uuid?: string
@@ -62,7 +62,8 @@ function abandonedBranches(
     if (e.__streaming !== undefined || typeof e.uuid !== 'string' || !byUuid.has(e.uuid)) return
     const p = e.parentUuid ?? ''
     if (isMainChatUserEntry(e)) add(promptsByParent, p, e.uuid)
-    if (!e.isSidechain && (e.type === 'user' || e.type === 'assistant')) leaf = e
+    // A helper may finish on an abandoned branch after the user rewound.
+    if ((e.type === 'user' || e.type === 'assistant') && !isSubagentRecord(e)) leaf = e
   })
   if (!leaf) return out
   // Most chats have no rewinds. Build descendant lists only for an actual fork.

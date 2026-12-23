@@ -148,7 +148,8 @@ if (target !== 'http://127.0.0.1:9/health' || unset.ok) throw new Error('http en
 // So does ./transcript, the wire model @kamin/bridge-contracts re-exports.
 writeFileSync(
   path.join(consumer, 'src', 'transcript-probe.ts'),
-  `import { activeBranchIds, isMainChatUserEntry, AgentHistoryIndex, MessageDisplay, orderEntries, lineEngine, appendStreamingText, mergeSubmissionRows, pendingSubmissionRows, type PendingSubmission, type JsonlEntry } from '@kamin/bridge-client/transcript'
+  `import { conversationRecordKind, ConversationMessageCounter, countConversationMessages, isSubagentRecord } from '@kamin/bridge-client/transcript'
+import { activeBranchIds, isMainChatUserEntry, AgentHistoryIndex, MessageDisplay, orderEntries, lineEngine, appendStreamingText, mergeSubmissionRows, pendingSubmissionRows, type PendingSubmission, type JsonlEntry } from '@kamin/bridge-client/transcript'
 import { AGENT_ENGINES, WIRE, agreeWire, type ClientMessage } from '@kamin/bridge-client/protocol'
 const channel: ClientMessage['type'] = 'session:interrupt'
 if (!channel || !AGENT_ENGINES.includes('codex') || !agreeWire('session', WIRE.session).ok) throw new Error('session protocol')
@@ -158,6 +159,12 @@ const record: JsonlEntry = { type: 'assistant', uuid: 'a', parentUuid: 'q', engi
   message: { content: [{ type: 'tool_use', name: 'Agent', id: 'call', input: {} }] } }
 const rows = orderEntries<JsonlEntry>([record, { type: 'user', uuid: 'q' }])
 if (!activeBranchIds(rows)?.has('q') || rows.filter(isMainChatUserEntry).length !== 1) throw new Error('transcript branch')
+const child: JsonlEntry = { type: 'assistant', agentId: 'helper', uuid: 'agent', message: { content: 'Child' } }
+const prompt: JsonlEntry = { type: 'user', uuid: 'prompt', message: { content: 'Question' } }
+const counter = new ConversationMessageCounter()
+if (!isSubagentRecord(child) || conversationRecordKind(child) !== 'teammate') throw new Error('child delivery')
+if (counter.add(prompt) !== 1 || ConversationMessageCounter.resume(counter.checkpoint()).add(prompt) !== 0 ||
+    countConversationMessages([prompt, record, child, prompt]) !== 1) throw new Error('message counts')
 const view = new MessageDisplay()
 const shown = { uuid: 'r', type: 'assistant', message: { content: [{ type: 'text', text: 'stored' }] } }
 view.set('tab', 'r', 'rendered')
