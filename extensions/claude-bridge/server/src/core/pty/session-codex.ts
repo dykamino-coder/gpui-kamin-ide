@@ -1,6 +1,6 @@
 import { firstPrompt } from './codex-resume-first-prompt'
 import { startupStep } from './session-startup'
-import { interruptCodexInput, showCodexStatus } from './codex-local-status'
+import { interruptCodexInput, showCodexStatus, interruptOrLog } from './codex-local-status'
 import { sessionPolicyChanged } from './session-policy'
 import { CodexUploads } from '../codex/prompt-input'
 import { workspaceAttachments } from './conversation-media'
@@ -430,7 +430,7 @@ export async function createCodexSession(
   let binding!: CodexSessionBinding
   const vpty = new VirtualPty(
     {
-      interrupt: () => void binding.agent.interrupt().catch(() => undefined),
+      interrupt: () => interruptOrLog(() => binding.agent.interrupt()),
       stop: async () => {
         await binding.stop('session destroyed')
         return 0
