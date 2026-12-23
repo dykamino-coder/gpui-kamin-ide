@@ -50,7 +50,7 @@ export function wildcardMatches(rule: string, value: string, ignoreCase = false,
 }
 
 /** `npm run:*` — the legacy prefix form of a shell rule. */
-function legacyPrefix(rule: string): string | null {
+export function legacyPrefix(rule: string): string | null {
   return rule.match(/^(.+):\*$/)?.[1] ?? null
 }
 
@@ -192,25 +192,6 @@ export function simpleShellCommands(command: string, home?: string): string[] | 
     out.push(kept.join(' '))
   }
   return out
-}
-
-/** The CLI's Bash rule: the rule accepts the call when it accepts any simple
- *  command, also behind `xargs`. */
-export function bashRuleMatches(rule: string, command: string, home?: string): boolean {
-  const commands = simpleShellCommands(command, home)
-  if (commands === null || commands.length === 0) return true
-  const prefix = legacyPrefix(rule)
-  return commands.some((candidate) => {
-    if (prefix !== null) {
-      return (
-        candidate === prefix ||
-        candidate.startsWith(`${prefix} `) ||
-        candidate === `xargs ${prefix}` ||
-        candidate.startsWith(`xargs ${prefix} `)
-      )
-    }
-    return wildcardMatches(rule, candidate, false, true) || wildcardMatches(`xargs ${rule}`, candidate, false, true)
-  })
 }
 
 /** Find a group's end without treating quoted delimiters as syntax. */
