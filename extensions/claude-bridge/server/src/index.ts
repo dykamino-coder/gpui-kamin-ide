@@ -177,16 +177,9 @@ async function startup(): Promise<void> {
     console.warn(`[bridge] db-maintenance unavailable: ${e instanceof Error ? e.message : e}`)
   }
 
-  // Pin the global ~/.claude/CLAUDE.md to the bridge default so even non-PTY
-  // CLI invocations (slash commands, /init) see the right "you're in a
-  // container, tools are remote" preamble instead of stale per-tenant content
-  // left over by older bridge builds.
-  try {
-    const { ensureGlobalBridgeClaudeMd } = await import('./core/pty/session-settings')
-    ensureGlobalBridgeClaudeMd()
-  } catch (e) {
-    console.warn(`[bridge] global CLAUDE.md init failed: ${e instanceof Error ? e.message : e}`)
-  }
+  // The user's own ~/.claude/CLAUDE.md stays as it is; only text an older Bridge wrote there goes.
+  const { removeBridgeGlobalClaudeMd } = await import('./core/pty/global-claude-md')
+  removeBridgeGlobalClaudeMd()
 
   const base = `http://${config.host}:${config.port}`
   console.log(`[bridge] Server running at ${base}`)
