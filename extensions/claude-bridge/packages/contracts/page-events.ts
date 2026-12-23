@@ -18,6 +18,7 @@ export const EVENT = {
   onLogsCleared: 'logs:cleared',
   onConnectionStateChange: 'connection-state-changed',
   onOutput: 'pty-output',
+  onOutputMissed: 'pty-missed',
   onExit: 'pty-exit',
   onPermissionRequest: 'permission-request',
   onPermissionResolved: 'permission-resolved',

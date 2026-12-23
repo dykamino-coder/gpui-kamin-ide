@@ -116,6 +116,7 @@ export { ConversationDeletion, DELETION_TIMEOUT_MS, type DeletionResult } from '
 export { McpResultOutbox, MCP_RESULT_LIMITS, utf8Length, type McpResultDiagnostic, type McpResultOptions } from './session/mcp-results.js'
 // Small per-tab state both clients run.
 export * from './host/session-idle-tracker.js'
+export * from './host/tab-console.js'
 export * from './host/terminal-drawn-relay.js'
 export * from './host/frame-identity.js'
 export * from './session/segment-index-cache.js'

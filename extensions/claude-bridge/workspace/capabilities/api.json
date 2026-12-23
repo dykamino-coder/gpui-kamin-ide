@@ -22,6 +22,17 @@
     }
   },
   {
+    "id": "api:attachConsole",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "send:pty-attach"
+    ],
+    "sources": {
+      "packages/contracts/api-chat.ts": 1
+    }
+  },
+  {
     "id": "api:browseMarketplace",
     "status": "supported-in-browser-host",
     "provider": "routes",
@@ -1768,6 +1779,17 @@
     "provider": "routes",
     "routes": [
       "event:pty-output"
+    ],
+    "sources": {
+      "packages/contracts/api-chat.ts": 1
+    }
+  },
+  {
+    "id": "api:onOutputMissed",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "event:pty-missed"
     ],
     "sources": {
       "packages/contracts/api-chat.ts": 1

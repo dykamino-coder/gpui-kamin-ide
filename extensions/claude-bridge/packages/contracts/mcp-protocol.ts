@@ -75,7 +75,7 @@ export type ServerMessage =
       type: 'session:created'
       /** The session wire both sides speak (the client's WIRE.session or lower); absent: 1. */
       wire?: number
-      sessionEndProtocol?: 1
+      sessionEndProtocol?: 1; consoleReplay?: 1 // the server answers session:console-request
       /** Newest submission format the server reads. */
       submissionWire?: number
       /** Elicitation relay version the server speaks (CLIENT_ELICITATION_FEATURE). */
@@ -100,7 +100,7 @@ export type ServerMessage =
   | {
       type: 'session:started'
       wire?: number
-      sessionEndProtocol?: 1
+      sessionEndProtocol?: 1; consoleReplay?: 1
       submissionWire?: number
       clientElicitation?: number
       inputBytes?: number
@@ -120,7 +120,7 @@ export type ServerMessage =
       type: 'codex:auth'
       sessionId?: string
     } & CodexAccountInfo)
-  | { type: 'session:output'; sessionId?: string; data: string; total?: number }
+  | { type: 'session:output'; sessionId?: string; data: string; total?: number; screen?: 'reconnect' | 'asked' }
   | { type: 'session:closing'; sessionId: string }
   | { type: 'session:closed'; sessionId: string; outcome: 'success' | 'error' | 'unacknowledged' }
   | { type: 'session:exit'; code: number; sessionId: string }

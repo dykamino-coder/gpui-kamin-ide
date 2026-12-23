@@ -23,7 +23,7 @@ export async function connectWs(ctx: TransportContext, id: string): Promise<void
     for (const [k, v] of Object.entries(state.config.headers)) headers[k] = resolveEnvVars(v)
   }
   if (state.config.oauth) {
-    const tokens = loadTokens(id)
+    const tokens = loadTokens(url)
     if (tokens) headers['Authorization'] = `Bearer ${tokens.access_token}`
   }
 

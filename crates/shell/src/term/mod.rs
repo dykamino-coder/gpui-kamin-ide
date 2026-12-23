@@ -1,26 +1,28 @@
 //! Нативный терминал (Zed-путь): portable-pty (ConPTY) + alacritty_terminal
 //! (VTE-парсер + grid). PTY локальный — не зависит от kamin-host (в оригинале
-//! node-pty так же локален). Рендер — построчный текст из grid (v1 без
-//! пер-ячеечных цветов), ввод — key events → байты в writer.
+//! node-pty так же локален). Снимок экрана — `screen`, ввод — `keys`, `paste`
+//! и `mouse`; рисует холст `ui/term_canvas.rs`.
 
 pub mod colors;
 mod io;
 pub mod keys;
+pub mod link;
+pub mod mouse;
+mod paste;
 pub mod profiles;
+mod proxy;
+pub mod screen;
 pub mod spawn;
 
-use crate::events::TermEvent;
-pub use crate::term::colors::color_u32;
-pub use crate::term::keys::keystroke_bytes;
 pub use crate::term::profiles::{ShellProfile, profile_by_id, profiles};
+pub(crate) use proxy::Proxy;
 use std::io::Write;
 use std::sync::{Arc, Mutex};
 
-use alacritty_terminal::event::{Event, EventListener};
-use alacritty_terminal::term::Term;
-use smol::channel::Sender;
-
-use crate::host_link::ShellEvent;
+use alacritty_terminal::grid::Scroll;
+use alacritty_terminal::index::{Column, Line, Point, Side};
+use alacritty_terminal::selection::{Selection, SelectionType};
+use alacritty_terminal::term::{Term, TermMode};
 
 /// Размеры терминала (для Term::new + resize).
 #[derive(Clone, Copy)]
@@ -41,104 +43,131 @@ impl alacritty_terminal::grid::Dimensions for Dims {
     }
 }
 
-/// Прокси событий alacritty: PtyWrite (ответы терминала — DSR/CPR, без них
-/// PSReadLine ВИСНЕТ в ожидании) → обратно в PTY; остальное → notify UI.
-#[derive(Clone)]
-pub struct Proxy {
-    pub(crate) tx: Sender<ShellEvent>,
-    pub(crate) writer: Arc<Mutex<Box<dyn Write + Send>>>,
-}
-
-impl EventListener for Proxy {
-    fn send_event(&self, event: Event) {
-        if let Event::PtyWrite(text) = &event {
-            io::report("reply", io::write(&self.writer, text.as_bytes()));
-        }
-        let _ = self.tx.try_send(ShellEvent::Term(TermEvent::TermWakeup));
-    }
-}
-
 /// Живой терминал: grid под мьютексом + writer в PTY.
 pub struct TermSession {
+    /// Имя для событий процесса: индекс таба к их приходу мог сдвинуться.
+    pub id: u64,
     pub term: Arc<Mutex<Term<Proxy>>>,
     pub(crate) writer: Arc<Mutex<Box<dyn Write + Send>>>,
     pub(crate) master: Box<dyn portable_pty::MasterPty + Send>,
-    /// Держим ребёнка (drop мог бы прибить процесс).
-    pub(crate) child: Box<dyn portable_pty::Child + Send + Sync>,
+    pub(crate) killer: Box<dyn portable_pty::ChildKiller + Send + Sync>,
+    pub(crate) shared: Arc<proxy::Shared>,
     pub cols: u16,
     pub rows: u16,
-    pub title: String,
+    pub profile: ShellProfile,
+    pub cwd: Option<String>,
+    pub(crate) started: std::time::Instant,
+    /// Код завершения шелла; `None` — работает.
+    pub exit: Option<u32>,
 }
 
 impl TermSession {
-    /// Закрытие таба: прибить шелл (drop Child сам не убивает conhost).
+    /// Закрытие таба: прибить шелл (drop сам не убивает conhost).
     pub fn kill(&mut self) {
-        io::report("kill", self.child.kill());
+        if self.exit.is_none() {
+            io::report("kill", self.killer.kill());
+        }
     }
 
-    /// Пиксель-точка вьюпорта → grid Point (учёт display_offset).
-    fn vp_point(
-        &self,
-        t: &Term<Proxy>,
-        col: usize,
-        row: usize,
-    ) -> alacritty_terminal::index::Point {
-        let offset = t.grid().display_offset() as i32;
-        alacritty_terminal::index::Point::new(
-            alacritty_terminal::index::Line(row.min(self.rows as usize - 1) as i32 - offset),
-            alacritty_terminal::index::Column(col.min(self.cols as usize - 1)),
+    /// Имя таба: заголовок от программы, без него — имя шелла.
+    pub fn title(&self) -> String {
+        self.shared
+            .title()
+            .unwrap_or_else(|| self.profile.label.clone())
+    }
+
+    pub fn mode(&self) -> TermMode {
+        *self.term.lock().unwrap().mode()
+    }
+
+    /// Снимок экрана в цветах темы.
+    pub fn screen(&self, ink: &colors::Ink) -> screen::Screen {
+        self.shared.set_ink(*ink);
+        screen::capture(&self.term.lock().unwrap(), ink)
+    }
+
+    /// Ячейка вьюпорта → точка grid (учёт display_offset).
+    fn point(t: &Term<Proxy>, col: usize, row: usize) -> Point {
+        Point::new(
+            Line(row as i32 - t.grid().display_offset() as i32),
+            Column(col),
         )
     }
 
+    /// Ячейка под точкой, заданной в ячейках от угла сетки.
+    pub fn cell_at(&self, x: f32, y: f32) -> (usize, usize, Side) {
+        screen::cell_at(x, y, self.cols.into(), self.rows.into())
+    }
+
     /// Начало выделения мышью: click_count 2 = слово, 3 = строка.
-    pub fn selection_start(&mut self, col: usize, row: usize, clicks: usize) {
-        use alacritty_terminal::selection::{Selection, SelectionType};
+    pub fn selection_start(&mut self, (col, row, side): (usize, usize, Side), clicks: usize) {
         let ty = match clicks {
             2 => SelectionType::Semantic,
             n if n >= 3 => SelectionType::Lines,
             _ => SelectionType::Simple,
         };
         let mut t = self.term.lock().unwrap();
-        let point = self.vp_point(&t, col, row);
-        t.selection = Some(Selection::new(
-            ty,
-            point,
-            alacritty_terminal::index::Side::Left,
-        ));
+        let point = Self::point(&t, col, row);
+        t.selection = Some(Selection::new(ty, point, side));
     }
 
     /// Расширение выделения при drag.
-    pub fn selection_update(&mut self, col: usize, row: usize) {
+    pub fn selection_update(&mut self, (col, row, side): (usize, usize, Side)) {
         let mut t = self.term.lock().unwrap();
-        let point = self.vp_point(&t, col, row);
+        let point = Self::point(&t, col, row);
         if let Some(sel) = t.selection.as_mut() {
-            sel.update(point, alacritty_terminal::index::Side::Right);
+            sel.update(point, side);
         }
     }
 
+    /// Выделенный текст; простой щелчок ничего не выделяет.
     pub fn selection_text(&self) -> Option<String> {
-        self.term.lock().unwrap().selection_to_string()
-    }
-
-    pub fn has_selection(&self) -> bool {
-        self.term.lock().unwrap().selection.is_some()
+        let text = self.term.lock().unwrap().selection_to_string()?;
+        (!text.is_empty()).then_some(text)
     }
 
     pub fn selection_clear(&mut self) {
         self.term.lock().unwrap().selection = None;
     }
 
-    /// Скроллбэк: delta>0 — вверх (в историю), <0 — вниз.
-    pub fn scroll(&mut self, delta: i32) {
-        self.term
-            .lock()
-            .unwrap()
-            .scroll_display(alacritty_terminal::grid::Scroll::Delta(delta));
+    /// Ссылка в ячейке: OSC 8 или адрес, написанный в тексте.
+    pub fn link_at(&self, col: usize, row: usize) -> Option<String> {
+        let t = self.term.lock().unwrap();
+        link::at(&t, Self::point(&t, col, row))
     }
 
-    /// Ввод: байты в PTY.
+    /// Скроллбэк: `Delta(n)`, n>0 — вверх, в историю.
+    pub fn scroll(&mut self, by: Scroll) {
+        self.term.lock().unwrap().scroll_display(by);
+    }
+
+    /// Байты в PTY без побочных действий (отчёты мыши и фокуса).
     pub fn write(&mut self, bytes: &[u8]) {
-        io::report("write", io::write(&self.writer, bytes));
+        if self.exit.is_none() {
+            io::report("write", io::write(&self.writer, bytes));
+        }
+    }
+
+    /// Ввод пользователя: экран возвращается к концу вывода, выделение гаснет.
+    pub fn input(&mut self, bytes: &[u8]) {
+        {
+            let mut t = self.term.lock().unwrap();
+            t.selection = None;
+            t.scroll_display(Scroll::Bottom);
+        }
+        self.write(bytes);
+    }
+
+    pub fn paste(&mut self, text: &str) {
+        let bracketed = self.mode().contains(TermMode::BRACKETED_PASTE);
+        self.input(&paste::paste_bytes(text, bracketed));
+    }
+
+    /// Программе с режимом 1004 (vim, tmux) сообщается фокус терминала.
+    pub fn report_focus(&mut self, focused: bool) {
+        if self.mode().contains(TermMode::FOCUS_IN_OUT) {
+            self.write(if focused { b"\x1b[I" } else { b"\x1b[O" });
+        }
     }
 
     /// Ресайз по размеру панели (в ячейках).
@@ -150,68 +179,9 @@ impl TermSession {
             Ok(()) => {
                 self.cols = cols;
                 self.rows = rows;
+                self.shared.set_size(cols, rows);
             }
             Err(error) => io::report("resize", Err(error)),
         }
     }
-
-    /// Снять экран как раны (текст, fg, selected) + курсор (col,row); курсор
-    /// None когда вьюпорт отскроллен в историю. fg=None → цвет темы по
-    /// умолчанию. Соседние ячейки одного цвета+селекта склеены в один ран.
-    #[allow(clippy::type_complexity)]
-    pub fn screen_styled(
-        &self,
-    ) -> (
-        Vec<Vec<(String, Option<u32>, bool)>>,
-        Option<(usize, usize)>,
-    ) {
-        let t = self.term.lock().unwrap();
-        let sel_range = t.selection.as_ref().and_then(|s| s.to_range(&t));
-        let grid = t.grid();
-        let offset = grid.display_offset() as i32;
-        let mut rows = Vec::with_capacity(self.rows as usize);
-        for row in 0..self.rows as i32 {
-            // Line<0 — скроллбэк-история над экраном
-            let line = alacritty_terminal::index::Line(row - offset);
-            let mut runs: Vec<(String, Option<u32>, bool)> = Vec::new();
-            for col in 0..self.cols as usize {
-                let column = alacritty_terminal::index::Column(col);
-                let cell = &grid[line][column];
-                let fg = color_u32(cell.fg);
-                let sel = sel_range.is_some_and(|r| {
-                    r.contains(alacritty_terminal::index::Point::new(line, column))
-                });
-                match runs.last_mut() {
-                    Some((text, run_fg, run_sel)) if *run_fg == fg && *run_sel == sel => {
-                        text.push(cell.c)
-                    }
-                    _ => runs.push((cell.c.to_string(), fg, sel)),
-                }
-            }
-            // Хвостовые пробельные НЕселектированные раны — долой
-            while runs
-                .last()
-                .is_some_and(|(t, _, sel)| !sel && t.trim().is_empty())
-            {
-                runs.pop();
-            }
-            if let Some((text, _, sel)) = runs.last_mut()
-                && !*sel
-            {
-                while text.ends_with(' ') {
-                    text.pop();
-                }
-            }
-            rows.push(runs);
-        }
-        let cur = grid.cursor.point;
-        let cursor = (offset == 0).then_some((cur.column.0, cur.line.0 as usize));
-        (rows, cursor)
-    }
 }
-
-/// ANSI 16 — палитра терминала VS Code Dark (как xterm в оригинале).
-pub(crate) const ANSI16: [u32; 16] = [
-    0x000000ff, 0xcd3131ff, 0x0dbc79ff, 0xe5e510ff, 0x2472c8ff, 0xbc3fbcff, 0x11a8cdff, 0xe5e5e5ff,
-    0x666666ff, 0xf14c4cff, 0x23d18bff, 0xf5f543ff, 0x3b8eeaff, 0xd670d6ff, 0x29b8dbff, 0xffffffff,
-];
