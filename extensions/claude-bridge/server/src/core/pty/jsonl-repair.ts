@@ -7,7 +7,8 @@
 // Only the CLI's own `<synthetic>` placeholders are removed. An answer whose id
 // is not `msg_…` is still an answer (a gateway's, or an earlier import): it gets
 // an id the API accepts. A log that holds another engine's records is Bridge's
-// own, addressed by byte offsets, and is never rewritten here.
+// own: it keeps every record, and only a picture in the other engine's form,
+// which the API refuses, is put in Claude's.
 
 import { createHash } from 'node:crypto'
 import fsp from 'fs/promises'
@@ -21,6 +22,7 @@ import {
   isCompletedRealAssistant,
   isForeign,
   isInterruptedRealAssistant,
+  withClaudeImages,
   type Entry,
 } from './jsonl-repair-rows'
 
@@ -136,8 +138,27 @@ export async function analyseWindow(buf: Buffer, winStart: number, canGrow = tru
   const droppedParent = new Map<string, string | null>()
   let lastKeptUuid: string | null = null
   const rawText = (l: Line): string => buf.toString('utf8', l.start - winStart, l.end - winStart)
+  const rewrite = (changeStart: number, stats: JsonlRepairStats, truncateFrom: number | null = null): Plan => {
+    const parts: Buffer[] = []
+    for (const l of lines) {
+      if (l.start < changeStart || l.drop) continue
+      if (truncateFrom !== null && l.start >= truncateFrom) break
+      if (l.rewritten !== null) parts.push(Buffer.from(l.rewritten + '\n', 'utf8'))
+      else {
+        const raw = buf.subarray(l.start - winStart, l.end - winStart)
+        parts.push(raw)
+        if (raw[raw.length - 1] !== 0x0a) parts.push(Buffer.from('\n'))
+      }
+    }
+    return { changeStart, replacement: Buffer.concat(parts), stats }
+  }
 
-  if (lines.some((l) => isForeign(l.obj))) return null
+  if (lines.some((l) => isForeign(l.obj))) {
+    if (canGrow) return 'grow' // an earlier picture is refused as well
+    for (const l of lines) l.rewritten = l.obj && withClaudeImages(l.obj)
+    const first = lines.find((l) => l.rewritten !== null)
+    return first ? rewrite(first.start, { ...NO_REPAIR, repaired: true }) : null
+  }
 
   let renamedIds = false
   for (const l of lines) {
@@ -238,22 +259,11 @@ export async function analyseWindow(buf: Buffer, winStart: number, canGrow = tru
     }
   }
   if (truncateFrom !== null) changeStart = Math.min(changeStart, truncateFrom)
-  const parts: Buffer[] = []
-  for (const l of lines) {
-    if (l.start < changeStart || l.drop) continue
-    if (truncateFrom !== null && l.start >= truncateFrom) break
-    if (l.rewritten !== null) parts.push(Buffer.from(l.rewritten + '\n', 'utf8'))
-    else {
-      const raw = buf.subarray(l.start - winStart, l.end - winStart)
-      parts.push(raw)
-      if (raw[raw.length - 1] !== 0x0a) parts.push(Buffer.from('\n'))
-    }
-  }
-  return {
+  return rewrite(
     changeStart,
-    replacement: Buffer.concat(parts),
-    stats: { repaired: true, droppedUnparseable, droppedSynthetic, relinkedParents, truncatedTail },
-  }
+    { repaired: true, droppedUnparseable, droppedSynthetic, relinkedParents, truncatedTail },
+    truncateFrom,
+  )
 }
 
 async function applyPlan(

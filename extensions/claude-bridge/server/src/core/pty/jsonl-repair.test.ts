@@ -119,6 +119,29 @@ describe('repairJsonlTail', () => {
     expect(readdirSync(dir)).toEqual(['c.jsonl'])
   })
 
+  it("puts another engine's pictures in the form Claude accepts and keeps every record", async () => {
+    const picture = { type: 'image', source: { type: 'url', url: 'data:image/png;base64,iVBORw0KGgo=' } }
+    const accepted = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'iVBORw0KGgo=' } }
+    const row = (uuid: string, type: string, content: unknown, engine = 'codex') => ({
+      type,
+      engine,
+      uuid,
+      parentUuid: 'p9',
+      message: { role: type, id: `exec-${uuid}`, content },
+    })
+    const call = row('c', 'assistant', [{ type: 'tool_use', id: 'exec-1', name: 'Shot', input: {} }])
+    const result = (image: unknown) =>
+      row('r', 'user', [{ type: 'tool_result', tool_use_id: 'exec-1', content: [image] }])
+    const asked = (image: unknown) => row('q', 'user', [{ type: 'text', text: 'look' }, image])
+    const log = (image: unknown) =>
+      prefix(10) + line(asked(image)) + line(call) + line(result(image)) + synthetic('s', 'r')
+    const { file } = setup(log(picture))
+    // The pictures lie before the first window.
+    expect((await repairJsonlTail(file, { windowBytes: 256 })).repaired).toBe(true)
+    expect(readFileSync(file, 'utf8')).toBe(log(accepted))
+    expect((await repairJsonlTail(file)).repaired).toBe(false)
+  })
+
   it('truncates a broken assistant tail back to the last completed turn', async () => {
     const head = prefix(10)
     const { file } = setup(head + user('u1', 'p9') + interrupted('a1', 'u1') + user('u2', 'a1'))
