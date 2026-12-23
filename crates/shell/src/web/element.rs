@@ -18,14 +18,14 @@ pub fn web_view(id: impl Into<String>, radius: f32) -> impl IntoElement {
                 let w = f32::from(bounds.size.width).round() as i32;
                 let h = f32::from(bounds.size.height).round() as i32;
                 super::browsers::resize(id, w, h, window.scale_factor());
-                bounds
+                window.insert_hitbox(bounds, gpui::HitboxBehavior::Normal)
             }
         },
         {
             let id = id.clone();
-            move |bounds: Bounds<Pixels>, _prepaint, window, _cx| {
-                let id = id.as_str();
-                super::element_paint::paint(id, radius, bounds, window);
+            move |bounds: Bounds<Pixels>, hitbox, window, _cx| {
+                super::element_paint::paint(&id, radius, bounds, window);
+                super::pointer::track(id, hitbox, window);
             }
         },
     )
@@ -40,122 +40,16 @@ pub fn web_view(id: impl Into<String>, radius: f32) -> impl IntoElement {
         .when_some(fh, |el, fh| el.track_focus(&fh))
         .cursor(super::cursors::style(&id))
         .child(frame)
-        .on_mouse_move({
+        .on_any_mouse_down({
             let id = id.clone();
-            move |ev: &gpui::MouseMoveEvent, window, cx| {
-                let id = id.as_str();
-                if cx.has_active_drag() {
-                    return;
+            move |ev: &gpui::MouseDownEvent, window, cx| {
+                if ev.button == gpui::MouseButton::Left {
+                    if let Some(fh) = &fh_click {
+                        window.focus(fh, cx);
+                    }
+                    super::focus::focus_view(&id);
                 }
-                let (x, y) = local(ev.position, id);
-                super::input::mouse_move(
-                    id,
-                    x,
-                    y,
-                    super::input::modifiers(&ev.modifiers, ev.pressed_button),
-                    false,
-                );
-                let _ = window;
-            }
-        })
-        .on_mouse_down(gpui::MouseButton::Left, {
-            let id = id.clone();
-            move |ev: &gpui::MouseDownEvent, _w, _cx| {
-                let id = id.as_str();
-                let (x, y) = local(ev.position, id);
-                if let Some(fh) = &fh_click {
-                    _w.focus(fh, _cx);
-                }
-                super::focus::focus_view(id);
-                super::input::click(
-                    id,
-                    x,
-                    y,
-                    ev.button,
-                    false,
-                    ev.click_count as i32,
-                    super::input::modifiers(&ev.modifiers, Some(ev.button)),
-                );
-            }
-        })
-        .on_mouse_up(gpui::MouseButton::Left, {
-            let id = id.clone();
-            move |ev: &gpui::MouseUpEvent, _w, _cx| {
-                let id = id.as_str();
-                let (x, y) = local(ev.position, id);
-                super::input::click(
-                    id,
-                    x,
-                    y,
-                    ev.button,
-                    true,
-                    ev.click_count as i32,
-                    super::input::modifiers(&ev.modifiers, None),
-                );
-            }
-        })
-        .on_mouse_down(gpui::MouseButton::Right, {
-            let id = id.clone();
-            move |ev: &gpui::MouseDownEvent, _w, _cx| {
-                let id = id.as_str();
-                let (x, y) = local(ev.position, id);
-                super::input::click(
-                    id,
-                    x,
-                    y,
-                    ev.button,
-                    false,
-                    ev.click_count as i32,
-                    super::input::modifiers(&ev.modifiers, Some(ev.button)),
-                );
-            }
-        })
-        .on_mouse_up(gpui::MouseButton::Right, {
-            let id = id.clone();
-            move |ev: &gpui::MouseUpEvent, _w, _cx| {
-                let id = id.as_str();
-                let (x, y) = local(ev.position, id);
-                super::input::click(
-                    id,
-                    x,
-                    y,
-                    ev.button,
-                    true,
-                    ev.click_count as i32,
-                    super::input::modifiers(&ev.modifiers, None),
-                );
-            }
-        })
-        .on_mouse_down(gpui::MouseButton::Middle, {
-            let id = id.clone();
-            move |ev: &gpui::MouseDownEvent, _w, _cx| {
-                let id = id.as_str();
-                let (x, y) = local(ev.position, id);
-                super::input::click(
-                    id,
-                    x,
-                    y,
-                    ev.button,
-                    false,
-                    ev.click_count as i32,
-                    super::input::modifiers(&ev.modifiers, Some(ev.button)),
-                );
-            }
-        })
-        .on_mouse_up(gpui::MouseButton::Middle, {
-            let id = id.clone();
-            move |ev: &gpui::MouseUpEvent, _w, _cx| {
-                let id = id.as_str();
-                let (x, y) = local(ev.position, id);
-                super::input::click(
-                    id,
-                    x,
-                    y,
-                    ev.button,
-                    true,
-                    ev.click_count as i32,
-                    super::input::modifiers(&ev.modifiers, None),
-                );
+                super::pointer::pressed(&id, ev);
             }
         })
         .on_key_down({
@@ -173,7 +67,7 @@ pub fn web_view(id: impl Into<String>, radius: f32) -> impl IntoElement {
                 if ks.modifiers.control && ks.modifiers.shift && ks.key == "p" {
                     return;
                 }
-                super::input::key(id, ks, false);
+                super::keyboard::key(id, ks, false);
                 cx.stop_propagation();
             }
         })
@@ -181,7 +75,7 @@ pub fn web_view(id: impl Into<String>, radius: f32) -> impl IntoElement {
             let id = id.clone();
             move |ev: &gpui::KeyUpEvent, _w, cx| {
                 let id = id.as_str();
-                super::input::key(id, &ev.keystroke, true);
+                super::keyboard::key(id, &ev.keystroke, true);
                 cx.stop_propagation();
             }
         })
