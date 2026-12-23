@@ -1,7 +1,7 @@
 // The plugins whose hooks wait for the user's approval. A waiting hook never
 // runs (host sync filterApprovedHooks), so it must never be silently absent:
-// the chat page opens the review for every waiting plugin, one after another,
-// and names them once in a toast; the Compatibility view marks their hooks
+// the chat page opens the review for every waiting plugin, one after another, or
+// names them once in a notice while it is not on screen; the Compatibility view marks their hooks
 // and asks for one plugin's review by name. Nothing of this goes to the model.
 import { signal } from '@preact/signals'
 import { useEffect, useRef, useState } from 'preact/hooks'
@@ -31,7 +31,7 @@ export function waitingHooks(pending: PendingApproval | undefined): PendingAppro
 
 let announced = false
 
-/** At the session's start: one notice naming every plugin whose hooks wait. */
+/** When the session starts with the chat not on screen: one notice naming every plugin whose hooks wait. */
 export function announceWaitingHooks(items: PendingApproval[]): void {
   const plugins = items.filter(item => waitingHooks(item).length > 0).map(item => item.pluginId)
   if (announced || plugins.length === 0) return
@@ -57,7 +57,8 @@ export function useHookApprovalQueue(requestedOnly = false) {
     arrived.current.clear()
     const items = await bridge.hooksListPendingPluginApprovals()
     if (!latest()) return
-    if (!requestedOnly) announceWaitingHooks(items)
+    // A page on screen opens the review itself; the notice is for one that is not.
+    if (!requestedOnly && document.hidden) announceWaitingHooks(items)
     setQueue((current) => {
       const kept = current.flatMap((item) => {
         const now = items.find(({ pluginId }) => pluginId === item.pluginId)

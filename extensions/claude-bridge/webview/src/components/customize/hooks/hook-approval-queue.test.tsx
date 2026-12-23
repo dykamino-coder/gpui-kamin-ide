@@ -49,15 +49,27 @@ async function settle(): Promise<void> {
 const title = () => container.querySelector('#plugin-hook-approval-title')?.textContent ?? null
 const button = (text: string) => Array.from(container.querySelectorAll('button')).find(b => b.textContent?.trim() === text)!
 
-it('names every waiting plugin once at the start, then reviews each in turn', async () => {
+it('opens the review without a notice that says the same', async () => {
   const { PluginHookApprovalModal } = await import('./PluginHookApprovalModal')
   act(() => { render(<PluginHookApprovalModal />, container) })
   await settle()
+  expect(title()).toBe('Allow hooks from t188cx@t188local?')
+  expect(toasts.showToast).not.toHaveBeenCalled()
+})
+
+it('names every waiting plugin once while the chat is not on screen, then reviews each in turn', async () => {
+  const { PluginHookApprovalModal } = await import('./PluginHookApprovalModal')
+  showPage(false)
+  act(() => { render(<PluginHookApprovalModal />, container) })
+  await settle()
+  expect(title()).toBeNull()
   expect(toasts.showToast).toHaveBeenCalledOnce()
   expect(toasts.showToast.mock.calls[0]![0]).toMatchObject({
     title: "2 plugins' hooks wait for your approval",
     message: 't188cx@t188local, t188ok@t188local: their hooks do not run until you allow them.',
   })
+  await act(async () => { showPage(true) })
+  await settle()
   expect(title()).toBe('Allow hooks from t188cx@t188local?')
   await act(async () => { button('Reject all').click() })
   await settle()

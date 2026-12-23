@@ -140,7 +140,9 @@ test('a Claude retry releases the live line on new output, waiting and the next 
   const busy = () => send({ type: 'streaming:status', code: 429, retryAfterMs: 60000 })
   const line = page.locator('[data-live-turn] [role=status]')
   send({ type: 'jsonl:status', status: 'watching', replayComplete: true })
-  send({ type: 'jsonl:entries', entries: [{ type: 'user', uuid: 'q1', message: { role: 'user', content: 'Check progress' } }] })
+  // A row of the journal has a position: without one, a row that arrives after
+  // the answer has started is placed below that answer.
+  send({ type: 'jsonl:entries', entries: [{ type: 'user', uuid: 'q1', _ord: 1, message: { role: 'user', content: 'Check progress' } }] })
   activity(true)
   await line.filter({ hasText: 'Working' }).waitFor()
   const original = await line.elementHandle()
@@ -171,7 +173,11 @@ test('a Claude retry releases the live line on new output, waiting and the next 
   activity(false)
   await line.waitFor({ state: 'detached' })
   await original.dispose()
-  send({ type: 'jsonl:entries', entries: [{ type: 'user', uuid: 'q2', message: { role: 'user', content: 'Next turn' } }] })
+  // The journal closes the live answer before the next question.
+  send({ type: 'jsonl:entries', entries: [
+    { type: 'assistant', uuid: 'a1', _ord: 2, message: { id: 'a', role: 'assistant', content: [{ type: 'text', text: 'Progress resumed' }] } },
+    { type: 'user', uuid: 'q2', _ord: 3, message: { role: 'user', content: 'Next turn' } },
+  ] })
   activity(true)
   await line.filter({ hasText: 'Working' }).waitFor()
   assert.doesNotMatch(await line.textContent(), /retrying|SHOULD_NOT_LEAK/)

@@ -18,13 +18,24 @@ import type { ConnectionConfig } from '../shared/types'
 /** A server that runs a session per conversation until it stops. `lazy`: it knows attachOnly. */
 class Server {
   started: string[] = []
+  asleep: string[] = []
+  sent: Array<[string, string]> = []
   private readonly running = new Map<string, WebSocket>()
+  private readonly opened = new Map<string, WebSocket>()
   private constructor(private readonly wss: WebSocketServer, lazy: boolean) {
     wss.on('connection', socket => socket.on('message', raw => {
       const frame = JSON.parse(String(raw))
       if (frame.type === 'session:ping') return void socket.send(JSON.stringify({ type: 'session:pong' }))
+      if (frame.type === 'session:submitText') return void this.sent.push([[...this.running, ...this.opened].find(([, held]) => held === socket)![0], frame.data])
       if (frame.type !== 'session:resume') return
       const id = frame.conversationId as string
+      if (lazy && frame.startAsleep && !this.running.has(id)) {
+        this.asleep.push(id)
+        this.opened.set(id, socket)
+        const sessionId = `${id}-asleep`
+        socket.send(JSON.stringify({ type: 'session:created', sessionId, cliPending: true }))
+        return void socket.send(JSON.stringify({ type: 'session:activity', sessionId, hookDriven: true, rawTitle: '', isWorking: false, promptReady: true, hibernation: 'asleep' }))
+      }
       if (lazy && frame.attachOnly && !this.running.has(id)) return void socket.send(JSON.stringify({ type: 'session:not-running' }))
       this.started.push(id)
       this.running.set(id, socket)
@@ -117,4 +128,48 @@ it('starts the chat after all when the user came to it while the server was answ
   await expect.poll(() => server.started, { timeout: 15_000 }).toContain('chat-0')
   await settled()
   expect(info('chat-0').dormant).toBeUndefined()
+}, 30_000)
+
+/** The user opens the chat in the sidebar (sessions-bridge.ts). */
+const show = (id: string) => { const tab = info(id).id; tabs.attachDormant(tab, true); tabs.switchTab(tab) }
+
+it('asks for no engine when sleeping chats are opened one after another', async () => {
+  await open(8)
+  await restart()
+  await settled()
+  for (const id of names(7)) {
+    show(id)
+    await expect.poll(() => up(info(id)), { timeout: 5_000 }).toBe(true)
+  }
+  expect(server.started).toEqual(['chat-7'])
+  expect(server.asleep).toEqual(names(7))
+
+  tabs.submitText(info('chat-3').id, 'go on', 'message-1')
+  await expect.poll(() => server.sent, { timeout: 5_000 }).toEqual([['chat-3', 'go on']])
+}, 30_000)
+
+it('starts a chat opened on a server that does not know startAsleep, as before', async () => {
+  await open(3)
+  await restart()
+  await settled()
+  const { port } = server
+  await server.stop()
+  server = await Server.start(port, false)
+  show('chat-0')
+  await expect.poll(() => up(info('chat-0')), { timeout: 5_000 }).toBe(true)
+  expect(server.started).toContain('chat-0')
+  expect((info('chat-0') as { error?: string }).error).toBeUndefined()
+}, 30_000)
+
+it('starts the engine at once when the user acts before the opened chat is connected', async () => {
+  await open(4)
+  await restart()
+  await settled()
+  show('chat-0')
+  tabs.submitText(info('chat-0').id, 'written at once', 'message-1')
+  show('chat-1')
+  tabs.warmSession(info('chat-1').id)
+  await expect.poll(() => [...server.started].sort(), { timeout: 5_000 }).toEqual(['chat-0', 'chat-1', 'chat-3'])
+  await expect.poll(() => server.sent, { timeout: 5_000 }).toEqual([['chat-0', 'written at once']])
+  expect(server.asleep).toEqual([])
 }, 30_000)
