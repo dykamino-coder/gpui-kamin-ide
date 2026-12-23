@@ -1,9 +1,30 @@
 import type { McpTaskStore, TaskRecord } from './mcp-task-store'
-import { personWaitMs } from './mcp-task-record'
-import { OPEN_CARD_CHECK_MS } from './mcp-task-person'
+import type { PtySession } from '../types/pty'
+import { personWaitMs, taskDeadline } from './mcp-task-record'
+import { setPersonWait } from './mcp-task-person'
 import { registeredTimers } from '../utils/registered-timers'
 
 const { clearTimeout, setTimeout } = registeredTimers('core.pty.mcp-task-wait')
+
+/** While a card is open the deadline moves on with the clock: no need to look at it more often. */
+const OPEN_CARD_CHECK_MS = 5_000
+
+/** Nobody can answer a card without its client: a restarted server knows of it only from the record. */
+export async function endLostWait(
+  store: McpTaskStore,
+  task: TaskRecord,
+  session: PtySession | undefined,
+): Promise<TaskRecord> {
+  if (task.person?.since === undefined || session?.ws.readyState === 1) return task
+  return (await store.update(task.owner, task.taskId, (record) => setPersonWait(record, false))) ?? task
+}
+
+/** When the task's deadline is to be looked at next. */
+export function deadlineCheckAt(task: TaskRecord): number {
+  return task.person?.since === undefined
+    ? taskDeadline(task)
+    : Math.max(taskDeadline(task), Date.now() + OPEN_CARD_CHECK_MS)
+}
 
 /** Subscribe before reading: settlement between the read and wait must wake it.
  *  The grace is for the command: time its permission card is open is not in it. */

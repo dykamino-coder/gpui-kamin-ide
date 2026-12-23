@@ -12,8 +12,7 @@ import { traceSent } from './mcp-trace'
 import { McpTaskStore, taskDeadline, taskPending, taskView } from './mcp-task-store'
 import { errorLog } from '../logging'
 import { commandsChanged } from './commands-change'
-import { waitForTask } from './mcp-task-wait'
-import { deadlineCheckAt, endLostWait } from './mcp-task-person'
+import { deadlineCheckAt, endLostWait, waitForTask } from './mcp-task-wait'
 import { registeredTimers } from '../utils/registered-timers'
 
 const { clearTimeout, setTimeout } = registeredTimers('core.pty.mcp-tasks')

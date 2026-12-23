@@ -6,10 +6,7 @@
 import type { PtySession } from '../types/pty'
 import { errorLog } from '../logging'
 import type { McpTaskStore } from './mcp-task-store'
-import { personWaitMs, taskDeadline, type TaskRecord } from './mcp-task-record'
-
-/** While a card is open the deadline moves on with the clock: no need to look at it more often. */
-export const OPEN_CARD_CHECK_MS = 5_000
+import { personWaitMs, type TaskRecord } from './mcp-task-record'
 
 /** The calls and cards each socket reported last: a repeated report costs nothing. */
 const reported = new WeakMap<object, string>()
@@ -18,23 +15,6 @@ const reported = new WeakMap<object, string>()
 export function setPersonWait(task: TaskRecord, open: boolean, now = Date.now()): void | false {
   if (open === (task.person?.since !== undefined)) return false
   task.person = { asked: open || !!task.person?.asked, ms: personWaitMs(task, now), ...(open ? { since: now } : {}) }
-}
-
-/** Nobody can answer a card without its client: a restarted server knows of it only from the record. */
-export async function endLostWait(
-  store: McpTaskStore,
-  task: TaskRecord,
-  session: PtySession | undefined,
-): Promise<TaskRecord> {
-  if (task.person?.since === undefined || session?.ws.readyState === 1) return task
-  return (await store.update(task.owner, task.taskId, (record) => setPersonWait(record, false))) ?? task
-}
-
-/** When the task's deadline is to be looked at next. */
-export function deadlineCheckAt(task: TaskRecord): number {
-  return task.person?.since === undefined
-    ? taskDeadline(task)
-    : Math.max(taskDeadline(task), Date.now() + OPEN_CARD_CHECK_MS)
 }
 
 /**
