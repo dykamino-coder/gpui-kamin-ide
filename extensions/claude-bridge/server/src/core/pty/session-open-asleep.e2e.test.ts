@@ -178,6 +178,14 @@ it('joins a session that runs, and starts a chat whose tool task is not finished
   }
 }, 60_000)
 
+it('opens its own chat for a client that holds the id of a Bridge side file', async () => {
+  const id = await conversation('codex', 'remember the harbour')
+  const chat = await open(`${id}.jsonl.bridge-notices`)
+  await asleep(chat)
+  await chat.entry((e) => e.type === 'user' && text(e) === 'remember the harbour')
+  expect(await chat.next((f) => f.type === 'session:conversation-id')).toMatchObject({ conversationId: id })
+}, 60_000)
+
 it('says that a conversation is gone, as any resume does', async () => {
   const chat = await open('00000000-0000-4000-8000-000000000000')
   await chat.next((f) => f.type === 'session:resume-not-found', 10_000)

@@ -51,7 +51,7 @@ import {
 import { debugLog } from '../logging'
 import { watchActivity, type ActivityWatch } from '../utils/file-activity'
 import { ActivityGroup } from '../utils/activity-group'
-import { projectsDir, slugDirOf } from '../conversation/native-paths'
+import { projectsDir, slugDirOf, transcriptIdOf } from '../conversation/native-paths'
 import { noteAppended } from '../engine/transcript-digest'
 import { bornBefore, parseJsonlLine } from './jsonl-line'
 import { registeredTimers } from '../utils/registered-timers'
@@ -705,7 +705,7 @@ export class JsonlWatcher {
 
     for (const file of files) {
       if (this.stopped) return null
-      if (!file.isFile() || !file.name.endsWith('.jsonl')) continue
+      if (!file.isFile() || !transcriptIdOf(file.name)) continue
       const filePath = path.join(dir, file.name)
       try {
         const stat = await fsp.stat(filePath)

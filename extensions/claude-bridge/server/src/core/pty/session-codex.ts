@@ -55,7 +55,7 @@ import type { EngineContextFact } from '@kamin/bridge-contracts/engine-accountin
 import { debugLog, warnLog } from '../logging'
 import { noteAppended } from '../engine/transcript-digest'
 import { lifecycleLog } from '../logging/lifecycle'
-import { projectsDir as cliProjectsDir, transcriptPathOf } from '../conversation/native-paths'
+import { projectsDir as cliProjectsDir, transcriptIdOf, transcriptPathOf } from '../conversation/native-paths'
 import { holdMcpEndpoint, mcpIdentity } from './mcp-tasks'
 import { ResumeNotFoundError } from './session-resume-not-found'
 import { attachOutputDebounce, publishSessionTitle, sendToClient } from './session-io'
@@ -1016,7 +1016,7 @@ export class CodexSessionBinding {
     const current = this.agent.conversationId()
     let names: string[]
     try {
-      names = fs.readdirSync(dir).filter((name) => name.endsWith('.jsonl'))
+      names = fs.readdirSync(dir).filter((name) => transcriptIdOf(name))
     } catch {
       return []
     }

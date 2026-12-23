@@ -38,7 +38,6 @@ import {
 } from '../conversation/manifest'
 import { nativeSerialized, type NativeDeliveryTimings } from '../conversation/continuation'
 import {
-  archiveConversation,
   commitSwitch,
   deleteConversationFiles,
   discardSeeded,
@@ -81,7 +80,8 @@ import { forgetInstructionsUpdate } from './instruction-note'
 import { forgetUserStatusLine } from './user-statusline'
 import { forgetLiveModelSwitch, recordRestartModelSwitch } from './model-switch-record'
 import { SESSIONS_BASE, sanitizeDirName } from './session-settings'
-import { archiveTranscriptForSession, dropArchivedTranscript, readArchiveMeta } from './transcript-archive'
+import { dropArchivedTranscript, readArchiveMeta } from './transcript-archive'
+import { archiveSession } from './session-archive'
 import { forgetModelSelection, rememberModelSelection } from './model-selection'
 import { forgetEffortSelection, rememberEffortSelection } from './effort-selection'
 import { xbasename, resolveNewestInChain } from './session-resume-helpers'
@@ -588,11 +588,7 @@ function finalizeTeardownFor(
   // Снимок расшифровки на выходе: беседу, которую больше не открывали, путь
   // резюма не скопировал бы никогда, и уборка CLI унесла бы её вместе с
   // возможностью резюма (INC-2026-0054).
-  if (session.conversation) {
-    void archiveConversation(session.conversation).catch(() => {})
-  } else if (session.cliConversationId) {
-    void archiveTranscriptForSession(session.settingsDir, session.cliConversationId)
-  }
+  void archiveSession(session)
   const complete = () => {
     // Recording the outcome may fail (a full disk): the release below must not.
     let outcome: ReturnType<typeof completeSessionEnd> = 'error'
@@ -917,8 +913,7 @@ async function retireSwitchedSession(old: PtySession, options?: { immediate?: bo
     throw error
   } finally {
     old.segmentPump?.stop()
-    if (old.conversation) void archiveConversation(old.conversation).catch(() => {})
-    else if (old.cliConversationId) void archiveTranscriptForSession(old.settingsDir, old.cliConversationId)
+    void archiveSession(old)
     debugLog('Switched-away engine stopped', { sessionId: old.id, ms: Math.round(performance.now() - t0) })
   }
 }
@@ -1463,13 +1458,7 @@ export async function shutdownAll(): Promise<void> {
         warnLog('Shutdown: last conversation copy failed', { sessionId: id, error: String(error) })
       }
       interrupted?.()
-      try {
-        if (session.conversation) await archiveConversation(session.conversation)
-        else if (session.cliConversationId)
-          await archiveTranscriptForSession(session.settingsDir, session.cliConversationId)
-      } catch (error) {
-        warnLog('Shutdown: transcript archive failed', { sessionId: id, error: String(error) })
-      }
+      await archiveSession(session)
       try {
         session.ws.close()
       } catch {}
