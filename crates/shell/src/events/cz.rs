@@ -69,7 +69,7 @@ pub enum CzEvent {
     /// Тема загружена и распарсена (id) — активировать.
     IconThemeLoaded(String, Box<crate::icon_theme::IconTheme>),
     /// Апдейтер: найдено обновление (version, url инсталлера).
-    UpdateAvailable(String, String),
+    UpdateAvailable(crate::updater::UpdateInfo),
     /// Extensions-панель: открыть пикер VSIX для установки.
     InstallVsixPrompt,
     /// kamin:index:status — хост (пере)индексирует воркспейс.

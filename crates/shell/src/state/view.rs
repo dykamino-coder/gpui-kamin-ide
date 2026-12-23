@@ -246,7 +246,7 @@ impl Render for RootView {
             ))
             .child(crate::ui::status_bar::status_bar(
                 self.status_counts,
-                self.update_available.clone(),
+                self.update_available.as_ref().map(|u| u.version.clone()),
                 self.update_progress,
                 self.status_items.values().cloned().collect(),
                 !self.ed.editor_tabs.is_empty(),
