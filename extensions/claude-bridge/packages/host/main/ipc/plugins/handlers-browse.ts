@@ -5,6 +5,7 @@ import { ipcMain, type IpcMainInvokeEvent } from '@kaminide/host-compat'
 import path from 'path'
 import fs from 'fs'
 import os from 'os'
+import { setImmediate as nextTurn } from 'timers/promises'
 import { resolvePluginSource } from '../../plugins/source'
 import { countPluginContents } from './content-scan'
 import { readPluginJson } from '../../plugins/json-file'
@@ -42,8 +43,7 @@ export function registerBrowseHandlers(): void {
             // would both see "not cloned yet" and race two git clones into
             // one directory. Keep the first occurrence — matches the old
             // sequential behaviour (later dupes hit the "already cloned —
-            // reuse" fast path). Makes the post-loop dedupe redundant but we
-            // keep that as a belt-and-suspenders guard.
+            // reuse" fast path).
             const seenNames = new Set<string>()
             const uniquePlugins: any[] = mktData.plugins.filter((pl: any) => {
               const n = pl?.name || 'unknown'
@@ -95,6 +95,7 @@ export function registerBrowseHandlers(): void {
                 }
               }
               const pluginDir = resolved.dir
+              await nextTurn() // the scan reads the disk at once; chats and tool calls run between plugins
               const hasCommands = fs.existsSync(path.join(pluginDir, 'commands'))
               const key = `${pluginName}@${marketplaceName}`
 
@@ -113,7 +114,7 @@ export function registerBrowseHandlers(): void {
               if (keywords.length === 0 && Array.isArray(p.keywords)) keywords = p.keywords
               if (p.category && !keywords.includes(p.category)) keywords = [p.category, ...keywords]
 
-              const counts = countPluginContents(pluginDir, { marketplaceRoot: baseDir, name: pluginName, marketplace: marketplaceName })
+              const counts = countPluginContents(pluginDir, { marketplaceRoot: baseDir, declared: p })
               // When a marketplace monorepo plugin declares its content via
               // explicit arrays (e.g. `skills: ["./skills/xlsx", ...]`),
               // prefer those counts over the directory scan — otherwise we
@@ -175,13 +176,7 @@ export function registerBrowseHandlers(): void {
             for (const row of rows) if (row) results.push(row)
             // Signal completion so the renderer can clear its progress badge.
             emitPageEvent(event.sender, progressChannel, { marketplace: marketplaceName, done: total, total, current: null })
-            const seen = new Set<string>()
-            const deduped = results.filter(p => {
-              if (seen.has(p.name)) return false
-              seen.add(p.name)
-              return true
-            })
-            return deduped
+            return results
           }
         } catch (error) {
           console.warn(`[plugins] the plugins ${marketplaceName} declares were not read: ${(error as Error).message}`)
@@ -222,7 +217,7 @@ export function registerBrowseHandlers(): void {
         }
 
         const key = `${name}@${marketplaceName}`
-        const counts = countPluginContents(dir, { marketplaceRoot: baseDir, name, marketplace: marketplaceName })
+        const counts = countPluginContents(dir, { marketplaceRoot: baseDir })
         let isCached = false
         if (installedKeys.has(key)) {
           const ie = installedPluginsMap[key]?.[0]
@@ -245,6 +240,7 @@ export function registerBrowseHandlers(): void {
 
       const entries = fs.readdirSync(scanDir, { withFileTypes: true }).filter(e => e.isDirectory())
       for (const entry of entries) {
+        await nextTurn()
         const entryPath = path.join(scanDir, entry.name)
         const hasManifest = hasPluginManifest(entryPath)
         const hasCommands = fs.existsSync(path.join(entryPath, 'commands'))
@@ -276,7 +272,7 @@ export function registerBrowseHandlers(): void {
   // one row per child plugin with the install status resolved against the
   // user's global `installed_plugins.json`. No git clones — declared plugin
   // sources need to be resolvable relative to the parent dir.
-  ipcMain.handle('plugins:browse-nested-marketplace', (_event: IpcMainInvokeEvent, pluginPath: string) => {
+  ipcMain.handle('plugins:browse-nested-marketplace', async (_event: IpcMainInvokeEvent, pluginPath: string) => {
     try {
       if (!pluginPath || !fs.existsSync(pluginPath)) return []
       const mktData = readPluginJson(findMarketplaceFile(pluginPath))
@@ -287,6 +283,7 @@ export function registerBrowseHandlers(): void {
       const installedKeys = new Set(Object.keys(installed))
       const results: any[] = []
       for (const p of plugins) {
+        await nextTurn()
         const name: string = p.name || 'unknown'
         // Resolve child directory. Supports the shapes we've observed in
         // the wild: `source: "./plugins/foo"` (relative dir), `source:
@@ -303,7 +300,7 @@ export function registerBrowseHandlers(): void {
           if (fs.existsSync(guess)) childDir = guess
         }
         const key = `${name}@${nestedName}`
-        const counts = childDir ? countPluginContents(childDir, { marketplaceRoot: pluginPath, name, marketplace: nestedName }) : { commands: 0, agents: 0, skills: 0, lspServers: 0, mcpServers: 0, hooks: 0 }
+        const counts = childDir ? countPluginContents(childDir, { marketplaceRoot: pluginPath, declared: p }) : { commands: 0, agents: 0, skills: 0, lspServers: 0, mcpServers: 0, hooks: 0 }
         let isCached = false
         if (installedKeys.has(key)) {
           const ie = installed[key]?.[0]
