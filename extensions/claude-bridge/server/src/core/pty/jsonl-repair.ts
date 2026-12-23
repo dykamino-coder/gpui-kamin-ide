@@ -21,6 +21,8 @@ import {
   isCompletedRealAssistant,
   isForeign,
   isInterruptedRealAssistant,
+  answersOnly,
+  toolCallIds,
   type Entry,
 } from './jsonl-repair-rows'
 
@@ -29,7 +31,8 @@ export interface JsonlRepairStats {
   droppedUnparseable: number
   droppedSynthetic: number
   relinkedParents: number
-  truncatedTail: number
+  /** Answers the CLI never finished, with the results of their tool calls. */
+  droppedUnfinished: number
 }
 
 export const NO_REPAIR: JsonlRepairStats = Object.freeze({
@@ -37,13 +40,13 @@ export const NO_REPAIR: JsonlRepairStats = Object.freeze({
   droppedUnparseable: 0,
   droppedSynthetic: 0,
   relinkedParents: 0,
-  truncatedTail: 0,
+  droppedUnfinished: 0,
 }) as JsonlRepairStats
 
 export interface TailRepairOptions {
   /** Initial tail window. */
   windowBytes?: number
-  /** Upper bound the window may grow to while looking for a truncation anchor. */
+  /** Upper bound the window may grow to while looking for the last finished answer. */
   maxWindowBytes?: number
 }
 
@@ -136,11 +139,10 @@ export async function analyseWindow(buf: Buffer, winStart: number, canGrow = tru
   const droppedParent = new Map<string, string | null>()
   let lastKeptUuid: string | null = null
   const rawText = (l: Line): string => buf.toString('utf8', l.start - winStart, l.end - winStart)
-  const rewrite = (changeStart: number, stats: JsonlRepairStats, truncateFrom: number | null = null): Plan => {
+  const rewrite = (changeStart: number, stats: JsonlRepairStats): Plan => {
     const parts: Buffer[] = []
     for (const l of lines) {
       if (l.start < changeStart || l.drop) continue
-      if (truncateFrom !== null && l.start >= truncateFrom) break
       if (l.rewritten !== null) parts.push(Buffer.from(l.rewritten + '\n', 'utf8'))
       else {
         const raw = buf.subarray(l.start - winStart, l.end - winStart)
@@ -183,6 +185,31 @@ export async function analyseWindow(buf: Buffer, winStart: number, canGrow = tru
     if (typeof e.uuid === 'string' && e.uuid) lastKeptUuid = e.uuid
   }
 
+  // An answer the CLI never finished (a crash, a killed process) cannot be sent
+  // again. It goes together with the results of its own tool calls; what the
+  // person wrote after the last finished answer stays in the chat.
+  const kept = lines.filter((l) => !l.drop)
+  const anchors = kept.map(({ obj }) => {
+    const e = obj as Entry
+    return isCompletedRealAssistant(e) || isInterruptedRealAssistant(e) || isCompactCheckpoint(e)
+  })
+  const anchor = anchors.lastIndexOf(true)
+  // The anchor is older than this window, a broken assistant may sit between: decide on a
+  // wider window. Past the bound only the certain repairs (torn/synthetic lines) are applied.
+  if (anchor < 0 && winStart > 0 && canGrow) return 'grow'
+  let droppedUnfinished = 0
+  const unfinishedCalls = new Set<string>()
+  for (const l of anchor < 0 ? [] : kept.slice(anchor + 1)) {
+    const e = l.obj as Entry
+    if (isBrokenAssistant(e)) for (const id of toolCallIds(e)) unfinishedCalls.add(id)
+    else if (!answersOnly(e, unfinishedCalls)) continue
+    l.drop = true
+    droppedUnfinished++
+    if (typeof e.uuid === 'string' && e.uuid) {
+      droppedParent.set(e.uuid, typeof e.parentUuid === 'string' ? e.parentUuid : null)
+    }
+  }
+
   let relinkedParents = 0
   for (const l of lines) {
     if (l.drop || !l.obj) continue
@@ -199,37 +226,9 @@ export async function analyseWindow(buf: Buffer, winStart: number, canGrow = tru
     relinkedParents++
   }
 
-  // Explicitly aborted CLI responses are also durable truncation anchors.
-  const kept = lines.filter((l) => !l.drop)
-  let lastGood = -1
-  for (let i = kept.length - 1; i >= 0; i--) {
-    const e = kept[i]!.obj as Entry
-    if (isCompletedRealAssistant(e) || isInterruptedRealAssistant(e) || isCompactCheckpoint(e)) {
-      lastGood = i
-      break
-    }
-  }
-  let truncatedTail = 0
-  let truncateFrom: number | null = null
-  const hasBrokenAfter = (from: number): boolean => {
-    for (let i = from; i < kept.length; i++) if (isBrokenAssistant(kept[i]!.obj as Entry)) return true
-    return false
-  }
-  if (lastGood >= 0) {
-    if (hasBrokenAfter(lastGood + 1)) {
-      truncatedTail = kept.length - lastGood - 1
-      truncateFrom = kept[lastGood + 1]!.start
-    }
-  } else if (winStart > 0 && canGrow) {
-    // The anchor is older than this window, and a broken assistant may sit
-    // between it and the window start: decide on a wider window. Past the
-    // bound only the certain repairs (torn/synthetic lines) are applied.
-    return 'grow'
-  }
-
   let repairedImages = false
   for (const line of kept) {
-    if (truncateFrom !== null && line.start >= truncateFrom) break
+    if (line.drop) continue
     const replacement = claudeImageContext(line.obj as unknown as JsonlEntry)
     if (!replacement) continue
     line.rewritten = replacement.map((row) => JSON.stringify(row)).join('\n')
@@ -241,7 +240,7 @@ export async function analyseWindow(buf: Buffer, winStart: number, canGrow = tru
     droppedUnparseable > 0 ||
     droppedSynthetic > 0 ||
     relinkedParents > 0 ||
-    truncatedTail > 0
+    droppedUnfinished > 0
   if (!changed) return null
 
   let changeStart = Infinity
@@ -251,12 +250,13 @@ export async function analyseWindow(buf: Buffer, winStart: number, canGrow = tru
       break
     }
   }
-  if (truncateFrom !== null) changeStart = Math.min(changeStart, truncateFrom)
-  return rewrite(
-    changeStart,
-    { repaired: true, droppedUnparseable, droppedSynthetic, relinkedParents, truncatedTail },
-    truncateFrom,
-  )
+  return rewrite(changeStart, {
+    repaired: true,
+    droppedUnparseable,
+    droppedSynthetic,
+    relinkedParents,
+    droppedUnfinished,
+  })
 }
 
 async function applyPlan(
