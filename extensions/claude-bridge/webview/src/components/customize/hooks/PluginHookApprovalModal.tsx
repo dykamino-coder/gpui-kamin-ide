@@ -1,6 +1,7 @@
 import type { JSX } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { CopyDeclaration } from './CopyDeclaration'
+import { HookSummaryLine } from './HookSummaryLine'
 import { useHookApprovalQueue } from './hook-approval-queue'
 import { useBridge } from '../../../hooks/useBridge'
 import styles from './PluginHookApprovalModal.module.css'
@@ -10,7 +11,6 @@ import {
   eventHint,
   formatHookDeclaration,
   formatReviewText,
-  handlerSummary,
   handlerTimeout,
   initiallySelectedHookHashes,
   isReviewableHandler,
@@ -216,7 +216,6 @@ export function PluginHookApprovalModal({ requestedOnly = false }: { requestedOn
             const matcher = h.matcher ? formatReviewText(h.matcher) : ''
             const hint = eventHint(h.event)
             const timeout = handlerTimeout(h.handler)
-            const summary = handlerSummary(h.handler)
             const open = expanded.has(h.hash)
             const checkboxId = `plugin-hook-${h.hash}`
             return (
@@ -280,12 +279,7 @@ export function PluginHookApprovalModal({ requestedOnly = false }: { requestedOn
                         )}
                       </div>
                     )}
-                    <div
-                      title={summary}
-                      style="margin-top:2px;font-family:var(--font-mono);font-size:var(--fs-xs);color:var(--text-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis"
-                    >
-                      {summary}
-                    </div>
+                    <HookSummaryLine handler={h.handler} />
                   </label>
                 </div>
                 {open && (
