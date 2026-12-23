@@ -29,7 +29,7 @@ import type { SubmissionTransport } from './submission-transport'
 import { registeredTimers } from '../utils/registered-timers'
 import { onInputActivity } from './input-activity'
 import { logSubmissionHold } from './submission-hold-log'
-import { INTERRUPTING, actionNotTaken, cutInByDefault, mayCutIn, notWaiting } from './submission-cut-in'
+import { INTERRUPTED, INTERRUPTING, actionNotTaken, cutInByDefault, mayCutIn, notWaiting } from './submission-cut-in'
 const { setTimeout, clearTimeout } = registeredTimers('cli-submissions.deadline')
 export type { SubmissionTransport } from './submission-transport'
 import {
@@ -74,6 +74,7 @@ export class CliSubmissions {
     private busy: () => boolean,
     private abort: () => boolean,
     private dialogEpoch: () => string | undefined = () => undefined,
+    private justInterrupted: () => boolean = () => false,
   ) {
     retainQueueReceipts(session, (id) => this.items.has(id))
   }
@@ -372,19 +373,17 @@ export class CliSubmissions {
       item.prioritized = true
       this.drain()
     } else if (action === 'interrupt' && ['queued', 'native'].includes(item.state)) {
-      if (item.state === 'queued') item.prioritized = true
-      if (sessionInputPanelOpen(this.session) || this.session.pendingElicitations?.size) {
+      const queued = item.state === 'queued'
+      if (queued) item.prioritized = true
+      const owned = sessionInputPanelOpen(this.session) || !!this.session.pendingElicitations?.size
+      const again = queued && !owned && this.busy() && this.justInterrupted()
+      if (again || (!owned && this.abort())) {
+        if (queued) item.interrupt = true
+        item.warning = again ? INTERRUPTED : INTERRUPTING
+        this.emit(item)
+      } else if (queued) {
         this.drain()
-        return
-      }
-      if (this.abort()) {
-        if (item.state === 'queued') {
-          item.interrupt = true
-          item.warning = INTERRUPTING
-          this.emit(item)
-        }
-      } else if (item.state === 'queued') {
-        this.drain()
+        if (this.items.get(id)?.state === 'queued') this.notTaken(item, 'interrupt')
       }
       // Native CLI owns an already-handed-off message across abort. Resubmitting duplicates it.
     } else if (action !== 'dismiss') return notWaiting(item.state)

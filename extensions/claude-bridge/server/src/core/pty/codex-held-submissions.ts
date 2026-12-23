@@ -20,6 +20,10 @@ import {
   notWaiting,
   steerRefusedWarning,
 } from './submission-cut-in'
+import { ABORT_GRACE_MS, KEY_SETTLE_MS, NOT_INTERRUPTED } from './turn-interrupt'
+import { registeredTimers } from '../utils/registered-timers'
+
+const { setTimeout } = registeredTimers('core.pty.codex-held-submissions')
 
 export interface HeldSubmission {
   id: string
@@ -33,6 +37,8 @@ export interface HeldSubmission {
   steerRefused?: string
   /** "Interrupt and send" asked codex to end the running turn. */
   interrupting?: boolean
+  /** The latest press: an earlier one's outcome says nothing about it. */
+  interruptAttempt?: number
 }
 
 export class CodexHeldSubmissions {
@@ -136,10 +142,16 @@ export class CodexHeldSubmissions {
     item.interrupting = true
     this.publish(item, 'queued', INTERRUPTING)
     // Every outcome is answered: the turn's end delivers it, or the row says why it could not end.
-    void Promise.resolve(this.abort?.()).then((why) => {
-      if (!why || this.held.get(id) !== item) return
+    const attempt = (item.interruptAttempt = (item.interruptAttempt ?? 0) + 1)
+    const failed = (warning: () => string) => {
+      if (this.held.get(id) !== item || item.interruptAttempt !== attempt) return
       item.interrupting = undefined
-      this.publish(item, 'queued', actionNotTaken('interrupt', this.busy(), why))
+      this.publish(item, 'queued', warning())
+    }
+    void Promise.resolve(this.abort?.()).then((why) => {
+      if (why) return failed(() => actionNotTaken('interrupt', this.busy(), why))
+      // codex took the request; a turn that goes on all the same is said, not waited for.
+      setTimeout(() => this.busy() && failed(() => NOT_INTERRUPTED), ABORT_GRACE_MS + KEY_SETTLE_MS).unref?.()
     })
   }
 

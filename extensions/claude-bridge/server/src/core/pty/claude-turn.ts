@@ -36,6 +36,7 @@ export function interruptClaudeTurn(
   )
     return
   if (!control?.interrupt()) {
+    if (control?.justInterrupted?.()) return
     try {
       getSession(sessionId)?.streamingProxy?.interrupt()
     } catch {
