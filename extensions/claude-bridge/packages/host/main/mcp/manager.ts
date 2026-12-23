@@ -31,7 +31,7 @@ import { configToClaudeJsonEntry, mutateClaudeJson, removeEntry, saveEntry } fro
 import { newServerState } from './server-state'
 import { SwitchedOff } from './switched-off'
 import { ProjectConsent, awaitsConsent } from './project-consent'
-import { discoverProjectScopes } from './project-scope'
+import { discoverFolders } from './project-plugins'
 import { ToolViews, serverIdentity, type ExternalToolSchema } from './tool-views'
 import type { McpResult } from './tool-registry'
 import {
@@ -343,7 +343,7 @@ export class McpServerManager {
   // 1. Installed plugins: ~/.claude/plugins/marketplaces/<m>/{external_plugins,plugins/mcp}/<p>/.mcp.json
   //    (only if plugin is in installed_plugins.json with valid cache)
   // 2. User's Claude config: ~/.claude.json → mcpServers section
-  // 3. The open chats' folders: ./project-scope.ts
+  // 3. The open chats' folders: ./project-scope.ts, their plugins: ./project-plugins.ts
   //
   // All three sources are scanned concurrently with fs.promises to avoid
   // blocking the main process when the user has many plugins or projects.
@@ -353,15 +353,13 @@ export class McpServerManager {
     await this.saveChain
     const claudeDir = path.join(os.homedir(), '.claude')
 
-    const pluginsDir = path.join(claudeDir, 'plugins', 'marketplaces')
-
     // Run the three discovery sources concurrently; each returns a list of
     // ready-to-add configs. We apply them to the internal map sequentially
     // at the end so dedup order stays deterministic.
-    const [pluginConfigs, claudeJsonConfigs, scopes] = await Promise.all([
-      discoverPluginConfigs(pluginsDir),
+    const [pluginConfigs, claudeJsonConfigs, { scopes, hidden }] = await Promise.all([
+      discoverPluginConfigs(),
       discoverFromClaudeJsonAsync(claudeDir),
-      discoverProjectScopes(this.projectRoots),
+      discoverFolders(this.projectRoots),
     ])
 
     if (this.disposed) return
@@ -371,7 +369,7 @@ export class McpServerManager {
       const identity = serverIdentity(config)
       if (!found.has(identity)) found.set(identity, { ...config, enabled: config.enabled && !awaitsConsent(config) && !this.switchedOff.has(config) })
     }
-    this.views.setScopes(scopes)
+    this.views.setScopes(scopes, hidden)
     // A server whose connection did not change stays as it is: connected, with
     // the calls in flight, or given up. A changed one keeps its id, so that the
     // page's selection and an open edit form stay on the same server.

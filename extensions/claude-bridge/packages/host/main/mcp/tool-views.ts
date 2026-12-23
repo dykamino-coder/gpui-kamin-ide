@@ -3,6 +3,7 @@
 // with the same name, as in Claude Code.
 import type { ExternalMcpServerConfig } from '../../shared/types'
 import { exposedToolName, primaryToolName } from './content-catalog'
+import { type HiddenPlugins, pluginOf } from './project-plugins'
 import type { ProjectScopes } from './project-scope'
 import type { CachedToolSchema } from './state-persistence'
 import type { McpServerState } from './transports/context'
@@ -20,8 +21,9 @@ export const serverIdentity = (config: ExternalMcpServerConfig): string =>
   config.projectRoot ? JSON.stringify([config.name, config.projectRoot, config.sourcePath ?? '']) : config.name
 
 export class ToolViews {
-  /** Identities of the connectors of each open folder that has any. */
+  /** Identities of the connectors of each open folder whose view is not the common one. */
   private own = new Map<string, Set<string>>()
+  private hidden: HiddenPlugins = new Map()
   /** Tool names that more than one connector of a view has or had: '' is the common view. */
   private readonly shared = new Map<string, Set<string>>([['', new Set()]])
 
@@ -32,8 +34,9 @@ export class ToolViews {
     private readonly cached: (state: McpServerState, toStart?: boolean) => CachedToolSchema[] | null,
   ) {}
 
-  setScopes(scopes: ProjectScopes): void {
-    this.own = new Map([...scopes].filter(([, configs]) => configs.length)
+  setScopes(scopes: ProjectScopes, hidden: HiddenPlugins): void {
+    this.hidden = hidden
+    this.own = new Map([...scopes].filter(([folder, configs]) => configs.length || hidden.has(folder))
       .map(([folder, configs]) => [folder, new Set(configs.map(serverIdentity))]))
   }
 
@@ -44,6 +47,7 @@ export class ToolViews {
 
   visible(folder?: string): Map<string, McpServerState> {
     const own = folder === undefined ? undefined : this.own.get(folder)
+    const hidden = folder === undefined ? undefined : this.hidden.get(folder)
     const seen = new Map<string, McpServerState>()
     const taken = new Set<string>()
     if (own) for (const [id, state] of this.servers) {
@@ -52,7 +56,7 @@ export class ToolViews {
       taken.add(state.config.name)
     }
     for (const [id, state] of this.servers) {
-      if (!state.config.projectRoot && !taken.has(state.config.name)) seen.set(id, state)
+      if (!state.config.projectRoot && !taken.has(state.config.name) && !hidden?.has(pluginOf(state.config))) seen.set(id, state)
     }
     return seen
   }

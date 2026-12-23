@@ -88,7 +88,7 @@ export function ConnectorDetail({ server, onRemoved, onEdit }: Props): JSX.Eleme
             )}
           </div>
         )}
-        {server.sourceType === 'project' && server.projectRoot && (
+        {server.projectRoot && (
           <div class={styles.meta} style="margin-top:6px;">
             <span class={styles.badge}>Project: {server.projectRoot.split(/[\\/]/).filter(Boolean).at(-1) ?? server.projectRoot}</span>
             <span>Only chats in this folder see it</span>

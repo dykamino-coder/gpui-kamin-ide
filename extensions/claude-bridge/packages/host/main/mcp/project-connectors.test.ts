@@ -130,6 +130,45 @@ describe('what a chat sees', () => {
   })
 })
 
+describe('plugins of a project', () => {
+  const plugin = (folder: string, tool: string) => {
+    write(at(folder, '.claude-plugin', 'plugin.json'), { name: 'kit' })
+    write(at(folder, '.mcp.json'), { mcpServers: { run: server(tool) } })
+    return at(folder)
+  }
+  const installed = (...entries: unknown[]) =>
+    write(at('home', '.claude', 'plugins', 'installed_plugins.json'), { version: 2, plugins: { 'kit@shop': entries } })
+
+  it('starts the connector of a plugin installed for the project, for its chats alone', async () => {
+    installed({ scope: 'project', projectPath: at('repo'), installPath: plugin('kit-1', 'own') })
+    fs.mkdirSync(at('elsewhere'))
+    const made = await manager(at('repo'), at('elsewhere'))
+    expect(tools(made, at('repo'))).toEqual([expect.stringContaining('own')])
+    expect(tools(made)).toEqual([])
+    expect(tools(made, at('elsewhere'))).toEqual([])
+    expect(world.asked).toEqual([])
+    made.removeProjectRoot(at('repo'))
+    await vi.waitFor(() => expect(made.getServers()).toEqual([]))
+  })
+
+  it("uses the project's version of a plugin that everyone else has in another", async () => {
+    installed({ scope: 'user', installPath: plugin('kit-1', 'old') }, { scope: 'local', projectPath: at('repo'), installPath: plugin('kit-2', 'new') })
+    const made = await manager(at('repo'))
+    expect(tools(made)).toEqual([expect.stringContaining('old')])
+    expect(tools(made, at('repo'))).toEqual([expect.stringContaining('new')])
+  })
+
+  it('hides the connector of a plugin the project switched off', async () => {
+    installed({ scope: 'user', installPath: plugin('kit-1', 'common') })
+    write(at('repo', '.claude', 'settings.json'), { enabledPlugins: { 'kit@shop': false } })
+    const made = await manager(at('repo'))
+    const [name] = tools(made)
+    expect(name).toContain('common')
+    expect(tools(made, at('repo'))).toEqual([])
+    expect((await made.callTool(name!, {}, undefined, undefined, at('repo'))).isError).toBe(true)
+  })
+})
+
 describe('what comes with the repository', () => {
   beforeEach(() => write(at('repo', '.mcp.json'), { mcpServers: { shared: server('first') } }))
 

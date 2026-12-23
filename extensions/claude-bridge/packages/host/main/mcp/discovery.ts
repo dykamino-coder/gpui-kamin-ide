@@ -16,7 +16,7 @@ import os from 'os'
 import type { ExternalMcpServerConfig } from '../../shared/types'
 import { PLUGIN_MANIFEST_CANDIDATES } from '@kamin/bridge-contracts/plugin-manifest'
 import { findMarketplaceFile, findPluginManifest } from '../plugins/manifest-file'
-import { listEnabledInstalledPlugins, loadPluginOptions, readEffectivePluginManifest, substituteUserConfig } from '../plugin-helpers'
+import { type InstalledPlugin, listEnabledInstalledPlugins, loadPluginOptions, readEffectivePluginManifest, substituteUserConfig } from '../plugin-helpers'
 
 /** Substitute ${ENV_VAR} / ${ENV_VAR:-default} references with process.env values.
  *  The `:-default` form matches POSIX `${var:-default}` expansion: when the
@@ -175,12 +175,11 @@ async function loadMarketplaceDescriptionsAsync(pluginsDir: string): Promise<Map
 // For each enabled plugin we read two places, same as the CLI:
 //   1. `<installPath>/.mcp.json` (standalone)
 //   2. `<installPath>/.claude-plugin/plugin.json:mcpServers` (inline, 3 shapes)
-export async function discoverPluginConfigs(pluginsDir: string): Promise<ExternalMcpServerConfig[]> {
+export async function discoverPluginConfigs(chosen?: InstalledPlugin[]): Promise<ExternalMcpServerConfig[]> {
   const [plugins, marketplaceDescriptions] = await Promise.all([
-    // This manager serves every tab. Project-only installed servers require
-    // a catalog and executor bound to their owning project.
-    listEnabledInstalledPlugins({}),
-    loadMarketplaceDescriptionsAsync(pluginsDir),
+    // Without a choice, those of every chat; a project's own: ./project-plugins.ts.
+    chosen ?? listEnabledInstalledPlugins({}),
+    loadMarketplaceDescriptionsAsync(path.join(os.homedir(), '.claude', 'plugins', 'marketplaces')),
   ])
 
   const nested = await Promise.all(plugins.map(async ({ name, marketplace, installPath }) => {
