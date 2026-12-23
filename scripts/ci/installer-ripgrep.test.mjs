@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { create } from "tar";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -85,10 +87,14 @@ function checkPackage(layout) {
       if (layout !== "legacy") put("target/release/libcef.dll", "stale");
     }
     put("target/ripgrep/" + directory + ".zip", zip);
-    put("payload/runtime.tar.zst", zstdCompressSync(Buffer.alloc(1024)));
+    put("node.exe", "runtime node");
+    const file = join(fixture, "runtime.tar");
+    create({ cwd: fixture, file, sync: true }, ["node.exe"]);
+    put("payload/runtime.tar.zst", zstdCompressSync(readFileSync(file)));
     put("package.json", "{}");
     put("node_modules/tar/package.json", '{"main":"index.cjs"}');
-    put("node_modules/tar/index.cjs", "exports.extract = async () => {};\n");
+    const tar = createRequire(import.meta.url).resolve("tar");
+    put("node_modules/tar/index.cjs", `module.exports = require(${JSON.stringify(tar)});`);
     put("scripts/build-runtime-payload.mjs", "// Синтетический payload уже актуален.\n");
     // Выполняется реальный сборщик; закреплённый digest заменён хешем фикстуры.
     put("scripts/build_installer.mjs", source.replace(/sha256: "[a-f0-9]{64}"/, `sha256: "${hash}"`));
@@ -109,6 +115,7 @@ require('node:module').syncBuiltinESMExports();
       return;
     }
     assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.equal(readFileSync(join(fixture, "dist-installer/runtime/kaminhost.exe"), "utf8"), "runtime node");
     for (const file of ["libcef.dll", "locales/en-US.pak", "dxil.dll", "vk_swiftshader_icd.json"]) {
       assert.equal(readFileSync(join(fixture, "dist-installer", file), "utf8"), "current " + file);
     }
