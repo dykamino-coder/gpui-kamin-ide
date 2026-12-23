@@ -408,14 +408,9 @@ export function attachOutputDebounce(session: PtySession): void {
   }
 
   function flush() {
-    if (trailTimer) {
-      clearTimeout(trailTimer)
-      trailTimer = null
-    }
-    if (maxTimer) {
-      clearTimeout(maxTimer)
-      maxTimer = null
-    }
+    if (trailTimer) clearTimeout(trailTimer)
+    if (maxTimer) clearTimeout(maxTimer)
+    trailTimer = maxTimer = null
     if (held) return
     const batch = outputBuffer
     outputBuffer = ''
@@ -440,6 +435,7 @@ export function attachOutputDebounce(session: PtySession): void {
       held = on
       if (!on) flush()
     },
+    unsent: () => outputBuffer.length,
     taken(total: unknown) {
       if (!disposed && flowWs === session.ws) flow?.noteTaken(total)
     },
