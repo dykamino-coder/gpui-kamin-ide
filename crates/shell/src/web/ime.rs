@@ -34,7 +34,11 @@ fn with<T>(id: &str, f: impl FnOnce(&mut Field) -> T) -> Option<T> {
 
 /// The page's focus entered or left an editable field.
 pub(super) fn set_editable(id: &str, editable: bool) {
-    with(id, |field| field.editable = editable);
+    let was = with(id, |field| std::mem::replace(&mut field.editable, editable));
+    if was != Some(editable) {
+        // GPUI switches the IME after a drawn frame.
+        super::repaint_requested();
+    }
 }
 
 /// Where the page has drawn the composed characters.
@@ -143,6 +147,15 @@ pub(super) fn register(
     if with(id, |field| std::mem::take(&mut field.moved)) == Some(true) {
         window.invalidate_character_coordinates();
     }
+}
+
+/// What the system sees of the page's field (probe `webcompose`).
+pub(crate) fn probe_state(id: &str) -> (bool, Option<(f32, f32)>) {
+    with(id, |field| {
+        let caret = field.caret.map(|c| (c.origin.x.into(), c.origin.y.into()));
+        (field.editable, caret)
+    })
+    .unwrap_or_default()
 }
 
 struct PageText {
