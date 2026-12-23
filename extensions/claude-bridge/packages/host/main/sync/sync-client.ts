@@ -51,7 +51,11 @@ export async function readEntrypointMd(
 ): Promise<Record<string, string>> {
   const result: Record<string, string> = {}
   await walkComponentTree(baseDir, kind === 'commands', async (entry, full) => {
-    if (entry.isDirectory()) {
+    // Skill installers and dotfile managers link a component into place, as
+    // the native CLI allows. A linked folder of commands is not entered: its
+    // links could lead back here.
+    const linked = entry.isSymbolicLink() ? await fs.promises.stat(full).catch(() => null) : null
+    if (entry.isDirectory() || (kind !== 'commands' && linked?.isDirectory())) {
       // Prefer canonical names while accepting lowercase entrypoints.
       const candidates =
         kind === 'skills'
@@ -73,11 +77,12 @@ export async function readEntrypointMd(
       }
       return
     }
-    if (entry.isFile() && entry.name.toLowerCase().endsWith('.md')) {
+    if ((entry.isFile() || linked?.isFile()) && entry.name.toLowerCase().endsWith('.md')) {
       try {
-        const stat = await fs.promises.stat(full)
+        const file = linked ? await fs.promises.realpath(full) : full
+        const stat = linked ?? (await fs.promises.stat(file))
         if (stat.size > 100_000) return
-        const raw = await componentText(full, stat)
+        const raw = await componentText(file, stat)
         if (raw === undefined) return
         const relative = path.relative(baseDir, full).split(path.sep).join('/')
         result[relative] = annotateWithClientPath(raw, full)
