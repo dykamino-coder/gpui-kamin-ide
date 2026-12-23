@@ -66,9 +66,9 @@ export class SubmissionLedger {
     for (const item of [...this.pending.values()]) {
       if (this.ready.has(item.id) || item.retryable) continue
       if (this.confirmed.has(item.id)) {
-        // A receipt for a queue in a vanished CLI cannot be acted on in
-        // its replacement. Never assume the old CLI didn't take the text.
-        if (sameSession || item.state !== 'queued' || item.committed || item.uuid) continue
+        // A receipt of a vanished CLI, queued there or handed to its turn, cannot
+        // be acted on in its replacement. Never assume the old CLI didn't take the text.
+        if (sameSession || item.committed || item.uuid) continue
         this.confirmed.delete(item.id)
       }
       if (sameSession) {

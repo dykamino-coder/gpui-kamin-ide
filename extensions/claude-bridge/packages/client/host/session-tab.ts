@@ -50,6 +50,7 @@ import type { McpCallCtx, McpPermissionPolicy, PendingMcpExecution } from './mcp
 import { McpTaskExecutor } from './mcp-task-executor.js'
 import { TabMcpCalls } from './mcp-calls.js'
 import type { McpCallsPort } from './mcp-types.js'
+import { OpenTurn } from './open-turn.js'
 import { ReconnectResync } from './reconnect-resync.js'
 import { RefusalRestores, type RefusalRestore } from './refusal-restores.js'
 import { handleServerMessage } from './server-frames.js'
@@ -69,8 +70,7 @@ import { emitPageEvent, tabEventPublisher } from '@kamin/bridge-contracts/page-e
  *  windows ~150 rows and grows on scroll, so a couple of thousand records is
  *  already more than the first screens need. */
 const MIRROR_PAINT_RECORDS = 200
-const OPEN = 1
-const CONNECTING = 0
+const OPEN = 1, CONNECTING = 0
 
 export type PermissionMode = WorkspacePermissionMode
 /** This tab's connection state; the transport failure is an allowlisted label. */
@@ -211,7 +211,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
   private idleTracker: SessionIdleTracker
   private readonly activity = new SessionActivity()
   private hibernating = false
-  private turnRunning = false
+  private readonly turn = new OpenTurn()
   private readonly permissionManager: McpPermissionPolicy
 
   private tabId: string
@@ -354,7 +354,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
       opened: (sock) => (this.ports.opened?.(sock, this.tabId), this.socketOpened(sock)),
       start: (sock) => void this.startSession(sock),
       dispatch: (msg) => this.dispatchMessage(msg),
-      socketClosed: () => this.history.download.dispose(),
+      socketClosed: () => (this.turn.dropped(), this.history.download.dispose()),
       disconnected: () => this.setState({ status: 'disconnected' }),
       peerClosed: (code, reason) => this.setState(peerClosedState(code, reason, this.state)),
       retrying: (plan) => this.setState(retryingState(plan, this.state)),
@@ -441,7 +441,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
   /** The next start only shows the chat (startAsleep); the user's act or a started session ends it. */
   openToRead = false
   private nothingWaits(): boolean {
-    return !this.turnRunning && this.desk.idle && !this.pendingMcpCalls.size && !this.tabEngine.unsent && !this.permissionPending()
+    return !this.turn.open && this.desk.idle && !this.pendingMcpCalls.size && !this.tabEngine.unsent && !this.permissionPending()
       && !this.ports.shells.snapshot(this.tabId, this.mcpTaskOwner).some(shell => shell.running)
   }
 
@@ -832,7 +832,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
       this.mcpTaskOwner = msg.mcpTaskOwner
     }
     if (msg.type === 'session:activity' && msg.hibernation) this.hibernating = msg.hibernation !== 'awake'
-    if (msg.type === 'session:activity' && typeof msg.isWorking === 'boolean') this.turnRunning = msg.isWorking
+    this.turn.receive(msg)
     if (msg.type === 'commands:request') { this.commandReporter.report(true); return }
     if (this.commands.receiveFrame(msg, this.state.sessionId) || this.mcp.receive(msg)) return
     handleTabFrame(msg as ServerFrame, createHandlerCtx(this.ctxHost(msg)))

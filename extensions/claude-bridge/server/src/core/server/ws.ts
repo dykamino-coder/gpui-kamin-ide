@@ -12,6 +12,7 @@ import { encodeDashboardFrame, readDashboardClientFrame } from '@kamin/bridge-co
 import { WIRE } from '@kamin/bridge-contracts/wire-versions'
 import { feedWireRefused } from './feed-wire'
 import { sendFeed } from './feed-writes'
+import { SERVER_CLOSING, SERVICE_RESTART_CLOSE_CODE, serverClosing, setServerClosing } from './closing'
 import {
   CommandFeed,
   DashboardFanout,
@@ -84,6 +85,7 @@ export function registerWsRoute(path: string, wss: WebSocketServer): void {
  */
 export function installUpgradeHandler(server: HttpServer): void {
   server.on('upgrade', (request: IncomingMessage, socket: Duplex, head: Buffer) => {
+    if (serverClosing()) return void socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n')
     const pathname = request.url?.split('?')[0]
     for (const route of wsRoutes) {
       if (pathname === route.path) {
@@ -96,6 +98,16 @@ export function installUpgradeHandler(server: HttpServer): void {
     // No matching route — reject
     socket.destroy()
   })
+}
+
+/** The shutdown begins: no new client, and none that holds no running session (a
+ *  sleeping chat, one still starting). The others hear how their session ends. */
+export function stopAcceptingClients(): void {
+  setServerClosing()
+  const kept = new Set<unknown>(getAllSessions().map((session) => session.ws))
+  for (const { path, wss } of wsRoutes)
+    if (path === '/ws/session')
+      for (const ws of wss.clients) if (!kept.has(ws)) ws.close(SERVICE_RESTART_CLOSE_CODE, SERVER_CLOSING)
 }
 
 /**

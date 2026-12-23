@@ -41,13 +41,16 @@ it('sends the message of the cut turn with its attachments on a click, once', ()
   expect(submitText).toHaveBeenCalledTimes(1)
   expect(submitText.mock.calls[0]!.slice(0, 2)).toEqual(['tab', notice.retry!.text])
   expect(submitText.mock.calls[0]![3]).toMatchObject({ text: draft.text, attachments: [{ path: '/tmp/a.png' }] })
-  // The new message is on its way: nothing to retry any more.
+  // The new message is on its way: nothing to retry or to ask for any more.
   expect(button()).toBeNull()
+  expect(root.textContent).toContain(notice.content)
+  expect(root.textContent).not.toContain('Send a message')
 })
 
 it('is not offered after the user wrote again, for another turn, or without the message', () => {
-  show([...cut, row('user', 'u2', 'never mind')])
+  show([...cut, row('user', 'u2', 'never mind'), row('assistant', 'a2', [{ type: 'text', text: 'Fine' }])])
   expect(button()).toBeNull()
+  expect(root.textContent).not.toContain('Send a message')
   // The cut turn answered a line typed in the console, not the message Bridge delivered.
   show([row('user', 'u1', 'run the build'), row('user', 'u9', 'typed in the console'), notice])
   expect(button()).toBeNull()
