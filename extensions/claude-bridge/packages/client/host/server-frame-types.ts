@@ -54,7 +54,6 @@ export interface HandlerCtx {
    *  order): the mirror must not take it, or its cursor jumps to the end of the
    *  file and the gap not yet sent is filtered as a "duplicate" forever. */
   pushJsonlCache: (entries: any[], replay?: boolean) => void
-  getCachedJsonl: () => any[]
   streams: LiveStreamCache
   pushSubagentCache: (key: string, agentName: string, agentId: string | undefined, entries: any[]) => void
   setCachedJsonlStatus: (status: any) => void

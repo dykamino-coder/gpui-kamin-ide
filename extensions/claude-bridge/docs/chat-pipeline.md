@@ -39,8 +39,10 @@ spinner" class is one of these copies diverging from (1) (§10).
   replay (changes on every replay and restart). Live-tail records carry
   `_pos`/`_posEnd` too (`jsonl-tail.ts`), no `_ord`; servers before that sent them untagged.
 - **Host cache.** Every batch goes into `cachedJsonlEntries` (dedup key
-  `_pos ?? uuid`; rows with neither are always appended), capped by
-  `trimJsonlCache`. `requestJsonlReplay` from the webview never reaches the
+  `_pos ?? uuid`; rows with neither are always appended). Limits are in
+  `chat-history-memory.ts`: 16 MB and 20 000 rows per chat, 64 MB for all chats,
+  the chat heard from least recently first. Rows go only after the mirror has
+  them; during a replay none goes by size. `requestJsonlReplay` from the webview never reaches the
   server: the host re-sends its newest 4 500 cached rows in 150-row IPC chunks,
   then status, tree and the cached streaming stub.
 - **Older pages.** `loadOlderPage(beforePos)` → server `readHistoryPage`

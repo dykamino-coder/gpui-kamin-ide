@@ -455,7 +455,7 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
   // только plan/todo-срез, полные записи живут в кэше хоста).
   ipcMain.handle('toolusage:entries', (_event: IpcMainInvokeEvent, tabId: string, toolName: string) => {
     const conn = tm()?.getConnection(tabId)
-    return conn && typeof toolName === 'string' ? conn.toolUsageEntries(toolName) : []
+    return conn && typeof toolName === 'string' ? conn.toolUsageHistory(toolName) : []
   })
 
   // ─── JSONL Download ─────────────────────────────────────
