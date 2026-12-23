@@ -121,6 +121,7 @@ export const proxy = z.object({
   caCert: nullableString,
 })
 export const settings = proxy.extend({
+  githubReleasesMirror: nullableString.optional(),
   maxConcurrent: num,
   maxConcurrentOpus: num,
   maxConcurrentSonnet: num,
@@ -135,11 +136,8 @@ export const settings = proxy.extend({
   sessionCache: bool,
   sendCutIn: bool,
 })
-export const settingsPatch = z.object({
-  httpProxy: nullableString.optional(),
-  httpsProxy: nullableString.optional(),
-  noProxy: nullableString.optional(),
-  caCert: nullableString.optional(),
+export const settingsPatch = proxy.partial().extend({
+  githubReleasesMirror: nullableString.optional(),
   logLevel: nullableString.optional(),
   maxRequests: num.int().positive().optional(),
 })

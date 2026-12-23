@@ -3,6 +3,7 @@
 import { createHash } from 'node:crypto'
 import http, { type IncomingMessage } from 'node:http'
 import https from 'node:https'
+import { githubReleaseBase } from '@kamin/bridge-contracts/download-mirror'
 
 export const githubVersion = '2.4.1'
 const releases = {
@@ -51,7 +52,7 @@ function downloadAgent(proxyEnv: ReturnType<typeof githubProxy>) {
 
 function request(url: URL, agent: https.Agent, signal: AbortSignal) {
   return new Promise<IncomingMessage>((resolve, reject) => {
-    https.get(url, { agent, signal, headers: { 'User-Agent': 'KaminIDE' } }, resolve).once('error', reject)
+    https.get(url, { agent, signal, rejectUnauthorized: true, headers: { 'User-Agent': 'KaminIDE' } }, resolve).once('error', reject)
   })
 }
 
@@ -63,9 +64,9 @@ function diagnostic(host: string, error: unknown, signal: AbortSignal) {
   return new DownloadError(`GitHub MCP download failed at ${host} (${reason}). Check HTTPS access from this PC and the proxy settings.`)
 }
 
-export async function downloadGithubArchive(arch: keyof typeof releases, proxy = githubProxy()): Promise<Buffer> {
+export async function downloadGithubArchive(arch: keyof typeof releases, proxy = githubProxy(), mirror: string | null = null): Promise<Buffer> {
   try {
-    return await fetchArchive(arch, proxy)
+    return await fetchArchive(arch, proxy, githubReleaseBase(mirror))
   } catch (error) {
     const message = error instanceof DownloadError ? error.message : 'GitHub MCP download failed.'
     console.warn('[github-mcp]', message)
@@ -75,17 +76,19 @@ export async function downloadGithubArchive(arch: keyof typeof releases, proxy =
 
 class DownloadError extends Error {}
 
-async function fetchArchive(arch: keyof typeof releases, proxy: ReturnType<typeof githubProxy>) {
+async function fetchArchive(arch: keyof typeof releases, proxy: ReturnType<typeof githubProxy>, mirror: string | null) {
   const asset = releases[arch]
   const agent = downloadAgent(proxy)
   const signal = AbortSignal.timeout(90_000)
-  let url = new URL('https://github.com/github/github-mcp-server/releases/download/v' + githubVersion + '/' + asset.file)
+  const path = 'github/github-mcp-server/releases/download/v' + githubVersion + '/' + asset.file
+  let url = new URL(path, mirror ?? 'https://github.com/')
   try {
     for (let hop = 0; hop < 4; hop++) {
       const res = await request(url, agent, signal).catch(error => { throw diagnostic(url.hostname, error, signal) })
       try {
         const status = res.statusCode ?? 0
         if ([301, 302, 303, 307, 308].includes(status)) {
+          if (mirror) throw new DownloadError('The GitHub release mirror must serve the archive without redirects.')
           const location = res.headers.location
           const next = location && URL.canParse(location, url.href) ? new URL(location, url) : null
           if (!next || next.protocol !== 'https:' || next.username || next.password || next.port ||
