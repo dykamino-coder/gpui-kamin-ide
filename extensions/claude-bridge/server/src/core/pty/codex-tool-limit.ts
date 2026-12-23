@@ -13,10 +13,15 @@ import { codexBinding } from './session-codex'
 const UNPLACED =
   'Bridge cannot tell which agent made this call, and an agent of this chat may use only some tools, so the call is refused.'
 
-/** Roles do not change for a thread: one read each. */
-const roles = new Map<string, Promise<string | null>>()
+type Roles = Map<string, Promise<string | null>>
+/** Roles do not change for a thread: one read each while the session lives. */
+const sessionRoles = new WeakMap<PtySession, Roles>()
 
-function roleOf(read: (threadId: string) => Promise<unknown>, threadId: string): Promise<string | null> {
+function roleOf(
+  roles: Roles,
+  read: (threadId: string) => Promise<unknown>,
+  threadId: string,
+): Promise<string | null> {
   let role = roles.get(threadId)
   if (!role) {
     role = read(threadId).then((answer) => {
@@ -40,11 +45,13 @@ export function outsideLimit(limit: ToolLimit, role: string, tool: string): stri
 
 /** The reason this call is refused for the agent that made it, or undefined when it may run. */
 export async function codexToolLimit(session: PtySession, tool: string, params: unknown): Promise<string | undefined> {
-  const limits = roleToolLimits(session.settingsDir)
+  const limits = roleToolLimits(session)
   if (!limits) return undefined
   const agent = codexBinding(session)?.agent
   const threadId = (params as { _meta?: { threadId?: unknown } } | null | undefined)?._meta?.threadId
   if (!agent || typeof threadId !== 'string' || !threadId) return UNPLACED
+  const roles: Roles = sessionRoles.get(session) ?? new Map()
+  sessionRoles.set(session, roles)
   const read = (id: string) => agent.host.rpc.request('thread/read', { threadId: id })
   try {
     // From the calling thread up to the chat's own, which no limit holds.
@@ -54,7 +61,7 @@ export async function codexToolLimit(session: PtySession, tool: string, params: 
       thread = agent.subagents.parentOf(thread)
     ) {
       if (!thread) return UNPLACED
-      const role = await roleOf(read, thread)
+      const role = await roleOf(roles, read, thread)
       const limit = role ? limits.get(role) : undefined
       const refused = limit && outsideLimit(limit, role!, tool)
       if (refused) return refused
