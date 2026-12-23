@@ -22,7 +22,7 @@ import type { TabPort } from '../session/tab-ports.js'
 import { TranscriptDownload, type DownloadResult } from './transcript-download.js'
 import { TranscriptMirror } from './transcript-mirror.js'
 import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
-import type { SessionUsage, TreeNode } from '@kamin/bridge-contracts/types'
+import type { SessionUsage } from '@kamin/bridge-contracts/types'
 import type { ConversationCostTotals } from '@kamin/bridge-contracts/conversation-cost'
 
 export interface HistoryHost {
@@ -36,7 +36,6 @@ export interface HistoryHost {
   socket(): HistorySocket | null
   todos(): HistoryTodos
   sendRaw(msg: ClientMessage): void
-  currentTree(): TreeNode[] | null
   replayHandoff(): void
 }
 export class ChatHistoryStore {

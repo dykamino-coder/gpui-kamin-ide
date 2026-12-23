@@ -55,7 +55,6 @@ vi.mock('./session-manager', () => ({
   writeInput: vi.fn(),
   getSession: (id: string) => h.sessions.get(id),
   countUserSessions: () => 0,
-  getSessionTree: () => [],
   detachGraceMs: () => 600_000,
 }))
 vi.mock('./session-io', () => ({

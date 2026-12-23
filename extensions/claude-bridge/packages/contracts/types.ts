@@ -55,7 +55,6 @@ export type {
   McpToolResult,
   PermissionRequest,
   SavedSession,
-  TreeNode,
 } from './mcp-types.js'
 export type { PluginContentCounts, PluginContents } from './plugin-contents.js'
 export type { SubmissionUpdate } from '@kamin/bridge-submissions'

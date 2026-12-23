@@ -55387,9 +55387,6 @@ function infoFrame(msg, ctx) {
       }
       break;
     }
-    case "session:tree-update":
-      ctx.notifyTreeUpdate(msg.tree);
-      break;
     case "session:submission":
       emitPageEvent(ctx.window.webContents, "session:submission", ctx.tabId, msg);
       break;
@@ -57439,8 +57436,6 @@ function replayJsonlToRenderer(opts = {}) {
         replayComplete: true
       });
     }
-    const tree = this.host.currentTree();
-    if (tree) send("tree-update", tree);
     replayStreams();
   };
   const toReplay = this.getChatEntries(REPLAY_TAIL_MAX);
@@ -57860,12 +57855,6 @@ var OpenTurn = class {
 var TabHooks = class {
   /** The registered engines as the server last described them (agent:preferences). */
   engines = KNOWN_ENGINES;
-  // Keep server ids intact across replay. Tab metadata can change between requests.
-  lastTree = null;
-  enrichTree = null;
-  currentTree() {
-    return this.lastTree && this.enrichTree ? this.enrichTree(this.lastTree) : this.lastTree;
-  }
   onWorkspacePermission = null;
   onSessionInfo = null;
   // The server told this tab the user's main agent (agent:preferences).
@@ -58001,7 +57990,6 @@ var SessionTab = class {
       socket: () => this.ws,
       todos: () => this.todos,
       sendRaw: (msg) => this.sendRaw(msg),
-      currentTree: () => this.tabHooks.currentTree(),
       replayHandoff: () => this.desk.handoff.replay()
     });
     this.commands = ports.commands(
@@ -58789,10 +58777,6 @@ var SessionTab = class {
         notifyAgentPreferences: (engine) => this.tabHooks.onAgentPreferences?.(this.tabId, engine),
         noteEngines: (engines) => {
           if (engines.length) this.tabHooks.engines = engines;
-        },
-        notifyTreeUpdate: (tree) => {
-          this.tabHooks.lastTree = tree;
-          emitPageEvent(this.window.webContents, "tree-update", this.tabHooks.currentTree());
         },
         trackActivityForIdle: (rawTitle, isWorking, hookDriven) => this.idleTracker.track(rawTitle, isWorking, hookDriven),
         noteReplayCompleteForIdle: () => this.idleTracker.noteReplayComplete(),
@@ -60707,7 +60691,6 @@ var TabManager = class {
     closeOwnedNotices(tabNoticeOwner(tabId));
     const closedCwd = tab.config.cwd;
     this.tabs.delete(tabId);
-    if (!this.tabs.size) this.hooks.lastTree = null;
     if (this.activeTabId === tabId) {
       const remaining = Array.from(this.tabs.keys());
       this.activeTabId = remaining.length > 0 ? remaining[remaining.length - 1] : null;
@@ -60964,26 +60947,11 @@ var TabManager = class {
     }
     this.tabs.clear();
     this.activeTabId = null;
-    this.hooks.lastTree = null;
     closeSessionEndTransports();
   }
   /** Number of open tabs. */
   get size() {
     return this.tabs.size;
-  }
-  /**
-   * Get mapping from server sessionId → tab info.
-   * Used to enrich session tree with tab metadata (label, folderName).
-   */
-  getSessionTabMap() {
-    const map = /* @__PURE__ */ new Map();
-    for (const tab of this.tabs.values()) {
-      const sessionId = tab.connection.getSessionId();
-      if (sessionId) {
-        map.set(sessionId, this.getTabInfo(tab));
-      }
-    }
-    return map;
   }
   /** Get the first active connection (for sending commands to server) */
   getFirstConnection() {
@@ -61686,10 +61654,6 @@ function registerSessionsIPC(ctx) {
   });
   ipcMain.handle("session:delete-data", (_event, conversationId) => {
     return deleteConversationWithTabs(ctx.configStore.get(), conversationId, tm());
-  });
-  ipcMain.on("tree:request", (event) => {
-    const tree = tm()?.hooks.currentTree();
-    if (tree) emitPageEvent(event.sender, "tree-update", tree);
   });
   ipcMain.on("jsonl:request-replay", (event, tabId) => {
     const mgr = tm();
@@ -62756,7 +62720,7 @@ function trackPending(tabs, tabId, id) {
   else tabs.set(tabId, /* @__PURE__ */ new Set([id]));
 }
 var TAB_EVENTS = /* @__PURE__ */ new Set(["session:activity", "session:usage", "session:cost", "session:title", "connection-state-changed"]);
-var GLOBAL_EVENTS = /* @__PURE__ */ new Set(["tree-update", "mcp-servers-changed", "mcp-loading", "mcp-ready", "config-ready"]);
+var GLOBAL_EVENTS = /* @__PURE__ */ new Set(["mcp-servers-changed", "mcp-loading", "mcp-ready", "config-ready"]);
 var PERSIST_DELAY_MS = 200;
 var STORAGE_REFUSED_WARNING = "Not sent: the workspace could not save this message first (check its disk space and permissions). Your text is back in the input; send it again once storage works.";
 var CHAT_MISSING_WARNING = "Not sent: this chat is not open in Bridge right now. Your text is back in the input; send it again once the chat is back.";
@@ -63155,7 +63119,7 @@ var WorkspacePresentation = class {
   forgetSessions() {
     this.questions.forgetSessions();
     this.engines.clear();
-    for (const [key2, frame] of this.latest) if (key2 === "tree-update" || !GLOBAL_EVENTS.has(String(frame.channel))) this.latest.delete(key2);
+    for (const [key2, frame] of this.latest) if (!GLOBAL_EVENTS.has(String(frame.channel))) this.latest.delete(key2);
     this.returns.clear();
     this.submissions.clear();
     this.awaitingDisk.clear();
@@ -71432,51 +71396,6 @@ async function workspaceLocation(root, destination) {
   return target ? { ...location, path: target } : null;
 }
 
-// ../packages/host/main/tree-enrichment.ts
-function enrichTreeWithTabs(tree, tabManager) {
-  const sessionMap = tabManager.getSessionTabMap();
-  const mappedTabIds = /* @__PURE__ */ new Set();
-  function enrich(nodes2) {
-    const result = [];
-    for (const source of nodes2) {
-      const tab = sessionMap.get(source.id);
-      const node = { ...source };
-      if (tab && node.type === "session") {
-        node.id = tab.id;
-        node.label = tab.label;
-        node.folderName = tab.folderName;
-        node.sessionTitle = tab.sessionTitle || node.sessionTitle;
-        if (tab.status === "connected") node.status = "active";
-        else if (tab.status === "connecting") node.status = "busy";
-        else if (tab.status === "disconnected") node.status = "idle";
-        if (node.children?.length > 0) node.children = enrich(node.children);
-        mappedTabIds.add(tab.id);
-        result.push(node);
-      } else if (node.type !== "session") {
-        if (node.children?.length > 0) node.children = enrich(node.children);
-        result.push(node);
-      }
-    }
-    return result;
-  }
-  const enriched = enrich(tree);
-  for (const tab of tabManager.listTabs()) {
-    if (!mappedTabIds.has(tab.id)) {
-      enriched.push({
-        id: tab.id,
-        type: "session",
-        label: tab.label,
-        status: tab.status === "connected" ? "active" : tab.status === "connecting" ? "busy" : "idle",
-        cwd: tab.cwd,
-        children: [],
-        folderName: tab.folderName,
-        sessionTitle: tab.sessionTitle
-      });
-    }
-  }
-  return enriched;
-}
-
 // ../packages/host/core-ipc.ts
 init_toast_window();
 function registerCoreIpc(context3, configStore, tabs) {
@@ -71599,8 +71518,6 @@ function registerCoreIpc(context3, configStore, tabs) {
   });
 }
 function wireConnectionCallbacks(tabManager, configStore) {
-  tabManager.hooks.lastTree = null;
-  tabManager.hooks.enrichTree = (tree) => enrichTreeWithTabs(tree, tabManager);
   tabManager.hooks.onSessionInfo = (tabId, effort, model) => {
     tabManager.updateTabSessionInfo(tabId, effort, model);
   };
@@ -71881,7 +71798,7 @@ var STREAMING_ONLY_CHANNELS = /* @__PURE__ */ new Set([
   "streaming-status"
 ]);
 var RESYNC_ON_REVEAL_CHANNELS = /* @__PURE__ */ new Set(["tab:switched", "tab:list-changed"]);
-var CHAT_ONLY_CHANNELS = /* @__PURE__ */ new Set(["commands:snapshot", "commands:output", "tree-update"]);
+var CHAT_ONLY_CHANNELS = /* @__PURE__ */ new Set(["commands:snapshot", "commands:output"]);
 var CUSTOMIZE_ONLY_CHANNELS = /* @__PURE__ */ new Set(["mcp:test-log", "mcp:test-log-cleared", "logs:entry", "logs:cleared"]);
 var BridgeHost = class {
   // Every Bridge webview view attaches here (chat, the tools panels, the

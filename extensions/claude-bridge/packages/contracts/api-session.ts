@@ -1,5 +1,5 @@
 import type { AgentPreferencesPayload, CodexAccountInfo, CodexModelsPayload, ConnectionConfig, EngineModelsPayload } from './connection-types.js'
-import type { SavedSession, TreeNode } from './mcp-types.js'
+import type { SavedSession } from './mcp-types.js'
 import type { AgentEngine } from './engine-types.js'
 
 export interface SessionRestarted {
@@ -17,11 +17,8 @@ export interface EngineSwitchProgress {
   step: import('./engine-switch-timing.js').EngineSwitchStep
 }
 
-/** The chat's session: agent tree, resume, permission modes, effort, model and engine, team messages. */
+/** The chat's session: agents, resume, permission modes, effort, model and engine, team messages. */
 export interface SessionApi {
-  // ─── Session Tree ──────────────────────────────────
-  /** null: the host has no tree yet. */
-  onTreeUpdate(callback: (tree: TreeNode[] | null) => void): () => void
   onAgentSpawned(
     callback: (
       tabId: string,
@@ -33,7 +30,6 @@ export interface SessionApi {
       },
     ) => void,
   ): () => void
-  requestTreeUpdate(): void
   onMcpLoading(callback: () => void): () => void
   onMcpReady(callback: () => void): () => void
   getMcpStatus(): Promise<boolean>

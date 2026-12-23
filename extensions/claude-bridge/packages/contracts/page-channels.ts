@@ -183,7 +183,6 @@ export const SEND = {
   setTheme: 'theme:set',
   respondElicitation: 'elicitation-response',
   respondAskUser: 'ask-user-response',
-  requestTreeUpdate: 'tree:request',
   openPermissionConsole: 'bridge:open-console',
   changeClaudePermissionMode: 'claude:change-permission-mode',
   changeCodexCollaboration: 'codex:change-collaboration',

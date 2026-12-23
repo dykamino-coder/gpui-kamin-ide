@@ -128,7 +128,7 @@ const RESYNC_ON_REVEAL_CHANNELS = new Set<string>(["tab:switched", "tab:list-cha
 
 /** Commands and the session tree API belong to the chat and browser shell.
  *  The Agents panel builds its tree from transcript records. */
-const CHAT_ONLY_CHANNELS = new Set<string>(["commands:snapshot", "commands:output", "tree-update"])
+const CHAT_ONLY_CHANNELS = new Set<string>(["commands:snapshot", "commands:output"])
 
 /** Diagnostic streams only the customize sections render: the connector test
  *  log and the Logs section (in KaminIDE their own views; the browser shell

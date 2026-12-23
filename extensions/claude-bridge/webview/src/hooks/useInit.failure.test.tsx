@@ -23,7 +23,6 @@ function bridge(over: Partial<Record<string, unknown>> = {}) {
     listTabs: vi.fn(async () => [{ id: 'a', label: 'A', status: 'connected', createdAt: '2026-12-01' }]),
     restoreTabsState: vi.fn(async () => []),
     getActiveTab: vi.fn(async () => 'a'),
-    requestTreeUpdate: vi.fn(),
     requestJsonlReplay: vi.fn(),
     showNotification: vi.fn(),
     ...over,
