@@ -43,21 +43,21 @@ it.each([false, true])('releases a closed tab before the final hook, pending han
   const unsubscribe = vi.spyOn(internal.commands, 'offShells')
   const rows = [{ type: 'assistant', uuid: 'answer', message: { content: 'x'.repeat(400_000) } }]
   internal.dispatchMessage({ type: 'jsonl:entries', entries: rows, replay: true })
-  internal.cachedSubagentEntries.push('a', 'worker', 'a', rows)
-  internal.streams.set({ __streaming: true, message: { id: 'writing' } }, true)
+  internal.history.cachedSubagentEntries.push('a', 'worker', 'a', rows)
+  internal.history.streams.set({ __streaming: true, message: { id: 'writing' } }, true)
   internal.desk.outbox.hold({ id: 'held', text: 'draft', conversationId: 'old' })
   expect(manager.getChatEntries()).toEqual(rows)
   if (handoff) manager.reconnect()
   const mirror = { append: vi.fn(), close: vi.fn() }
-  internal.mirror = mirror
-  internal.mirrorHead = 'file'
+  internal.history.mirror = mirror
+  internal.history.mirrorHead = 'file'
   manager.dispose({ endSession: true })
   manager.dispose()
   expect(unsubscribe).toHaveBeenCalledOnce()
   expect(manager.getChatEntries()).toEqual([])
-  expect(internal.cachedJsonlEntries).toHaveLength(0)
-  expect(internal.cachedSubagentEntries.size).toBe(0)
-  expect(internal.streams.snapshot()).toEqual([])
+  expect(internal.history.cachedJsonlEntries).toHaveLength(0)
+  expect(internal.history.cachedSubagentEntries.size).toBe(0)
+  expect(internal.history.streams.snapshot()).toEqual([])
   expect(internal.desk.outbox.has('held')).toBe(false)
   expect(socket.sent.filter(m => m.type === 'session:end')).toEqual([handoff
     ? { type: 'session:end', handoff: true } : { type: 'session:end' }])
