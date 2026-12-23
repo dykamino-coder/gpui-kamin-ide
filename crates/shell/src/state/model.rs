@@ -137,7 +137,7 @@ pub struct RootView {
     /// Contributed keybindings: нормализованный key → command.
     pub contrib_keys: std::collections::HashMap<String, String>,
     /// Доступное обновление (version, url) — пилюля в статус-баре.
-    pub update_available: Option<(String, String)>,
+    pub update_available: Option<crate::updater::UpdateInfo>,
     /// showQuickPick от exthost + фильтр-инпут.
     pub quick_pick: Option<crate::ui::quick_pick::QuickPickState>,
     /// Отложенный Tab-переход из probe (`apply` не видит `Window`).

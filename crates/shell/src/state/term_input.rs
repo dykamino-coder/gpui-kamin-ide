@@ -73,8 +73,8 @@ impl RootView {
             cx.stop_propagation();
             return;
         }
-        // Мёртвая клавиша: букву соберёт система (`term_text_input`).
-        if ev.prefer_character_input && !m.control && !m.alt {
+        // Текст таких клавиш придёт в `term_text_input`.
+        if crate::dead_key::left_to_system(ev) {
             return;
         }
         let Some(term) = self.active_terminal() else {
