@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import { nativeTranscriptPath, unifiedLogPath } from '../conversation/conversation'
-import { activeSegment, loadManifest } from '../conversation/manifest'
+import { activeSegment, hasManifest, loadManifest, UnreadableManifestError } from '../conversation/manifest'
 import { transcriptPathOf } from '../conversation/native-paths'
 import { engineOrLegacy, UnknownEngineError } from '../engine/engines'
 import { debugLog, infoLog, warnLog } from '../logging'
@@ -118,6 +118,11 @@ export async function placeConversation(
       : config.resumeConversationId
         ? loadManifest(settingsDir)
         : null
+  // Without its manifest a chat of several engines looks like a Claude one:
+  // Claude would start on the shared log, and the resume repair and the user's
+  // resume hooks would rewrite it.
+  const chatDir = config.conversation?.dir ?? (config.resumeConversationId ? settingsDir : undefined)
+  if (!config.segmentStart && !manifest && chatDir && hasManifest(chatDir)) throw new UnreadableManifestError()
   if (config.segmentStart) {
     settingsDir = config.segmentStart.settingsDir
     fs.mkdirSync(settingsDir, { recursive: true })
