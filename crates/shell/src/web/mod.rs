@@ -62,6 +62,7 @@ pub(crate) use input::{
     click as probe_mouse_click, modifiers as probe_mouse_modifiers, mouse_move as probe_mouse_move,
     wheel as probe_mouse_wheel,
 };
+pub(crate) use key_codes::char_vk;
 pub(crate) use keyboard::probe_key;
 #[cfg(feature = "probe")]
 pub(crate) use keyboard::probe_key_code;

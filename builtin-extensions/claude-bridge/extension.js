@@ -8769,10 +8769,10 @@ function readEffectivePluginManifestSync(pluginRoot, pluginName, marketplace) {
 function pluginSkillRefs(root, manifest) {
   const defaultSkills = import_path2.default.join(root, "skills");
   const marketplaceRootSource = findMarketplaceFile(root) !== void 0;
-  const declared = typeof manifest.skills === "string" ? [manifest.skills] : manifest.skills;
+  const declared2 = typeof manifest.skills === "string" ? [manifest.skills] : manifest.skills;
   const skillsRefs = [
     ...import_fs2.default.existsSync(defaultSkills) && !(marketplaceRootSource && manifest.skills !== void 0) ? ["skills"] : [],
-    ...Array.isArray(declared) ? declared.filter((ref2) => typeof ref2 === "string") : []
+    ...Array.isArray(declared2) ? declared2.filter((ref2) => typeof ref2 === "string") : []
   ];
   if (skillsRefs.length === 0 && import_fs2.default.existsSync(import_path2.default.join(root, "SKILL.md"))) {
     skillsRefs.push("SKILL.md");
@@ -10267,6 +10267,34 @@ var init_commands = __esm({
   }
 });
 
+// ../packages/host/main/mcp/tools/output-filter.ts
+function filterLines(text5, pattern) {
+  let regex;
+  try {
+    regex = new RegExp(pattern);
+  } catch {
+    return { text: text5, note: "The filter is not a valid regular expression: all lines are shown." };
+  }
+  try {
+    const kept2 = import_node_vm.default.runInNewContext(
+      "text.split('\\n').filter((line) => regex.test(line)).join('\\n')",
+      { text: text5, regex },
+      { timeout: TIME_LIMIT_MS }
+    );
+    return { text: kept2 };
+  } catch {
+    return { text: text5, note: "The filter took too long on this output and was stopped: all lines are shown." };
+  }
+}
+var import_node_vm, TIME_LIMIT_MS;
+var init_output_filter = __esm({
+  "../packages/host/main/mcp/tools/output-filter.ts"() {
+    "use strict";
+    import_node_vm = __toESM(require("node:vm"), 1);
+    TIME_LIMIT_MS = 1e3;
+  }
+});
+
 // ../packages/host/main/mcp/tools/shell-background-id.ts
 function backgroundShellId(input) {
   const raw = input.bash_id ?? input.shell_id ?? input.id;
@@ -11220,19 +11248,16 @@ async function readBackgroundOutput(input, context3) {
   let newStdout = stdoutPart.fresh;
   const newStderr = stderrPart.fresh;
   const filter = typeof input.filter === "string" ? input.filter : null;
-  if (filter && newStdout) {
-    try {
-      const re = new RegExp(filter);
-      newStdout = newStdout.split("\n").filter((line) => re.test(line)).join("\n");
-    } catch {
-    }
-  }
+  const filtered = filter && newStdout ? filterLines(newStdout, filter) : void 0;
+  if (filtered) newStdout = filtered.text;
   const parts = [`Status: ${shellStatus(out)}`];
   if (out.pipesOpen) parts.push("\nOutput pipes stayed open after exit. A descendant may still be running.");
   const lostNote = (stream, lost) => `
 [${lost} characters of ${stream} were dropped before this read: only the last ${BG_OUTPUT_CAP} are kept]`;
   if (stdoutPart.lost) parts.push(lostNote("stdout", stdoutPart.lost));
   if (stderrPart.lost) parts.push(lostNote("stderr", stderrPart.lost));
+  if (filtered?.note) parts.push(`
+[${filtered.note}]`);
   if (newStdout) parts.push(`
 <stdout>
 ${newStdout}
@@ -11324,6 +11349,7 @@ var init_shell = __esm({
     "use strict";
     init_commands();
     init_shell_limits();
+    init_output_filter();
     init_shell_background_id();
     init_shell_output_tail();
     init_shell_foreground();
@@ -11935,12 +11961,12 @@ async function loadMonitorDeclarations(pluginRoot, manifest) {
     }
   };
   const experimental = manifest.experimental && typeof manifest.experimental === "object" ? manifest.experimental : {};
-  const declared = experimental.monitors ?? manifest.monitors;
-  if (declared === void 0) return readFile4("monitors/monitors.json");
-  if (typeof declared === "string") return readFile4(declared);
-  if (!Array.isArray(declared)) return [];
+  const declared2 = experimental.monitors ?? manifest.monitors;
+  if (declared2 === void 0) return readFile4("monitors/monitors.json");
+  if (typeof declared2 === "string") return readFile4(declared2);
+  if (!Array.isArray(declared2)) return [];
   const out = [];
-  for (const item of declared) {
+  for (const item of declared2) {
     if (typeof item === "string") out.push(...await readFile4(item));
     else if (item && typeof item === "object") out.push(item);
   }
@@ -12239,9 +12265,9 @@ async function declaredModules(pluginRoot, manifest) {
     } catch {
       continue;
     }
-    const declared = parsed?.modules;
-    if (!Array.isArray(declared)) continue;
-    for (const item of declared) {
+    const declared2 = parsed?.modules;
+    if (!Array.isArray(declared2)) continue;
+    for (const item of declared2) {
       if (typeof item !== "string") continue;
       const rel = relativeInside(pluginRoot, import_path4.default.resolve(import_path4.default.dirname(hookFile), item));
       if (rel && !modules.includes(rel)) modules.push(rel);
@@ -12258,8 +12284,8 @@ function encode2(buffer) {
 }
 async function collectPluginModuleTree(pluginRoot, manifest, report = () => {
 }) {
-  const declared = await declaredModules(pluginRoot, manifest);
-  if (declared.length === 0) return void 0;
+  const declared2 = await declaredModules(pluginRoot, manifest);
+  if (declared2.length === 0) return void 0;
   const files2 = {};
   let total = 0;
   let count = 0;
@@ -12300,7 +12326,7 @@ async function collectPluginModuleTree(pluginRoot, manifest, report = () => {
     report(refusal);
     return void 0;
   }
-  const modules = declared.filter((rel) => files2[rel] !== void 0);
+  const modules = declared2.filter((rel) => files2[rel] !== void 0);
   if (modules.length === 0) return void 0;
   return {
     modules: modules.map((rel) => {
@@ -22249,6 +22275,11 @@ function needsLinearRegex(pattern) {
   }
   return false;
 }
+function longestTestedLine(pattern) {
+  const bare = pattern.replace(/\\./gu, "x").replace(/\[[^\]]*\]/gu, "x");
+  const open = bare.match(/[*+]|\{\d+,\}|\{\d*,?\d{3,}\}/gu)?.length ?? 0;
+  return [Infinity, 16384, 1024][open] ?? 256;
+}
 function lineMatcher(pattern, caseInsensitive) {
   const src = translateRustRegex(pattern);
   if (src === null) return null;
@@ -22370,6 +22401,7 @@ function searchFile(o, re, file, withName, search) {
     const line = text5.slice(start, end < 0 ? text5.length : end);
     start = end < 0 ? text5.length : end + 1;
     if ((number++ & 1023) === 0 && performance.now() > search.deadline) throw new WalkBudgetExceeded("time");
+    if (line.length > search.longestLine) throw new WalkAbort();
     if (!re.test(line)) continue;
     if (!exact) throw new WalkAbort();
     count++;
@@ -22415,6 +22447,7 @@ function localGrep(o, budget = defaultBudget()) {
     bytes: budget.bytes,
     recordsLeft: o.contentLimit || Infinity,
     wholeText: filesOnly && literal,
+    longestLine: longestTestedLine(o.pattern),
     emitFile(file, mtime) {
       if (!newest) return search.emit(file + "\n");
       remaining -= Buffer.byteLength(file) + 1;
@@ -40736,6 +40769,55 @@ var init_web_html = __esm({
   }
 });
 
+// ../packages/host/main/mcp/tools/web-encoding.ts
+function declared(head2, contentType) {
+  if (head2[0] === 255 && head2[1] === 254) return "utf-16le";
+  if (head2[0] === 254 && head2[1] === 255) return "utf-16be";
+  if (head2[0] === 239 && head2[1] === 187 && head2[2] === 191) return "utf-8";
+  const header = /charset\s*=\s*["']?([^\s"';,]+)/i.exec(contentType)?.[1];
+  if (header) return header;
+  const start = head2.toString("latin1", 0, HEAD_BYTES2);
+  const own = /^\s*<\?xml[^>]*\sencoding\s*=\s*["']([^"']+)/i.exec(start)?.[1] ?? (contentType.includes("html") ? /<meta[^>]*\scharset\s*=\s*["']?\s*([^\s"'>;/]+)/i.exec(start)?.[1] ?? /<meta[^>]*content\s*=\s*["'][^"'>]*charset=([^\s"'>;]+)/i.exec(start)?.[1] : void 0);
+  return own && /^utf-?16/i.test(own) ? "utf-8" : own;
+}
+var HEAD_BYTES2, PageDecoder;
+var init_web_encoding = __esm({
+  "../packages/host/main/mcp/tools/web-encoding.ts"() {
+    "use strict";
+    HEAD_BYTES2 = 1024;
+    PageDecoder = class {
+      constructor(contentType = "") {
+        this.contentType = contentType;
+      }
+      contentType;
+      decoder;
+      head = [];
+      size = 0;
+      write(part) {
+        if (this.decoder) return this.decoder.decode(part, { stream: true });
+        this.head.push(part);
+        this.size += part.byteLength;
+        return this.size < HEAD_BYTES2 ? "" : this.start();
+      }
+      /** The rest of the text. `cut`: more was to come, so an unfinished last character is dropped. */
+      end(cut = false) {
+        const text5 = this.decoder ? "" : this.start();
+        return cut ? text5 : text5 + this.decoder.decode();
+      }
+      start() {
+        const bytes = Buffer.concat(this.head);
+        this.head = [];
+        try {
+          this.decoder = new TextDecoder(declared(bytes, this.contentType) ?? "utf-8");
+        } catch {
+          this.decoder = new TextDecoder();
+        }
+        return this.decoder.decode(bytes, { stream: true });
+      }
+    };
+  }
+});
+
 // ../packages/host/main/mcp/tools/web-address.ts
 function ipv4IsPrivate(ip) {
   const o = ip.split(".").map(Number);
@@ -40859,20 +40941,20 @@ async function readCapped(resp, maxBytes, signal) {
   };
   signal?.addEventListener("abort", cancel, { once: true });
   if (signal?.aborted) cancel();
-  const decoder2 = new TextDecoder();
+  const decoder2 = new PageDecoder(resp.headers.get("content-type")?.toLowerCase());
   let text5 = "";
   let remaining = maxBytes;
   try {
     for (; ; ) {
       const { done, value: value2 } = await reader.read();
       signal?.throwIfAborted();
-      if (done) return { text: text5 + decoder2.decode(), truncated: false };
+      if (done) return { text: text5 + decoder2.end(), truncated: false };
       const part = value2.subarray(0, remaining);
-      text5 += decoder2.decode(part, { stream: true });
+      text5 += decoder2.write(part);
       remaining -= part.byteLength;
       if (!remaining) {
         cancel();
-        return { text: text5, truncated: true };
+        return { text: text5 + decoder2.end(true), truncated: true };
       }
     }
   } finally {
@@ -40981,6 +41063,7 @@ var init_web = __esm({
   "../packages/host/main/mcp/tools/web.ts"() {
     "use strict";
     init_web_html();
+    init_web_encoding();
     init_web_address();
     init_tool_result();
     MAX_REDIRECTS = 5;
@@ -41890,8 +41973,8 @@ async function discoverPluginLspConfigs() {
     const manifest = await readEffectivePluginManifest(plugin.installPath, plugin.name, plugin.marketplace);
     const rawMap = {};
     collectConfigMap(rawMap, readJson(import_node_path43.default.join(plugin.installPath, ".lsp.json")));
-    const declared = manifest.lspServers;
-    const declarations = Array.isArray(declared) ? declared : declared === void 0 ? [] : [declared];
+    const declared2 = manifest.lspServers;
+    const declarations = Array.isArray(declared2) ? declared2 : declared2 === void 0 ? [] : [declared2];
     for (const item of declarations) {
       if (typeof item === "string") {
         const resolved = import_node_path43.default.resolve(plugin.installPath, item);
@@ -42093,6 +42176,38 @@ var init_plugin_lsp_requests = __esm({
   }
 });
 
+// ../packages/host/main/lib/stop-peer.ts
+function stopPeer(peer) {
+  const running = () => peer.exitCode == null && peer.signalCode == null;
+  try {
+    peer.stdin?.end();
+  } catch {
+  }
+  if (process.platform !== "win32") {
+    try {
+      if (!peer.kill()) return;
+    } catch {
+      return;
+    }
+  }
+  if (!running()) return;
+  const deadline2 = setTimeout(() => {
+    if (!running()) return;
+    if (process.platform === "win32") void endProcessTree(peer);
+    else peer.kill("SIGKILL");
+  }, PEER_EXIT_GRACE_MS);
+  deadline2.unref();
+  peer.once("exit", () => clearTimeout(deadline2));
+}
+var PEER_EXIT_GRACE_MS;
+var init_stop_peer = __esm({
+  "../packages/host/main/lib/stop-peer.ts"() {
+    "use strict";
+    init_process_tree();
+    PEER_EXIT_GRACE_MS = 1e3;
+  }
+});
+
 // ../packages/host/main/plugin-lsp-command.ts
 function isFile(file) {
   try {
@@ -42143,6 +42258,7 @@ var init_plugin_lsp_process = __esm({
     import_node_path45 = __toESM(require("node:path"), 1);
     import_node_url = require("node:url");
     init_plugin_lsp_documents();
+    init_stop_peer();
     init_plugin_lsp_command();
     init_plugin_lsp_config();
     LspProcess = class {
@@ -42191,10 +42307,7 @@ var init_plugin_lsp_process = __esm({
           this.child = null;
           this.stopping = true;
           this.resetSession();
-          try {
-            child?.kill("SIGTERM");
-          } catch {
-          }
+          if (child) stopPeer(child);
           throw err;
         } finally {
           this.startPromise = null;
@@ -42206,10 +42319,7 @@ var init_plugin_lsp_process = __esm({
           throw new Error(`LSP ${this.config.id} uses socket transport, which requires an external socket adapter and is not supported by the Kamin bridge host`);
         }
         if (this.child) {
-          try {
-            this.child.kill("SIGTERM");
-          } catch {
-          }
+          stopPeer(this.child);
           this.child = null;
         }
         const dataDir = import_node_path45.default.join(import_node_os13.default.homedir(), ".claude", "plugins", "data", this.config.pluginId.replace(/[^a-zA-Z0-9\-_]/g, "-"));
@@ -42314,10 +42424,7 @@ var init_plugin_lsp_process = __esm({
           const child = this.child;
           this.child = null;
           this.requests.failAll(protocolError);
-          try {
-            child?.kill("SIGTERM");
-          } catch {
-          }
+          if (child) stopPeer(child);
         }
       }
       onMessage(message) {
@@ -42373,10 +42480,7 @@ var init_plugin_lsp_process = __esm({
         } catch {
         }
         this.child = null;
-        try {
-          child.kill("SIGTERM");
-        } catch {
-        }
+        stopPeer(child);
         this.requests.failAll(new Error(`LSP ${this.config.id} stopped`));
       }
     };
@@ -53088,7 +53192,7 @@ function receiveMcpFrame(tab, msg) {
       port.send({
         type: "commands:report",
         report: {
-          calls: [...tab.calls].filter(([, call]) => !call.taskOwner || call.taskOwner === tab.owner).slice(0, 128).map(([id, call]) => ({ id, output: call.output?.last() ?? "" })),
+          calls: [...tab.calls].filter(([, call]) => !call.taskOwner || call.taskOwner === tab.owner).slice(0, 128).map(([id, call]) => ({ id, output: call.output?.last() ?? "", ...tab.permissions.has(id) ? { waiting: true } : {} })),
           shells: port.shells.snapshot(tab.owner)
         }
       });
@@ -54120,6 +54224,7 @@ function checkToolPermission(ctx, requestId, toolName, input, permissionHook = f
     const settle = (outcome, closed) => {
       if (ctx.pendingPermissions.get(requestId) !== respond) return false;
       ctx.pendingPermissions.delete(requestId);
+      ctx.commandsChanged?.();
       resolve2(outcome);
       try {
         emitPageEvent(ctx.window.webContents, "permission-resolved", ctx.tabId, { requestId, ...closed ? { closed } : {} });
@@ -54136,6 +54241,7 @@ function checkToolPermission(ctx, requestId, toolName, input, permissionHook = f
       }
     };
     ctx.pendingPermissions.set(requestId, respond);
+    ctx.commandsChanged?.();
     try {
       emitPageEvent(ctx.window.webContents, "permission-request", ctx.tabId, { requestId, toolName, input, category });
     } catch (error) {
@@ -54420,7 +54526,8 @@ async function handleMcpCall(ctx, msg, publishSkills) {
       cwd: ctx.workingDirectory?.(),
       signal: controller.signal,
       resultByteLimit: msg.executorId && msg.taskOwner ? DURABLE_RESULT_BYTES : MCP_RESULT_LIMITS.frameBytes,
-      taskDeadlineMs: msg.taskOwner ? msg.taskDeadlineMs : void 0,
+      // The server moves the deadline by the time the card was open; so does this copy of it.
+      taskDeadlineMs: msg.taskOwner && msg.taskDeadlineMs !== void 0 ? msg.taskDeadlineMs + Math.round(waitedMs) : void 0,
       shellOwner: ctx.commandOwner?.(),
       serverSkillCatalog: msg.serverSkillCatalog === true,
       onProgress: msg.progress && !msg.taskOwner ? progressReporter(ctx, msg.requestId, call) : void 0,
@@ -56085,11 +56192,11 @@ var CommandReporter = class {
 };
 
 // ../packages/client/host/tab-command-events.ts
-function commandSnapshot(pending6, owner2, shells) {
+function commandSnapshot(pending6, owner2, shells, asked) {
   const calls2 = [];
   for (const [id, call] of pending6) {
     if (call.taskOwner && call.taskOwner !== owner2) continue;
-    calls2.push({ id, output: call.output?.last() ?? "" });
+    calls2.push({ id, output: call.output?.last() ?? "", ...asked.has(id) ? { waiting: true } : {} });
     if (calls2.length === 128) break;
   }
   return { calls: calls2, shells, instance: CLIENT_INSTANCE };
@@ -58443,7 +58550,7 @@ var SessionTab = class {
   }
   commandReporter = new CommandReporter(
     () => !this.disposed && this.state.status === "authenticated" ? this.state.sessionId : void 0,
-    () => commandSnapshot(this.pendingMcpCalls, this.mcpTaskOwner, this.ports.shells.snapshot(this.tabId, this.mcpTaskOwner)),
+    () => commandSnapshot(this.pendingMcpCalls, this.mcpTaskOwner, this.ports.shells.snapshot(this.tabId, this.mcpTaskOwner), this.pendingPermissions),
     (report) => this.send({ type: "commands:report", report })
   );
   /** What TabMcpCalls needs from this tab: the socket, the executor journal, the tools and the activity view. */
@@ -64186,8 +64293,8 @@ function registerSkillsAgentsIPC(ctx) {
                 if (error.code === "ENOENT") continue;
                 throw error;
               }
-              const declared = stat2.isDirectory() ? await scanCommandsDir(resolved) : [{ relName: import_path12.default.basename(resolved, ".md"), filePath: resolved }];
-              for (const command of declared) {
+              const declared2 = stat2.isDirectory() ? await scanCommandsDir(resolved) : [{ relName: import_path12.default.basename(resolved, ".md"), filePath: resolved }];
+              for (const command of declared2) {
                 const content = await readCatalogText(command.filePath);
                 if (content === null || seenPaths.has(command.filePath)) continue;
                 const parsed = parseSkillContent(
@@ -65210,8 +65317,8 @@ function publishPlugin(input) {
       throw new Error('This folder is a marketplace. Use "Add Marketplace" and select a plugin.');
     }
     const manifest = update?.manifest ?? readJsonObject(file);
-    const declared = typeof manifest.name === "string" ? manifest.name.trim() : "";
-    const pluginName = input.name ?? (declared || import_path18.default.basename(source));
+    const declared2 = typeof manifest.name === "string" ? manifest.name.trim() : "";
+    const pluginName = input.name ?? (declared2 || import_path18.default.basename(source));
     const version2 = String(input.version || manifest.version || marketplace !== "local" && data.catalog.entry(pluginName, marketplace)?.version || "1.0.0");
     const key2 = pluginName + "@" + marketplace;
     if (update) {
@@ -66256,9 +66363,9 @@ function countPluginLspServers(pluginName, marketplace, pluginDir, spec) {
   }
   if (marketplace) {
     const mkt = readPluginJson(findMarketplaceFile(import_path21.default.join(import_os14.default.homedir(), ".claude", "plugins", "marketplaces", marketplace)));
-    const declared = Array.isArray(mkt?.plugins) ? mkt.plugins.find((p) => p?.name === pluginName)?.lspServers : void 0;
-    if (Array.isArray(declared)) return declared.length;
-    if (declared && typeof declared === "object") return Object.keys(declared).length;
+    const declared2 = Array.isArray(mkt?.plugins) ? mkt.plugins.find((p) => p?.name === pluginName)?.lspServers : void 0;
+    if (Array.isArray(declared2)) return declared2.length;
+    if (declared2 && typeof declared2 === "object") return Object.keys(declared2).length;
   }
   return 0;
 }
@@ -67168,7 +67275,7 @@ async function cloneMarketplace({ name, rawInput, auth }) {
   if (cloneUrl) {
     try {
       await publishCheckout(installLocation, async (temporary) => {
-        await runGit(["clone", "--", authedUrl, temporary], { timeoutMs: 6e4 });
+        await runGit(["clone", "--depth=1", "--", authedUrl, temporary], { timeoutMs: 6e4 });
       });
     } catch (err) {
       const stderrRaw = typeof err?.stderr === "string" ? err.stderr : "";
@@ -68121,22 +68228,16 @@ var import_os22 = __toESM(require("os"), 1);
 var import_crypto9 = __toESM(require("crypto"), 1);
 init_host_compat();
 var CREDS_PATH = import_path34.default.join(import_os22.default.homedir(), ".claude", ".credentials.json");
+var credsToChange = () => readJsonObject(CREDS_PATH);
 function readCreds() {
   try {
-    const raw = import_fs33.default.readFileSync(CREDS_PATH, "utf-8");
-    const parsed = JSON.parse(raw);
-    if (parsed && typeof parsed === "object") return parsed;
+    return credsToChange();
   } catch {
+    return {};
   }
-  return {};
 }
 function writeCreds(data) {
-  import_fs33.default.mkdirSync(import_path34.default.dirname(CREDS_PATH), { recursive: true });
-  import_fs33.default.writeFileSync(CREDS_PATH, JSON.stringify(data, null, 2), "utf-8");
-  try {
-    import_fs33.default.chmodSync(CREDS_PATH, 384);
-  } catch {
-  }
+  writeJsonAtomic(CREDS_PATH, data);
 }
 function hashUrl(url) {
   return import_crypto9.default.createHash("sha256").update(url).digest("hex").slice(0, 16);
@@ -68153,7 +68254,7 @@ function findKeyByServerUrl(map, serverUrl) {
   return null;
 }
 function saveTokens(ctx, tokens) {
-  const creds = readCreds();
+  const creds = credsToChange();
   if (!creds.mcpOAuth) creds.mcpOAuth = {};
   const mcpOAuth = creds.mcpOAuth;
   const existingKey = findKeyByServerUrl(mcpOAuth, ctx.serverUrl);
@@ -68192,7 +68293,7 @@ function loadTokens(serverUrl) {
   return out;
 }
 function deleteTokens(serverUrl) {
-  const creds = readCreds();
+  const creds = credsToChange();
   if (!creds.mcpOAuth) return;
   const map = creds.mcpOAuth;
   const key2 = findKeyByServerUrl(map, serverUrl);
@@ -68585,7 +68686,7 @@ async function connectWs(ctx, id) {
     for (const [k, v] of Object.entries(state.config.headers)) headers[k] = resolveEnvVars(v);
   }
   if (state.config.oauth) {
-    const tokens = loadTokens(id);
+    const tokens = loadTokens(url);
     if (tokens) headers["Authorization"] = `Bearer ${tokens.access_token}`;
   }
   ctx.appendLog(id, "info", `[ws] connecting to ${url}`);
@@ -69744,6 +69845,7 @@ async function tryDiscoverOAuthFrom401(ctx, id, res) {
 // ../packages/host/main/mcp/transports/stdio.ts
 var import_child_process4 = require("child_process");
 init_tool_result();
+init_stop_peer();
 
 // ../packages/host/main/mcp/transports/stdio-launch.ts
 var import_node_fs49 = __toESM(require("node:fs"), 1);
@@ -69845,10 +69947,7 @@ async function connectStdio(ctx, id) {
       if (settled) return;
       settled = true;
       ctx.appendLog(id, "error", `[stdio] connect timeout after ${CONNECT_TIMEOUT_MS / 1e3}s \u2014 no initialize response; killing child`);
-      try {
-        proc.kill();
-      } catch {
-      }
+      stopPeer(proc);
       reject(new Error(`Connection timeout (${CONNECT_TIMEOUT_MS / 1e3}s)`));
     }, CONNECT_TIMEOUT_MS);
     const finish = (ok, err) => {
@@ -69866,7 +69965,7 @@ async function connectStdio(ctx, id) {
       ctx.appendLog(id, "error", failure3.message);
       rejectPendingMcpRequests(state, failure3);
       finish(false, failure3);
-      proc.kill();
+      stopPeer(proc);
     });
     proc.stdout?.setEncoding("utf8");
     proc.stderr?.setEncoding("utf8");
@@ -69891,10 +69990,7 @@ async function connectStdio(ctx, id) {
       ctx.appendLog(id, "error", msg);
       state.status = "error";
       state.error = "Circuit breaker: too many stderr errors";
-      try {
-        proc.kill();
-      } catch {
-      }
+      stopPeer(proc);
       ctx.notifyChanged();
       finish(false, new Error("Circuit breaker: too many stderr errors"));
     };
@@ -70057,20 +70153,14 @@ function stdioRequestOnce(ctx, state, method, params) {
 }
 
 // ../packages/host/main/mcp/connection-lifecycle.ts
+init_stop_peer();
 function teardownServer(state) {
   if (!state) return;
   endHttpSession(state);
   if (state.process) {
     const peer = state.process;
     state.process = void 0;
-    peer.stdin?.end();
-    if (peer.kill() && peer.exitCode === null && peer.signalCode === null) {
-      const deadline2 = setTimeout(() => {
-        if (peer.exitCode === null && peer.signalCode === null) peer.kill("SIGKILL");
-      }, 1e3);
-      deadline2.unref();
-      peer.once("exit", () => clearTimeout(deadline2));
-    }
+    stopPeer(peer);
   }
   if (state.ws) {
     try {

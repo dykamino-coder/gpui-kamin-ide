@@ -108,11 +108,11 @@ describe('MCP manager final shutdown', () => {
     vi.mocked(discoverFromClaudeJsonAsync).mockResolvedValueOnce([config])
     const connecting = deferred<void>()
     const entered = deferred<TransportContext>()
-    const kill = vi.fn()
+    const end = vi.fn()
     vi.mocked(connectStdio).mockImplementationOnce(async (context, id) => {
       entered.resolve(context)
       await connecting.promise
-      context.servers.get(id)!.process = { kill } as never
+      context.servers.get(id)!.process = { stdin: { end }, kill: vi.fn(), once: vi.fn() } as never
     })
     const { instance, send } = manager()
     const changed = vi.fn()
@@ -125,7 +125,7 @@ describe('MCP manager final shutdown', () => {
     await pending
     context.onUnexpectedDisconnect?.('fixture', 'late exit')
     await instance.initAll()
-    expect(kill).toHaveBeenCalledOnce()
+    expect(end).toHaveBeenCalledOnce()
     expect(instance.getServers()[0].status).toBe('disconnected')
     expect(instance.servers.get('fixture')!.reconnectTimer).toBeUndefined()
     expect(connectStdio).toHaveBeenCalledOnce()
@@ -207,11 +207,11 @@ it('tests the live peer without replacing it, even when the peer rejects a ping'
     expect(instance.servers.get(config.id)?.process).toBe(peer)
     expect(connectStdio).toHaveBeenCalledOnce()
     instance.dispose()
-    await vi.waitFor(() => expect(peer.exitCode !== null || peer.signalCode !== null).toBe(true), { timeout: 2500 })
+    await vi.waitFor(() => expect(peer.exitCode !== null || peer.signalCode !== null).toBe(true), { timeout: 10_000 })
   } finally {
     if (peer.exitCode === null && peer.signalCode === null) peer.kill('SIGKILL')
   }
-})
+}, 20_000)
 
 it('reports the missing dependency from a real stdio process after an unchanged rescan', async () => {
   const transport = await vi.importActual<typeof import('./transports/stdio')>('./transports/stdio')
