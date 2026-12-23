@@ -8,8 +8,24 @@ export type Pending = {
   replay?: boolean
   fallback: () => void
   accepted?: () => void
+  /** The CLI was stopped from its terminal and takes no prompt from the mod: deliver there. */
+  stopped?: () => void
   progressAt?: number
   waiting?: boolean
+}
+
+/** The module's answers. A rejected submit can have passed another plugin's gate:
+ * it is not replayed, unless the CLI said it was refused before that. */
+export function settleAcks(pending: Map<number, Pending>, acks: unknown, uncertain: (id?: string) => void): void {
+  for (const ack of Array.isArray(acks) ? acks.slice(0, 128) : []) {
+    const item = pending.get(ack.id)
+    if (!item?.claimed) continue
+    pending.delete(ack.id)
+    if (!ack.rejected) item.accepted?.()
+    else if (item.command.kind === 'abort') item.fallback()
+    else if (ack.stopped && item.stopped) item.stopped()
+    else uncertain(item.command.submissionId)
+  }
 }
 
 /** Submit and steer share the same once-only transport bookkeeping. */
