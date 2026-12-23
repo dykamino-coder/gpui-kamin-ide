@@ -88,6 +88,12 @@ for (let run = 1; run <= 12; run++) test(run + ' image-only send in a busy sessi
   // Bring the row into the viewport before looking for its lazy thumbnail.
   const panel = view.locator('.chat-panel')
   await panel.hover()
+  // The view still glides to the new row. A wheel during a step of that motion
+  // is added to it and ends the same few pixels short of the start.
+  await view.waitForFunction(() => {
+    const el = document.querySelector('.chat-panel')
+    return el.scrollHeight - el.clientHeight - el.scrollTop < 1
+  })
   await view.mouse.wheel(0, -10000)
   await view.waitForFunction(() => document.querySelector('.chat-panel').scrollTop < 2, null, { timeout: 3000 }).catch(() => {})
   const trace = await view.evaluate(() => [document.querySelector('.chat-panel').scrollTop, ...window.__trace])
