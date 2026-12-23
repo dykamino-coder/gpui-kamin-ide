@@ -54267,8 +54267,14 @@ async function runPostToolHooks(run2, hooks, call, result) {
     } catch (error) {
       outcome = { stdout: "", stderr: error instanceof Error ? error.message : String(error), exitCode: 1, outcome: "error" };
     }
-    ran.push({ hookId: hook.hookId, outcome: outcome.outcome, exitCode: outcome.exitCode, durationMs: outcome.durationMs ?? Date.now() - started2 });
     const decision = parseHookDecision(event, outcome);
+    ran.push({
+      hookId: hook.hookId,
+      outcome: outcome.outcome,
+      exitCode: outcome.exitCode,
+      durationMs: outcome.durationMs ?? Date.now() - started2,
+      ...decision.failed && outcome.outcome === "success" && outcome.exitCode === 0 ? { invalid: true } : {}
+    });
     decisions.push({ decision, required: hook.required });
     if (decision.verdict === "deny" || decision.failed && hook.required) break;
     if (decision.updatedOutput !== void 0) current2 = applyPostDecision(current2, { verdict: "pass", updatedOutput: decision.updatedOutput }, String);

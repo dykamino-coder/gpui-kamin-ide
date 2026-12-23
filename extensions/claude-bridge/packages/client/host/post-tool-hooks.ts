@@ -52,8 +52,11 @@ export async function runPostToolHooks(
     } catch (error) {
       outcome = { stdout: '', stderr: error instanceof Error ? error.message : String(error), exitCode: 1, outcome: 'error' }
     }
-    ran.push({ hookId: hook.hookId, outcome: outcome.outcome, exitCode: outcome.exitCode, durationMs: outcome.durationMs ?? Date.now() - started })
     const decision = parseHookDecision(event, outcome)
+    ran.push({
+      hookId: hook.hookId, outcome: outcome.outcome, exitCode: outcome.exitCode, durationMs: outcome.durationMs ?? Date.now() - started,
+      ...(decision.failed && outcome.outcome === 'success' && outcome.exitCode === 0 ? { invalid: true as const } : {}),
+    })
     decisions.push({ decision, required: hook.required })
     // A denial or a required hook that could not check the result ends the chain: nothing raw goes on.
     if (decision.verdict === 'deny' || (decision.failed && hook.required)) break

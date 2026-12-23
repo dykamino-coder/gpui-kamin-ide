@@ -10,6 +10,7 @@ import { record } from '../pty/mcp-modern'
 import type { PtySession } from '../types/pty'
 import { mergeClientHooks, unavailableHooks } from './source-merger'
 import { removeSessionHooks, registerSessionHooks, listSession, registeredBy } from './registry'
+import { noticeStoppedCall } from './bridge-hook-run'
 import { dispatchHook } from './dispatcher'
 import { hookBlockedReason, hookCapability, selectEngineHooks, TOOL_HOOK_EVENTS } from './hook-capabilities'
 import { queueHookNotices, flushHookNotices } from './hook-notices'
@@ -167,8 +168,10 @@ export function codexToolCall(session: PtySession, tool: string, input: Record<s
           const decision = parseHookDecision(event, result)
           if (snapshots.get(session) !== signature)
             reason = 'hook configuration changed during execution; retry the call'
-          else if (decision.failed) reason = decision.failed
-          else if (decision.verdict === 'deny')
+          else if (decision.failed) {
+            reason = decision.failed
+            noticeStoppedCall(session, h, result)
+          } else if (decision.verdict === 'deny')
             reason = decision.reason ? `blocked by the hook: ${decision.reason}` : 'blocked by the hook'
           else {
             if (event === 'PreToolUse' && decision.updatedInput) current = decision.updatedInput

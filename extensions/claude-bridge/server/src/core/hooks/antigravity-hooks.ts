@@ -13,7 +13,7 @@ import { queueHookNotices, flushHookNotices } from './hook-notices'
 import { peekInstructionUpdate } from '../pty/instruction-note'
 import { antigravityTurnEnd, stopFailureInput, type TurnEndHook } from './turn-end'
 import { observeAntigravitySubagents } from './antigravity-subagent-hooks'
-import { basePayload } from './bridge-hook-run'
+import { basePayload, noticeStoppedCall } from './bridge-hook-run'
 import { typedPrompt } from './hook-context'
 import { parseHookDecision } from '@kamin/bridge-contracts/hook-decision'
 import { ranForCall, withClientGaps } from './client-post-hooks'
@@ -276,8 +276,8 @@ export async function antigravityUserHooks(
     }
     if (event === 'StopFailure') continue // output and exit code are ignored, as in Claude Code
     if (event === 'SessionStart') reportMissingStartupFile(session, hook, result)
-    // The shared reading of hook output (hook-decision.ts); this is agy's adapter.
-    const decision = parseHookDecision(event, result)
+    const decision = parseHookDecision(event, result) // the shared reading; what follows is agy's adapter
+    if (decision.failed && toolEvent) noticeStoppedCall(session, hook, result)
     const data = output(result)
     const blocked = decision.verdict === 'deny'
     const reason = decision.reason ?? (result.stderr || 'Hook blocked')

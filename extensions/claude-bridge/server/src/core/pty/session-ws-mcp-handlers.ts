@@ -5,6 +5,7 @@ import { settlePreparationAttachment } from './conversation-media'
 import { checkMcpPermission } from './mcp-permission'
 import { mcpTasks, receiveMcpReceipt, registerMcpExecutor, settleMcpTask } from './mcp-tasks'
 import { settleLostTask } from './mcp-task-lost'
+import { noticeClientStoppedCall } from '../hooks/bridge-hook-run'
 import { noteClientRan } from '../hooks/client-post-hooks'
 import { traceAnswered } from './mcp-trace'
 import { sendToClient } from './session-io'
@@ -65,8 +66,10 @@ export async function handleMcpResponse(
     accepted = msg.taskOwner
       ? msg.sessionId === ctx.authenticatedSessionId && !!session && (await settleMcpTask(session, msg))
       : settleMcpResult(ctx.authenticatedSessionId, msg)
-    if (accepted && session)
+    if (accepted && session) {
+      if (msg.type === 'mcp:response') noticeClientStoppedCall(session, msg.postHooks)
       rememberCommandResult(session, msg.requestId, msg.type === 'mcp:response' ? msg.result : msg.reason)
+    }
   } catch (error) {
     errorLog('MCP outcome persistence failed; host will retry', {
       requestId: msg.requestId,
