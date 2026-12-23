@@ -528,7 +528,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
 
   private readonly commandReporter = new CommandReporter(
     () => !this.disposed && this.state.status === 'authenticated' ? this.state.sessionId : undefined,
-    () => commandSnapshot(this.pendingMcpCalls, this.mcpTaskOwner, this.ports.shells.snapshot(this.tabId, this.mcpTaskOwner)),
+    () => commandSnapshot(this.pendingMcpCalls, this.mcpTaskOwner, this.ports.shells.snapshot(this.tabId, this.mcpTaskOwner), this.pendingPermissions),
     report => this.send({ type: 'commands:report', report }),
   )
 

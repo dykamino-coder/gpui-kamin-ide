@@ -60,6 +60,18 @@ export function reconcileReportedCalls(
   }
 }
 
+/**
+ * The calls whose permission card the client has open: their deadline counts the
+ * work, not the person, so its clock stands until a report no longer names them.
+ * With no client bound to the session (`waiting` empty) nobody can answer the
+ * card, and every clock runs.
+ */
+export function holdForPerson(session: PtySession, waiting: ReadonlySet<string>): void {
+  for (const [requestId, pending] of pendingMcpCalls) {
+    if (pending.sessionId === session.id) pending.deadline?.human(waiting.has(requestId))
+  }
+}
+
 function redeliver(session: PtySession, requestId: string): void {
   const pending = pendingMcpCalls.get(requestId)!
   pending.delivered = false

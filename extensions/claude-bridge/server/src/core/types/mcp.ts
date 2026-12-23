@@ -6,12 +6,15 @@
 // MCP pending call tracking
 // ---------------------------------------------------------------------------
 
+import type { InvokeDeadline } from '@kamin/bridge-contracts/invoke-policy'
+
 export interface PendingMcpCall {
   taskCompletionHook?: boolean
   taskCreationHook?: boolean
   resolve: (result: unknown) => void
   reject: (error: Error) => void
-  timer: ReturnType<typeof setTimeout> | null
+  /** Machine time left for the call; null for a tool that itself waits for the person. */
+  deadline: InvokeDeadline | null
   retryWait?: () => void
   onProgress?: (step: number) => void
   toolName: string

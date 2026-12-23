@@ -44,6 +44,7 @@ type Snapshot = (
   pending: ReadonlyMap<string, unknown>,
   owner: string | undefined,
   shells: [],
+  asked: ReadonlyMap<string, unknown>,
 ) => { calls: Array<{ id: string; output: string }>; shells: []; instance?: string }
 interface App {
   ws: { readyState: number; bufferedAmount: number; frames: Frame[] }
@@ -71,7 +72,7 @@ async function launchApp(): Promise<App> {
 /** The app's socket is (re)bound to the session and it reports its commands. */
 async function attach(client: App): Promise<void> {
   session.ws = client.ws as unknown as PtySession['ws']
-  await commands.acceptCommandReport(session, client.snapshot(client.running, undefined, []))
+  await commands.acceptCommandReport(session, client.snapshot(client.running, undefined, [], new Map()))
 }
 /** The app takes the call frames sent to it on its current socket. */
 function receive(client: App): string[] {
@@ -174,7 +175,7 @@ describe('an ordinary client-run call whose app was killed', () => {
       await vi.waitFor(() => expect(first.ws.frames.filter((f) => f.type === 'mcp:call')).toHaveLength(2))
       const [bashId, grepId] = receive(first)
       // The running app reports what it runs, as it does on every change.
-      await commands.acceptCommandReport(session, first.snapshot(first.running, undefined, []))
+      await commands.acceptCommandReport(session, first.snapshot(first.running, undefined, [], new Map()))
 
       kill(first)
       const second = await launchApp()

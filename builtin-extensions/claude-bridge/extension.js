@@ -53088,7 +53088,7 @@ function receiveMcpFrame(tab, msg) {
       port.send({
         type: "commands:report",
         report: {
-          calls: [...tab.calls].filter(([, call]) => !call.taskOwner || call.taskOwner === tab.owner).slice(0, 128).map(([id, call]) => ({ id, output: call.output?.last() ?? "" })),
+          calls: [...tab.calls].filter(([, call]) => !call.taskOwner || call.taskOwner === tab.owner).slice(0, 128).map(([id, call]) => ({ id, output: call.output?.last() ?? "", ...tab.permissions.has(id) ? { waiting: true } : {} })),
           shells: port.shells.snapshot(tab.owner)
         }
       });
@@ -54077,6 +54077,7 @@ function checkToolPermission(ctx, requestId, toolName, input, permissionHook = f
     const settle = (outcome, closed) => {
       if (ctx.pendingPermissions.get(requestId) !== respond) return false;
       ctx.pendingPermissions.delete(requestId);
+      ctx.commandsChanged?.();
       resolve2(outcome);
       try {
         emitPageEvent(ctx.window.webContents, "permission-resolved", ctx.tabId, { requestId, ...closed ? { closed } : {} });
@@ -54093,6 +54094,7 @@ function checkToolPermission(ctx, requestId, toolName, input, permissionHook = f
       }
     };
     ctx.pendingPermissions.set(requestId, respond);
+    ctx.commandsChanged?.();
     try {
       emitPageEvent(ctx.window.webContents, "permission-request", ctx.tabId, { requestId, toolName, input, category });
     } catch (error) {
@@ -56045,11 +56047,11 @@ var CommandReporter = class {
 };
 
 // ../packages/client/host/tab-command-events.ts
-function commandSnapshot(pending6, owner2, shells) {
+function commandSnapshot(pending6, owner2, shells, asked) {
   const calls2 = [];
   for (const [id, call] of pending6) {
     if (call.taskOwner && call.taskOwner !== owner2) continue;
-    calls2.push({ id, output: call.output?.last() ?? "" });
+    calls2.push({ id, output: call.output?.last() ?? "", ...asked.has(id) ? { waiting: true } : {} });
     if (calls2.length === 128) break;
   }
   return { calls: calls2, shells, instance: CLIENT_INSTANCE };
@@ -58400,7 +58402,7 @@ var SessionTab = class {
   }
   commandReporter = new CommandReporter(
     () => !this.disposed && this.state.status === "authenticated" ? this.state.sessionId : void 0,
-    () => commandSnapshot(this.pendingMcpCalls, this.mcpTaskOwner, this.ports.shells.snapshot(this.tabId, this.mcpTaskOwner)),
+    () => commandSnapshot(this.pendingMcpCalls, this.mcpTaskOwner, this.ports.shells.snapshot(this.tabId, this.mcpTaskOwner), this.pendingPermissions),
     (report) => this.send({ type: "commands:report", report })
   );
   /** What TabMcpCalls needs from this tab: the socket, the executor journal, the tools and the activity view. */

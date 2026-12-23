@@ -71,6 +71,7 @@ import {
 } from './session-io'
 import { closeTerminalCommands } from './terminal-command-receipts'
 import { clearSessionInputState, notifySessionAttachmentChanged } from './session-input-coordinator'
+import { holdForPerson } from './mcp-call-report'
 import { carrySessionTitle } from './session-title'
 import { deriveSessionTitleAsync } from './session-rename'
 import { clearSession as clearHookSession } from '../hooks/registry'
@@ -392,14 +393,12 @@ export function detachSession(sessionId: string): void {
   session.outputDebounce?.reset()
   session.detachedAt = new Date()
   notifySessionAttachmentChanged(session)
+  holdForPerson(session, new Set())
   session.detachGraceTimer = setTimeout(() => {
     debugLog('Detach grace expired — settling its client calls, then destroying the session', { sessionId })
     endAbandonedSession(session, graceMs, () => destroySession(sessionId, 'detach_grace'))
   }, graceMs)
-  debugLog('Session detached (client WS closed), awaiting reattach', {
-    sessionId,
-    graceMs,
-  })
+  debugLog('Session detached (client WS closed), awaiting reattach', { sessionId, graceMs })
 }
 
 /** Bind a fresh client WS to a live session after a network blip.

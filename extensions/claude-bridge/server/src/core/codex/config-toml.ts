@@ -19,6 +19,7 @@
 // ============================================================================
 
 import { INTERACTIVE_TOOLS } from '../pty/interactive-tools'
+import { MCP_TOOL_TIMEOUT_MS } from '../pty/mcp-call-timeout'
 import { AUTO_COMPACT_TARGET_TOKENS } from '@kamin/bridge-contracts/auto-compact'
 import { codexBridgeDeferral, type ToolSchemaMode } from '../config/tool-schemas'
 
@@ -63,10 +64,11 @@ export const BRIDGE_INTERACTIVE_MCP_SERVER = 'bridge_interactive'
 /**
  * Codex's MCP deadline (default 300 s) is per server, not per tool. Bridge
  * enforces its own per-tool deadlines (2 min, heavy tools 30 min, the user's
- * MCP server tools 31 min — see `mcpCallTimeoutMs`), so the
- * codex one is only a backstop: one hour for ordinary tools.
+ * MCP server tools 31 min — see `mcpCallTimeoutMs`) and stops them while a
+ * permission card waits for the person, which codex cannot see. So the codex one
+ * is only a backstop, the same as for the other engines.
  */
-export const BRIDGE_MCP_TOOL_TIMEOUT_SEC = 3_600
+export const BRIDGE_MCP_TOOL_TIMEOUT_SEC = MCP_TOOL_TIMEOUT_MS / 1000
 /**
  * Tools that wait for the user have no Bridge deadline. Codex has no
  * "unbounded", so they live on a second server pointed at the same endpoint
