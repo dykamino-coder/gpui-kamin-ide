@@ -15,7 +15,9 @@ export async function handleJsonlDownloadRequest(
   const transfer =
     typeof msg.transferId === 'string' && msg.transferId.length <= 128 ? { transferId: msg.transferId } : {}
   const dlSession = getSession(ctx.authenticatedSessionId)
-  if (!dlSession?.jsonlWatcher) {
+  const shown = ctx.sleepingTranscript
+  const reader = shown ? shown.reader() : dlSession?.jsonlWatcher
+  if (!reader) {
     sendFrameNow(ctx.ws, {
       type: 'jsonl:download-response',
       ...transfer,
@@ -25,9 +27,9 @@ export async function handleJsonlDownloadRequest(
     })
     return
   }
-  const mainPath = dlSession.jsonlWatcher.getFilePath()
+  const mainPath = reader.getFilePath()
   const filePath = msg.agentId
-    ? await subagentTranscriptPath(mainPath, msg.agentId, dlSession.conversationAliases)
+    ? await subagentTranscriptPath(mainPath, msg.agentId, shown ? shown.aliases : dlSession?.conversationAliases)
     : mainPath
   if (!filePath) {
     sendFrameNow(ctx.ws, {

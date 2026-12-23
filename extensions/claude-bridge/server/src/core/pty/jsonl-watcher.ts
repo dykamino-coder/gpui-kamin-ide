@@ -31,6 +31,7 @@ import { fingerprintTranscript, canResume, isRecordBoundary, recordUuidMatches }
 import { readHistoryPage } from './jsonl-page'
 import { CHECKPOINT_BYTES, type PagedIndexCache } from './paged-index-cache'
 import { SegmentIndexBuilder, type SegmentIndex } from './segment-index-builder'
+import { detachedReader, segmentRange, type TranscriptReader } from './transcript-reader'
 import { ChildAgentIndex } from './child-agent-index'
 import { OwedRun } from './owed-run'
 import { readJsonlLines, readRange } from './jsonl-lines'
@@ -1338,13 +1339,12 @@ export class JsonlWatcher {
   private replaceOnPage = false
 
   async segmentRange(fromTs: string, toTs: string): Promise<{ lower: number; upper: number } | null> {
-    if (!this.filePath) return null
-    const boundaries = this.historyIndex?.boundaries
-    if (!boundaries) return null
-    const lower = fromTs ? boundaries.find((b) => b.ts === fromTs)?.pos : 0
-    const upper = toTs ? boundaries.find((b) => b.ts === toTs)?.pos : (await fsp.stat(this.filePath)).size
-    if (lower === undefined || upper === undefined) return null
-    return { lower, upper }
+    return segmentRange(this.filePath, this.historyIndex, fromTs, toTs)
+  }
+
+  /** Reads this transcript after the watcher is gone, without holding it. */
+  detachedReader(): TranscriptReader {
+    return detachedReader(this.filePath, this.historyIndex)
   }
 
   historyRewritten(): void {

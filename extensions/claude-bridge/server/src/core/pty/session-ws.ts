@@ -576,8 +576,8 @@ export function attachSessionWebSocket(_server: HttpServer): void {
         startup = value
         unregisterHibernation.refresh()
       },
-      get unstarted() {
-        return asleep?.session.unstarted
+      get sleepingTranscript() {
+        return asleep?.session.transcript
       },
       ws,
       beginStartup,

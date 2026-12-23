@@ -4,8 +4,9 @@ import { engineOrLegacy } from '../engine/engines'
 import { engineDriver } from './engine-drivers'
 import { flushedPristineTranscript } from './claude-permissions'
 import { ConversationAlreadyOwnedError } from './session-conversation-owner'
-import { continueFrom, type HistoryPreview } from './session-history-preview'
+import { continueFrom } from './session-history-preview'
 import { createSession, findSessionByConversation } from './session-manager'
+import { sessionTranscript, type TranscriptSource } from './transcript-reader'
 import { getSessionTitleState } from './session-title'
 import { publishSessionTitle } from './session-io'
 
@@ -32,9 +33,10 @@ export type SleepingChat = Pick<
   history?: SessionConfig['history']
   title?: ReturnType<typeof getSessionTitleState>
   /** Opened to be read, never started: its first start is the resume in
-   *  `launchConfig`, once `ready` has completed it (hook upload, shown
-   *  history). Until then older pages come from `reader`, not from an engine. */
-  unstarted?: { ready(): Promise<void>; reader(): HistoryPreview['reader']; root?: string }
+   *  `launchConfig`, once this has completed it (hook upload, shown history). */
+  unstarted?: () => Promise<void>
+  /** Older pages and downloads come from here, not from an engine. */
+  transcript: TranscriptSource
 }
 
 export function sleepingChat(s: PtySession): SleepingChat {
@@ -57,6 +59,7 @@ export function sleepingChat(s: PtySession): SleepingChat {
     registeredPrompts: s.registeredPrompts,
     history: continueFrom(s.jsonlWatcher?.historyEnd?.()), // the woken chat goes on from what the client shows
     title: getSessionTitleState(s),
+    transcript: sessionTranscript(s),
   }
 }
 
@@ -81,7 +84,7 @@ export async function wakeConversationSession(
     if (live) return { session: live, reused: true }
   }
   if (old.unstarted) {
-    await old.unstarted.ready()
+    await old.unstarted()
     const resume = { ...launch, cols, rows, carryRegistrations: old }
     return ownedOrCreated(() => createSession(ws, user, old.tokenId, resume, signal))
   }
