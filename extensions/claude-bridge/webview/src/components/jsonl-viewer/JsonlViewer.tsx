@@ -26,6 +26,7 @@ import { ActivityStrip } from '../chat-header/ActivityStrip'
 import { generatingImages } from '../../signals/image-generation'
 import { ImageProgress } from './ImageProgress'
 import { compactingTabs } from '../../signals/compaction'
+import { CompactionProgress } from './CompactionProgress'
 import { useBridge } from '../../hooks/useBridge'
 import { prepareChatWindow, type ChatRowCache } from './prepare-chat-window'
 import { useChatScrollPin, NEAR_TOP_PX } from './useChatScrollPin'
@@ -677,15 +678,8 @@ export function JsonlViewer(): JSX.Element {
             return out
           })()}
         <ImageProgress tabId={currentTabId} />
-        {currentTabId && compactingTabs.value.has(currentTabId) && (
-          <div
-            role="status"
-            style="display:flex;align-items:center;gap:8px;padding:10px 4px 2px;color:var(--text-muted);font-size:var(--fs-xs)"
-          >
-            <i class="fas fa-spinner fa-spin" style="font-size:12px" aria-hidden="true" />
-            <span>Compacting conversation…</span>
-          </div>
-        )}
+        <CompactionProgress tabId={currentTabId} />
+
         {/* Tail spacer — gives the user a few extra pixels of scroll past the
           last message so the bottom card edge isn't pinned to the input bar
           and feels less cramped. */}

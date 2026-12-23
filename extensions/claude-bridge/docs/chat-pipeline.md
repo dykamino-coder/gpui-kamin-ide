@@ -120,7 +120,8 @@ spinner" class is one of these copies diverging from (1) (§10).
   are buffered (capped) and replayed into the live window on return to Current.
 - `compacted` status clears the store (`clearJsonlEntries`) and owes a refill.
 - The CLI's own summary request (manual `/compact` and auto-compact) is
-  recognised by the server MITM at its system prompt
+  recognised by the server MITM in the request: its last message or, for a
+  separate request, its system prompt
   (`server/src/core/proxy/compaction-request.ts`). Clients get only a
   contentless `__compaction` marker. The chat shows "Compacting
   conversation…", as the CLI TUI does, never the `<analysis>` summary text

@@ -629,12 +629,14 @@ it('aborts a CLI write exception while draining after upstream EOF', async () =>
 it.each([
   ['manual /compact', true, 'summarize'],
   ['auto-compact', true, ''],
+  ['a summary asked for by the last message of the chat', true, 'last'],
   ['a turn that quotes the compaction prompt', false, 'quoted'],
 ])(
-  'streams %s as a contentless compaction marker only when the system prompt asks for it',
+  'streams %s as a contentless compaction marker only when the request asks for it',
   async (_name, compaction, variant) => {
     const { startNativeMitm } = await import('./native-mitm')
-    const { COMPACTION_SYSTEM_PROMPT } = await import('./compaction-request')
+    const { COMPACTION_MESSAGE_START, COMPACTION_MESSAGE_TASK, COMPACTION_SYSTEM_PROMPT } =
+      await import('./compaction-request')
     const onSnapshot = vi.fn()
     const onDelta = vi.fn()
     const onEntryUpdate = vi.fn()
@@ -643,12 +645,15 @@ it.each([
     const messages = [
       { role: 'user', content: variant === 'quoted' ? `Why does "${COMPACTION_SYSTEM_PROMPT}" show up?` : 'hi' },
     ]
-    const system = compaction
-      ? [
-          { type: 'text', text: 'x-anthropic-billing-header: cc_version=0' },
-          { type: 'text', text: COMPACTION_SYSTEM_PROMPT },
-        ]
-      : [{ type: 'text', text: 'You are Claude Code.' }]
+    if (variant === 'last')
+      messages.push({ role: 'assistant', content: 'hello' }, { role: 'user', content: `\n\ne conversation so far.` })
+    const system =
+      compaction && variant !== 'last'
+        ? [
+            { type: 'text', text: 'x-anthropic-billing-header: cc_version=0' },
+            { type: 'text', text: COMPACTION_SYSTEM_PROMPT },
+          ]
+        : [{ type: 'text', text: 'You are Claude Code.' }]
     const json = JSON.stringify({ model: 'claude-opus-5-5', messages, system, stream: true })
     // Split the marker across chunks: the scan must not depend on chunk borders.
     const at = json.indexOf('helpful AI') > 0 ? json.indexOf('helpful AI') : 10

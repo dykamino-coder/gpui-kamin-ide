@@ -128,7 +128,7 @@ describe('terminal command receipts', () => {
       const s = session()
       driverSettles(s)
       trackTerminalCommand(s, 'manual', '/compact', 1)
-      vi.advanceTimersByTime(120_000)
+      vi.advanceTimersByTime(15 * 60_000)
       resendCompaction(s)
       expect(markers).toMatchObject([{ __streaming: true }, { __streaming: false }])
       expect(sent).toEqual([])
