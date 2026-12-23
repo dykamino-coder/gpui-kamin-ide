@@ -68,7 +68,37 @@ fn save_warning() -> Modal {
     }
 }
 
+/// Правки редактора живут только в памяти: штатный выход их не сохраняет.
+fn unsaved_warning(paths: &[&str]) -> Option<Modal> {
+    let first = crate::file_names::basename_of(paths.first()?);
+    let body = match paths.len() {
+        1 => format!("“{first}” has unsaved changes. They will be lost."),
+        count => {
+            format!("{count} files, including “{first}”, have unsaved changes. They will be lost.")
+        }
+    };
+    Some(Modal {
+        title: "Quit without saving your edits?".into(),
+        body: body.into(),
+        confirm_label: "Discard and quit".into(),
+        cancel_label: Some("Keep editing".into()),
+        action: ModalAction::DiscardAndQuit,
+        ..save_warning()
+    })
+}
+
 impl RootView {
+    /// Файлы с несохранёнными правками: вкладки этой и остальных сессий.
+    pub(crate) fn unsaved_files(&self) -> Vec<&str> {
+        let others = self
+            .ed
+            .editor_tabs_stash
+            .values()
+            .flat_map(|(tabs, _)| tabs);
+        let tabs = self.ed.editor_tabs.iter().chain(others);
+        tabs.filter(|t| t.dirty).map(|t| t.path.as_str()).collect()
+    }
+
     /// Все изменения попадают в ту же FIFO, что и финальный снимок.
     pub(crate) fn queue_session_layout(&self, id: String, layout: Value) {
         if let Some(client) = host_link::client() {
@@ -101,6 +131,15 @@ impl RootView {
             *waiting |= handoff;
             return;
         }
+        // Преемник или инсталлер уже запущен и ждёт: спрашивать поздно.
+        if !handoff && let Some(warning) = unsaved_warning(&self.unsaved_files()) {
+            let _ = self.tx.try_send(ShellEvent::OpenModal(warning));
+            return;
+        }
+        self.save_and_quit(handoff, cx);
+    }
+
+    pub(crate) fn save_and_quit(&mut self, handoff: bool, cx: &mut Context<Self>) {
         self.saving_for_quit = Some(handoff);
         let active = self.quit_session().map(str::to_owned);
         let layout = self.layout.clone();
