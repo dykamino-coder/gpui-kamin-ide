@@ -126,6 +126,10 @@ impl RootView {
                 {
                     self.ed.editor_tabs = tabs;
                     self.ed.editor_active = act;
+                    // Пока сессия была неактивна, её файлы никто не перечитывал.
+                    let clean = self.ed.editor_tabs.iter().filter(|t| !t.dirty);
+                    self.ed.pending_reload.extend(clean.map(|t| t.path.clone()));
+                    cx.notify();
                 }
                 // Веб новой сессии: восстановить её URL (страницы привязаны
                 // к сессии); нет записи → страница остаётся как была
