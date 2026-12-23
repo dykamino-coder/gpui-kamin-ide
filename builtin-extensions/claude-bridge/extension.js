@@ -62242,11 +62242,11 @@ var WorkspaceRefusalRestores = class {
     this.sentAt.delete(sentKey);
     this.returning(tabId);
     const checked = this.claim(tabId, update.id) ?? draftOf(update.restore) ?? { draft: { text: typeof update.text === "string" ? update.text : "", attachments: [] }, unrestored: [] };
-    const told = [
+    const told2 = [
       typeof update.warning === "string" ? update.warning : "",
       checked.unrestored.length ? unrestoredNotice(checked.unrestored) : ""
     ].filter(Boolean).join(" ");
-    if (checked.unrestored.length) this.notice(tabId, told);
+    if (checked.unrestored.length) this.notice(tabId, told2);
     const value2 = { text: withoutBridgeContext(checked.draft.text), attachments: checked.draft.attachments };
     if (!value2.text && !value2.attachments.length) return;
     const batch = { kind: "refusal", ids: [update.id] };
@@ -62254,7 +62254,7 @@ var WorkspaceRefusalRestores = class {
     try {
       const put = this.put(tabId, value2, batch, false, sentAt);
       if (put === "put" || put === "keep" && !this.kept && this.put(tabId, value2, batch, true) === "put") {
-        if (told && !checked.unrestored.length) this.notice(tabId, told);
+        if (told2 && !checked.unrestored.length) this.notice(tabId, told2);
         return;
       }
       reason = put === "keep" ? NEWER_INPUT : "the input changed meanwhile";
@@ -65818,7 +65818,7 @@ function registerMcpIPC(ctx) {
 // ../packages/host/main/ipc/plugins/handlers-content.ts
 init_host_compat();
 var import_path22 = __toESM(require("path"), 1);
-var import_fs20 = __toESM(require("fs"), 1);
+var import_fs21 = __toESM(require("fs"), 1);
 var import_os15 = __toESM(require("os"), 1);
 
 // ../packages/host/main/ipc/plugins/plugin-metadata.ts
@@ -65862,30 +65862,52 @@ function hookSummary(handler2) {
 
 // ../packages/host/main/ipc/plugins/content-scan.ts
 var import_path21 = __toESM(require("path"), 1);
-var import_fs19 = __toESM(require("fs"), 1);
+var import_fs20 = __toESM(require("fs"), 1);
 var import_os14 = __toESM(require("os"), 1);
 init_plugin_helpers();
 init_installed();
 init_manifest_file();
+
+// ../packages/host/main/plugins/json-file.ts
+var import_fs19 = __toESM(require("fs"), 1);
+var told = /* @__PURE__ */ new Map();
+function readPluginJson(file) {
+  if (!file) return null;
+  try {
+    const value2 = JSON.parse(import_fs19.default.readFileSync(file, "utf-8"));
+    told.delete(file);
+    return value2;
+  } catch (error) {
+    if (["ENOENT", "ENOTDIR"].includes(error.code ?? "")) return null;
+    const reason = error instanceof SyntaxError ? "it is not valid JSON" : error.code ?? "unknown error";
+    if (told.get(file) !== reason) {
+      told.set(file, reason);
+      console.warn(`[plugins] ${file} cannot be read: ${reason}`);
+    }
+    return null;
+  }
+}
+
+// ../packages/host/main/ipc/plugins/content-scan.ts
 function countPluginContents(pluginDir, { marketplaceRoot, name = "", marketplace = "" } = {}) {
   const counts = { commands: 0, agents: 0, skills: 0, lspServers: 0, mcpServers: 0, hooks: 0 };
-  if (!pluginDir || !import_fs19.default.existsSync(pluginDir)) {
+  if (!pluginDir || !import_fs20.default.existsSync(pluginDir)) {
     counts.lspServers = countPluginLspServers(name, marketplace, "", void 0);
     return counts;
   }
   try {
     let countMdFiles2 = function(dir) {
       let n = 0;
-      if (!import_fs19.default.existsSync(dir)) return 0;
-      for (const e of import_fs19.default.readdirSync(dir, { withFileTypes: true })) {
+      if (!import_fs20.default.existsSync(dir)) return 0;
+      for (const e of import_fs20.default.readdirSync(dir, { withFileTypes: true })) {
         if (e.isDirectory()) n += countMdFiles2(import_path21.default.join(dir, e.name));
         else if (e.name.endsWith(".md")) n++;
       }
       return n;
     }, countSkillsRecursive2 = function(dir) {
       let n = 0;
-      if (!import_fs19.default.existsSync(dir)) return 0;
-      for (const e of import_fs19.default.readdirSync(dir, { withFileTypes: true })) {
+      if (!import_fs20.default.existsSync(dir)) return 0;
+      for (const e of import_fs20.default.readdirSync(dir, { withFileTypes: true })) {
         const full = import_path21.default.join(dir, e.name);
         if (e.isDirectory()) {
           n += countSkillsRecursive2(full);
@@ -65902,14 +65924,14 @@ function countPluginContents(pluginDir, { marketplaceRoot, name = "", marketplac
     if (!hasPluginJson && hasMarketplaceJson && !isSameAsMarketplaceRoot) {
       counts.isBrokenMarketplace = true;
       try {
-        const raw = import_fs19.default.readFileSync(findMarketplaceFile(pluginDir) ?? "", "utf-8");
+        const raw = import_fs20.default.readFileSync(findMarketplaceFile(pluginDir) ?? "", "utf-8");
         const m2 = JSON.parse(raw);
         if (Array.isArray(m2?.plugins)) counts.subPluginTotal = m2.plugins.length;
         if (typeof m2?.name === "string") counts.nestedMarketplaceName = m2.name;
         if (counts.nestedMarketplaceName && counts.subPluginTotal !== void 0) {
           const installedPath = installedPluginsFile();
-          if (import_fs19.default.existsSync(installedPath)) {
-            const inst = JSON.parse(import_fs19.default.readFileSync(installedPath, "utf-8"));
+          if (import_fs20.default.existsSync(installedPath)) {
+            const inst = JSON.parse(import_fs20.default.readFileSync(installedPath, "utf-8"));
             if (inst?.version === 2 && inst?.plugins) {
               const keys = Object.keys(inst.plugins);
               const prefix = `@${counts.nestedMarketplaceName}`;
@@ -65927,11 +65949,11 @@ function countPluginContents(pluginDir, { marketplaceRoot, name = "", marketplac
     }
     counts.commands = countMdFiles2(import_path21.default.join(pluginDir, "commands"));
     counts.agents = countMdFiles2(import_path21.default.join(pluginDir, "agents"));
-    if (import_fs19.default.existsSync(import_path21.default.join(pluginDir, "SKILL.md"))) counts.skills = 1;
+    if (import_fs20.default.existsSync(import_path21.default.join(pluginDir, "SKILL.md"))) counts.skills = 1;
     const skillsDir = import_path21.default.join(pluginDir, "skills");
-    if (import_fs19.default.existsSync(skillsDir)) {
+    if (import_fs20.default.existsSync(skillsDir)) {
       counts.skills += countSkillsRecursive2(skillsDir);
-      for (const e of import_fs19.default.readdirSync(skillsDir, { withFileTypes: true })) {
+      for (const e of import_fs20.default.readdirSync(skillsDir, { withFileTypes: true })) {
         if (e.isFile() && e.name.endsWith(".md") && e.name.toUpperCase() !== "README.MD") {
           counts.skills++;
         }
@@ -65954,67 +65976,47 @@ function countPluginContents(pluginDir, { marketplaceRoot, name = "", marketplac
         const resolvePath = (rel) => import_path21.default.isAbsolute(rel) ? rel : import_path21.default.join(pluginDir, rel);
         for (const rel of addPaths(m?.commands)) {
           const p = resolvePath(rel);
-          if (import_fs19.default.existsSync(p)) counts.commands += import_fs19.default.statSync(p).isDirectory() ? countMdFiles2(p) : 1;
+          if (import_fs20.default.existsSync(p)) counts.commands += import_fs20.default.statSync(p).isDirectory() ? countMdFiles2(p) : 1;
         }
         for (const rel of addPaths(m?.agents)) {
           const p = resolvePath(rel);
-          if (import_fs19.default.existsSync(p)) counts.agents += import_fs19.default.statSync(p).isDirectory() ? countMdFiles2(p) : 1;
+          if (import_fs20.default.existsSync(p)) counts.agents += import_fs20.default.statSync(p).isDirectory() ? countMdFiles2(p) : 1;
         }
         for (const rel of addPaths(m?.skills)) {
           const p = resolvePath(rel);
-          if (import_fs19.default.existsSync(p)) counts.skills += import_fs19.default.statSync(p).isDirectory() ? countSkillsRecursive2(p) : 1;
+          if (import_fs20.default.existsSync(p)) counts.skills += import_fs20.default.statSync(p).isDirectory() ? countSkillsRecursive2(p) : 1;
         }
       }
     } catch {
     }
-  } catch {
+  } catch (error) {
+    console.warn(`[plugins] the contents of ${pluginDir} were not counted: ${error.message}`);
   }
   return counts;
 }
 function countPluginLspServers(pluginName, marketplace, pluginDir, spec) {
-  if (pluginDir && import_fs19.default.existsSync(pluginDir)) {
+  if (pluginDir && import_fs20.default.existsSync(pluginDir)) {
     const lspJson = import_path21.default.join(pluginDir, ".lsp.json");
-    if (import_fs19.default.existsSync(lspJson)) {
-      try {
-        const data = JSON.parse(import_fs19.default.readFileSync(lspJson, "utf-8"));
-        if (data && typeof data === "object" && !Array.isArray(data)) return Object.keys(data).length;
-      } catch {
-      }
-    }
-    if (spec) {
-      try {
-        if (spec && typeof spec === "object" && !Array.isArray(spec)) return Object.keys(spec).length;
-        if (Array.isArray(spec)) return spec.length;
-        if (typeof spec === "string") {
-          const resolved = import_path21.default.isAbsolute(spec) ? spec : import_path21.default.join(pluginDir, spec);
-          if (import_fs19.default.existsSync(resolved)) {
-            const lsp = JSON.parse(import_fs19.default.readFileSync(resolved, "utf-8"));
-            if (lsp && typeof lsp === "object" && !Array.isArray(lsp)) return Object.keys(lsp).length;
-          }
-        }
-      } catch {
-      }
+    const data = readPluginJson(lspJson);
+    if (data && typeof data === "object" && !Array.isArray(data)) return Object.keys(data).length;
+    if (Array.isArray(spec)) return spec.length;
+    if (spec && typeof spec === "object") return Object.keys(spec).length;
+    if (typeof spec === "string") {
+      const lsp = readPluginJson(import_path21.default.isAbsolute(spec) ? spec : import_path21.default.join(pluginDir, spec));
+      if (lsp && typeof lsp === "object" && !Array.isArray(lsp)) return Object.keys(lsp).length;
     }
   }
   if (marketplace) {
-    try {
-      const mktJson = findMarketplaceFile(import_path21.default.join(import_os14.default.homedir(), ".claude", "plugins", "marketplaces", marketplace)) ?? "";
-      if (import_fs19.default.existsSync(mktJson)) {
-        const mkt = JSON.parse(import_fs19.default.readFileSync(mktJson, "utf-8"));
-        const found = mkt.plugins?.find((p) => p.name === pluginName);
-        if (found?.lspServers && typeof found.lspServers === "object" && !Array.isArray(found.lspServers)) {
-          return Object.keys(found.lspServers).length;
-        }
-        if (Array.isArray(found?.lspServers)) return found.lspServers.length;
-      }
-    } catch {
-    }
+    const mkt = readPluginJson(findMarketplaceFile(import_path21.default.join(import_os14.default.homedir(), ".claude", "plugins", "marketplaces", marketplace)));
+    const declared = Array.isArray(mkt?.plugins) ? mkt.plugins.find((p) => p?.name === pluginName)?.lspServers : void 0;
+    if (Array.isArray(declared)) return declared.length;
+    if (declared && typeof declared === "object") return Object.keys(declared).length;
   }
   return 0;
 }
 function listPluginContents(pluginDir) {
   const out = { skills: [], agents: [], commands: [], mcpServers: [], hooks: [] };
-  if (!pluginDir || !import_fs19.default.existsSync(pluginDir)) return out;
+  if (!pluginDir || !import_fs20.default.existsSync(pluginDir)) return out;
   function extractFmField(fm, key2) {
     const lines = fm.replace(/\r/g, "").split("\n");
     const re = new RegExp(`^(\\s*)${key2}:\\s*(.*)$`);
@@ -66051,12 +66053,12 @@ function listPluginContents(pluginDir) {
   function readDescription(filePath) {
     try {
       const buf = Buffer.allocUnsafe(16384);
-      const fd = import_fs19.default.openSync(filePath, "r");
+      const fd = import_fs20.default.openSync(filePath, "r");
       let n;
       try {
-        n = import_fs19.default.readSync(fd, buf, 0, buf.length, 0);
+        n = import_fs20.default.readSync(fd, buf, 0, buf.length, 0);
       } finally {
-        import_fs19.default.closeSync(fd);
+        import_fs20.default.closeSync(fd);
       }
       const head2 = buf.toString("utf8", 0, n);
       const fm = extractFrontmatter(head2);
@@ -66076,10 +66078,10 @@ function listPluginContents(pluginDir) {
     }
   }
   function listMd(dir, cap) {
-    if (!import_fs19.default.existsSync(dir)) return [];
+    if (!import_fs20.default.existsSync(dir)) return [];
     const acc = [];
     try {
-      for (const e of import_fs19.default.readdirSync(dir, { withFileTypes: true })) {
+      for (const e of import_fs20.default.readdirSync(dir, { withFileTypes: true })) {
         if (acc.length >= cap) break;
         if (e.isFile() && e.name.endsWith(".md")) {
           acc.push({ name: e.name.replace(/\.md$/, ""), description: readDescription(import_path21.default.join(dir, e.name)) });
@@ -66091,20 +66093,20 @@ function listPluginContents(pluginDir) {
   }
   out.commands = listMd(import_path21.default.join(pluginDir, "commands"), 50);
   out.agents = listMd(import_path21.default.join(pluginDir, "agents"), 50);
-  if (import_fs19.default.existsSync(import_path21.default.join(pluginDir, "SKILL.md"))) {
+  if (import_fs20.default.existsSync(import_path21.default.join(pluginDir, "SKILL.md"))) {
     out.skills.push({
       name: import_path21.default.basename(pluginDir),
       description: readDescription(import_path21.default.join(pluginDir, "SKILL.md"))
     });
   }
   const skillsDir = import_path21.default.join(pluginDir, "skills");
-  if (import_fs19.default.existsSync(skillsDir)) {
+  if (import_fs20.default.existsSync(skillsDir)) {
     try {
-      for (const e of import_fs19.default.readdirSync(skillsDir, { withFileTypes: true })) {
+      for (const e of import_fs20.default.readdirSync(skillsDir, { withFileTypes: true })) {
         if (out.skills.length >= 50) break;
         if (e.isDirectory()) {
           const skillMd = import_path21.default.join(skillsDir, e.name, "SKILL.md");
-          if (import_fs19.default.existsSync(skillMd)) {
+          if (import_fs20.default.existsSync(skillMd)) {
             out.skills.push({ name: e.name, description: readDescription(skillMd) });
           }
         } else if (e.isFile() && e.name.endsWith(".md") && e.name.toUpperCase() !== "README.MD") {
@@ -66135,15 +66137,11 @@ function registerContentHandlers() {
   });
   ipcMain.handle("plugins:list-installed", () => {
     const enabledMap = /* @__PURE__ */ new Map();
-    try {
-      const settings2 = JSON.parse(import_fs20.default.readFileSync(import_path22.default.join(import_os15.default.homedir(), ".claude", "settings.json"), "utf-8"));
-      const ep = settings2?.enabledPlugins;
-      if (ep && typeof ep === "object") {
-        for (const [k, v] of Object.entries(ep)) {
-          if (typeof v === "boolean") enabledMap.set(k, v);
-        }
+    const ep = readPluginJson(import_path22.default.join(import_os15.default.homedir(), ".claude", "settings.json"))?.enabledPlugins;
+    if (ep && typeof ep === "object") {
+      for (const [k, v] of Object.entries(ep)) {
+        if (typeof v === "boolean") enabledMap.set(k, v);
       }
-    } catch {
     }
     try {
       const plugins = installedPluginRows();
@@ -66155,32 +66153,20 @@ function registerContentHandlers() {
         let description = "";
         let rawDeps = null;
         if (entry?.installPath) {
-          try {
-            const pj = findPluginManifest(entry.installPath)?.file ?? "";
-            if (import_fs20.default.existsSync(pj)) {
-              const manifest = JSON.parse(import_fs20.default.readFileSync(pj, "utf-8"));
-              description = manifest.description || "";
-              rawDeps = manifest.dependencies;
-            }
-          } catch {
-          }
+          const manifest = readPluginJson(findPluginManifest(entry.installPath)?.file);
+          description = manifest?.description || "";
+          rawDeps = manifest?.dependencies;
           if (!description && marketplace) {
-            try {
-              const mktJson = findMarketplaceFile(import_path22.default.join(import_os15.default.homedir(), ".claude", "plugins", "marketplaces", marketplace)) ?? "";
-              if (import_fs20.default.existsSync(mktJson)) {
-                const mkt = JSON.parse(import_fs20.default.readFileSync(mktJson, "utf-8"));
-                const found = mkt.plugins?.find((p) => p.name === name);
-                if (found) {
-                  description = found.description || "";
-                  if (!rawDeps) rawDeps = found.dependencies;
-                }
-              }
-            } catch {
+            const mkt = readPluginJson(findMarketplaceFile(import_path22.default.join(import_os15.default.homedir(), ".claude", "plugins", "marketplaces", marketplace)));
+            const found = Array.isArray(mkt?.plugins) ? mkt.plugins.find((p) => p?.name === name) : void 0;
+            if (found) {
+              description = found.description || "";
+              if (!rawDeps) rawDeps = found.dependencies;
             }
           }
         }
         const installPath = entry?.installPath || "";
-        const isCached = installPath ? import_fs20.default.existsSync(installPath) : false;
+        const isCached = installPath ? import_fs21.default.existsSync(installPath) : false;
         let contentDir = isCached ? installPath : "";
         if (!contentDir && marketplace) {
           const mktRoot = import_path22.default.join(import_os15.default.homedir(), ".claude", "plugins", "marketplaces", marketplace);
@@ -66189,7 +66175,7 @@ function registerContentHandlers() {
             import_path22.default.join(mktRoot, "plugins", "mcp", name),
             import_path22.default.join(mktRoot, "external_plugins", name)
           ]) {
-            if (import_fs20.default.existsSync(candidate)) {
+            if (import_fs21.default.existsSync(candidate)) {
               contentDir = candidate;
               break;
             }
@@ -66232,7 +66218,6 @@ function registerContentHandlers() {
 init_host_compat();
 var import_path23 = __toESM(require("path"), 1);
 init_installed();
-var import_fs21 = __toESM(require("fs"), 1);
 var import_os16 = __toESM(require("os"), 1);
 init_plugin_helpers();
 function validateOption(key2, value2, spec) {
@@ -66269,12 +66254,8 @@ function registerOptionsHandlers(reloadRuntime) {
     const manifest = await readEffectivePluginManifest(installPath, pluginId.slice(0, at2), pluginId.slice(at2 + 1));
     const schema2 = manifest?.userConfig && typeof manifest.userConfig === "object" ? manifest.userConfig : {};
     const nonSensitive = {};
-    try {
-      const settings2 = JSON.parse(import_fs21.default.readFileSync(import_path23.default.join(import_os16.default.homedir(), ".claude", "settings.json"), "utf-8"));
-      const opts = settings2?.pluginConfigs?.[pluginId]?.options;
-      if (opts && typeof opts === "object") Object.assign(nonSensitive, opts);
-    } catch {
-    }
+    const opts = readPluginJson(import_path23.default.join(import_os16.default.homedir(), ".claude", "settings.json"))?.pluginConfigs?.[pluginId]?.options;
+    if (opts && typeof opts === "object") Object.assign(nonSensitive, opts);
     const sensitiveKeys = [];
     for (const [k, s] of Object.entries(schema2)) {
       if (s && typeof s === "object" && s.sensitive === true && !sensitiveKeys.includes(k)) {
@@ -66383,14 +66364,13 @@ function registerBrowseHandlers() {
         let author = "";
         let keywords = [];
         if (hasManifest) {
-          try {
-            const manifest = JSON.parse(import_fs22.default.readFileSync(manifestPath, "utf-8"));
+          const manifest = readPluginJson(manifestPath);
+          if (manifest) {
             name = manifest.name || pluginDirName;
             version2 = manifest.version || "";
             description = manifest.description || "";
             author = manifest.author?.name || (typeof manifest.author === "string" ? manifest.author : "");
             keywords = Array.isArray(manifest.keywords) ? manifest.keywords : [];
-          } catch {
           }
         }
         const key2 = `${name}@${marketplaceName}`;
@@ -66415,18 +66395,15 @@ function registerBrowseHandlers() {
         });
       };
       var scanPluginDir = scanPluginDir2;
-      if (!import_fs22.default.existsSync(knownFile)) return [];
-      const known = JSON.parse(import_fs22.default.readFileSync(knownFile, "utf-8"));
-      const marketplace = known[marketplaceName];
+      const marketplace = readPluginJson(knownFile)?.[marketplaceName];
       if (!marketplace?.installLocation) return [];
       const baseDir = marketplace.installLocation;
       const installedPluginsMap = installedPluginRows();
       const installedKeys = new Set(Object.keys(installedPluginsMap));
       const results = [];
-      const marketplaceJsonPath = findMarketplaceFile(baseDir) ?? "";
-      if (import_fs22.default.existsSync(marketplaceJsonPath)) {
+      const mktData = readPluginJson(findMarketplaceFile(baseDir));
+      if (mktData) {
         try {
-          const mktData = JSON.parse(import_fs22.default.readFileSync(marketplaceJsonPath, "utf-8"));
           if (Array.isArray(mktData.plugins)) {
             const seenNames = /* @__PURE__ */ new Set();
             const uniquePlugins = mktData.plugins.filter((pl) => {
@@ -66471,14 +66448,10 @@ function registerBrowseHandlers() {
               const key2 = `${pluginName}@${marketplaceName}`;
               let author = "";
               let keywords = [];
-              const pluginJsonPath = findPluginManifest(pluginDir)?.file ?? "";
-              if (import_fs22.default.existsSync(pluginJsonPath)) {
-                try {
-                  const pj = JSON.parse(import_fs22.default.readFileSync(pluginJsonPath, "utf-8"));
-                  author = pj.author?.name || (typeof pj.author === "string" ? pj.author : "");
-                  keywords = Array.isArray(pj.keywords) ? pj.keywords : [];
-                } catch {
-                }
+              const pj = readPluginJson(findPluginManifest(pluginDir)?.file);
+              if (pj) {
+                author = pj.author?.name || (typeof pj.author === "string" ? pj.author : "");
+                keywords = Array.isArray(pj.keywords) ? pj.keywords : [];
               }
               if (!author && mktData.owner?.name) author = mktData.owner.name;
               if (!author && typeof p.author === "string") author = p.author;
@@ -66540,7 +66513,8 @@ function registerBrowseHandlers() {
             });
             return deduped;
           }
-        } catch {
+        } catch (error) {
+          console.warn(`[plugins] the plugins ${marketplaceName} declares were not read: ${error.message}`);
         }
       }
       let scanDir;
@@ -66563,21 +66537,22 @@ function registerBrowseHandlers() {
             for (const sub of subEntries) {
               scanPluginDir2(import_path24.default.join(entryPath, sub.name), sub.name);
             }
-          } catch {
+          } catch (error) {
+            console.warn(`[plugins] ${entryPath} was not read: ${error.message}`);
           }
         }
       }
       return results;
-    } catch {
+    } catch (error) {
+      console.warn(`[plugins] the marketplace ${marketplaceName} was not read: ${error.message}`);
       return [];
     }
   });
   ipcMain.handle("plugins:browse-nested-marketplace", (_event, pluginPath) => {
     try {
       if (!pluginPath || !import_fs22.default.existsSync(pluginPath)) return [];
-      const mktJson = findMarketplaceFile(pluginPath) ?? "";
-      if (!import_fs22.default.existsSync(mktJson)) return [];
-      const mktData = JSON.parse(import_fs22.default.readFileSync(mktJson, "utf-8"));
+      const mktData = readPluginJson(findMarketplaceFile(pluginPath));
+      if (!mktData) return [];
       const nestedName = typeof mktData?.name === "string" ? mktData.name : import_path24.default.basename(pluginPath);
       const plugins = Array.isArray(mktData?.plugins) ? mktData.plugins : [];
       const installed3 = installedPluginRows();
@@ -66617,7 +66592,8 @@ function registerBrowseHandlers() {
         });
       }
       return results;
-    } catch {
+    } catch (error) {
+      console.warn(`[plugins] the marketplace in ${pluginPath} was not read: ${error.message}`);
       return [];
     }
   });

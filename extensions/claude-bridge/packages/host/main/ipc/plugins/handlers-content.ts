@@ -8,6 +8,7 @@ import os from 'os'
 import { countPluginContents, listPluginContents } from './content-scan'
 import { installedPluginRows } from '../../plugins/installed'
 import { findPluginManifest, findMarketplaceFile } from '../../plugins/manifest-file'
+import { readPluginJson } from '../../plugins/json-file'
 
 export function registerContentHandlers(): void {
   ipcMain.handle('plugins:get-contents', (_event: IpcMainInvokeEvent, pluginDir: string) => {
@@ -17,15 +18,12 @@ export function registerContentHandlers(): void {
 
   ipcMain.handle('plugins:list-installed', () => {
     const enabledMap = new Map<string, boolean>()
-    try {
-      const settings = JSON.parse(fs.readFileSync(path.join(os.homedir(), '.claude', 'settings.json'), 'utf-8'))
-      const ep = settings?.enabledPlugins
-      if (ep && typeof ep === 'object') {
-        for (const [k, v] of Object.entries(ep)) {
-          if (typeof v === 'boolean') enabledMap.set(k, v)
-        }
+    const ep = readPluginJson(path.join(os.homedir(), '.claude', 'settings.json'))?.enabledPlugins
+    if (ep && typeof ep === 'object') {
+      for (const [k, v] of Object.entries(ep)) {
+        if (typeof v === 'boolean') enabledMap.set(k, v)
       }
-    } catch {}
+    }
     try {
       const plugins = installedPluginRows()
       const installedKeys = new Set(Object.keys(plugins))
@@ -36,26 +34,16 @@ export function registerContentHandlers(): void {
         let description = ''
         let rawDeps: unknown = null
         if (entry?.installPath) {
-          try {
-            const pj = findPluginManifest(entry.installPath)?.file ?? ''
-            if (fs.existsSync(pj)) {
-              const manifest = JSON.parse(fs.readFileSync(pj, 'utf-8'))
-              description = manifest.description || ''
-              rawDeps = manifest.dependencies
-            }
-          } catch {}
+          const manifest = readPluginJson(findPluginManifest(entry.installPath)?.file)
+          description = manifest?.description || ''
+          rawDeps = manifest?.dependencies
           if (!description && marketplace) {
-            try {
-              const mktJson = findMarketplaceFile(path.join(os.homedir(), '.claude', 'plugins', 'marketplaces', marketplace)) ?? ''
-              if (fs.existsSync(mktJson)) {
-                const mkt = JSON.parse(fs.readFileSync(mktJson, 'utf-8'))
-                const found = mkt.plugins?.find((p: any) => p.name === name)
-                if (found) {
-                  description = found.description || ''
-                  if (!rawDeps) rawDeps = found.dependencies
-                }
-              }
-            } catch {}
+            const mkt = readPluginJson(findMarketplaceFile(path.join(os.homedir(), '.claude', 'plugins', 'marketplaces', marketplace)))
+            const found = Array.isArray(mkt?.plugins) ? mkt.plugins.find((p: any) => p?.name === name) : undefined
+            if (found) {
+              description = found.description || ''
+              if (!rawDeps) rawDeps = found.dependencies
+            }
           }
         }
         const installPath = entry?.installPath || ''

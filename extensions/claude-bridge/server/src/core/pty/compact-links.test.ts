@@ -59,14 +59,31 @@ it('coalesces bursts behind one write and retains only the latest 500 links', as
   expect(restarted.follow('key-1999')).toBe('tip-1999')
 })
 
-it('limits chain walks and stops before revisiting a cycle', async () => {
-  const { store } = await fixture()
+it('limits chain walks and keeps the newest record of two that point at each other', async () => {
+  const { file, store } = await fixture()
   for (let index = 0; index < 20; index++) store.record(`chain-${index}`, `chain-${index + 1}`)
   store.record('a', 'b')
   store.record('b', 'a')
   await store.flush()
   expect(store.follow('chain-0')).toBe('chain-10')
-  expect(store.follow('a')).toBe('b')
+  // Followed once or twice, from either end, the answer is one conversation.
+  for (const id of ['a', 'b']) expect(store.follow(store.follow(id))).toBe('a')
+  for (const id of ['a', 'b']) expect(store.follow(id)).toBe('a')
+  await fs.writeFile(file, JSON.stringify({ a: 'b', b: 'a' }))
+  const restarted = createCompactLinkStore(file)
+  await restarted.load()
+  for (const id of ['a', 'b']) expect(restarted.follow(id)).toBe('a')
+})
+
+it('drops links to Bridge side files and resolves an id taken from one to its chat', async () => {
+  const side = 'chat.jsonl.bridge-switches'
+  const { store } = await fixture(JSON.stringify({ chat: side, [side]: 'chat', older: 'chat' }))
+  await store.load()
+  store.record('chat', 'chat.jsonl.bridge-notices')
+  expect(store.follow('chat')).toBe('chat')
+  expect(store.follow('older')).toBe('chat')
+  expect(store.follow(side)).toBe('chat')
+  expect(store.counts().entries).toBe(1)
 })
 
 it.each(['{broken', '[]', ' '.repeat(1024 * 1024 + 1)])(
