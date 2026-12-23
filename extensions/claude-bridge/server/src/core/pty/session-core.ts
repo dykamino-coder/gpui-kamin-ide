@@ -393,7 +393,7 @@ export function detachSession(sessionId: string): void {
   session.outputDebounce?.reset()
   session.detachedAt = new Date()
   notifySessionAttachmentChanged(session)
-  holdForPerson(session, new Set())
+  holdForPerson(session)
   session.detachGraceTimer = setTimeout(() => {
     debugLog('Detach grace expired — settling its client calls, then destroying the session', { sessionId })
     endAbandonedSession(session, graceMs, () => destroySession(sessionId, 'detach_grace'))

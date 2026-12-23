@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 vi.mock('./mcp-tasks', async (original) => ({
   ...(await original<object>()),
-  mcpTasks: { workingIds: async () => new Set() },
+  mcpTasks: { workingIds: async () => new Set(), working: async () => [] },
 }))
 
 import { acceptCommandReport } from './commands'

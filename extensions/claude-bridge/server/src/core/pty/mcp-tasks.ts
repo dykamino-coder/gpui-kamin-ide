@@ -13,6 +13,7 @@ import { McpTaskStore, taskDeadline, taskPending, taskView, type TaskRecord } fr
 import { errorLog } from '../logging'
 import { commandsChanged } from './commands-change'
 import { waitForTask } from './mcp-task-wait'
+import { setPersonWait } from './mcp-task-person'
 import { registeredTimers } from '../utils/registered-timers'
 
 const { clearTimeout, setTimeout } = registeredTimers('core.pty.mcp-tasks')
@@ -208,6 +209,10 @@ async function drainOnce(): Promise<void> {
       continue
     }
     try {
+      const session = resolveMcpEndpoint(task.owner)
+      // Nobody can answer a card without its client (a restarted server knows it only from the record).
+      if (task.person?.since !== undefined && session?.ws.readyState !== 1)
+        task = (await mcpTasks.update(task.owner, task.taskId, (record) => setPersonWait(record, false))) ?? task
       const legacyUnresolved = task.delivered && !task.delivery && task.status === 'working'
       if (Date.now() >= taskDeadline(task) && (!task.cancelRequested || legacyUnresolved)) {
         task = (await mcpTasks.update(task.owner, task.taskId, (record) => {
@@ -218,11 +223,9 @@ async function drainOnce(): Promise<void> {
             record.input = {}
           } else if (legacyUnresolved) record.status = 'indeterminate'
         }))!
-        const session = resolveMcpEndpoint(task.owner)
         if (session) notifyMcpTask(session.id, task)
       }
       if (!taskPending(task)) continue
-      const session = resolveMcpEndpoint(task.owner)
       if (session) await dispatch(task, session)
       if (Date.now() < taskDeadline(task)) wakeDelivery(taskDeadline(task))
       // An offer/cancellation needs a receipt; a running executor sends its

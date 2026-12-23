@@ -1,8 +1,9 @@
 // A durable call whose executor process is gone (INC-2026-0186, third path): the
 // KaminIDE app was killed or restarted mid-run, and the relaunched app reattached
 // to the same server session. Its journal reports the run 'lost'; nothing will
-// ever answer it. A call that only reads runs again on the new instance. Any other
-// call is failed with the reason, so a command never runs twice silently and the
+// ever answer it. A call that only reads runs again on the new instance, and so does
+// one whose permission card was still open: it never started, and the new instance
+// asks again. Any other call is failed with the reason, so a command never runs twice silently and the
 // agent waiting on it continues or ends instead of hanging.
 import type { PtySession } from '../types/pty'
 import { taskOffer } from '../hooks/call-offer'
@@ -22,7 +23,7 @@ export async function settleLostTask(
   if (receipt.taskOwner !== session.mcpEndpoint?.id || executors.get(session.ws) !== receipt.executorId) return
   const task = await mcpTasks.get(receipt.taskOwner, receipt.requestId)
   if (!task || !taskPending(task) || task.delivery?.executorId !== receipt.executorId) return
-  if (sessionToolAccess(session, task.toolName) === 'read') {
+  if (task.person?.asked || sessionToolAccess(session, task.toolName) === 'read') {
     sendToClient(session.ws, {
       type: 'mcp:call',
       ...taskOffer(session, task),

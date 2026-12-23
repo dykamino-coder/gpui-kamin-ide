@@ -68,3 +68,17 @@ it('the running-commands report names the call as waiting only while its card is
   await call
   expect(reports.at(-1)).toEqual([])
 })
+it('a background task allowed after its first deadline still has its whole time to run', async () => {
+  vi.useFakeTimers({ toFake: ['performance'] })
+  execute.mockResolvedValue({ content: [] })
+  const { ctx, pendingPermissions } = context('default')
+  const taskDeadlineMs = Date.now() + 30 * 60_000
+  const call = handleMcpCall(ctx, { requestId: 'task', toolName: 'Bash', input: { command: 'make' }, taskOwner: 'owner', taskDeadlineMs })
+  await vi.waitFor(() => expect(pendingPermissions.has('task')).toBe(true))
+  vi.advanceTimersByTime(60 * 60_000)
+  pendingPermissions.get('task')!('allow_once')
+  await call
+  const given = execute.mock.calls[0]!.find((arg: any) => arg?.taskDeadlineMs !== undefined).taskDeadlineMs
+  expect(given).toBeGreaterThanOrEqual(taskDeadlineMs + 60 * 60_000)
+  expect(given).toBeLessThan(taskDeadlineMs + 60 * 60_000 + 500)
+})

@@ -44,7 +44,7 @@ export function replayReattachedSession(session: PtySession): void {
     elicitations: [...session.pendingElicitations.keys()],
     mcpCalls,
   })
-  holdForPerson(session, new Set()) // until this client reports its open cards
+  holdForPerson(session) // until this client reports its open cards
   resendUndeliveredMcpCalls(session)
   // Which of the delivered calls this client still runs: a relaunched one reports none and names its process.
   if (mcpCalls.length) sendToClient(session.ws, { type: 'commands:request' })
@@ -56,5 +56,5 @@ export function replayReattachedSession(session: PtySession): void {
  *  answered with the reason first, and it ends once those answers reached the CLI. */
 export function endAbandonedSession(session: PtySession, graceMs: number, end: () => void): void {
   void settleAbandonedTasks(session, graceMs)
-  answerAbandonedCalls(session, abandonedRunReason(graceMs), end)
+  answerAbandonedCalls(session, (asked) => abandonedRunReason(graceMs, asked), end)
 }

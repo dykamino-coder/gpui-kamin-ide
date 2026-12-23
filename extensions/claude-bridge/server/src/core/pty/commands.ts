@@ -41,7 +41,11 @@ export async function acceptCommandReport(session: PtySession, report: CommandRe
   const ids = report.calls.map((call) => call?.id).filter((id): id is string => typeof id === 'string')
   const instance = typeof report.instance === 'string' && report.instance.length <= 64 ? report.instance : undefined
   reconcileReportedCalls(session, report.calls.length < 128 ? new Set(ids) : undefined, instance)
-  holdForPerson(session, new Set(report.calls.filter((call) => call?.waiting === true).map((call) => call.id)))
+  holdForPerson(
+    session,
+    new Set(report.calls.filter((call) => call?.waiting === true).map((call) => call.id)),
+    new Set(ids),
+  )
   const key = owner(session)
   const shells = report.shells
     .slice(0, 100)

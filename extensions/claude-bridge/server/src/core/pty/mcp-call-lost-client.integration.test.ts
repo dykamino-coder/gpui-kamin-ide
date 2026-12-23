@@ -70,9 +70,9 @@ async function launchApp(): Promise<App> {
   return { ws: { readyState: 1, bufferedAmount: 0, frames: [] }, running: new Map(), snapshot: commandSnapshot }
 }
 /** The app's socket is (re)bound to the session and it reports its commands. */
-async function attach(client: App): Promise<void> {
+async function attach(client: App, asked = new Map<string, unknown>()): Promise<void> {
   session.ws = client.ws as unknown as PtySession['ws']
-  await commands.acceptCommandReport(session, client.snapshot(client.running, undefined, [], new Map()))
+  await commands.acceptCommandReport(session, client.snapshot(client.running, undefined, [], asked))
 }
 /** The app takes the call frames sent to it on its current socket. */
 function receive(client: App): string[] {
@@ -191,6 +191,29 @@ describe('an ordinary client-run call whose app was killed', () => {
     },
   )
 
+  it('a write whose permission card was open is asked again by each relaunched app, and runs once', async () => {
+    let app = await launchApp()
+    await attach(app)
+    const write = toolCall('modern', 'Write', { file_path: 'a.txt', content: 'x' })
+    await vi.waitFor(() => expect(app.ws.frames.some((f) => f.type === 'mcp:call')).toBe(true))
+    const [id] = receive(app)
+    for (let restart = 0; restart < 2; restart++) {
+      await attach(app, new Map([[id!, true]]))
+      kill(app)
+      app = await launchApp()
+      await attach(app)
+      expect(receive(app)).toEqual([id])
+    }
+    // Allowed: from here on it may have changed the file, so it is never run again.
+    await attach(app, new Map([[id!, true]]))
+    await attach(app)
+    kill(app)
+    app = await launchApp()
+    await attach(app)
+    expect(receive(app)).toEqual([])
+    expect((await write).content[0]!.text).toBe(lost.LOST_RUN_REASON)
+  })
+
   it('a read-only call lost twice is answered with the reason the second time', async () => {
     const first = await launchApp()
     await attach(first)
@@ -240,5 +263,17 @@ describe('an ordinary client-run call whose app was killed', () => {
     const result = await bash
     expect(result.isError).toBe(true)
     expect(result.content[0]!.text).toContain('did not come back within 10 minutes')
+    expect(result.content[0]!.text).toContain('its result is lost')
+  })
+
+  it('says that the call was not run when its card was still open', async () => {
+    const client = await launchApp()
+    await attach(client)
+    const write = toolCall('modern', 'Write', { file_path: 'a.txt', content: 'x' })
+    await vi.waitFor(() => expect(client.ws.frames.some((f) => f.type === 'mcp:call')).toBe(true))
+    await attach(client, new Map([[receive(client)[0]!, true]]))
+    kill(client)
+    await new Promise<void>((end) => replay.endAbandonedSession(session, 600_000, end))
+    expect((await write).content[0]!.text).toContain('permission and had not been started')
   })
 })

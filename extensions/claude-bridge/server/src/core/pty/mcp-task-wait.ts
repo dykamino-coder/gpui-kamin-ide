@@ -1,9 +1,11 @@
 import type { McpTaskStore, TaskRecord } from './mcp-task-store'
+import { personWaitMs } from './mcp-task-record'
 import { registeredTimers } from '../utils/registered-timers'
 
 const { clearTimeout, setTimeout } = registeredTimers('core.pty.mcp-task-wait')
 
-/** Subscribe before reading: settlement between the read and wait must wake it. */
+/** Subscribe before reading: settlement between the read and wait must wake it.
+ *  The grace is for the command: time its permission card is open is not in it. */
 export async function waitForTask(
   store: McpTaskStore,
   owner: string,
@@ -11,13 +13,14 @@ export async function waitForTask(
   graceMs: number,
   signal?: AbortSignal,
 ): Promise<TaskRecord | undefined> {
-  const deadline = Date.now() + graceMs
+  const started = Date.now()
   for (;;) {
     let wake!: () => void
     const woken = new Promise<void>((resolve) => (wake = resolve))
     const unsubscribe = store.onSettled(taskId, wake)
     try {
       const task = await store.get(owner, taskId)
+      const deadline = started + graceMs + (task ? personWaitMs(task) : 0)
       if (!task || task.status !== 'working' || Date.now() >= deadline || signal?.aborted) return task
       let timer: ReturnType<typeof setTimeout> | undefined
       signal?.addEventListener('abort', wake, { once: true })
