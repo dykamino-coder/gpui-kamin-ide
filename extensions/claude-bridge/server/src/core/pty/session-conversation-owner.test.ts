@@ -71,7 +71,10 @@ vi.mock('../proxy/streaming-settings', () => ({ getStreamingSettings: async () =
 vi.mock('../logging', () => ({ debugLog: vi.fn(), infoLog: vi.fn(), warnLog: vi.fn(), errorLog: vi.fn() }))
 vi.mock('./transcript-archive', () => ({ archiveTranscriptForSession: vi.fn(), dropArchivedTranscript: vi.fn() }))
 
-vi.mock('../engine/engine-enablement', () => ({ engineEnabled: () => true }))
+vi.mock('../engine/engine-enablement', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../engine/engine-enablement')>()),
+  engineEnabled: () => true,
+}))
 vi.mock('./engine-drivers', () => ({
   engineDriver: (id: string) => ({ id, resume: 'native', launch: h.launch }),
   engineDrivers: () => [],
@@ -228,6 +231,20 @@ for (const engine of ['claude', 'codex', 'antigravity'] as const) {
     })
   }
 }
+
+it('refuses a chat whose list of engines is damaged once: the same start would end the same way', async () => {
+  fs.writeFileSync(path.join(h.root, 'conversation.json'), '{"version":1,')
+  const refused = context()
+  await handleSessionResume(refused, { type: 'session:resume', token: 'synthetic', conversationId: logical })
+  expect(refused.sendError).toHaveBeenCalledExactlyOnceWith(
+    socket,
+    expect.stringContaining('conversation.json'),
+    undefined,
+    undefined,
+    false,
+  )
+  expect(h.launch).not.toHaveBeenCalled()
+})
 
 for (const engine of ['claude', 'codex', 'antigravity'] as const) {
   it(`${engine}: a wake racing a cold reconnect shares its process`, async () => {

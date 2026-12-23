@@ -128,6 +128,14 @@ const fail = (message) => {
   process.stderr.write(`Error: ${message}\n`)
   process.exit(1)
 }
+// `agy login --status`, as agy 1.6.1 answers it.
+if (args.join(' ') === 'login --status') {
+  if (process.env.FAKE_AGY_LOGIN_STATUS === 'unverified')
+    fail('could not verify saved credentials: network is unreachable')
+  if (process.env.FAKE_AGY_LOGIN_STATUS === 'signed-out') fail(`not signed in; run 'agy login' to sign in`)
+  process.stdout.write('Signed in as fake@example.test\n')
+  process.exit(0)
+}
 // Test option: a signed-out account, as `agy models` answers then.
 if (args[0] === 'models' && process.env.FAKE_AGY_SIGNED_OUT === '1') fail('Please sign in')
 if (args[0] === 'models') {

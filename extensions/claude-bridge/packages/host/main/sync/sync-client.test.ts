@@ -170,3 +170,22 @@ it('sends byte-identical file maps when disk operations finish in opposite order
   expect(uploads).toHaveLength(2)
   expect(uploads[0]).toEqual(uploads[1])
 })
+
+it('publishes a linked skill with its text resources, but not what is linked inside it', async () => {
+  root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-linked-skill-'))
+  const installed = path.join(root, '.agents/skills/linked')
+  const skills = path.join(root, '.claude/skills')
+  fs.mkdirSync(path.join(installed, 'references'), { recursive: true })
+  fs.mkdirSync(path.join(root, 'outside'))
+  fs.mkdirSync(skills, { recursive: true })
+  fs.writeFileSync(path.join(installed, 'SKILL.md'), 'SKILL')
+  fs.writeFileSync(path.join(installed, 'references/note.md'), 'NOTE')
+  fs.writeFileSync(path.join(root, 'outside/private.md'), 'PRIVATE')
+  fs.symlinkSync(path.join(root, 'outside'), path.join(installed, 'outside'), 'junction')
+  fs.symlinkSync(installed, path.join(skills, 'linked'), 'junction')
+  fs.symlinkSync(path.join(root, 'gone'), path.join(skills, 'gone'), 'junction')
+  const sources: Record<string, string> = {}
+  const files = await readEntrypointMd(skills, 'skills', sources)
+  expect(Object.keys(files).sort()).toEqual(['linked/SKILL.md', 'linked/references/note.md'])
+  expect(sources['skills/linked/SKILL.md']).toBe(path.join(skills, 'linked', 'SKILL.md'))
+})

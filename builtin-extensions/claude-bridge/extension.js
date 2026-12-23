@@ -12695,7 +12695,6 @@ async function componentResources(root, entrypoint, budget, previous) {
     }
   }
   try {
-    if ((await import_node_fs21.default.promises.lstat(root)).isSymbolicLink()) throw new Error("component root is a symbolic link");
     await walk2(root);
     for (const relative of files2.sort()) {
       const source = import_node_path21.default.join(root, relative);
@@ -41524,7 +41523,7 @@ async function skillFiles(root, refs, recursive, metadata, budget, context3) {
     budget.remaining--;
     return true;
   }
-  async function visit(location, depth) {
+  async function visit(location, depth, disk = location) {
     if (visited.has(location) || budget.remaining <= 0) return;
     if (depth > MAX_DEPTH4) {
       budget.incomplete = true;
@@ -41534,21 +41533,21 @@ async function skillFiles(root, refs, recursive, metadata, budget, context3) {
     visited.add(location);
     let revision3;
     if (!recursive && depth === 1) {
-      const stat2 = await metadata.stat(location, true).catch(() => null);
+      const stat2 = await metadata.stat(disk, true).catch(() => null);
       context3?.signal?.throwIfAborted();
       if (!stat2?.isDirectory()) return;
       revision3 = [stat2.dev, stat2.ino, stat2.size, stat2.ctimeNs, stat2.mtimeNs].join(":");
-      if (metadata.hasSingleSkill(location, revision3)) {
+      if (metadata.hasSingleSkill(disk, revision3)) {
         if (takeEntry()) files2.add(import_node_path42.default.join(location, "SKILL.md"));
         return;
       }
     }
-    const dir = await import_promises22.default.opendir(location).catch(() => null);
+    const dir = await import_promises22.default.opendir(disk).catch(() => null);
     if (!dir) return;
     const leaves = [];
     async function flush() {
       await metadata.beginBatch();
-      const results = await Promise.allSettled(leaves.splice(0).map((child) => visit(child, 1)));
+      const results = await Promise.allSettled(leaves.splice(0).map(([child, disk2]) => visit(child, 1, disk2)));
       for (const result of results) if (result.status === "rejected") throw result.reason;
     }
     let count = 0;
@@ -41559,15 +41558,16 @@ async function skillFiles(root, refs, recursive, metadata, budget, context3) {
       canonical = entry.isFile() && entry.name === "SKILL.md";
       const child = import_node_path42.default.join(location, entry.name);
       if (entry.isFile() && entry.name.toLowerCase() === "skill.md") files2.add(child);
-      if (entry.isDirectory() && (recursive || depth === 0) && !skipComponentDirectory(entry.name)) {
+      const target = entry.isDirectory() ? child : !recursive && depth === 0 && entry.isSymbolicLink() ? await import_promises22.default.realpath(child).catch(() => null) : null;
+      if (target && (recursive || depth === 0) && !skipComponentDirectory(entry.name)) {
         if (recursive) await visit(child, depth + 1);
         else {
-          leaves.push(child);
+          leaves.push([child, target]);
           if (leaves.length === 16) await flush();
         }
       }
     }
-    if (revision3 && count === 1 && canonical) rememberLeaf(location, revision3);
+    if (revision3 && count === 1 && canonical) rememberLeaf(disk, revision3);
     if (leaves.length) await flush();
   }
   for (const ref2 of refs) {
@@ -60122,7 +60122,8 @@ function annotateWithClientPath(content, absClientPath) {
 async function readEntrypointMd(baseDir, kind, componentSources = {}, prefix = kind + "/", budget = createResourceBudget()) {
   const result = {};
   await walkComponentTree(baseDir, kind === "commands", async (entry, full) => {
-    if (entry.isDirectory()) {
+    const linked = entry.isSymbolicLink() ? await import_fs6.default.promises.stat(full).catch(() => null) : null;
+    if (entry.isDirectory() || kind !== "commands" && linked?.isDirectory()) {
       const candidates = kind === "skills" ? ["SKILL.md", "skill.md"] : ["AGENT.md", "agent.md", `${entry.name}.md`];
       for (const cand of candidates) {
         const mdPath = import_path6.default.join(full, cand);
@@ -60140,11 +60141,12 @@ async function readEntrypointMd(baseDir, kind, componentSources = {}, prefix = k
       }
       return;
     }
-    if (entry.isFile() && entry.name.toLowerCase().endsWith(".md")) {
+    if ((entry.isFile() || linked?.isFile()) && entry.name.toLowerCase().endsWith(".md")) {
       try {
-        const stat2 = await import_fs6.default.promises.stat(full);
+        const file = linked ? await import_fs6.default.promises.realpath(full) : full;
+        const stat2 = linked ?? await import_fs6.default.promises.stat(file);
         if (stat2.size > 1e5) return;
-        const raw = await componentText(full, stat2);
+        const raw = await componentText(file, stat2);
         if (raw === void 0) return;
         const relative = import_path6.default.relative(baseDir, full).split(import_path6.default.sep).join("/");
         result[relative] = annotateWithClientPath(raw, full);
@@ -63955,7 +63957,7 @@ function registerSkillsAgentsIPC(ctx) {
           if (e.isDirectory()) {
             return scanCommandsDir(import_path12.default.join(dir, e.name), prefix ? `${prefix}/${e.name}` : e.name);
           }
-          if (e.isFile() && e.name.toLowerCase().endsWith(".md")) {
+          if ((e.isFile() || e.isSymbolicLink()) && e.name.toLowerCase().endsWith(".md")) {
             const name = e.name.replace(/\.md$/i, "");
             return [{ relName: prefix ? `${prefix}/${name}` : name, filePath: import_path12.default.join(dir, e.name) }];
           }
@@ -63967,16 +63969,18 @@ function registerSkillsAgentsIPC(ctx) {
     async function scanSkillDirs(skillsDir, source) {
       let dirs;
       try {
-        dirs = (await import_fs11.default.promises.readdir(skillsDir, { withFileTypes: true })).filter((d) => d.isDirectory());
+        dirs = (await import_fs11.default.promises.readdir(skillsDir, { withFileTypes: true })).filter((d) => d.isDirectory() || d.isSymbolicLink());
       } catch (error) {
         if (error.code === "ENOENT") return [];
         throw error;
       }
       const rows = await Promise.all(
         dirs.map(async (d) => {
-          const entry = (await import_fs11.default.promises.readdir(import_path12.default.join(skillsDir, d.name), { withFileTypes: true })).find(
-            (file) => file.isFile() && file.name.toLowerCase() === "skill.md"
-          );
+          const files2 = await import_fs11.default.promises.readdir(import_path12.default.join(skillsDir, d.name), { withFileTypes: true }).catch((error) => {
+            if (d.isSymbolicLink()) return [];
+            throw error;
+          });
+          const entry = files2.find((file) => !file.isDirectory() && file.name.toLowerCase() === "skill.md");
           if (!entry) return null;
           const skillMd = import_path12.default.join(skillsDir, d.name, entry.name);
           const content = await readCatalogText(skillMd);
@@ -64197,7 +64201,7 @@ function registerSkillsAgentsIPC(ctx) {
         if (error.code === "ENOENT") return [];
         throw error;
       }
-      const mdFiles = files2.filter((f) => f.isFile() && f.name.endsWith(".md"));
+      const mdFiles = files2.filter((f) => (f.isFile() || f.isSymbolicLink()) && f.name.endsWith(".md"));
       const parsed = await Promise.all(mdFiles.map((f) => parseAgent(import_path12.default.join(dir, f.name), source)));
       return parsed.filter((p) => p !== null);
     }
