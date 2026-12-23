@@ -51,7 +51,7 @@ export function prepareJsonlRow({ entry, toolResults, transcriptScope }: JsonlEn
   // Sidechain provenance identifies service deliveries in the main chat; the
   // selected agent's own transcript is a conversation in its own right.
   const kind = conversationRecordKind(transcriptScope === 'agent'
-    ? { ...entry, agentId: undefined, isSidechain: false } : entry)
+    ? { ...entry, agentId: undefined, subagentId: undefined, isSidechain: false } : entry)
   if (kind === 'teammate' || kind === 'system') return () => <ServiceEntry entry={entry} />
   if (entry.type === 'attachment' && kind === 'human') {
     const wrapped = { ...entry, type: 'user', message: { role: 'user', content: entry.attachment!.prompt } } as JsonlEntryData
