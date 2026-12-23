@@ -13593,184 +13593,19 @@ var init_user_deny_shell = __esm({
   }
 });
 
-// ../packages/host/main/mcp/user-deny-shell-commands.ts
-function programName(word) {
-  const base = word.replaceAll("\\", "/").split("/").pop() ?? word;
-  return base.replace(/\.exe$/i, "").toLowerCase();
-}
+// ../packages/host/main/mcp/user-deny-powershell.ts
 function canonicalPowerShellCommand(word) {
   return POWERSHELL_ALIASES[word.toLowerCase()] ?? word;
 }
-function isOption(word) {
-  return word !== void 0 && word.value.length > 1 && word.value.startsWith("-");
+function assignedCommand(segment3) {
+  let rest = segment3;
+  for (let match = ASSIGNMENT.exec(rest); match; match = ASSIGNMENT.exec(rest)) rest = rest.slice(match[0].length);
+  return /^['"$@([{\d+-]/.test(rest) ? segment3 : rest;
 }
-function joinValues(words) {
-  return words.map((w) => w.value).join(" ");
-}
-function wrapperArgument(spec, words, name) {
-  if (name === "command" && /^-[vV]/.test(words[1]?.value ?? "")) return null;
-  if (spec.scriptFlag) {
-    const flag = words.findIndex((w, j) => j > 0 && (w.value === spec.scriptFlag || w.value === "--command"));
-    if (flag !== -1 && words[flag + 1]) return { scripts: [{ body: words[flag + 1].value, dialect: "bash" }] };
-  }
-  let i = 1;
-  while (i < words.length && isOption(words[i])) {
-    const flag = words[i].value;
-    i++;
-    if (flag === "--") break;
-    if (spec.valued?.includes(flag)) i++;
-  }
-  if (name === "env") while (i < words.length && ASSIGNMENT.test(words[i].value)) i++;
-  if (name === "su" || name === "runuser") return null;
-  return { skip: i + (spec.positionals ?? 0) };
-}
-function decodePowerShell(encoded) {
-  try {
-    return Buffer.from(encoded, "base64").toString("utf16le");
-  } catch {
-    return encoded;
-  }
-}
-function commandArgument(words, dialect) {
-  const first = words[0].value;
-  const name = programName(first);
-  const rest = words.slice(1);
-  if (POSIX_SHELLS.has(name)) {
-    const flag = rest.findIndex((w) => /^-[A-Za-z]*c[A-Za-z]*$/.test(w.value));
-    return flag !== -1 && rest[flag + 1] ? { scripts: [{ body: rest[flag + 1].value, dialect: "bash" }] } : null;
-  }
-  if (POWERSHELLS.has(name)) {
-    const flag = rest.findIndex((w) => /^-(c|command|encodedcommand|ec|e)$/i.test(w.value));
-    if (flag === -1 || !rest[flag + 1]) return null;
-    const plain = { body: joinValues(rest.slice(flag + 1)), dialect: "powershell" };
-    if (!/^-(encodedcommand|ec|e)$/i.test(rest[flag].value)) return { scripts: [plain] };
-    return { scripts: [plain, { body: decodePowerShell(rest[flag + 1].value), dialect: "powershell" }] };
-  }
-  if (name === "cmd") {
-    const flag = rest.findIndex((w) => /^\/[ck]$/i.test(w.value));
-    return flag !== -1 ? { scripts: [{ body: joinValues(rest.slice(flag + 1)), dialect: "powershell" }] } : null;
-  }
-  if (dialect === "bash" && (name === "eval" || name === "trap")) {
-    const args = rest.filter((w) => !isOption(w));
-    const body = name === "trap" ? args[0]?.value ?? "" : joinValues(args);
-    return body ? { scripts: [{ body, dialect: "bash" }] } : null;
-  }
-  if (dialect === "powershell" && canonicalPowerShellCommand(first).toLowerCase() === "invoke-expression") {
-    const body = joinValues(rest.filter((w) => !/^-(command|c)$/i.test(w.value)));
-    return body ? { scripts: [{ body, dialect: "powershell" }] } : null;
-  }
-  if (name === "find") {
-    const scripts = [];
-    for (let i = 0; i < rest.length; i++) {
-      if (!FIND_EXEC.has(rest[i].value)) continue;
-      const end = rest.findIndex((w, j) => j > i && (w.value === ";" || w.value === "+"));
-      const body = rest.slice(i + 1, end === -1 ? void 0 : end);
-      if (body.length > 0) scripts.push({ body: body.map((w) => w.raw).join(" "), dialect: "bash" });
-      if (end === -1) break;
-      i = end;
-    }
-    return scripts.length > 0 ? { scripts } : null;
-  }
-  const spec = WRAPPERS[name];
-  return spec ? wrapperArgument(spec, words, name) : null;
-}
-function simpleCommand(segment3, dialect) {
-  let words = splitRedirections(shellWords(segment3, dialect)).words;
-  if (dialect === "bash") words = words.flatMap(expandBraces);
-  const scripts = [];
-  for (let guard = 0; guard < 32 && words.length > 0; guard++) {
-    const first = words[0];
-    if (dialect === "bash") {
-      if (BASH_KEYWORDS.has(first.value) || ASSIGNMENT.test(first.value)) {
-        words = words.slice(1);
-        continue;
-      }
-      if (first.value === "case") {
-        const inIndex = words.findIndex((w, i) => i > 0 && w.value === "in");
-        words = inIndex === -1 ? [] : words.slice(inIndex + 1);
-        continue;
-      }
-      if (first.raw.endsWith(")") && words.length > 1) {
-        words = words.slice(1);
-        continue;
-      }
-    }
-    if (dialect === "powershell" && (first.value === "&" || first.value === ".")) {
-      words = words.slice(1);
-      continue;
-    }
-    const argument = commandArgument(words, dialect);
-    if (!argument) break;
-    if ("scripts" in argument) {
-      scripts.push(...argument.scripts);
-      break;
-    }
-    if (argument.skip <= 0) break;
-    words = words.slice(argument.skip);
-  }
-  while (words.length > 0 && /^[)}]+$/.test(words[words.length - 1].value)) words = words.slice(0, -1);
-  return { words, scripts };
-}
-function shellCommandCandidates(command, dialect, depth = 0) {
-  const out = /* @__PURE__ */ new Set();
-  const add = (text5) => {
-    const trimmed = text5.trim();
-    if (trimmed) out.add(trimmed);
-  };
-  add(command);
-  for (const segment3 of extractShellSubcommands(command, dialect)) {
-    add(segment3);
-    const { words, scripts } = simpleCommand(segment3, dialect);
-    if (words.length > 0) {
-      const rest = words.slice(1).map((w) => w.raw);
-      const first = words[0].value;
-      add([first, ...rest].join(" "));
-      add([programName(first), ...rest].join(" "));
-      if (dialect === "powershell") add([canonicalPowerShellCommand(first), ...rest].join(" "));
-    }
-    if (depth >= MAX_DEPTH3) continue;
-    for (const script of scripts)
-      for (const inner of shellCommandCandidates(script.body, script.dialect, depth + 1)) add(inner);
-  }
-  return [...out];
-}
-function escapeRegex2(text5) {
-  return text5.replace(/[.+^${}()|[\]\\]/g, "\\$&");
-}
-function shellRuleRegex(rule, ignoreCase) {
-  const pattern = rule.endsWith(":*") ? `${rule.slice(0, -2)} *` : rule;
-  let out = "^";
-  for (let i = 0; i < pattern.length; i++) {
-    const ch = pattern[i];
-    if (ch === "\\" && i + 1 < pattern.length) out += escapeRegex2(pattern[++i]);
-    else if (ch === "*") out += "[\\s\\S]*";
-    else out += escapeRegex2(ch);
-  }
-  const stars = (pattern.match(/(?<!\\)\*/g) ?? []).length;
-  if (stars === 1 && out.endsWith(" [\\s\\S]*")) out = `${out.slice(0, -" [\\s\\S]*".length)}(?:\\s[\\s\\S]*)?`;
-  return new RegExp(`${out}$`, ignoreCase ? "i" : "");
-}
-function shellCommandMatchesRule(specifier, command, dialect = "bash") {
-  const rule = specifier.trim();
-  if (!rule || !command.trim()) return false;
-  const patterns = [shellRuleRegex(rule, dialect === "powershell")];
-  const [head2 = "", ...tail3] = rule.split(" ");
-  const bareHead = head2.replace(/:\*$/, "");
-  const canonical = canonicalPowerShellCommand(bareHead);
-  if (canonical.toLowerCase() !== bareHead.toLowerCase()) {
-    const rebuilt = head2.endsWith(":*") ? `${canonical}:*` : [canonical, ...tail3].join(" ");
-    patterns.push(shellRuleRegex(rebuilt, true));
-  }
-  return shellCommandCandidates(command, dialect).some((candidate) => patterns.some((p) => p.test(candidate)));
-}
-var MAX_DEPTH3, BASH_KEYWORDS, ASSIGNMENT, POWERSHELL_ALIASES, WRAPPERS, POSIX_SHELLS, POWERSHELLS, FIND_EXEC;
-var init_user_deny_shell_commands = __esm({
-  "../packages/host/main/mcp/user-deny-shell-commands.ts"() {
+var POWERSHELL_ALIASES, ASSIGNMENT;
+var init_user_deny_powershell = __esm({
+  "../packages/host/main/mcp/user-deny-powershell.ts"() {
     "use strict";
-    init_user_deny_shell();
-    MAX_DEPTH3 = 8;
-    BASH_KEYWORDS = /* @__PURE__ */ new Set(["if", "then", "else", "elif", "do", "while", "until", "!", "coproc", "function"]);
-    ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
     POWERSHELL_ALIASES = {
       gci: "Get-ChildItem",
       ls: "Get-ChildItem",
@@ -13829,6 +13664,189 @@ var init_user_deny_shell_commands = __esm({
       "?": "Where-Object",
       where: "Where-Object"
     };
+    ASSIGNMENT = /^\s*(?:\[[^\]]*\]\s*)*\$(?:\{[^}]*\}|[\w:]+)(?:\.\w+|\[[^\]]*\])*\s*(?:\?\?|[-+*/%])?=(?!=)\s*/;
+  }
+});
+
+// ../packages/host/main/mcp/user-deny-shell-commands.ts
+function programName(word) {
+  const base = word.replaceAll("\\", "/").split("/").pop() ?? word;
+  return base.replace(/\.exe$/i, "").toLowerCase();
+}
+function isOption(word) {
+  return word !== void 0 && word.value.length > 1 && word.value.startsWith("-");
+}
+function joinValues(words) {
+  return words.map((w) => w.value).join(" ");
+}
+function wrapperArgument(spec, words, name) {
+  if (name === "command" && /^-[vV]/.test(words[1]?.value ?? "")) return null;
+  if (spec.scriptFlag) {
+    const flag = words.findIndex((w, j) => j > 0 && (w.value === spec.scriptFlag || w.value === "--command"));
+    if (flag !== -1 && words[flag + 1]) return { scripts: [{ body: words[flag + 1].value, dialect: "bash" }] };
+  }
+  let i = 1;
+  while (i < words.length && isOption(words[i])) {
+    const flag = words[i].value;
+    i++;
+    if (flag === "--") break;
+    if (spec.valued?.includes(flag)) i++;
+  }
+  if (name === "env") while (i < words.length && ASSIGNMENT2.test(words[i].value)) i++;
+  if (name === "su" || name === "runuser") return null;
+  return { skip: i + (spec.positionals ?? 0) };
+}
+function decodePowerShell(encoded) {
+  try {
+    return Buffer.from(encoded, "base64").toString("utf16le");
+  } catch {
+    return encoded;
+  }
+}
+function commandArgument(words, dialect) {
+  const first = words[0].value;
+  const name = programName(first);
+  const rest = words.slice(1);
+  if (POSIX_SHELLS.has(name)) {
+    const flag = rest.findIndex((w) => /^-[A-Za-z]*c[A-Za-z]*$/.test(w.value));
+    return flag !== -1 && rest[flag + 1] ? { scripts: [{ body: rest[flag + 1].value, dialect: "bash" }] } : null;
+  }
+  if (POWERSHELLS.has(name)) {
+    const flag = rest.findIndex((w) => /^-(c|command|encodedcommand|ec|e)$/i.test(w.value));
+    if (flag === -1 || !rest[flag + 1]) return null;
+    const plain = { body: joinValues(rest.slice(flag + 1)), dialect: "powershell" };
+    if (!/^-(encodedcommand|ec|e)$/i.test(rest[flag].value)) return { scripts: [plain] };
+    return { scripts: [plain, { body: decodePowerShell(rest[flag + 1].value), dialect: "powershell" }] };
+  }
+  if (name === "cmd") {
+    const flag = rest.findIndex((w) => /^\/[ck]$/i.test(w.value));
+    return flag !== -1 ? { scripts: [{ body: joinValues(rest.slice(flag + 1)), dialect: "powershell" }] } : null;
+  }
+  if (dialect === "bash" && (name === "eval" || name === "trap")) {
+    const args = rest.filter((w) => !isOption(w));
+    const body = name === "trap" ? args[0]?.value ?? "" : joinValues(args);
+    return body ? { scripts: [{ body, dialect: "bash" }] } : null;
+  }
+  if (dialect === "powershell" && canonicalPowerShellCommand(first).toLowerCase() === "invoke-expression") {
+    const body = joinValues(rest.filter((w) => !/^-(command|c)$/i.test(w.value)));
+    return body ? { scripts: [{ body, dialect: "powershell" }] } : null;
+  }
+  if (name === "find") {
+    const scripts = [];
+    for (let i = 0; i < rest.length; i++) {
+      if (!FIND_EXEC.has(rest[i].value)) continue;
+      const end = rest.findIndex((w, j) => j > i && (w.value === ";" || w.value === "+"));
+      const body = rest.slice(i + 1, end === -1 ? void 0 : end);
+      if (body.length > 0) scripts.push({ body: body.map((w) => w.raw).join(" "), dialect: "bash" });
+      if (end === -1) break;
+      i = end;
+    }
+    return scripts.length > 0 ? { scripts } : null;
+  }
+  const spec = WRAPPERS[name];
+  return spec ? wrapperArgument(spec, words, name) : null;
+}
+function simpleCommand(segment3, dialect) {
+  const command = dialect === "powershell" ? assignedCommand(segment3) : segment3;
+  let words = splitRedirections(shellWords(command, dialect)).words;
+  if (dialect === "bash") words = words.flatMap(expandBraces);
+  const scripts = [];
+  for (let guard = 0; guard < 32 && words.length > 0; guard++) {
+    const first = words[0];
+    if (dialect === "bash") {
+      if (BASH_KEYWORDS.has(first.value) || ASSIGNMENT2.test(first.value)) {
+        words = words.slice(1);
+        continue;
+      }
+      if (first.value === "case") {
+        const inIndex = words.findIndex((w, i) => i > 0 && w.value === "in");
+        words = inIndex === -1 ? [] : words.slice(inIndex + 1);
+        continue;
+      }
+      if (first.raw.endsWith(")") && words.length > 1) {
+        words = words.slice(1);
+        continue;
+      }
+    }
+    if (dialect === "powershell" && (first.value === "&" || first.value === ".")) {
+      words = words.slice(1);
+      continue;
+    }
+    const argument = commandArgument(words, dialect);
+    if (!argument) break;
+    if ("scripts" in argument) {
+      scripts.push(...argument.scripts);
+      break;
+    }
+    if (argument.skip <= 0) break;
+    words = words.slice(argument.skip);
+  }
+  while (words.length > 0 && /^[)}]+$/.test(words[words.length - 1].value)) words = words.slice(0, -1);
+  return { words, scripts };
+}
+function shellCommandCandidates(command, dialect, depth = 0) {
+  const out = /* @__PURE__ */ new Set();
+  const add = (text5) => {
+    const trimmed = text5.trim();
+    if (trimmed) out.add(trimmed);
+  };
+  add(command);
+  for (const segment3 of extractShellSubcommands(command, dialect)) {
+    add(segment3);
+    const { words, scripts } = simpleCommand(segment3, dialect);
+    if (words.length > 0) {
+      const first = words[0].value;
+      const names = [first, programName(first)];
+      if (dialect === "powershell") names.push(canonicalPowerShellCommand(first));
+      for (const form of ["raw", "value"]) {
+        const rest = words.slice(1).map((w) => w[form]);
+        for (const name of names) add([name, ...rest].join(" "));
+      }
+    }
+    if (depth >= MAX_DEPTH3) continue;
+    for (const script of scripts)
+      for (const inner of shellCommandCandidates(script.body, script.dialect, depth + 1)) add(inner);
+  }
+  return [...out];
+}
+function escapeRegex2(text5) {
+  return text5.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+function shellRuleRegex(rule, ignoreCase) {
+  const pattern = rule.endsWith(":*") ? `${rule.slice(0, -2)} *` : rule;
+  let out = "^";
+  for (let i = 0; i < pattern.length; i++) {
+    const ch = pattern[i];
+    if (ch === "\\" && i + 1 < pattern.length) out += escapeRegex2(pattern[++i]);
+    else if (ch === "*") out += "[\\s\\S]*";
+    else out += escapeRegex2(ch);
+  }
+  const stars = (pattern.match(/(?<!\\)\*/g) ?? []).length;
+  if (stars === 1 && out.endsWith(" [\\s\\S]*")) out = `${out.slice(0, -" [\\s\\S]*".length)}(?:\\s[\\s\\S]*)?`;
+  return new RegExp(`${out}$`, ignoreCase ? "i" : "");
+}
+function shellCommandMatchesRule(specifier, command, dialect = "bash") {
+  const rule = specifier.trim();
+  if (!rule || !command.trim()) return false;
+  const patterns = [shellRuleRegex(rule, dialect === "powershell")];
+  const [head2 = "", ...tail3] = rule.split(" ");
+  const bareHead = head2.replace(/:\*$/, "");
+  const canonical = canonicalPowerShellCommand(bareHead);
+  if (canonical.toLowerCase() !== bareHead.toLowerCase()) {
+    const rebuilt = head2.endsWith(":*") ? `${canonical}:*` : [canonical, ...tail3].join(" ");
+    patterns.push(shellRuleRegex(rebuilt, true));
+  }
+  return shellCommandCandidates(command, dialect).some((candidate) => patterns.some((p) => p.test(candidate)));
+}
+var MAX_DEPTH3, BASH_KEYWORDS, ASSIGNMENT2, WRAPPERS, POSIX_SHELLS, POWERSHELLS, FIND_EXEC;
+var init_user_deny_shell_commands = __esm({
+  "../packages/host/main/mcp/user-deny-shell-commands.ts"() {
+    "use strict";
+    init_user_deny_shell();
+    init_user_deny_powershell();
+    MAX_DEPTH3 = 8;
+    BASH_KEYWORDS = /* @__PURE__ */ new Set(["if", "then", "else", "elif", "do", "while", "until", "!", "coproc", "function"]);
+    ASSIGNMENT2 = /^[A-Za-z_][A-Za-z0-9_]*=/;
     WRAPPERS = {
       // Claude Code's documented set.
       timeout: { valued: ["-s", "-k", "--signal", "--kill-after"], positionals: 1 },
@@ -13952,6 +13970,7 @@ var init_user_deny_shell_files = __esm({
   "../packages/host/main/mcp/user-deny-shell-files.ts"() {
     "use strict";
     init_user_deny_shell();
+    init_user_deny_powershell();
     init_user_deny_shell_commands();
     READ_ONLY = /* @__PURE__ */ new Set([
       "cat",
@@ -57823,7 +57842,7 @@ var SessionTab = class {
     this.stateAuthorityGeneration = ports.generation;
     this.permissionManager = ports.permissionRules();
     this.helpSnapshots = new SessionHelpSnapshots(ports.helpCard);
-    this.todos = ports.todos(conversationId ? () => this.cachedJsonlEntries : void 0);
+    this.todos = ports.todos(conversationId ? () => this.history.cachedJsonlEntries : void 0);
     this.window = window8;
     this.tabId = tabId;
     this.permissions = new TabPermissions({
@@ -57837,7 +57856,7 @@ var SessionTab = class {
         publishState: () => this.publishState()
       },
       authenticated: () => this.state.status === "authenticated",
-      engineModes: () => this.engineModes(),
+      engineModes: () => this.tabEngine.engineModes(),
       engines: () => this.tabHooks.engines,
       conversationId: () => this.conversationId,
       sendRaw: (msg) => this.sendRaw(msg),
@@ -57865,7 +57884,7 @@ var SessionTab = class {
       conversationId: () => this.conversationId,
       engines: () => this.tabHooks.engines,
       basePrompt: () => this.tabHooks.getBasePrompt?.(this.config.cwd),
-      entries: () => this.cachedJsonlEntries,
+      entries: () => this.history.cachedJsonlEntries,
       infoChanged: (effort, model) => this.tabHooks.onSessionInfo?.(this.tabId, effort, model)
     }, config);
     this.history = new ChatHistoryStore({
@@ -57889,7 +57908,7 @@ var SessionTab = class {
     );
     this.core = new SessionCore(this.coreHost(), ports.socket, conversationId ?? null, (entry) => ports.recordIdentity?.(this.tabId, entry));
     this.idleTracker = new SessionIdleTracker((rawTitle) => {
-      this.retryPermissionChoice();
+      this.permissions.retryPermissionChoice();
       this.tabHooks.onSessionIdle?.(this.tabId, rawTitle);
     });
   }
@@ -58008,72 +58027,12 @@ var SessionTab = class {
     ready: () => this.ws?.readyState === OPEN2 && this.state.status === "authenticated",
     request: (conversationId) => this.sendRaw({ type: "session:delete-data", conversationId })
   });
-  get lastUsage() {
-    return this.history.lastUsage;
-  }
-  set lastUsage(value2) {
-    this.history.lastUsage = value2;
-  }
   idleTracker;
-  get cachedJsonlEntries() {
-    return this.history.cachedJsonlEntries;
-  }
-  set cachedJsonlEntries(value2) {
-    this.history.cachedJsonlEntries = value2;
-  }
-  get cachedSubagentEntries() {
-    return this.history.cachedSubagentEntries;
-  }
-  set cachedSubagentEntries(value2) {
-    this.history.cachedSubagentEntries = value2;
-  }
-  get chatWindow() {
-    return this.history.chatWindow;
-  }
-  get cachedJsonlStatus() {
-    return this.history.cachedJsonlStatus;
-  }
-  set cachedJsonlStatus(value2) {
-    this.history.cachedJsonlStatus = value2;
-  }
-  get streams() {
-    return this.history.streams;
-  }
-  get batcher() {
-    return this.history.batcher;
-  }
-  set batcher(value2) {
-    this.history.batcher = value2;
-  }
-  get permissionMode() {
-    return this.permissions.permissionMode;
-  }
-  set permissionMode(value2) {
-    this.permissions.permissionMode = value2;
-  }
-  get permissionChoice() {
-    return this.permissions.permissionChoice;
-  }
-  set permissionChoice(value2) {
-    this.permissions.permissionChoice = value2;
-  }
-  get appliedPermissionChoice() {
-    return this.permissions.appliedPermissionChoice;
-  }
-  set appliedPermissionChoice(value2) {
-    this.permissions.appliedPermissionChoice = value2;
-  }
   activity = new SessionActivity();
   hibernating = false;
   turnRunning = false;
   permissionManager;
   tabId;
-  get lastModel() {
-    return this.tabEngine.lastModel;
-  }
-  set lastModel(value2) {
-    this.tabEngine.lastModel = value2;
-  }
   get lastEffort() {
     return this.tabEngine.lastEffort;
   }
@@ -58081,38 +58040,17 @@ var SessionTab = class {
     this.tabEngine.lastEffort = value2;
   }
   settingsDir = null;
-  get download() {
-    return this.history.download;
-  }
-  get mirror() {
-    return this.history.mirror;
-  }
-  set mirror(value2) {
-    this.history.mirror = value2;
-  }
-  get mirrorHead() {
-    return this.history.mirrorHead;
-  }
-  set mirrorHead(value2) {
-    this.history.mirrorHead = value2;
-  }
-  get engine() {
-    return this.tabEngine.engine;
-  }
-  set engine(value2) {
-    this.tabEngine.engine = value2;
-  }
   rendererMuted = false;
   rendererShown = false;
   /** First reveal pulls its snapshot. A returning tab may have missed only live text. */
   setRendererMuted(muted) {
     const returning = !muted && this.rendererMuted && this.rendererShown;
-    const behind = !muted && this.batcher.takeWithheld();
+    const behind = !muted && this.history.batcher.takeWithheld();
     this.rendererMuted = muted;
-    this.batcher.setMuted(muted);
+    this.history.batcher.setMuted(muted);
     if (muted) return;
     this.rendererShown = true;
-    const withheld = this.streams.takeWithheld();
+    const withheld = this.history.streams.takeWithheld();
     if (returning && behind) this.replayJsonlToRenderer();
     else if (returning) for (const entry of withheld) emitPageEvent(this.window.webContents, "streaming-entry", this.tabId, entry);
   }
@@ -58155,17 +58093,11 @@ var SessionTab = class {
   permissionPending() {
     return this.permissions.permissionPending();
   }
-  retryPermissionChoice() {
-    return this.permissions.retryPermissionChoice();
-  }
   getPermissionSelection() {
     return this.permissions.getPermissionSelection();
   }
   finishPlanMode(nativeExit = false) {
     return this.permissions.finishPlanMode(nativeExit);
-  }
-  permissionNotice() {
-    return this.permissions.permissionNotice();
   }
   getSessionId() {
     return this.state.sessionId;
@@ -58190,9 +58122,9 @@ var SessionTab = class {
   coreHost() {
     const manager = this;
     const reset = () => {
-      if (this.mirror) void this.mirror.close();
-      this.mirror = null;
-      this.mirrorHead = null;
+      if (this.history.mirror) void this.history.mirror.close();
+      this.history.mirror = null;
+      this.history.mirrorHead = null;
     };
     return {
       get label() {
@@ -58208,7 +58140,7 @@ var SessionTab = class {
       opened: (sock) => (this.ports.opened?.(sock, this.tabId), this.socketOpened(sock)),
       start: (sock) => void this.startSession(sock),
       dispatch: (msg) => this.dispatchMessage(msg),
-      socketClosed: () => this.download.dispose(),
+      socketClosed: () => this.history.download.dispose(),
       disconnected: () => this.setState({ status: "disconnected" }),
       peerClosed: (code, reason) => this.setState(peerClosedState(code, reason, this.state)),
       retrying: (plan) => this.setState(retryingState(plan, this.state)),
@@ -58225,8 +58157,8 @@ var SessionTab = class {
       }),
       closeChoice: () => this.ports.notices.closeChoice(this.tabId),
       leavingConversation: () => {
-        this.unsentEffort = void 0;
-        this.unsentPick = null;
+        this.tabEngine.unsentEffort = void 0;
+        this.tabEngine.unsentPick = null;
       },
       conversationReset: (kind) => {
         if (kind === "not-found") return reset();
@@ -58237,8 +58169,8 @@ var SessionTab = class {
           emitPageEvent(this.window.webContents, "bridge:console-reset", this.tabId);
           return;
         }
-        this.unsentEffort = void 0;
-        this.unsentPick = null;
+        this.tabEngine.unsentEffort = void 0;
+        this.tabEngine.unsentPick = null;
       },
       adopted: () => this.ensureMirror(),
       switchedConversation: (id, continues) => this.tabHooks.onConversationId?.(this.tabId, id, continues),
@@ -58276,7 +58208,12 @@ var SessionTab = class {
   /** After an automatic reconnect of a tab off screen that nothing waits on, a session
    *  the server no longer runs (it restarted) is not started again before the user acts. */
   mayStayAsleep() {
-    return this.core.automatic && this.rendererMuted && !!this.tabHooks.onNotRunning && !this.turnRunning && this.desk.idle && !this.pendingMcpCalls.size && !this.tabEngine.unsent && !this.permissionPending() && !this.ports.shells.snapshot(this.tabId, this.mcpTaskOwner).some((shell2) => shell2.running);
+    return this.core.automatic && this.rendererMuted && !!this.tabHooks.onNotRunning && this.nothingWaits();
+  }
+  /** The next start only shows the chat (startAsleep); the user's act or a started session ends it. */
+  openToRead = false;
+  nothingWaits() {
+    return !this.turnRunning && this.desk.idle && !this.pendingMcpCalls.size && !this.tabEngine.unsent && !this.permissionPending() && !this.ports.shells.snapshot(this.tabId, this.mcpTaskOwner).some((shell2) => shell2.running);
   }
   noteNotRunning() {
     if (this.mayStayAsleep()) {
@@ -58307,10 +58244,10 @@ var SessionTab = class {
       this.hooks.synced(ready);
     }
     const host = catalog?.current;
-    const cold = this.cachedJsonlEntries.length === 0;
+    const cold = this.history.cachedJsonlEntries.length === 0;
     const resume = this.conversationId && !this.pendingNewConversation && !(cold && this.stateAuthorityGeneration > 1);
     const cursor = resume ? await this.getMirrorCursor() : null;
-    const needsPage = cold && cursor && needsReplayPage(await this.mirror?.readTail(MIRROR_PAINT_RECORDS2, isChatStoredEntry) ?? []);
+    const needsPage = cold && cursor && needsReplayPage(await this.history.mirror?.readTail(MIRROR_PAINT_RECORDS2, isChatStoredEntry) ?? []);
     if (this.ws !== sock || sock.readyState !== OPEN2) return;
     this.sessionHost = host;
     const basePrompt = this.tabHooks.getBasePrompt?.(this.config.cwd) ?? "";
@@ -58321,7 +58258,7 @@ var SessionTab = class {
     const resumeId = this.identity.resumeTarget();
     if (resumeId) {
       this.sendRaw({
-        ...this.mayStayAsleep() ? { attachOnly: true, taskOwner: this.mcpTaskOwner } : {},
+        ...this.mayStayAsleep() ? { attachOnly: true, taskOwner: this.mcpTaskOwner } : this.openToRead && this.nothingWaits() ? { startAsleep: true, taskOwner: this.mcpTaskOwner } : {},
         ...sessionStartFrame({ token, cwd, conversationId: resumeId, history: historyStart(cursor, !!needsPage), fields: {
           ...policyFields,
           ...configPending ? { configPending: true, configOnAttach: true } : this.prepareHookSnapshot ? this.hooks.fields() : {},
@@ -58405,7 +58342,7 @@ var SessionTab = class {
     this.core.disconnectForRebind();
   }
   disconnect(opts = {}) {
-    this.download.dispose();
+    this.history.download.dispose();
     const terminal = opts.endSession || this.disposed;
     let waitingForClose = false;
     this.link.halt();
@@ -58418,8 +58355,8 @@ var SessionTab = class {
         sent = false;
       }
       if (sent && this.sessionEndProtocol && opts.linger !== false) {
-        const mirror = this.mirror;
-        const mirrorHead = this.mirrorHead;
+        const mirror = this.history.mirror;
+        const mirrorHead = this.history.mirrorHead;
         waitingForClose = true;
         waitForSessionClosed(
           this.link.release(),
@@ -58436,12 +58373,12 @@ var SessionTab = class {
       }
     }
     this.link.teardown();
-    if (this.disposed && opts.endSession) this.batcher.clear();
+    if (this.disposed && opts.endSession) this.history.batcher.clear();
     else {
-      this.batcher.flushMain();
-      this.batcher.flushSubagent();
+      this.history.batcher.flushMain();
+      this.history.batcher.flushSubagent();
     }
-    if (terminal && !waitingForClose) void this.mirror?.close();
+    if (terminal && !waitingForClose) void this.history.mirror?.close();
     if (terminal) this.idleTracker.dispose();
     if (terminal) {
       this.ports.shells.disposeAll(this.tabId);
@@ -58460,7 +58397,7 @@ var SessionTab = class {
     this.commands.dispose();
     this.disconnect(opts);
     this.core.handoffWait = void 0;
-    this.clearJsonlCache();
+    this.history.clearJsonlCache();
   }
   /** Returns current connection state. Maps ExtendedConnectionState to
    *  ConnectionState for IPC compatibility. */
@@ -58505,6 +58442,7 @@ var SessionTab = class {
   }
   /** The user is typing in a chat the server put to sleep: start its CLI. */
   warmSession() {
+    this.openToRead = false;
     this.send({ type: "session:warm" });
   }
   /** Submit a full user message — server wraps it in bracketed paste and
@@ -58562,12 +58500,6 @@ var SessionTab = class {
   async replayFromMirror(maxRecords = MIRROR_PAINT_RECORDS2, to) {
     return this.history.replayFromMirror(maxRecords, to);
   }
-  memoryReaches(copyEnd) {
-    return this.history.memoryReaches(copyEnd);
-  }
-  emptyBeforeFirstTurn(streams) {
-    return this.history.emptyBeforeFirstTurn(streams);
-  }
   getChatEntries(maxRecords = 200) {
     return this.history.getChatEntries(maxRecords);
   }
@@ -58576,12 +58508,6 @@ var SessionTab = class {
   }
   replayJsonlToRenderer(opts = {}) {
     return this.history.replayJsonlToRenderer(opts);
-  }
-  stopImageProgress() {
-    return this.history.stopImageProgress();
-  }
-  clearJsonlCache() {
-    return this.history.clearJsonlCache();
   }
   toolUsageEntries(toolName, max = 60) {
     return this.history.toolUsageEntries(toolName, max);
@@ -58594,38 +58520,20 @@ var SessionTab = class {
   respondElicitation(requestId, action, content) {
     return this.elicitations.respond(requestId, action, content);
   }
-  get unsentEffort() {
-    return this.tabEngine.unsentEffort;
-  }
-  set unsentEffort(value2) {
-    this.tabEngine.unsentEffort = value2;
-  }
   changeEffort(effort) {
     return this.tabEngine.changeEffort(effort);
   }
   changeModel(model, picked, shownTurn) {
     return this.tabEngine.changeModel(model, picked, shownTurn);
   }
-  get unsentPick() {
-    return this.tabEngine.unsentPick;
-  }
-  set unsentPick(value2) {
-    this.tabEngine.unsentPick = value2;
-  }
   updateBasePrompt() {
     return this.tabEngine.updateBasePrompt();
-  }
-  settleEngineSwitch(ok) {
-    return this.tabEngine.settleEngineSwitch(ok);
   }
   getEngine() {
     return this.tabEngine.getEngine();
   }
   hasConsole() {
     return this.tabEngine.hasConsole();
-  }
-  engineModes() {
-    return this.tabEngine.engineModes();
   }
   requestCodexModels() {
     return this.tabEngine.requestCodexModels();
@@ -58635,9 +58543,6 @@ var SessionTab = class {
   }
   setDefaultEngine(engine) {
     return this.tabEngine.setDefaultEngine(engine);
-  }
-  noteSessionEngine(engine, model) {
-    return this.tabEngine.noteSessionEngine(engine, model);
   }
   /** Resume a previous session by conversationId. */
   resume(conversationId) {
@@ -58681,7 +58586,7 @@ var SessionTab = class {
   }
   dispatchMessage(msg) {
     if (this.disposed) return;
-    const helpInfo = (id = this.engine ?? LEGACY_ENGINE) => this.tabHooks.engines.find((info) => info.id === id) ?? KNOWN_ENGINES.find((info) => info.id === id) ?? undescribedEngine(id);
+    const helpInfo = (id = this.tabEngine.engine ?? LEGACY_ENGINE) => this.tabHooks.engines.find((info) => info.id === id) ?? KNOWN_ENGINES.find((info) => info.id === id) ?? undescribedEngine(id);
     const skills = () => this.ports.skills(this.window, this.tabId);
     if (this.helpSnapshots.intercept(msg, helpInfo, skills, (card) => this.dispatchMessage({ ...msg, ...card }))) return;
     if (msg.type === "session:not-running") return this.noteNotRunning();
@@ -58692,7 +58597,7 @@ var SessionTab = class {
     if (this.hooks.receive(msg)) return;
     if (msg.type === "session:created" || msg.type === "session:started") this.sessionEndProtocol = msg.sessionEndProtocol === 1;
     if (msg.type === "session:created" || msg.type === "session:restarted" || msg.type === "session:started") {
-      this.hibernating = false;
+      this.hibernating = this.openToRead = false;
       this.mcpTaskOwner = msg.mcpTaskOwner;
     }
     if (msg.type === "session:activity" && msg.hibernation) this.hibernating = msg.hibernation !== "awake";
@@ -58825,7 +58730,7 @@ var SessionTab = class {
       pendingMcpCalls: this.pendingMcpCalls,
       pendingPermissions: this.pendingPermissions,
       runHook: (frame) => this.ports.runHook(frame, this.ports.workingDirectory(this.config.cwd), this.tabId),
-      permissionMode: () => this.permissionMode,
+      permissionMode: () => this.permissions.permissionMode,
       permissionManager: this.permissionManager,
       denyMcp: (requestId, reason) => void this.mcp.deliver({ type: "mcp:denied", requestId, reason })
     };
@@ -58851,8 +58756,8 @@ var SessionTab = class {
   setState(state) {
     state = nextState(this.state, state, this.identityHold !== null, this.link.intentional);
     if (state.status !== "authenticated" || state.sessionId !== this.state.sessionId) {
-      this.stopImageProgress();
-      this.streams.clearCompaction();
+      this.history.stopImageProgress();
+      this.history.streams.clearCompaction();
     }
     this.state = state;
     this.stateRevision++;
@@ -60825,14 +60730,16 @@ var TabManager = class {
     this.getConnection(tabId)?.changeModel(model, engine, shownTurn);
   }
   /** A dormant tab attaches to its conversation without a user act (restored
-   *  unconfirmed messages need the server's list); a live one is left alone. */
-  attachDormant(tabId) {
-    this.wake(tabId);
+   *  unconfirmed messages need the server's list); a live one is left alone.
+   *  `toRead`: the user only opened it, so no engine starts for it. */
+  attachDormant(tabId, toRead = false) {
+    this.wake(tabId, toRead);
   }
   /** First user act in a dormant tab: attach it to its conversation. */
-  wake(tabId) {
+  wake(tabId, toRead = false) {
     const tab = this.tabs.get(tabId);
     if (!tab || !this.dormant.delete(tabId)) return false;
+    tab.connection.openToRead = toRead;
     tab.connection.setRendererMuted(tabId !== this.activeTabId);
     this.pendingConnect.add(tabId);
     this.connectAfterSync(tab);
@@ -65112,7 +65019,7 @@ function assertSeen(pluginId, seen, now) {
 async function getHookApprovalReviewMarker(pluginId, seen) {
   const plugin = (await listEnabledInstalledPlugins()).find((candidate) => candidate.key === pluginId);
   const hooks = plugin ? (await collectHookApprovalEntries(pluginId, plugin.installPath)).hooks.map((hook) => hook.hash) : [];
-  if (seen) assertSeen(pluginId, seen.hooks, hooks);
+  if (seen?.hooks) assertSeen(pluginId, seen.hooks, hooks);
   return plugin ? hookReviewMarker(hooks) : null;
 }
 function reviewedHashes(pluginId, stored, hashes, seen) {
@@ -73038,7 +72945,7 @@ var NativeRespawnState = class {
     const changed2 = active3 && active3.id !== saved.activeNativeId;
     const selected = changed2 ? this.nativeToTab.get(active3.id) : saved.activeTabId;
     if (selected && this.tm.getTab(selected)) {
-      if (changed2) this.tm.attachDormant(selected);
+      if (changed2) this.tm.attachDormant(selected, true);
       this.tm.switchTab(selected);
     }
     return true;
@@ -73512,7 +73419,7 @@ var SessionsBridge = class {
     const tm = this.host.getTabManager();
     const existing = this.kaminToTab.get(s.id);
     if (existing && tm.getTab(existing)) {
-      if (userOpened) tm.attachDormant(existing);
+      if (userOpened) tm.attachDormant(existing, true);
       tm.switchTab(existing);
       this.openChat();
       return;
@@ -73535,7 +73442,7 @@ var SessionsBridge = class {
     if (reused) this.forgetTab(tabId, true);
     this.bind(s.id, tabId);
     if (reused) {
-      if (userOpened) tm.attachDormant(tabId);
+      if (userOpened) tm.attachDormant(tabId, true);
       tm.switchTab(tabId);
     }
     this.openChat();
