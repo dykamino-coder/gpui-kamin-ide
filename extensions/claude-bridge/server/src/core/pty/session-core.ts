@@ -1,6 +1,6 @@
 import type { SessionOpening } from './session-opening'
 export type { SessionOpening, SessionPlacement } from './session-opening'
-import { repaintReattachedPty } from './reconnect-repaint'
+import { replayConsole } from './console-replay'
 import { loadCompactLinks, recordCompactLink, followCompactLinks } from './compact-links'
 export { recordCompactLink, followCompactLinks } from './compact-links'
 import { disposePtyWork } from './pty-work'
@@ -416,18 +416,9 @@ export function reattachSession(session: PtySession, ws: WS): void {
   session.ws = ws
   replayReattachedSession(session)
 
-  // Instant console restore: replay the buffered raw PTY output so the new
-  // client's xterm reconstructs the CURRENT screen immediately (it parses the
-  // escape sequences — alt-screen clears/repaints land on the right final
-  // state). Without this the console stayed blank until the resize-nudge below
-  // made the CLI repaint — most visible after the bridge-shim hard-reload on WS
-  // reconnect, which mounts a fresh empty xterm. The nudge still fires as an
-  // authoritative refresh a moment later.
-  if (session.outputBuffer.length > 0) {
-    sendToClient(ws, { type: 'session:output', data: session.outputBuffer.join('\n') })
-  }
-
-  repaintReattachedPty(session)
+  // Instant console restore: the client's xterm parses the buffered raw output
+  // into the current screen at once; the repaint refreshes it a moment later.
+  replayConsole(session, 'reconnect')
 
   debugLog('Session reattached to new client WS', { sessionId: session.id })
 }
