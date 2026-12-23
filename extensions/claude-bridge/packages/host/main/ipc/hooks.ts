@@ -320,7 +320,7 @@ export function registerHooksIPC(ctx: HooksIpcContext): void {
   })
 
   // ── Plugin hook approval store. ──
-  ipcMain.handle('hooks:list-pending-plugin-approvals', async (_e, opts?: { uploaded?: boolean }) => listPendingHookApprovals(opts?.uploaded === true))
+  ipcMain.handle('hooks:list-pending-plugin-approvals', () => listPendingHookApprovals())
 
   ipcMain.handle('hooks:get-plugin-approval', async (_e, pluginId: string) => {
     try {
