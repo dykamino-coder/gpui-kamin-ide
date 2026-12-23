@@ -1364,7 +1364,7 @@
     "id": "api:onConfigReady",
     "status": "explicitly-not-applicable-with-reason",
     "reason": "Legacy subscription has no current host producer. Current UI queries config/cwd/MCP/saved sessions and refreshes from connection/tab events.",
-    "evidence": "webview/src/hooks/useBridgeListeners.ts",
+    "evidence": "webview/src/hooks/bridge-listeners/host.ts",
     "routes": [
       "event:config-ready"
     ],
@@ -1398,7 +1398,7 @@
     "id": "api:onCwdChanged",
     "status": "explicitly-not-applicable-with-reason",
     "reason": "Legacy subscription has no current host producer. Current UI queries config/cwd/MCP/saved sessions and refreshes from connection/tab events.",
-    "evidence": "webview/src/hooks/useBridgeListeners.ts",
+    "evidence": "webview/src/hooks/bridge-listeners/host.ts",
     "routes": [
       "event:cwd-changed"
     ],
@@ -1621,7 +1621,7 @@
     "id": "api:onMcpLoading",
     "status": "explicitly-not-applicable-with-reason",
     "reason": "Legacy subscription has no current host producer. Current UI queries config/cwd/MCP/saved sessions and refreshes from connection/tab events.",
-    "evidence": "webview/src/hooks/useBridgeListeners.ts",
+    "evidence": "webview/src/hooks/bridge-listeners/host.ts",
     "routes": [
       "event:mcp:loading"
     ],
@@ -1644,7 +1644,7 @@
     "id": "api:onMcpReady",
     "status": "explicitly-not-applicable-with-reason",
     "reason": "Legacy subscription has no current host producer. Current UI queries config/cwd/MCP/saved sessions and refreshes from connection/tab events.",
-    "evidence": "webview/src/hooks/useBridgeListeners.ts",
+    "evidence": "webview/src/hooks/bridge-listeners/host.ts",
     "routes": [
       "event:mcp:ready"
     ],
@@ -1871,7 +1871,7 @@
     "id": "api:onSavedSessionsChanged",
     "status": "explicitly-not-applicable-with-reason",
     "reason": "Legacy subscription has no current host producer. Current UI queries config/cwd/MCP/saved sessions and refreshes from connection/tab events.",
-    "evidence": "webview/src/hooks/useBridgeListeners.ts",
+    "evidence": "webview/src/hooks/bridge-listeners/host.ts",
     "routes": [
       "event:saved-sessions:changed"
     ],

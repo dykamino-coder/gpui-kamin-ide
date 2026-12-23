@@ -189,12 +189,20 @@ describe('exclusive DB maintenance window', () => {
 describe('DuckDB resource budget', () => {
   it('derives a bounded memory limit and thread count, with overrides', async () => {
     const { duckDbBudget } = await import('./memory-budget')
-    expect(duckDbBudget({}, 8 * 1024 ** 3, 8)).toEqual({ memory_limit: '1228MB', threads: '4' })
-    expect(duckDbBudget({}, 1024 ** 3, 1)).toEqual({ memory_limit: '256MB', threads: '1' })
-    expect(duckDbBudget({}, 64 * 1024 ** 3, 32)).toEqual({ memory_limit: '2048MB', threads: '4' })
+    const allocator = { allocator_background_threads: 'true' }
+    expect(duckDbBudget({}, 8 * 1024 ** 3, 8)).toEqual({ memory_limit: '1228MB', threads: '4', ...allocator })
+    expect(duckDbBudget({}, 1024 ** 3, 1)).toEqual({ memory_limit: '256MB', threads: '1', ...allocator })
+    expect(duckDbBudget({}, 64 * 1024 ** 3, 32)).toEqual({ memory_limit: '2048MB', threads: '4', ...allocator })
     expect(duckDbBudget({ OCB_DUCKDB_MEMORY_LIMIT: '3GB', OCB_DUCKDB_THREADS: '2' }, 1024 ** 3, 8)).toEqual({
       memory_limit: '3GB',
       threads: '2',
+      ...allocator,
     })
+  })
+
+  it('opens the database with the allocator thread that returns freed memory', async () => {
+    const db = await lc.getDb()
+    const result = await db.runAndReadAll(`SELECT current_setting('allocator_background_threads') AS enabled`)
+    expect(result.getRowObjects()).toEqual([{ enabled: true }])
   })
 })
