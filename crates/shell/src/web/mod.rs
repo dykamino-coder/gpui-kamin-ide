@@ -14,6 +14,7 @@ mod browser_load;
 mod browser_size;
 mod browsers;
 mod lifecycle;
+mod links;
 pub use lifecycle::ensure_html_view;
 pub(crate) use lifecycle::reap_hidden;
 mod runtime;
@@ -55,12 +56,16 @@ mod gpu_texture;
 mod handoff;
 mod input;
 mod key_codes;
+mod keyboard;
 #[cfg(feature = "probe")]
 pub(crate) use input::{
     click as probe_mouse_click, modifiers as probe_mouse_modifiers, mouse_move as probe_mouse_move,
     wheel as probe_mouse_wheel,
 };
 pub(crate) use key_codes::char_vk;
+pub(crate) use keyboard::probe_key;
+#[cfg(feature = "probe")]
+pub(crate) use keyboard::probe_key_code;
 mod keyed_access;
 mod keyed_mutex;
 mod motion_css;
@@ -68,6 +73,8 @@ mod occlusion;
 mod open_shared;
 mod outbox;
 mod page_frame;
+mod pointer;
+mod pointer_state;
 mod popup;
 mod process;
 mod profile_gate;
@@ -146,63 +153,6 @@ static WAKE: std::sync::OnceLock<smol::channel::Sender<()>> = std::sync::OnceLoc
 
 /// Отдать каналу пробуждения отправителя (зовётся один раз при старте).
 pub use pump::{attach_window, start_pump};
-
-/// Стендовая клавиша в вью (probe `webkey`): нажатие и отпускание разом.
-pub(crate) fn probe_key(id: &str, key: &str, ch: Option<&str>, ctrl: bool, shift: bool, alt: bool) {
-    let keystroke = gpui::Keystroke {
-        modifiers: gpui::Modifiers {
-            control: ctrl,
-            alt,
-            shift,
-            platform: false,
-            function: false,
-        },
-        key: key.to_string(),
-        key_char: ch.map(|s| s.to_string()),
-    };
-    input::key(id, &keystroke, false);
-    input::key(id, &keystroke, true);
-}
-
-/// Прямая доставка VK в CEF для debug-приёмки раскладок без OS-фокуса.
-/// Не меняет раскладку и не использует глобальный SendInput.
-#[cfg(feature = "probe")]
-pub(crate) fn probe_key_code(
-    id: &str,
-    code: i32,
-    ch: Option<&str>,
-    ctrl: bool,
-    shift: bool,
-    alt: bool,
-) {
-    use cef::{ImplBrowserHost, KeyEvent, KeyEventType};
-    let flags = input::modifiers(
-        &gpui::Modifiers {
-            control: ctrl,
-            shift,
-            alt,
-            ..Default::default()
-        },
-        None,
-    );
-    let character = ch.and_then(|s| s.encode_utf16().next()).unwrap_or(0);
-    input::on_browser(id, move |host| {
-        for type_ in [KeyEventType::RAWKEYDOWN, KeyEventType::KEYUP] {
-            let event = KeyEvent {
-                size: std::mem::size_of::<cef::sys::_cef_key_event_t>(),
-                type_,
-                modifiers: flags,
-                windows_key_code: code,
-                native_key_code: 0,
-                is_system_key: 0,
-                character,
-                unmodified_character: character,
-                focus_on_editable_field: 0,
-            };
-            host.send_key_event(Some(&event));
-        }
-    });
-}
 
 /// Стендовый фокус клавиатуры в вью (probe `webfocus`).
 pub(crate) fn probe_focus(id: &str) {

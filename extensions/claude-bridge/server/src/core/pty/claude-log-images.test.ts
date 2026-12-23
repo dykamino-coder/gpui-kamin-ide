@@ -5,6 +5,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
+import type { AgentEvent } from '@kamin/bridge-contracts/agent-events'
+import { CodexTranscriptProjector } from '../codex/transcript'
 import { transcriptPathOf } from '../conversation/native-paths'
 import { convertDataUrlImages } from './claude-log-images'
 import { repairTranscriptForResume } from './session-resume-helpers'
@@ -78,6 +80,33 @@ it('leaves no data: picture in a ChatGPT log that Claude is about to resume, how
   ])
   expect(after[1]).toMatchObject({ engine: 'codex', message: { content: [{ type: 'text', text: 'look' }, base64] } })
   expect(after.at(-2).message.content[0].content).toEqual([base64])
+})
+
+it('writes new ChatGPT pictures so that nothing is left to convert', async () => {
+  const event = { threadId: 't', at: 0, turnId: 'u' }
+  const projector = new CodexTranscriptProjector()
+  const events: AgentEvent[] = [
+    { ...event, kind: 'message.user', id: 'm', text: 'look', media: [{ type: 'image', url: inline }] },
+    ...(['mcp', 'dynamic'] as const).map((source): AgentEvent => ({
+      ...event,
+      kind: 'tool.completed',
+      id: `call-${source}`,
+      tool: { source, server: 'bridge', name: 'Shot' },
+      input: {},
+      status: 'completed',
+      output: [{ type: 'image', url: inline }],
+    })),
+  ]
+  fs.writeFileSync(
+    file,
+    user('u0', 'hi') +
+      events
+        .flatMap((e) => projector.project(e))
+        .map(line)
+        .join(''),
+  )
+  expect(refused(rows())).toBe(0)
+  expect(await convertDataUrlImages(file)).toBe(false)
 })
 
 it('changes only the rows with such a picture, byte for byte, and only once', async () => {
