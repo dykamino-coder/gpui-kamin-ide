@@ -18,7 +18,7 @@ fn a_collapsed_margin_follows_the_window_width(cx: &mut TestAppContext) {
                 frame(cx);
                 let red = cx.update(|window, _| {
                     let last = window.painted_quads().into_iter().last().unwrap();
-                    f32::from(last.bounds.origin.y.0) / window.scale_factor()
+                    last.bounds.origin.y.0 / window.scale_factor()
                 });
                 assert_eq!(red, width / 10., "{page} at {width}");
             }
