@@ -21,7 +21,14 @@ import { taskNotificationContent } from './task-notification.js'
 /** The line the Claude CLI puts before a mailbox delivery (CLI 2.1.x). */
 export const PEER_PREFIX = 'Another Claude session sent a message'
 /** Envelope tags that carry a message written by someone other than the user. */
-const PEER_TAGS = ['<teammate-message', '<cross-session-message']
+const PEER_TAGS = ['<teammate-message', '<cross-session-message', '<agent-message']
+/** Other text the Claude CLI delivers under the user role: its own list of
+ *  openers nobody typed (CLI 2.1.354). Their names are ordinary words, so only
+ *  a text that is the envelope and nothing else counts. */
+const SERVICE = /^(?:\[[^\]\n]{1,80}\][ \t]*)?<(wake|relay|system-note|channel)(?=[\s>])[^>]*>[\s\S]*<\/\1>$/
+/** What the Bridge itself submits for a plugin's monitor (host/bridge-host.ts);
+ *  the Claude CLI wraps it as pasted text. */
+const MONITOR = /^(?:<pasted_content id="[^"]*">\s*)?<plugin-monitor-notification>/
 
 type Block = { type?: unknown; text?: unknown }
 export interface TranscriptUserRow {
@@ -47,6 +54,12 @@ export function isPeerEnvelope(text: string): boolean {
   if (!body.startsWith(PEER_PREFIX)) return false
   const line = body.indexOf('\n')
   return line > 0 && opensWithTag(body, line + 1)
+}
+
+/** A runtime notice that is neither the user's nor a peer's message. */
+export function isServiceEnvelope(text: string): boolean {
+  const body = text.trim()
+  return MONITOR.test(body) || SERVICE.test(body)
 }
 
 /** The text blocks of a user record, joined; tool results carry no user text. */
@@ -83,5 +96,5 @@ export function isMainChatUserEntry(entry: TranscriptUserRow): boolean {
   if (taskNotificationContent(content) !== null) return false
   if (Array.isArray(content) && content.length > 0 && content.every((b: Block) => b?.type === 'tool_result'))
     return false
-  return !isPeerMessage(entry)
+  return !isPeerMessage(entry) && !isServiceEnvelope(userText(content))
 }

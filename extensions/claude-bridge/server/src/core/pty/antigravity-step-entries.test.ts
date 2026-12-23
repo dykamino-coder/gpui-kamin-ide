@@ -50,6 +50,21 @@ describe('projectStep chat parity', () => {
     expect(runStep({ ...row, type: 'MCP_TOOL' }).written).toHaveLength(2)
   })
 
+  it('names the agent a delivered message came from, and keeps other context steps as service rows', () => {
+    const content =
+      'The following is a <SYSTEM_MESSAGE> not actually sent by the user.\n<SYSTEM_MESSAGE>\n' +
+      '[Message] timestamp=t sender=child-1 priority=HIGH content=First line\nsecond line\n</SYSTEM_MESSAGE>'
+    const [peer] = runStep({ type: 'SYSTEM_MESSAGE', status: 'DONE', content }).written
+    expect(peer).toMatchObject({
+      type: 'user',
+      isMeta: true,
+      origin: { kind: 'peer', from: 'child-1' },
+      message: { content: [{ text: '<agent-message from="child-1">\nFirst line\nsecond line\n</agent-message>' }] },
+    })
+    const [other] = runStep({ type: 'SYSTEM_MESSAGE', status: 'DONE', content: 'Reminder' }).written
+    expect(other).toMatchObject({ isMeta: true, message: { content: [{ text: 'SYSTEM_MESSAGE: Reminder' }] } })
+    expect(other).not.toHaveProperty('origin')
+  })
   it('surfaces row.error_code on ERROR_MESSAGE and failed tool steps', () => {
     const errStep = runStep({
       type: 'ERROR_MESSAGE',

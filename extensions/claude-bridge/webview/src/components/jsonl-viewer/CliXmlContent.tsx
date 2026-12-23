@@ -4,13 +4,19 @@ import { extractTag, extractTeammateMessages } from './utils'
 import { CollapsibleBlock } from './CollapsibleBlock'
 import { TaskNotificationEntry } from './TaskNotificationEntry'
 
+const TEAMMATE_COLORS: Record<string, string> = {
+  blue: 'var(--accent-primary)', green: 'var(--accent-green)', red: 'var(--accent-red)', yellow: 'var(--accent-yellow)',
+  purple: 'var(--accent-purple)', cyan: 'var(--accent-teal)', pink: 'var(--accent-pink)', orange: 'var(--accent-orange)',
+}
+
 export function CliXmlContent({ text }: { text: string }): JSX.Element {
   const clean = text.replace(/\x1b\[[0-9;]*m/g, '')
 
   const cmdName = extractTag(clean, 'command-name')
   const cmdArgs = extractTag(clean, 'command-args')
-  const stdout = extractTag(clean, 'local-command-stdout')
-  const stderr = extractTag(clean, 'local-command-stderr')
+  const shell = extractTag(clean, 'bash-input')
+  const stdout = extractTag(clean, 'local-command-stdout') || extractTag(clean, 'bash-stdout')
+  const stderr = extractTag(clean, 'local-command-stderr') || extractTag(clean, 'bash-stderr')
   const caveat = extractTag(clean, 'local-command-caveat')
   const sysReminder = extractTag(clean, 'system-reminder')
   const errorDetails = extractTag(clean, 'error-details')
@@ -23,17 +29,12 @@ export function CliXmlContent({ text }: { text: string }): JSX.Element {
   const userMsg = extractTag(clean, 'user_message')
   const teammateMessages = extractTeammateMessages(clean)
 
-  const TEAMMATE_COLORS: Record<string, string> = {
-    blue: 'var(--accent-primary)', green: 'var(--accent-green)', red: 'var(--accent-red)', yellow: 'var(--accent-yellow)',
-    purple: 'var(--accent-purple)', cyan: 'var(--accent-teal)', pink: 'var(--accent-pink)', orange: 'var(--accent-orange)',
-  }
-
-  const hasContent = cmdName || stdout || stderr || errorDetails || sysReminder ||
+  const hasContent = cmdName || shell || stdout || stderr || errorDetails || sysReminder ||
     (caveat && !cmdName) || memContext || bgInfo || fastMode || envBlock ||
     envDetails || taskNotif || userMsg || teammateMessages.length > 0
 
   if (!hasContent) {
-    const stripped = clean.replace(/<\/?[a-z][\w-]*(?:\s[^>]*)?>|<\/teammate-message>/gi, '').trim()
+    const stripped = clean.replace(/<\/?[a-z][\w-]*(?:\s[^>]*)?>/gi, '').trim()
     return <div class="entry-text cli-xml-content">{stripped || clean}</div>
   }
 
@@ -55,6 +56,7 @@ export function CliXmlContent({ text }: { text: string }): JSX.Element {
           )}
         </div>
       )}
+      {shell && <pre style="margin:0;white-space:pre-wrap;overflow-wrap:anywhere">! {shell}</pre>}
       {/* Вывод команды дублирует аргументы (`/goal <текст>` → «Goal set: <тот
           же текст>») — печатаем только НЕ-дублирующую часть, иначе один и тот
           же абзац стоял в пузыре дважды. */}
@@ -98,7 +100,6 @@ export function CliXmlContent({ text }: { text: string }): JSX.Element {
           color={tm.color}
           body={tm.body}
           parsed={tm.parsed}
-          accentColors={TEAMMATE_COLORS}
         />
       ))}
     </div>
@@ -125,21 +126,35 @@ export function SysReminderBlock({ content }: { content: string }): JSX.Element 
   )
 }
 
+/** How much of a peer's message shows before the reader asks for the rest. */
+const PEER_PREVIEW = 500
+
 interface TeammateMessageCardProps {
   id: string
   color?: string
   body: string
   parsed?: any
-  accentColors: Record<string, string>
 }
 
-export function TeammateMessageCard({ id, color, body, parsed, accentColors }: TeammateMessageCardProps): JSX.Element {
-  const accentColor = accentColors[color || ''] || 'var(--accent-primary)'
+export function TeammateMessageCard({ id, color, body, parsed }: TeammateMessageCardProps): JSX.Element {
+  const accentColor = TEAMMATE_COLORS[color || ''] || 'var(--accent-primary)'
+
+  const [whole, setWhole] = useState(false)
 
   const renderBody = (): JSX.Element => {
     if (!parsed) {
-      const text = body.length > 500 ? body.substring(0, 500) + '...' : body
-      return <div style="font-size:var(--fs-sm);color:var(--text-primary);white-space:pre-wrap;">{text}</div>
+      const long = body.length > PEER_PREVIEW
+      return (
+        <div style="font-size:var(--fs-sm);color:var(--text-primary);white-space:pre-wrap;overflow-wrap:anywhere">
+          {long && !whole ? body.slice(0, PEER_PREVIEW).trimEnd() + '…' : body}
+          {long && (
+            <button class="service-data-toggle" type="button" aria-expanded={whole} onClick={() => setWhole(!whole)}>
+              <i class={`fas fa-chevron-${whole ? 'up' : 'down'}`} aria-hidden="true" />
+              {whole ? 'Show less' : 'Show the whole message'}
+            </button>
+          )}
+        </div>
+      )
     }
 
     switch (parsed.type) {
@@ -197,13 +212,15 @@ export function TeammateMessageCard({ id, color, body, parsed, accentColors }: T
   }
 
   const icon = id === 'system' ? 'fa-gear' : 'fa-user'
+  // A subagent started without a name signs with its internal id.
+  const name = /^a[0-9a-f]{16}$/.test(id) ? 'Subagent' : id
   const nameColor = id === 'system' ? 'var(--text-muted)' : accentColor
 
   return (
     <div style={`margin:4px 0;padding:6px 8px;background:var(--overlay-soft);border-radius:var(--radius-sm);`}>
       <div style="display:flex;align-items:center;gap:6px;margin-bottom:2px;">
         <span style="font-size:12px"><i class={`fas ${icon}`} /></span>
-        <span style={`font-size:var(--fs-sm);font-weight:600;color:${nameColor}`}>{id}</span>
+        <span style={`font-size:var(--fs-sm);font-weight:600;color:${nameColor}`}>{name}</span>
       </div>
       {renderBody()}
     </div>
