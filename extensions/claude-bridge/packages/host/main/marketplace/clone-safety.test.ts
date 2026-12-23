@@ -6,7 +6,7 @@ import { cloneMarketplace } from './clone'
 import { listMarketplaces } from './list'
 import { resolvePluginSource } from '../plugins/source'
 import { readKnownMarketplaces, writeKnownMarketplaces } from './known-store'
-import { pullSubClone } from '../plugins/sub-clone'
+import { updatePluginSource } from '../plugins/sub-clone'
 
 const git = vi.hoisted(() => vi.fn())
 vi.mock('../lib/git-async', () => ({ runGit: git }))
@@ -19,8 +19,8 @@ beforeEach(() => {
   home = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-clone-'))
   vi.spyOn(os, 'homedir').mockReturnValue(home)
   vi.spyOn(console, 'error').mockImplementation(() => {})
-  git.mockImplementation(async (args: string[]) => {
-    fs.mkdirSync(path.join(args.at(-1)!, '.git'), { recursive: true })
+  git.mockImplementation(async (args: string[], { cwd = args.at(-1)! } = {}) => {
+    fs.mkdirSync(path.join(cwd, '.git'), { recursive: true })
     return { stdout: '' }
   })
 })
@@ -41,8 +41,11 @@ it('redacts errors from clone, plugin fetch and pull including fallback messages
   const failure = await cloneMarketplace({ name: 'sample', rawInput: url, auth }).catch(e => String(e))
   const resolved = await resolvePluginSource(source, 'fixture', home)
   fs.mkdirSync(path.join(home, 'plugins/demo/.git'), { recursive: true })
+  fs.mkdirSync(path.join(home, '.claude-plugin'))
+  fs.writeFileSync(path.join(home, '.claude-plugin/marketplace.json'), JSON.stringify({ plugins: [source] }))
   git.mockRejectedValue(new Error(error))
-  const pull = await pullSubClone(home, 'demo')
+  const pull = await updatePluginSource(home, 'fixture', 'demo')
+  expect(pull.ok).toBe(false)
   expect(JSON.stringify([failure, resolved, pull, vi.mocked(console.error).mock.calls])).not.toContain(auth.token)
 })
 
@@ -70,9 +73,10 @@ it('preserves a competing checkout after a failed clone and retries without stal
 it('shares concurrent requests without exposing a half-cloned checkout', async () => {
   let complete!: () => void
   const gate = new Promise<void>(resolve => { complete = resolve })
-  git.mockImplementation(async (args: string[]) => {
-    fs.mkdirSync(path.join(args.at(-1)!, '.git'), { recursive: true })
+  git.mockImplementation(async (_args: string[], { cwd }: { cwd: string }) => {
+    fs.mkdirSync(path.join(cwd, '.git'), { recursive: true })
     await gate
+    return { stdout: '' }
   })
   const first = resolvePluginSource(source, 'fixture', home)
   await vi.waitFor(() => expect(git).toHaveBeenCalledOnce())
@@ -83,7 +87,7 @@ it('shares concurrent requests without exposing a half-cloned checkout', async (
   expect(visible).toBe(false)
   expect(a.dir).toBe(path.join(home, 'plugins/demo'))
   expect(b).toEqual(a)
-  expect(git).toHaveBeenCalledOnce()
+  expect(git.mock.calls.filter(([args]) => args[0] === 'init')).toHaveLength(1)
 })
 
 it('preserves an existing registration when adding a duplicate directory', async () => {

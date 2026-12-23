@@ -1,7 +1,6 @@
 import type { JSX } from 'preact'
 import type { PluginContentCounts } from '@kamin/bridge-contracts/types'
 import { useState } from 'preact/hooks'
-import { showToast } from '../../../signals/toasts'
 import { useBridge } from '../../../hooks/useBridge'
 import { prettifyPluginName } from '../../../utils/prettify-plugin-name'
 import { PluginCardHeader } from './PluginCardHeader'
@@ -9,7 +8,7 @@ import { PluginCardInfo } from './PluginCardInfo'
 import { PluginBadges } from './PluginBadges'
 import { PluginCardActions } from './PluginCardActions'
 import { PluginContentsPreview } from './PluginContentsPreview'
-import { PluginCardCloneError } from './PluginCardCloneError'
+import { PluginInstallError, PluginUnavailableNote } from './PluginCardCloneError'
 import { PluginCardSubPlugins } from './PluginCardSubPlugins'
 import { PluginCardBrokenActions } from './PluginCardBrokenActions'
 import { PluginCardDependencies } from './PluginCardDependencies'
@@ -38,20 +37,16 @@ interface Props {
   counts?: Counts
   dependencies?: Dependency[]
   /** True when marketplace.json declares the plugin source as a git URL —
-   *  the Update button then does `git pull` on the sub-clone before
+   *  the Update button then downloads the declared commit before
    *  refreshing the installed cache. */
   isRemoteSource?: boolean
-  /** Backend couldn't clone/resolve the plugin — card shows an error banner
-   *  with Retry button instead of the normal Install/counts row. */
+  /** The files come from a repository and are not here yet: they are
+   *  downloaded by Install, or by the preview. */
+  isDownloaded?: boolean
+  /** The plugin cannot be installed: the marketplace does not ship its files
+   *  or gives it a source Bridge cannot read. Retry is pointless. */
   cloneFailed?: boolean
   cloneError?: string
-  cloneUrl?: string
-  cloneRef?: string
-  /** True when the failure is NOT a network/clone issue but a local-string
-   *  `source: "./path"` in marketplace.json that doesn't exist on disk —
-   *  e.g. git submodule that wasn't initialised, file removed from the
-   *  marketplace repo, etc. Retry is pointless; show a muted note. */
-  isLocalSourceMissing?: boolean
   declaredSourcePath?: string
   onRefresh: () => void
   onOpenAsMarketplace?: (marketplaceName: string) => void
@@ -71,11 +66,9 @@ export function PluginCard({
   counts,
   dependencies,
   isRemoteSource = false,
+  isDownloaded = true,
   cloneFailed = false,
   cloneError,
-  cloneUrl,
-  cloneRef,
-  isLocalSourceMissing = false,
   declaredSourcePath,
   onRefresh,
   onOpenAsMarketplace,
@@ -84,7 +77,7 @@ export function PluginCard({
   const [installing, setInstalling] = useState(false)
   const [uninstalling, setUninstalling] = useState(false)
   const [confirmUninstall, setConfirmUninstall] = useState(false)
-  const [retrying, setRetrying] = useState(false)
+  const [installError, setInstallError] = useState<string | null>(null)
 
   const previewDir = installPath || pluginPath
   const hasPreview = counts?.skills || counts?.agents || counts?.commands || counts?.mcpServers || counts?.hooks
@@ -97,24 +90,14 @@ export function PluginCard({
       ? 'var(--accent-red)'
       : isInstalled ? (isCached ? 'var(--accent-green)' : 'var(--accent-yellow)') : 'var(--accent-primary)'
 
-  async function handleRetry(): Promise<void> {
-    setRetrying(true)
-    try {
-      const result = await bridge.retryPluginSource(name, marketplace)
-      if (!result.ok) throw new Error(result.error ?? 'Source unavailable')
-      onRefresh()
-    } catch (error) {
-      showToast({ type: 'error', title: 'Retry failed', message: String(error), duration: 5000 })
-    } finally { setRetrying(false) }
-  }
-
   async function handleInstall(): Promise<void> {
     setInstalling(true)
     try {
       await bridge.installPlugin(name, marketplace, pluginPath || '')
+      setInstallError(null)
       onRefresh()
-    } catch {
-      setTimeout(() => setInstalling(false), 2000)
+    } catch (error) {
+      setInstallError(error instanceof Error ? error.message : String(error))
     }
     setInstalling(false)
   }
@@ -148,12 +131,8 @@ export function PluginCard({
         installing={installing}
         uninstalling={uninstalling}
         confirmUninstall={confirmUninstall}
-        installDisabled={cloneFailed || isLocalSourceMissing}
-        installDisabledReason={
-          isLocalSourceMissing
-            ? 'Plugin files are not shipped with this marketplace clone'
-            : cloneFailed ? 'Plugin source failed to download — retry first' : undefined
-        }
+        installDisabled={cloneFailed}
+        installDisabledReason={cloneFailed ? 'The files of this plugin are not available' : undefined}
       />
       <PluginCardInfo
         title={displayName}
@@ -173,20 +152,11 @@ export function PluginCard({
         />
       )}
       {description && <div class={styles.desc}>{description}</div>}
-      {cloneFailed && (
-        <PluginCardCloneError
-          isLocalSourceMissing={isLocalSourceMissing}
-          declaredSourcePath={declaredSourcePath}
-          cloneUrl={cloneUrl}
-          cloneRef={cloneRef}
-          cloneError={cloneError}
-          retrying={retrying}
-          onRetry={handleRetry}
-        />
-      )}
+      {cloneFailed && <PluginUnavailableNote declaredSourcePath={declaredSourcePath} reason={cloneError} />}
+      {installError && <PluginInstallError error={installError} retrying={installing} onRetry={handleInstall} />}
       {!cloneFailed && !isBrokenMarketplace && <PluginBadges counts={counts} />}
-      {!cloneFailed && !isBrokenMarketplace && previewDir && hasPreview ? (
-        <PluginContentsPreview key={previewDir} dir={previewDir} />
+      {!cloneFailed && !isBrokenMarketplace && (isDownloaded ? previewDir && hasPreview : true) ? (
+        <PluginContentsPreview key={previewDir || name} dir={previewDir || ''} name={name} marketplace={marketplace} />
       ) : null}
       {dependencies && dependencies.length > 0 && (
         <PluginCardDependencies dependencies={dependencies} />

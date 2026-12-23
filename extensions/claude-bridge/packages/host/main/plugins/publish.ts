@@ -11,6 +11,8 @@ export interface PluginInstall {
   name?: string
   version?: string
   preserveEnabled?: boolean
+  /** The commit the source is from, when it was downloaded. */
+  revision?: string
   update?: { revision: string; manifest: Record<string, unknown> }
 }
 
@@ -40,7 +42,7 @@ export function publishPlugin(input: PluginInstall) {
     const activate = (preserveEnabled ? data.enabled[key] : undefined)
       ?? pluginDefaultEnabled(data, pluginName, marketplace, manifest)
     if (activate) await assertCanEnablePlugins(data, [...dependencies, key])
-    const cacheDir = await data.stage(pluginName, marketplace, version, source, update?.revision)
+    const cacheDir = await data.stage(pluginName, marketplace, version, source, update?.revision ?? input.revision)
     data.commit({ dependencies, key, enabled: preserveEnabled ? undefined : activate, activate })
     return { data, dependencies, cacheDir, key, pluginName, version }
   })

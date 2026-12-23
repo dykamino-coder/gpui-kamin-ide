@@ -79,10 +79,7 @@ export function PluginsPanel(): JSX.Element {
     return () => { cancelled = true; off() }
   }, [bridge])
 
-  // Subscribe once to the browse-progress stream. The main process emits
-  // these before every git-clone inside `plugins:browse-marketplace`, which
-  // is why a cold fetch of `claude-plugins-official` stalls for 30+s on a
-  // bare spinner. Now we surface "Loading N/TOTAL — <pluginName>" instead.
+  // Subscribe once to the browse-progress stream of a long marketplace list.
   useEffect(() => {
     const off = bridge.onPluginsBrowseProgress((p) => {
       if (disposed.current || currentTab.current === 'active') return
@@ -308,11 +305,9 @@ export function PluginsPanel(): JSX.Element {
               pluginPath={p.pluginPath}
               counts={(p as any).counts}
               isRemoteSource={(p as any).isRemoteSource}
+              isDownloaded={(p as any).isDownloaded}
               cloneFailed={(p as any).cloneFailed}
               cloneError={(p as any).cloneError}
-              cloneUrl={(p as any).cloneUrl}
-              cloneRef={(p as any).cloneRef}
-              isLocalSourceMissing={(p as any).isLocalSourceMissing}
               declaredSourcePath={(p as any).declaredSourcePath}
               onRefresh={() => loadMarketplacePlugins(selectedMarketplace!)}
             />

@@ -6,12 +6,61 @@ import path from 'path'
 import fs from 'fs'
 import os from 'os'
 import { setImmediate as nextTurn } from 'timers/promises'
-import { resolvePluginSource } from '../../plugins/source'
+import { marketplaceEntries, pluginSource, presentPluginDir } from '../../plugins/source'
 import { countPluginContents } from './content-scan'
 import { readPluginJson } from '../../plugins/json-file'
 import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
 import { installedPluginRows } from '../../plugins/installed'
 import { findPluginManifest, findMarketplaceFile, hasPluginManifest } from '../../plugins/manifest-file'
+
+/** One plugin of a marketplace, from what the marketplace says about it and the
+ *  files already here. Nothing is downloaded for a list: the official
+ *  marketplace names 260 repositories. */
+function declaredPluginRow(p: any, marketplace: string, baseDir: string, owner: string | undefined, installed: Record<string, any[]>) {
+  const key = `${p.name}@${marketplace}`
+  const installPath = installed[key]?.[0]?.installPath
+  const isCached = !!installPath && fs.existsSync(installPath)
+  const source = pluginSource(p, baseDir)
+  const pluginDir = presentPluginDir(p, baseDir) ?? (isCached ? installPath : '')
+  const named = (author: any): string => author?.name || (typeof author === 'string' ? author : '')
+  const row = {
+    name: p.name, marketplace,
+    version: p.version || '',
+    description: p.description || '',
+    pluginPath: pluginDir,
+    isInstalled: !!installed[key],
+    isCached,
+    isRemoteSource: source.kind === 'git',
+  }
+  if (source.kind === 'unavailable') {
+    return {
+      ...row, author: named(p.author) || owner || '', keywords: [], hasCommands: false,
+      counts: { commands: 0, agents: 0, skills: 0, lspServers: 0, mcpServers: 0, hooks: 0 },
+      cloneFailed: true,
+      cloneError: source.error,
+      ...(typeof p.source === 'string' ? { declaredSourcePath: p.source } : {}),
+    }
+  }
+  const manifest = pluginDir ? readPluginJson(findPluginManifest(pluginDir)?.file) : null
+  let keywords: string[] = Array.isArray(manifest?.keywords) ? manifest.keywords : []
+  if (!keywords.length && Array.isArray(p.keywords)) keywords = p.keywords
+  if (p.category && !keywords.includes(p.category)) keywords = [p.category, ...keywords]
+  const counts = countPluginContents(pluginDir, { marketplaceRoot: baseDir, declared: p })
+  // When a marketplace monorepo plugin declares its content via
+  // explicit arrays (e.g. `skills: ["./skills/xlsx", ...]`),
+  // prefer those counts over the directory scan — otherwise we
+  // over-count (whole skills/ dir) or under-count (skills live
+  // elsewhere). Matches how CLI interprets these manifests.
+  if (Array.isArray(p.skills)) counts.skills = p.skills.length
+  if (Array.isArray(p.commands)) counts.commands = p.commands.length
+  if (Array.isArray(p.agents)) counts.agents = p.agents.length
+  return {
+    ...row, keywords, counts,
+    author: named(manifest?.author) || named(p.author) || owner || '',
+    hasCommands: !!pluginDir && fs.existsSync(path.join(pluginDir, 'commands')),
+    ...(pluginDir ? {} : { isDownloaded: false }),
+  }
+}
 
 export function registerBrowseHandlers(): void {
   ipcMain.handle('plugins:browse-marketplace', async (event: IpcMainInvokeEvent, marketplaceName: string) => {
@@ -32,150 +81,17 @@ export function registerBrowseHandlers(): void {
       if (mktData) {
         try {
           if (Array.isArray(mktData.plugins)) {
-            // Emit progress events so the renderer can show "Resolving
-            // plugin N of TOTAL — name" instead of a bare "Loading...".
-            // First resolvePluginSource on a cold marketplace triggers
-            // real git clones (tens of MB per plugin), which is why this
-            // loop legitimately takes tens of seconds.
-            // Dedupe declared plugins by name BEFORE dispatch. Two entries
-            // with the same name resolve to the SAME
-            // `<baseDir>/plugins/<name>/` clone dir, so concurrent workers
-            // would both see "not cloned yet" and race two git clones into
-            // one directory. Keep the first occurrence — matches the old
-            // sequential behaviour (later dupes hit the "already cloned —
-            // reuse" fast path).
-            const seenNames = new Set<string>()
-            const uniquePlugins: any[] = mktData.plugins.filter((pl: any) => {
-              const n = pl?.name || 'unknown'
-              if (seenNames.has(n)) return false
-              seenNames.add(n)
-              return true
-            })
-            const total = uniquePlugins.length
-            const progressChannel = 'plugins:browse-progress'
-            emitPageEvent(event.sender, progressChannel, { marketplace: marketplaceName, done: 0, total, current: null })
-
-            // Resolve one plugin → its result row. Extracted so the driver
-            // below can run several concurrently. resolvePluginSource handles
-            // directory / url / git / github shapes; for remote URLs it
-            // shallow-clones into `<baseDir>/plugins/<name>/` on first visit
-            // with auth propagated from the parent marketplace URL.
-            const buildPluginRow = async (p: any, pluginName: string): Promise<any> => {
-              const resolved = await resolvePluginSource(p, marketplaceName, baseDir)
-              if (!resolved.dir) {
-                // Failed to resolve — distinguish between remote clone
-                // failure (retryable: network/auth) and local-source-
-                // missing (not retryable: the marketplace declared a
-                // relative path that just isn't shipped in this clone —
-                // e.g. `./external_plugins/autofix-bot` that never got
-                // checked out, or a submodule path that wasn't inited).
-                const srcTag = typeof p?.source === 'object' ? p.source?.source : 'legacy'
-                const isRemoteErr = srcTag === 'url' || srcTag === 'git' || srcTag === 'github'
-                const isLocalStringSource = typeof p?.source === 'string'
-                const isLocalSourceMissing = isLocalStringSource && !isRemoteErr
-                return {
-                  name: pluginName,
-                  version: p.version || '',
-                  description: p.description || '',
-                  author: p.author?.name || (typeof p.author === 'string' ? p.author : '') || mktData.owner?.name || '',
-                  marketplace: marketplaceName,
-                  keywords: [],
-                  pluginPath: '',
-                  isInstalled: false,
-                  isCached: false,
-                  hasCommands: false,
-                  counts: { commands: 0, agents: 0, skills: 0, lspServers: 0, mcpServers: 0, hooks: 0 },
-                  isRemoteSource: isRemoteErr,
-                  cloneFailed: true,
-                  cloneError: resolved.error || 'unknown error',
-                  cloneUrl: resolved.url,
-                  cloneRef: resolved.ref,
-                  isLocalSourceMissing,
-                  declaredSourcePath: isLocalStringSource ? (p.source as string) : undefined,
-                }
-              }
-              const pluginDir = resolved.dir
-              await nextTurn() // the scan reads the disk at once; chats and tool calls run between plugins
-              const hasCommands = fs.existsSync(path.join(pluginDir, 'commands'))
-              const key = `${pluginName}@${marketplaceName}`
-
-              let author = ''
-              let keywords: string[] = []
-              const pj = readPluginJson(findPluginManifest(pluginDir)?.file)
-              if (pj) {
-                author = pj.author?.name || (typeof pj.author === 'string' ? pj.author : '')
-                keywords = Array.isArray(pj.keywords) ? pj.keywords : []
-              }
-
-              if (!author && mktData.owner?.name) author = mktData.owner.name
-              if (!author && typeof p.author === 'string') author = p.author
-              if (!author && p.author?.name) author = p.author.name
-
-              if (keywords.length === 0 && Array.isArray(p.keywords)) keywords = p.keywords
-              if (p.category && !keywords.includes(p.category)) keywords = [p.category, ...keywords]
-
-              const counts = countPluginContents(pluginDir, { marketplaceRoot: baseDir, declared: p })
-              // When a marketplace monorepo plugin declares its content via
-              // explicit arrays (e.g. `skills: ["./skills/xlsx", ...]`),
-              // prefer those counts over the directory scan — otherwise we
-              // over-count (whole skills/ dir) or under-count (skills live
-              // elsewhere). Matches how CLI interprets these manifests.
-              if (Array.isArray(p.skills)) counts.skills = p.skills.length
-              if (Array.isArray(p.commands)) counts.commands = p.commands.length
-              if (Array.isArray(p.agents)) counts.agents = p.agents.length
-              let isCached = false
-              if (installedKeys.has(key)) {
-                const instEntry = installedPluginsMap[key]?.[0]
-                if (instEntry?.installPath && fs.existsSync(instEntry.installPath)) isCached = true
-              }
-              const srcTag = typeof p?.source === 'object' ? p.source?.source : undefined
-              const isRemoteSource = srcTag === 'url' || srcTag === 'git' || srcTag === 'github'
-              return {
-                name: pluginName,
-                version: p.version || '',
-                description: p.description || '',
-                author,
-                marketplace: marketplaceName,
-                keywords,
-                pluginPath: pluginDir,
-                isInstalled: installedKeys.has(key),
-                isCached,
-                hasCommands,
-                counts,
-                isRemoteSource,
-              }
+            const plugins = marketplaceEntries(mktData)
+            const total = plugins.length
+            const progress = (done: number, current: string | null) =>
+              emitPageEvent(event.sender, 'plugins:browse-progress', { marketplace: marketplaceName, done, total, current })
+            for (const [index, p] of plugins.entries()) {
+              // The scan reads the disk at once; chats and tool calls run between plugins.
+              if (index % 16 === 0) progress(index, p.name)
+              await nextTurn()
+              results.push(declaredPluginRow(p, marketplaceName, baseDir, mktData.owner?.name, installedPluginsMap))
             }
-
-            // Bounded-concurrency driver. A cold marketplace resolves each
-            // remote plugin by a shallow git-clone into a UNIQUE per-plugin
-            // dir, so different plugins can clone in parallel without racing;
-            // running them one-at-a-time (the old sequential await) meant a
-            // 400-plugin marketplace serialized 400 network round-trips.
-            // Cap at CLONE_CONCURRENCY to avoid spawning hundreds of git
-            // processes at once. Rows are written back by index to preserve
-            // the marketplace's declared order.
-            const CLONE_CONCURRENCY = 6
-            const rows: any[] = new Array(total)
-            let cursor = 0
-            let done = 0
-            const worker = async (): Promise<void> => {
-              for (;;) {
-                const idx = cursor++
-                if (idx >= total) return
-                const p = uniquePlugins[idx]
-                const pluginName = p.name || 'unknown'
-                emitPageEvent(event.sender, progressChannel, { marketplace: marketplaceName, done, total, current: pluginName })
-                rows[idx] = await buildPluginRow(p, pluginName)
-                done++
-                emitPageEvent(event.sender, progressChannel, { marketplace: marketplaceName, done, total, current: pluginName })
-              }
-            }
-            await Promise.all(
-              Array.from({ length: Math.min(CLONE_CONCURRENCY, total || 1) }, () => worker()),
-            )
-            for (const row of rows) if (row) results.push(row)
-            // Signal completion so the renderer can clear its progress badge.
-            emitPageEvent(event.sender, progressChannel, { marketplace: marketplaceName, done: total, total, current: null })
+            progress(total, null)
             return results
           }
         } catch (error) {
