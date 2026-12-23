@@ -84,5 +84,7 @@ describe('closed tabs stay closed', () => {
     expect(f.tm.resumeSession).toHaveBeenCalledTimes(1)
     f.priv.onActive(session, true) // the user opens that session
     expect(f.tm.resumeSession).toHaveBeenCalledTimes(2)
+    // It is shown, not started.
+    expect(f.tm.resumeSession).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ toRead: true }))
   })
 })

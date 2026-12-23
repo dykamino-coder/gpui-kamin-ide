@@ -363,6 +363,7 @@ export class BridgeHost {
     }
     registerHooksIPC({ configStore: this.configStore, getProjectPaths })
     registerMcpIPC({
+      config: () => this.configStore.get(),
       getMcpServerManager: () => this.mcpManager,
       openUrlInBrowser: async (url: string) => { if (await vscode.env.openExternal(vscode.Uri.parse(url)) === false) throw new Error('Authorization page was not opened') },
     })

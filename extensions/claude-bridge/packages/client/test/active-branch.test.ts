@@ -18,6 +18,16 @@ it('keeps a service fork and discards the abandoned subtree even when a streamin
   expect(activeBranchIds(rows)).toEqual(new Set(['start', 'a', 'new', 'keep', 'event']))
 })
 
+it('a late child reply cannot select a branch the user has already left', () => {
+  const rows = [prompt('start'), { type: 'assistant', uuid: 'a', parentUuid: 'start' },
+    prompt('old', 'a'), { type: 'assistant', uuid: 'discard', parentUuid: 'old' },
+    prompt('new', 'a'), { type: 'assistant', uuid: 'keep', parentUuid: 'new' }]
+  for (const origin of [{ agentId: 'child' }, { subagentId: 'child' }, { isSidechain: true }]) {
+    const child = { type: 'assistant', uuid: 'child', parentUuid: 'discard', ...origin }
+    expect(activeBranchIds([...rows, child])).toEqual(new Set(['start', 'a', 'new', 'keep']))
+  }
+})
+
 it('distinguishes task notices from user text in a portable client', () => {
   const content = 'MCP task task-1 (workspace/Read) completed.'
   expect(parseMcpTaskNotification(content)).toEqual({ taskId: 'task-1', tool: 'Read', status: 'completed' })

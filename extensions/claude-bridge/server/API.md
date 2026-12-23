@@ -26,9 +26,9 @@ auth/statistics signals and direct fetch/WebSocket callers.
 | Sign in, check session, sign out (`Login`, auth signals)                                         | `POST /auth/login`, `GET /auth/session`, `POST /auth/logout`                                                                                                                          |
 | Server version, mode, address, database and process/system health (`StatusCard`, header)         | `GET /status`; root `/health`; `GET /api/bridge-version`                                                                                                                              |
 | Connection/configuration values (`CompactConfig`)                                                | `GET /config`, `GET /proxy-settings`                                                                                                                                                  |
-| Edit log level, DB request limit, HTTP/HTTPS proxy, bypass list, CA path (`CompactConfig`)       | `PUT /proxy-settings` with a partial JSON object; `maxRequests` now persists                                                                                                          |
+| Edit log level, DB request limit, HTTP/HTTPS proxy, bypass, CA, mirror (`CompactConfig`)         | `PUT /proxy-settings` with a partial JSON object; `maxRequests` now persists                                                                                                          |
 | Upload or paste a CA, read it, clear CA override, reset defaults (`CompactConfig`)               | `POST /proxy-settings/cert` multipart `cert` or `pem` text; `GET /proxy-settings/cert`; `PUT /proxy-settings` with `caCert:null`; `DELETE /proxy-settings`                            |
-| Read-only legacy settings returned alongside editable values                                     | `GET /config`, `GET /proxy-settings`; only the six documented editable fields are written                                                                                             |
+| Read-only legacy settings returned alongside editable values                                     | `GET /config`, `GET /proxy-settings`; only documented editable fields are written                                                                                                     |
 | Claude account email, plan, organization, expiry, authentication status (`StatusCard`)           | `GET /account`, `GET /auth-status`; `force=true` refreshes                                                                                                                            |
 | Explicit health refresh and displayed result (`SingleDashboard`)                                 | `POST /health/refresh`; existing legacy `prompt` query accepted; no paid prompt is sent                                                                                               |
 | Claude usage/reset/freshness windows (no dashboard view)                                         | `GET /usage`, `force=1` refreshes                                                                                                                                                     |
@@ -76,7 +76,7 @@ login returns the short-lived user code shown by the dashboard.
 
 `service-contracts.ts` also covers health (`/`, `/health`), MCP Streamable HTTP
 (`/mcp/{sessionId}` GET/POST/DELETE), OTLP JSON (`/otel/v1/{logs,metrics}`),
-customization sync (`/api/sync/{tokenId}/{user,project,status,tree,file,reload-diagnostics}`),
+customization sync (`/api/sync/{tokenId}/{user,project,status,tree,file,reload-diagnostics,download-mirrors}`),
 conversation deletion by the owner's API token (`DELETE /api/conversations/{conversationId}`),
 hook dispatch/library/log/test/merged/active routes (`/api/hooks/...`), development
 fixtures (`/api/test/...`), dashboard/static/legacy redirects (`/ui`, `/ui/*`,

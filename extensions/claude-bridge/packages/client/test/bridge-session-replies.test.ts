@@ -82,6 +82,24 @@ it('reports a turn starting and ending once each', () => {
   chat.close()
 })
 
+it.each(['claude', 'codex', 'antigravity'])('%s keeps child records out of onReply and ask even without isSidechain', async engine => {
+  const { chat, server, replies } = session()
+  server({ type: 'jsonl:status', status: 'watching', replayComplete: true })
+  const answer = chat.ask('question', { id: 'q' })
+  server({ type: 'session:submission', id: 'q', state: 'read', text: 'question' })
+  server(activity(true))
+  server({ type: 'jsonl:entries', entries: [assistant('main', 'main answer', { engine })] })
+  const child = assistant('child', 'child answer', { engine, agentId: 'reviewer' })
+  const stream = assistant('child', 'child stream', { engine, subagentId: 'reviewer', __streaming: true })
+  server({ type: 'streaming:entry', sessionId: 's1', entry: stream })
+  server({ type: 'streaming:delta', sessionId: 's1', msgId: 'child', blockIdx: 1, appendText: '!', kind: 'text' })
+  server({ type: 'jsonl:entries', entries: [child] })
+  server(activity(false))
+  await expect(answer).resolves.toMatchObject({ messageId: 'main', text: 'main answer' })
+  expect(replies.map(reply => reply.text)).toEqual(['main answer'])
+  chat.close()
+})
+
 it('ask() answers with the committed reply of the turn that took the message', async () => {
   const { chat, net, server } = session()
   server({ type: 'jsonl:status', status: 'watching', replayComplete: true })

@@ -130,6 +130,9 @@ export interface JsonlEntry {
   uuid: string
   parentUuid?: string | null
   isSidechain?: boolean
+  /** Origin of a child-agent transcript row or a streamed child reply. */
+  agentId?: string
+  subagentId?: string
   timestamp?: string
   sessionId?: string
   engine?: string

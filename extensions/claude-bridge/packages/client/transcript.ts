@@ -44,6 +44,11 @@ export { projectAgentReplayRow, projectForTools } from './session/tools-projecti
 export { RESUME_NOT_FOUND, resumeNotFoundError } from './session/resume-not-found.js'
 export { recentToolUsage } from './session/recent-tool-usage.js'
 export { activeBranchIds, type BranchRow } from './session/active-branch.js'
-export { PEER_PREFIX, isPeerEnvelope, isPeerMessage, isMainChatUserEntry, userText, type TranscriptUserRow } from './session/transcript-roles.js'
+export { ConversationMessageCounter, countConversationMessages } from './session/conversation-messages.js'
+export {
+  conversationContent, conversationRecordKind, conversationText, isAssistantNotice, isConversationMessage,
+  type ConversationRecord, type ConversationRecordKind,
+} from './session/conversation-records.js'
+export { isSubagentRecord, PEER_PREFIX, isPeerEnvelope, isPeerMessage, isMainChatUserEntry, userText, type TranscriptUserRow } from './session/transcript-roles.js'
 export { TASK_STATUSES, TASK_STATUS_WORD, isTaskStatus, isKnownTaskStatus, parseMcpTaskNotification, taskNotificationContent, type TaskStatus, type KnownTaskStatus } from './session/task-notification.js'
 export { FileReceiptIndex, replayKeys, rowKey } from './session/replay-keys.js'
