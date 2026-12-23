@@ -356,16 +356,12 @@ export async function createCodexSession(
     throw new Error(`ChatGPT is unavailable: ${codexUnavailableReason(error)}`, { cause: error })
   })
   signal?.throwIfAborted()
-  const roles = codexAgentRoles({ bearerHash: config.bearerHash, cwd: config.cwd || '', settingsDir }, (source, error) =>
-    queueConfigurationNotice({ id: sessionId }, source, error),
+  const roles = codexAgentRoles(
+    { bearerHash: config.bearerHash, cwd: config.cwd || '', settingsDir },
+    (source, error) => queueConfigurationNotice({ id: sessionId }, source, error),
   )
-  const threadConfig = mergeTables(
-    bridgeMcpThreadConfig({
-      url: `http://127.0.0.1:${bridgeConfig.port}/mcp/${mcpEndpoint.id}`,
-      token: mcpEndpoint.token,
-    }),
-    roles.config,
-  )
+  const url = `http://127.0.0.1:${bridgeConfig.port}/mcp/${mcpEndpoint.id}`
+  const threadConfig = mergeTables(bridgeMcpThreadConfig({ url, token: mcpEndpoint.token }), roles.config)
   // A resumed thread continues on the model and effort last chosen in it —
   // unless an engine switch brings the chat back to it on a model and effort
   // picked now (config.segmentStart): that choice wins and is kept.
@@ -493,6 +489,7 @@ export async function createCodexSession(
     ...(config.conversation ? { conversation: config.conversation } : {}),
   }
   await startupStep(signal, 'Syncing Codex hooks', () => refreshCodexToolHooks(session, signal))
+  holdToolLimits(session, roles.limits)
   const releaseEndpoint = holdMcpEndpoint(session)
   let agent!: CodexAgentSession
   let freshThread = false

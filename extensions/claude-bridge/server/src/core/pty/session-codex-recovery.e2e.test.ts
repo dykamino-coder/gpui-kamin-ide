@@ -1,6 +1,8 @@
 import { state, port, runtimeMod, newRuntime, createChat, say } from './session-codex-fixture.test-support'
 import { Client, text } from '../../../test-support/session-client'
-import { beforeEach, describe, expect, it } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 // Field lessons of the Codex agent driver (same app-server protocol), end to end.
 describe('codex chat survives the app-server and reports a stalled turn', () => {
@@ -102,6 +104,48 @@ describe('codex chat survives the app-server and reports a stalled turn', () => 
     expect(failed.content).toContain('restarts are paused')
     expect(await client.next((f) => f.type === 'session:exit')).toBeTruthy()
     client.close()
+  }, 30_000)
+
+  it('names each step in the lifecycle journal, with the class of the failure and not its text', async () => {
+    const directory = fs.mkdtempSync(path.join(state.home, 'journal-'))
+    vi.stubEnv('BRIDGE_LIFECYCLE_LOG_DIR', directory)
+    vi.stubEnv('BRIDGE_CODEX_STALL_MS', '200')
+    try {
+      await freshRuntime() // two crashes right after start = storm
+      const client = await Client.open(port)
+      await createChat(client, { engine: 'codex' })
+      await say(client, '/fake-hang', 'j1')
+      await client.entry(notice('No response from ChatGPT'))
+      client.send({ type: 'session:interrupt' })
+      await client.entry((e) => e.type === 'system' && e.interruptedByUser === true)
+      await say(client, '/fake-crash', 'j2')
+      await client.entry(notice('Resumed the conversation'))
+      await say(client, '/fake-crash', 'j3')
+      expect(await client.next((f) => f.type === 'session:exit')).toBeTruthy()
+      client.close()
+      const content = fs.readFileSync(path.join(directory, 'lifecycle.jsonl'), 'utf8')
+      const rows = content
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line))
+        .filter((row) => row.event.startsWith('codex_'))
+      expect(rows.map((row) => row.event)).toEqual([
+        'codex_turn_stalled',
+        'codex_recover_start',
+        'codex_recover_done',
+        'codex_recover_start',
+        'codex_recover_failed',
+      ])
+      expect(rows[0].stallMs).toBe(200)
+      expect(rows[1].conversationRef).toMatch(/^[0-9a-f]{12}$/)
+      expect(rows.at(-1)).toMatchObject({
+        failure: 'CodexRestartPausedError',
+        conversationRef: rows[1].conversationRef,
+      })
+      expect(content).not.toContain('restarts are paused')
+    } finally {
+      vi.unstubAllEnvs()
+    }
   }, 30_000)
 
   it('refuses a second session on a thread that is already open', async () => {

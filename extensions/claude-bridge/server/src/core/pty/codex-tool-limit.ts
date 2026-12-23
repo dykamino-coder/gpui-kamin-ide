@@ -17,11 +17,7 @@ type Roles = Map<string, Promise<string | null>>
 /** Roles do not change for a thread: one read each while the session lives. */
 const sessionRoles = new WeakMap<PtySession, Roles>()
 
-function roleOf(
-  roles: Roles,
-  read: (threadId: string) => Promise<unknown>,
-  threadId: string,
-): Promise<string | null> {
+function roleOf(roles: Roles, read: (threadId: string) => Promise<unknown>, threadId: string): Promise<string | null> {
   let role = roles.get(threadId)
   if (!role) {
     role = read(threadId).then((answer) => {

@@ -87,6 +87,36 @@ it('retains the dedupe stage and row count without arbitrary status or database 
   expect(rows[2]).not.toHaveProperty('status')
   expect(content).not.toContain('/private/')
 })
+it('records why ChatGPT was restarted or moved without the text of the error', () => {
+  const sessionId = 'fake-session'
+  const conversationId = '00000000-0000-4000-8000-000000000001'
+  const codex = Object.assign(new Error('private-answer'), { name: 'JsonRpcTimeoutError' })
+  const missing = Object.assign(new Error('ENOENT: /private/path'), { code: 'ENOENT' })
+  lifecycleLog('codex_recover_start', { sessionId, conversationId, exitCode: 3 })
+  lifecycleLog('codex_recover_failed', { sessionId, conversationId, error: new Error('private', { cause: codex }) })
+  lifecycleLog('codex_move_start', { sessionId, conversationId, reason: 'signed-out' })
+  lifecycleLog('codex_move_deferred', { sessionId, conversationId, error: missing })
+  lifecycleLog('codex_move_failed', {
+    sessionId,
+    conversationId,
+    error: Object.assign(new Error(), { code: 'private' }),
+  })
+  lifecycleLog('codex_turn_stalled', { sessionId, stallMs: 600_000 })
+  const content = fs.readFileSync(path.join(directory, 'lifecycle.jsonl'), 'utf8')
+  const rows = content
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line))
+  expect(rows).toMatchObject([
+    { event: 'codex_recover_start', exitCode: 3, conversationRef: '53d31033b678' },
+    { event: 'codex_recover_failed', failure: 'JsonRpcTimeoutError' },
+    { event: 'codex_move_start', reason: 'signed-out' },
+    { event: 'codex_move_deferred', failure: 'ENOENT' },
+    { event: 'codex_move_failed', failure: 'other' },
+    { event: 'codex_turn_stalled', stallMs: 600_000 },
+  ])
+  expect(content).not.toMatch(/private|fake-session|00000000/)
+})
 it('INC-2026-0070: records conversation identity only as stable refs', async () => {
   const conversation = '00000000-0000-4000-8000-000000000001'
   const next = '00000000-0000-4000-8000-000000000002'
