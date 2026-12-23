@@ -6,6 +6,7 @@
 import type { DuckDBConnection } from '@duckdb/node-api'
 import type { EngineFilter } from '../engine-filter'
 import { rollupSource } from './rollup'
+import { usageOwner } from './usage-owner'
 import { OPENAI_LONG_CONTEXT_TOKENS } from '@kamin/bridge-contracts/openai-pricing'
 import type { SpendRow } from '../../dashboard/controllers/engine-spend'
 
@@ -138,7 +139,7 @@ export async function reportedSessionRows(db: DuckDBConnection, engine: EngineFi
        (${context} > ${OPENAI_LONG_CONTEXT_TOKENS}) AS long_context,
        TRUE AS reported, ${TOKENS}, ${ESTIMATED}
      FROM jsonl_accounting_events r JOIN ${coveredUsage} p ON p.usage_uuid = r.uuid
-     JOIN session_tokens st ON st.session_id = r.session_id
+     JOIN session_tokens st ON st.session_id = ${usageOwner('r')}
      WHERE COALESCE(st.user_name, '') != '' AND (?::TEXT IS NULL OR r.engine = ?)
      GROUP BY ALL`,
     [engine, engine],
@@ -169,7 +170,7 @@ export async function hourlySpendRows(
        (${context} > ${OPENAI_LONG_CONTEXT_TOKENS}) AS long_context,
        FALSE AS reported, ${[TOKENS, ESTIMATED].join(', ').replaceAll('SUM(', '-SUM(')}
      FROM jsonl_accounting_events r JOIN ${coveredUsage} p ON p.usage_uuid = r.uuid
-     JOIN session_tokens st ON st.session_id = r.session_id
+     JOIN session_tokens st ON st.session_id = ${usageOwner('r')}
      WHERE COALESCE(st.user_name, '') != '' AND (?::TEXT IS NULL OR r.engine = ?)
        AND r.timestamp::TIMESTAMP >= ?::TIMESTAMP AND (?::TEXT IS NULL OR r.timestamp::TIMESTAMP < ?::TIMESTAMP)
      GROUP BY ALL`,

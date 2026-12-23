@@ -429,7 +429,7 @@ async function processOneFileUnguarded(info: JsonlFileInfo, maxBytes: number): P
   // also keeps Sessions cardinality clean.
   if (slugInfo && !info.isSubagent) {
     if (!tokenRow) {
-      // Commit the session, owner roster and rollup invalidation together.
+      // Commits the session, owner roster and rollup invalidation together.
       await writeSessionToken(db, sessionId, async () => {
         await db.run(SQL_ENSURE_SESSION_TOKEN, [
           sessionId,
@@ -437,8 +437,6 @@ async function processOneFileUnguarded(info: JsonlFileInfo, maxBytes: number): P
           slugInfo.userName,
           new Date().toISOString(),
         ])
-        const dirty = markDirtySql([sessionId])
-        if (dirty.params.length) await db.run(dirty.sql, dirty.params)
       })
     } else if (!tokenRow.token_id || tokenRow.token_id.length === 0) {
       // Heal the legacy '' rows that the old backfill produced.

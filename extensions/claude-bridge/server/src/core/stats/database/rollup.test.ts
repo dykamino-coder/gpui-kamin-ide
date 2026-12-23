@@ -16,12 +16,13 @@ let q: typeof import('./stats-queries')
 let cards: typeof import('./cards-overview')
 let db: DuckDBConnection
 
-// Usage belongs to its owner whether or not the chat was deleted; lists and chat
-// counts are of live chats.
+// Usage belongs to its owner whether or not the chat was deleted, a subagent's to its
+// chat's owner; lists and chat counts are of live chats, messages of the chats themselves.
 const RAW = `FROM jsonl_accounting_events e
-  INNER JOIN session_tokens st ON st.session_id = e.session_id
+  INNER JOIN session_tokens st ON st.session_id = COALESCE(e.parent_session_id, e.session_id)
   WHERE (e.model IS NULL OR e.model != '<synthetic>')`
-const LIVE_CHATS = 'COUNT(DISTINCT e.session_id) FILTER (WHERE st.deleted = 0)'
+const LIVE = 'st.deleted = 0 AND e.parent_session_id IS NULL'
+const LIVE_CHATS = `COUNT(DISTINCT e.session_id) FILTER (WHERE ${LIVE})`
 const TOKEN_SUM = `(COALESCE(e.input_tokens,0) + COALESCE(e.cache_read_tokens,0) + COALESCE(e.cache_write_tokens,0))`
 
 async function all(sql: string, params: unknown[] = []): Promise<Array<Record<string, unknown>>> {
@@ -60,13 +61,13 @@ afterAll(async () => {
 
 async function rawUserTotals() {
   return num(
-    await all(`SELECT st.user_name AS user_name, SUM(CASE WHEN e.type='user' THEN 1 ELSE 0 END) AS user_inputs,
+    await all(`SELECT st.user_name AS user_name, SUM(CASE WHEN e.type='user' AND e.is_subagent=0 THEN 1 ELSE 0 END) AS user_inputs,
       SUM(CASE WHEN e.type='assistant' THEN COALESCE(e.input_tokens,0) ELSE 0 END) AS input_uncached,
       SUM(CASE WHEN e.type='assistant' THEN COALESCE(e.output_tokens,0) ELSE 0 END) AS output_tokens,
       SUM(CASE WHEN e.type='assistant' THEN COALESCE(e.cache_read_tokens,0) ELSE 0 END) AS cache_read,
       SUM(CASE WHEN e.type='assistant' THEN COALESCE(e.cache_write_tokens,0) ELSE 0 END) AS cache_creation,
-      MIN(e.timestamp) FILTER (WHERE st.deleted = 0) AS first_seen,
-      MAX(e.timestamp) FILTER (WHERE st.deleted = 0) AS last_seen
+      MIN(e.timestamp) FILTER (WHERE ${LIVE}) AS first_seen,
+      MAX(e.timestamp) FILTER (WHERE ${LIVE}) AS last_seen
       ${RAW} AND st.user_name IS NOT NULL AND st.user_name != '' GROUP BY 1 ORDER BY 1`),
   )
 }
@@ -120,8 +121,8 @@ async function checkOverview(range: 'all' | '30d' | '7d', tokenId: string | null
   ].join(' AND ')
   const got = (await q.legacyOverview(db, { range, tokenId, compact: false, tzOffsetMin: 0 })) as any
   const counters = num(
-    await all(`SELECT ${LIVE_CHATS} AS sessions, SUM(CASE WHEN e.type='user' THEN 1 ELSE 0 END) AS um,
-      SUM(CASE WHEN e.type='assistant' THEN 1 ELSE 0 END) AS am ${RAW} AND ${f}`),
+    await all(`SELECT ${LIVE_CHATS} AS sessions, SUM(CASE WHEN e.type='user' AND e.is_subagent=0 THEN 1 ELSE 0 END) AS um,
+      SUM(CASE WHEN e.type='assistant' AND e.is_subagent=0 THEN 1 ELSE 0 END) AS am ${RAW} AND ${f}`),
   )[0]!
   expect([got.sessions, got.userMessages, got.assistantMessages]).toEqual([
     counters.sessions,
@@ -136,9 +137,9 @@ async function checkOverview(range: 'all' | '30d' | '7d', tokenId: string | null
   expect(got.models.map((m: any) => ({ name: m.name, in: m.in, out: m.out }))).toEqual(models)
   const hourly = num(
     await all(`SELECT strftime(e.timestamp::TIMESTAMP, '%Y-%m-%dT%H') AS utcHour, e.model AS model,
-      CASE WHEN st.deleted = 0 THEN e.session_id ELSE '' END AS sessionId,
-      SUM(CASE WHEN e.type='user' THEN 1 ELSE 0 END) AS userMessages,
-      SUM(CASE WHEN e.type='assistant' THEN 1 ELSE 0 END) AS assistantMessages,
+      CASE WHEN ${LIVE} THEN e.session_id ELSE '' END AS sessionId,
+      SUM(CASE WHEN e.type='user' AND e.is_subagent=0 THEN 1 ELSE 0 END) AS userMessages,
+      SUM(CASE WHEN e.type='assistant' AND e.is_subagent=0 THEN 1 ELSE 0 END) AS assistantMessages,
       SUM(CASE WHEN e.type='assistant' THEN ${TOKEN_SUM} ELSE 0 END) AS tokens
       ${RAW} AND ${f} GROUP BY 1, 2, 3`),
   )
@@ -159,8 +160,8 @@ async function checkOverview(range: 'all' | '30d' | '7d', tokenId: string | null
     expect(compact.models).toEqual(got.models)
     const ch = num(
       await all(`SELECT strftime(e.timestamp::TIMESTAMP, '%Y-%m-%dT%H') AS utcHour, NULLIF(e.model, '') AS model,
-        SUM(CASE WHEN e.type='user' THEN 1 ELSE 0 END) AS userMessages,
-        SUM(CASE WHEN e.type='assistant' THEN 1 ELSE 0 END) AS assistantMessages,
+        SUM(CASE WHEN e.type='user' AND e.is_subagent=0 THEN 1 ELSE 0 END) AS userMessages,
+        SUM(CASE WHEN e.type='assistant' AND e.is_subagent=0 THEN 1 ELSE 0 END) AS assistantMessages,
         SUM(CASE WHEN e.type='assistant' THEN ${TOKEN_SUM} ELSE 0 END) AS tokens
         ${RAW} AND ${f} GROUP BY 1, 2`),
     )
@@ -195,11 +196,11 @@ async function checkCards(range: 'all' | '30d' | '7d', zoneKey: keyof typeof ZON
   const local = `(e.timestamp::TIMESTAMP + INTERVAL ${offset} MINUTE)` // neither zone has DST
   const days = num(
     await all(`SELECT COALESCE(st.user_name, '') AS u, strftime(${local}, '%Y-%m-%d') AS d,
-      ${LIVE_CHATS} AS ss, SUM(CASE WHEN e.type='user' THEN 1 ELSE 0 END) AS um
+      ${LIVE_CHATS} AS ss, SUM(CASE WHEN e.type='user' AND e.is_subagent=0 THEN 1 ELSE 0 END) AS um
       ${RAW} AND ${f} GROUP BY ALL ORDER BY 1, 2`),
   )
   const hours = num(
-    await all(`SELECT COALESCE(st.user_name, '') AS u, hour(${local}) AS h, SUM(CASE WHEN e.type='user' THEN 1 ELSE 0 END) AS um
+    await all(`SELECT COALESCE(st.user_name, '') AS u, hour(${local}) AS h, SUM(CASE WHEN e.type='user' AND e.is_subagent=0 THEN 1 ELSE 0 END) AS um
       ${RAW} AND ${f} GROUP BY ALL ORDER BY 1, 2`),
   )
   const users = [...new Set(days.map((d) => String(d.u)))].filter(Boolean)
@@ -228,15 +229,15 @@ async function checkSessions(user: string): Promise<void> {
   const raw = num(
     await all(
       `SELECT e.session_id, MIN(e.timestamp) AS started_at, MAX(e.timestamp) AS last_activity_at,
-        SUM(CASE WHEN e.type='user' THEN 1 ELSE 0 END) AS user_messages,
-        SUM(CASE WHEN e.type='assistant' THEN 1 ELSE 0 END) AS assistant_messages,
+        SUM(CASE WHEN e.type='user' AND e.is_subagent=0 THEN 1 ELSE 0 END) AS user_messages,
+        SUM(CASE WHEN e.type='assistant' AND e.is_subagent=0 THEN 1 ELSE 0 END) AS assistant_messages,
         SUM(CASE WHEN e.type='assistant' THEN COALESCE(e.input_tokens,0) ELSE 0 END) AS in_tokens,
         SUM(CASE WHEN e.type='assistant' THEN COALESCE(e.cache_read_tokens,0) ELSE 0 END) AS cache_read_tokens,
         SUM(CASE WHEN e.type='assistant' THEN COALESCE(e.cache_write_tokens,0) ELSE 0 END) AS cache_write_tokens,
         SUM(CASE WHEN e.type='assistant' THEN COALESCE(e.output_tokens,0) ELSE 0 END) AS out_tokens,
         arg_max(e.model, e.timestamp) FILTER (WHERE e.type='assistant' AND COALESCE(e.is_subagent,0)=0
           AND e.model IS NOT NULL AND e.model != '') AS model
-      ${RAW} AND st.deleted = 0 AND st.user_name = ? GROUP BY 1 ORDER BY last_activity_at DESC, session_id DESC`,
+      ${RAW} AND ${LIVE} AND st.user_name = ? GROUP BY 1 ORDER BY last_activity_at DESC, session_id DESC`,
       [user],
     ),
   )

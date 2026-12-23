@@ -42,13 +42,18 @@ export function markProxyDirtySql(messageId: string): { sql: string; params: str
 }
 
 /** Transcript rows were inserted or updated: their sessions from their
- *  earliest stored timestamp (a conflicting row keeps its own session and time). */
+ *  earliest stored timestamp (a conflicting row keeps its own session and time).
+ *  A subagent's row also ends its proxy twin, which counted in the chat itself. */
 export function markRowsDirtySql(uuids: string[]): { sql: string; params: string[] } {
   const ids = [...new Set(uuids.filter(Boolean))]
   return {
     sql: `INSERT INTO ${WINDOW_TABLE} (session_id, from_ts)
-      SELECT session_id, MIN(timestamp::TIMESTAMP) FROM jsonl_events
-      WHERE uuid IN (${ids.map(() => '?').join(', ')}) GROUP BY session_id ${UPSERT}`,
+      WITH changed AS MATERIALIZED (SELECT session_id, timestamp, message_id FROM jsonl_events
+        WHERE uuid IN (${ids.map(() => '?').join(', ')}))
+      SELECT session_id, MIN(timestamp::TIMESTAMP) FROM (
+        SELECT session_id, timestamp FROM changed
+        UNION ALL SELECT p.session_id, p.timestamp FROM proxy_usage p JOIN changed c ON c.message_id = p.message_id
+      ) GROUP BY session_id ${UPSERT}`,
     params: ids,
   }
 }
