@@ -103,3 +103,13 @@ fn silent_host_does_not_hold_exit_indefinitely() {
     ));
     assert!(start.elapsed() < SAVE_TIMEOUT);
 }
+
+#[test]
+fn unsaved_edits_ask_before_the_window_closes() {
+    assert!(unsaved_warning(&[]).is_none());
+    let one = unsaved_warning(&["C:/w/a.rs"]).unwrap();
+    assert!(one.body.contains("“a.rs” has"));
+    assert_eq!(one.default_button(), "modal-cancel");
+    let two = unsaved_warning(&["C:/w/a.rs", "C:/w/b.rs"]).unwrap();
+    assert!(two.body.contains("2 files"));
+}
