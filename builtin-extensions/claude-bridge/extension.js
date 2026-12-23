@@ -51928,7 +51928,7 @@ var SubmissionLedger = class {
     for (const item of [...this.pending.values()]) {
       if (this.ready.has(item.id) || item.retryable) continue;
       if (this.confirmed.has(item.id)) {
-        if (sameSession || item.state !== "queued" || item.committed || item.uuid) continue;
+        if (sameSession || item.committed || item.uuid) continue;
         this.confirmed.delete(item.id);
       }
       if (sameSession) {
@@ -57818,6 +57818,44 @@ function createHandlerCtx(host) {
   };
 }
 
+// ../packages/client/host/open-turn.ts
+var OpenTurn = class {
+  session = null;
+  working = false;
+  /** When another session took the place of the one that worked, and when that one's socket dropped. */
+  cut = null;
+  get open() {
+    return this.working || !!this.cut && (this.cut.droppedAt ?? Date.now()) - this.cut.at < STABLE_RESET_MS;
+  }
+  receive(msg) {
+    const from = typeof msg.sessionId === "string" ? msg.sessionId : this.session;
+    if (msg.type === "session:restarted") {
+      this.session = from;
+      this.end();
+    } else if (msg.type === "session:created" || msg.type === "session:started") this.answeredBy(from);
+    else if (msg.type === "session:activity" && typeof msg.isWorking === "boolean") {
+      this.answeredBy(from);
+      if (msg.hibernation === "asleep") this.end();
+      else this.working = msg.isWorking;
+    }
+  }
+  /** The socket closed without this side asking. */
+  dropped() {
+    if (this.cut && this.cut.droppedAt === null) this.cut.droppedAt = Date.now();
+  }
+  answeredBy(session) {
+    if (session === this.session) return;
+    if (this.session !== null && this.open) this.cut = { at: Date.now(), droppedAt: null };
+    else this.cut = null;
+    this.session = session;
+    this.working = false;
+  }
+  end() {
+    this.working = false;
+    this.cut = null;
+  }
+};
+
 // ../packages/client/host/tab-hooks.ts
 var TabHooks = class {
   /** The registered engines as the server last described them (agent:preferences). */
@@ -58095,7 +58133,7 @@ var SessionTab = class {
   idleTracker;
   activity = new SessionActivity();
   hibernating = false;
-  turnRunning = false;
+  turn = new OpenTurn();
   permissionManager;
   tabId;
   get lastEffort() {
@@ -58205,7 +58243,7 @@ var SessionTab = class {
       opened: (sock) => (this.ports.opened?.(sock, this.tabId), this.socketOpened(sock)),
       start: (sock) => void this.startSession(sock),
       dispatch: (msg) => this.dispatchMessage(msg),
-      socketClosed: () => this.history.download.dispose(),
+      socketClosed: () => (this.turn.dropped(), this.history.download.dispose()),
       disconnected: () => this.setState({ status: "disconnected" }),
       peerClosed: (code, reason) => this.setState(peerClosedState(code, reason, this.state)),
       retrying: (plan) => this.setState(retryingState(plan, this.state)),
@@ -58278,7 +58316,7 @@ var SessionTab = class {
   /** The next start only shows the chat (startAsleep); the user's act or a started session ends it. */
   openToRead = false;
   nothingWaits() {
-    return !this.turnRunning && this.desk.idle && !this.pendingMcpCalls.size && !this.tabEngine.unsent && !this.permissionPending() && !this.ports.shells.snapshot(this.tabId, this.mcpTaskOwner).some((shell2) => shell2.running);
+    return !this.turn.open && this.desk.idle && !this.pendingMcpCalls.size && !this.tabEngine.unsent && !this.permissionPending() && !this.ports.shells.snapshot(this.tabId, this.mcpTaskOwner).some((shell2) => shell2.running);
   }
   noteNotRunning() {
     if (this.mayStayAsleep()) {
@@ -58667,7 +58705,7 @@ var SessionTab = class {
       this.mcpTaskOwner = msg.mcpTaskOwner;
     }
     if (msg.type === "session:activity" && msg.hibernation) this.hibernating = msg.hibernation !== "awake";
-    if (msg.type === "session:activity" && typeof msg.isWorking === "boolean") this.turnRunning = msg.isWorking;
+    this.turn.receive(msg);
     if (msg.type === "commands:request") {
       this.commandReporter.report(true);
       return;
