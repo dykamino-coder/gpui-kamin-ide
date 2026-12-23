@@ -18,15 +18,15 @@ import {
 import { ProgramStatusParser, type ProgramStatus } from './program-status'
 import { CliSubmissions, type CarriedSubmission, type PrepareSubmission } from './cli-submissions'
 import { closeTerminalCommands, terminalCommandPromptReady } from './terminal-command-receipts'
-import { CLI_MOD_VERSION, type CliModTransport } from './cli-mod-transport'
+import type { CliModTransport } from './cli-mod-transport'
+import { CliModLink } from './cli-mod-link'
+import { lifecycleLog } from '../logging/lifecycle'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import type { TerminalInputScreen } from './terminal-input-screen'
 import { randomUUID } from 'node:crypto'
 import { replayLocalCommands } from './local-command-responses'
-import { registeredTimers } from '../utils/registered-timers'
 import { inputActivity } from './input-activity'
 import { sessionPolicyChanged } from './session-policy'
-const { setTimeout, clearTimeout } = registeredTimers('core.pty.session-cli-control')
 import { controls } from './cli-control-registry'
 import { notWaiting } from './submission-cut-in'
 export { sessionCliControl, returnSessionQueue } from './cli-control-registry'
@@ -57,7 +57,7 @@ export class SessionCliControl {
   private readonly holdQueue: boolean
   private disposeScreen?: () => void
   private inputScreen?: TerminalInputScreen
-  private fallbackTimer?: ReturnType<typeof setTimeout>
+  private link?: CliModLink
   constructor(
     private readonly session: PtySession,
     private readonly mod?: CliModTransport,
@@ -180,11 +180,7 @@ export class SessionCliControl {
         this.submissions?.waiting(state === 'ready' ? undefined : mod.promptWait?.(0))
         this.snapshot()
       }
-      this.fallbackTimer = setTimeout(() => {
-        this.fallbackTimer = undefined
-        if (ownsTerminal() && !mod.healthy()) this.warnFallback()
-      }, 15_000)
-      this.fallbackTimer.unref()
+      this.link = new CliModLink(session, ownsTerminal)
       this.submissions = new CliSubmissions(
         session,
         mod,
@@ -194,6 +190,7 @@ export class SessionCliControl {
       )
       mod.onTurn = (turnId) => {
         if (!ownsTerminal()) return
+        this.link!.contact()
         const changed = turnId !== this.turnId
         const becameReady = !this.modReady
         this.modReady = true
@@ -210,7 +207,7 @@ export class SessionCliControl {
           this.snapshot()
         }
       }
-      mod.onUnavailable = () => {
+      mod.onUnavailable = (since) => {
         if (!ownsTerminal()) return
         this.modReady = false
         onCapabilitiesChanged?.()
@@ -218,26 +215,15 @@ export class SessionCliControl {
         this.oscWorkingTurnId = null
         this.oscDoneTurnId = null
         this.snapshot()
-        this.warnFallback()
+        this.link!.lost(since)
       }
       mod.onUncertain = (submissionId) => {
         if (!ownsTerminal()) return
+        // The message's own row says so in the chat.
         this.submissions?.uncertain(submissionId)
-        sendToClient(session.ws, {
-          type: 'session:output',
-          sessionId: session.id,
-          data: '\r\n[Bridge: mod delivery unconfirmed; check the transcript before resending.]\r\n',
-        })
+        lifecycleLog('cli_mod_unconfirmed', { sessionId: session.id })
       }
     }
-  }
-
-  private warnFallback(): void {
-    sendToClient(this.session.ws, {
-      type: 'session:output',
-      sessionId: this.session.id,
-      data: `\r\n[Bridge: CLI mod unavailable or incompatible (requires ${CLI_MOD_VERSION}); chat delivery waits for reconnection. Check the terminal.]\r\n`,
-    })
   }
 
   /** The CLI is exiting. Keep input blocked without asking the user to answer a dialog. */
@@ -381,6 +367,7 @@ export class SessionCliControl {
   }
 
   replay(): void {
+    this.link?.publish()
     this.snapshot()
     // Reattach publishes the shared receipt registry once, after control state.
     // Queue and terminal lifecycles already write their live outcomes there.
@@ -476,20 +463,20 @@ export class SessionCliControl {
   }
 
   handoff(): string[] {
-    clearTimeout(this.fallbackTimer)
+    this.link?.close()
     return this.submissions?.handoff() ?? []
   }
 
   /** Engine switch: see CliSubmissions.retire. */
   retire(): { moved: CarriedSubmission[]; returned: CarriedSubmission[] } {
-    clearTimeout(this.fallbackTimer)
+    this.link?.close()
     const carried = this.submissions?.retire() ?? { moved: [], returned: [] }
     closeTerminalCommands(this.session)
     return carried
   }
 
   close(): void {
-    clearTimeout(this.fallbackTimer)
+    this.link?.close()
     this.disposeScreen?.()
     this.submissions?.close()
     closeTerminalCommands(this.session)

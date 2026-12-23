@@ -9,6 +9,9 @@ export interface SessionActivityUpdate {
   waiting?: boolean
   lastMessage?: string
   hibernation?: 'asleep' | 'waking' | 'awake'
+  /** Whether the Claude CLI answers Bridge; null: it does again. `since` is by
+   *  the client's clock. Only a tab's page gets it (host/tab-activity.ts). */
+  cliLink?: { state: 'lost' | 'never'; since: number } | null
 }
 
 export class SessionActivity {

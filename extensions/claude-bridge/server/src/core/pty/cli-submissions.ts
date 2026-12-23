@@ -23,7 +23,8 @@ import {
   untrackTerminalCommand,
 } from './terminal-command-receipts'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
-import { TERMINAL_COMMAND } from '../../shared/terminal-command'
+/** A slash command, not a path line such as `/home/me/shot.png`. */
+import { TERMINAL_COMMAND as SLASH_COMMAND } from '../../shared/terminal-command'
 import type { InputSurface } from './terminal-input-screen'
 import type { SubmissionTransport } from './submission-transport'
 import { registeredTimers } from '../utils/registered-timers'
@@ -43,8 +44,7 @@ import {
 export type { PrepareSubmission, CarriedSubmission } from './cli-submission-state'
 
 import { submissionDeadline, UNMATCHED_MS, PROMPT_NOTICE_MS, STUCK_TURN_MS } from './submission-deadline'
-/** A slash command, not a path line such as `/home/me/shot.png`. */
-const SLASH_COMMAND = TERMINAL_COMMAND
+import { LINK_NOTICE_MS } from './submission-deadline'
 export const RETURNED_BY_ESCAPE = 'Returned to your input: Escape stopped the turn before this message was sent.'
 
 export class CliSubmissions {
@@ -622,7 +622,8 @@ export class CliSubmissions {
             item,
             'Not sent: the CLI delivery connection did not become ready. Try again after it reconnects.',
           )
-        else wait('Waiting for the CLI delivery connection to become ready.')
+        else if (Date.now() - item.transportWaitSince >= LINK_NOTICE_MS)
+          wait('Waiting for the CLI delivery connection to become ready.')
         return
       }
       item.transportWaitSince = undefined

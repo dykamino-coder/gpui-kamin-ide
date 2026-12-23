@@ -11,6 +11,10 @@ export const PROMPT_NOTICE_MS = 1500
 /** A turn status this long past the prompt's return is reported stuck. */
 export const STUCK_TURN_MS = 30_000
 
+/** A CLI that has not answered for this long is shown in the chat (cli-mod-link.ts);
+ *  a shorter silence is over before it matters. */
+export const LINK_NOTICE_MS = 10_000
+
 /** Earliest state deadline; input readiness is signalled by its owner. */
 export function submissionDeadline(
   now: number,
@@ -33,7 +37,10 @@ export function submissionDeadline(
     else consider(sent.idleSince === undefined ? undefined : sent.idleSince + UNMATCHED_MS + 1)
   }
   for (const item of items)
-    if (item.state === 'queued' && item.transportWaitSince !== undefined) consider(item.transportWaitSince + 30_000)
+    if (item.state === 'queued' && item.transportWaitSince !== undefined) {
+      consider(item.transportWaitSince + LINK_NOTICE_MS)
+      consider(item.transportWaitSince + 30_000)
+    }
   consider(promptWaitSince === undefined ? undefined : promptWaitSince + PROMPT_NOTICE_MS)
   consider(promptBackSince === undefined ? undefined : promptBackSince + STUCK_TURN_MS)
   return next

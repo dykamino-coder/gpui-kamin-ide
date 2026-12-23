@@ -14,6 +14,7 @@ import { registeredTimers } from '../utils/registered-timers'
 
 const { clearTimeout, setTimeout } = registeredTimers('core.pty.cli-mod-transport')
 import { promptCommand, type Command, type Pending } from './cli-mod-command'
+import { cliModNotLoaded } from './cli-mod-link'
 export { CLI_MOD_PLUGIN } from './cli-mod-plugin'
 export { CLI_MOD_VERSION }
 /** How long an idle /poll is held open. Below the 3 s lease, so a module that
@@ -43,7 +44,7 @@ export class CliModTransport {
   private held: { res: http.ServerResponse; timer: ReturnType<typeof setTimeout> } | undefined
   private timer?: ReturnType<typeof setTimeout>
   onTurn: (turnId: string | null) => void = () => {}
-  onUnavailable: () => void = () => {}
+  onUnavailable: (since?: number) => void = () => {}
   onUncertain: (submissionId?: string) => void = () => {}
   hookConditions?: CliHandlerConditions
   constructor(readonly sessionId: string) {
@@ -263,9 +264,9 @@ export class CliModTransport {
 
   private expire(): void {
     this.answerHeld(false)
+    const since = this.heartbeat
     this.heartbeat = 0
     clearTimeout(this.timer)
-    this.timer = undefined
     this.turnId = null
     this.resetHookConditions()
     // A paused process still owns its input jobs and completed IDs. Only that
@@ -277,7 +278,7 @@ export class CliModTransport {
         item.progressAt = Date.now()
       }
     }
-    this.onUnavailable()
+    this.onUnavailable(since)
     this.armHealthDeadline()
   }
 
@@ -400,12 +401,12 @@ export async function createCliModTransport(
   let transport: CliModTransport | undefined
   try {
     const version = await probeCliVersion(cli)
-    if (version !== `${CLI_MOD_VERSION} (Claude Code)`) return undefined
+    if (version !== `${CLI_MOD_VERSION} (Claude Code)`) return cliModNotLoaded(sessionId, version)
     transport = new CliModTransport(sessionId)
     await transport.listen()
     return transport
   } catch {
     transport?.dispose()
-    return undefined
+    return cliModNotLoaded(sessionId)
   }
 }

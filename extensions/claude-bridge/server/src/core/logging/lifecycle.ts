@@ -4,6 +4,7 @@ import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { CONTINUATION_FALLBACKS } from '../conversation/continuation'
+import { cliModFields, EVENTS } from './lifecycle-events'
 
 export const LIFECYCLE_FILE_BYTES = 1024 * 1024
 export const LIFECYCLE_BACKUPS = 4
@@ -12,35 +13,6 @@ const secret = randomBytes(32)
 let sequence = 0
 let lastWarning = -Infinity
 
-const EVENTS = new Set([
-  'server_start',
-  'server_shutdown',
-  'db_requests_dedupe',
-  'session_create',
-  'session_detach',
-  'session_reattach',
-  'session_destroy',
-  'session_finalize',
-  'pty_exit',
-  'resume_reuse',
-  'resume_wait',
-  // INC-2026-0070: what the client asked for and which identity it received.
-  'session_request',
-  // How a request ended when it did not start or reuse a session (or did).
-  'session_request_end',
-  'conversation_id',
-  // INC-2026-0072: a session read another conversation of its project.
-  'project_session_access',
-  // Idle hibernation: the CLI process stops, the chat stays; a message wakes it.
-  'session_hibernate',
-  'session_wake',
-  // An engine switch: how the joining engine got the conversation; and the
-  // background sync of the conversation's other engines (continuation.ts).
-  'engine_continue',
-  'native_sync',
-  // A CLI slash command Bridge typed on its own, with its cause (no argument).
-  'bridge_command',
-])
 const BRIDGE_COMMANDS = new Set(['model', 'effort', 'mcp', 'other'])
 const BRIDGE_CAUSES = new Set([
   'session:change-model',
@@ -183,6 +155,7 @@ export function lifecycleLog(event: string, fields: Record<string, unknown> = {}
     'exitCode',
     'bytes',
     'entries',
+    'silentMs',
   ]) {
     const value = fields[name]
     if (typeof value === 'number' && Number.isSafeInteger(value)) record[name] = value
@@ -228,6 +201,7 @@ export function lifecycleLog(event: string, fields: Record<string, unknown> = {}
     record.continuation = fields.continuation
   if (typeof fields.delivery === 'string' && DELIVERIES.has(fields.delivery)) record.delivery = fields.delivery
   if (typeof fields.fallback === 'string' && FALLBACKS.has(fields.fallback)) record.fallback = fields.fallback
+  if (event.startsWith('cli_mod_')) Object.assign(record, cliModFields(fields))
   if (event === 'bridge_command') {
     if (typeof fields.command === 'string' && BRIDGE_COMMANDS.has(fields.command)) record.command = fields.command
     if (typeof fields.cause === 'string' && BRIDGE_CAUSES.has(fields.cause)) record.cause = fields.cause

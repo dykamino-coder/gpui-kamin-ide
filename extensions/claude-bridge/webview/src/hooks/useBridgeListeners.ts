@@ -24,6 +24,7 @@ import { pickedEffortByTab, tabActivity, tabWaiting, sidebarMode, activeCustomiz
 import { applyEditorSelection, seedEditorSelection } from '../signals/file-viewer'
 import { showToast } from '../signals/toasts'
 import { clearStreamRetry, noteStreamRetry } from '../signals/stream-retry'
+import { noteCliLink } from '../signals/cli-link'
 import { beginQuestionSnapshot, endQuestionSnapshot, forgetTabQuestions, reopenQuestion, settleQuestion, showQuestion, QUESTION_KINDS } from '../signals/widgets'
 
 import { tabAgentTrees, tabJsonlLive, clearLiveHistory, ingestAgentEntries, clearAgentTabState } from '../signals/agents'
@@ -614,15 +615,11 @@ export function useBridgeListeners(
       if (shouldToastNotice(data, shown)) showToast({ type: 'info', title: 'Command', message: data.notice })
     })
 
-    const unsubSessionActivity = bridge.onSessionActivity((tabId: string, data) => {
+    const unsubSessionActivity = bridge.onSessionActivity((tabId: string, d) => {
       if (isClosedTab(tabId)) return
-      const d = data as {
-        rawTitle?: string; isWorking?: boolean
-        hookDriven?: boolean; promptReady?: boolean; waiting?: boolean
-        hibernation?: 'asleep' | 'waking' | 'awake'
-      }
       if (hasTabSnapshot && !tabs.peek().some(tab => tab.id === tabId) && activeTabId.peek() !== tabId) return
       setTabHibernation(tabId, d.hibernation === 'asleep' || d.hibernation === 'waking' ? d.hibernation : null)
+      noteCliLink(tabId, d.cliLink)
 
       // Deterministic path — the CLI's own lifecycle hooks (UserPromptSubmit /
       // Stop / SessionStart / Notification). These beat the OSC-spinner + prompt-
