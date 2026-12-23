@@ -8,6 +8,12 @@ import { writeInputToSession } from './session-io'
 import { INTERRUPTING } from './submission-cut-in'
 import { ABORT_GRACE_MS, KEY_SETTLE_MS, NOT_INTERRUPTED, REPEAT_MS } from './turn-interrupt'
 
+interface Frame {
+  type: string
+  id?: string
+  warning?: string
+}
+
 const sessions: PtySession[] = []
 beforeEach(() => void vi.useFakeTimers())
 afterEach(() => {
@@ -18,7 +24,7 @@ afterEach(() => {
 
 /** A session whose CLI has the mod (Claude), or reports only its status (Antigravity). */
 function chat(engine: 'claude' | 'antigravity' = 'claude') {
-  const frames: any[] = []
+  const frames: Frame[] = []
   const written: string[] = []
   const session = {
     id: 's',
@@ -35,7 +41,7 @@ function chat(engine: 'claude' | 'antigravity' = 'claude') {
     submit: vi.fn(() => true),
     steer: vi.fn(() => true),
     withdrawSubmission: () => false,
-    abort: vi.fn((_turn: string, _refused: () => void) => true),
+    abort: vi.fn<CliModTransport['abort']>(() => true),
   } as unknown as CliModTransport
   const control =
     engine === 'claude'
@@ -76,7 +82,7 @@ describe('Interrupt and send, and Stop', () => {
       expect(f.row()).toMatchObject({ state: 'queued', actions: expect.arrayContaining(['interrupt']) })
       for (let i = 0; i < 10; i++) {
         expect(f.press()).toBe(true)
-        expect(f.row().warning).toBe(INTERRUPTING)
+        expect(f.row()?.warning).toBe(INTERRUPTING)
         vi.advanceTimersByTime(200)
       }
       expect(f.ctrlC()).toBe(1)
@@ -127,7 +133,7 @@ describe('Interrupt and send, and Stop', () => {
     vi.advanceTimersByTime(KEY_SETTLE_MS)
     expect(f.row()).toMatchObject({ state: 'queued', warning: NOT_INTERRUPTED })
     expect(f.press()).toBe(true)
-    expect(f.row().warning).toBe(INTERRUPTING)
+    expect(f.row()?.warning).toBe(INTERRUPTING)
     expect(f.ctrlC()).toBe(2)
   })
 
