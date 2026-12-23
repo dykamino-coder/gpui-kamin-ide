@@ -144,6 +144,7 @@ export interface ProxySettings {
   httpProxy: string | null
   httpsProxy: string | null
   noProxy: string | null
+  githubReleasesMirror?: string | null
   caCert: string | null
   logLevel: string
   maxRequests: number

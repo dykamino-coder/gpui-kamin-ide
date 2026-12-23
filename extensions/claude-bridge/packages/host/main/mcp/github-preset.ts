@@ -35,11 +35,11 @@ export function githubExecutable(zip: Buffer): Buffer {
   throw new Error('GitHub MCP executable missing or damaged')
 }
 
-async function install(proxy: ReturnType<typeof githubProxy>): Promise<string> {
+async function install(proxy: ReturnType<typeof githubProxy>, mirror: string | null): Promise<string> {
   const arch = process.arch
   if (process.platform !== 'win32' || (arch !== 'x64' && arch !== 'arm64' && arch !== 'ia32'))
     throw new Error('The GitHub MCP preset requires Windows x64, ARM64 or x86')
-  const image = githubExecutable(await downloadGithubArchive(arch, proxy))
+  const image = githubExecutable(await downloadGithubArchive(arch, proxy, mirror))
   const directory = bridgeStatePath('connectors', 'github', githubVersion, arch)
   await fs.mkdir(directory, { recursive: true })
   const target = path.join(directory, executable)
@@ -58,15 +58,15 @@ async function install(proxy: ReturnType<typeof githubProxy>): Promise<string> {
   return target
 }
 
-let pending: { proxy: ReturnType<typeof githubProxy>; result: Promise<string> } | undefined
-export function installGitHubMcp(env?: Record<string, string>): Promise<string> {
+let pending: { mirror: string | null; proxy: ReturnType<typeof githubProxy>; result: Promise<string> } | undefined
+export function installGitHubMcp(env?: Record<string, string>, mirror: string | null = null): Promise<string> {
   const proxy = githubProxy(env)
   if (pending) {
-    if (pending.proxy.HTTPS_PROXY !== proxy.HTTPS_PROXY || pending.proxy.NO_PROXY !== proxy.NO_PROXY)
-      return Promise.reject(new Error('A GitHub installation with different proxy settings is in progress. Retry when it finishes.'))
+    if (pending.mirror !== mirror || pending.proxy.HTTPS_PROXY !== proxy.HTTPS_PROXY || pending.proxy.NO_PROXY !== proxy.NO_PROXY)
+      return Promise.reject(new Error('A GitHub installation with different proxy or mirror settings is in progress. Retry when it finishes.'))
     return pending.result
   }
-  const result = install(proxy).finally(() => { pending = undefined })
-  pending = { proxy, result }
+  const result = install(proxy, mirror).finally(() => { pending = undefined })
+  pending = { proxy, mirror, result }
   return result
 }

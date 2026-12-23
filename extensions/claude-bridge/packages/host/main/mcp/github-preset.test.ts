@@ -62,6 +62,7 @@ it('shares concurrent downloads only on the same route and rejects untrusted dat
   try {
     const first = installGitHubMcp()
     expect(installGitHubMcp()).toBe(first)
+    await expect(installGitHubMcp({}, 'https://mirror.example/')).rejects.toThrow('different proxy or mirror')
     await expect(installGitHubMcp({ HTTPS_PROXY: 'http://alt.invalid' })).rejects.toThrow('different proxy')
     await expect(first).rejects.toThrow('checksum mismatch')
     expect(get).toHaveBeenCalledTimes(1)
@@ -86,6 +87,27 @@ it.each(['http://github.com/file', 'https://other.invalid/file', 'https://github
     } finally { get.mockRestore() }
   },
 )
+
+it('checks mirrored bytes against the same release and never follows a redirect or falls back', async () => {
+  const base = 'https://mirror.example:8443/downloads'
+  const get = mockServer(
+    response(200, {}, Buffer.alloc(10046136)),
+    response(302, { location: 'https://github.com/archive' }),
+    response(404),
+  )
+  try {
+    const download = () => downloadGithubArchive('x64', githubProxy({ HTTPS_PROXY: '' }), base)
+    await expect(download()).rejects.toThrow('checksum mismatch')
+    await expect(download()).rejects.toThrow('without redirects')
+    await expect(download()).rejects.toThrow('HTTP 404')
+    expect(get).toHaveBeenCalledTimes(3)
+    for (const [url, options] of get.mock.calls) {
+      expect(String(url)).toBe(base + '/github/github-mcp-server/releases/download/v2.4.1/github-mcp-server_Windows_x86_64.zip')
+      expect(options).toMatchObject({ rejectUnauthorized: true })
+      expect((options as https.RequestOptions).headers).toEqual({ 'User-Agent': 'KaminIDE' })
+    }
+  } finally { get.mockRestore() }
+})
 
 it('passes only proxy settings and fails closed on an invalid proxy', async () => {
   const proxy = githubProxy({ HTTPS_PROXY: 'invalid', NO_PROXY: 'localhost', EXTRA: 'ignored' })
