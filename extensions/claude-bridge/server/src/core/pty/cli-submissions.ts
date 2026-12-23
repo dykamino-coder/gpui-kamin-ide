@@ -372,19 +372,16 @@ export class CliSubmissions {
       item.prioritized = true
       this.drain()
     } else if (action === 'interrupt' && ['queued', 'native'].includes(item.state)) {
-      if (item.state === 'queued') item.prioritized = true
-      if (sessionInputPanelOpen(this.session) || this.session.pendingElicitations?.size) {
+      const queued = item.state === 'queued'
+      if (queued) item.prioritized = true
+      const owned = sessionInputPanelOpen(this.session) || !!this.session.pendingElicitations?.size
+      if (!owned && this.abort()) {
+        if (queued) item.interrupt = true
+        item.warning = INTERRUPTING
+        this.emit(item)
+      } else if (queued) {
         this.drain()
-        return
-      }
-      if (this.abort()) {
-        if (item.state === 'queued') {
-          item.interrupt = true
-          item.warning = INTERRUPTING
-          this.emit(item)
-        }
-      } else if (item.state === 'queued') {
-        this.drain()
+        if (this.items.get(id)?.state === 'queued') this.notTaken(item, 'interrupt')
       }
       // Native CLI owns an already-handed-off message across abort. Resubmitting duplicates it.
     } else if (action !== 'dismiss') return notWaiting(item.state)
