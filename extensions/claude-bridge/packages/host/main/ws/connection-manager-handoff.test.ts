@@ -76,7 +76,7 @@ it('publishes a help snapshot with its original engine and catalog after an engi
   expect(original.localResponseTitle).toBe('Claude · Session help')
   expect(original.localResponse).toContain('/original-project-command')
   expect(read).toHaveBeenCalledWith('skills:list', expect.anything(), 'tab')
-  f.internal.engine = 'codex'
+  f.internal.tabEngine.engine = 'codex'
   read.mockResolvedValue([{ name: 'changed-project-command' }])
   f.internal.dispatchMessage(receipt)
   await vi.waitFor(() => expect(f.rows()).toHaveLength(2))
