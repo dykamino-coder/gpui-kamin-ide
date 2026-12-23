@@ -7,6 +7,7 @@ import { type McpResult, errorResult, externalToolResult } from '../tool-result'
 import { collectMcpList } from '../pagination'
 import type { McpServerState, TransportContext } from './context'
 import { awaitMcpReply, rejectPendingMcpRequests, withProgressToken } from './request-deadline'
+import { stopPeer } from '../../lib/stop-peer'
 import { stdioLaunch } from './stdio-launch'
 import { stdioWorkingDirectory } from './stdio-cwd'
 import { openStdio, statelessBody, statelessRounds } from './stateless'
@@ -62,7 +63,7 @@ export async function connectStdio(ctx: TransportContext, id: string): Promise<v
       if (settled) return
       settled = true
       ctx.appendLog(id, 'error', `[stdio] connect timeout after ${CONNECT_TIMEOUT_MS / 1000}s — no initialize response; killing child`)
-      try { proc.kill() } catch { /* already dead */ }
+      stopPeer(proc)
       reject(new Error(`Connection timeout (${CONNECT_TIMEOUT_MS / 1000}s)`))
     }, CONNECT_TIMEOUT_MS)
     const finish = (ok: boolean, err?: Error) => {
@@ -83,7 +84,7 @@ export async function connectStdio(ctx: TransportContext, id: string): Promise<v
       ctx.appendLog(id, 'error', failure.message)
       rejectPendingMcpRequests(state, failure)
       finish(false, failure)
-      proc.kill()
+      stopPeer(proc)
     })
     // Keep split UTF-8 characters intact across reads of JSON-RPC frames.
     proc.stdout?.setEncoding('utf8')
@@ -116,7 +117,7 @@ export async function connectStdio(ctx: TransportContext, id: string): Promise<v
       ctx.appendLog(id, 'error', msg)
       state.status = 'error'
       state.error = 'Circuit breaker: too many stderr errors'
-      try { proc.kill() } catch { /* already dead */ }
+      stopPeer(proc)
       ctx.notifyChanged()
       // Settle a pending connect Promise so the manager doesn't sit on the
       // connection timeout — reject immediately as a connect failure.
