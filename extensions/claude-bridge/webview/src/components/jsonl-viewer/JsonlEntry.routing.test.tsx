@@ -12,12 +12,14 @@ it.each(['claude', 'codex', 'antigravity'])('keeps %s generated images in the as
   expect(prepareJsonlRow({ entry })?.().type).toBe(AssistantEntry)
 })
 
-it('shows the selected agent’s own messages while its deliveries remain service entries in the main chat', () => {
-  const entry = { type: 'assistant', isSidechain: true, agentId: 'helper',
-    message: { role: 'assistant', content: [{ type: 'text', text: 'Agent answer' }] } } as JsonlEntryData
-  expect(prepareJsonlRow({ entry })?.().type).toBe(ServiceEntry)
-  expect(prepareJsonlRow({ entry, transcriptScope: 'agent' })?.().type).toBe(AssistantEntry)
-})
+it.each([{ isSidechain: true }, { agentId: 'helper' }, { subagentId: 'helper' }])(
+  'shows the selected agent’s own messages and keeps its deliveries separate in the main chat (%j)', origin => {
+    const entry = { type: 'assistant', ...origin,
+      message: { role: 'assistant', content: [{ type: 'text', text: 'Agent answer' }] } } as JsonlEntryData
+    expect(prepareJsonlRow({ entry })?.().type).toBe(ServiceEntry)
+    expect(prepareJsonlRow({ entry, transcriptScope: 'agent' })?.().type).toBe(AssistantEntry)
+  },
+)
 
 it('keeps peer delivery envelopes as service entries in the agent reader too', () => {
   const entry: JsonlEntryData = { type: 'user', message: { role: 'user', content:

@@ -159,7 +159,7 @@ export { exportTranscripts, transcriptRanges, validTranscript, TRANSCRIPTS_ROUTE
 
 // Shared tab lifecycle and host policies for the native and standalone adapters.
 export { SessionTab, type ExtendedConnectionState, type PermissionMode } from './host/session-tab.js'
-export type { SessionTabs } from './host/session-tabs.js'
+export type { SessionTabs, TabCreation } from './host/session-tabs.js'
 export { choiceUpdate, openSessionRecord, sessionChoice, sessionRecordOf, type SessionRecord } from './host/session-record.js'
 export { type HookResult, type SessionTabPorts } from './host/session-tab-ports.js'
 export { TabHooks } from './host/tab-hooks.js'
