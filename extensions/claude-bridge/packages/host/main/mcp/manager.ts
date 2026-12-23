@@ -27,6 +27,7 @@ import {
   type CachedToolSchema,
 } from './state-persistence'
 import { configToClaudeJsonEntry, mutateClaudeJson, removeEntry, saveEntry } from './claude-json'
+import { newServerState } from './server-state'
 import { SwitchedOff } from './switched-off'
 import type { McpResult } from './tool-registry'
 import {
@@ -175,7 +176,7 @@ export class McpServerManager {
       handleServerMessage: (...args) => self.handleServerMessage(...args),
       buildHttpHeaders: (id) => self.buildHttpHeaders(id),
       tryRefreshTokens: (id) => self.tryRefreshTokens(id),
-      saveConfigs: (id) => self.saveConfig(id),
+      saveConfig: (id) => self.saveConfig(id),
       setDiscoveredOAuthMetadata: (id, asUrl, scopes) => self.setDiscoveredOAuthMetadata(id, asUrl, scopes),
       onUnexpectedDisconnect: (id, reason, kind) => self.scheduleReconnect(id, reason, kind),
     }
@@ -344,6 +345,8 @@ export class McpServerManager {
   // blocking the main process when the user has many plugins or projects.
   private async discoverLocalMcpConfigs(): Promise<void> {
     if (this.disposed) return
+    // An edit still being written would come back from the file as it was before.
+    await this.saveChain
     const claudeDir = path.join(os.homedir(), '.claude')
 
     const pluginsDir = path.join(claudeDir, 'plugins', 'marketplaces')
@@ -381,14 +384,6 @@ export class McpServerManager {
       else this.servers.set(id, newServerState({ ...config, id }))
     }
     this.notifyChanged()
-  }
-
-  /** Check if a server with the given name already exists */
-  private hasServerByName(name: string): boolean {
-    for (const state of this.servers.values()) {
-      if (state.config.name === name) return true
-    }
-    return false
   }
 
   // ─── Tool schema export ───────────────────────────────
@@ -549,7 +544,7 @@ export class McpServerManager {
   addServer(config: Omit<ExternalMcpServerConfig, 'id'>, saved = false): ExternalMcpServerInfo {
     const id = randomUUID()
     // Every server added via the bridge UI is written to ~/.claude.json
-    // (see saveConfigs), so it's functionally identical to a claude-config
+    // (see saveConfig), so it's functionally identical to a claude-config
     // entry. Stamp the flags up front so the UI never shows "Manual" for
     // something we just persisted for Claude Code to pick up. sourcePath
     // makes ConnectorDetail render the clickable "C:\Users\…\.claude.json"
@@ -565,20 +560,7 @@ export class McpServerManager {
       description: config.description ?? `From ${path.basename(claudeJsonPath)}`,
     }
 
-    const state: McpServerState = {
-      config: fullConfig,
-      status: 'disconnected',
-      tools: [],
-      toolSchemas: new Map(),
-      resources: [],
-      resourceTemplates: [],
-      prompts: [],
-      capabilities: {},
-      pendingRequests: new Map(),
-      nextRequestId: 1,
-      inputBuffer: '',
-      testLog: [],
-    }
+    const state = newServerState(fullConfig)
 
     this.servers.set(id, state)
     this.switchedOff.set(fullConfig, !fullConfig.enabled)
