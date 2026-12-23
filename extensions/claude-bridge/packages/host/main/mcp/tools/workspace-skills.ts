@@ -47,31 +47,32 @@ async function skillFiles(root: string, refs: string[], recursive: boolean, meta
     budget.remaining--
     return true
   }
-  async function visit(location: string, depth: number): Promise<void> {
+  // `disk`: where a linked skill folder really is; its name stays the link's.
+  async function visit(location: string, depth: number, disk = location): Promise<void> {
     if (visited.has(location) || budget.remaining <= 0) return
     if (depth > MAX_DEPTH) { budget.incomplete = true; return }
     context?.signal?.throwIfAborted()
     visited.add(location)
     let revision: string | undefined
     if (!recursive && depth === 1) {
-      const stat = await metadata.stat(location, true).catch(() => null)
+      const stat = await metadata.stat(disk, true).catch(() => null)
       context?.signal?.throwIfAborted()
       if (!stat?.isDirectory()) return
       revision = [stat.dev, stat.ino, stat.size, stat.ctimeNs, stat.mtimeNs].join(':')
-      if (metadata.hasSingleSkill(location, revision)) {
+      if (metadata.hasSingleSkill(disk, revision)) {
         if (takeEntry()) files.add(path.join(location, 'SKILL.md'))
         return
       }
     }
-    const dir = await fs.opendir(location).catch(() => null)
+    const dir = await fs.opendir(disk).catch(() => null)
     if (!dir) return
     // Project and user catalogs have only one level of child directories.
     // Batch those leaves only, so recursive plugin scans cannot multiply
     // concurrency or keep an unbounded number of directory handles open.
-    const leaves: string[] = []
+    const leaves: [name: string, disk: string][] = []
     async function flush() {
       await metadata.beginBatch()
-      const results = await Promise.allSettled(leaves.splice(0).map(child => visit(child, 1)))
+      const results = await Promise.allSettled(leaves.splice(0).map(([child, disk]) => visit(child, 1, disk)))
       for (const result of results) if (result.status === 'rejected') throw result.reason
     }
     let count = 0
@@ -82,15 +83,18 @@ async function skillFiles(root: string, refs: string[], recursive: boolean, meta
       canonical = entry.isFile() && entry.name === 'SKILL.md'
       const child = path.join(location, entry.name)
       if (entry.isFile() && entry.name.toLowerCase() === 'skill.md') files.add(child)
-      if (entry.isDirectory() && (recursive || depth === 0) && !skipComponentDirectory(entry.name)) {
+      // Skill installers link a folder into the user's or project's catalog.
+      const target = entry.isDirectory() ? child
+        : !recursive && depth === 0 && entry.isSymbolicLink() ? await fs.realpath(child).catch(() => null) : null
+      if (target && (recursive || depth === 0) && !skipComponentDirectory(entry.name)) {
         if (recursive) await visit(child, depth + 1)
         else {
-          leaves.push(child)
+          leaves.push([child, target])
           if (leaves.length === 16) await flush()
         }
       }
     }
-    if (revision && count === 1 && canonical) rememberLeaf(location, revision)
+    if (revision && count === 1 && canonical) rememberLeaf(disk, revision)
     if (leaves.length) await flush()
   }
   for (const ref of refs) {

@@ -6,6 +6,7 @@ import { beginQuestionSnapshot, endQuestionSnapshot, settleQuestion, QUESTION_KI
 import { clearJsonlEntries } from '../../signals/jsonl'
 import { sendToWorkspaceHost, vscodeApi } from '../../lib/webview-api'
 import type { ListenerPage } from './page'
+import { consolesMissed } from './terminal'
 
 /** The browser workspace's snapshots, answers and files. */
 export function listenToWorkspace({ bridge }: ListenerPage): () => void {
@@ -19,6 +20,8 @@ export function listenToWorkspace({ bridge }: ListenerPage): () => void {
     if (event.channel === 'workspace:snapshot-end') return endQuestionSnapshot()
     if (event.channel !== 'workspace:snapshot-start') return
     beginQuestionSnapshot()
+    // This page is new or its socket was lost: console output went by without it.
+    consolesMissed()
     const active = event.args?.[1]
     const recovery = event.args?.[2] as { skipped: number; reasons: Record<string, number>; notices: string[] } | undefined
     if (recovery && (recovery.skipped > 0 || recovery.notices?.length)) {

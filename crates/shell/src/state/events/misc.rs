@@ -21,19 +21,7 @@ impl RootView {
                 // относительный («.» при запуске без папки), и тогда пути
                 // дерева («.\PLAN.md») перестают совпадать с путями табов
                 // редактора — ломаются выделение, Locate и декорации
-                let path = path.map(|p| {
-                    std::path::Path::new(&p)
-                        .canonicalize()
-                        .map(|c| {
-                            c.to_string_lossy()
-                                // `canonicalize` на Windows отдаёт UNC-форму
-                                // `\\?\C:\…` — её надо снять, иначе пути дерева
-                                // не совпадают с путями табов редактора
-                                .trim_start_matches(r"\\?\")
-                                .to_string()
-                        })
-                        .unwrap_or(p)
-                });
+                let path = path.map(|p| crate::file_names::absolute(&p));
                 // Активация: дерево пере-рутится мгновенно, листинги ленивые
                 if self.workspace != path {
                     self.tree_mut(cx, |tree| *tree = TreeState::default());
