@@ -6,7 +6,7 @@
 import { signal } from '@preact/signals'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
-import { onPageShown } from '../../../lib/page-shown'
+import { usePageRead } from '../../../lib/page-shown'
 import { showToast } from '../../../signals/toasts'
 import type { ApprovalHandler } from './hook-approval-display'
 
@@ -48,17 +48,15 @@ export function announceWaitingHooks(items: PendingApproval[]): void {
 export function useHookApprovalQueue(requestedOnly = false) {
   const bridge = useBridge()
   const [queue, setQueue] = useState<PendingApproval[]>([])
-  const reads = useRef(0)
   /** Asked for since the last read began: its list may not have them yet. */
   const arrived = useRef(new Set<string>())
 
   /** Shows what waits on the host now: a review saved elsewhere leaves, one that
    *  changed is shown as it is now, new ones follow. Only the last read counts. */
-  async function reread(): Promise<void> {
-    const read = ++reads.current
+  const { known, reread } = usePageRead(async (latest) => {
     arrived.current.clear()
     const items = await bridge.hooksListPendingPluginApprovals()
-    if (read !== reads.current) return
+    if (!latest()) return
     if (!requestedOnly) announceWaitingHooks(items)
     setQueue((current) => {
       const kept = current.flatMap((item) => {
@@ -68,12 +66,12 @@ export function useHookApprovalQueue(requestedOnly = false) {
       const added = requestedOnly ? [] : items.filter(item => !current.some(({ pluginId }) => pluginId === item.pluginId))
       return [...kept, ...added]
     })
-  }
+  })
 
   useEffect(() => {
     // A failed read keeps the queue; the host refuses a save of an outdated review.
     const refresh = () => { void reread().catch(() => {}) }
-    const stops = [bridge.onPluginHooksReviewed(refresh), onPageShown(refresh)]
+    const stops = [bridge.onPluginHooksReviewed(refresh)]
     if (!requestedOnly) {
       stops.push(bridge.onPluginHooksAwaitingApproval((data) => {
         arrived.current.add(data.pluginId)
@@ -94,5 +92,5 @@ export function useHookApprovalQueue(requestedOnly = false) {
     }).catch(() => { /* the view's Reload shows the current state */ })
   }), [])
 
-  return [queue, setQueue, reread] as const
+  return [queue, setQueue, reread, known] as const
 }
