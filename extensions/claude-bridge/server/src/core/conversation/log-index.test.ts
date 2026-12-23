@@ -75,7 +75,7 @@ describe('index of a unified log', () => {
     fs.writeFileSync(native, lines([row('r1'), row('a', ''), row('b', '')]))
     const log = UnifiedLog.of(file)
     const pump = new SegmentPump({ dir: path.dirname(native), log, from: { file: native, pos: 0 }, since: 0 })
-    expect(log.ready).toBe(false)
+    expect([log.ready, log.ready]).toEqual([false, false])
     const marker = log.appendSwitchMarker({ engine: 'codex', model: null, label: 'x' }, 's')
     expect(log.ready).toBe(false)
     pump.start()

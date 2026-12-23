@@ -40,8 +40,7 @@ export class LogIndex {
   /** Opened without a file because the log was small. */
   private small = false
   private preparing: Promise<void> | null = null
-  /** Size of a log whose reading failed or ended at an unfinished line. There
-   *  is nothing to wait for: the caller goes on, and meets the failure. */
+  /** Size of a log whose reading failed or ended at an unfinished line: no use waiting for it. */
   private unread = -1
 
   private readonly log: string
@@ -164,11 +163,12 @@ export class LogIndex {
   private async follow(): Promise<void> {
     if (this.ready) return
     this.db().building(true)
-    this.unread = this.size()
+    let whole = false
     try {
       while (this.guard(() => this.behind() > 0 && this.step())) await new Promise((resolve) => setImmediate(resolve))
-      if (this.behind() === 0) this.unread = -1
+      whole = this.behind() === 0
     } finally {
+      this.unread = whole ? -1 : this.size()
       this.store?.building(false)
     }
   }
