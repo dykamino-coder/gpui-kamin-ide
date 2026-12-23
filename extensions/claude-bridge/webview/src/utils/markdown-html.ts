@@ -18,9 +18,9 @@ export const STYLE = {
   paragraph: 'margin:4px 0;line-height:1.55;',
   rule: 'border:none;border-top:1px solid var(--bg-surface);margin:12px 0;',
   heading: [
-    `font-size:var(--fs-lg);${H}margin:12px 0 6px;font-weight:700;`,
-    `font-size:16px;${H}margin:12px 0 5px;`,
-    `font-size:var(--fs-md);${H}margin:10px 0 4px;`,
+    `font-size:var(--fs-xl);${H}margin:12px 0 6px;font-weight:700;`,
+    `font-size:var(--fs-lg);${H}margin:12px 0 5px;font-weight:700;`,
+    `font-size:var(--fs-md);${H}margin:10px 0 4px;font-weight:700;`,
     `font-size:var(--fs-sm);${H}margin:8px 0 2px;`,
     `font-size:var(--fs-sm);${H}margin:8px 0 2px;`,
     `font-size:var(--fs-sm);color:var(--text-secondary);margin:8px 0 2px;`,
@@ -50,7 +50,11 @@ function highlighted(code: string, lang: string): string {
 export function codeHtml(text: string, info = '', growing = false): string {
   const lang = /^\S+/.exec(info.trim())?.[0].toLowerCase() ?? ''
   const code = text.replace(/\n+$/, '')
-  const header = `<div class="hljs-header" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 8px 4px 12px;${lang ? 'border-bottom:1px solid var(--bg-surface);' : ''}min-height:22px"><span style="font-size:var(--fs-xs);color:var(--text-muted);font-family:monospace;text-transform:lowercase">${escapeHtml(lang)}</span>${COPY_BUTTON}</div>`
+  // Without a name there is no bar: its copy button lies over the block's corner.
+  const bar = lang
+    ? 'justify-content:space-between;gap:8px;padding:4px 8px 4px 12px;border-bottom:1px solid var(--bg-surface);min-height:22px'
+    : 'position:absolute;top:6px;right:8px'
+  const header = `<div class="hljs-header" style="display:flex;align-items:center;${bar}"><span style="font-size:var(--fs-xs);color:var(--text-muted);font-family:monospace;text-transform:lowercase">${escapeHtml(lang)}</span>${COPY_BUTTON}</div>`
   return `<pre class="hljs-block" style="position:relative;background:var(--bg-mantle);overflow-x:auto;font-size:var(--fs-code);margin:8px 0;padding:0 0 10px;border-radius:var(--radius-sm);">${header}<code class="hljs" style="display:block;background:var(--bg-mantle);color:var(--text-primary);font-family:ui-monospace,'Cascadia Code',Menlo,Consolas,monospace;line-height:1.5;padding:8px 16px 0">${growing ? escapeHtml(code) : highlighted(code, lang)}</code></pre>`
 }
 
