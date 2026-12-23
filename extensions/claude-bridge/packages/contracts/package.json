@@ -108,6 +108,7 @@
     "./transcript-roles": "./transcript-roles.ts",
     "./tls-trust": "./tls-trust.ts",
     "./turn-end-notice": "./turn-end-notice.ts",
+    "./turn-retry": "./turn-retry.ts",
     "./transport-failure": "./transport-failure.ts",
     "./types": "./types.ts",
     "./voice": "./voice.ts",

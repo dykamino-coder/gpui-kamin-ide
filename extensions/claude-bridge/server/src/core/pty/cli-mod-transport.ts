@@ -13,23 +13,28 @@ import { CLI_MOD_ROUTES, readModuleRequest } from '../../cli-mod/hooks/protocol.
 import { registeredTimers } from '../utils/registered-timers'
 
 const { clearTimeout, setTimeout } = registeredTimers('core.pty.cli-mod-transport')
-import { promptCommand, type Command, type Pending } from './cli-mod-command'
+import { promptCommand, settleAcks, type Command, type Pending } from './cli-mod-command'
 export { CLI_MOD_PLUGIN } from './cli-mod-plugin'
 export { CLI_MOD_VERSION }
 /** How long an idle /poll is held open. Below the 3 s lease, so a module that
  * stops polling still expires on time. */
 export const POLL_HOLD_MS = 2000
+/** What the CLI's composer does now; `command`: a local command such as /compact runs without a turn;
+ * `compacting`: the turn compacts its conversation first. */
+const INPUT_STATES = ['turn', 'dialog', 'ready', 'command', 'compacting'] as const
+export type InputState = (typeof INPUT_STATES)[number]
 export class CliModTransport {
   get holdsWhileBusy(): boolean {
     return !!this.terminalDelivery
   }
   terminalDelivery?: {
     needs(text: string): boolean
-    send(text: string, done: (sent: boolean | 'waiting') => void): void
+    /** `stopped`: the interrupted line is back in the composer. */
+    send(text: string, done: (sent: boolean | 'waiting') => void, stopped?: boolean): void
   }
   promptWait?: (since: number) => string | undefined
   steerWait?: () => string | undefined
-  onInputState: (state: 'turn' | 'dialog' | 'ready') => void = () => {}
+  onInputState: (state: InputState) => void = () => {}
   readonly directory = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-mod-'))
   readonly socketPath = path.join(this.directory, 'cli.sock')
   private server: http.Server
@@ -123,28 +128,18 @@ export class CliModTransport {
               pending.progressAt = Date.now()
               if (Number.isSafeInteger(event.sequence) && event.sequence >= this.observationSequence) {
                 this.observationSequence = event.sequence
-                this.onInputState(pending.waiting ? (event.reason === 'turn' ? 'turn' : 'dialog') : 'ready')
+                this.onInputState(pending.waiting ? (event.reason ?? 'dialog') : 'ready')
               }
             }
           }
           for (const observation of Array.isArray(data.inputObservations) ? data.inputObservations.slice(0, 128) : []) {
             if (!Number.isSafeInteger(observation.sequence) || observation.sequence <= this.observationSequence)
               continue
-            if (!['ready', 'dialog', 'turn'].includes(observation.state)) continue
+            if (!INPUT_STATES.includes(observation.state)) continue
             this.observationSequence = observation.sequence
             this.onInputState(observation.state)
           }
-          if (Array.isArray(data.acks)) {
-            for (const ack of data.acks.slice(0, 128)) {
-              const pending = this.pending.get(ack.id)
-              if (!pending?.claimed) continue
-              this.pending.delete(ack.id)
-              // A rejected submit can have passed another plugin's gate; do not replay it.
-              if (ack.rejected) {
-                if (pending.command.kind !== 'abort') this.onUncertain(pending.command.submissionId)
-              } else pending.accepted?.()
-            }
-          }
+          settleAcks(this.pending, data.acks, (id) => this.onUncertain(id))
           const commands = req.url === '/poll' ? this.takeCommands() : undefined // the module reads only /poll answers
           if (commands && !commands.length && data.wait === true && !this.held) {
             this.hold(res)
@@ -311,19 +306,20 @@ export class CliModTransport {
     deferred?: () => void,
   ): boolean {
     if (!this.healthy() || this.pending.size >= 64 || Buffer.byteLength(text) > 131_072) return false
-    if (submissionId && this.terminalDelivery?.needs(userText)) {
-      return this.arm(
-        submissionId,
+    const typed = (stopped = false) =>
+      this.arm(
+        submissionId!,
         () =>
-          this.terminalDelivery!.send(text, (sent) => {
-            if (sent === 'waiting') deferred?.()
-            else if (sent) accepted?.()
-            else dropped?.()
-          }),
+          this.terminalDelivery!.send(
+            text,
+            (sent) => (sent === 'waiting' ? deferred?.() : sent ? accepted?.() : dropped?.()),
+            stopped,
+          ),
         fallback,
       )
-    }
-    return this.enqueuePrompt('submit', text, fallback, accepted, submissionId)
+    if (submissionId && this.terminalDelivery?.needs(userText)) return typed()
+    const stopped = submissionId && this.terminalDelivery ? () => void (typed(true) || dropped?.()) : fallback
+    return this.enqueuePrompt('submit', text, fallback, accepted, submissionId, stopped)
   }
 
   steer(text: string, accepted: () => void, dropped: () => void, submissionId?: string): boolean {
@@ -336,9 +332,10 @@ export class CliModTransport {
     fallback: () => void,
     accepted?: () => void,
     submissionId?: string,
+    stopped?: () => void,
   ): boolean {
     if (!this.healthy() || this.pending.size >= 64 || Buffer.byteLength(text) > 131_072) return false
-    const pending = promptCommand(++this.sequence, kind, text, fallback, accepted, submissionId)
+    const pending = { ...promptCommand(++this.sequence, kind, text, fallback, accepted, submissionId), stopped }
     this.pending.set(pending.command.id, pending)
     this.answerHeld()
     return true
