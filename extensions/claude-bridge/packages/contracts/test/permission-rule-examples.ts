@@ -48,8 +48,20 @@ export const BASH_RULE_EXAMPLES: RuleExample[] = [
   { rule: 'cat a', value: 'cat a 2>/dev/null', matches: true },
   { rule: 'cat a b', value: 'cat  a   b', matches: true },
   { rule: 'cat a', value: 'cat "a"', matches: true },
-  // A hook's `if` holds for a command it cannot split, as in Claude Code.
-  { rule: 'rm *', value: 'echo $(date)', matches: false, hook: true },
+  // Substitutions, as in the table of code.claude.com/docs/en/hooks: a rule that
+  // is only a command's name looks inside them.
+  { rule: 'rm *', value: 'echo $(date)', matches: false },
+  { rule: 'rm *', value: 'echo "$(date)"', matches: false },
+  { rule: 'rm *', value: 'echo "$(rm a)"', matches: true },
+  { rule: 'rm *', value: 'echo `rm a`', matches: true },
+  { rule: 'rm *', value: 'echo $(echo $(rm a))', matches: true },
+  { rule: 'rm *', value: 'rm $(cat list)', matches: true },
+  { rule: 'rm *', value: 'echo $NAME', matches: false },
+  { rule: 'rm:*', value: 'echo $(date)', matches: false },
+  // A hook's `if` that says more than the name holds for a command with one.
+  { rule: 'git push *', value: 'echo $(date)', matches: false, hook: true },
+  { rule: 'git push *', value: 'echo $NAME', matches: false, hook: true },
+  { rule: 'git push *', value: 'echo a', matches: false },
   // A deny rule also looks inside programs that run another command.
   { rule: 'rm *', value: 'sudo rm a', matches: true, hook: false },
   { rule: 'rm *', value: '/bin/rm a', matches: true, hook: false },
@@ -97,7 +109,8 @@ export const PATH_RULE_EXAMPLES: RuleExample[] = [
   { rule: 'src/*.ts', value: '/work/src/a/b.ts', matches: false },
   { rule: '**/restricted.txt', value: '/work/a/b/restricted.txt', matches: true },
   { rule: '*.pem', value: '/work/keys/a.pem', matches: true },
-  // A hook's `if` also compares a rule with a leading `*` with the whole path.
+  // A hook's `if` also compares a rule with a leading `*` with the whole path;
+  // a deny rule for every folder is `//**/*.pem`. Both as CLI 2.1.177 answers.
   { rule: '*.pem', value: '/other/a.pem', matches: false, hook: true },
   { rule: '~/private/*', value: '/home/me/private/key', matches: true },
   { rule: '~/private/*', value: '/work/private/key', matches: false },
