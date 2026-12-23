@@ -75,21 +75,40 @@ async function reopen(
   return { client, session: opened.sessionId }
 }
 
+/** The pictures in Claude's own transcript. Its API takes them from the user
+ *  only, and never as a `data:` address. */
+async function picturesOfClaude(sessionId: string): Promise<{ user: number; refused: number }> {
+  const { getSession } = await import('./session-core')
+  const { activeSegment, readManifest } = await import('../conversation/manifest')
+  const { nativeTranscriptPath } = await import('../conversation/conversation')
+  const own = nativeTranscriptPath(activeSegment(readManifest(getSession(sessionId)!.conversation!.dir)!))!
+  const rows = fs.readFileSync(own, 'utf8').trim().split('\n')
+  const pictures = rows.filter((row) => row.includes('"type":"image"'))
+  const taken = pictures.filter((row) => JSON.parse(row).type === 'user' && !row.includes('"url":"data:'))
+  return { user: taken.length, refused: pictures.length - taken.length }
+}
+
 it.each(PAIRS)(
   '%s joins before the first message to a chat that was on %s',
   async (next, last) => {
     const tag = `LOST${next.slice(0, 2)}${last.slice(0, 2)}`.toUpperCase()
     const { id, log } = await lostList(next, last, tag, 'file')
-    // The repair of a Claude transcript would rewrite this row.
+    // Earlier ChatGPT rows keep a picture so, and the repair of a Claude transcript would rewrite them.
     const url = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUg=='
-    const picture = [{ type: 'image', source: { type: 'url', url } }]
-    const row = { type: 'user', uuid: `picture-${tag}`, parentUuid: null, message: { role: 'user', content: picture } }
-    fs.appendFileSync(log, `${JSON.stringify(row)}\n`)
+    const picture = (role: 'user' | 'assistant') => ({
+      type: role,
+      uuid: `${role}-picture-${tag}`,
+      parentUuid: null,
+      engine: 'codex',
+      message: { role, content: [{ type: 'image', source: { type: 'url', url } }] },
+    })
+    fs.appendFileSync(log, `${JSON.stringify(picture('user'))}\n${JSON.stringify(picture('assistant'))}\n`)
     const before = fs.readFileSync(log, 'utf8')
     const { client } = await reopen(id, last, true)
     const session = await switchTo(client, next)
     await knows(client, next, session, `${tag}-ONE`)
     await knows(client, next, session, `${tag}-TWO`)
+    if (next === 'claude') expect(await picturesOfClaude(session)).toEqual({ user: 2, refused: 0 })
     await end(client)
     // Nothing was written into the conversation again or taken from it.
     const after = fs.readFileSync(log, 'utf8')
