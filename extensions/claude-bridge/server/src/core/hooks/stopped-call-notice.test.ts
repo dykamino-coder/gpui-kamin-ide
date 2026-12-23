@@ -4,10 +4,10 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PtySession } from '../types/pty'
 import { antigravityUserHooks, registerAntigravityHooks } from './antigravity-hooks'
-import { noticeClientStoppedCall } from './bridge-hook-run'
 import { codexToolCall, registerCodexToolHooks } from './codex-tool-hooks'
 import { clearHookNotices, hookNoticeEntries } from './hook-notices'
 import { clearSession, listSession, registerSessionHooks } from './registry'
+import { noticeClientStoppedCall } from './stopped-call-notice'
 
 /** A tool hook that gave no decision keeps the call from going through; the chat has to say which hook, and how it ended. */
 

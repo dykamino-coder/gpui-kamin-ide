@@ -13,7 +13,8 @@ import { queueHookNotices, flushHookNotices } from './hook-notices'
 import { peekInstructionUpdate } from '../pty/instruction-note'
 import { antigravityTurnEnd, stopFailureInput, type TurnEndHook } from './turn-end'
 import { observeAntigravitySubagents } from './antigravity-subagent-hooks'
-import { basePayload, noticeStoppedCall } from './bridge-hook-run'
+import { basePayload } from './bridge-hook-run'
+import { noticeStoppedCall } from './stopped-call-notice'
 import { typedPrompt } from './hook-context'
 import { parseHookDecision } from '@kamin/bridge-contracts/hook-decision'
 import { ranForCall, withClientGaps } from './client-post-hooks'
@@ -278,7 +279,6 @@ export async function antigravityUserHooks(
     if (event === 'SessionStart') reportMissingStartupFile(session, hook, result)
     const decision = parseHookDecision(event, result) // the shared reading; what follows is agy's adapter
     if (decision.failed && toolEvent) noticeStoppedCall(session, hook, result)
-    const data = output(result)
     const blocked = decision.verdict === 'deny'
     const reason = decision.reason ?? (result.stderr || 'Hook blocked')
     if (event === 'PreToolUse') {
@@ -306,7 +306,7 @@ export async function antigravityUserHooks(
       (event === 'SessionStart' || event === 'UserPromptSubmit') &&
       result.exitCode === 0 &&
       result.stdout.trim() &&
-      Object.keys(data).length === 0
+      Object.keys(output(result)).length === 0
     )
       contexts.push(result.stdout)
     const updated = decision.updatedOutput

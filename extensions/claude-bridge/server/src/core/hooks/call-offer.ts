@@ -4,10 +4,11 @@
 // offer reaches the session core (hook payloads, permissions).
 import type { PostHookCall } from '@kamin/bridge-contracts/hook-decision'
 import type { PtySession } from '../types/pty'
-import { basePayload, resultNeedsHook } from './bridge-hook-run'
+import { basePayload } from './bridge-hook-run'
 import { relayCondition } from './hook-condition'
 import { offerTaskPermission, permissionOffer } from './permission-request'
 import { listSession, registeredBy } from './registry'
+import { resultNeedsHook } from './stopped-call-notice'
 import { claimOnce, clientHookOperations } from './client-post-hooks'
 import { BRIDGE_TOOL_PREFIX, matcherAccepts, matcherForCli } from './tool-names'
 
