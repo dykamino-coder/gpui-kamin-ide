@@ -9,6 +9,12 @@ export const ANTIGRAVITY_START_UNFINISHED =
   'Antigravity did not finish starting (it stayed authenticating). Try again in a moment; ' +
   'if it repeats, ask an administrator to check the Antigravity sign-in on this Bridge server.'
 
+/** What a chat is told when agy showed a sign-in link and could not check the
+ *  account, as without a connection to Google. The account's state stays. */
+export const ANTIGRAVITY_SIGN_IN_UNVERIFIED =
+  'Antigravity could not check its sign-in with Google, so this chat was stopped. Try again in a moment; ' +
+  'if it repeats, ask an administrator to check the connection of this Bridge server to Google.'
+
 /** What the sender of a held message is told when agy never showed its prompt
  *  and asked nothing Bridge could read: its setup on the server is unfinished. */
 export const ANTIGRAVITY_SETUP_UNFINISHED =

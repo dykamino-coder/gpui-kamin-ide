@@ -35,6 +35,7 @@ export const SESSION_PROTOCOLS = {
   // admits (session-wire-version.ts) agrees on exactly this number.
   wire: WIRE.session,
   sessionEndProtocol: 1,
+  consoleReplay: 1,
   submissionWire: SUBMISSION_WIRE,
   [CLIENT_ELICITATION_FEATURE]: CLIENT_ELICITATION_VERSION,
   [CLIENT_ELICITATION_RECONNECT]: true,

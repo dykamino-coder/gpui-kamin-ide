@@ -118,6 +118,17 @@ cef::wrap_request_handler! {
         incarnation: u64,
     }
     impl RequestHandler {
+        fn on_open_urlfrom_tab(
+            &self,
+            _browser: Option<&mut Browser>,
+            _frame: Option<&mut Frame>,
+            target_url: Option<&CefString>,
+            _target_disposition: WindowOpenDisposition,
+            user_gesture: ::std::os::raw::c_int,
+        ) -> ::std::os::raw::c_int {
+            let url = target_url.map(|url| url.to_string()).unwrap_or_default();
+            super::links::open_beside(&self.id, &url, user_gesture != 0) as i32
+        }
         /// Renderer этого вью умер (падение, OOM, убит системой).
         ///
         /// Сам ребёнок в этот момент записать о себе уже ничего не может —
@@ -169,6 +180,29 @@ cef::wrap_life_span_handler! {
                 }
             }
 
+        }
+
+        /// Новое окно не создаём никогда: адрес решает `links`.
+        fn on_before_popup(
+            &self,
+            _browser: Option<&mut Browser>,
+            _frame: Option<&mut Frame>,
+            _popup_id: ::std::os::raw::c_int,
+            target_url: Option<&CefString>,
+            _target_frame_name: Option<&CefString>,
+            _target_disposition: WindowOpenDisposition,
+            user_gesture: ::std::os::raw::c_int,
+            _popup_features: Option<&PopupFeatures>,
+            _window_info: Option<&mut WindowInfo>,
+            _client: Option<&mut Option<Client>>,
+            _settings: Option<&mut BrowserSettings>,
+            _extra_info: Option<&mut Option<DictionaryValue>>,
+            _no_javascript_access: Option<&mut ::std::os::raw::c_int>,
+        ) -> ::std::os::raw::c_int {
+            if let Some(url) = target_url {
+                super::links::open_popup(&self.id, &url.to_string(), user_gesture != 0);
+            }
+            1
         }
 
         /// CEF закрыл браузер: выход ждёт последнего.

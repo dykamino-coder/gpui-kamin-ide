@@ -337,9 +337,6 @@ export function deliverText(
   )
 }
 
-/**
- * Resize PTY terminal.
- */
 export function resizeSessionTerminal(session: PtySession, cols: number, rows: number): void {
   if (session.state !== 'running') return
   session.pty.resize(Math.max(1, cols), Math.max(1, rows))
@@ -373,6 +370,7 @@ export function attachStartupAutoResponder(session: PtySession): void {
 export function attachOutputDebounce(session: PtySession): void {
   session.outputDebounce?.dispose()
   let disposed = false
+  let held = false
   let outputBuffer = ''
   let trailTimer: ReturnType<typeof setTimeout> | null = null
   let maxTimer: ReturnType<typeof setTimeout> | null = null
@@ -410,14 +408,10 @@ export function attachOutputDebounce(session: PtySession): void {
   }
 
   function flush() {
-    if (trailTimer) {
-      clearTimeout(trailTimer)
-      trailTimer = null
-    }
-    if (maxTimer) {
-      clearTimeout(maxTimer)
-      maxTimer = null
-    }
+    if (trailTimer) clearTimeout(trailTimer)
+    if (maxTimer) clearTimeout(maxTimer)
+    trailTimer = maxTimer = null
+    if (held) return
     const batch = outputBuffer
     outputBuffer = ''
     if (batch && !session.detachedAt && !disposed) {
@@ -437,6 +431,11 @@ export function attachOutputDebounce(session: PtySession): void {
 
   session.outputDebounce = {
     reset,
+    hold(on: boolean) {
+      held = on
+      if (!on) flush()
+    },
+    unsent: () => outputBuffer.length,
     taken(total: unknown) {
       if (!disposed && flowWs === session.ws) flow?.noteTaken(total)
     },
@@ -455,11 +454,7 @@ export function attachOutputDebounce(session: PtySession): void {
       sessionCliControl(session)?.output()
       sessionCliControl(session)?.parser.feed(data)
 
-      // Capture Anthropic API retry errors from the output stream — they
-      // surface in CLI's terminal output well before any JSONL entry, so
-      // intercepting here gives near-realtime error counts. We strip ANSI
-      // and run the regex only when the chunk actually mentions
-      // "anthropic" — typical chat streams skip the work entirely.
+      // API retry errors show in the console well before any JSONL entry.
       if (data.includes('anthropic.com')) {
         const plain = data.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, '')
 
