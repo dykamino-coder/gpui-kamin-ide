@@ -4,7 +4,7 @@ import { engineOrLegacy } from '../engine/engines'
 import { engineDriver } from './engine-drivers'
 import { flushedPristineTranscript } from './claude-permissions'
 import { ConversationAlreadyOwnedError } from './session-conversation-owner'
-import { continueFrom } from './session-history-preview'
+import { continueFrom, type HistoryPreview } from './session-history-preview'
 import { createSession, findSessionByConversation } from './session-manager'
 import { getSessionTitleState } from './session-title'
 import { publishSessionTitle } from './session-io'
@@ -28,7 +28,14 @@ export type SleepingChat = Pick<
   | 'registeredResources'
   | 'registeredResourceTemplates'
   | 'registeredPrompts'
-> & { history?: SessionConfig['history']; title?: ReturnType<typeof getSessionTitleState> }
+> & {
+  history?: SessionConfig['history']
+  title?: ReturnType<typeof getSessionTitleState>
+  /** Opened to be read, never started: its first start is the resume in
+   *  `launchConfig`, once `ready` has completed it (hook upload, shown
+   *  history). Until then older pages come from `reader`, not from an engine. */
+  unstarted?: { ready(): Promise<void>; reader(): HistoryPreview['reader']; root?: string }
+}
 
 export function sleepingChat(s: PtySession): SleepingChat {
   return {
@@ -73,6 +80,11 @@ export async function wakeConversationSession(
     const live = id && findSessionByConversation(old.tokenId, id)
     if (live) return { session: live, reused: true }
   }
+  if (old.unstarted) {
+    await old.unstarted.ready()
+    const resume = { ...launch, cols, rows, carryRegistrations: old }
+    return ownedOrCreated(() => createSession(ws, user, old.tokenId, resume, signal))
+  }
   // Engines can name an empty chat before writing its transcript.
   const nativeId =
     old.cliConversationId &&
@@ -86,7 +98,7 @@ export async function wakeConversationSession(
     (launch.pristineClaudeId && flushedPristineTranscript(old.settingsDir, launch.pristineClaudeId)
       ? launch.pristineClaudeId
       : undefined)
-  try {
+  return ownedOrCreated(async () => {
     const session = await createSession(
       ws,
       user,
@@ -114,7 +126,13 @@ export async function wakeConversationSession(
     // The cursor skips previously delivered title rows; the bounded cache may
     // also have evicted this chat, or its CLI may not have named it yet.
     if (old.title) publishSessionTitle(session, old.title.title, old.title.source)
-    return { session, reused: false }
+    return session
+  })
+}
+
+async function ownedOrCreated(create: () => Promise<PtySession>): Promise<{ session: PtySession; reused: boolean }> {
+  try {
+    return { session: await create(), reused: false }
   } catch (error) {
     if (error instanceof ConversationAlreadyOwnedError) return { session: error.session, reused: true }
     throw error
