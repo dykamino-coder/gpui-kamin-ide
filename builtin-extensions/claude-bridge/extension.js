@@ -65023,7 +65023,7 @@ function assertSeen(pluginId, seen, now) {
 async function getHookApprovalReviewMarker(pluginId, seen) {
   const plugin = (await listEnabledInstalledPlugins()).find((candidate) => candidate.key === pluginId);
   const hooks = plugin ? (await collectHookApprovalEntries(pluginId, plugin.installPath)).hooks.map((hook) => hook.hash) : [];
-  if (seen) assertSeen(pluginId, seen.hooks, hooks);
+  if (seen?.hooks) assertSeen(pluginId, seen.hooks, hooks);
   return plugin ? hookReviewMarker(hooks) : null;
 }
 function reviewedHashes(pluginId, stored, hashes, seen) {
