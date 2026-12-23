@@ -63,13 +63,13 @@ fn a_held_button_keeps_the_page_until_it_is_released() {
 }
 
 #[test]
-fn leaving_the_window_is_reported_once_and_only_after_it_was_entered() {
+fn leaving_the_window_after_a_single_move_is_reported_once() {
     let mut p = Pointer::new();
+    assert_eq!(p.window_left(), None);
     p.moved("a", at(1), Instant::now());
-    assert_eq!(p.window_hover(false), None);
-    assert_eq!(p.window_hover(true), None);
-    assert_eq!(p.window_hover(false).as_deref(), Some("a"));
-    assert_eq!(p.window_hover(false), None);
+    let page = p.window_left().unwrap();
+    assert_eq!(p.leave(&page), Some(at(1)));
+    assert_eq!(p.window_left(), None);
 }
 
 #[test]

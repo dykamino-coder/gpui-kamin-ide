@@ -85,9 +85,11 @@ fn released(
 /// Слушать мышь всего окна для страницы `id`. Зовётся из отрисовки: слушатели
 /// GPUI живут один кадр.
 pub(super) fn track(id: String, hitbox: Hitbox, window: &mut gpui::Window) {
-    let outside = pointer().window_hover(window.is_window_hovered());
-    if let Some(view) = outside {
-        left(&view);
+    if !window.is_window_hovered() {
+        let outside = pointer().window_left();
+        if let Some(view) = outside {
+            left(&view);
+        }
     }
     window.on_mouse_event({
         let (id, hitbox) = (id.clone(), hitbox.clone());

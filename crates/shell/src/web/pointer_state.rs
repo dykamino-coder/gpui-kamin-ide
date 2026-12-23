@@ -51,7 +51,6 @@ pub(super) struct Pointer {
     serial: u64,
     sent_at: Option<Instant>,
     held: Vec<(String, MouseButton)>,
-    window_hovered: bool,
 }
 
 impl Pointer {
@@ -63,7 +62,6 @@ impl Pointer {
             serial: 0,
             sent_at: None,
             held: Vec::new(),
-            window_hovered: false,
         }
     }
 
@@ -144,9 +142,10 @@ impl Pointer {
     }
 
     /// Курсор вышел за край окна: движения об этом не будет.
-    pub(super) fn window_hover(&mut self, hovered: bool) -> Option<String> {
-        let left = std::mem::replace(&mut self.window_hovered, hovered) && !hovered;
-        left.then(|| self.over.as_ref().map(|(view, _)| view.clone()))?
+    /// Кадра между входом и уходом могло не быть, поэтому важно только то,
+    /// что страница ещё считает курсор своим.
+    pub(super) fn window_left(&self) -> Option<String> {
+        self.over.as_ref().map(|(view, _)| view.clone())
     }
 
     pub(super) fn forget(&mut self, id: &str) {
