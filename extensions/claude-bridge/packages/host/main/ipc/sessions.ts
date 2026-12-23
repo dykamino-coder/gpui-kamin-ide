@@ -339,7 +339,7 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
       if (cwd) resumeConfig.cwd = cwd
       resumeConfig.sessionLabel ??= ctx.configStore.getSavedSessions()
         .find((session) => session.conversationId === config.conversationId)?.label
-      return manager.resumeSession(resumeConfig, id ? { id } : {})
+      return manager.resumeSession(resumeConfig, id ? { id, toRead: true } : { toRead: true })
     },
   )
 

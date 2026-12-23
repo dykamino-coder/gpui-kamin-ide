@@ -61,6 +61,12 @@ export function isStep(entry: JsonlEntryData): boolean {
   return !staysOut(entry)
 }
 
+/** What the fold counts as a system event (service-counts.ts), whatever record
+ *  type the engine stored it in: the same classifier decides both. */
+export function isSystemRow(entry: JsonlEntryData): boolean {
+  return entry.type !== 'tool_group' && conversationRecordKind(entry) === 'system'
+}
+
 /** A row of the model's thinking only: no text for the reader, no tool call. */
 export function isThinkingOnly(entry: JsonlEntryData): boolean {
   if (entry.type !== 'assistant') return false

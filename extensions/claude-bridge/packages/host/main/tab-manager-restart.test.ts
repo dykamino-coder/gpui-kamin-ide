@@ -27,6 +27,7 @@ class Server {
       const frame = JSON.parse(String(raw))
       if (frame.type === 'session:ping') return void socket.send(JSON.stringify({ type: 'session:pong' }))
       if (frame.type === 'session:submitText') return void this.sent.push([[...this.running, ...this.opened].find(([, held]) => held === socket)![0], frame.data])
+      if (frame.type === 'session:end') return void socket.send(JSON.stringify({ type: 'session:handoff', sessionId: `${[...this.opened].find(([, held]) => held === socket)?.[0]}-asleep`, transferable: [] }))
       if (frame.type !== 'session:resume') return
       const id = frame.conversationId as string
       if (lazy && frame.startAsleep && !this.running.has(id)) {
@@ -172,4 +173,18 @@ it('starts the engine at once when the user acts before the opened chat is conne
   await expect.poll(() => [...server.started].sort(), { timeout: 5_000 }).toEqual(['chat-0', 'chat-1', 'chat-3'])
   await expect.poll(() => server.sent, { timeout: 5_000 }).toEqual([['chat-0', 'written at once']])
   expect(server.asleep).toEqual([])
+}, 30_000)
+
+it('asks for no engine when stored chats without a tab are opened, and starts one the user reconnects', async () => {
+  await open(1)
+  const stored = (conversationId: string) => ({ serverUrl: `http://127.0.0.1:${server.port}`, token: 'synthetic', cwd: '/synthetic', conversationId }) as ConnectionConfig & { conversationId: string }
+  for (const id of ['stored-1', 'stored-2']) tabs.resumeSession(stored(id), { toRead: true })
+  // A tab kept from before: connected by the first switch to it.
+  tabs.switchTab(tabs.resumeSession(stored('stored-3'), { background: true, toRead: true }))
+  await expect.poll(() => tabs.listTabs().every(up), { timeout: 10_000 }).toBe(true)
+  expect(server.started).toEqual(['chat-0'])
+  expect([...server.asleep].sort()).toEqual(['stored-1', 'stored-2', 'stored-3'])
+
+  tabs.reconnectTab(info('stored-2').id)
+  await expect.poll(() => server.started, { timeout: 10_000 }).toEqual(['chat-0', 'stored-2'])
 }, 30_000)

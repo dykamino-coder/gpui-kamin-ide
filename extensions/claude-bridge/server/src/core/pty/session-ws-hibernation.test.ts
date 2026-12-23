@@ -296,7 +296,7 @@ describe('idle hibernation on the session socket', () => {
     await vi.advanceTimersByTimeAsync(0)
     expect(h.acquire).toHaveBeenLastCalledWith({ urgent: false })
     // Another non-user frame while it boots does not jump the queue.
-    const other = socket.message({ type: 'jsonl:segment-request', start: 0, end: 1 })
+    const other = socket.message({ type: 'mcp:cancel-hook' as never })
     await vi.advanceTimersByTimeAsync(0)
     expect(h.promote).not.toHaveBeenCalled()
     const typed = socket.message({ type: 'session:submitText', data: 'go', submissionId: 'u-1' })
@@ -306,6 +306,15 @@ describe('idle hibernation on the session socket', () => {
     await Promise.all([sync, other, typed])
     expect(h.create).toHaveBeenCalledTimes(2)
     expect(h.submit).toHaveBeenCalledWith('s-new', 'go', 'u-1', undefined)
+  })
+
+  it('reads pages and downloads from the file of a sleeping chat', async () => {
+    await asleepChat()
+    await socket.message({ type: 'jsonl:segment-request', fromTs: '', toTs: '', paged: true })
+    await socket.message({ type: 'jsonl:download-request', transferId: 't-1' })
+    expect(h.create).toHaveBeenCalledTimes(1)
+    expect(sent(socket).filter((f) => f.type === 'jsonl:segment-response')).toHaveLength(1)
+    expect(sent(socket).filter((f) => f.type === 'jsonl:download-response')).toHaveLength(1)
   })
 
   it('does not wake for focus reports of the client terminal', async () => {

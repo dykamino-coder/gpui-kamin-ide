@@ -9,6 +9,7 @@
 import type WS from 'ws'
 import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import { JsonlWatcher } from './jsonl-watcher'
+import type { TranscriptReader } from './transcript-reader'
 import { sendToClient, socketWritable, trySendToClient } from './session-io'
 import { transcriptFrames } from './session-jsonl-wiring'
 import type { SessionConfig } from '../types/pty'
@@ -19,7 +20,7 @@ export interface HistoryPreview {
   /** Settles when the history page is out (or there is none); never rejects. */
   done: Promise<void>
   /** Reads further pages of the shown transcript, also after `stop`. */
-  reader?: Pick<JsonlWatcher, 'getFilePath' | 'segmentRange'>
+  reader?: TranscriptReader
   /** The history the session's watcher continues from, once `done`. */
   continuation(): History | undefined
   stop(): void

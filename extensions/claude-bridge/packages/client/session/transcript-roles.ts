@@ -31,6 +31,7 @@ export interface TranscriptUserRow {
   isCompactSummary?: boolean
   isVisibleInTranscriptOnly?: boolean
   agentId?: unknown
+  subagentId?: unknown
   origin?: unknown
   message?: { content?: unknown }
 }
@@ -63,10 +64,16 @@ export function isPeerMessage(entry: TranscriptUserRow): boolean {
   return entry.type === 'user' && isPeerEnvelope(userText(entry.message?.content))
 }
 
+/** Only the row's own origin matters. An Agent tool result can name a
+ * child inside its payload while still belonging to the main chat. */
+export function isSubagentRecord(row: Pick<TranscriptUserRow, 'isSidechain' | 'agentId' | 'subagentId'>): boolean {
+  return !!(row.isSidechain || row.agentId || row.subagentId)
+}
+
 /** The user's own input in the main chat. */
 export function isMainChatUserEntry(entry: TranscriptUserRow): boolean {
   if (entry.type !== 'user' || entry.isMeta || entry.isCompactSummary || entry.isVisibleInTranscriptOnly) return false
-  if (entry.isSidechain || entry.agentId) return false
+  if (isSubagentRecord(entry)) return false
   const origin = entry.origin as { kind?: unknown; asUser?: unknown } | null | undefined
   // A prompt a channel submits on the user's behalf (the Bridge's own, written
   // as { kind: 'plugin', asUser: true }) is the user's prompt.

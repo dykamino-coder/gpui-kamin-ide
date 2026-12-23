@@ -58438,6 +58438,7 @@ var SessionTab = class {
   }
   /** Manual reconnect: a live session first hands off its queued messages. */
   reconnect() {
+    this.openToRead = false;
     this.core.reconnect();
   }
   /** End the session for good, handing its queue to the next one first. */
@@ -60599,7 +60600,10 @@ var TabManager = class {
       model: config.model,
       effort: opts.restored?.effort ?? config.effort
     };
-    if (resume) rememberResume(tab, resume.conversationId);
+    if (resume) {
+      rememberResume(tab, resume.conversationId);
+      connection.openToRead = !!opts.toRead;
+    }
     this.registerTab(tab, opts);
     emitPageEvent(this.window.webContents, "tab:created", this.getTabInfo(tab));
     if (!opts.background) this.emitSwitched(tabId);
@@ -61669,7 +61673,7 @@ function registerSessionsIPC(ctx) {
       const cwd = config.cwd || ctx.getUserCwd();
       if (cwd) resumeConfig.cwd = cwd;
       resumeConfig.sessionLabel ??= ctx.configStore.getSavedSessions().find((session) => session.conversationId === config.conversationId)?.label;
-      return manager.resumeSession(resumeConfig, id ? { id } : {});
+      return manager.resumeSession(resumeConfig, id ? { id, toRead: true } : { toRead: true });
     }
   );
   ipcMain.handle("session:get-saved", () => {
@@ -73153,6 +73157,7 @@ var NativeRespawnState = class {
         {
           background: true,
           dormant: tab.dormant === true,
+          toRead: tab.id !== saved.activeTabId,
           restored: { id: tab.id, label: tab.label, createdAt: tab.createdAt }
         }
       );
@@ -73656,7 +73661,7 @@ var SessionsBridge = class {
       if (!draft2?.engine) this.pendingChoice = null;
       record6 = { ...record6, ...choice };
     }
-    const tabId = openSessionRecord(tm, { serverUrl: cfg.serverUrl, token: cfg.token }, record6);
+    const tabId = openSessionRecord(tm, { serverUrl: cfg.serverUrl, token: cfg.token }, record6, { toRead: userOpened });
     const reused = this.tabToKamin.has(tabId);
     if (reused) this.forgetTab(tabId, true);
     this.bind(s.id, tabId);
