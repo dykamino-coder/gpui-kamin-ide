@@ -14,7 +14,7 @@ export {
 import { sessionCliControl } from './session-cli-control'
 import { sendToClient } from './session-io'
 import { activeSegment, loadManifest } from '../conversation/manifest'
-import { nativeTranscriptPath, slugDirOf } from '../conversation/conversation'
+import { nativeTranscriptPath, slugDirOf, transcriptIdOf } from '../conversation/native-paths'
 import type { HookInputPayload } from '../hooks/types'
 import { modeChangeIdle } from './permission-modes'
 import { engineDriver } from './engine-drivers'
@@ -168,7 +168,7 @@ export function pristineClaudeChatId(session: PtySession): string | undefined {
   try {
     // The JSONL watcher discovers files asynchronously. A native log already
     // on disk rules out a fresh restart, even before its first WS event.
-    if (fs.readdirSync(slugDirOf(session.settingsDir)).some((name) => name.endsWith('.jsonl'))) return
+    if (fs.readdirSync(slugDirOf(session.settingsDir)).some((name) => transcriptIdOf(name))) return
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return
   }
