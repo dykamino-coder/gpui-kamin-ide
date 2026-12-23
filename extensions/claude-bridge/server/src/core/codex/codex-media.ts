@@ -2,9 +2,10 @@
 // Claude's and Antigravity's journals do, never a reference the page resolves.
 //
 // Codex names an image three ways (app-server UserInput / tool output): inline
-// `data:` (kept as is), a file on this server (`localImage {path}`, read into
-// the entry: the page cannot open a server path and showed a chip with the
-// path), or a remote URL. A remote picture is fetched by the server before the
+// `data:` (written as base64, as every other journal does: Claude's API refuses
+// a `data:` URL as an image address), a file on this server (`localImage
+// {path}`, read into the entry: the page cannot open a server path and showed a
+// chip with the path), or a remote URL. A remote picture is fetched by the server before the
 // entry is written (inlineRemoteImages, the same read Antigravity's journal
 // uses: conversation/remote-media.ts); the page never loads one itself.
 import fs from 'node:fs'
@@ -12,7 +13,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { AgentEvent, AgentToolOutput } from '@kamin/bridge-contracts/agent-events'
 import type { ContentBlock } from '@kamin/bridge-contracts/jsonl-types'
-import { imageMime } from '../conversation/media'
+import { imageMime, inlineMedia } from '../conversation/media'
 import { remoteMedia } from '../conversation/remote-media'
 
 /** Larger pictures stay out of the journal (each entry is sent to the page). */
@@ -33,7 +34,12 @@ function serverFile(url: string): string | undefined {
 
 /** The journal block of one Codex image. */
 export function codexImageBlock(url: string): ContentBlock {
-  if (url.startsWith('data:')) return { type: 'image', source: { type: 'url', url } } as unknown as ContentBlock
+  if (/^data:/i.test(url)) {
+    const source = inlineMedia(url)
+    return source
+      ? { type: 'image', source }
+      : { type: 'text', text: '[Image unavailable: its inline data cannot be read]' }
+  }
   const file = serverFile(url)
   if (file) {
     try {
