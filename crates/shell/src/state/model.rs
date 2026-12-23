@@ -239,6 +239,7 @@ pub struct RootView {
     /// `onFocus → select()` адресной строки уже отработал для ТЕКУЩЕГО фокуса
     /// (`BrowserPane.tsx:96`); сбрасывается, когда фокус ушёл.
     pub browser_addr_selected: bool,
+    pub(crate) page_address: crate::state::browser_address::PageAddress,
     /// Оверлеи поиска: Quick Open, Find in Files, Go to Symbol.
     pub sov: crate::state::model_search::SearchOverlays,
     /// Состояние интерактивных семплов Design-панели.
