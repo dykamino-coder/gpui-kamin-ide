@@ -102,6 +102,19 @@ describe('INC-2026-0070: reverseSlugToPath keeps the real token directory', () =
     expect(await helpers.findOrRecreateSettingsDir(CONV, TOKEN)).toBe(settingsDir)
     expect(fs.readdirSync(SESSIONS_BASE)).toEqual([tokenDir])
   })
+
+  it.each([0, 1])('of two folders with one slug opens the one with the list of engines (%i)', async (holding) => {
+    await freshHelpers()
+    const { SESSIONS_BASE } = await import('./session-paths')
+    const twins = [TOKEN, TOKEN.replace(/-/g, '_')].map((token) => path.join(SESSIONS_BASE, `${token}-C_x`, SESSION))
+    for (const dir of twins) fs.mkdirSync(dir, { recursive: true })
+    const slug = computeProjectSlug(twins[0]!)
+    expect(computeProjectSlug(twins[1]!)).toBe(slug)
+    const owner = await projectOwner(SESSIONS_BASE, TOKEN)
+    expect(twins).toContain(await owner.settingsDir(slug))
+    fs.writeFileSync(path.join(twins[holding]!, 'conversation.json'), '{}')
+    expect(await owner.settingsDir(slug)).toBe(twins[holding])
+  })
 })
 
 describe('independent Antigravity conversations stay resumable', () => {
