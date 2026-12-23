@@ -102,20 +102,20 @@ describe('INC-2026-0070 conversation identity across reconnects', () => {
       const stamp = { sessionId: 'live', conversationId: B, revision: 2 }
       internal.dispatchMessage({ type: 'jsonl:entries', entries: [a], sessionId: 'live', conversationId: A, revision: 1 })
       internal.dispatchMessage({ type: 'jsonl:status', status: 'watching', replayComplete: true, fileHead: 'head-a', sessionId: 'live', conversationId: A, revision: 1 })
-      const mirrorA = internal.mirror as TranscriptMirror
+      const mirrorA = internal.history.mirror as TranscriptMirror
       mirrors.push(mirrorA)
       if (reset) internal.dispatchMessage({ type: 'jsonl:status', status: 'watching', compacted: true, ...stamp })
       internal.dispatchMessage({ type: 'jsonl:entries', entries: [b], ...stamp })
       internal.dispatchMessage({ type: 'jsonl:status', status: 'watching', replayComplete: true, fileHead: 'head-b', ...stamp })
       expect(m.getConversationId()).toBe(A)
-      expect(internal.cachedJsonlEntries).toEqual([a])
+      expect(internal.history.cachedJsonlEntries).toEqual([a])
       internal.dispatchMessage({ type: 'session:conversation-id', ...stamp })
       expect(m.getConversationId()).toBe(B)
-      expect(internal.cachedJsonlEntries).toEqual([b])
+      expect(internal.history.cachedJsonlEntries).toEqual([b])
       internal.dispatchMessage({ type: 'jsonl:status', status: 'watching', compacted: true, sessionId: 'live', conversationId: A, revision: 1 })
       internal.dispatchMessage({ type: 'jsonl:entries', entries: [a], sessionId: 'live', conversationId: A, revision: 1 })
-      expect(internal.cachedJsonlEntries).toEqual([b])
-      mirrors.push(internal.mirror)
+      expect(internal.history.cachedJsonlEntries).toEqual([b])
+      mirrors.push(internal.history.mirror)
       for (const mirror of mirrors) {
         await (mirror as any).queue
         await mirror.close()
@@ -153,10 +153,10 @@ describe('INC-2026-0070 conversation identity across reconnects', () => {
     const { m, internal, frames } = manager(A)
     internal.dispatchMessage({ type: 'session:created', sessionId: 'live' })
     internal.dispatchMessage({ type: 'session:conversation-id', sessionId: 'live', conversationId: B, revision: 2 })
-    const cache = internal.cachedJsonlEntries
+    const cache = internal.history.cachedJsonlEntries
     internal.dispatchMessage({ type: 'session:conversation-id', sessionId: 'live', conversationId: B, revision: 2 })
     expect(adopted).toEqual([['tab', B]])
-    expect(internal.cachedJsonlEntries).toBe(cache)
+    expect(internal.history.cachedJsonlEntries).toBe(cache)
     expect(frames.filter((f) => f.type === 'session:conversation-id-ack')).toHaveLength(2)
     // An engine switch that publishes the old conversation while preparing the target.
     internal.dispatchMessage({ type: 'session:conversation-id', sessionId: 'live', conversationId: A, revision: 2 })

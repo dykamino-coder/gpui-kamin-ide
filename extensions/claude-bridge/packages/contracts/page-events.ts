@@ -68,6 +68,7 @@ export const EVENT = {
   onSavedSessionsChanged: 'saved-sessions:changed',
   onPluginHooksAwaitingApproval: 'plugin-hooks:awaiting-approval',
   onPluginHooksReviewed: 'plugin-hooks:reviewed',
+  onPluginCompatibilityChanged: 'plugins:compatibility-changed',
   onPluginsBrowseProgress: 'plugins:browse-progress',
   onMarketplaceUpdated: 'marketplaces:updated',
   onMonitorError: 'monitor:error',

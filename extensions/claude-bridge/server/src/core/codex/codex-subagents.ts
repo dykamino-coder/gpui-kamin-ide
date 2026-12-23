@@ -170,7 +170,9 @@ export class CodexSubagents {
     await Promise.all(
       [...this.children].map(([threadId, child]) =>
         child.activeTurnId
-          ? this.host.rpc.request('turn/interrupt', { threadId, turnId: child.activeTurnId }).catch(() => undefined)
+          ? this.host.rpc
+              .request('turn/interrupt', { threadId, turnId: child.activeTurnId })
+              .catch((error) => warnLog('Interrupting a ChatGPT subagent failed', { threadId, err: String(error) }))
           : undefined,
       ),
     )

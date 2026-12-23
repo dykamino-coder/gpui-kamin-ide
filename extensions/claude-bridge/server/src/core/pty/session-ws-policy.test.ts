@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ClientToServerMsg } from '../types/ws'
-import { sleepAction } from './session-ws-policy'
+import { actionInSleep, sleepAction } from './session-ws-policy'
 const expected = {
   'agent:set-default-engine': 'pass',
   'codex:models': 'pass',
@@ -56,4 +56,13 @@ describe('sleep message policy', () => {
     expect(sleepAction('commands:future')).toBe('pass')
     expect(sleepAction('constructor')).toBe('wake')
   })
+})
+
+it('starts a sleeping chat for a changed permission mode, not for the one it was opened with', () => {
+  const chat = { launchConfig: { workspacePermission: 'readOnly' } } as never
+  const mode = (value: string) => ({ type: 'session:workspace-permission', mode: value })
+  expect(actionInSleep(mode('readOnly'), chat, false)).toBe('ignore')
+  expect(actionInSleep(mode('ask'), chat, false)).toBe('wake')
+  // Changed and changed back while the engine starts: the last one must reach it.
+  expect(actionInSleep(mode('readOnly'), chat, true)).toBe('wake')
 })
