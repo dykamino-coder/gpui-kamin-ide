@@ -18,7 +18,7 @@
   {"id":"route:tab:list-changed","status":"supported-in-browser-host","provider":"session-restart","sources":{"workspace/src/runtime.ts":1}},
   {"id":"route:tab:switched","status":"supported-in-browser-host","provider":"session-restart","sources":{"workspace/src/runtime.ts":1}},
   {"id":"route:workspace:file-panel","status":"supported-in-browser-host","provider":"file-panel-control","sources":{"packages/browser-client/src/socket.ts":1}},
-  {"id":"route:workspace:snapshot-end","status":"supported-in-browser-host","provider":"presentation","sources":{"packages/browser-client/src/workspace-sync.ts":1,"webview/src/hooks/useBridgeListeners.ts":1}},
+  {"id":"route:workspace:snapshot-end","status":"supported-in-browser-host","provider":"presentation","sources":{"packages/browser-client/src/workspace-sync.ts":1,"webview/src/hooks/bridge-listeners/workspace.ts":1}},
   {"id":"route:workspace:snapshot-start","status":"supported-in-browser-host","provider":"presentation","sources":{"packages/browser-client/src/workspace-sync.ts":1}},
   {"id":"route:workspace:terminal-removed","status":"supported-in-browser-host","provider":"terminal","requires":["host-terminal"],"sources":{"webview/src/browser/workspace-terminal.ts":1}},
   {"id":"route:workspace:terminal-state","status":"supported-in-browser-host","provider":"terminal","requires":["host-terminal"],"sources":{"webview/src/browser/workspace-terminal.ts":1}},
