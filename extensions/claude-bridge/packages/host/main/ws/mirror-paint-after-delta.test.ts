@@ -39,7 +39,7 @@ beforeEach(async () => {
 })
 afterEach(async () => {
   for (const m of managers.splice(0)) {
-    const mirror = (m as any).mirror
+    const mirror = (m as any).history.mirror
     m.disconnect({ endSession: true })
     await mirror?.queue
     await mirror?.close()
@@ -74,22 +74,22 @@ it('five simultaneous views read and parse one tail, then release it', async () 
 it('never consults a replacement mirror after reading the old cursor', async () => {
   const { m, internal } = reattached()
   await m.getMirrorCursor()
-  const first = internal.mirror
+  const first = internal.history.mirror
   const to = vi.fn()
   const replay = m.replayFromMirror(200, to)
   const replacement = { readTail: vi.fn(async () => [chat('other', 0)]) }
-  internal.mirror = replacement
+  internal.history.mirror = replacement
   try {
     expect(await replay).toBe(0)
     expect(replacement.readTail).not.toHaveBeenCalled()
     expect(to).not.toHaveBeenCalled()
-  } finally { internal.mirror = first }
+  } finally { internal.history.mirror = first }
 })
 
 it('drops both paint and delivery history if the mirror changes during a read', async () => {
   const { m, internal } = reattached()
   await m.getMirrorCursor()
-  const first = internal.mirror
+  const first = internal.history.mirror
   const to = vi.fn()
   let finish!: (rows: unknown[]) => void
   const pending = new Promise<unknown[]>(resolve => { finish = resolve })
@@ -98,19 +98,19 @@ it('drops both paint and delivery history if the mirror changes during a read', 
   const delivery = m.readMirrorTail(200)
   await Promise.resolve()
   expect(first.readTail).toHaveBeenCalledTimes(2)
-  internal.mirror = null
+  internal.history.mirror = null
   try {
     finish([chat('stale', 0)])
     expect(await paint).toBe(0)
     expect(await delivery).toEqual([])
     expect(to).not.toHaveBeenCalled()
-  } finally { internal.mirror = first }
+  } finally { internal.history.mirror = first }
 })
 
 it('separates filters, limits and writes and retries a rejected scan', async () => {
   const { m, internal } = reattached()
   await m.getMirrorCursor()
-  const mirror = internal.mirror
+  const mirror = internal.history.mirror
   const keep = vi.fn(() => true)
   const read = (n = 4) => mirror.readTail(n, keep)
   const [all, last, none] = await Promise.all([read(), read(1), mirror.readTail(4, () => false)])
@@ -131,7 +131,7 @@ it('separates filters, limits and writes and retries a rejected scan', async () 
 it('discards an old tail if compaction resets the file during the scan', async () => {
   const { m, internal } = reattached()
   await m.getMirrorCursor()
-  const mirror = internal.mirror
+  const mirror = internal.history.mirror
   const pending = mirror.readTail(4, () => true)
   await mirror.reset()
   expect(await pending).toEqual([])
@@ -165,7 +165,7 @@ it('counts chat rows before trimming a persisted bookkeeping tail and restores i
     { type: 'cost-state', uuid: 'cost', _pos: 600, _posEnd: 700 },
   ]
   await m.getMirrorCursor()
-  await internal.mirror.append(rows, 'head')
+  await internal.history.mirror.append(rows, 'head')
   const sent: string[] = []
   await m.replayFromMirror(2, (_, _tab, entries) => {
     for (const row of entries as { uuid: string }[]) sent.push(row.uuid)
