@@ -44,10 +44,22 @@ export function holdSessionPublication(sessionId: string) {
   }
 }
 
+/** Sessions the server ends because it shuts down. */
+const ending = new Set<string>()
+
+/** From here the client keeps the turn state it knows. The stopped CLI still says
+ *  it is idle (SessionEnd, its last title, Codex's exit), and a client that heard
+ *  that before the socket closed took the cut turn for a finished one and left
+ *  the chat asleep. Nothing lifts this: the process is going away. */
+export function freezeTurnState(sessionId: string): void {
+  ending.add(sessionId)
+}
+
 export function deferSessionPublication(message: ServerMessage, bytes: number, send: () => void): 'held' | undefined {
   const frame = message as Readonly<Record<string, unknown>>
   if (passesPublicationHold(frame)) return
   const sessionId = frame.sessionId
+  if (frame.type === 'session:activity' && ending.has(sessionId as string)) return 'held'
   const state = typeof sessionId === 'string' ? held.get(sessionId) : undefined
   if (!state) return
   if (state.sealed) return 'held'

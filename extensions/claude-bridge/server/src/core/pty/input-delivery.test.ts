@@ -150,6 +150,40 @@ describe('input ownership and fresh readiness', () => {
     expect(f.sdk.prompt.submit).toHaveBeenCalledOnce()
   })
 
+  it('holds a prompt while a local command runs without a turn, and reports both ends', async () => {
+    const f = fixture()
+    const state = f.state as typeof f.state & { commands: number }
+    await f.step()
+    state.commands = 1
+    enqueueInput(f.delivery, { id: 1, kind: 'submit', text: 'next' })
+    await f.step()
+    f.clock(200_000)
+    await f.step()
+    expect(f.sdk.prompt.submit).not.toHaveBeenCalled()
+    expect(f.state.acks).toEqual([])
+    expect(f.state.inputEvents.at(-1)).toMatchObject({ state: 'waiting', reason: 'command' })
+    state.commands = 0
+    await f.step()
+    expect(f.sdk.prompt.submit).toHaveBeenCalledOnce()
+    expect(f.state.inputObservations.map((seen) => seen.state)).toEqual(['ready', 'command', 'ready'])
+  })
+
+  it('tells a stopped session from any other refusal of a prompt', async () => {
+    const f = fixture()
+    f.sdk.prompt.submit
+      .mockResolvedValueOnce({ drop: 'the session was stopped and nobody has sent input since' })
+      .mockResolvedValueOnce({ drop: 'another plugin refused it' })
+    for (const id of [1, 2]) {
+      enqueueInput(f.delivery, { id, kind: 'submit', text: 'question' })
+      await f.step()
+    }
+    await vi.waitFor(() => expect(f.state.acks).toHaveLength(2))
+    expect(f.state.acks).toEqual([
+      { id: 1, rejected: true, stopped: true },
+      { id: 2, rejected: true },
+    ])
+  })
+
   it('bounds a missing composer without calling it a confirmed user wait', async () => {
     const f = fixture()
     f.sdk.prompt.fill.mockImplementation(async () => ({ isFilled: false, refusal: 'no_composer' }))
