@@ -72,3 +72,19 @@ it('preserves an unrecognized event in the selector and save request', async () 
   await act(async () => { save!.click() })
   expect(hooksSave).toHaveBeenCalledWith(expect.objectContaining({ event: 'LegacyEvent' }))
 })
+
+it('saves an edited hook with the fields the form does not show, and names no default it did not have', async () => {
+  const saved = async (handler: Record<string, unknown>) => {
+    act(() => render(null, root))
+    act(() => render(<HookEditor initial={{ event: 'Stop', handler, index: { matcherIdx: 0, handlerIdx: 0 } }} onSave={vi.fn()} onCancel={vi.fn()} />, root))
+    const save = Array.from(root.querySelectorAll('button')).find(b => b.textContent === 'Save')
+    await act(async () => { save!.click() })
+    return (hooksSave.mock.calls.at(-1) as unknown as [{ handler: unknown }])[0].handler
+  }
+  const http = { type: 'http', url: 'https://example.test/hook', headers: { 'X-Team': '$TEAM' }, allowedEnvVars: ['TEAM'], timeout: 5 }
+  expect(await saved(http)).toEqual(http)
+  const command = { type: 'command', command: 'echo ok', statusMessage: 'Checking', once: true }
+  expect(await saved(command)).toEqual(command)
+  const prompt = { type: 'prompt', prompt: 'Is it safe?', model: 'claude-haiku-5-5' }
+  expect(await saved(prompt)).toEqual(prompt)
+})

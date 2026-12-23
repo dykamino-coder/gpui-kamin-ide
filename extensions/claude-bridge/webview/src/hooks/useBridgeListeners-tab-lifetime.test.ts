@@ -12,7 +12,7 @@ import { pickedEffortByTab } from '../components/dropdown/effort-state'
 import { boundTabId } from '../signals/session-binding'
 import { failTabLoad, STALLED_REASON, tabLoadFailures } from '../signals/tab-load'
 import { tabAgentTrees, tabJsonlLive } from '../signals/agents'
-import { mcpLoading, tabPromptReady, lastSendAt, tabPromptVisible } from '../signals/connection'
+import { mcpLoading, tabPromptReady, lastSendAt } from '../signals/connection'
 import { tabActivity, tabHibernation, tabWaiting } from '../signals/ui'
 import { segmentIndexByTab } from '../signals/all-segments'
 import { activeSegmentTsByTab } from '../signals/compact-segments'
@@ -126,12 +126,11 @@ it.each(['close', 'snapshot'])('releases only the removed tab on %s, including h
     emit('onBoundaries', id, { boundaries: [], counts: [1] })
     activeSegmentTsByTab.value.set(id, 'previous')
     lastSendAt.value.set(id, Date.now())
-    tabPromptVisible.value.set(id, true)
     failTabLoad(id, STALLED_REASON)
     markOpen(id, 'mounted')
     emit('onSessionRestarted', id, { engineSwitch: { prepareMs: 3, startMs: 40 } })
   }
-  const stores = { tabLoadFailures, localQueue, tabActivity, tabWaiting, tabPromptReady, tabPromptVisible, lastSendAt,
+  const stores = { tabLoadFailures, localQueue, tabActivity, tabWaiting, tabPromptReady, lastSendAt,
     tabHibernation, usageByTab, segmentIndexByTab, activeSegmentTsByTab }
   const retained = (id: string) => Object.keys(stores).filter(key => stores[key as keyof typeof stores].peek().has(id))
   expect(consumedRowCount('gone')).toBe(1)

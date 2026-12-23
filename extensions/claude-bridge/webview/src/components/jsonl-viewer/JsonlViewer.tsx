@@ -411,12 +411,6 @@ export function JsonlViewer(): JSX.Element {
     return () => window.clearTimeout(t)
   }, [replayingTab, currentTabId, currentEntries.length, missing])
 
-  // Expose entries for input history (lazy seed)
-  if (currentTabId && currentEntries.length > 0) {
-    ;(window as any).__jsonlEntries = (window as any).__jsonlEntries || {}
-    ;(window as any).__jsonlEntries[currentTabId] = currentEntries
-  }
-
   // Keep live receipts and chain filtering scoped to their own segment.
   const segs = compactSegments.value
   const segIdx = activeSegmentIdx.value

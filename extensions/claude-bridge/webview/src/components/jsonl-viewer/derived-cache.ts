@@ -70,8 +70,7 @@ const cache = new Map<string, SegmentSlot>()
 const keyOf = (tabId: string, segIdx: number): string => `${tabId}:${String(segIdx)}`
 
 /** Evict every cached segment-model for a tab — call when its JSONL is cleared
- *  so a closed/compacted huge session's multi-MB model isn't retained (mirrors
- *  the window.__jsonlEntries eviction in signals/jsonl.ts). */
+ *  so a closed/compacted huge session's multi-MB model isn't retained. */
 export function dropRenderModelCache(tabId: string): void {
   const prefix = `${tabId}:`
   for (const k of [...cache.keys()]) if (k.startsWith(prefix)) cache.delete(k)
