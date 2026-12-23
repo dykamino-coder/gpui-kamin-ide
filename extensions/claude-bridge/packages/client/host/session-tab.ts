@@ -466,8 +466,12 @@ export class SessionTab<S extends TabSocket = TabSocket> {
   /** After an automatic reconnect of a tab off screen that nothing waits on, a session
    *  the server no longer runs (it restarted) is not started again before the user acts. */
   private mayStayAsleep(): boolean {
-    return this.core.automatic && this.rendererMuted && !!this.tabHooks.onNotRunning && !this.turnRunning
-      && this.desk.idle && !this.pendingMcpCalls.size && !this.tabEngine.unsent && !this.permissionPending()
+    return this.core.automatic && this.rendererMuted && !!this.tabHooks.onNotRunning && this.nothingWaits()
+  }
+  /** The next start only shows the chat (startAsleep); the user's act or a started session ends it. */
+  openToRead = false
+  private nothingWaits(): boolean {
+    return !this.turnRunning && this.desk.idle && !this.pendingMcpCalls.size && !this.tabEngine.unsent && !this.permissionPending()
       && !this.ports.shells.snapshot(this.tabId, this.mcpTaskOwner).some(shell => shell.running)
   }
 
@@ -512,7 +516,8 @@ export class SessionTab<S extends TabSocket = TabSocket> {
     const { token, cwd } = this.config
     const resumeId = this.identity.resumeTarget()
     if (resumeId) {
-      this.sendRaw({ ...(this.mayStayAsleep() ? { attachOnly: true, taskOwner: this.mcpTaskOwner } : {}),
+      this.sendRaw({ ...(this.mayStayAsleep() ? { attachOnly: true, taskOwner: this.mcpTaskOwner }
+        : this.openToRead && this.nothingWaits() ? { startAsleep: true, taskOwner: this.mcpTaskOwner } : {}),
         ...sessionStartFrame({ token, cwd, conversationId: resumeId, history: historyStart(cursor, !!needsPage), fields: {
         ...policyFields,
         ...(configPending ? { configPending: true as const, configOnAttach: true as const }
@@ -534,13 +539,8 @@ export class SessionTab<S extends TabSocket = TabSocket> {
     this.tabHooks.onStatus?.(this.tabId, state.status)
   }
 
-  private noteSessionExit(): void {
-    this.core.exited()
-  }
-
-  private noteIdentityConfirmed(): void {
-    this.core.confirmed()
-  }
+  private noteSessionExit(): void { this.core.exited() }
+  private noteIdentityConfirmed(): void { this.core.confirmed() }
 
   private adoptConversationId(id: string, revision?: number, sessionId?: string): boolean {
     return this.core.adopt(id, revision, sessionId)
@@ -716,6 +716,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
   }
   /** The user is typing in a chat the server put to sleep: start its CLI. */
   warmSession(): void {
+    this.openToRead = false
     this.send({ type: 'session:warm' })
   }
 
@@ -777,9 +778,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
     return (this.executor ??= new McpTaskExecutor(this.ports.journal()))
   }
 
-  private queueMcpResult(outcome: McpOutcome): Promise<McpOutcome> {
-    return this.mcp.queue(outcome)
-  }
+  private queueMcpResult(outcome: McpOutcome): Promise<McpOutcome> { return this.mcp.queue(outcome) }
   async replayFromMirror(
     maxRecords = MIRROR_PAINT_RECORDS,
     to?: (channel: string, ...args: unknown[]) => void,
@@ -870,7 +869,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
     if (this.hooks.receive(msg as Parameters<ConfigHandshake<S>['receive']>[0])) return
     if (msg.type === 'session:created' || msg.type === 'session:started') this.sessionEndProtocol = msg.sessionEndProtocol === 1
     if (msg.type === 'session:created' || msg.type === 'session:restarted' || msg.type === 'session:started') {
-      this.hibernating = false
+      this.hibernating = this.openToRead = false
       this.mcpTaskOwner = msg.mcpTaskOwner
     }
     if (msg.type === 'session:activity' && msg.hibernation) this.hibernating = msg.hibernation !== 'awake'

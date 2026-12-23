@@ -118,7 +118,7 @@ export class NativeRespawnState {
     const changed = active && active.id !== saved.activeNativeId
     const selected = changed ? this.nativeToTab.get(active.id) : saved.activeTabId
     if (selected && this.tm.getTab(selected)) {
-      if (changed) this.tm.attachDormant(selected)
+      if (changed) this.tm.attachDormant(selected, true)
       this.tm.switchTab(selected)
     }
     return true

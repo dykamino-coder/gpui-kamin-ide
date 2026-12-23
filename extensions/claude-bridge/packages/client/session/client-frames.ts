@@ -71,7 +71,10 @@ export interface SessionResumeFrame {
   noSpawnOnNotFound?: boolean
   /** Join the running session only; when none runs, answer session:not-running. */
   attachOnly?: boolean
-  /** With attachOnly: the owner of this chat's tool tasks. An unfinished one starts the session. */
+  /** Opened only to be read: show the history and start no engine before the first act.
+   *  An older server ignores it and starts the chat. */
+  startAsleep?: boolean
+  /** With attachOnly or startAsleep: the owner of this chat's tool tasks. An unfinished one starts the session. */
   taskOwner?: string | undefined
   token: string
   conversationId: string

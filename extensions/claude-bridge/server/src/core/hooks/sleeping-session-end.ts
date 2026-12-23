@@ -26,6 +26,13 @@ export interface SleepingSessionEnd {
   scheduleOnDisconnect(graceMs: number, waitStop: Promise<void>, isContinued: () => boolean): void
 }
 
+/** A chat that never started has no session to end. */
+export const NO_SESSION_END: SleepingSessionEnd = {
+  run: async () => {},
+  cancel: () => {},
+  scheduleOnDisconnect: () => {},
+}
+
 function formatFailure(result: HookExecutionResult): string {
   if (result.receipt === 'unacknowledged') {
     return 'ran without an execution receipt; whether it finished is unknown'

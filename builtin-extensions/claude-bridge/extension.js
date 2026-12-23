@@ -58295,7 +58295,12 @@ var SessionTab = class {
   /** After an automatic reconnect of a tab off screen that nothing waits on, a session
    *  the server no longer runs (it restarted) is not started again before the user acts. */
   mayStayAsleep() {
-    return this.core.automatic && this.rendererMuted && !!this.tabHooks.onNotRunning && !this.turnRunning && this.desk.idle && !this.pendingMcpCalls.size && !this.tabEngine.unsent && !this.permissionPending() && !this.ports.shells.snapshot(this.tabId, this.mcpTaskOwner).some((shell2) => shell2.running);
+    return this.core.automatic && this.rendererMuted && !!this.tabHooks.onNotRunning && this.nothingWaits();
+  }
+  /** The next start only shows the chat (startAsleep); the user's act or a started session ends it. */
+  openToRead = false;
+  nothingWaits() {
+    return !this.turnRunning && this.desk.idle && !this.pendingMcpCalls.size && !this.tabEngine.unsent && !this.permissionPending() && !this.ports.shells.snapshot(this.tabId, this.mcpTaskOwner).some((shell2) => shell2.running);
   }
   noteNotRunning() {
     if (this.mayStayAsleep()) {
@@ -58340,7 +58345,7 @@ var SessionTab = class {
     const resumeId = this.identity.resumeTarget();
     if (resumeId) {
       this.sendRaw({
-        ...this.mayStayAsleep() ? { attachOnly: true, taskOwner: this.mcpTaskOwner } : {},
+        ...this.mayStayAsleep() ? { attachOnly: true, taskOwner: this.mcpTaskOwner } : this.openToRead && this.nothingWaits() ? { startAsleep: true, taskOwner: this.mcpTaskOwner } : {},
         ...sessionStartFrame({ token, cwd, conversationId: resumeId, history: historyStart(cursor, !!needsPage), fields: {
           ...policyFields,
           ...configPending ? { configPending: true, configOnAttach: true } : this.prepareHookSnapshot ? this.hooks.fields() : {},
@@ -58524,6 +58529,7 @@ var SessionTab = class {
   }
   /** The user is typing in a chat the server put to sleep: start its CLI. */
   warmSession() {
+    this.openToRead = false;
     this.send({ type: "session:warm" });
   }
   /** Submit a full user message — server wraps it in bracketed paste and
@@ -58711,7 +58717,7 @@ var SessionTab = class {
     if (this.hooks.receive(msg)) return;
     if (msg.type === "session:created" || msg.type === "session:started") this.sessionEndProtocol = msg.sessionEndProtocol === 1;
     if (msg.type === "session:created" || msg.type === "session:restarted" || msg.type === "session:started") {
-      this.hibernating = false;
+      this.hibernating = this.openToRead = false;
       this.mcpTaskOwner = msg.mcpTaskOwner;
     }
     if (msg.type === "session:activity" && msg.hibernation) this.hibernating = msg.hibernation !== "awake";
@@ -60844,14 +60850,16 @@ var TabManager = class {
     this.getConnection(tabId)?.changeModel(model, engine, shownTurn);
   }
   /** A dormant tab attaches to its conversation without a user act (restored
-   *  unconfirmed messages need the server's list); a live one is left alone. */
-  attachDormant(tabId) {
-    this.wake(tabId);
+   *  unconfirmed messages need the server's list); a live one is left alone.
+   *  `toRead`: the user only opened it, so no engine starts for it. */
+  attachDormant(tabId, toRead = false) {
+    this.wake(tabId, toRead);
   }
   /** First user act in a dormant tab: attach it to its conversation. */
-  wake(tabId) {
+  wake(tabId, toRead = false) {
     const tab = this.tabs.get(tabId);
     if (!tab || !this.dormant.delete(tabId)) return false;
+    tab.connection.openToRead = toRead;
     tab.connection.setRendererMuted(tabId !== this.activeTabId);
     this.pendingConnect.add(tabId);
     this.connectAfterSync(tab);
@@ -73057,7 +73065,7 @@ var NativeRespawnState = class {
     const changed2 = active3 && active3.id !== saved.activeNativeId;
     const selected = changed2 ? this.nativeToTab.get(active3.id) : saved.activeTabId;
     if (selected && this.tm.getTab(selected)) {
-      if (changed2) this.tm.attachDormant(selected);
+      if (changed2) this.tm.attachDormant(selected, true);
       this.tm.switchTab(selected);
     }
     return true;
@@ -73531,7 +73539,7 @@ var SessionsBridge = class {
     const tm = this.host.getTabManager();
     const existing = this.kaminToTab.get(s.id);
     if (existing && tm.getTab(existing)) {
-      if (userOpened) tm.attachDormant(existing);
+      if (userOpened) tm.attachDormant(existing, true);
       tm.switchTab(existing);
       this.openChat();
       return;
@@ -73554,7 +73562,7 @@ var SessionsBridge = class {
     if (reused) this.forgetTab(tabId, true);
     this.bind(s.id, tabId);
     if (reused) {
-      if (userOpened) tm.attachDormant(tabId);
+      if (userOpened) tm.attachDormant(tabId, true);
       tm.switchTab(tabId);
     }
     this.openChat();
