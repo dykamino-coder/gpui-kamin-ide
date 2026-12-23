@@ -95,7 +95,7 @@ export interface HooksApi {
   hooksSetPluginApproval(
     pluginId: string,
     hashes: string[],
-    seen?: { hooks: string[]; approved: string[] },
+    seen?: { hooks?: string[]; approved: string[] },
   ): Promise<{ ok: boolean; error?: string; restartRequired?: boolean }>
   onPluginHooksAwaitingApproval(
     cb: (data: {
