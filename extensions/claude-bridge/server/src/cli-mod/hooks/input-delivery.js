@@ -13,8 +13,12 @@ export function enqueueInput(delivery, command, state) {
     delivery.jobs.set(command.id, { command, phase: 'ready', since: undefined })
 }
 
-function finish(delivery, state, id, rejected = false) {
-  const ack = { id, ...(rejected ? { rejected: true } : {}) }
+/** After Ctrl+C or Escape the CLI takes no plugin prompt until the terminal gets
+ * input, and says so in `drop` (CLI_MOD_VERSION): nothing reached the session. */
+const STOPPED = /session was stopped and nobody has sent input since/
+
+function finish(delivery, state, id, rejected = false, stopped = false) {
+  const ack = { id, ...(rejected ? { rejected: true } : {}), ...(stopped ? { stopped: true } : {}) }
   delivery.inFlight.delete(id)
   delivery.completed.set(id, ack)
   if (delivery.completed.size > 512) delivery.completed.delete(delivery.completed.keys().next().value)
@@ -28,9 +32,20 @@ export async function advanceInput($, delivery, state) {
     // Observe even without a job: otherwise a manual dialog keeps the server
     // blocked after the user closes it and no queued command can probe again.
     const input = await $.prompt.fill({ text: '', mode: 'insert' })
-    const ready = input.isFilled && state.turnId === null
+    // A local command (/compact) works without a turn while its composer still fills.
+    const ready = input.isFilled && state.turnId === null && !state.commands
     const observed =
-      input.refusal === 'dialog' ? 'dialog' : state.turnId !== null ? 'turn' : ready ? 'ready' : undefined
+      input.refusal === 'dialog'
+        ? 'dialog'
+        : state.turnId !== null
+          ? state.compacting
+            ? 'compacting'
+            : 'turn'
+          : state.commands
+            ? 'command'
+            : ready
+              ? 'ready'
+              : undefined
     if (observed && observed !== delivery.observed) {
       delivery.observed = observed
       state.inputObservations ??= []
@@ -48,7 +63,7 @@ export async function advanceInput($, delivery, state) {
     if (job.phase === 'ready') {
       const canSteer = job.command.kind === 'steer' && input.isFilled && input.refusal !== 'dialog'
       if (!ready && !canSteer) {
-        if (input.refusal !== 'dialog' && state.turnId === null) {
+        if (input.refusal !== 'dialog' && state.turnId === null && !state.commands) {
           job.since ??= now
           if (now - job.since >= 30_000) complete(true)
           return // A missing composer is not a confirmed request for user action.
@@ -58,7 +73,7 @@ export async function advanceInput($, delivery, state) {
           state.inputEvents.push({
             id,
             state: 'waiting',
-            reason: input.refusal === 'dialog' ? 'dialog' : 'turn',
+            reason: input.refusal === 'dialog' ? 'dialog' : state.turnId === null ? 'command' : 'turn',
             sequence: delivery.sequence,
           })
           job.waitingAt = now
@@ -75,7 +90,7 @@ export async function advanceInput($, delivery, state) {
         void $.prompt
           .submit({ text: job.command.text, asUser: true, ...(job.command.kind === 'steer' ? { wait: false } : {}) })
           .then(
-            (result) => finish(delivery, state, id, result.drop !== undefined),
+            (result) => finish(delivery, state, id, result.drop !== undefined, STOPPED.test(String(result.drop))),
             () => finish(delivery, state, id, true),
           )
       }

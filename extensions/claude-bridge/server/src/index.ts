@@ -10,6 +10,7 @@ import {
   args,
   attachWebSocket,
   installUpgradeHandler,
+  stopAcceptingClients,
   attachTerminalWebSocket,
   cleanupTerminal,
   attachSessionWebSocket,
@@ -177,16 +178,9 @@ async function startup(): Promise<void> {
     console.warn(`[bridge] db-maintenance unavailable: ${e instanceof Error ? e.message : e}`)
   }
 
-  // Pin the global ~/.claude/CLAUDE.md to the bridge default so even non-PTY
-  // CLI invocations (slash commands, /init) see the right "you're in a
-  // container, tools are remote" preamble instead of stale per-tenant content
-  // left over by older bridge builds.
-  try {
-    const { ensureGlobalBridgeClaudeMd } = await import('./core/pty/session-settings')
-    ensureGlobalBridgeClaudeMd()
-  } catch (e) {
-    console.warn(`[bridge] global CLAUDE.md init failed: ${e instanceof Error ? e.message : e}`)
-  }
+  // The user's own ~/.claude/CLAUDE.md stays as it is; only text an older Bridge wrote there goes.
+  const { removeBridgeGlobalClaudeMd } = await import('./core/pty/global-claude-md')
+  removeBridgeGlobalClaudeMd()
 
   const base = `http://${config.host}:${config.port}`
   console.log(`[bridge] Server running at ${base}`)
@@ -275,14 +269,13 @@ async function shutdown(): Promise<void> {
   if (shuttingDown) return
   shuttingDown = true
   console.log('\n[bridge] Shutting down...')
-  // Hard deadline: a dynamic import() or a session's teardown could stall —
-  // never let a graceful shutdown wedge the process forever. .unref() so it can't keep us alive.
+  // Hard deadline: an import() or a session's teardown could stall. .unref(): it must not keep us alive.
   setTimeout(() => {
     console.error('[bridge] Shutdown watchdog fired — forcing exit')
     process.exit(1)
   }, SHUTDOWN_WATCHDOG_MS).unref()
 
-  // Stop background jobs and session reaper
+  stopAcceptingClients()
   stopSessionReaper()
   try {
     const { stopBackgroundJobs } = await import('./core/dashboard/background-jobs')

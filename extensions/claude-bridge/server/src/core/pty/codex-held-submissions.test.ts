@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CodexHeldSubmissions } from './codex-held-submissions'
 import { INTERRUPTING } from './submission-cut-in'
+import { ABORT_GRACE_MS, KEY_SETTLE_MS, NOT_INTERRUPTED } from './turn-interrupt'
 import type { PtySession } from '../types/pty'
 
 vi.mock('./session-io', () => ({ sendToClient: (ws: any, frame: any) => ws.send(frame) }))
@@ -162,4 +163,23 @@ describe('Send now by default', () => {
     expect(f.queue.action('gone', 'push')).toMatch(/no longer waiting/)
     expect(f.queue.action('gone', 'dismiss')).toBeUndefined()
   })
+})
+
+it('says so when codex took the interrupt and the turn goes on, and a new press starts over', async () => {
+  vi.useFakeTimers()
+  try {
+    const f = fixture()
+    f.queue.hold(f.item('waits'))
+    f.queue.interrupt('waits')
+    await vi.advanceTimersByTimeAsync(ABORT_GRACE_MS + KEY_SETTLE_MS - 1)
+    expect(f.frames.at(-1).warning).toBe(INTERRUPTING)
+    f.queue.interrupt('waits')
+    await vi.advanceTimersByTimeAsync(1)
+    expect(f.frames.at(-1).warning).toBe(INTERRUPTING)
+    await vi.advanceTimersByTimeAsync(ABORT_GRACE_MS + KEY_SETTLE_MS)
+    expect(f.frames.at(-1)).toMatchObject({ state: 'queued', warning: NOT_INTERRUPTED })
+    expect(f.frames.at(-1).actions).toContain('interrupt')
+  } finally {
+    vi.useRealTimers()
+  }
 })

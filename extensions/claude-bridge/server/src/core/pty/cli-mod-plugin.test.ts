@@ -15,7 +15,14 @@ const TOOL_CALL_EVENTS = [
   'settings.read',
   'classic.ConfigChange',
 ]
-const TRANSPORT_EVENTS = ['session.start', 'turn.start', 'turn.complete']
+const TRANSPORT_EVENTS = [
+  'classic.PostCompact',
+  'classic.PreCompact',
+  'command.run',
+  'session.start',
+  'turn.start',
+  'turn.complete',
+]
 
 function events(register: (on: any) => unknown): string[] {
   const seen: string[] = []
