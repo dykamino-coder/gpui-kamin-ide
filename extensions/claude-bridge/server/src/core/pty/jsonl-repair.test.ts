@@ -89,6 +89,36 @@ describe('repairJsonlTail', () => {
     expect(readFileSync(file, 'utf8').startsWith(head)).toBe(true)
   })
 
+  it('keeps answers whose id the API would refuse, under one valid id per answer', async () => {
+    const { file } = setup(
+      prefix(10) + user('u1', 'p9') + done('a1', 'u1', 'gen-7') + done('a2', 'a1', 'gen-7') + user('u2', 'a2'),
+    )
+    expect(await repairJsonlTail(file)).toMatchObject({ repaired: true, droppedSynthetic: 0, truncatedTail: 0 })
+    const rows = readFileSync(file, 'utf8')
+      .trim()
+      .split('\n')
+      .map((l) => JSON.parse(l))
+    expect(rows.map((r) => r.uuid).slice(-4)).toEqual(['u1', 'a1', 'a2', 'u2'])
+    expect(rows.at(-3).message.id).toMatch(/^msg_/)
+    expect(rows.at(-2).message.id).toBe(rows.at(-3).message.id)
+    expect((await repairJsonlTail(file)).repaired).toBe(false)
+  })
+
+  it.each(['codex', 'antigravity'])('never rewrites a log that holds %s answers', async (engine) => {
+    const answer = line({
+      type: 'assistant',
+      engine,
+      uuid: 'x',
+      parentUuid: 'p9',
+      message: { id: 'exec-1', model: 'm', content: [] },
+    })
+    const { dir, file } = setup(prefix(10) + answer + synthetic('s1', 'x') + user('u2', 's1') + '{"type":"us')
+    const before = readFileSync(file)
+    expect((await repairJsonlTail(file)).repaired).toBe(false)
+    expect(readFileSync(file)).toEqual(before)
+    expect(readdirSync(dir)).toEqual(['c.jsonl'])
+  })
+
   it('truncates a broken assistant tail back to the last completed turn', async () => {
     const head = prefix(10)
     const { file } = setup(head + user('u1', 'p9') + interrupted('a1', 'u1') + user('u2', 'a1'))

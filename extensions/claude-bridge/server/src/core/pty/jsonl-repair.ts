@@ -4,12 +4,25 @@
 // lies outside the window, grow up to the bound and then leave the file alone.
 // Back up only the bytes we replace and check for concurrent appends first.
 // Imported Claude images are repaired in the same pass.
+// Only the CLI's own `<synthetic>` placeholders are removed. An answer whose id
+// is not `msg_…` is still an answer (a gateway's, or an earlier import): it gets
+// an id the API accepts. A log that holds another engine's records is Bridge's
+// own: it keeps every record (its pictures are claude-log-images.ts).
 
+import { createHash } from 'node:crypto'
 import fsp from 'fs/promises'
 import { claudeImageContext } from './claude-image-context'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { debugLog, warnLog } from '../logging'
 import { readRange, yieldToEventLoop } from './jsonl-lines'
+import {
+  isBrokenAssistant,
+  isCompactCheckpoint,
+  isCompletedRealAssistant,
+  isForeign,
+  isInterruptedRealAssistant,
+  type Entry,
+} from './jsonl-repair-rows'
 
 export interface JsonlRepairStats {
   repaired: boolean
@@ -43,16 +56,6 @@ interface Line {
   obj: Record<string, unknown> | null
   rewritten: string | null
   drop: boolean
-}
-
-type Entry = {
-  type?: string
-  subtype?: string
-  uuid?: unknown
-  parentUuid?: unknown
-  isCompactSummary?: unknown
-  isAbortedMidStream?: unknown
-  message?: { id?: unknown; model?: unknown; stop_reason?: unknown; content?: unknown }
 }
 
 const UUID_RE = /"uuid"\s*:\s*"([^"]+)"/
@@ -133,7 +136,24 @@ export async function analyseWindow(buf: Buffer, winStart: number, canGrow = tru
   const droppedParent = new Map<string, string | null>()
   let lastKeptUuid: string | null = null
   const rawText = (l: Line): string => buf.toString('utf8', l.start - winStart, l.end - winStart)
+  const rewrite = (changeStart: number, stats: JsonlRepairStats, truncateFrom: number | null = null): Plan => {
+    const parts: Buffer[] = []
+    for (const l of lines) {
+      if (l.start < changeStart || l.drop) continue
+      if (truncateFrom !== null && l.start >= truncateFrom) break
+      if (l.rewritten !== null) parts.push(Buffer.from(l.rewritten + '\n', 'utf8'))
+      else {
+        const raw = buf.subarray(l.start - winStart, l.end - winStart)
+        parts.push(raw)
+        if (raw[raw.length - 1] !== 0x0a) parts.push(Buffer.from('\n'))
+      }
+    }
+    return { changeStart, replacement: Buffer.concat(parts), stats }
+  }
 
+  if (lines.some((l) => isForeign(l.obj))) return null
+
+  let renamedIds = false
   for (const l of lines) {
     if (l.obj === null) {
       l.drop = true
@@ -146,7 +166,13 @@ export async function analyseWindow(buf: Buffer, winStart: number, canGrow = tru
     }
     const e = l.obj as Entry
     const mid = e.message?.id
-    if (typeof mid === 'string' && mid.length > 0 && !mid.startsWith('msg_') && !isCompactCheckpoint(e)) {
+    const unsendable = typeof mid === 'string' && mid.length > 0 && !mid.startsWith('msg_')
+    if (unsendable && !isCompactCheckpoint(e) && e.message!.model !== '<synthetic>') {
+      // Every record of one answer shares its id: a digest keeps them together.
+      e.message!.id = `msg_kept_${createHash('sha256').update(mid).digest('hex').slice(0, 24)}`
+      l.rewritten = JSON.stringify(l.obj)
+      renamedIds = true
+    } else if (unsendable && !isCompactCheckpoint(e)) {
       l.drop = true
       droppedSynthetic++
       if (typeof e.uuid === 'string' && e.uuid) {
@@ -210,7 +236,12 @@ export async function analyseWindow(buf: Buffer, winStart: number, canGrow = tru
     repairedImages = true
   }
   const changed =
-    repairedImages || droppedUnparseable > 0 || droppedSynthetic > 0 || relinkedParents > 0 || truncatedTail > 0
+    renamedIds ||
+    repairedImages ||
+    droppedUnparseable > 0 ||
+    droppedSynthetic > 0 ||
+    relinkedParents > 0 ||
+    truncatedTail > 0
   if (!changed) return null
 
   let changeStart = Infinity
@@ -221,22 +252,11 @@ export async function analyseWindow(buf: Buffer, winStart: number, canGrow = tru
     }
   }
   if (truncateFrom !== null) changeStart = Math.min(changeStart, truncateFrom)
-  const parts: Buffer[] = []
-  for (const l of lines) {
-    if (l.start < changeStart || l.drop) continue
-    if (truncateFrom !== null && l.start >= truncateFrom) break
-    if (l.rewritten !== null) parts.push(Buffer.from(l.rewritten + '\n', 'utf8'))
-    else {
-      const raw = buf.subarray(l.start - winStart, l.end - winStart)
-      parts.push(raw)
-      if (raw[raw.length - 1] !== 0x0a) parts.push(Buffer.from('\n'))
-    }
-  }
-  return {
+  return rewrite(
     changeStart,
-    replacement: Buffer.concat(parts),
-    stats: { repaired: true, droppedUnparseable, droppedSynthetic, relinkedParents, truncatedTail },
-  }
+    { repaired: true, droppedUnparseable, droppedSynthetic, relinkedParents, truncatedTail },
+    truncateFrom,
+  )
 }
 
 async function applyPlan(
@@ -271,54 +291,4 @@ async function applyPlan(
   }
   debugLog('repairJsonl: transcript tail repaired', { jsonlPath, ...plan.stats })
   return plan.stats
-}
-
-/** True iff the entry came from a real /v1/messages response that completed. */
-export function isCompletedRealAssistant(e: Entry | null): boolean {
-  if (!e || e.type !== 'assistant') return false
-  const m = e.message
-  if (!m) return false
-  if (typeof m.id !== 'string' || !m.id.startsWith('msg_')) return false
-  if (m.model === '<synthetic>') return false
-  // stop_reason: null means the stream was interrupted before message_stop.
-  if (m.stop_reason === null || m.stop_reason === undefined) return false
-  return true
-}
-
-/** The CLI deliberately saved an interrupted response, including its shown text. */
-function isInterruptedRealAssistant(e: Entry | null): boolean {
-  return (
-    e?.type === 'assistant' &&
-    e.isAbortedMidStream === true &&
-    typeof e.message?.id === 'string' &&
-    e.message.id.startsWith('msg_') &&
-    e.message.model !== '<synthetic>'
-  )
-}
-
-/** A CLI-written compaction checkpoint: legitimate, resumable state that the
- *  repair must never treat as corruption or truncate across. Detects every
- *  on-disk shape: the `compact_boundary` system entry, `type:"compact-summary"`,
- *  the `isCompactSummary` flag, and the literal summary marker text some CLI
- *  versions write without the flag. */
-export function isCompactCheckpoint(e: Entry | null): boolean {
-  if (!e || typeof e !== 'object') return false
-  if (e.type === 'system' && e.subtype === 'compact_boundary') return true
-  if (e.type === 'compact-summary') return true
-  if (e.isCompactSummary === true) return true
-  const c = e.message?.content
-  const text =
-    typeof c === 'string' ? c : Array.isArray(c) ? c.map((b) => (b as { text?: string }).text ?? '').join(' ') : ''
-  return /compacted\s*\(ctrl[+\s]*o/i.test(text)
-}
-
-/** True iff the assistant entry would break the previous_message_id chain. */
-export function isBrokenAssistant(e: Entry | null): boolean {
-  if (!e || e.type !== 'assistant') return false
-  const m = e.message
-  if (!m) return false
-  if (m.model === '<synthetic>') return true
-  if (typeof m.id !== 'string' || !m.id.startsWith('msg_')) return true
-  if (m.stop_reason === null && !isInterruptedRealAssistant(e)) return true
-  return false
 }
