@@ -13,16 +13,17 @@
 //                                node_modules, builtin-extensions)
 //
 // Требует: cargo build --release уже прогнан; kamin-ide payload собран
-// (npm run build:host:tauri && node scripts/build-runtime-payload.mjs).
+// (npm run build:host && node scripts/build-runtime-payload.mjs).
 
 import {
-  cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync,
+  cpSync, createReadStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync,
 } from "node:fs"
 import { spawnSync } from "node:child_process"
 import { createRequire } from "node:module"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { crc32, inflateRawSync, zstdDecompressSync } from "node:zlib"
+import { pipeline } from "node:stream/promises"
+import { crc32, createZstdDecompress, inflateRawSync } from "node:zlib"
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..")
 const kaminIde = process.env.KAMIN_DEV_REPO ?? root
@@ -200,17 +201,12 @@ for (const d of ["locales", "Resources"]) {
 }
 console.log(`[installer] shell+CEF: ${copied} файлов`)
 
-// runtime/ из payload-архива kamin-ide (staging после сборки удалён — берём
-// сам runtime.tar.zst, это и есть прод-артефакт).
-const tarBuf = zstdDecompressSync(readFileSync(payload))
-const tarTmp = join(root, "runtime.tar.tmp")
-writeFileSync(tarTmp, tarBuf)
+// Архив содержит файлы runtime/ без префикса каталога.
+const runtime = join(dist, "runtime")
+mkdirSync(runtime, { recursive: true })
 const requireKamin = createRequire(join(kaminIde, "package.json"))
 const tar = requireKamin("tar")
-// Архив хранит СОДЕРЖИМОЕ runtime/ без префикса — распаковываем в подкаталог.
-mkdirSync(join(dist, "runtime"), { recursive: true })
-await tar.extract({ file: tarTmp, cwd: join(dist, "runtime") })
-rmSync(tarTmp)
+await pipeline(createReadStream(payload), createZstdDecompress(), tar.extract({ cwd: runtime, strict: true }))
 // Анти-`taskkill /IM node.exe`: как в Tauri-проде, node переименован.
 const nodeExe = join(dist, "runtime", "node.exe")
 if (existsSync(nodeExe)) renameSync(nodeExe, join(dist, "runtime", "kaminhost.exe"))
