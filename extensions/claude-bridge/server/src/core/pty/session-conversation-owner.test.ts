@@ -71,7 +71,10 @@ vi.mock('../proxy/streaming-settings', () => ({ getStreamingSettings: async () =
 vi.mock('../logging', () => ({ debugLog: vi.fn(), infoLog: vi.fn(), warnLog: vi.fn(), errorLog: vi.fn() }))
 vi.mock('./transcript-archive', () => ({ archiveTranscriptForSession: vi.fn(), dropArchivedTranscript: vi.fn() }))
 
-vi.mock('../engine/engine-enablement', () => ({ engineEnabled: () => true }))
+vi.mock('../engine/engine-enablement', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../engine/engine-enablement')>()),
+  engineEnabled: () => true,
+}))
 vi.mock('./engine-drivers', () => ({
   engineDriver: (id: string) => ({ id, resume: 'native', launch: h.launch }),
   engineDrivers: () => [],
