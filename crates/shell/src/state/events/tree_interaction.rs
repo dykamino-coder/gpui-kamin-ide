@@ -7,6 +7,7 @@
 use crate::events::EdEvent;
 use crate::events::TreeEvent;
 use crate::host_link::{self, ShellEvent};
+use crate::state::fs_ops::report_failure;
 use gpui::Context;
 
 use crate::root::RootView;
@@ -206,7 +207,7 @@ impl RootView {
                         std::fs::remove_file(&path)
                     };
                     if let Err(e) = res {
-                        eprintln!("permanent delete {path} failed: {e}");
+                        report_failure(&tx, "delete", &path, &e.to_string());
                     }
                     let _ = tx.try_send(ShellEvent::Tree(TreeEvent::RefreshTree));
                 });

@@ -49,7 +49,21 @@ impl RootView {
             ShellEvent::Commands(cmds) => self.commands = cmds,
             ShellEvent::Cz(CzEvent::StatusCounts(counts)) => self.status_counts = counts,
             ShellEvent::Cz(CzEvent::StartUpdateInstall) => {
-                if self.update_progress.is_none()
+                // Инсталлер закроет это окно сам: правки спасаем до запуска.
+                if let Some(path) = self.unsaved_files().first() {
+                    let name = crate::file_names::basename_of(path);
+                    let _ = self
+                        .tx
+                        .try_send(ShellEvent::Toast(crate::ui::toasts::Toast {
+                            id: "update-unsaved".into(),
+                            severity: "warning".into(),
+                            title: None,
+                            message: format!("Save “{name}” first, then update KaminIDE."),
+                            actions: Vec::new(),
+                            duration_ms: None,
+                            sticky: false,
+                        }));
+                } else if self.update_progress.is_none()
                     && let Some((_, url)) = self.update_available.clone()
                 {
                     self.update_progress = Some((0, None));
