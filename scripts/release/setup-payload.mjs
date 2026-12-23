@@ -22,7 +22,8 @@ export async function packSetup(stub, dist, output) {
   const partial = `${output}.${randomUUID()}.tmp`;
   copyFileSync(stub, partial, constants.COPYFILE_EXCL);
   try {
-    const size = await packTarZstd(dist, ["."], 12, partial, "a");
+    // Level 12 is faster but makes the installer about 11% larger.
+    const size = await packTarZstd(dist, ["."], 19, partial, "a");
     const footer = Buffer.alloc(16);
     footer.writeBigUInt64LE(BigInt(size));
     footer.write("KMNSETUP", 8);
