@@ -536,7 +536,7 @@ export class SessionsBridge {
       if (!draft?.engine) this.pendingChoice = null
       record = { ...record, ...choice }
     }
-    const tabId = openSessionRecord(tm, { serverUrl: cfg.serverUrl, token: cfg.token }, record)
+    const tabId = openSessionRecord(tm, { serverUrl: cfg.serverUrl, token: cfg.token }, record, { toRead: userOpened })
     // Legacy rows can share a conversation. A deduplicated resume returns
     // its existing tab without switching to it.
     const reused = this.tabToKamin.has(tabId)

@@ -111,6 +111,19 @@ it('reads older pages and the segment index of an asleep chat without an engine'
   expect(await sessions()).toHaveLength(0)
 }, 60_000)
 
+it('downloads the transcript of an asleep chat without an engine', async () => {
+  const id = await conversation('codex', 'remember the harbour')
+  const chat = await open(id)
+  await asleep(chat)
+  await chat.entry((e) => e.type === 'assistant')
+  chat.send({ type: 'jsonl:download-request', transferId: 'copy' })
+  const copy = await chat.next((f) => f.type === 'jsonl:download-response' && f.transferId === 'copy')
+  expect(copy.content).toContain('remember the harbour')
+  chat.send({ type: 'jsonl:download-request', transferId: 'agent', agentId: 'missing' })
+  await chat.next((f) => f.type === 'jsonl:download-response' && f.transferId === 'agent' && f.error)
+  expect(await sessions()).toHaveLength(0)
+}, 60_000)
+
 it('delivers a message with an attachment that woke the chat once', async () => {
   const id = await conversation('codex', 'remember the harbour')
   const chat = await open(id)

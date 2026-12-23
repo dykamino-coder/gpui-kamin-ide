@@ -25,6 +25,7 @@ export async function openAsleep(
   if (!engineEnabled(placed.engine)) throw new EngineDisabledError(placed.engine)
   const { manifest, current } = placed
   const placement = sessionPlacement(sessionId, placed)
+  const aliases = [requestedId, placed.resumeId, manifest?.id].filter((id) => id !== undefined)
   const opening = configPendingOpening({
     ws: ctx.ws,
     requestedId,
@@ -53,7 +54,8 @@ export async function openAsleep(
       registeredResources: [],
       registeredResourceTemplates: [],
       registeredPrompts: [],
-      unstarted: { ready: () => opening.ready(), reader: () => opening.reader(), root: placement.settingsDir },
+      unstarted: () => opening.ready(),
+      transcript: { reader: () => opening.reader(), root: placement.settingsDir, aliases },
     },
     () => opening.placed(placement),
   )

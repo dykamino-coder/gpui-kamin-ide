@@ -112,7 +112,7 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
       if (engine !== undefined && !isAgentEngine(engine)) throw new Error('Unavailable session engine')
       openSessionRecord(sessions, config.get(),
         sessionRecordOf({ ...tab, engine }, 'inherit', cwd => projectDirectory(root, cwd)),
-        { background: true, restored: tab })
+        { background: true, restored: tab, toRead: tab.id !== saved.active })
     } catch (error) {
       sessionState.recordSkippedSession(tab.id, error instanceof Error ? error.message : String(error))
     }

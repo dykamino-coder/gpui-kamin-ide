@@ -596,7 +596,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
     }
   }
   /** Manual reconnect: a live session first hands off its queued messages. */
-  reconnect(): void { this.core.reconnect() }
+  reconnect(): void { this.openToRead = false; this.core.reconnect() }
 
   /** End the session for good, handing its queue to the next one first. */
   disconnectForRebind(): void {
