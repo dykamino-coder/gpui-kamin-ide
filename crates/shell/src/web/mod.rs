@@ -60,6 +60,7 @@ pub(crate) use input::{
     click as probe_mouse_click, modifiers as probe_mouse_modifiers, mouse_move as probe_mouse_move,
     wheel as probe_mouse_wheel,
 };
+pub(crate) use key_codes::char_vk;
 mod keyed_access;
 mod keyed_mutex;
 mod motion_css;
