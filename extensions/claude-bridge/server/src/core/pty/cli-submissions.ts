@@ -23,7 +23,6 @@ import {
   untrackTerminalCommand,
 } from './terminal-command-receipts'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
-/** A slash command, not a path line such as `/home/me/shot.png`. */
 import { TERMINAL_COMMAND as SLASH_COMMAND } from '../../shared/terminal-command'
 import type { InputSurface } from './terminal-input-screen'
 import type { SubmissionTransport } from './submission-transport'

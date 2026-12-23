@@ -17,8 +17,7 @@ import { promptCommand, type Command, type Pending } from './cli-mod-command'
 import { cliModNotLoaded } from './cli-mod-link'
 export { CLI_MOD_PLUGIN } from './cli-mod-plugin'
 export { CLI_MOD_VERSION }
-/** How long an idle /poll is held open. Below the 3 s lease, so a module that
- * stops polling still expires on time. */
+/** How long an idle /poll is held open: below the 3 s lease, so a silent module still expires on time. */
 export const POLL_HOLD_MS = 2000
 export class CliModTransport {
   get holdsWhileBusy(): boolean {
