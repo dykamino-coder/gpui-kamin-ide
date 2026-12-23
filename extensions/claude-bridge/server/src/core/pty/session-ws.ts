@@ -4,7 +4,7 @@ import { changePermissionMode } from './permission-mode-change'
 import type { SocketContext, SocketStartup } from './session-ws-context'
 import { startupScope, startupStep, withSessionStartup } from './session-startup'
 import { dispatchSocketMessage } from './session-ws-dispatch'
-import { hibernationFrame, sleepAction, URGENT_WAKE } from './session-ws-policy'
+import { actionInSleep, hibernationFrame, URGENT_WAKE } from './session-ws-policy'
 export { sleepAction } from './session-ws-policy'
 // ============================================================================
 // Session WebSocket — multiplexed PTY stream + MCP on /ws/session
@@ -644,7 +644,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
         // Focus and cursor reports from the client's terminal answer the stopped
         // CLI; they are not input and must not wake the chat.
         if (msg.type === 'session:input' && isTerminalResponseInput(msg.data)) return
-        const action = sleepAction(msg.type, !!asleep.session.unstarted)
+        const action = actionInSleep(msg, asleep.session, !!waking)
         if (action === 'wake' && msg.type === 'session:submitText' && msg.submissionId)
           sendToClient(ws, {
             type: 'session:submission',
@@ -689,7 +689,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
       }
       if (asleep) {
         const sleeping = asleep
-        switch (sleepAction(msg.type, !!asleep.session.unstarted)) {
+        switch (actionInSleep(msg, asleep.session, !!waking)) {
           case 'warm':
             return
           case 'ignore':
