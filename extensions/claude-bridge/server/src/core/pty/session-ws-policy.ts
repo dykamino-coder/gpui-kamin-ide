@@ -62,6 +62,9 @@ const sleepActions: Readonly<Record<string, SleepAction>> = {
   'codex:models': 'pass',
   'engine:models': 'pass',
   'session:delete-data': 'pass',
+  // Read from the file (transcript-reader.ts), without an engine.
+  'jsonl:segment-request': 'pass',
+  'jsonl:download-request': 'pass',
 }
 export function sleepAction(type: string): SleepAction {
   return Object.hasOwn(sleepActions, type) ? sleepActions[type]! : type.startsWith('commands:') ? 'pass' : 'wake'
@@ -69,10 +72,8 @@ export function sleepAction(type: string): SleepAction {
 
 /** What a message does to this sleeping chat. The client repeats its permission
  *  mode after every session:created: only a different one is the user's act. While
- *  a wake runs every mode counts, or a change back would be lost. A chat opened to
- *  be read has its older pages served by its opening, without an engine. */
+ *  a wake runs every mode counts, or a change back would be lost. */
 export function actionInSleep(msg: { type: string; mode?: unknown }, chat: SleepingChat, waking: boolean): SleepAction {
-  if (chat.unstarted && msg.type === 'jsonl:segment-request') return 'pass'
   if (msg.type === 'session:workspace-permission' && !waking) {
     const mode = workspacePermission(msg.mode)
     if (mode && mode === chat.launchConfig?.workspacePermission) return 'ignore'

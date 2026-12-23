@@ -15,6 +15,7 @@ import type { ChatPermissionPolicy } from '@kamin/bridge-contracts/permission-po
 
 import type { SessionAgentInput } from './session-agent-input'
 import type { McpLogEntry } from './mcp-log'
+import type { TranscriptReader } from '../pty/transcript-reader'
 export type { SessionAgentInput } from './session-agent-input'
 
 // ---------------------------------------------------------------------------
@@ -133,9 +134,8 @@ export interface PtySession {
   consoleShrunk: boolean
   /** Watcher of the status-line result file (live limits / context fill). */
   statusLineWatcher?: { stop(): void }
-  jsonlWatcher?: {
+  jsonlWatcher?: TranscriptReader & {
     stop(): void
-    getFilePath(): string | null
     replayAll?(history?: SessionConfig['history']): void
     historyRewritten?(): void
     historyEnd?(): { head: string; pos: number } | null // where the delivered paged history ends; a wake goes on from there
@@ -143,7 +143,7 @@ export interface PtySession {
     adoptResumedTranscript?(conversationId: string): boolean
     /** An engine's projection moved to another conversation's file (agy's /clear). */
     followFixedTranscript?(file: string): boolean
-    segmentRange?(fromTs: string, toTs: string): Promise<{ lower: number; upper: number } | null>
+    detachedReader?(): TranscriptReader
     scanSubagents?(): Promise<void>
     selectSubagent?(agentId: string | null): void
     /** Send everything after a byte offset — the incremental catch-up for a client that
