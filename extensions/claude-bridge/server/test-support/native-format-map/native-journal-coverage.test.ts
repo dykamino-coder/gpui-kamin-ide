@@ -31,15 +31,15 @@ import {
   derivedStepPayloadMap,
 } from './writer-audit.test-support.js'
 import { engines, type Engine, type Snapshot } from './model.js'
-import { claudeRecords } from '../pty/claude-journal.js'
-import { codexItems } from '../pty/codex-continuation.js'
-import { antigravityContinuation, antigravityDatabase } from '../pty/antigravity-journal.js'
-import type { LogItem } from '../conversation/unified-log.js'
+import { claudeRecords } from '../../src/core/pty/claude-journal.js'
+import { codexItems } from '../../src/core/pty/codex-continuation.js'
+import { antigravityContinuation, antigravityDatabase } from '../../src/core/pty/antigravity-journal.js'
+import type { LogItem } from '../../src/core/conversation/unified-log.js'
 
-vi.mock('../conversation/media', () => ({ nativeMedia: async (items: readonly LogItem[]) => items }))
+vi.mock('../../src/core/conversation/media', () => ({ nativeMedia: async (items: readonly LogItem[]) => items }))
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
-const SERVER_ROOT = path.resolve(HERE, '../../..')
+const SERVER_ROOT = path.resolve(HERE, '../..')
 const BRIDGE_ROOT = path.resolve(SERVER_ROOT, '..')
 const SNAPSHOT = JSON.parse(fs.readFileSync(path.join(HERE, 'data/managed-cli.json'), 'utf8')) as Snapshot
 const OVERRIDES = loadDecisionOverrides(path.join(HERE, 'data/decision-overrides.json'))

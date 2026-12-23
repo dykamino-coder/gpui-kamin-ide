@@ -159,7 +159,7 @@ describe('Antigravity model and effort through its driver', { timeout: 30_000 },
 
   it('repairs earlier imported user turns before agy opens the conversation, without a new delivery', async () => {
     const journal = await import('./antigravity-journal')
-    const { wire } = await import('../native-format-map/protobuf')
+    const { wire } = await import('../../../test-support/native-format-map/protobuf')
     const { default: Database } = await import('better-sqlite3')
     type Row = { step_payload: Buffer }
     const dir = path.join(root, 'legacy-import')

@@ -14,7 +14,6 @@
   "[\"src/core/engine/model-names.ts\",\"exports\",\"resetEngineModelsForTests\"]",
   "[\"src/core/engine/transcript-digest.ts\",\"exports\",\"resetDigestsForTests\"]",
   "[\"src/core/engine/transcript-digest.ts\",\"exports\",\"setCheckpointBytesForTests\"]",
-  "[\"src/core/native-format-map/field-decisions.ts\",\"exports\",\"expectedClientVersions\"]",
   "[\"src/core/network/transport.ts\",\"exports\",\"bridgeTransport\"]",
   "[\"src/core/project-sessions/line-index.ts\",\"exports\",\"resetLineIndexForTests\"]",
   "[\"src/core/pty/account-limits.ts\",\"exports\",\"resetAccountLimitsForTests\"]",
