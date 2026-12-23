@@ -10,6 +10,7 @@ import {
   args,
   attachWebSocket,
   installUpgradeHandler,
+  stopAcceptingClients,
   attachTerminalWebSocket,
   cleanupTerminal,
   attachSessionWebSocket,
@@ -268,14 +269,13 @@ async function shutdown(): Promise<void> {
   if (shuttingDown) return
   shuttingDown = true
   console.log('\n[bridge] Shutting down...')
-  // Hard deadline: a dynamic import() or a session's teardown could stall —
-  // never let a graceful shutdown wedge the process forever. .unref() so it can't keep us alive.
+  // Hard deadline: an import() or a session's teardown could stall. .unref(): it must not keep us alive.
   setTimeout(() => {
     console.error('[bridge] Shutdown watchdog fired — forcing exit')
     process.exit(1)
   }, SHUTDOWN_WATCHDOG_MS).unref()
 
-  // Stop background jobs and session reaper
+  stopAcceptingClients()
   stopSessionReaper()
   try {
     const { stopBackgroundJobs } = await import('./core/dashboard/background-jobs')

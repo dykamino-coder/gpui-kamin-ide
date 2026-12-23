@@ -4,7 +4,8 @@
 // Bridge sidecar (`<transcript>.bridge-notices.jsonl`), and sends it to a
 // client still connected. Every replay of the chat shows the row after the last
 // record the turn wrote; it never enters the transcript, so no engine reads it.
-// The chat draws it as an error-level system row (TurnErrorNotice).
+// The chat draws it as an error-level system row (TurnErrorNotice) and offers
+// to send the turn's message again (contracts turn-retry.ts).
 import fs from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
@@ -13,10 +14,12 @@ import { lastUuidIn } from '../conversation/unified-log'
 import { warnLog } from '../logging'
 import { sessionCliControl } from './session-cli-control'
 import { sendToClient } from './session-io'
+import { freezeTurnState } from './session-publication'
+import { latestTurnMessage } from './submission-receipts'
 
 export const TURN_INTERRUPTED = 'turn_interrupted'
 const SUFFIX = '.bridge-notices.jsonl'
-const TEXT = 'The Bridge server restarted, so this turn was interrupted. Send the message again to continue.'
+const TEXT = 'The Bridge server restarted, so this turn was interrupted.'
 
 function noticesOf(transcript: string): JsonlEntry[] {
   let raw: string
@@ -49,11 +52,13 @@ export function withBridgeNotices(transcript: string, entries: readonly JsonlEnt
   return out
 }
 
-/** For a session in a turn when the server shuts down: the function that
- *  records and sends its notice once its transcript is final; else undefined. */
+/** Called as the shutdown starts to end a session. For one in a turn: the function
+ *  that records and sends its notice once its transcript is final; else undefined. */
 export function interruptedTurn(session: PtySession): (() => void) | undefined {
   const work = session.agentInput?.liveWork?.() ?? sessionCliControl(session)?.liveWork()
+  freezeTurnState(session.id)
   if (work !== 'turn') return undefined
+  const retry = latestTurnMessage(session)
   return () => {
     const transcript = session.jsonlWatcher?.getFilePath()
     if (!transcript) return
@@ -63,6 +68,7 @@ export function interruptedTurn(session: PtySession): (() => void) | undefined {
       reason: 'server_restart',
       level: 'error',
       content: TEXT,
+      ...(retry ? { retry } : {}),
       uuid: randomUUID(),
       parentUuid: lastUuidIn(transcript),
       timestamp: new Date().toISOString(),
