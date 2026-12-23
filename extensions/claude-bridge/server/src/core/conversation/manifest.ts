@@ -116,6 +116,11 @@ export function manifestPath(dir: string): string {
   return path.join(dir, MANIFEST_FILE)
 }
 
+/** A manifest is there, whether or not it can be read. */
+export function hasManifest(dir: string): boolean {
+  return fs.existsSync(manifestPath(dir))
+}
+
 /** The manifest's structure, segments' engines not yet read. */
 function readManifestFile(dir: string): ConversationManifest | null {
   try {

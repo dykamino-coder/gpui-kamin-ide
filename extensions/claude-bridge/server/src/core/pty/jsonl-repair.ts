@@ -4,10 +4,16 @@
 // lies outside the window, grow up to the bound and then leave the file alone.
 // Back up only the bytes we replace and check for concurrent appends first.
 // Imported Claude images are repaired in the same pass.
+// Only the CLI's own `<synthetic>` placeholders are removed. An answer whose id
+// is not `msg_…` is still an answer (a gateway's, or an earlier import): it gets
+// an id the API accepts. A log that holds another engine's records is Bridge's
+// own, addressed by byte offsets, and is never rewritten here.
 
+import { createHash } from 'node:crypto'
 import fsp from 'fs/promises'
 import { claudeImageContext } from './claude-image-context'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
+import { LEGACY_AGENT_ENGINE } from '../engine/engines'
 import { debugLog, warnLog } from '../logging'
 import { readRange, yieldToEventLoop } from './jsonl-lines'
 
@@ -48,6 +54,7 @@ interface Line {
 type Entry = {
   type?: string
   subtype?: string
+  engine?: unknown
   uuid?: unknown
   parentUuid?: unknown
   isCompactSummary?: unknown
@@ -134,6 +141,9 @@ export async function analyseWindow(buf: Buffer, winStart: number, canGrow = tru
   let lastKeptUuid: string | null = null
   const rawText = (l: Line): string => buf.toString('utf8', l.start - winStart, l.end - winStart)
 
+  if (lines.some((l) => isForeign(l.obj))) return null
+
+  let renamedIds = false
   for (const l of lines) {
     if (l.obj === null) {
       l.drop = true
@@ -146,7 +156,13 @@ export async function analyseWindow(buf: Buffer, winStart: number, canGrow = tru
     }
     const e = l.obj as Entry
     const mid = e.message?.id
-    if (typeof mid === 'string' && mid.length > 0 && !mid.startsWith('msg_') && !isCompactCheckpoint(e)) {
+    const unsendable = typeof mid === 'string' && mid.length > 0 && !mid.startsWith('msg_')
+    if (unsendable && !isCompactCheckpoint(e) && e.message!.model !== '<synthetic>') {
+      // Every record of one answer shares its id: a digest keeps them together.
+      e.message!.id = `msg_kept_${createHash('sha256').update(mid).digest('hex').slice(0, 24)}`
+      l.rewritten = JSON.stringify(l.obj)
+      renamedIds = true
+    } else if (unsendable && !isCompactCheckpoint(e)) {
       l.drop = true
       droppedSynthetic++
       if (typeof e.uuid === 'string' && e.uuid) {
@@ -210,7 +226,12 @@ export async function analyseWindow(buf: Buffer, winStart: number, canGrow = tru
     repairedImages = true
   }
   const changed =
-    repairedImages || droppedUnparseable > 0 || droppedSynthetic > 0 || relinkedParents > 0 || truncatedTail > 0
+    renamedIds ||
+    repairedImages ||
+    droppedUnparseable > 0 ||
+    droppedSynthetic > 0 ||
+    relinkedParents > 0 ||
+    truncatedTail > 0
   if (!changed) return null
 
   let changeStart = Infinity
@@ -237,6 +258,11 @@ export async function analyseWindow(buf: Buffer, winStart: number, canGrow = tru
     replacement: Buffer.concat(parts),
     stats: { repaired: true, droppedUnparseable, droppedSynthetic, relinkedParents, truncatedTail },
   }
+}
+
+/** A record of another engine: the log is a chat that ran on several engines. */
+function isForeign(row: Record<string, unknown> | null): boolean {
+  return typeof row?.engine === 'string' && row.engine !== LEGACY_AGENT_ENGINE
 }
 
 async function applyPlan(
