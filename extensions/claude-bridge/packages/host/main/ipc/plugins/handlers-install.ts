@@ -1,7 +1,7 @@
 // IPC handlers: install / uninstall / install-from-local-folder.
 // Extracted from `electron/main/ipc/plugins.ts` (Sprint 2 / Stage C, C2).
 
-import { ipcMain, BrowserWindow, type IpcMainInvokeEvent } from '@kaminide/host-compat'
+import { ipcMain, type IpcMainInvokeEvent } from '@kaminide/host-compat'
 import { publishPlugin, type PluginInstall, type PluginPublication } from '../../plugins/publish'
 import { enabledDependants, assertCanEnablePlugins, resolveDependencyClosure } from '../../plugins/dependencies'
 import type { PluginCatalog } from '../../plugins/catalog'
@@ -15,6 +15,8 @@ import {
 } from '../../plugin-helpers'
 import crypto from 'crypto'
 import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
+import { livePages } from '../../live-pages'
+import { pluginStateChanged } from '../../plugins/plugin-state'
 
 export interface PendingPluginHookApproval {
   pluginId: string
@@ -103,12 +105,9 @@ export async function requestHookApproval(pluginId: string, pluginRoot: string, 
 
 /** Every page drops this plugin's open review and re-reads what it shows of it. */
 export function announceHookReview(pluginId: string): void {
+  pluginStateChanged('changed')
   for (const page of livePages()) emitPageEvent(page, 'plugin-hooks:reviewed', pluginId)
 }
-
-// Chat and Customize can belong to different BridgeHost sinks. Registration
-// order must not decide which approval UI receives an event.
-const livePages = () => BrowserWindow.getAllWindows().filter(win => !win.isDestroyed()).map(win => win.webContents)
 
 async function requestDependencyHookApprovals(data: PluginRegistry, dependencyIds: readonly string[]): Promise<void> {
   for (const dependencyId of dependencyIds) {
