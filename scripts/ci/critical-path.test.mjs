@@ -247,3 +247,8 @@ test("both Windows installers restore registry units, only main saves after pack
   assert.match(warm, /installer-cache\.mjs stage[\s\S]+actions\/cache\/save@[\da-f]{40}/);
   assert.doesNotMatch(warm, /path: target\/release/);
 });
+
+test("Windows packaging uses a fresh setup stub from the same workspace build", () => {
+  const step = quality.split("Build the native shell and installer")[1].split("      - name:")[0];
+  assert.match(step, /test ! -e target\/release\/kaminide-setup\.exe\s+cargo build --release --locked --workspace --timings\s+test -s target\/release\/kaminide-setup\.exe\s+KAMIN_SETUP_STUB=1 node scripts\/build_setup_rust\.mjs/);
+});

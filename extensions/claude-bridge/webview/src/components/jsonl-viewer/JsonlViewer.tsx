@@ -40,7 +40,7 @@ import { DeliveryAnnouncer } from './DeliveryAnnouncer'
 import { chatAtBottom, tabWorking } from '../../signals/ui'
 import { foldHolding, isTurnSteps, type TurnStepsEntry } from './turn-steps'
 import { turnBoundaryContext } from './turn-boundary-context'
-import { setShownFolds } from '../../signals/turn-steps'
+import { setShownFolds, showSystemLines } from '../../signals/turn-steps'
 import { displayRows, type DisplayRows } from './display-rows'
 import { EmptyState } from '../ui/EmptyState'
 import { replayProgressByTab, setReplayProgress } from '../../signals/replay-progress'
@@ -428,7 +428,7 @@ export function JsonlViewer(): JSX.Element {
   const showActivity = liveSegment && !compactingTabs.value.has(currentTabId) && !generatingImages.value.has(currentTabId)
   const working = showActivity && !!tabWorking.value.get(currentTabId)
   const display = displayRows(
-    model, currentEntries, receipts, working, turnBoundaryContext(currentTabId), displayRef.current,
+    model, currentEntries, receipts, working, { ...turnBoundaryContext(currentTabId), showSystemLines: showSystemLines.value }, displayRef.current,
   )
   displayRef.current = display
   const { hasPending, ver } = display

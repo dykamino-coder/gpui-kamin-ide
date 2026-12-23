@@ -42,6 +42,23 @@ describe('display rows during streaming', () => {
     expect(view.rows.map(r => r.type)).toEqual(['user', 'assistant'])
   })
 
+  it('moves only system lines out of steps and back in the same live and settled views', () => {
+    const source = [prompt, tool, status, { ...tool, uuid: 'next' }]
+    const model = modelFor(source)
+    for (const working of [false, true]) {
+      const folded = displayRows(model, source, undefined, working, boundary)
+      expect(folded.rows.map(r => r.type)).toEqual(['user', 'turn_steps'])
+      const shown = displayRows(model, source, undefined, working, { showSystemLines: true }, folded)
+      expect(shown.rows.map(r => r.type)).toEqual(['user', 'turn_steps', 'system', 'turn_steps'])
+      expect(shown.rows[2]).toBe(status)
+      expect([...shown.folds.values()].map(f => f._turnSteps.running)).toEqual([false, working])
+      expect(shown.ver).not.toBe(folded.ver)
+      const hidden = displayRows(model, source, undefined, working, boundary, shown)
+      expect(hidden.rows).toEqual(folded.rows)
+      expect(hidden.folds.size).toBe(1)
+    }
+  })
+
   it('matches a fresh projection with two streams and a queue', () => {
     const source = [prompt, status, tool, stream('a', 'start'), stream('b', 'start')]
     const model = modelFor(source)

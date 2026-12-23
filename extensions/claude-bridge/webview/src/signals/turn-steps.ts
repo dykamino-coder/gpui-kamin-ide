@@ -26,6 +26,9 @@ export function readStoredTurnSteps(): TurnStepsMode {
   }
 }
 
+/** Show system events inline without expanding tool calls. Reset on page reload. */
+export const showSystemLines = signal(false)
+
 export const turnStepsMode = signal<TurnStepsMode>(readStoredTurnSteps())
 
 // Replayed chats in separate tabs can share every transcript UUID.
@@ -109,6 +112,7 @@ export function revealEntry(uuid: string): boolean {
 
 export function resetTurnStepsState(): void {
   turnStepsRevision.value++
+  showSystemLines.value = false
   userChose = false
   turnStepsMode.value = readStoredTurnSteps()
   turnStepsOpen.value = new Map()
