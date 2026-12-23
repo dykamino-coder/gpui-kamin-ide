@@ -230,11 +230,17 @@ export const serviceContracts: Contract[] = [
     'GET',
     '/updates/kaminide/:target/:arch/:current',
     'Native update manifest',
-    z.object({ version: s.str, pub_date: s.str, url: s.str, notes: s.str }),
+    z.object({ version: s.str, pub_date: s.str, url: s.str, sha256: s.str, size: z.number(), notes: s.str }),
     { ...publicRoute, tag: 'Distribution', statuses: [200, 204] },
   ),
-  op('GET', '/updates/kaminide/artifact/:name', 'Native update artifact', undefined, binary),
-  op('GET', '/updates/kaminide/artifact', 'Native update artifact alias', undefined, binary),
+  op('GET', '/updates/kaminide/artifact/:name', 'Native update artifact', undefined, {
+    ...binary,
+    statuses: [200, 206],
+  }),
+  op('GET', '/updates/kaminide/artifact', 'Native update artifact alias', undefined, {
+    ...binary,
+    statuses: [200, 206],
+  }),
   op(
     'GET',
     '/api/openapi.json',
