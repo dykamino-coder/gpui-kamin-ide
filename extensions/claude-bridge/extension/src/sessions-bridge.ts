@@ -517,7 +517,7 @@ export class SessionsBridge {
     const tm = this.host.getTabManager()
     const existing = this.kaminToTab.get(s.id)
     if (existing && tm.getTab(existing)) {
-      if (userOpened) tm.attachDormant(existing)
+      if (userOpened) tm.attachDormant(existing, true)
       tm.switchTab(existing)
       this.openChat()
       return
@@ -543,7 +543,7 @@ export class SessionsBridge {
     if (reused) this.forgetTab(tabId, true)
     this.bind(s.id, tabId)
     if (reused) {
-      if (userOpened) tm.attachDormant(tabId)
+      if (userOpened) tm.attachDormant(tabId, true)
       tm.switchTab(tabId)
     }
     this.openChat()

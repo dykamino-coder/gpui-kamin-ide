@@ -18,6 +18,8 @@ type History = NonNullable<SessionConfig['history']>
 export interface HistoryPreview {
   /** Settles when the history page is out (or there is none); never rejects. */
   done: Promise<void>
+  /** Reads further pages of the shown transcript, also after `stop`. */
+  reader?: Pick<JsonlWatcher, 'getFilePath' | 'segmentRange'>
   /** The history the session's watcher continues from, once `done`. */
   continuation(): History | undefined
   stop(): void
@@ -32,6 +34,8 @@ export function previewHistory(options: {
   settingsDir?: string
   transcript: string | null
   history: History | undefined
+  /** No session's watcher follows soon: send the segment index too. */
+  index?: boolean
 }): HistoryPreview {
   const { ws, sessionId, transcript } = options
   let settle!: () => void
@@ -55,7 +59,9 @@ export function previewHistory(options: {
     (status) => {
       if (finished) return
       sendToClient(ws, { type: 'jsonl:status', ...status })
-      if (status.replayComplete) finish()
+      // An empty transcript (no fileHead) has no index to wait for.
+      if (status.segmentIndex || (status.replayComplete && !(options.index && status.fileHead))) finish()
+      else if (status.replayComplete) settle()
     },
     undefined,
     undefined,
@@ -69,6 +75,7 @@ export function previewHistory(options: {
   watcher.start(transcript)
   return {
     done,
+    reader: watcher,
     continuation: () => continueFrom(watcher.historyEnd()),
     stop: finish,
   }
