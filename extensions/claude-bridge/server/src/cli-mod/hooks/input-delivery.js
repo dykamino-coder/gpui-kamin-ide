@@ -38,7 +38,9 @@ export async function advanceInput($, delivery, state) {
       input.refusal === 'dialog'
         ? 'dialog'
         : state.turnId !== null
-          ? 'turn'
+          ? state.compacting
+            ? 'compacting'
+            : 'turn'
           : state.commands
             ? 'command'
             : ready

@@ -39,6 +39,7 @@ export class SessionCliControl {
   private osc: ProgramStatus | undefined
   private startRefused = false
   private readonly turns = new TurnPairing()
+  private compacting = false
   private turnId: string | null = null
   private readonly stop: TurnInterrupt
   private modReady = false
@@ -142,6 +143,7 @@ export class SessionCliControl {
         () => this.busy(),
         () => this.interrupt(),
         () => this.dialogEpoch(),
+        () => this.justInterrupted(),
       )
     if (mod) {
       // A replaced PTY can exit after its successor has taken over the same socket.
@@ -150,15 +152,17 @@ export class SessionCliControl {
       bindModReadiness(
         mod,
         () => this.osc,
-        () => (this.busy() ? (this.modTurnWorking() ? 'turn' : 'command') : undefined),
+        () => (!this.busy() ? undefined : !this.modTurnWorking() ? 'command' : this.compacting ? 'compacting' : 'turn'),
         () => this.stop.note(),
       )
       mod.onInputState = (state) => {
         if (!ownsTerminal()) return
         // Read before the turn ended and reported after it: the turn is over.
-        if (state === 'turn' && this.turnId === null) return
+        const inTurn = state === 'turn' || state === 'compacting'
+        if (inTurn && this.turnId === null) return
+        this.compacting = state === 'compacting'
         const next = state === 'dialog' ? 'blocked' : state === 'ready' ? 'idle' : 'working'
-        if (state === 'turn') this.turnStarted()
+        if (inTurn) this.turnStarted()
         if (this.osc !== next) this.dialogRevision++
         this.osc = next
         // The CLI's own word on a line that opened its dialog (a local command
@@ -181,6 +185,7 @@ export class SessionCliControl {
         () => this.busy(),
         () => this.interrupt(),
         () => this.dialogEpoch(),
+        () => this.justInterrupted(),
       )
       mod.onTurn = (turnId) => {
         if (!ownsTerminal()) return
@@ -519,7 +524,8 @@ export class SessionCliControl {
     return this.stop.request()
   }
 
-  /** Repeated Stop of work that has just ended: the key would reach the idle prompt. */
+  /** Another press for work that has just ended: the key would reach the idle
+   *  prompt, and an abort the turn of the message that was next. */
   justInterrupted(): boolean {
     return this.stop.justEnded()
   }

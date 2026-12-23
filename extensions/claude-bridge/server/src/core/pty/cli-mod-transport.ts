@@ -19,8 +19,9 @@ export { CLI_MOD_VERSION }
 /** How long an idle /poll is held open. Below the 3 s lease, so a module that
  * stops polling still expires on time. */
 export const POLL_HOLD_MS = 2000
-/** What the CLI's composer does now; `command`: a local command such as /compact runs without a turn. */
-const INPUT_STATES = ['turn', 'dialog', 'ready', 'command'] as const
+/** What the CLI's composer does now; `command`: a local command such as /compact runs without a turn;
+ * `compacting`: the turn compacts its conversation first. */
+const INPUT_STATES = ['turn', 'dialog', 'ready', 'command', 'compacting'] as const
 export type InputState = (typeof INPUT_STATES)[number]
 export class CliModTransport {
   get holdsWhileBusy(): boolean {

@@ -29,7 +29,7 @@ import type { SubmissionTransport } from './submission-transport'
 import { registeredTimers } from '../utils/registered-timers'
 import { onInputActivity } from './input-activity'
 import { logSubmissionHold } from './submission-hold-log'
-import { INTERRUPTING, actionNotTaken, cutInByDefault, mayCutIn, notWaiting } from './submission-cut-in'
+import { INTERRUPTED, INTERRUPTING, actionNotTaken, cutInByDefault, mayCutIn, notWaiting } from './submission-cut-in'
 const { setTimeout, clearTimeout } = registeredTimers('cli-submissions.deadline')
 export type { SubmissionTransport } from './submission-transport'
 import {
@@ -74,6 +74,7 @@ export class CliSubmissions {
     private busy: () => boolean,
     private abort: () => boolean,
     private dialogEpoch: () => string | undefined = () => undefined,
+    private justInterrupted: () => boolean = () => false,
   ) {
     retainQueueReceipts(session, (id) => this.items.has(id))
   }
@@ -375,9 +376,10 @@ export class CliSubmissions {
       const queued = item.state === 'queued'
       if (queued) item.prioritized = true
       const owned = sessionInputPanelOpen(this.session) || !!this.session.pendingElicitations?.size
-      if (!owned && this.abort()) {
+      const again = queued && !owned && this.busy() && this.justInterrupted()
+      if (again || (!owned && this.abort())) {
         if (queued) item.interrupt = true
-        item.warning = INTERRUPTING
+        item.warning = again ? INTERRUPTED : INTERRUPTING
         this.emit(item)
       } else if (queued) {
         this.drain()

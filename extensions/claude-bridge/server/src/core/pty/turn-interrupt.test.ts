@@ -5,7 +5,7 @@ import { SessionCliControl } from './session-cli-control'
 import { clearSessionInputState } from './session-input-coordinator'
 import { interruptClaudeTurn } from './claude-turn'
 import { writeInputToSession } from './session-io'
-import { INTERRUPTING } from './submission-cut-in'
+import { INTERRUPTED, INTERRUPTING } from './submission-cut-in'
 import { ABORT_GRACE_MS, KEY_SETTLE_MS, NOT_INTERRUPTED, REPEAT_MS } from './turn-interrupt'
 
 interface Frame {
@@ -145,6 +145,34 @@ describe('Interrupt and send, and Stop', () => {
     f.press()
     f.control.nativeStatus('idle')
     expect(f.mod.submit).toHaveBeenCalledOnce()
+  })
+
+  it('repeated presses do not end the turn of the message that was next', () => {
+    const f = chat()
+    f.mod.onTurn('turn')
+    f.mod.steerWait = () => 'held'
+    f.control.submit('hello', 'm')
+    f.press()
+    f.mod.onTurn('next')
+    for (let i = 0; i < 5; i++) {
+      expect(f.press()).toBe(true)
+      expect(f.row()?.warning).toBe(INTERRUPTED)
+    }
+    expect(f.mod.abort).toHaveBeenCalledOnce()
+    vi.advanceTimersByTime(REPEAT_MS)
+    f.press()
+    expect(f.mod.abort).toHaveBeenCalledTimes(2)
+  })
+
+  it('says that the turn compacts first, and stops saying so', () => {
+    const f = chat()
+    f.mod.onTurn('turn')
+    f.mod.steerWait = () => 'held'
+    f.mod.onInputState('compacting')
+    f.control.submit('hello', 'm')
+    expect(f.row()?.warning).toContain('compacting the conversation')
+    f.mod.onInputState('turn')
+    expect(f.row()?.warning).toBe('Waiting for the CLI to finish its current turn.')
   })
 
   it('repeated Stop writes no second Ctrl+C into the prompt it freed', () => {
