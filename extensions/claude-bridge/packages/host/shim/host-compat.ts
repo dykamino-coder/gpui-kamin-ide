@@ -17,7 +17,8 @@ export interface BrowserWindow {
   isDestroyed(): boolean
 }
 /** `view`: the webview the message came from, when the host knows it. */
-export type IpcMainEvent = { sender: WebContents; view?: unknown }
+/** `view`: the page that sent it; `to`: a sender to that page alone, in order. */
+export type IpcMainEvent = { sender: WebContents; view?: unknown; to?: (channel: string, ...args: unknown[]) => void }
 export type IpcMainInvokeEvent = { sender: WebContents }
 
 // Runtime side of `BrowserWindow` (value + type share the name). The vendored

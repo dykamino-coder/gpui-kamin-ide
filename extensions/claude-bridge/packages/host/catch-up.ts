@@ -15,6 +15,7 @@ export interface CatchUpHost<View = never> {
   getTabManager(): Pick<TabManager, 'tabListSnapshot' | 'activeSwitch' | 'getConnection'>
   catchUpSink(views: View[], syncId?: number): Send
   needsTranscript?(view: View): boolean
+  takeMissedConsoles?(views: readonly View[]): string[]
   catchUpFrames?(scope?: DeliveryScope): Array<{ channel: string; args: unknown[] }>
   openQuestions?(): Array<{ channel: string; args: unknown[] }>
 }
@@ -67,6 +68,9 @@ export function catchUp<View>(host: CatchUpHost<View>, views: readonly View[], p
     const { tabId, seq, generation } = tabs.activeSwitch()
     send('tab:switched', tabId, seq, generation)
   }
+  // The server holds the text: the page asks for the consoles it draws.
+  const consoles = host.takeMissedConsoles?.(views) ?? []
+  if (consoles.length) send('pty-missed', consoles)
   const transcript = parts.transcript && (!host.needsTranscript || views.some(view => host.needsTranscript?.(view)))
     ? parts.transcript : undefined
   if (transcript?.source === 'replay') {
