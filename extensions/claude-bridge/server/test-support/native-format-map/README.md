@@ -65,6 +65,30 @@ image builds do not run it or include the diagnostic JSON. It checks installed
 bytes, not an environment variable or package manifest. Add `--mapping mapping.json`
 to `check` to enforce the separate translation review gate.
 
+## Text markers
+
+An engine also wraps text in tags (`<agent-message from="…">`, `<system-reminder>`,
+`<wake>`) and stores it under the user role. The record types do not mention them, so
+`check` compares the tag names in the installed clients with `data/markers.json` too:
+
+```sh
+npm run native-format-map -- markers --config test-support/native-format-map/data/image.json
+npm run native-format-map -- markers --config … --journals /path/to/stored/chats
+npm run native-format-map -- markers --config … --out test-support/native-format-map/data/markers.json
+```
+
+Every name has one decision per engine. `chat` names the row a stored envelope draws
+(`human`, `teammate`, `task`, `system`), and `markers.test.ts` holds the chat's classifier
+to it. `modelOnly` is prompt parts and tool output, `unrelated` is markup the client only
+reads or highlights. A new name fails `check` until it has a decision; the unit suite fails
+when the snapshot moves to another client version and this file does not. `--journals`
+lists names that open stored user text without a decision, and prints names only.
+`--out` records a new client version; it never decides about a new name.
+
+Limits: names are read from closing tags, tags with attributes and the client's own tag
+patterns. A name assembled at run time leaves no trace in the binary; `--journals` is the
+check for those.
+
 ## Per-field Bridge decision tables
 
 Every definition and field in `data/managed-cli.json` (across Claude, Codex

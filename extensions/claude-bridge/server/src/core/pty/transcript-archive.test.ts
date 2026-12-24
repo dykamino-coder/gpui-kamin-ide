@@ -1,10 +1,10 @@
-// Тянет за собой потоковый прокси → @peculiar/x509 → tsyringe, которому
-// нужен полифил reflect до декораторов. Тот же импорт, что и у точки входа.
+// reflect-metadata comes before any decorator, as in the entry point.
 import 'reflect-metadata'
 
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { zstdDecompressSync } from 'node:zlib'
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -157,7 +157,7 @@ describe('INC-2026-0054: беседа резюмируется, пока её н
     expect(fs.readFileSync(archive.archivedTranscriptPath(CONV)!, 'utf8')).not.toContain('"uuid":"u2"')
     const versions = archive.archivedVersions(CONV)
     expect(versions).toHaveLength(1)
-    expect(fs.readFileSync(versions[0]!, 'utf8')).toContain('"uuid":"u2"')
+    expect(zstdDecompressSync(fs.readFileSync(versions[0]!)).toString()).toContain('"uuid":"u2"')
   })
 
   it('перезапись той же длины тоже создаёт новое поколение', async () => {

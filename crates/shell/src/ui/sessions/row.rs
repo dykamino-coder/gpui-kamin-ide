@@ -3,6 +3,7 @@
 use crate::colors::tint;
 use crate::colors::{parse_hex, rgba};
 use crate::host_link::{HoverPillSource, ShellEvent};
+use crate::ui::activate::Activate;
 use crate::ui::sessions::actions::label_deduction;
 use crate::ui::sessions::actions::menu_data;
 use crate::ui::sessions::pill::{anchor_probe, pin_btn};
@@ -41,6 +42,7 @@ pub(crate) fn session_row(
     let hover_group: SharedString = format!("srow-{}", s.id).into();
     let mut row = div()
         .id(SharedString::from(s.id.clone()))
+        .debug_selector(|| format!("session-row:{}", s.id))
         .group(hover_group.clone())
         .flex()
         .items_center()
@@ -137,6 +139,12 @@ pub(crate) fn session_row(
     // переключает; двойной клик открывает переименование
     // (`SessionItem.tsx:95-96`)
     let row = row
+        .on_keyboard_activate({
+            let (tx, id) = (tx.clone(), id.clone());
+            move |_, _| {
+                let _ = tx.try_send(ShellEvent::ActivateSession(id.clone()));
+            }
+        })
         .on_mouse_up(gpui::MouseButton::Left, {
             let tx = tx.clone();
             move |ev: &gpui::MouseUpEvent, _, _| {
@@ -176,26 +184,32 @@ pub(crate) fn session_row(
             // `text-overflow: ellipsis`: gpui рисует «…» только когда ширина
             // текстового элемента ОПРЕДЕЛЕНА. У `flex_1` она резолвится позже,
             // поэтому текст кладём в дочерний `w_full`-бокс
-            div().flex_1().min_w(px(0.)).overflow_hidden().child(
-                div()
-                    .w_full()
-                    .overflow_hidden()
-                    .text_ellipsis()
-                    .whitespace_nowrap()
-                    // Многоточие дописывает `text_fit` — движок его не рисует.
-                    // Бюджет: ширина сайдбара минус инсеты
-                    // строки (pl 16 + pr 8), точка 4, гэп 8 и колонка времени 32
-                    .child(crate::ui::text_fit::fit_approx(
-                        &s.name,
-                        sidebar_w - label_deduction(s),
-                        m::SIDEBAR_FONT_SIZE,
-                    )),
-            ),
+            div()
+                .debug_selector(|| format!("session-label:{}", s.id))
+                .flex_1()
+                .min_w(px(0.))
+                .overflow_hidden()
+                .child(
+                    div()
+                        .w_full()
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .whitespace_nowrap()
+                        // Многоточие дописывает `text_fit` — движок его не рисует.
+                        // Бюджет: ширина сайдбара минус инсеты
+                        // строки (pl 16 + pr 8), точка 4, гэп 8 и колонка времени 32
+                        .child(crate::ui::text_fit::fit_approx(
+                            &s.name,
+                            sidebar_w - label_deduction(s),
+                            m::SIDEBAR_FONT_SIZE,
+                        )),
+                ),
         )
         // `.time` с `data-tooltip={absoluteTime(...)}` (`SessionItem.tsx:110`)
         .child(
             div()
                 .id(SharedString::from(format!("srow-time:{}", s.id)))
+                .debug_selector(|| format!("session-time:{}", s.id))
                 .tooltip(crate::ui::tooltip::tooltip(
                     crate::ui::time_fmt::absolute_ms(s.last_opened),
                 ))

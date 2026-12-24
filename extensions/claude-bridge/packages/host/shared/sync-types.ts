@@ -57,6 +57,8 @@ export interface SyncProjectData {
   agents: Record<string, string>
   commands: Record<string, string> // .claude/commands/*.md
   settings?: string       // .claude/settings.json (hooks and project config)
+  localSettings?: string  // the server's part of .claude/settings.local.json
+  allowedHooks?: string   // {hooks} of both files that the person allowed
   claudeMd?: string        // root CLAUDE.md
   dotClaudeMd?: string     // .claude/CLAUDE.md
   agentsMd?: string        // root AGENTS.md (CLI fallback when the project has no CLAUDE.md)

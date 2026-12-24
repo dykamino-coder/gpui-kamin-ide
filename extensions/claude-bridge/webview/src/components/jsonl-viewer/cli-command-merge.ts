@@ -49,6 +49,19 @@ function isOutputOf(head: JsonlEntryData, next: JsonlEntryData, nextText: string
   return OUTPUT_ONLY.test(nextText)
 }
 
+/** The server types this one itself when skills change (claude-launch.ts). */
+const MAINTENANCE = /<command-name>\s*\/reload-skills\s*</i
+/** The compaction card says the same with its numbers. */
+const COMPACTED = /<local-command-stdout>\s*Compacted\b/i
+
+/** Whether the row is the CLI's answer to a command the person ran: it stays in
+ *  view like any answer. "Session x was not found" was hidden among the steps. */
+export function isCommandAnswer(entry: JsonlEntryData): boolean {
+  if (entry.type !== 'system' || entry.subtype !== 'local_command' || typeof entry.content !== 'string') return false
+  const text = entry.content
+  return /<local-command-(stdout|stderr)>\s*[^\s<]/i.test(text) && !MAINTENANCE.test(text) && !COMPACTED.test(text)
+}
+
 /** Merge each command row with its output rows into a single entry. */
 export function mergeConsecutiveCliEntries(entries: JsonlEntryData[]): JsonlEntryData[] {
   if (entries.length === 0) return entries

@@ -4,6 +4,8 @@
 //! Открывается «...»-кнопкой стрипа и «Open Tool»-пилюлей плейсхолдера.
 //! Рендер — overlay-слой; скрим-закрытие делает main.
 
+use crate::ui::activate::Activate;
+use crate::ui::focus_ring::FocusRing;
 pub use crate::ui::tool_picker_items::picker_anchor_id;
 
 use crate::ui::popover::placement::{Side, fit};
@@ -151,7 +153,12 @@ pub fn tool_picker(
                 .text_color(rgba(p.text_primary))
                 .cursor_pointer()
                 .hover(move |s| s.bg(hover_bg))
-                .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
+                .focus_ring(
+                    &format!("tp-{item_id}"),
+                    m::RADIUS_SM,
+                    rgba(p.accent_primary),
+                )
+                .on_press(move |_, cx| {
                     cx.stop_propagation();
                     // Одиночка из другой панели ПЕРЕНОСИТСЯ сюда (пропадает
                     // там) — раньше строка была заблокирована (запрос юзера).
@@ -165,7 +172,9 @@ pub fn tool_picker(
                     let _ = tx.try_send(ev);
                 })
                 .child(tool_icon(&item_icon, p))
-                .child(div().flex_1().child(item_label))
+                // Доля пикселя не хватает — строка не переносится: высота меню
+                // посчитана по одной строке.
+                .child(div().flex_1().whitespace_nowrap().child(item_label))
                 // Пометка одиночки: замок 12 приглушённым — «экземпляр один»
                 // Замок — только если тул НЕ закреплён здесь: у запиненной
                 // одиночки иначе рисовались И замок, И галка
@@ -176,6 +185,7 @@ pub fn tool_picker(
                 .when(locked, |row| {
                     row.child(
                         div()
+                            .flex_shrink_0()
                             .text_size(px(m::FS_XS))
                             .text_color(rgba(p.text_muted))
                             .child(SharedString::from(slot_label(home.unwrap()))),

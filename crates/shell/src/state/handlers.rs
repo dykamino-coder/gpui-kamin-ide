@@ -59,7 +59,10 @@ impl RootView {
             cx.notify();
         }))
         // Contributed keybindings после action-биндингов и фокусных инпутов.
-        .capture_key_down(|_, _, _| crate::web::frame_rhythm::input("input/key"))
+        .capture_key_down(cx.listener(|this, _, _, _| {
+            this.forget_press();
+            crate::web::frame_rhythm::input("input/key");
+        }))
         .on_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, window, cx| {
             if this.tree_key(ev, cx) {
                 return;

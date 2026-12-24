@@ -21,6 +21,7 @@ import fsp from 'fs/promises'
 import path from 'path'
 import type { DuckDBConnection } from '@duckdb/node-api'
 import { getDataDir, getDuckDbPath, withExclusiveDb } from './lifecycle'
+import { transaction } from './transaction'
 import { errorLog, infoLog } from '../../logging'
 import { lifecycleLog } from '../../logging/lifecycle'
 
@@ -157,9 +158,7 @@ export async function dedupeReplayedRequests(
       stage = 'delete'
       lifecycleLog('db_requests_dedupe', { status: 'delete-started' })
       const before = await count()
-      await conn.run('BEGIN')
-      let deleted: number
-      try {
+      const deleted = await transaction(conn, 'requests dedupe', async () => {
         await conn.run(
           `DELETE FROM requests
            WHERE ${SCOPE}
@@ -168,16 +167,11 @@ export async function dedupeReplayedRequests(
                GROUP BY timestamp, user_message
              )`,
         )
-        deleted = before - (await count())
+        const removed = before - (await count())
         stage = 'commit'
         await setSetting(conn, REQUESTS_DEDUPE_FLAG, new Date().toISOString())
-        await conn.run('COMMIT')
-      } catch (e) {
-        await conn
-          .run('ROLLBACK')
-          .catch((error) => errorLog('[db-maint] requests dedupe rollback failed', { kind: failureKind(error) }))
-        throw e
-      }
+        return removed
+      })
       infoLog('[db-maint] replay-duplicated user input rows removed', { deleted })
       return { status: 'done', deleted, backup }
     })

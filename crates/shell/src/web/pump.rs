@@ -19,10 +19,7 @@ pub fn start_pump(cx: &mut gpui::App) {
             // а вью восемь и каждый шлёт свои кадры.
             while wake_rx.try_recv().is_ok() {}
             // Кадр окна — только если его заказали (`repaint_requested`).
-            // Доставка сообщений страницам будит насос ради pull'ов и кадра
-            // не заказывает (`wake_pump`); раньше флаг читался и
-            // отбрасывался, и каждая такая побудка перерисовывала всё окно:
-            // во время ответов Claude — сотни побудок в секунду.
+            // Остальные побудки (`wake_pump`) окно не перерисовывают.
             let mut repaint = super::take_repaint_request();
             let mut frames = super::page_frame::take_pending();
             // Вытесненные текстуры освобождаем ЗДЕСЬ, между кадрами: внутри
@@ -75,10 +72,6 @@ pub fn start_pump(cx: &mut gpui::App) {
             // опустошали никогда — и до окна доходило 2-3 `WM_PAINT` из 60
             // тактов vsync (замер patch-счётчиками в vendored gpui). Отсюда и
             // «текстура застыла»: кадры есть, а рисовать их некогда.
-            // Отложенные pull'ы страниц — один вызов на вью за тик (см.
-            // `web::deliver`): eval на каждую пачку заставлял страницу
-            // перевёрстываться сотни раз в секунду.
-            super::flush_pending_pulls();
             if super::frames::cleanup_pending() {
                 super::wake_pump();
             }
@@ -111,6 +104,7 @@ pub fn start_pump(cx: &mut gpui::App) {
             super::visibility::sleep_hidden();
             super::reap_hidden();
             super::respawn::tick();
+            super::pull::retry();
             crate::probe::registry::paint_watchdog();
         }
     })

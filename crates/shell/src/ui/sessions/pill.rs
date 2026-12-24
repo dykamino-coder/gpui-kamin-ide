@@ -3,6 +3,7 @@
 use crate::colors::rgba;
 use crate::colors::tint;
 use crate::host_link::{self, HoverPillSource, ShellEvent};
+use crate::ui::activate::Activate;
 use crate::ui::icon::{FA_FAMILY, codicon, fa};
 use crate::ui::sessions::glyphs::FA_THUMBTACK;
 use gpui::prelude::*;
@@ -27,6 +28,7 @@ pub(crate) fn pin_btn(
     let pinned = s.pinned;
     let mut btn = div()
         .id(SharedString::from(format!("pin-{}", s.id)))
+        .debug_selector(|| format!("session-pin:{}", s.id))
         .flex_shrink_0()
         .w(px(20.0))
         .h(px(20.0))
@@ -112,10 +114,7 @@ pub(crate) fn pill_btn(
         .text_color(rgba(p.text_secondary))
         .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
         .tooltip(crate::ui::tooltip::tooltip(tip))
-        .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
-            cx.stop_propagation();
-            on_click();
-        })
+        .on_press(move |_, _| on_click())
         .child(codicon(glyph, glyph_px));
     crate::ui::focus_ring::focusable(b, &fid, m::RADIUS_XS, rgba(p.accent_primary))
         .into_any_element()

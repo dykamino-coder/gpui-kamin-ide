@@ -22,6 +22,7 @@ pub(crate) struct FrameCtx {
 
 impl RootView {
     pub(crate) fn frame_ctx(&mut self, window: &mut Window, cx: &mut Context<Self>) -> FrameCtx {
+        self.keep_one_popover();
         let p = self.theme.palette();
         // `:focus-within` у поля поиска логов — панели окна не видят
         let log_filter_focused =

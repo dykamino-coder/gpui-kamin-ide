@@ -1,6 +1,7 @@
 //! Меню новой сессии с общей политикой размещения оболочки.
 use crate::host_link::ShellEvent;
 use crate::ui::shadows::dropdown;
+use crate::ui::{activate::Activate, focus_ring::FocusRing};
 use gpui::prelude::*;
 pub(crate) fn new_session_menu(
     nx: f32,
@@ -44,12 +45,17 @@ pub(crate) fn new_session_menu(
             .text_color(crate::colors::rgba(p.text_secondary))
             .cursor_pointer()
             .hover(move |s| s.bg(hb).text_color(crate::colors::rgba(p.text_primary)))
-            .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
+            .on_press(move |_, cx| {
                 cx.stop_propagation();
                 let _ = tx.try_send(ev.clone());
             })
             .child(crate::ui::icon::codicon(glyph, 14.0))
             .child(label)
+            .focus_ring(
+                id,
+                kamin_metrics::RADIUS_SM,
+                crate::colors::rgba(p.accent_primary),
+            )
     };
     gpui::div()
         .id("new-session-menu")

@@ -3,6 +3,8 @@
 use crate::colors::{rgba, tint};
 use crate::events::EdEvent;
 use crate::host_link::ShellEvent;
+use crate::ui::activate::Activate;
+use crate::ui::focus_ring::FocusRing;
 use crate::ui::icon::codicon;
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
@@ -71,9 +73,14 @@ pub(crate) fn symbol_row(
         Some(c) if !c.is_empty() => format!("{c} · {}", basename(&h.uri)),
         _ => basename(&h.uri),
     };
-    // `<li>` без `tabIndex` (`WorkspaceSymbols.tsx:94`) — не таб-стоп
+    // Отдельный Tab-стоп поддерживает активацию без поля поиска.
     div()
         .id(SharedString::from(format!("ws-{}-{}", h.uri, h.name)))
+        .focus_ring(
+            &format!("ws-{}-{}", h.uri, h.name),
+            4.0,
+            rgba(p.accent_primary),
+        )
         .relative()
         .when(first, |row| row.child(reveal.marker()))
         .flex()
@@ -91,7 +98,7 @@ pub(crate) fn symbol_row(
                 let _ = tx.try_send(ShellEvent::OverlayRowHover("ws", row_index));
             }
         })
-        .on_mouse_down(gpui::MouseButton::Left, move |_, _, _| {
+        .on_press(move |_, _| {
             // reveal: с диапазоном → прыжок к строке символа
             let _ = tx.try_send(match line {
                 Some(l) => ShellEvent::Ed(EdEvent::OpenFileAt(uri.clone(), l)),

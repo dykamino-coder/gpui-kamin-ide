@@ -2,6 +2,7 @@
 
 use crate::colors::rgba;
 use crate::probe::registry::probe_area;
+use crate::ui::activate::Activate;
 use crate::ui::file_tree::model::TreeState;
 use crate::ui::icon::codicon;
 use gpui::prelude::*;
@@ -56,7 +57,7 @@ pub(crate) fn tool_btn(
             .cursor_pointer()
             .tooltip(crate::ui::tooltip::tooltip(tip))
             .hover(move |s| s.bg(hover_bg).text_color(rgba(p.text_primary)))
-            .on_mouse_down(gpui::MouseButton::Left, move |_, _, _| on_click());
+            .on_press(move |_, _| on_click());
     }
     // `:focus-visible`: кольцо только у активной кнопки — `[disabled]` в
     // браузере из таб-порядка выпадает

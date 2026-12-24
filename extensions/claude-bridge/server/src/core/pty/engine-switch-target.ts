@@ -82,14 +82,14 @@ export class SwitchTarget {
 
   async close(): Promise<void> {
     const { session } = this
-    const immediate = this.options.driver.switchTurn?.working(session) === false
+    const idle = this.options.driver.switchTurn?.working(session) === false
     session.isRestarting = true
     sessionClosing(session, 'restart')
     session.outputDebounce?.dispose()
     session.jsonlWatcher?.stop()
     session.statusLineWatcher?.stop()
     if (session.streamingProxy) await session.streamingProxy.stop()
-    await killPtyAndWait(session, { immediate })
+    await killPtyAndWait(session, { idle })
     session.segmentPump?.stop()
     rejectPendingForSession(session.id, 'Preparing native continuation')
     closeToolNotificationStream(session.id)

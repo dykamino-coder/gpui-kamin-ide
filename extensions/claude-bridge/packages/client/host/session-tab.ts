@@ -55,7 +55,7 @@ import { ReconnectResync } from './reconnect-resync.js'
 import { RefusalRestores, type RefusalRestore } from './refusal-restores.js'
 import { handleServerMessage } from './server-frames.js'
 import type { FrameRules, HandlerCtx, ReadyHandlerCtx, ServerFrame } from './server-frame-types.js'
-import { SessionActivity } from '../session/session-activity.js'
+import { TabActivity } from './tab-activity.js'
 import { waitForSessionClosed } from './session-close.js'
 import { SessionHelpSnapshots } from './session-help-snapshots.js'
 import { SessionIdleTracker } from './session-idle-tracker.js'
@@ -209,7 +209,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
   })
 
   private idleTracker: SessionIdleTracker
-  private readonly activity = new SessionActivity()
+  private readonly activity = new TabActivity()
   private hibernating = false
   private readonly turn = new OpenTurn()
   private readonly permissionManager: McpPermissionPolicy
@@ -251,7 +251,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
       sendRaw: msg => this.sendRaw(msg), pendingMcpCalls: this.pendingMcpCalls, pendingPermissions: this.pendingPermissions,
       workspaceChanged: mode => this.tabHooks.onWorkspacePermission?.(this.tabId, mode),
       infoChanged: () => this.tabHooks.onSessionInfo?.(this.tabId),
-    }, config, restoredPermission, restoredSelection)
+    }, config, restoredPermission, restoredSelection, conversationId !== undefined)
     const manager = this
     this.tabEngine = new TabEngine({
       legacyEngine: LEGACY_ENGINE, knownEngines: KNOWN_ENGINES,

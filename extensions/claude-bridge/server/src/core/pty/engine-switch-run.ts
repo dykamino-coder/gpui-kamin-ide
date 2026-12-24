@@ -171,10 +171,10 @@ export async function runEngineSwitch(step: EngineSwitchStep): Promise<EngineSwi
     // Always wait for the leaving CLI to exit and complete its final segment
     // pump flush BEFORE deliverSwitchTail / attachTranscript so late native
     // writes can never land in the new engine's segment. With no turn in flight
-    // (idle, or its interruption settled) it ends at once after the flush, not
-    // after KILL_ESCALATE_MS (3 s) of a polite exit the switch would wait for.
+    // (idle, or its interruption settled) one that ignores the stop request is
+    // killed after IDLE_KILL_ESCALATE_MS, not after the longer KILL_ESCALATE_MS.
     spent.settleMs = lap()
-    await retireSwitchedSession(old, { immediate: !wasWorking || !working() })
+    await retireSwitchedSession(old, { idle: !wasWorking || !working() })
     spent.retireMs = lap()
     sourceStopped = true
     progress('finishing')

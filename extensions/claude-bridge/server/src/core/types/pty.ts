@@ -136,14 +136,15 @@ export interface PtySession {
     adoptResumedTranscript?(conversationId: string): boolean
     /** An engine's projection moved to another conversation's file (agy's /clear). */
     followFixedTranscript?(file: string): boolean
+    leaveSharedLog?(settingsDir: string, left: string | null, projected: boolean): void
     detachedReader?(): TranscriptReader
     scanSubagents?(): Promise<void>
     selectSubagent?(agentId: string | null): void
     /** Send everything after a byte offset — the incremental catch-up for a client that
      *  already mirrors the transcript. Callers must verify the file's fingerprint first. */
     streamFrom?(offset: number, live: () => boolean): Promise<number>
-    /** The CLI signalled activity (a hook); look at the transcript now. */
-    poke?(): void
+    /** The CLI signalled activity (a hook); look at the transcript now. `started`: its SessionStart, which names its chat. */
+    poke?(started?: { session_id?: string; source?: string }): void
     readSince?(since: number): boolean // a pass begun at or after `since` read to the end; else one is asked for
   }
   /** The subagent the client's Agents reader has open; a watcher started
@@ -172,11 +173,10 @@ export interface PtySession {
    *  (codex had no rollout to resume): not an error for the client, but there
    *  is nothing to replay, and the new thread id reaches it with its transcript. */
   resumedOnFreshThread?: boolean
-  /** Set when the chat's conversation spans engines: the client is served the
-   *  conversation's unified log, the engine runs one segment of it. */
+  /** A chat that spans engines: the client is served its unified log, the engine runs one segment. */
   conversation?: ConversationBinding
   /** Copies this segment's native transcript into the unified log. */
-  segmentPump?: { flush(): void; stop(): void }
+  segmentPump?: { flush(): void; stop(leaving?: boolean): void }
   /** Engine switch: attaches the transcript once the switch commits. */
   attachTranscript?: () => void
   /** Engine switch: the transcript watcher goes on from the records the client shows. */
@@ -377,31 +377,29 @@ export interface SyncPluginFile {
   content: string
 }
 
-export interface SyncUserData {
+/** What a person's home and a project have in common. */
+interface SyncScope {
   componentSources?: Record<string, string>
-  rules?: Record<string, string>
   toolHookPlugins?: Array<{ id: string; sourceRoot: string; hooks: Record<string, unknown[]> }>
   skills: Record<string, string> // relativePath → fileContent
   agents: Record<string, string>
-  commands: Record<string, string> // ~/.claude/commands/*.md — custom slash commands
-  plugins: Record<string, SyncPluginData>
-  settings?: string
-  claudeMd?: string
-  agentsMd?: string // ~/.claude/AGENTS.md (applied only without a user CLAUDE.md)
+  commands: Record<string, string> // .claude/commands/*.md, custom slash commands
+  settings?: string // .claude/settings.json (hooks and configuration)
+  claudeMd?: string // ~/.claude/CLAUDE.md or the project's root one
+  agentsMd?: string // AGENTS.md beside it (used only without a CLAUDE.md)
 }
 
-export interface SyncProjectData {
-  componentSources?: Record<string, string>
-  plugins?: Record<string, SyncPluginData>
-  toolHookPlugins?: Array<{ id: string; sourceRoot: string; hooks: Record<string, unknown[]> }>
-  skills: Record<string, string>
+export interface SyncUserData extends SyncScope {
+  rules?: Record<string, string>
+  plugins: Record<string, SyncPluginData>
+}
+
+export interface SyncProjectData extends SyncScope {
   rules: Record<string, string>
-  agents: Record<string, string>
-  commands: Record<string, string> // .claude/commands/*.md
-  settings?: string // .claude/settings.json (hooks and project config)
-  claudeMd?: string // root CLAUDE.md
+  plugins?: Record<string, SyncPluginData>
+  localSettings?: string // the server's part of .claude/settings.local.json
+  allowedHooks?: string // {hooks} of both files that the person allowed
   dotClaudeMd?: string // .claude/CLAUDE.md
-  agentsMd?: string // root AGENTS.md (CLI fallback when the project has no CLAUDE.md)
   dotAgentsMd?: string // .claude/AGENTS.md
   claudeJson?: string // .claude.json
   projectPath: string // for identification

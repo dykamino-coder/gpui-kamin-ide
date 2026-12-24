@@ -1,11 +1,10 @@
-import { warnLog } from '../../logging'
 // ============================================================================
 // Database CRUD — insert, update, delete, query operations
 // ============================================================================
 
-import type { DuckDBValue } from '@duckdb/node-api'
-import type { RequestLogEntry, RequestFilter } from '../types'
+import type { RequestLogEntry } from '../types'
 import { getDb } from './lifecycle'
+import { transaction } from './transaction'
 import { withStatsWrite } from './write-lock'
 
 // ---------------------------------------------------------------------------
@@ -92,47 +91,15 @@ export async function insertRequest(entry: RequestLogEntry): Promise<void> {
 // Delete / Prune
 // ---------------------------------------------------------------------------
 
-/** Delete requests matching a filter. Returns number of deleted rows. */
-export async function deleteRequestsByFilter(filter: RequestFilter): Promise<number> {
+/** Remove one user's rows from the request log; how many went away. */
+export async function deleteUserRequests(userName: string): Promise<number> {
   const d = await getDb()
-  const wheres: string[] = []
-  const values: DuckDBValue[] = []
-
-  if (filter.endpoint) {
-    wheres.push('endpoint = ?')
-    values.push(filter.endpoint)
-  }
-  if (filter.pluginId) {
-    wheres.push('plugin_id = ?')
-    values.push(filter.pluginId)
-  }
-  if (filter.userName) {
-    wheres.push('user_name = ?')
-    values.push(filter.userName)
-  }
-  if (filter.status) {
-    wheres.push('status = ?')
-    values.push(filter.status)
-  }
-  if (filter.isUserRequest !== undefined) {
-    wheres.push('is_user_request = ?')
-    values.push(filter.isUserRequest ? 1 : 0)
-  }
-  if (filter.sessionKey) {
-    wheres.push('session_key = ?')
-    values.push(filter.sessionKey)
-  }
-
-  if (wheres.length === 0) return 0 // Safety: refuse to delete everything without a filter
-
-  const whereClause = wheres.join(' AND ')
-  const cntRow = (
-    await d.runAndReadAll(`SELECT COUNT(*) AS n FROM requests WHERE ${whereClause}`, values)
-  ).getRowObjects()[0]
-  const cnt = Number(cntRow?.n ?? 0)
-  if (cnt === 0) return 0
-  await d.run(`DELETE FROM requests WHERE ${whereClause}`, values)
-  return cnt
+  const [row] = (
+    await d.runAndReadAll('SELECT COUNT(*) AS n FROM requests WHERE user_name = ?', [userName])
+  ).getRowObjects()
+  const count = Number(row?.n ?? 0)
+  if (count) await d.run('DELETE FROM requests WHERE user_name = ?', [userName])
+  return count
 }
 
 /** Remove one user's rows from the telemetry older versions stored. Counts are
@@ -165,14 +132,9 @@ export async function clearAll(): Promise<void> {
           .getRowObjects()
           .map((row) => String((row as Record<string, unknown>).table_name)),
       )
-      await d.run('BEGIN')
-      try {
+      await transaction(d, 'clear all history', async () => {
         for (const table of HISTORY_TABLES) if (present.has(table)) await d.run(`DELETE FROM ${table}`)
-        await d.run('COMMIT')
-      } catch (err) {
-        await d.run('ROLLBACK').catch((error) => warnLog('[stats] clear-all rollback failed', { error: String(error) }))
-        throw err
-      }
+      })
     },
     { label: 'clear all history' },
   )

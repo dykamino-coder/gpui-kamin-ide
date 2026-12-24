@@ -12,7 +12,7 @@ export function HooksPanel(): JSX.Element {
   const tabs = [
     { id: 'active', label: 'Active', icon: 'fa-link' },
     { id: 'library', label: 'Library', icon: 'fa-box-archive' },
-    { id: 'log', label: 'Log', icon: 'fa-list-timeline' },
+    { id: 'log', label: 'Log', icon: 'fa-clock-rotate-left' },
   ]
   return (
     <div style="display:flex;flex-direction:column;height:100%;min-height:0;overflow:hidden">

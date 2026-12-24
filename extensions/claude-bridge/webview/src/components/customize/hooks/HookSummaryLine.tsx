@@ -18,7 +18,7 @@ export function HookSummaryLine({ handler }: { handler: ApprovalHandler }): JSX.
       {tail && (
         <span
           data-summary-tail
-          style="flex:0 1 auto;min-width:0;overflow:hidden;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3"
+          style={`flex:0 0 auto;max-width:${head ? 'calc(100% - min(6ch,30%))' : '100%'};overflow:hidden;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3`}
         >
           {tail}
         </span>

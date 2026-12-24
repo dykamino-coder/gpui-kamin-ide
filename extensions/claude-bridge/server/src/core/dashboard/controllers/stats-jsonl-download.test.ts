@@ -17,7 +17,7 @@ vi.mock('../../stats/database/aggregates', () => ({ getUserTimeSeries: vi.fn() }
 vi.mock('../../stats/database/crud', () => ({
   clearAll: vi.fn(),
   clearTelemetryForUser: vi.fn(),
-  deleteRequestsByFilter: vi.fn(),
+  deleteUserRequests: vi.fn(),
 }))
 vi.mock('../../pty/session-manager', () => ({ getAllSessions: () => [] }))
 vi.mock('../../auth/dashboard-auth', () => ({
@@ -221,7 +221,7 @@ describe('INC-2026-0018 authorized HTTP export', () => {
       const bundle = await build({
         stdin: {
           contents:
-            "import {render} from 'preact'; import {TokenSessionsList} from './src/components/dashboard/StatsCard'; render(<TokenSessionsList tokenId=\"token\"/>, document.getElementById('app')!);",
+            "import {render} from 'preact'; import {TokenSessionsList} from './src/components/dashboard/TokenSessionsList'; render(<TokenSessionsList tokenId=\"token\"/>, document.getElementById('app')!);",
           resolveDir: uiRoot,
           sourcefile: 'fixture.tsx',
           loader: 'tsx',

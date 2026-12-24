@@ -1,7 +1,7 @@
 import { acquireResumeLock } from './session-resume-lock'
 import { sendFrameNow } from './session-wire'
 import { workspacePermission } from '@kamin/bridge-contracts/permission-policy'
-import { loadCompactLinks } from './compact-links'
+import { loadCompactLinksFor } from './compact-links'
 import { tokenHash } from '@kamin/bridge-host/sync-namespace'
 import { resolveToken } from '../auth/tokens'
 import { EngineDisabledError } from '../engine/engine-enablement'
@@ -39,8 +39,8 @@ export async function handleSessionResume(ctx: SocketContext, msg: SocketMessage
   let resumeEnd: ResumeEnd = 'superseded'
   try {
     const resolved = await startupStep(operation.signal, 'Authenticating session', () => resolveToken(msg.token))
-    if (resolved && msg.conversationId)
-      await startupStep(operation.signal, 'Loading conversation links', () => loadCompactLinks())
+    const stored = resolved && msg.conversationId
+    if (stored) await startupStep(operation.signal, 'Loading conversation links', () => loadCompactLinksFor(stored))
     if (!ctx.ownsStartup(operation)) return
     if (!resolved) {
       resumeEnd = 'invalid_token'

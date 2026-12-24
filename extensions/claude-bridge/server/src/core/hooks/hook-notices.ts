@@ -137,8 +137,7 @@ export function queueConfigurationNotice(session: Pick<PtySession, 'id'>, source
   addItem(notices(session.id), { kind: 'component', source, reason })
 }
 
-/** A hook Bridge ran failed or gave no receipt. One entry per hook and kind
- * of failure for the session: a hook failing on every turn is one notice. */
+/** A hook Bridge ran failed or gave no receipt: one entry per hook and kind of failure in a session. */
 export function queueHookExecutionNotice(
   sessionId: string,
   hook: RegisteredHook,
@@ -151,6 +150,7 @@ export function queueHookExecutionNotice(
   const text = detail.trim().slice(0, 400)
   state.single.set(key, {
     type: 'system',
+    level: 'warning', // stays in view, outside the folded steps
     uuid: randomUUID(),
     timestamp: new Date().toISOString(),
     content: `Hook ${hook.event} (${sourceLabel(hook.source)}) ${outcome}${text ? `: ${text}` : ''}.`,

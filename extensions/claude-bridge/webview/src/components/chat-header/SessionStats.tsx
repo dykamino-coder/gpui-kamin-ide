@@ -6,7 +6,8 @@ import { compactSegments, activeSegmentIdx } from '../../signals/compact-segment
 import { replayProgressByTab } from '../../signals/replay-progress'
 import { costByTab, usageByTab, usageForEngine } from '../../signals/session-usage'
 import { useBridge } from '../../hooks/useBridge'
-import { computeContextStats, costDisplay, NO_COST_DATA, type CostPart } from '../../utils/session-cost'
+import { computeContextStats } from '../../utils/session-cost'
+import { costDisplay, NO_COST_DATA, type CostPart } from '../../utils/cost-display'
 import { EngineIcon } from '../common/EngineIcon'
 import { engines } from '../../signals/agent'
 import { CHIP_LABEL_STYLE, CHIP_STYLE, METER_TRACK_STYLE, meterFillStyle } from '../input-bar/usage-chip'
@@ -159,7 +160,7 @@ export function SessionStats({ variant = 'strip', meters = true }: { variant?: '
         >
           {costSettling
             ? <span style="color:var(--text-disabled);font-weight:600">{costText}</span>
-            : <CostAmounts parts={cost.parts} />}
+            : <CostAmounts parts={cost.parts} agents={cost.agents} />}
         </span>
         {band !== 'ok' && (
           <button
@@ -193,7 +194,7 @@ export function SessionStats({ variant = 'strip', meters = true }: { variant?: '
       <span style="color:var(--text-disabled)">·</span>
       {costSettling
         ? <span style="color:var(--text-disabled)" title="Session cost finalises once history finishes loading">…</span>
-        : <span title={cost.tooltip}><CostAmounts parts={cost.parts} /></span>}
+        : <span title={cost.tooltip}><CostAmounts parts={cost.parts} agents={cost.agents} /></span>}
       {band !== 'ok' && (
         <button
           onClick={sendCompact}
@@ -212,7 +213,7 @@ export function SessionStats({ variant = 'strip', meters = true }: { variant?: '
 /** Each amount after its agent's icon: "[Claude] $0.27 · [GPT] $0.09".
  *  Tabular digits and a minimum width per amount keep the chip from
  *  shifting while a sum grows. */
-export function CostAmounts({ parts }: { parts: CostPart[] }): JSX.Element {
+export function CostAmounts({ parts, agents }: { parts: CostPart[]; agents?: string }): JSX.Element {
   if (!parts.length) return <span data-cost-empty style="color:var(--text-disabled);font-weight:600">{NO_COST_DATA}</span>
   return (
     <span style="display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px;font-variant-numeric:tabular-nums;min-width:0">
@@ -223,6 +224,7 @@ export function CostAmounts({ parts }: { parts: CostPart[] }): JSX.Element {
           <span style="min-width:4ch;color:var(--text-secondary);font-weight:600">{p.text}</span>
         </span>
       ))}
+      {agents && <span data-cost-agents style="color:var(--text-muted);white-space:nowrap">agents {agents}</span>}
     </span>
   )
 }

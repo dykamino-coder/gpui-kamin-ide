@@ -2,7 +2,10 @@
 
 use crate::colors::{rgba, tint};
 use crate::host_link::ShellEvent;
+use crate::ui::activate::Activate;
+use crate::ui::focus_ring::FocusRing;
 use crate::ui::icon::codicon;
+use crate::ui::modal::{Modal, ModalAction};
 use crate::ui::popover::frame::menu_item;
 use crate::ui::popover::frame::menu_label;
 use gpui::prelude::*;
@@ -68,7 +71,8 @@ pub(crate) fn presets_section(tx: &Sender<ShellEvent>, p: &Palette) -> gpui::Div
                         tx: Sender<ShellEvent>| {
             let hb = tint(rgba(p.text_primary), 0.10);
             div()
-                .id(gpui::SharedString::from(id))
+                .id(gpui::SharedString::from(id.clone()))
+                .focus_ring(&id, m::RADIUS_SM, rgba(p.accent_primary))
                 .w(px(26.0))
                 .h(px(26.0))
                 .flex_shrink_0()
@@ -84,7 +88,7 @@ pub(crate) fn presets_section(tx: &Sender<ShellEvent>, p: &Palette) -> gpui::Div
                 .cursor_pointer()
                 .hover(move |st| st.bg(hb).text_color(rgba(p.text_primary)))
                 .tooltip(crate::ui::tooltip::tooltip(tip))
-                .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
+                .on_press(move |_, cx| {
                     cx.stop_propagation();
                     let _ = tx.try_send(ev.clone());
                 })
@@ -103,6 +107,7 @@ pub(crate) fn presets_section(tx: &Sender<ShellEvent>, p: &Palette) -> gpui::Div
                 .child(
                     div()
                         .id(gpui::SharedString::from(format!("lpp-{i}")))
+                        .focus_ring(&format!("lpp-{i}"), m::RADIUS_SM, rgba(p.accent_primary))
                         .flex_1()
                         .min_w(px(0.))
                         .flex()
@@ -121,10 +126,10 @@ pub(crate) fn presets_section(tx: &Sender<ShellEvent>, p: &Palette) -> gpui::Div
                         .tooltip(crate::ui::tooltip::tooltip(
                             "Apply this layout · right-click to rename",
                         ))
-                        .on_mouse_down(gpui::MouseButton::Left, {
+                        .on_press({
                             let tx = tx.clone();
                             let name = name.clone();
-                            move |_, _, cx| {
+                            move |_, cx| {
                                 cx.stop_propagation();
                                 let _ = tx.try_send(ShellEvent::ApplyLayoutPreset(name.clone()));
                             }
@@ -154,7 +159,12 @@ pub(crate) fn presets_section(tx: &Sender<ShellEvent>, p: &Palette) -> gpui::Div
                     "\u{eb4a}", // codicon-save-as
                     false,
                     "Overwrite with the current layout",
-                    ShellEvent::OverwriteLayoutPreset(name.clone()),
+                    ask(
+                        "Overwrite layout?",
+                        format!("<b>{name}</b> will be replaced with the current layout. This cannot be undone."),
+                        "Overwrite",
+                        ModalAction::OverwritePreset(name.clone()),
+                    ),
                     tx.clone(),
                 ))
                 .child(icon_btn(
@@ -182,10 +192,34 @@ pub(crate) fn presets_section(tx: &Sender<ShellEvent>, p: &Palette) -> gpui::Div
                     "\u{ea81}", // codicon-trash
                     false,
                     "Delete layout",
-                    ShellEvent::DeleteLayoutPreset(name),
+                    ask(
+                        "Delete layout?",
+                        format!("<b>{name}</b> will be removed. This cannot be undone."),
+                        "Delete",
+                        ModalAction::DeletePreset(name),
+                    ),
                     tx.clone(),
                 )),
         );
     }
     col
+}
+
+fn ask(
+    title: &'static str,
+    body: String,
+    confirm: &'static str,
+    action: ModalAction,
+) -> ShellEvent {
+    ShellEvent::OpenModal(Modal {
+        title: title.into(),
+        body: body.into(),
+        confirm_label: confirm.into(),
+        danger: true,
+        prompt: None,
+        placeholder: None,
+        validate: None,
+        cancel_label: None,
+        action,
+    })
 }

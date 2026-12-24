@@ -73,28 +73,17 @@ impl RootView {
                     {
                         let path = path.to_string_lossy().to_string();
                         std::thread::spawn(move || {
-                            let ok = host_link::client()
-                                .map(|c| {
-                                    c.request(
-                                        "kamin:extensions:installVsix",
-                                        vec![serde_json::json!(path)],
-                                    )
-                                    .is_ok()
-                                })
-                                .unwrap_or(false);
-                            let _ = tx.try_send(ShellEvent::Toast(crate::ui::toasts::Toast {
-                                id: "vsix-install".into(),
-                                severity: if ok { "success" } else { "error" }.into(),
-                                title: None,
-                                message: if ok {
-                                    "Extension installed".into()
-                                } else {
-                                    "VSIX install failed".into()
-                                },
-                                actions: Vec::new(),
-                                duration_ms: None,
-                                sticky: false,
-                            }));
+                            let name = crate::file_names::basename_of(&path);
+                            let failed = format!("“{name}” was not installed");
+                            if crate::host::rpc::request_shown(
+                                "kamin:extensions:installVsix",
+                                vec![serde_json::json!(path)],
+                                &tx,
+                                &failed,
+                            ) {
+                                let done = "Extension installed".into();
+                                crate::host::rpc::toast(&tx, "success", done);
+                            }
                             host_link::request_status(tx.clone());
                             crate::state::fs_ops::request_extensions_pub(tx);
                         });
@@ -177,14 +166,10 @@ impl RootView {
             }
             ShellEvent::OverlayMove(delta) => self.move_overlay_active(delta, cx),
             ShellEvent::ToggleLayoutPopover => {
-                self.close_popovers_except("layout");
-                self.layout_popover = !self.layout_popover;
-                self.appearance_popover = false;
+                self.layout_popover = self.toggles_open("layout_popover");
             }
             ShellEvent::ToggleAppearancePopover => {
-                self.close_popovers_except("appearance");
-                self.appearance_popover = !self.appearance_popover;
-                self.layout_popover = false;
+                self.appearance_popover = self.toggles_open("appearance_popover");
             }
             ShellEvent::OverlayRowHover(kind, idx) => match kind {
                 "qo" => self.sov.qo_active = idx,

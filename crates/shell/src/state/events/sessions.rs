@@ -227,7 +227,6 @@ impl RootView {
                 }
             }
             ShellEvent::OpenSessionMenu(data, x, y) => {
-                self.close_popovers_except("session");
                 self.session_menu = Some(crate::ui::context_menu::SessionMenu { data, x, y });
             }
             ShellEvent::CloseSessionMenu => self.session_menu = None,
@@ -246,12 +245,8 @@ impl RootView {
                 });
             }
             ShellEvent::ToggleNewSessionMenu(x, y) => {
-                self.close_popovers_except("newsession");
-                self.new_session_menu = if self.new_session_menu.is_some() {
-                    None
-                } else {
-                    Some((x, y))
-                };
+                let open = self.toggles_open("new_session_menu");
+                self.new_session_menu = open.then_some((x, y));
             }
             ShellEvent::NewEmptySession => {
                 self.new_session_menu = None;

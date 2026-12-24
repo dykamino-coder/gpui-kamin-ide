@@ -81,6 +81,10 @@ pub(crate) fn forget(view_id: &str) {
     }
 }
 
+pub(super) fn waits(view_id: &str) -> bool {
+    PENDING.lock().unwrap().views.contains_key(view_id)
+}
+
 pub(super) fn take_all(view_id: &str, address: &Address) -> String {
     let mut accepted = Vec::new();
     let (current, stale) = PENDING.lock().unwrap().drain_current(view_id, address);

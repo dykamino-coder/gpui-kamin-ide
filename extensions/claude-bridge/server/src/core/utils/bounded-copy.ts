@@ -18,12 +18,12 @@ function sourceLimit(source: string, stat: fs.Stats, limit?: number): number {
 
 /** Copy `source` to `target` (created or truncated; `mode`, default 0600, also on an existing one). Copies at most
  *  `limit` bytes (default: the source's size when opened); returns how many
- *  were copied, fewer when the source shrank. Errors are those of open/read/
+ *  were copied, fewer when the source shrank; `onChunk` sees them. Errors are those of open/read/
  *  write: a missing source still fails with ENOENT. */
 export async function copyBounded(
   source: string,
   target: string,
-  options: { limit?: number; mode?: number } = {},
+  options: { limit?: number; mode?: number; onChunk?: (chunk: Buffer) => void } = {},
 ): Promise<number> {
   const from = await fsp.open(source, 'r')
   try {
@@ -40,6 +40,7 @@ export async function copyBounded(
           const { bytesWritten } = await to.write(buf, done, bytesRead - done, pos + done)
           done += bytesWritten
         }
+        options.onChunk?.(buf.subarray(0, bytesRead))
         pos += bytesRead
       }
       return pos

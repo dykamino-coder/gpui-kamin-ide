@@ -188,7 +188,7 @@ impl RootView {
                 }
             }
             ShellEvent::Ed(EdEvent::ToggleFileTabsOverflow) => {
-                self.ed.file_tabs_overflow_open = !self.ed.file_tabs_overflow_open;
+                self.ed.file_tabs_overflow_open = self.toggles_open("file_tabs_overflow");
             }
             ShellEvent::Ed(EdEvent::PushFsUndo(op)) => {
                 self.fs_undo.push(op);

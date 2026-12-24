@@ -2,7 +2,7 @@
 import fs from 'fs'
 import path from 'path'
 import { debugLog, warnLog } from '../logging'
-import { deleteConversationFiles } from '../conversation/conversation'
+import { deleteConversationFiles } from '../conversation/delete-conversation'
 import { slugDirOf } from '../conversation/native-paths'
 import { forgetAttachments } from '../conversation/submission-attachments'
 import { forgetDigest } from '../engine/transcript-digest'

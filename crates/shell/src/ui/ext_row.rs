@@ -3,6 +3,8 @@
 use crate::colors::{rgba, tint};
 use crate::events::CzEvent;
 use crate::host_link::ShellEvent;
+use crate::ui::activate::Activate;
+use crate::ui::focus_ring::FocusRing;
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
 use kamin_metrics as m;
@@ -82,6 +84,7 @@ pub(crate) fn ext_row(
         let on = e.enabled;
         div()
             .id(SharedString::from(format!("extt-{}", e.id)))
+            .focus_ring(&format!("extt-{}", e.id), 4.0, rgba(p.accent_primary))
             .flex_shrink_0()
             .px(px(10.0))
             .py(px(2.0))
@@ -96,7 +99,7 @@ pub(crate) fn ext_row(
                 let hb = rgba(p.bg_overlay);
                 move |s| s.bg(hb)
             })
-            .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
+            .on_press(move |_, cx| {
                 cx.stop_propagation();
                 let _ = tx.try_send(ShellEvent::Cz(CzEvent::ToggleExtension(
                     ext_id.clone(),
@@ -169,6 +172,7 @@ pub(crate) fn ext_row(
                         // .uninstall: 24×22, hover red 16% + red
                         div()
                             .id(SharedString::from(format!("extu-{}", e.id)))
+                            .focus_ring(&format!("extu-{}", e.id), 4.0, rgba(p.accent_primary))
                             .w(px(24.0))
                             .h(px(22.0))
                             .flex()
@@ -182,7 +186,7 @@ pub(crate) fn ext_row(
                                 move |s| s.bg(hb).text_color(rgba(p.accent_red))
                             })
                             .tooltip(crate::ui::tooltip::tooltip("Uninstall"))
-                            .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
+                            .on_press(move |_, cx| {
                                 cx.stop_propagation();
                                 let _ = tx.try_send(ShellEvent::OpenModal(uninstall_question(
                                     &ext_id, &ext_name,

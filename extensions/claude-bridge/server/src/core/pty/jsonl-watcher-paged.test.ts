@@ -83,6 +83,47 @@ it('replaces a same-size rewritten transcript after reattach', async () => {
   expect(statuses.some((s) => s.compacted)).toBe(true)
 })
 
+// Claude 2.1.354 sets the transcript's time on each resume and `/clear`; the chat
+// went blank and filled again with the same rows, twice for one `/clear`.
+it('does not replay a chat whose file only had its time set', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'paged-touch-'))
+  dirs.push(dir)
+  const file = join(dir, 'conv.jsonl')
+  await writeFile(file, line('first') + line('last'))
+  const entries: JsonlEntry[] = []
+  const statuses: JsonlStatus[] = []
+  const w = new JsonlWatcher(
+    Date.now(),
+    (rows) => {
+      entries.push(...rows)
+      return true
+    },
+    (s) => {
+      statuses.push(s)
+    },
+  )
+  watchers.push(w)
+  Object.assign(w, { filePath: file })
+  const check = () => (w as unknown as { checkForNewContent(): Promise<void> }).checkForNewContent()
+  const touch = async (ms: number) => utimes(file, new Date(ms), new Date(ms))
+  w.replayAll({ mode: 'paged' })
+  await expect.poll(() => entries.map((e) => e.uuid)).toEqual(['first', 'last'])
+  await expect.poll(() => statuses.some((s) => s.replayComplete)).toBe(true)
+  await touch(Date.now() + 2000)
+  await check()
+  // A client that holds the whole chat gets no rows, and the touch still adds none.
+  const end = w.historyEnd()!
+  const last = entries.at(-1) as JsonlEntry & { _pos: number }
+  w.replayAll({ mode: 'paged', cursor: { ...end, lastPos: last._pos, lastUuid: 'last' } })
+  await expect.poll(() => statuses.filter((s) => s.replayComplete).length).toBe(2)
+  await touch(Date.now() + 4000)
+  await check()
+  await appendFile(file, line('next'))
+  await check()
+  await expect.poll(() => entries.map((e) => e.uuid)).toEqual(['first', 'last', 'next'])
+  expect(statuses.some((s) => s.compacted)).toBe(false)
+})
+
 it('reattaches by verified offset, retains the tail and reads records arriving during replay exactly once', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'paged-reattach-'))
   dirs.push(dir)

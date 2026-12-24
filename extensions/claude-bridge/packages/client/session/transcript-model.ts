@@ -92,6 +92,8 @@ export interface EntryAttachment {
 }
 
 export interface JsonlEntry {
+  /** A system row's weight: 'warning' stays in view, 'error' ends a turn. */
+  level?: string
   sentAsFile?: boolean
   // Core message types render in the viewer.
   // CHAT_STORED_ENTRY_TYPES (packages/client/session/chat-stored-entries.ts)

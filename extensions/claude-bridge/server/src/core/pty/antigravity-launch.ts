@@ -100,6 +100,7 @@ import {
 import { AGY_PROMPT_READY, AGY_STARTUP_TIMEOUT_MS } from '../engine/engines'
 import { antigravityFirstPrompt } from './antigravity-start'
 import { getSessionInputSnapshot, prepareAtFirstPrompt } from './session-input-coordinator'
+import { leaveSharedConversation } from './leave-conversation'
 import { declareConversationIdentity, nativeConversationIdentity } from './session-conversation-identity'
 import type { PreparationControl, PreparationOutcome } from './session-input-coordinator'
 import { withGatewayViewport } from './antigravity-gateway-viewport'
@@ -310,7 +311,6 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   const modelReadiness = new AntigravityModelReadiness()
   const rewindLog = new AntigravityRewindLog(cliDebugLogPath(settingsDir))
   // Clearing history completes before the CLI lazily creates its next UUID.
-  // Keep only the process-bound provenance observation, not a delivery receipt.
   let clearedRewind: string | undefined
   const resumeLog = new AntigravityRewindLog(cliDebugLogPath(settingsDir))
   const inputScreen = new TerminalInputScreen(antigravityInputGrammar)
@@ -507,9 +507,9 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       return trigger
     }
     if (!session) throw new Error('Session not registered')
+    // /clear starts an independent history: no compaction link leads to it.
+    if (left && !rewind.occupied && !resume.occupied && !clearedRewind) leaveSharedConversation(session, id, true)
     nextTranscript.waits = waits ??= new PersonWaits(session)
-    // /clear starts an independent history; resuming the old one must not
-    // follow a compaction link to this new conversation.
     declareConversationIdentity(session, id, host.recordCompactLink, false)
     if (left && watching && !session.conversation) session.jsonlWatcher?.followFixedTranscript?.(nextTranscript.output)
     const previousConversation = conversation

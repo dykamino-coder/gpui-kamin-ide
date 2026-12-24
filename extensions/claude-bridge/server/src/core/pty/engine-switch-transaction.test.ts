@@ -133,7 +133,7 @@ vi.mock('./engine-drivers', () => {
           pid: 0,
           kill: (signal?: string) =>
             queueMicrotask(() => {
-              h.events.push(signal === (process.platform === 'win32' ? undefined : 'SIGKILL') ? 'hard-exit' : 'exit')
+              h.events.push(signal ? 'hard-exit' : 'exit')
               for (const cb of exits) cb()
               launch.host.finalizeExit(launch.sessionId, 0)
             }),
@@ -272,7 +272,7 @@ it.each(['codex', 'antigravity'] as const)(
 )
 
 it.each(['claude', 'codex', 'antigravity'] as const)(
-  'terminates an idle %s engine immediately with SIGKILL after flush while keeping exit+pump boundary',
+  'asks an idle %s engine to end after the flush and goes on only after its exit',
   async (from) => {
     const to = from === 'claude' ? 'codex' : 'claude'
     const { source } = await start(from, false)
@@ -280,20 +280,16 @@ it.each(['claude', 'codex', 'antigravity'] as const)(
     const signals: Array<string | undefined> = []
     const order: string[] = []
     const exitCb: Array<() => void> = []
-    // The hard kill of a real PTY: SIGKILL, or a plain kill() on Windows.
-    const hard = process.platform === 'win32' ? undefined : 'SIGKILL'
     source.pty = {
       pid: 0,
       kill: (signal?: string) => {
         signals.push(signal)
-        if (signal === hard) {
-          order.push('sigkill_sent')
-          setTimeout(() => {
-            exited = true
-            order.push('old_exited')
-            for (const cb of exitCb) cb()
-          }, 10)
-        }
+        order.push('stop_requested')
+        setTimeout(() => {
+          exited = true
+          order.push('old_exited')
+          for (const cb of exitCb) cb()
+        }, 10)
       },
       onExit: (cb: () => void) => {
         exitCb.push(cb)
@@ -304,9 +300,9 @@ it.each(['claude', 'codex', 'antigravity'] as const)(
     } as unknown as PtySession['pty']
     const result = await core.switchSessionEngine(source.id, { engine: to, model: null }, ws, 'tester', 'tid')
     order.push('switch_returned')
-    expect(signals).toEqual([hard])
+    expect(signals).toEqual([undefined])
     expect(exited).toBe(true)
-    expect(order).toEqual(['sigkill_sent', 'old_exited', 'switch_returned'])
+    expect(order).toEqual(['stop_requested', 'old_exited', 'switch_returned'])
     const { prepareMs, startMs, deliveryMs, settleMs, retireMs, tailMs, finishMs, totalMs } = result.timings
     expect(retireMs).toBeLessThan(200)
     const phases = [prepareMs, startMs, deliveryMs, settleMs, retireMs, tailMs, finishMs]
@@ -317,14 +313,14 @@ it.each(['claude', 'codex', 'antigravity'] as const)(
 )
 
 it.each(['claude', 'codex', 'antigravity'] as const)(
-  'ends a %s engine whose running turn the switch stopped at once, not after the polite-exit wait',
+  'waits a second, not the whole pause, for a %s engine whose turn the switch stopped and which ignores the request',
   async (from) => {
     const to = from === 'claude' ? 'codex' : 'claude'
     const { source } = await start(from, true)
     const signals: Array<string | undefined> = []
     const exitCb: Array<() => void> = []
     const hard = process.platform === 'win32' ? undefined : 'SIGKILL'
-    // A CLI whose polite stop takes its exit work (hooks, flush): only the hard kill ends it now.
+    // A CLI that ignores the stop request. A Windows console ends on the first one.
     source.pty = {
       pid: 0,
       kill: (signal?: string) => {
@@ -340,8 +336,8 @@ it.each(['claude', 'codex', 'antigravity'] as const)(
     } as unknown as PtySession['pty']
     const result = await core.switchSessionEngine(source.id, { engine: to, model: null }, ws, 'tester', 'tid')
     expect(h.events).toContain('interrupt')
-    expect(signals).toEqual([hard])
-    expect(result.timings.retireMs).toBeLessThan(200)
+    expect(signals).toEqual(hard ? [undefined, hard] : [undefined])
+    expect(result.timings.retireMs).toBeLessThan(2000)
     core.destroySession(result.session.id)
   },
 )
@@ -625,9 +621,8 @@ describe.each(pairs)('staged handoff $from → $to', ({ from, to }) => {
     const result = await core.switchSessionEngine(source.id, { engine: to, model: null }, ws, 'tester', 'tid')
     expect(h.events.filter((e) => e === 'launch')).toHaveLength(2)
     expect(h.events).not.toContain('sync')
-    const exit = busy && process.platform !== 'win32' ? 'exit' : 'hard-exit'
-    expect(h.events).toContain(exit)
-    expect(h.events.indexOf(exit)).toBeLessThan(h.events.indexOf('closed-sync'))
+    expect(h.events).toContain('exit')
+    expect(h.events.indexOf('exit')).toBeLessThan(h.events.indexOf('closed-sync'))
     expect(h.events.indexOf('closed-sync')).toBeLessThan(h.events.indexOf('interrupt'))
     expect(result.session.cliConversationId).toBe(result.session.launchConfig?.segmentStart?.resume)
     expect(h.received.filter((id) => id === 'question')).toHaveLength(1)

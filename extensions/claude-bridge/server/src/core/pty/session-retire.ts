@@ -19,7 +19,7 @@ export const isRetiring = (session: PtySession): boolean => retiring.has(session
 /** Stop a session the engine switch replaced. Its transcript is copied up to
  *  the end first; what the dying CLI still writes reaches the unified log
  *  through the pump's last copy (the log skips entries it already has). */
-export async function retireSwitchedSession(old: PtySession, options?: { immediate?: boolean }): Promise<void> {
+export async function retireSwitchedSession(old: PtySession, options?: { idle?: boolean }): Promise<void> {
   const t0 = performance.now()
   retiring.add(old)
   try {

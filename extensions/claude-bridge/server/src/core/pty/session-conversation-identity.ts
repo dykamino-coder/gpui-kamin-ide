@@ -1,7 +1,8 @@
 import { sendToClient } from './session-io'
 import type { PtySession } from '../types/pty'
 import { rememberSubmissionIdentity, submissionNativeId } from './submission-receipts'
-import { fileConversationTitle } from './session-title'
+import { fileConversationTitle, leaveConversationTitle, recallConversationTitle } from './session-title'
+import { publishSessionTitle } from './session-title-publication'
 import { registeredTimers } from '../utils/registered-timers'
 
 const { clearTimeout, setTimeout } = registeredTimers('core.pty.session-conversation-identity')
@@ -169,10 +170,22 @@ export function declareConversationIdentity(
           ...(continues ? { continues } : {}),
         }
   identities.set(session, identity)
+  const separate = !continues && !!previous && previous !== conversationId
+  if (separate) {
+    leaveConversationTitle(session)
+    // By a name of the chat left, a client opens that chat, not this session.
+    session.conversationAliases = []
+    if (session.launchConfig?.resumeConversationId)
+      session.launchConfig = { ...session.launchConfig, resumeConversationId: conversationId }
+    // Before the identity: the client files the new chat under the title it shows.
+    sendToClient(session.ws, { type: 'session:title', sessionId: session.id, title: '' })
+  }
   session.cliConversationId = conversationId
   fileConversationTitle(session)
   identity.acknowledged = false
   announce(session, identity)
+  const title = separate && recallConversationTitle(session, [conversationId])
+  if (title) publishSessionTitle(session, title.title, title.source)
 }
 
 export function acknowledgeConversationIdentity(

@@ -2,6 +2,7 @@
 
 use crate::colors::{rgba, tint};
 use crate::host_link::ShellEvent;
+use crate::ui::activate::Activate;
 use crate::ui::palette_filter::CommandItem;
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
@@ -64,7 +65,7 @@ pub(crate) fn command_row(
                 let _ = tx.try_send(ShellEvent::OverlayRowHover("palette", row_index));
             }
         })
-        .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
+        .on_press(move |_, cx| {
             cx.stop_propagation();
             let _ = tx.try_send(ShellEvent::RunCommand(id.clone()));
         })

@@ -60,6 +60,7 @@ import { ResumeNotFoundError } from './session-resume-not-found'
 import { attachOutputDebounce, publishSessionTitle, sendToClient } from './session-io'
 import { deriveSessionTitleAsync, parseRenameCommand } from './session-rename'
 import { attachSessionJsonlWatcher } from './session-jsonl-wiring'
+import { leaveSharedConversation } from './leave-conversation'
 import { declareConversationIdentity } from './session-conversation-identity'
 import { askPlanApproval } from './plan-approval'
 import { elicitInChat } from './mcp-elicitation'
@@ -985,8 +986,7 @@ export class CodexSessionBinding {
 
   // ── Another thread in this chat (/clear, /resume) ──────────────────────
   // As the Claude CLI's /clear and /resume do in a running session: the chat
-  // stays, the native conversation changes. The thread left keeps its rollout
-  // and transcript (it can be resumed); the view follows the new transcript.
+  // stays open, the thread left can be resumed, the view follows the new transcript.
 
   private refuseWhileBusy(): void {
     if (this.turnOpen || this.current.running) throw new Error('Wait for the current reply to finish, or press Stop.')
@@ -1021,8 +1021,8 @@ export class CodexSessionBinding {
     this.bindNavigation()
     if (resumeThreadId) this.restoreSubagents(next)
     this.session.model = next.model ?? this.session.model
-    // The thread left must not lead a later resume to this one (no successor
-    // link): the two are independent conversations, as after Claude's /clear.
+    // The thread left must not lead a later resume to this one (no successor link).
+    if (!resumeThreadId) leaveSharedConversation(this.session, threadId, true)
     declareConversationIdentity(this.session, threadId, undefined, false)
     if (!this.session.conversation) this.session.jsonlWatcher?.followFixedTranscript?.(transcript)
     this.hooks.console?.(

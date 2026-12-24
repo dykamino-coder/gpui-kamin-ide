@@ -80,7 +80,7 @@ impl RootView {
                     .as_ref()
                     .is_some_and(|inp| inp.read(cx).focus_handle(cx).is_focused(window)),
                 modal_age_ms,
-                window.text_style().font(),
+                crate::state::consts::ui_font(),
                 move |_, _| {
                     let _ = tx_cancel.try_send(ShellEvent::CloseModal);
                 },

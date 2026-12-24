@@ -47,11 +47,8 @@ export function getMcpStore(): McpLegacyStore {
   return _store
 }
 
-// ─── Кэш схем тулов для ленивых stdio-серверов (экономия RAM) ────────────────
-// stdio-MCP = child-процесс; со второго запуска IDE тулы регистрируются в CLI
-// ИЗ ЭТОГО КЭША, а процесс поднимается только при первом tools/call
-// (см. LAZY_STDIO_MCP в manager.ts). Ключ — mcpConnectionFingerprint конфига:
-// правка команды/аргов инвалидирует запись естественным несовпадением ключа.
+// The kept tools of the stdio connectors that start at their first call
+// (./lazy-tools.ts), by mcpConnectionFingerprint: an edited command finds none.
 
 export interface CachedToolSchema {
   name: string
@@ -75,7 +72,10 @@ export function loadToolSchemaCache(): Record<string, CachedToolSchema[]> {
       }
       return valid
     }
-  } catch { /* нет кэша / бит — первый коннект пересоздаст */ }
+  } catch (error) {
+    // Without them each connector starts once and its tools are kept anew.
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') console.warn('[MCP] The kept tool schemas are unreadable:', error)
+  }
   return {}
 }
 
@@ -86,5 +86,7 @@ export function saveToolSchemaCache(cache: Record<string, CachedToolSchema[]>): 
     const tmp = `${toolSchemaCacheFile}.tmp`
     fs.writeFileSync(tmp, JSON.stringify(cache, null, 2), 'utf8')
     fs.renameSync(tmp, toolSchemaCacheFile)
-  } catch { /* best-effort: кэш — оптимизация, не источник истины */ }
+  } catch (error) {
+    console.warn('[MCP] The tool schemas were not kept; their connectors start with the next launch:', error)
+  }
 }

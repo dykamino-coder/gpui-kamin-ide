@@ -37,8 +37,8 @@ fn bounds_if(anchor: Option<&PillAnchor>, id: &str) -> Option<[f32; 4]> {
 
 pub(crate) fn anchor_probe(id: String) -> impl gpui::IntoElement {
     gpui::canvas(
-        move |bounds, _, _| {
-            *pill_anchor().lock().unwrap() = Some(PillAnchor {
+        move |bounds, window, _| {
+            let anchor = Some(PillAnchor {
                 id,
                 bounds: [
                     f32::from(bounds.origin.x),
@@ -47,6 +47,13 @@ pub(crate) fn anchor_probe(id: String) -> impl gpui::IntoElement {
                     f32::from(bounds.size.height),
                 ],
             });
+            let mut known = pill_anchor().lock().unwrap();
+            // Слой оверлеев собран до раскладки строки: пилюля встанет на
+            // новое место только следующим кадром, а сам он не придёт.
+            if *known != anchor {
+                *known = anchor;
+                window.on_next_frame(|window, _| window.refresh());
+            }
         },
         |_, _, _, _| {},
     )
@@ -76,5 +83,35 @@ mod tests {
             "чужие координаты не выдаются"
         );
         assert_eq!(bounds_if(None, "s1"), None);
+    }
+
+    /// Строка под курсором: её место известно лишь после раскладки.
+    struct Hovered(std::rc::Rc<std::cell::Cell<Option<[f32; 4]>>>);
+
+    impl gpui::Render for Hovered {
+        fn render(
+            &mut self,
+            _: &mut gpui::Window,
+            _: &mut gpui::Context<Self>,
+        ) -> impl IntoElement {
+            // Как слой оверлеев: место читается до раскладки этого кадра.
+            self.0.set(anchor_for("hovered-row"));
+            gpui::div()
+                .w(gpui::px(80.))
+                .h(gpui::px(20.))
+                .child(anchor_probe("hovered-row".into()))
+        }
+    }
+
+    #[gpui::test]
+    fn the_place_of_a_hovered_row_brings_the_next_frame(cx: &mut gpui::TestAppContext) {
+        clear_pill_anchor();
+        let seen = std::rc::Rc::new(std::cell::Cell::new(None));
+        let window = cx.add_window(|_, _| Hovered(seen.clone()));
+        cx.run_until_parked();
+        assert_eq!(seen.get(), None, "the first frame can not know the place");
+        cx.simulate_window_frame_request(window.into(), Default::default());
+        cx.run_until_parked();
+        assert_eq!(seen.get(), Some([0., 0., 80., 20.]));
     }
 }

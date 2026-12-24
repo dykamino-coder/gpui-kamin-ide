@@ -1,5 +1,5 @@
 // Engine, question, title, identity and activity frames of a tab.
-import { SessionActivity } from '../session/session-activity.js'
+import { TabActivity } from './tab-activity.js'
 import type { SessionActivityFrame } from '../session/session-activity-frame.js'
 import type { ReadyHandlerCtx, ServerFrame } from './server-frame-types.js'
 import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
@@ -111,8 +111,9 @@ export function infoFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean {
     }
 
     case 'session:title': {
-      const title = (msg as any).title as string
-      if (title) {
+      // Empty: the session moved to another chat, which has no title yet.
+      const title = (msg as any).title as unknown
+      if (typeof title === 'string') {
         emitPageEvent(ctx.window.webContents, 'session:title', ctx.tabId, title)
         ctx.notifySessionTitle(title)
       }
@@ -132,7 +133,7 @@ export function infoFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean {
       break
 
     case 'session:activity': {
-      const activity = (ctx.activity ??= new SessionActivity()).read(msg as unknown as SessionActivityFrame)
+      const activity = (ctx.activity ??= new TabActivity()).read(msg as unknown as SessionActivityFrame)
       emitPageEvent(ctx.window.webContents, 'session:activity', ctx.tabId, activity)
       if (activity.hibernation || typeof msg.isWorking !== 'boolean') break
       ctx.trackActivityForIdle(activity.rawTitle, msg.isWorking, activity.hookDriven)

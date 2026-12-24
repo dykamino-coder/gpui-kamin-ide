@@ -1,402 +1,165 @@
-// External MCP Server Manager
-// Manages connections to external MCP servers (HTTP, SSE, WS, stdio).
-// Auto-discovers local Claude MCP configs, discovers tools, forwards tool calls.
+// The external MCP connectors, as the rest of Bridge sees them: the list, the
+// changes the user makes, the tools they offer and the calls to them.
 //
-// Transport-specific wire logic lives in ./transports/*.ts.
-// Auto-discovery (plugins, ~/.claude.json, .mcp.json): ./discovery.ts; test log: ./test-log.ts; start stages: ./start-report.ts.
-
-import { contentCatalog, publishedPrompt, publishedResource, type ExternalContentCatalog } from './content-catalog'
-import { beginStart, failStart, reachStage, startReport } from './start-report'
-export type { ExternalContentCatalog } from './content-catalog'
-
+// Connections: ./connections.ts. Finding connectors: ./connector-scan.ts. Tools of
+// stopped connectors: ./lazy-tools.ts. Telling the page and the chats:
+// ./catalog-publication.ts. Writes to ~/.claude.json: ./connector-file.ts.
 import { randomUUID } from 'crypto'
-import path from 'path'
 import os from 'os'
+import path from 'path'
 import type { BrowserWindow } from '@kaminide/host-compat'
+import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
 import type {
   ExternalMcpServerConfig,
   ExternalMcpServerInfo,
+  McpPromptInfo,
   McpResourceInfo,
   McpResourceTemplateInfo,
-  McpPromptInfo,
   McpServerStart,
 } from '../../shared/types'
-import {
-  getMcpStore as getStore,
-  loadToolSchemaCache,
-  saveToolSchemaCache,
-  type CachedToolSchema,
-} from './state-persistence'
-import { configToClaudeJsonEntry, mutateClaudeJson, removeEntry, saveEntry } from './claude-json'
-import { newServerState } from './server-state'
-import { SwitchedOff } from './switched-off'
-import { ProjectConsent, awaitsConsent } from './project-consent'
-import { discoverFolders } from './project-plugins'
-import { ToolViews, serverIdentity, type ExternalToolSchema } from './tool-views'
-import type { McpResult } from './tool-registry'
-import {
-  type OAuthServerMetadata,
-} from './oauth-flow'
-import { loadTokens, deleteTokens, migrateLegacyStore, type StoredTokens } from './oauth-store'
+import { CatalogPublication } from './catalog-publication'
+import { dispatchRpcRequest } from './connection-lifecycle'
+import { Connections, MAX_RECONNECT_ATTEMPTS } from './connections'
+import { ConnectorFile } from './connector-file'
+import { ConnectorScan } from './connector-scan'
+import { contentCatalog, publishedPrompt, publishedResource, type ExternalContentCatalog } from './content-catalog'
+import { LazyTools } from './lazy-tools'
 import * as oauthBridge from './oauth-bridge'
-import { teardownServer, dispatchRpcRequest } from './connection-lifecycle'
-import { handleServerFrame as handleServerMessageImpl, type MessageHandlerCtx } from './server-frames'
-import {
-  discoverPluginConfigs,
-  discoverFromClaudeJsonAsync,
-  resolveEnvVars,
-} from './discovery'
-import {
-  appendLog as appendLogShared,
-  clearTestLog as clearTestLogShared,
-  getTestLog as getTestLogShared,
-  type McpTestLogEntry,
-} from './test-log'
-import { callStdioTool, stdioWorkingDirectory } from './transports/stdio'
-import { connectPluginStdio } from './plugin-bootstrap'
-import { retryableHttpHandshake, connectHttp, callHttpTool } from './transports/http'
-import { connectSseLegacy, sseJsonRpcRequest } from './transports/sse-legacy'
-import { connectWs, callWsTool } from './transports/ws'
-import type { McpServerState, TransportContext } from './transports/context'
+import type { OAuthServerMetadata } from './oauth-flow'
+import { deleteTokens, type StoredTokens } from './oauth-store'
+import { ProjectConsent, awaitsConsent } from './project-consent'
+import { handleServerFrame, type MessageHandlerCtx } from './server-frames'
+import { newServerState } from './server-state'
+import { startReport } from './start-report'
+import { SwitchedOff } from './switched-off'
+import { appendLog, clearTestLog, getTestLog, type McpTestLogEntry } from './test-log'
 import { errorResult, externalToolResult } from './tool-result'
-import { collectMcpList } from './pagination'
-import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
+import type { McpResult } from './tool-registry'
+import { ToolViews, type ExternalToolSchema } from './tool-views'
+import type { McpServerState, TransportContext } from './transports/context'
+import { callHttpTool } from './transports/http'
+import { sseJsonRpcRequest } from './transports/sse-legacy'
+import { callStdioTool } from './transports/stdio'
+import { callWsTool } from './transports/ws'
 
+export type { ExternalContentCatalog } from './content-catalog'
 export type { McpTestLogEntry } from './test-log'
-
-/** Auto-reconnect budget for a flapping/failing server. */
-const MAX_RECONNECT_ATTEMPTS = 10
-
-/** Identity of a server's CONNECTION config — everything that decides how/where
- *  it connects. Tells the same server found again by a re-scan (left as it is)
- *  from one the user edited (stopped and connected afresh). Excludes
- *  cosmetic/source fields (name, sourcePath, enabled) that don't change wiring. */
-function mcpConnectionFingerprint(c: ExternalMcpServerConfig): string {
-  // The project root is appended only when present, so fingerprints (and the
-  // lazy schema cache keyed by them) of every other server stay unchanged.
-  return JSON.stringify([c.type, c.command ?? null, c.args ?? null, c.url ?? null,
-    c.env ?? null, c.workingDirectory ?? null, c.headers ?? null,
-    ...(c.projectRoot ? [c.projectRoot] : [])])
-}
-
-/** Ленивые stdio-серверы (экономия RAM): каждый stdio-MCP — child-процесс
- *  (замер perf-ram: unity-relay один держал 445MB private, playwright/
- *  chrome-devtools/context7 по ~140MB — ~950MB на idle-буте). Схемы тулов
- *  кэшируются на диск при первом успешном коннекте; со второго запуска CLI
- *  получает тулы ИЗ КЭША, а процесс поднимается только при первом tools/call.
- *  Сервер без кэша (новый/правленый конфиг) коннектится сразу — иначе его
- *  тулы не появились бы вовсе. KAMIN_EAGER_EXTERNAL_MCP=1 — старое поведение. */
-const LAZY_STDIO_MCP = process.env.KAMIN_EAGER_EXTERNAL_MCP !== '1'
-
-function isStdio(c: ExternalMcpServerConfig): boolean {
-  return c.type !== 'http' && c.type !== 'sse' && c.type !== 'ws'
-}
 
 export class McpServerManager {
   private disposed = false
   private readonly shutdown = new AbortController()
   /** @internal */
-  servers = new Map<string, McpServerState>()
-  private readonly views = new ToolViews(this.servers, (state, toStart) => this.lazyCachedSchemasFor(state, toStart))
-  /** @internal */
-  window: BrowserWindow
-  /** Folders of the open chats, whose own connectors are scanned for. */
-  private projectRoots = new Set<string>()
+  readonly servers = new Map<string, McpServerState>()
   /** Callback invoked whenever the set of connected tools changes */
   onToolsChanged: (() => void) | null = null
 
-  /** Диск-кэш схем тулов stdio-серверов (fingerprint → схемы) для ленивого
-   *  старта — см. LAZY_STDIO_MCP. Обновляется на каждом notifyChanged из
-   *  живых toolSchemas и переживает рестарт IDE. */
-  private lazySchemaCache: Record<string, CachedToolSchema[]> = loadToolSchemaCache()
-
+  private readonly lazy = new LazyTools()
+  private readonly views = new ToolViews(this.servers, (state, toStart) => this.lazy.of(state, toStart))
   private readonly switchedOff = new SwitchedOff()
   private readonly consent = new ProjectConsent()
+  private readonly file = new ConnectorFile()
+  private readonly publication = new CatalogPublication({
+    showServers: () => this.showServers(),
+    catalogKey: () => JSON.stringify(this.views.all().map(folder =>
+      [this.getExternalToolSchemas(folder), this.getExternalContentCatalog(folder), this.getStartReports(folder)])),
+    connecting: () => [...this.servers.values()].some(state => state.status === 'connecting'),
+    offer: () => this.onToolsChanged,
+  })
+  private readonly connections = new Connections({
+    servers: this.servers,
+    ctx: () => this.ctx(),
+    rpcRequest: (id, method, params) => this.rpcRequest(id, method, params),
+    offerTools: this.publication.offerNow,
+  })
+  private readonly scan = new ConnectorScan({
+    servers: this.servers, views: this.views, consent: this.consent, switchedOff: this.switchedOff,
+    file: this.file, connections: this.connections,
+    found: () => {
+      this.askConsent()
+      this.publication.notifyChanged()
+    },
+    connect: wanted => this.connectEnabled(wanted),
+  })
 
-  /** Идущие подключения по id сервера — дедуп для connectServer. */
-  private connectInFlight = new Map<string, { done: Promise<void>; cancel: AbortController }>()
+  constructor(private readonly window: BrowserWindow) {}
 
-  // Coalesce `mcp-servers-changed` broadcasts. 20 call sites fire this, each
-  // sending the FULL server list; startup (N servers connecting) and a broken
-  // server flapping (stdio/ws error → reconnect) otherwise emit a burst that
-  // saturates the renderer main thread (the prod freeze amplifier). A leading +
-  // trailing throttle collapses a storm into ≤1 broadcast per interval; the
-  // trailing fire reads getServers() live so it always ships the latest state.
-  private notifyTimer: ReturnType<typeof setTimeout> | null = null
-  private notifyLastAt = 0
-  private static readonly NOTIFY_MIN_INTERVAL_MS = 200
-
-  /** Ключ последнего каталога, отданного через onToolsChanged (INC-2026-0042 b).
-   *  Удаление спящего коннектора, повторный discovery и initAll с тёплым кэшем
-   *  меняют экспортируемый каталог без живого процесса и без exit/connect
-   *  callback — раньше сервер оставался со старым снимком до случайной
-   *  регистрации. Сравнение по содержимому (имена, описания, схемы, ресурсы,
-   *  prompts), а не по длине: одинаковое число тулов с новой схемой — тоже
-   *  изменение. */
-  private publishedCatalogKey = ''
-
-  constructor(window: BrowserWindow) {
-    this.window = window
-    // One-shot migration: previously we stored manually-added servers in
-    // electron-store (isolated from Claude Code). Import any legacy entries
-    // into `~/.claude.json` so both tools share config, then clear the store.
-    const legacy = (getStore().get('mcpServers') ?? []).filter(c => !c.autoDiscovered)
-    if (legacy.length > 0) {
-      this.saveChain = mutateClaudeJson((mcpServers) => {
-        for (const c of legacy) {
-          if (!mcpServers[c.name]) {
-            mcpServers[c.name] = configToClaudeJsonEntry(c)
-          }
-        }
-      }).then(() => {
-        getStore().set('mcpServers', [])
-        console.log(`[MCP] Migrated ${legacy.length} legacy manual server(s) to ~/.claude.json`)
-      }).catch(err => console.error('[MCP] Migration failed:', err))
-    }
-    // Configs themselves are loaded by discoverFromClaudeJsonAsync on startup —
-    // nothing to seed here.
-  }
-
-  /** Build a fresh TransportContext snapshot. We rebuild per call rather than
-   *  caching because `onToolsChanged` may be reassigned by the caller after
-   *  construction. */
+  /** What the transports may use. Built anew for every use: `onToolsChanged`
+   *  may be set after construction, and a call brings its own signal. */
   private ctx(signal?: AbortSignal): TransportContext {
-    const self = this
     return {
       shutdownSignal: signal ? AbortSignal.any([this.shutdown.signal, signal]) : this.shutdown.signal,
       window: this.window,
       servers: this.servers,
-      appendLog: (id, level, msg) => self.appendLog(id, level, msg),
-      notifyChanged: () => self.notifyChanged(),
-      get onToolsChanged() { return self.onToolsChanged ? () => self.publishTools() : null },
-      handleServerMessage: (...args) => self.handleServerMessage(...args),
-      buildHttpHeaders: (id) => self.buildHttpHeaders(id),
-      tryRefreshTokens: (id) => self.tryRefreshTokens(id),
-      saveConfig: (id) => self.saveConfig(id),
-      setDiscoveredOAuthMetadata: (id, asUrl, scopes) => self.setDiscoveredOAuthMetadata(id, asUrl, scopes),
-      onUnexpectedDisconnect: (id, reason, kind) => self.scheduleReconnect(id, reason, kind),
+      appendLog: (id, level, msg) => this.appendLog(id, level, msg),
+      notifyChanged: this.publication.notifyChanged,
+      onToolsChanged: this.publishing(),
+      handleServerMessage: (id, msg, sendResponse, ended) => handleServerFrame(this.msgCtx(), id, msg, sendResponse, ended),
+      buildHttpHeaders: id => oauthBridge.httpHeadersFor(id, this.servers.get(id)!),
+      tryRefreshTokens: id => oauthBridge.tryRefreshTokens(id, this.servers.get(id)),
+      saveConfig: id => this.file.save(this.servers.get(id)?.config),
+      setDiscoveredOAuthMetadata: (id, asUrl, scopes) => {
+        if (oauthBridge.setDiscoveredOAuthMetadata(this.servers.get(id), asUrl, scopes)) this.signInChanged(id)
+      },
+      onUnexpectedDisconnect: this.connections.scheduleReconnect,
     }
   }
 
-  /** Auto-recovery: schedule a reconnect with exponential backoff after
-   *  an unexpected disconnect (process crash, socket abort). Capped at
-   *  10 attempts (~ < 20 minutes total) so a permanently-broken server
-   *  doesn't churn forever. Manager.disconnectServer cancels the timer
-   *  + clears the attempt counter so toggling "enabled" off-then-on
-   *  starts fresh. */
-  private scheduleReconnect(id: string, reason: string, kind?: 'stderr-flood'): void {
-    if (this.disposed) return
-    const state = this.servers.get(id)
-    if (!state) return
-    if (state.expectedDisconnect) {
-      state.expectedDisconnect = false
-      return
+  private msgCtx(): MessageHandlerCtx {
+    return {
+      servers: this.servers,
+      window: this.window,
+      notifyChanged: this.publication.notifyChanged,
+      onToolsChanged: this.publishing(),
+      rpcRequest: (id, method, params) => this.rpcRequest(id, method, params),
     }
-    if (!state.config.enabled) return
-    // Refill the budget only for a connection that PROVED itself by staying up.
-    // A crash after an hour of healthy service deserves a full retry budget; a
-    // server that dies seconds after connecting is failing, and treating that as
-    // success is what made the loop below immortal.
-    const STABLE_CONNECTION_MS = 60_000
-    const uptime = state.connectedAt !== undefined ? Date.now() - state.connectedAt : 0
-    if (uptime >= STABLE_CONNECTION_MS) state.reconnectAttempts = 0
-    state.connectedAt = undefined
-    const attempts = state.reconnectAttempts ?? 0
-    if (attempts >= MAX_RECONNECT_ATTEMPTS) {
-      this.appendLog(id, 'error', `[reconnect] giving up after ${MAX_RECONNECT_ATTEMPTS} attempts — toggle the server off/on to retry`)
-      state.status = 'error'
-      state.error = `Auto-reconnect gave up after ${MAX_RECONNECT_ATTEMPTS} attempts. Last reason: ${reason}`
-      this.notifyChanged()
-      return
-    }
-    // A noisy process already retried internally. Give its dependency time to start.
-    const maxDelayMs = 60_000
-    const delayMs = kind === 'stderr-flood' ? maxDelayMs : Math.min(2000 * 2 ** attempts, maxDelayMs)
-    state.reconnectAttempts = attempts + 1
-    this.appendLog(id, 'warn', `[reconnect] scheduled in ${Math.round(delayMs / 1000)}s (attempt ${attempts + 1}/${MAX_RECONNECT_ATTEMPTS}) — reason: ${reason}`)
-    if (state.reconnectTimer) clearTimeout(state.reconnectTimer)
-    state.reconnectTimer = setTimeout(() => {
-      state.reconnectTimer = undefined
-      const cur = this.servers.get(id)
-      if (!cur || !cur.config.enabled || cur.status === 'connected' || cur.status === 'connecting') return
-      this.appendLog(id, 'info', `[reconnect] attempting (attempt ${attempts + 1}/${MAX_RECONNECT_ATTEMPTS})`)
-      this.connectServer(id).catch(() => { /* failure path schedules next attempt via exit handler */ })
-    }, delayMs)
   }
 
-  /** Serialises discovery runs so concurrent addProjectRoot/removeProjectRoot
-   *  calls don't trample each other's `projectRoots` snapshot mid-scan. */
-  private discoveryQueue: Promise<unknown> = Promise.resolve()
-  private enqueueDiscovery<T>(fn: () => Promise<T>): Promise<T> {
-    const next = this.discoveryQueue.then(fn, fn)
-    // Keep the chain alive even if a run rejects — subsequent runs still go.
-    this.discoveryQueue = next.catch(() => {})
-    return next
+  private publishing(): (() => void) | null {
+    return this.onToolsChanged ? this.publication.offerNow : null
   }
 
-  /** A chat with this folder opened: its own connectors are scanned for, again
-   *  too, since the project's files may have changed since the last chat. */
+  private showServers(): boolean {
+    if (this.window.isDestroyed()) return false
+    // Within the publication's interval: it compares every schema and writes a file.
+    this.lazy.harvest(this.servers.values())
+    emitPageEvent(this.window.webContents, 'mcp-servers-changed', this.getServers())
+    return true
+  }
+
+  private rpcRequest(id: string, method: string, params: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> {
+    return dispatchRpcRequest(this.ctx(signal), id, method, params)
+  }
+
+  /** A chat with this folder opened: its own connectors are scanned for. */
   addProjectRoot(cwd: string): void {
-    if (!cwd) return
-    this.projectRoots.add(cwd)
-    this.rescan()
+    this.scan.addFolder(cwd)
   }
 
   /** The folder's last chat closed: its own connectors stop. */
   removeProjectRoot(cwd: string): void {
-    if (this.projectRoots.delete(cwd)) this.rescan()
+    this.scan.removeFolder(cwd)
   }
 
-  /** The first scan is initAll's: until then the folders are only noted. */
-  private scanned = false
-  private rescanQueued = false
-  private rescan(): void {
-    if (!this.scanned || this.rescanQueued) return
-    this.rescanQueued = true
-    void this.enqueueDiscovery(() => {
-      this.rescanQueued = false
-      return this.discoverLocalMcpConfigs()
-    }).then(() => this.connectEnabled(state => state.status === 'disconnected' && !state.error)).catch(() => {})
-  }
-
-  /** Initialize: discover local MCP configs, then connect all enabled servers */
+  /** Finds the connectors and connects the enabled ones; their failures reach
+   *  their status. Also the way to reload them (a plugin installed, a sync). */
   async initAll(): Promise<void> {
     if (this.disposed) return
-    // Wait for any pending ~/.claude.json writes (e.g. the constructor's
-    // one-shot migration from the legacy electron-store) to land on disk,
-    // otherwise discovery below races the write and misses migrated entries.
-    await this.saveChain
+    await this.scan.run()
     if (this.disposed) return
-    // Discover local MCP configs from Claude settings
-    this.scanned = true
-    await this.enqueueDiscovery(() => this.discoverLocalMcpConfigs())
-    if (this.disposed) return
-
-    // One-shot migration of OAuth tokens from the pre-unified encrypted store
-    // (`<userData>/mcp-oauth-tokens.json`) into `~/.claude/.credentials.json`.
-    // Match legacy entries to in-memory servers by authServerUrl since the
-    // legacy key (internal UUID) is regenerated on every discovery run.
-    try {
-      const moved = migrateLegacyStore((tokens) => {
-        if (!tokens.authServerUrl) return null
-        for (const state of this.servers.values()) {
-          if (state.config.oauth?.authServerUrl === tokens.authServerUrl && state.config.url) {
-            return {
-              serverName: state.config.name,
-              serverUrl: state.config.url,
-              authServerUrl: state.config.oauth.authServerUrl,
-            }
-          }
-        }
-        return null
-      })
-      if (moved > 0) console.log(`[MCP OAuth] Migrated ${moved} token(s) from legacy store → ~/.claude/.credentials.json`)
-    } catch (err) {
-      console.error('[MCP OAuth] Legacy token migration failed:', err)
-    }
-
-    // Await the initial handshakes; individual failures reach their server status.
-    // Skip any that already SPENT their reconnect budget on an unchanged config:
-    // initAll is also the reload path (plugin install / data sync re-runs it), so
-    // without this a permanently-broken server would be re-attempted on every sync,
-    // re-arming the exact churn the give-up cap exists to stop. At startup nothing
-    // has spent its budget, so every enabled server is still tried.
+    oauthBridge.migrateLegacyTokens(this.servers.values())
+    // One that spent its reconnect budget on an unchanged config stays given
+    // up: a reload would start the churn again that the budget stops.
     await this.connectEnabled(state => (state.reconnectAttempts ?? 0) < MAX_RECONNECT_ATTEMPTS)
   }
 
-  private async connectEnabled(wanted: (state: McpServerState) => boolean): Promise<void> {
-    const network: Promise<void>[] = []
-    const coldStdio: string[] = []
-    for (const [id, state] of this.servers) {
-      if (!state.permanentFailure && state.config.enabled && wanted(state)) {
-        // Ленивый stdio: схемы уже в диск-кэше → процесс НЕ поднимаем, тулы
-        // отдаются из кэша, спавн случится при первом tools/call
-        // (ensureLazyServerFor). Экономит ~сотни MB private на idle.
-        if (
-          LAZY_STDIO_MCP
-          && isStdio(state.config)
-          && state.status !== 'connected'
-          && this.lazySchemaCache[mcpConnectionFingerprint(state.config)]?.length
-        ) {
-          continue
-        }
-        if (isStdio(state.config)) coldStdio.push(id)
-        else network.push(this.connectServer(id))
-      }
-    }
-    // Each stdio initialization may launch a package manager. Keep them off
-    // the bare host activation path and bound simultaneous cold launches.
-    const pending = coldStdio.values()
-    const startStdio = async () => {
-      for (const id of pending) {
-        if (this.disposed) break
-        const state = this.servers.get(id)
-        if (state?.config.enabled && state.status !== 'connected') await this.connectServer(id)
-      }
-    }
-    await Promise.allSettled([...network, startStdio(), startStdio(), startStdio()])
-  }
-
-  // ─── Auto-discovery ─────────────────────────────────
-
-  // Discover MCP servers from three sources:
-  // 1. Installed plugins: ~/.claude/plugins/marketplaces/<m>/{external_plugins,plugins/mcp}/<p>/.mcp.json
-  //    (only if plugin is in installed_plugins.json with valid cache)
-  // 2. User's Claude config: ~/.claude.json → mcpServers section
-  // 3. The open chats' folders: ./project-scope.ts, their plugins: ./project-plugins.ts
-  //
-  // All three sources are scanned concurrently with fs.promises to avoid
-  // blocking the main process when the user has many plugins or projects.
-  private async discoverLocalMcpConfigs(): Promise<void> {
-    if (this.disposed) return
-    // An edit still being written would come back from the file as it was before.
-    await this.saveChain
-    const claudeDir = path.join(os.homedir(), '.claude')
-
-    // Run the three discovery sources concurrently; each returns a list of
-    // ready-to-add configs. We apply them to the internal map sequentially
-    // at the end so dedup order stays deterministic.
-    const [pluginConfigs, claudeJsonConfigs, { scopes, hidden }] = await Promise.all([
-      discoverPluginConfigs(),
-      discoverFromClaudeJsonAsync(claudeDir),
-      discoverFolders(this.projectRoots),
-    ])
-
-    if (this.disposed) return
-    const found = new Map<string, ExternalMcpServerConfig>()
-    for (const entry of [...pluginConfigs, ...claudeJsonConfigs, ...[...scopes.values()].flat()]) {
-      const config = this.consent.resolve(entry)
-      const identity = serverIdentity(config)
-      if (!found.has(identity)) found.set(identity, { ...config, enabled: config.enabled && !awaitsConsent(config) && !this.switchedOff.has(config) })
-    }
-    this.views.setScopes(scopes, hidden)
-    // A server whose connection did not change stays as it is: connected, with
-    // the calls in flight, or given up. A changed one keeps its id, so that the
-    // page's selection and an open edit form stay on the same server.
-    const previous = new Map([...this.servers].map(([id, state]) => [serverIdentity(state.config), { id, state }]))
-    for (const [identity, { id, state }] of previous) {
-      const config = found.get(identity)
-      if (!config && !state.config.autoDiscovered) continue
-      if (config && config.enabled === state.config.enabled &&
-          mcpConnectionFingerprint(config) === mcpConnectionFingerprint(state.config)) continue
-      this.disconnectServer(id)
-      this.servers.delete(id)
-    }
-    for (const [identity, config] of found) {
-      const id = previous.get(identity)?.id ?? config.id
-      const state = this.servers.get(id)
-      if (state) state.config = { ...config, id }
-      else this.servers.set(id, newServerState({ ...config, id }))
-    }
-    this.askConsent()
-    this.notifyChanged()
+  private connectEnabled(wanted: (state: McpServerState) => boolean): Promise<void> {
+    return this.connections.connectEnabled(state => wanted(state) && !this.lazy.canWait(state))
   }
 
   private askConsent(): void {
     this.consent.ask([...this.servers.values()].map(state => state.config).filter(config =>
       awaitsConsent(config) && !this.switchedOff.has(config)), (id, allow) => { void this.toggleServer(id, allow) })
   }
-
   // ─── Tool schema export ───────────────────────────────
 
   /**
@@ -410,7 +173,7 @@ export class McpServerManager {
   /** How far each connector of the view got in starting. */
   getStartReports(folder?: string): McpServerStart[] {
     return [...this.views.visible(folder).values()].flatMap(state =>
-      (state.config.enabled && startReport(state, this.lazyCachedSchemasFor(state)?.length)) || [])
+      (state.config.enabled && startReport(state, this.lazy.of(state)?.length)) || [])
   }
 
   /** Flatten external MCP resources/prompts into the bridge's single MCP
@@ -433,20 +196,10 @@ export class McpServerManager {
     return this.getPromptContent(item.serverId, item.rawName, args, signal)
   }
 
-  /** Кэш схем для сервера, который сейчас обслуживается ЛЕНИВО (enabled
-   *  stdio, не connected/connecting, кэш по fingerprint есть). */
-  private lazyCachedSchemasFor(state: McpServerState, toStart = false): CachedToolSchema[] | null {
-    if (!LAZY_STDIO_MCP) return null
-    if (state.permanentFailure || !state.config.enabled || !isStdio(state.config)) return null
-    // A call waits for a start already going on, and may repeat a failed one.
-    if (toStart ? state.status === 'connected' || state.status === 'error' : state.status !== 'disconnected' || state.error) return null
-    return this.lazySchemaCache[mcpConnectionFingerprint(state.config)] ?? null
-  }
-
   // ─── Public API ───────────────────────────────────────
 
   private serverTools(s: McpServerState): Pick<ExternalMcpServerInfo, 'tools' | 'toolInfos' | 'onDemand'> {
-    const cached = this.lazyCachedSchemasFor(s)
+    const cached = this.lazy.of(s)
     if (cached?.length) {
       return {
         onDemand: true,
@@ -469,7 +222,7 @@ export class McpServerManager {
       resources: s.resources,
       resourceTemplates: s.resourceTemplates,
       prompts: s.prompts,
-      error: s.error, protocolVersion: s.protocolVersion, revisionRefusal: s.revisionRefusal, start: startReport(s, this.lazyCachedSchemasFor(s)?.length),
+      error: s.error, warning: s.warning, protocolVersion: s.protocolVersion, revisionRefusal: s.revisionRefusal, start: startReport(s, this.lazy.of(s)?.length),
     }))
   }
 
@@ -490,7 +243,7 @@ export class McpServerManager {
 
   private async catalogRequest(id: string, method: string, params: Record<string, unknown>, signal?: AbortSignal) {
     if (this.servers.get(id)?.status !== 'connected') throw new Error('Server not connected')
-    return dispatchRpcRequest(this.ctx(signal), id, method, params)
+    return this.rpcRequest(id, method, params, signal)
   }
 
   readResource(id: string, uri: string, signal?: AbortSignal): Promise<unknown> {
@@ -506,16 +259,11 @@ export class McpServerManager {
   async addInstalledPreset(config: Omit<ExternalMcpServerConfig, 'id'>): Promise<ExternalMcpServerInfo> {
     const name = config.name.trim()
     const conflict = (other: string) => other.trim().toLowerCase() === name.toLowerCase()
-    const write = this.saveChain.then(() => mutateClaudeJson(servers => {
+    await this.file.add({ ...config, name }, written => {
       if (this.disposed || !name) throw new Error('Connector unavailable')
-      if (Object.keys(servers).some(conflict) || this.getServers().some(s => conflict(s.name)))
+      if (written.some(conflict) || this.getServers().some(s => conflict(s.name)))
         throw new Error('A connector with that name already exists')
-      Object.defineProperty(servers, name, {
-        value: configToClaudeJsonEntry({ ...config, id: '' }), enumerable: true, configurable: true, writable: true,
-      })
-    }))
-    this.saveChain = write.catch(() => {})
-    await write
+    })
     if (this.disposed) throw new Error('Connector saved. Reopen settings after restart.')
     return this.addServer({ ...config, name }, true)
   }
@@ -544,15 +292,11 @@ export class McpServerManager {
 
     this.servers.set(id, state)
     this.switchedOff.set(fullConfig, !fullConfig.enabled)
-    if (!saved) this.saveConfig(id, { create: true })
+    if (!saved) this.file.save(fullConfig, { create: true })
 
-    if (fullConfig.enabled) {
-      this.connectServer(id).catch((err) => {
-        console.error(`[MCP] Failed to connect "${fullConfig.name}":`, err instanceof Error ? err.message : err)
-      })
-    }
+    if (fullConfig.enabled) void this.connections.connect(id)
 
-    this.notifyChanged()
+    this.publication.notifyChanged()
     return { ...fullConfig, status: state.status, tools: state.tools }
   }
 
@@ -564,26 +308,24 @@ export class McpServerManager {
     const url = state.config.url
     const name = state.config.name
     const wasInClaudeJson = !state.config.sourceType || state.config.sourceType === 'claude-config'
-    this.disconnectServer(id)
+    this.connections.disconnect(id)
     this.servers.delete(id)
-    // Диск-кэш ленивых схем: запись удалённого сервера не должна «оживлять»
-    // его тулы, если новый сервер получит тот же fingerprint.
-    const fp = mcpConnectionFingerprint(state.config)
-    if (this.lazySchemaCache[fp]) {
-      delete this.lazySchemaCache[fp]
-      saveToolSchemaCache(this.lazySchemaCache)
-    }
+    this.lazy.forget(state.config)
     this.switchedOff.set(state.config, false)
-    if (wasInClaudeJson) this.queueSave(() => removeEntry(name))
+    if (wasInClaudeJson) this.file.remove(name)
     // Delete any OAuth tokens we had for this server — no point keeping
     // orphan credentials around.
     if (url) {
-      try { deleteTokens(url) } catch { /* noop */ }
+      try {
+        deleteTokens(url)
+      } catch (error) {
+        console.error(`[MCP OAuth] The sign-in of the removed connector "${name}" stays on disk:`, error)
+      }
     }
-    this.notifyChanged()
+    this.publication.notifyChanged()
     // Explicit removal must reach live tabs even while another connector is
     // connecting. It has no process/exit callback when served from lazy cache.
-    this.publishTools()
+    this.publication.offerNow()
   }
 
   /** Update an existing server's editable config (name / type / url / headers /
@@ -619,7 +361,7 @@ export class McpServerManager {
 
     // Tear the live transport down before swapping the endpoint, then reset the
     // discovered surface so stale tools/status don't linger after an edit.
-    this.disconnectServer(id)
+    this.connections.disconnect(id)
     state.config = next
     state.tools = []
     state.toolSchemas = new Map()
@@ -628,14 +370,10 @@ export class McpServerManager {
 
     this.switchedOff.set(prev, false)
     this.switchedOff.set(next, !next.enabled)
-    this.saveConfig(id, { create: true, oldName })
+    this.file.save(next, { create: true, oldName })
 
-    if (next.enabled) {
-      this.connectServer(id).catch((err) => {
-        console.error(`[MCP] reconnect after edit failed for "${next.name}":`, err instanceof Error ? err.message : err)
-      })
-    }
-    this.notifyChanged()
+    if (next.enabled) void this.connections.connect(id)
+    this.publication.notifyChanged()
     return { ...next, status: state.status, tools: state.tools }
   }
 
@@ -651,12 +389,12 @@ export class McpServerManager {
     if (state.config.consent) this.askConsent()
 
     if (enabled) {
-      await this.connectServer(id)
+      await this.connections.connect(id)
     } else {
-      this.disconnectServer(id)
+      this.connections.disconnect(id)
     }
-    this.notifyChanged()
-    this.publishTools()
+    this.publication.notifyChanged()
+    this.publication.offerNow()
   }
 
   /** Test connection to a server. Clears the previous log so the user gets
@@ -675,7 +413,7 @@ export class McpServerManager {
         this.appendLog(id, 'info', '[test] ping existing connection')
         await this.rpcRequest(id, 'ping', {})
       } else {
-        await this.connectServer(id)
+        await this.connections.connect(id)
       }
       const state = this.servers.get(id)
       const ok = state === current && state?.status === 'connected'
@@ -702,14 +440,10 @@ export class McpServerManager {
     if (this.disposed) throw new Error('MCP manager is disposed')
     signal?.throwIfAborted()
     const found = this.views.owner(toolName, folder)
-    // Ленивый сервер: тул значится в диск-кэше, процесс ещё не поднят —
-    // поднимаем СЕЙЧАС (первое обращение; параллельный вызов ждёт тот же
-    // connectServer) и продолжаем обычным путём.
+    // A stopped connector starts with the first call of one of its tools.
     if (found && found.state.status !== 'connected') {
       console.log(`[MCP] lazy start "${found.state.config.name}" for tool "${toolName}"`)
-      await this.connectServer(found.id).catch((err) => {
-        console.error(`[MCP] lazy connect "${found.state.config.name}" failed:`, err instanceof Error ? err.message : err)
-      })
+      await this.connections.connect(found.id)
     }
     const ctx = this.ctx(signal)
     ctx.onProgress = onProgress
@@ -729,293 +463,22 @@ export class McpServerManager {
     return externalToolResult(result, state.toolSchemas.get(raw))
   }
 
-  /** Disconnect all servers */
-  disconnectAll(): void {
-    for (const id of this.servers.keys()) {
-      this.disconnectServer(id)
-    }
-  }
-
   /** Final shutdown. In-flight discovery/connection completion must not respawn. */
   dispose(): void {
     if (this.disposed) return
     this.disposed = true
     this.shutdown.abort()
     this.onToolsChanged = null
-    if (this.notifyTimer) clearTimeout(this.notifyTimer)
-    this.notifyTimer = null
-    this.disconnectAll()
+    this.publication.dispose()
+    this.scan.dispose()
+    this.connections.dispose()
   }
 
-  // ─── Private ────────────────────────────────────────
+  // ─── Sign-in: ./oauth-bridge.ts ─────────────────────
 
-  /** Дедуп параллельных подключений: второй await того же сервера получает
-   *  УЖЕ ИДУЩИЙ промис (иначе гонка ленивых callTool: первый ставит
-   *  'connecting', второй не находит сервер и теряет тул-колл). */
-  private connectServer(id: string): Promise<void> {
-    if (this.disposed) return Promise.resolve()
-    const inFlight = this.connectInFlight.get(id)
-    if (inFlight) {
-      if (!inFlight.cancel.signal.aborted) return inFlight.done
-      // An immediate re-enable must wait for the old transport to release its
-      // handles, but must not mistake its cancellation for a successful start.
-      const requested = this.servers.get(id)
-      return inFlight.done.then(() => {
-        if (requested?.config.enabled && this.servers.get(id) === requested) return this.connectServer(id)
-      })
-    }
-    if (this.servers.get(id)?.status === 'connected') return Promise.resolve()
-    const cancel = new AbortController()
-    const done = this.doConnectServer(id, cancel.signal).finally(() => { this.connectInFlight.delete(id) })
-    this.connectInFlight.set(id, { done, cancel })
-    return done
-  }
-
-  private async doConnectServer(id: string, signal: AbortSignal): Promise<void> {
-    const state = this.servers.get(id)
-    if (!state || awaitsConsent(state.config)) return
-
-    state.status = 'connecting'; beginStart(state)
-    state.expectedDisconnect = false
-    state.error = undefined
-    // Явный connect = юзер мог починить путь/конфиг — даём один честный шанс.
-    state.permanentFailure = undefined
-    this.notifyChanged()
-
-    this.appendLog(id, 'info', `[connect] transport=${state.config.type} name="${state.config.name}"`)
-    if (state.config.type === 'stdio' || !state.config.type) {
-      this.appendLog(id, 'info', `[connect] command: ${state.config.command} ${(state.config.args ?? []).join(' ')}`)
-      if (state.config.env && Object.keys(state.config.env).length > 0) {
-        this.appendLog(id, 'info', `[connect] env keys: ${Object.keys(state.config.env).join(', ')}`)
-      }
-      this.appendLog(id, 'info', `[connect] cwd: ${stdioWorkingDirectory(state.config)}`)
-    } else if (state.config.url) {
-      this.appendLog(id, 'info', `[connect] url: ${state.config.url}`)
-    }
-
-    try {
-      const c = this.ctx()
-      if (state.config.type === 'sse') {
-        await connectSseLegacy(c, id)
-      } else if (state.config.type === 'http') {
-        await connectHttp(c, id)
-      } else if (state.config.type === 'ws') {
-        await connectWs(c, id)
-      } else {
-        await connectPluginStdio(c, id, signal)
-      }
-      if (signal.aborted || this.disposed) { teardownServer(state); return }
-      state.status = 'connected'; reachStage(state, 'ready')
-      // NOT a counter reset. Connecting only proves the transport came up, not
-      // that the server works — and resetting here made the backoff unreachable:
-      // a server that connects then dies (unity-mcp: connects, its named pipe
-      // isn't there, stderr floods, the circuit breaker kills it) came back to
-      // this line every cycle, so `attempts` was forever 0, the delay forever
-      // 2s, and MAX_ATTEMPTS never arrived. That respawn loop ran for the life
-      // of the app and burned ~1.5 cores of the host spawning processes.
-      // The budget is refilled in scheduleReconnect, and only if the connection
-      // actually LASTED — see STABLE_CONNECTION_MS.
-      state.connectedAt = Date.now()
-      try {
-        const { emitBridgeHookEvent } = await import('../hooks/emit-bridge-event')
-        if (signal.aborted || this.disposed) return
-        emitBridgeHookEvent('ConnectorStatusChanged', { name: state.config.name, status: 'connected' })
-      } catch { /* ignore */ }
-      // Fetch auxiliary capabilities (resources, prompts) if the server advertised
-      // them during initialize. Failures here are non-fatal — tools still work.
-      await this.fetchExtraCapabilities(id).catch(err => {
-        if (this.disposed) return
-        const m = err instanceof Error ? err.message : String(err)
-        console.warn(`[MCP] Failed to fetch resources/prompts for "${state.config.name}":`, m)
-        this.appendLog(id, 'warn', `[connect] resources/prompts fetch failed: ${m}`)
-      })
-      if (signal.aborted || this.disposed) return
-      this.appendLog(id, 'info', `[connect] done — ${state.tools.length} tools, ${state.resources.length} resources, ${state.resourceTemplates.length} resource templates, ${state.prompts.length} prompts`)
-      console.log(`[MCP] Connected to "${state.config.name}" — ${state.tools.length} tools, ${state.resources.length} resources, ${state.resourceTemplates.length} resource templates, ${state.prompts.length} prompts`)
-    } catch (err) {
-      if (signal.aborted || this.disposed) { teardownServer(state); return }
-      if (state.process || state.config.type === 'ws' || state.config.type === 'sse') teardownServer(state)
-      state.status = 'error'; failStart(state, err)
-      try {
-        const { emitBridgeHookEvent } = await import('../hooks/emit-bridge-event')
-        if (signal.aborted || this.disposed) return
-        emitBridgeHookEvent('ConnectorStatusChanged', { name: state.config.name, status: 'error', error: err instanceof Error ? err.message : String(err) })
-      } catch { /* ignore */ }
-      const baseMsg = err instanceof Error ? err.message : String(err)
-      const cause: any = (err as any)?.cause
-      const hint: string | null = (err as any)?.hint ?? null
-      // Collect all diagnostic fields transports attach (hostname, syscall,
-      // TLS code, etc.) so the Test log shows actionable detail instead of
-      // Node's bare "fetch failed".
-      const extras: string[] = []
-      if (cause?.code) extras.push(`code=${cause.code}`)
-      if (cause?.errno && cause.errno !== cause?.code) extras.push(`errno=${cause.errno}`)
-      if (cause?.hostname) extras.push(`host=${cause.hostname}`)
-      if (cause?.syscall) extras.push(`syscall=${cause.syscall}`)
-      if (cause?.address) extras.push(`addr=${cause.address}`)
-      if (cause?.port) extras.push(`port=${cause.port}`)
-      if (cause instanceof Error && cause.message && !baseMsg.includes(cause.message)) {
-        extras.push(`cause="${cause.message}"`)
-      }
-      // An exit callback may already have diagnosed the current attempt or
-      // recorded that its reconnect budget was exhausted.
-      const fullMsg = state.error ?? state.permanentFailure ?? (state.start?.lastStderr?.startsWith('Missing configuration.')
-        ? state.start.lastStderr : undefined) ?? (extras.length ? `${baseMsg} [${extras.join(' · ')}]` : baseMsg)
-      state.error = fullMsg
-      // A failed HTTP handshake has no child exit or socket close callback.
-      // Reuse the same capped backoff only for an explicitly transient failure.
-      if (state.config.type === 'http' && !state.reconnectTimer && retryableHttpHandshake(err)) {
-        this.scheduleReconnect(id, baseMsg)
-      }
-      this.appendLog(id, 'error', `[connect] failed — ${fullMsg}`)
-      if (hint) this.appendLog(id, 'warn', `[connect] hint: ${hint}`)
-      // `cause` is optional; passing it unconditionally printed a literal
-      // "undefined" at the end of every causeless failure ("Circuit breaker:
-      // too many stderr errors undefined").
-      if (cause === undefined) console.error(`[MCP] Failed to connect to "${state.config.name}":`, fullMsg)
-      else console.error(`[MCP] Failed to connect to "${state.config.name}":`, fullMsg, cause)
-    }
-    this.notifyChanged()
-    this.publishTools()
-  }
-
-  /** Явная рассылка каталога (connect/toggle/transport/list_changed). Запоминает
-   *  отданный ключ, чтобы trailing notifyChanged не дублировал её. */
-  private publishTools(): void {
-    if (this.disposed || !this.onToolsChanged) return
-    this.publishedCatalogKey = this.catalogKey()
-    this.onToolsChanged()
-  }
-
-  private catalogKey(): string {
-    return JSON.stringify(this.views.all().map(folder =>
-      [this.getExternalToolSchemas(folder), this.getExternalContentCatalog(folder), this.getStartReports(folder)]))
-  }
-
-  /** Публикация изменений без собственного callback (remove/discovery/warm
-   *  cache). Пока какой-то сервер в 'connecting', его тулы временно выпадают из
-   *  экспорта (ленивый кэш исключён) — рассылать такой промежуточный каталог
-   *  значит отнять у CLI тул посреди ленивого вызова. Завершение connect само
-   *  вызывает publishTools и доставит накопленные изменения. */
-  private publishToolsIfChanged(): void {
-    for (const state of this.servers.values()) if (state.status === 'connecting') return
-    if (this.catalogKey() !== this.publishedCatalogKey) this.publishTools()
-  }
-
-  private disconnectServer(id: string): void {
-    this.connectInFlight.get(id)?.cancel.abort()
-    const state = this.servers.get(id)
-    if (state) {
-      // Tell the transport-side exit handler that this teardown is on
-      // purpose — no auto-reconnect, no log noise about "process exited".
-      state.expectedDisconnect = true
-      if (state.reconnectTimer) {
-        clearTimeout(state.reconnectTimer)
-        state.reconnectTimer = undefined
-      }
-      state.reconnectAttempts = 0
-    }
-    teardownServer(state)
-  }
-
-  /** Issue paginated resource/template/prompt list calls when advertised. */
-  private async fetchExtraCapabilities(id: string): Promise<void> {
-    const state = this.servers.get(id)!
-    const caps = state.capabilities
-
-    if (caps && typeof caps === 'object' && 'resources' in caps) {
-      try {
-        const resources = await collectMcpList<any>(
-          (method, params) => this.rpcRequest(id, method, params),
-          'resources/list',
-          'resources',
-        )
-        state.resources = resources.map((resource: any) => ({
-          uri: String(resource.uri ?? ''),
-          name: String(resource.name ?? resource.uri ?? ''),
-          description: resource.description,
-          mimeType: resource.mimeType,
-        })).filter(resource => resource.uri)
-      } catch { /* optional */ }
-      try {
-        const templates = await collectMcpList<any>(
-          (method, params) => this.rpcRequest(id, method, params),
-          'resources/templates/list',
-          'resourceTemplates',
-        )
-        state.resourceTemplates = templates.map((template: any) => ({
-          uriTemplate: String(template.uriTemplate ?? ''),
-          name: String(template.name ?? template.uriTemplate ?? ''),
-          description: template.description,
-          mimeType: template.mimeType,
-        })).filter(template => template.uriTemplate)
-      } catch { /* optional; older servers may not implement templates/list */ }
-    }
-    if (caps && typeof caps === 'object' && 'prompts' in caps) {
-      try {
-        const prompts = await collectMcpList<any>(
-          (method, params) => this.rpcRequest(id, method, params),
-          'prompts/list',
-          'prompts',
-        )
-        state.prompts = prompts.map((prompt: any) => ({
-          name: String(prompt.name ?? ''),
-          description: prompt.description,
-          arguments: Array.isArray(prompt.arguments) ? prompt.arguments : undefined,
-        })).filter(prompt => prompt.name)
-      } catch { /* optional */ }
-    }
-  }
-
-  /** Transport-agnostic request dispatcher (delegated to connection-lifecycle). */
-  private async rpcRequest(id: string, method: string, params: Record<string, unknown>): Promise<unknown> {
-    return dispatchRpcRequest(this.ctx(), id, method, params)
-  }
-
-  // ─── OAuth & HTTP helpers ───────────────────────────
-
-  /**
-   * Build the outgoing headers for an HTTP/SSE MCP request. Resolves ${ENV_VAR}
-   * substitution in static headers and, when OAuth is configured, loads stored
-   * tokens (refreshing proactively if expired) and sets Authorization.
-   */
-  private async buildHttpHeaders(id: string): Promise<Record<string, string>> {
-    const state = this.servers.get(id)!
-    const out: Record<string, string> = {}
-    if (state.config.headers) {
-      for (const [k, v] of Object.entries(state.config.headers)) {
-        out[k] = resolveEnvVars(v)
-      }
-    }
-    if (state.config.oauth && state.config.url) {
-      const tokens = loadTokens(state.config.url)
-      if (tokens) {
-        // Proactively refresh if expiring within 60 seconds.
-        if (tokens.expires_at && tokens.expires_at < Date.now() + 60_000 && tokens.refresh_token) {
-          await this.tryRefreshTokens(id).catch(() => {})
-        }
-        const fresh = (state.config.url ? loadTokens(state.config.url) : null) ?? tokens
-        out['Authorization'] = `Bearer ${fresh.access_token}`
-      }
-    }
-    return out
-  }
-
-  // ─── OAuth thin delegations — implementation lives in `oauth-bridge.ts`
-  // ───────────────────────────────────────────────────────────────────────
-
-  /** Persist a discovered OAuth Authorization Server URL. Called from the HTTP
-   *  transport when it sees a 401 with an RFC 9728 challenge. */
-  private setDiscoveredOAuthMetadata(id: string, asUrl: string, scopes?: string[]): void {
-    if (oauthBridge.setDiscoveredOAuthMetadata(this.servers.get(id), asUrl, scopes)) {
-      this.saveConfig(id)
-      this.notifyChanged()
-    }
-  }
-
-  /** In-flight refresh — coalesces concurrent callers per server id. */
-  private async tryRefreshTokens(id: string): Promise<boolean> {
-    return oauthBridge.tryRefreshTokens(id, this.servers.get(id))
+  private signInChanged(id: string): void {
+    this.file.save(this.servers.get(id)?.config)
+    this.publication.notifyChanged()
   }
 
   /** Save freshly acquired tokens (called from the OAuth flow launcher). */
@@ -1025,10 +488,7 @@ export class McpServerManager {
 
   /** Merge newly registered OAuth credentials (Dynamic Client Registration). */
   setOAuthClientCredentials(id: string, clientId: string, clientSecret?: string): void {
-    if (oauthBridge.setOAuthClientCredentialsFor(this.servers.get(id), clientId, clientSecret)) {
-      this.saveConfig(id)
-      this.notifyChanged()
-    }
+    if (oauthBridge.setOAuthClientCredentialsFor(this.servers.get(id), clientId, clientSecret)) this.signInChanged(id)
   }
 
   /** Remove stored tokens for a server (logout). */
@@ -1041,120 +501,23 @@ export class McpServerManager {
     return oauthBridge.hasOAuthTokensFor(this.servers.get(id))
   }
 
-  /** Public accessor for the authorization server metadata of a configured server. */
-  async getOAuthMetadata(id: string): Promise<OAuthServerMetadata | null> {
+  /** The authorization server metadata of a configured server. */
+  getOAuthMetadata(id: string): Promise<OAuthServerMetadata | null> {
     return oauthBridge.getOAuthMetadataFor(this.servers.get(id))
   }
 
-  // ─── Server → client message handling ────────────────
-  //
-  // Messages from the remote MCP server may be:
-  //  - a response to a request we sent (has `id` matching a pending entry)
-  //  - a request from the server (has `id` + `method`) — e.g. elicitation or sampling
-  //  - a notification (has `method`, no `id`) — progress, cancellation, log, etc.
+  // ─── Test log: ./test-log.ts ────────────────────────
 
-  /** Build the slim ctx the message handlers need. Rebuilt per-call rather
-   *  than cached because `onToolsChanged` is mutable on the manager. */
-  private msgCtx(): MessageHandlerCtx {
-    return {
-      servers: this.servers,
-      window: this.window,
-      notifyChanged: () => this.notifyChanged(),
-      onToolsChanged: this.onToolsChanged ? () => this.publishTools() : null,
-      rpcRequest: (id, method, params) => this.rpcRequest(id, method, params),
-    }
-  }
-
-  /** Top-level inbound dispatcher (request / notification / response).
-   *  Implementation lives in `server-message-handlers.ts`. */
-  private handleServerMessage(
-    serverId: string,
-    msg: any, sendResponse: (response: Record<string, unknown>) => void,
-    signal?: AbortSignal,
-  ): void {
-    handleServerMessageImpl(this.msgCtx(), serverId, msg, sendResponse, signal)
-  }
-
-  // ─── Persistence ────────────────────────────────────
-
-  /** Serializes concurrent `.claude.json` writes — losing a write here would
-   *  drop the user's MCP servers on the next startup. */
-  private saveChain: Promise<void> = Promise.resolve()
-
-  private queueSave(save: () => Promise<void>): void {
-    this.saveChain = this.saveChain.then(save).catch(err => console.error('[MCP] Failed to save ~/.claude.json:', err))
-  }
-
-  /** Save one connector's own entry. A plugin's or a project's is not ours to write. */
-  private saveConfig(id: string, options: { create?: boolean; oldName?: string } = {}): void {
-    const config = this.servers.get(id)?.config
-    if (!config || config.sourceType === 'plugin' || config.sourceType === 'project') return
-    // Read when written: an earlier save in the queue may have changed the entry.
-    this.queueSave(() => saveEntry(config, { create: options.create ?? false, oldName: options.oldName }))
-  }
-  /** Снять схемы живых stdio-серверов в диск-кэш (для ленивого старта). */
-  private harvestSchemaCache(): void {
-    let dirty = false
-    for (const state of this.servers.values()) {
-      if (state.status !== 'connected' || !isStdio(state.config)) continue
-      const fp = mcpConnectionFingerprint(state.config)
-      if (state.toolSchemas.size === 0) {
-        if (this.lazySchemaCache[fp]) {
-          delete this.lazySchemaCache[fp]
-          dirty = true
-        }
-        continue
-      }
-      const schemas: CachedToolSchema[] = [...state.toolSchemas.values()].map((t) => ({
-        name: t.name,
-        description: t.description || `Tool from ${state.config.name}`,
-        inputSchema: t.inputSchema || { type: 'object', properties: {} },
-      }))
-      if (JSON.stringify(this.lazySchemaCache[fp]) !== JSON.stringify(schemas)) {
-        this.lazySchemaCache[fp] = schemas
-        dirty = true
-      }
-    }
-    if (dirty) saveToolSchemaCache(this.lazySchemaCache)
-  }
-
-  private notifyChanged(): void {
-    if (this.disposed || this.window.isDestroyed()) return
-    // A trailing fire is already scheduled — it will pick up the latest state.
-    if (this.notifyTimer) return
-    const wait = Math.max(0, McpServerManager.NOTIFY_MIN_INTERVAL_MS - (Date.now() - this.notifyLastAt))
-    this.notifyTimer = setTimeout(() => {
-      this.notifyTimer = null
-      this.notifyLastAt = Date.now()
-      // Сбор диск-кэша схем — ВНУТРИ throttle-окна: notifyChanged дергается
-      // с ~20 мест, включая reconnect-штормы, а harvest делает JSON.stringify
-      // по всем stdio-серверам и синхронную запись файла при изменении.
-      this.harvestSchemaCache()
-      if (this.window.isDestroyed()) return
-      emitPageEvent(this.window.webContents, 'mcp-servers-changed', this.getServers())
-      this.publishToolsIfChanged()
-    }, wait)
-  }
-
-  // ─── Test log ───────────────────────────────────────
-
-  /** Append a line to the per-server ring buffer AND broadcast it to the
-   *  renderer. The UI's TestLogPane subscribes to `mcp:test-log` for live
-   *  updates; if it mounts mid-connect, `getTestLog` replays the buffer. */
   private appendLog(id: string, level: McpTestLogEntry['level'], msg: string): void {
-    appendLogShared(this.window, this.servers.get(id), id, level, msg)
+    appendLog(this.window, this.servers.get(id), id, level, msg)
   }
 
-  /** Read the full ring buffer for a server. Used by the UI on mount to
-   *  populate the log pane before any live events arrive. */
+  /** The kept lines, for a page that opens the log in the middle of a connect. */
   getTestLog(id: string): McpTestLogEntry[] {
-    return getTestLogShared(this.servers.get(id))
+    return getTestLog(this.servers.get(id))
   }
 
-  /** Wipe the ring buffer for a server — called when the user hits "Clear"
-   *  in the log pane, or implicitly at the start of each new connect so old
-   *  noise doesn't mix with fresh output. */
   clearTestLog(id: string): void {
-    clearTestLogShared(this.window, this.servers.get(id), id)
+    clearTestLog(this.window, this.servers.get(id), id)
   }
 }

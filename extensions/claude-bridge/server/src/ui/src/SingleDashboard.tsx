@@ -2,12 +2,21 @@ import { useEffect, useState } from 'preact/compat'
 import { signal } from '@preact/signals'
 import { StatusCard } from './components/dashboard/StatusCard'
 import { formatDiskSize, storageItems } from './components/dashboard/chat-disk'
-import { TokenSessionsList, TokensStatsGrid } from './components/dashboard/StatsCard'
+import { TokenSessionsList } from './components/dashboard/TokenSessionsList'
+import { TokensStatsGrid } from './components/dashboard/TokensStatsGrid'
 import { selectedTokenId, selectTokenId } from './signals/ui'
 import { Modal } from './components/shared'
-import { serverHealth, serverStats, serverStatus, isConnected, ptySessions, feedWireRefusal } from './signals/server'
+import {
+  serverHealth,
+  serverStartedAt,
+  serverStatus,
+  isConnected,
+  ptySessions,
+  feedWireRefusal,
+} from './signals/server'
 import { api } from './services/api-client'
 import { wsClient } from './services/ws-client'
+import { formatUptime } from './utils/formatters'
 import { createPoll, pollAge, type PollState } from './services/dashboard-poll'
 import { EngineCards } from './components/dashboard/EngineCards'
 import { UsageChart } from './components/dashboard/UsageChart'
@@ -70,7 +79,7 @@ function handleRunHealthCheck() {
 
 export function SingleDashboard() {
   const health = serverHealth.value
-  const stats = serverStats.value
+  const startedAt = serverStartedAt.value
   const connected = isConnected.value
   const sessions = ptySessions.value
 
@@ -79,18 +88,7 @@ export function SingleDashboard() {
     const id = setInterval(() => setTick((t) => t + 1), 1000)
     return () => clearInterval(id)
   }, [])
-  const liveUptime = (() => {
-    if (!stats?.startedAt) return '—'
-    const diff = Date.now() - new Date(stats.startedAt).getTime()
-    const d = Math.floor(diff / 86400000)
-    const h = Math.floor((diff % 86400000) / 3600000)
-    const m = Math.floor((diff % 3600000) / 60000)
-    const s = Math.floor((diff % 60000) / 1000)
-    if (d > 0) return `${d}d ${h}h ${m}m`
-    if (h > 0) return `${h}h ${m}m ${s}s`
-    if (m > 0) return `${m}m ${s}s`
-    return `${s}s`
-  })()
+  const liveUptime = startedAt ? formatUptime(Date.now() - new Date(startedAt).getTime()) : '—'
 
   useEffect(() => {
     // One request in flight per data set; a late answer never replaces a newer
@@ -211,7 +209,7 @@ export function SingleDashboard() {
             const dbValue = dbInfo
               ? `${dbInfo.type || 'duckdb'}${dbInfo.version ? ` ${dbInfo.version}` : ''}${dbInfo.sizeBytes ? ` · ${formatDiskSize(dbInfo.sizeBytes)}` : ''}`
               : '—'
-            const startedStr = stats?.startedAt ? new Date(stats.startedAt).toLocaleString() : '—'
+            const startedStr = startedAt ? new Date(startedAt).toLocaleString() : '—'
             return [
               { label: 'Version', value: status?.version || '—', color: 'var(--accent-purple)' },
               {
@@ -261,9 +259,8 @@ export function SingleDashboard() {
       <TokensStatsGrid />
       <McpUsageReport />
 
-      {/* Selected token → modal with session list (titles, counts, download).
-          Count is wired up to the modal title via onCountChange so the inner
-          subheader is not needed. */}
+      {/* Selected token → modal with session list (titles, download); the
+          count is in the modal's title. */}
       <SelectedTokenModal />
 
       {/* Response Detail Modal */}

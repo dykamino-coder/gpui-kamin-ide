@@ -14,7 +14,8 @@
 
 import type { PtySession } from '../types/pty'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
-import { isMainChatUserEntry, userText } from '@kamin/bridge-contracts/transcript-roles'
+import { conversationText, type ConversationRecord } from '@kamin/bridge-contracts/conversation-records'
+import { isMainChatUserEntry } from '@kamin/bridge-contracts/transcript-roles'
 import { promptDisplayText } from '@kamin/bridge-submissions'
 import { withoutContextBlocks } from '../engine/handoff'
 import { runtimeCounter } from '../utils/runtime-counters'
@@ -120,6 +121,13 @@ export function fileConversationTitle(session: PtySession): void {
   if (state) rememberConversationTitle(session, { title: state.title, source: state.source })
 }
 
+/** The session moved to another conversation (`/clear`, `/resume`): the title it
+ *  shows belongs to the one it left. */
+export function leaveConversationTitle(session: PtySession): void {
+  titleStates.delete(session)
+  session.sessionTitle = null
+}
+
 /** The title a conversation last had in this server, for a new session of it. */
 export function recallConversationTitle(
   session: PtySession,
@@ -185,7 +193,7 @@ export function titleSnippet(raw: string): string | null {
  *  among it) are not the user's words. */
 export function promptTitle(entry: JsonlEntry): string | null {
   if (!isMainChatUserEntry(entry)) return null
-  return titleSnippet(withoutContextBlocks(userText(entry.message?.content)))
+  return titleSnippet(withoutContextBlocks(conversationText(entry as ConversationRecord)))
 }
 
 /** Extract a title update from a native/unified JSONL transcript record. */

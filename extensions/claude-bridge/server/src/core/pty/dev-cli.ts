@@ -2,10 +2,10 @@
 import { existsSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { setTimeout } from 'node:timers/promises'
+import { APP_ROOT } from '../utils/app-root'
 
-export const fakeCliPath = fileURLToPath(new URL('../../../test-support/fake-claude.mjs', import.meta.url))
+export const fakeCliPath = path.join(APP_ROOT, 'test-support/fake-claude.mjs')
 
 export function devCli(env = process.env, available = existsSync(fakeCliPath), currentHome = os.homedir()) {
   if (env.BRIDGE_DEV_FAKE_CLI !== '1') return undefined

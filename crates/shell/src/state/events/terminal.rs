@@ -74,7 +74,7 @@ impl RootView {
                 self.close_terminal(i);
             }
             ShellEvent::Term(TermEvent::ToggleTermMenu) => {
-                self.term.term_menu_open = !self.term.term_menu_open
+                self.term.term_menu_open = self.toggles_open("term_menu")
             }
             // Сюда диспетчер чужого не пришлёт
             _ => {}

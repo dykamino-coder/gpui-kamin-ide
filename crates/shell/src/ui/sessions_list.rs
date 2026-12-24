@@ -24,7 +24,6 @@ use std::collections::HashSet;
 use gpui::prelude::*;
 use gpui::{AnyElement, Entity, div, px};
 use gpui_component::input::InputState;
-use gpui_component::scroll::ScrollableElement as _;
 use kamin_metrics as m;
 use kamin_model::{Session, SessionsSnapshot};
 use kamin_theme::Palette;
@@ -123,19 +122,7 @@ pub fn sessions_sidebar(
     let active = snap.active_session_id.clone().unwrap_or_default();
     crate::ui::sessions::status_dot::retain_known(snap.sessions.iter().map(|s| s.id.as_str()));
 
-    let mut list = div()
-        .flex_1()
-        .min_h(px(0.))
-        // Ширина по КОНТЕЙНЕРУ, а не по контенту: в вертикальном скроллере
-        // дети иначе берут max-content, и при сужении сайдбара строки
-        // оставались широкими — бейджи «уезжали» от правого края
-        // (баг, пойман юзером)
-        .w_full()
-        .min_w(px(0.))
-        .flex()
-        .flex_col()
-        // Внешний хэндл: Tab-фокус прокручивает список к строке
-        .overflow_y_scrollbar_with(scroll);
+    let mut list = crate::ui::sessions::layout::scroll_list(scroll);
     crate::ui::focus_ring::reveal_in(scroll, "srow:");
 
     let mut any = false;
@@ -198,7 +185,7 @@ pub fn sessions_sidebar(
         // раскрытая — ещё и неактивные под ними; плашки «N inactive
         // sessions» больше нет (решение владельца, 2026-10-13)
         if !is_collapsed || !act.is_empty() {
-            let mut sessions = div().flex().flex_col().gap(px(2.0));
+            let mut sessions = div().flex().flex_col().w_full().min_w(px(0.)).gap(px(2.0));
             // «No sessions yet." ТОЛЬКО у раскрытого полностью пустого проекта
             // (при inactive-only плашка шумела — пойман юзером)
             if project_empty && !is_collapsed {
