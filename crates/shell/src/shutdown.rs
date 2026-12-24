@@ -1,5 +1,5 @@
 //! The way out after the window is closed: save the layout and the pages, stop
-//! CEF, let the background host save and end, then end this process.
+//! CEF, then let the background host save and end.
 
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -27,16 +27,4 @@ pub fn run() {
     let ended = host().stop(HOST_LIMIT);
     crate::web::startup_log(format!("[exit] host ended: {ended}"));
     crate::web::flush_startup_log(LOG_LIMIT);
-    end_process();
-}
-
-/// End at once. Everything is saved, so the ordinary way out would only unload
-/// the libraries of CEF and of the graphics driver one by one.
-fn end_process() {
-    #[cfg(windows)]
-    // SAFETY: ends the calling process; nothing runs after it.
-    unsafe {
-        use windows::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
-        let _ = TerminateProcess(GetCurrentProcess(), 0);
-    }
 }
