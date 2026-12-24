@@ -55543,7 +55543,7 @@ function infoFrame(msg, ctx) {
     }
     case "session:title": {
       const title = msg.title;
-      if (title) {
+      if (typeof title === "string") {
         emitPageEvent(ctx.window.webContents, "session:title", ctx.tabId, title);
         ctx.notifySessionTitle(title);
       }
@@ -72123,6 +72123,7 @@ function wireConnectionCallbacks(tabManager, configStore) {
   };
   tabManager.hooks.onSessionTitle = (tabId, title) => {
     tabManager.updateTabSessionTitle(tabId, title);
+    if (!title) return;
     const tab = tabManager.getTab(tabId);
     if (tab?.conversationId && !tab.connection.isIdentityHeld()) {
       configStore.addSavedSession({

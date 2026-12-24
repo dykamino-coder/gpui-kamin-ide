@@ -59,6 +59,25 @@ pub struct TreeState {
     /// иначе повторный Locate по тому же файлу не перезапускает вспышку).
     pub flash: Option<(String, u64)>,
 }
+impl TreeState {
+    /// Папка ли `path`. Своего листинга у ни разу не открытой папки нет —
+    /// её вид известен из листинга родителя.
+    pub fn is_dir(&self, path: &str) -> bool {
+        if self.cache.contains_key(path) {
+            return true;
+        }
+        let Some((parent, name)) = path.rsplit_once(['/', '\\']) else {
+            return false;
+        };
+        // У корня диска разделитель — часть имени папки.
+        let same = |dir: &str| same_path(dir.trim_end_matches(['/', '\\']), parent);
+        self.cache
+            .iter()
+            .filter(|(dir, _)| same(dir))
+            .flat_map(|(_, entries)| entries)
+            .any(|entry| entry.is_dir && same_path(&entry.name, name))
+    }
+}
 /// Кап детей директории до «Show N more» и шаг добавления
 /// (оригинал FileTreeView.tsx: `TREE_CHILD_CAP = 100`, `TREE_CHILD_STEP = 200`).
 pub const DIR_RENDER_CAP: usize = 100;

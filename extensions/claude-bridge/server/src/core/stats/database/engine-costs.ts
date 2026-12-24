@@ -1,7 +1,7 @@
 // Derived increments of engine-reported conversation totals. Allocations tie
 // each report to the usage it covers and that usage's request date. The sweeper
 // commits costs, coverage and its checkpoint together; replay never edits JSONL.
-// Owner and soft-delete come from session_tokens at read time.
+// The owner comes from session_tokens at read time; a deleted chat's cost stays its owner's.
 
 import type { DuckDBConnection } from '@duckdb/node-api'
 import type { EngineFilter } from '../engine-filter'
@@ -58,7 +58,7 @@ export const insertCostGroupsSql = (rows: number): string => `
   ON CONFLICT (cost_uuid) DO NOTHING`
 
 const n = (v: unknown): number => Number(v ?? 0)
-const owned = `JOIN session_tokens st ON st.session_id = c.session_id AND st.deleted = 0 AND COALESCE(st.user_name, '') != ''`
+const owned = `JOIN session_tokens st ON st.session_id = c.session_id AND COALESCE(st.user_name, '') != ''`
 // Exact usage records priced by an engine report, including a zero report.
 const coveredUsage = `(SELECT DISTINCT usage_uuid FROM engine_allocations WHERE usage_uuid != '')`
 
@@ -104,9 +104,12 @@ export interface KeyedSpendRow extends SpendRow {
   reported: boolean
 }
 
+const context = '(COALESCE(r.input_tokens,0) + COALESCE(r.cache_read_tokens,0) + COALESCE(r.cache_write_tokens,0))'
 const TOKENS = `SUM(input_tokens) AS input_tokens, SUM(output_tokens) AS output_tokens,
   SUM(cache_read_tokens) AS cache_read_tokens, SUM(cache_write_tokens) AS cache_write_tokens,
   SUM(cache_write_1h_tokens) AS cache_write_1h_tokens`
+const ESTIMATED = `SUM(CASE WHEN r.model_estimated
+  THEN ${context} + COALESCE(r.output_tokens,0) ELSE 0 END) AS estimated_tokens`
 
 function spendRows(raw: Record<string, unknown>[]): KeyedSpendRow[] {
   return raw.map((r) => ({
@@ -121,6 +124,7 @@ function spendRows(raw: Record<string, unknown>[]): KeyedSpendRow[] {
     cache_read_tokens: n(r.cache_read_tokens),
     cache_write_tokens: n(r.cache_write_tokens),
     cache_write_1h_tokens: n(r.cache_write_1h_tokens),
+    estimated_tokens: n(r.estimated_tokens),
   }))
 }
 
@@ -132,9 +136,9 @@ export async function reportedSessionRows(db: DuckDBConnection, engine: EngineFi
     `SELECT st.user_name AS k, COALESCE(r.model, '') AS model, r.engine,
        (${context} > 100000) AS long_prompt,
        (${context} > ${OPENAI_LONG_CONTEXT_TOKENS}) AS long_context,
-       TRUE AS reported, ${TOKENS}
+       TRUE AS reported, ${TOKENS}, ${ESTIMATED}
      FROM jsonl_accounting_events r JOIN ${coveredUsage} p ON p.usage_uuid = r.uuid
-     JOIN session_tokens st ON st.session_id = r.session_id AND st.deleted = 0
+     JOIN session_tokens st ON st.session_id = r.session_id
      WHERE COALESCE(st.user_name, '') != '' AND (?::TEXT IS NULL OR r.engine = ?)
      GROUP BY ALL`,
     [engine, engine],
@@ -153,7 +157,7 @@ export async function hourlySpendRows(
   const raw = await rows(
     db,
     `SELECT strftime(time_bucket(INTERVAL '15 minutes', r.bucket), '%Y-%m-%dT%H:%M') AS k, COALESCE(r.model, '') AS model, r.engine,
-       r.long_prompt, r.long_context, FALSE AS reported, ${TOKENS}
+       r.long_prompt, r.long_context, FALSE AS reported, ${TOKENS}, SUM(estimated_tokens) AS estimated_tokens
      FROM ${rollupSource(engine)} r
      WHERE COALESCE(r.u, '') != '' AND r.bucket >= ?::TIMESTAMP
        AND (?::TEXT IS NULL OR r.bucket < ?::TIMESTAMP)
@@ -163,9 +167,9 @@ export async function hourlySpendRows(
        COALESCE(r.model, '') AS model, r.engine,
        (${context} > 100000) AS long_prompt,
        (${context} > ${OPENAI_LONG_CONTEXT_TOKENS}) AS long_context,
-       FALSE AS reported, ${TOKENS.replaceAll('SUM(', '-SUM(')}
+       FALSE AS reported, ${[TOKENS, ESTIMATED].join(', ').replaceAll('SUM(', '-SUM(')}
      FROM jsonl_accounting_events r JOIN ${coveredUsage} p ON p.usage_uuid = r.uuid
-     JOIN session_tokens st ON st.session_id = r.session_id AND st.deleted = 0
+     JOIN session_tokens st ON st.session_id = r.session_id
      WHERE COALESCE(st.user_name, '') != '' AND (?::TEXT IS NULL OR r.engine = ?)
        AND r.timestamp::TIMESTAMP >= ?::TIMESTAMP AND (?::TEXT IS NULL OR r.timestamp::TIMESTAMP < ?::TIMESTAMP)
      GROUP BY ALL`,
@@ -173,5 +177,3 @@ export async function hourlySpendRows(
   )
   return spendRows(raw)
 }
-
-const context = '(COALESCE(r.input_tokens,0) + COALESCE(r.cache_read_tokens,0) + COALESCE(r.cache_write_tokens,0))'
