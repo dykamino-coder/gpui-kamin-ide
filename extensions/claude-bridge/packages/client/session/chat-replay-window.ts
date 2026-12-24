@@ -9,8 +9,7 @@ const position = (row: Row) => cachePosition(row) ?? Infinity
 // Match the renderer's UUID identity. The raw mirror still indexes file offsets.
 const keyOf = (row: Row) => row.uuid || row._pos
 
-/** Hold references to recent chat rows independently of the contiguous raw
- * cache. A file replay can locate an untagged live row, putting it before
+/** The recent chat rows of the host's cache, without its bookkeeping rows. A file replay can locate an untagged live row, putting it before
  * subsequent replies. Reconcile before counting the newest N records. */
 export class ChatReplayWindow {
   private readonly index = new Map<string | number, Row>()
@@ -65,6 +64,17 @@ export class ChatReplayWindow {
   tail(count: number): Row[] {
     this.order()
     return count > 0 ? this.rows.slice(-count) : []
+  }
+
+  /** The host let these rows go; the window must not hold them in memory. */
+  forget(dropped: ReadonlySet<Row>): void {
+    let kept = 0
+    for (const row of this.rows) {
+      if (!dropped.has(row)) { this.rows[kept++] = row; continue }
+      const key = keyOf(row)
+      if (key !== undefined && this.index.get(key) === row) this.index.delete(key)
+    }
+    this.rows.length = kept
   }
 
   reset(): void {
