@@ -20,17 +20,17 @@ function fixture() {
   managers.push(manager)
   const internal = manager as any
   const socket = { readyState: 1, send: (frame: string) => frames.push(JSON.parse(frame)), removeAllListeners: vi.fn(), on: vi.fn(), close: vi.fn() }
-  internal.ws = socket
-  internal.dispatchMessage({ type: 'session:created', sessionId: 'old' })
-  internal.conversationId = 'conv-1'
+  internal.session.link.adopt(socket)
+  internal.session.dispatchMessage({ type: 'session:created', sessionId: 'old' })
+  internal.session.identity.conversationId = 'conv-1'
   const rows = () => publish.mock.calls.filter(c => c[0] === 'session:submission').map(c => c[2])
   const sent = () => frames.filter(m => m.type === 'session:submitText')
   // Server gone: the socket closed and the tab is reconnecting.
-  const drop = () => { internal.ws = { ...socket, readyState: 3 }; internal.state.status = 'connecting' }
-  const back = () => { internal.ws = socket; internal.dispatchMessage({ type: 'session:created', sessionId: 'new' }) }
+  const drop = () => { internal.session.link.adopt({ ...socket, readyState: 3 }); internal.session.connection.state.status = 'connecting' }
+  const back = () => { internal.session.link.adopt(socket); internal.session.dispatchMessage({ type: 'session:created', sessionId: 'new' }) }
   // The server's receipt: a later reattach has nothing left to send again.
   const confirm = (...ids: string[]) =>
-    ids.forEach(id => internal.dispatchMessage({ type: 'session:submission', sessionId: 'new', id, state: 'queued' }))
+    ids.forEach(id => internal.session.dispatchMessage({ type: 'session:submission', sessionId: 'new', id, state: 'queued' }))
   return { manager, internal, rows, sent, frames, drop, back, confirm }
 }
 
@@ -63,7 +63,7 @@ it('a held message the reattach snapshot does not list yet stays tracked', () =>
   f.manager.submitText('held', 'h')
   f.back()
   // The server lists its receipts before it reads the frame sent after session:created.
-  f.internal.dispatchMessage({ type: 'session:submission', sessionId: 'new', id: '', known: [] })
+  f.internal.session.dispatchMessage({ type: 'session:submission', sessionId: 'new', id: '', known: [] })
   expect(f.rows().at(-1).known).toContain('h')
 })
 
@@ -110,7 +110,7 @@ it('never delivers into another conversation: the text goes back to the composer
   const f = fixture()
   f.drop()
   f.manager.submitText('for conv-1', 'c1')
-  f.internal.conversationId = 'conv-2'
+  f.internal.session.identity.conversationId = 'conv-2'
   f.back()
   expect(f.sent()).toEqual([])
   expect(f.rows().at(-1)).toMatchObject({ id: 'c1', rejected: true, warning: CHANGED_WARNING })
@@ -146,19 +146,19 @@ it('Escape returns what waits for the reconnect, once, and asks the server for t
 
 it('still refuses during identity recovery, a chosen new conversation or a parked resume', () => {
   for (const setup of [
-    (i: any) => { i.identityHold = { pendingId: null } },
+    (i: any) => { i.hold = { pendingId: null } },
     (i: any) => { i.pendingNewConversation = true },
-    (i: any) => { i.identity.parked = true },
+    (i: any) => { i.parked = true },
     (i: any) => { i.conversationId = null },
   ]) {
     const f = fixture()
     f.drop()
-    setup(f.internal)
+    setup(f.internal.session.identity)
     f.manager.submitText('not held', 'n')
     expect(f.rows().at(-1)).toMatchObject({ id: 'n', rejected: true })
-    f.internal.identityHold = null
-    f.internal.pendingNewConversation = false
-    f.internal.identity.parked = false
+    f.internal.session.identity.hold = null
+    f.internal.session.identity.pendingNewConversation = false
+    f.internal.session.identity.parked = false
     f.back()
     expect(f.sent()).toEqual([])
   }

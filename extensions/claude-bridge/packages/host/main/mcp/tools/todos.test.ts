@@ -55,9 +55,8 @@ it.each(['write', 'switch'])('recovers confirmed replacements until a live %s', 
     { serverUrl: 'ws://synthetic', token: 'synthetic' } as import('../../../shared/types').ConnectionConfig,
     { isDestroyed: () => false, webContents: { send: vi.fn() } } as unknown as import('@kaminide/host-compat').BrowserWindow, 'tab', 'saved',
   )
-  const internal = manager as any
-  internal.announceExecutor = vi.fn()
-  const list = async () => (await executeTool('TodoList', {}, internal.mcpCallCtx())).content[0]?.text
+  const internal = (manager as any).session
+  const list = async () => (await executeTool('TodoList', {}, internal.tools.callContext())).content[0]?.text
   const rows = (id: string, pos: number, is_error = false) => [
     { _pos: pos, type: 'assistant', message: { content: [{ type: 'tool_use', id, name: 'mcp__user-tools__TodoWrite',
       input: { todos: [{ taskId: 'step-' + id, content: id, status: 'completed' }] } }] } },
@@ -74,7 +73,7 @@ it.each(['write', 'switch'])('recovers confirmed replacements until a live %s', 
     internal.dispatchMessage({ type: 'jsonl:entries', replay: true, entries: [result] })
     expect(await list()).toContain('newest')
     if (action === 'switch') {
-      const previous = internal.mcpCallCtx()
+      const previous = internal.tools.callContext()
       internal.dispatchMessage({ type: 'jsonl:entries', replay: true, entries: rows('unread', 60) })
       internal.setState({ status: 'authenticated', sessionId: 'two' })
       internal.dispatchMessage({ type: 'jsonl:entries', replay: true, entries: rows('other', 70) })
@@ -82,7 +81,7 @@ it.each(['write', 'switch'])('recovers confirmed replacements until a live %s', 
       expect(await list()).toBe('No todos.')
       return
     }
-    await executeTool('TodoWrite', { todos: [] }, internal.mcpCallCtx())
+    await executeTool('TodoWrite', { todos: [] }, internal.tools.callContext())
     expect(await list()).toBe('No todos.')
     internal.setState({ status: 'authenticated', sessionId: 'two' })
     expect(await list()).toBe('No todos.')
@@ -97,13 +96,12 @@ it('retains todos across transport loss and drops them when the owning session e
     { serverUrl: 'ws://synthetic', token: 'synthetic' } as import('../../../shared/types').ConnectionConfig,
     { webContents: { send: vi.fn() } } as unknown as import('@kaminide/host-compat').BrowserWindow, 'one-tab',
   )
-  const internal = manager as any
-  internal.announceExecutor = vi.fn()
+  const internal = (manager as any).session
   const attach = (sessionId: string) => internal.setState({ status: 'authenticated', sessionId })
-  const list = async () => (await executeTool('TodoList', {}, internal.mcpCallCtx())).content[0]?.text
+  const list = async () => (await executeTool('TodoList', {}, internal.tools.callContext())).content[0]?.text
   try {
     attach('first')
-    const owner = internal.mcpCallCtx()
+    const owner = internal.tools.callContext()
     await executeTool('TodoWrite', { todos: [{ content: 'test', status: 'pending' }] }, owner)
     manager.disconnect()
     attach('first')
@@ -112,7 +110,7 @@ it('retains todos across transport loss and drops them when the owning session e
     expect(await list()).toBe('No todos.')
     await executeTool('TodoWrite', { todos: [{ content: 'late', status: 'completed' }] }, owner)
     expect(await list()).toBe('No todos.')
-    await executeTool('TodoWrite', { todos: [{ content: 'new', status: 'pending' }] }, internal.mcpCallCtx())
+    await executeTool('TodoWrite', { todos: [{ content: 'new', status: 'pending' }] }, internal.tools.callContext())
     manager.disconnect({ endSession: true })
     expect(await list()).toBe('No todos.')
   } finally {

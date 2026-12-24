@@ -30,8 +30,8 @@ function fixture(protocol: 1 | null = 1) {
   managers.push(manager)
   const socket = new FakeSocket()
   const internal = manager as any
-  internal.ws = socket
-  internal.dispatchMessage({ type: 'session:created', sessionId: 'pty-1', sessionEndProtocol: protocol })
+  internal.session.link.adopt(socket)
+  internal.session.dispatchMessage({ type: 'session:created', sessionId: 'pty-1', sessionEndProtocol: protocol })
   return { manager, socket }
 }
 
@@ -40,25 +40,25 @@ const relayed = { type: 'hook:execute', requestId: 'r1', sessionId: 'pty-1', eve
 it.each([false, true])('releases a closed tab before the final hook, pending handoff %s', async handoff => {
   const { manager, socket } = fixture()
   const internal = manager as any
-  const unsubscribe = vi.spyOn(internal.commands, 'offShells')
+  const unsubscribe = vi.spyOn(internal.session.commands, 'offShells')
   const rows = [{ type: 'assistant', uuid: 'answer', message: { content: 'x'.repeat(400_000) } }]
-  internal.dispatchMessage({ type: 'jsonl:entries', entries: rows, replay: true })
-  internal.history.cachedSubagentEntries.push('a', 'worker', 'a', rows)
-  internal.history.streams.set({ __streaming: true, message: { id: 'writing' } }, true)
-  internal.desk.outbox.hold({ id: 'held', text: 'draft', conversationId: 'old' })
+  internal.session.dispatchMessage({ type: 'jsonl:entries', entries: rows, replay: true })
+  internal.session.history.cachedSubagentEntries.push('a', 'worker', 'a', rows)
+  internal.session.history.streams.set({ __streaming: true, message: { id: 'writing' } }, true)
+  internal.session.core.desk.outbox.hold({ id: 'held', text: 'draft', conversationId: 'old' })
   expect(manager.getChatEntries()).toEqual(rows)
   if (handoff) manager.reconnect()
   const mirror = { append: vi.fn(), close: vi.fn() }
-  internal.history.mirror = mirror
-  internal.history.mirrorHead = 'file'
+  internal.session.history.mirror = mirror
+  internal.session.history.mirrorHead = 'file'
   manager.dispose({ endSession: true })
   manager.dispose()
   expect(unsubscribe).toHaveBeenCalledOnce()
   expect(manager.getChatEntries()).toEqual([])
-  expect(internal.history.cachedJsonlEntries).toHaveLength(0)
-  expect(internal.history.cachedSubagentEntries.size).toBe(0)
-  expect(internal.history.streams.snapshot()).toEqual([])
-  expect(internal.desk.outbox.has('held')).toBe(false)
+  expect(internal.session.history.cachedJsonlEntries).toHaveLength(0)
+  expect(internal.session.history.cachedSubagentEntries.size).toBe(0)
+  expect(internal.session.history.streams.snapshot()).toEqual([])
+  expect(internal.session.core.desk.outbox.has('held')).toBe(false)
   expect(socket.sent.filter(m => m.type === 'session:end')).toEqual([handoff
     ? { type: 'session:end', handoff: true } : { type: 'session:end' }])
   expect(socket.close).not.toHaveBeenCalled()
@@ -76,7 +76,7 @@ it.each([false, true])('releases a closed tab before the final hook, pending han
 
 it('does not wait for an acknowledgement unsupported by an older server', () => {
   const { manager, socket } = fixture()
-  ;(manager as any).dispatchMessage({ type: 'session:created', sessionId: 'pty-1' })
+  ;(manager as any).session.dispatchMessage({ type: 'session:created', sessionId: 'pty-1' })
   manager.disconnect({ endSession: true })
   expect(socket.close).toHaveBeenCalledOnce()
 })
@@ -84,9 +84,9 @@ it('does not wait for an acknowledgement unsupported by an older server', () => 
 it('accepts the empty-session receipt when rebind races with session creation', () => {
   const { manager, socket } = fixture()
   manager.disconnectForRebind()
-  ;(manager as any).dispatchMessage({ type: 'session:closed', sessionId: '', outcome: 'success' })
+  ;(manager as any).session.dispatchMessage({ type: 'session:closed', sessionId: '', outcome: 'success' })
   expect(socket.close).toHaveBeenCalledOnce()
-  expect((manager as any).handoffWait).toBeUndefined()
+  expect((manager as any).session.core.handoffWait).toBeUndefined()
 })
 
 it.each([
@@ -95,7 +95,7 @@ it.each([
   ['a fatal error without a promised receipt', 1, false, true],
 ] as const)('fatal session:error from %s', async (_name, protocol, awaitClosed, closesAtOnce) => {
   const { manager, socket } = fixture(protocol)
-  ;(manager as any).dispatchMessage({ type: 'session:error', error: 'refused', ...(awaitClosed ? { awaitClosed } : {}) })
+  ;(manager as any).session.dispatchMessage({ type: 'session:error', error: 'refused', ...(awaitClosed ? { awaitClosed } : {}) })
   expect(socket.close).toHaveBeenCalledTimes(closesAtOnce ? 1 : 0)
   if (closesAtOnce) return
   // The SessionEnd relayed while the server stops the CLI still runs here.

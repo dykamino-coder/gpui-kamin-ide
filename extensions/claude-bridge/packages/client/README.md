@@ -16,8 +16,9 @@ filtered), human prompts (`isMainChatUserEntry`), task notices
 is in between segments (`range-transitions`), the open question cards a host
 keeps for every page (`question-ledger`) and the bounded index of transcript
 rows that settled a submission (`transcript-claims`). `host/` holds the chat
-tab a host runs (`host/session-tab.ts`: protocol, history store, permissions,
-engine, tool calls and their outcomes) with the Node history store, transcript
+tab a host runs (`host/session-tab.ts` is what the host holds; `host/tab-session.ts`
+puts its protocol, history store, permissions, engine, tool calls and their
+outcomes together from the `host/tab-*.ts` parts) with the Node history store, transcript
 files and handler context it uses. What only the host can do (its tools, shells,
 hooks, notices, storage) enters through `SessionTabPorts`; windows and renderer
 events through `WindowPort` and `TabPort`. The package never imports an application.

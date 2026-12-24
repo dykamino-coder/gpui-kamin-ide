@@ -25,8 +25,8 @@ function open(count: number) {
   const connect = () => {
     for (const manager of managers) {
       const socket = { readyState: 1, send: vi.fn(), removeAllListeners: vi.fn(), on: vi.fn(), close: vi.fn() }
-      ;(manager as any).ws = socket
-      ;(manager as any).socketOpened(socket)
+      ;(manager as any).session.link.adopt(socket)
+      ;(manager as any).session.socketOpened(socket)
     }
   }
   const refreshes = () => send.mock.calls.filter(call => call[0] === 'bridge:reconnected').length
@@ -62,10 +62,10 @@ it('a chat that reconnected off screen brings what it missed when it is shown', 
   const { connect } = open(2)
   connect()
   const [background] = managers
-  const replay = vi.spyOn(background!, 'replayJsonlToRenderer').mockImplementation(() => {})
+  const replay = vi.spyOn((background as any).session.history, 'replayJsonlToRenderer').mockImplementation(() => {})
   background!.setRendererMuted(false)
   background!.setRendererMuted(true)
-  ;(background as any).history.batcher.queueMain([{ type: 'user', uuid: 'missed', message: { role: 'user', content: 'missed' } }])
+  ;(background as any).session.history.batcher.queueMain([{ type: 'user', uuid: 'missed', message: { role: 'user', content: 'missed' } }])
   vi.advanceTimersByTime(1_000)
   background!.setRendererMuted(false)
   expect(replay).toHaveBeenCalled()

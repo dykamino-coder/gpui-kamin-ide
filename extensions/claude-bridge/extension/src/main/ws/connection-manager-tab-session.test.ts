@@ -9,17 +9,17 @@ vi.mock('@kamin/bridge-host/main/mcp/executor', () => ({ executeTool: vi.fn() })
 // back, so the server keeps one session per tab instead of an orphan per drop.
 it('names the previous session in every create after the first', async () => {
   const { internal, socket, frames } = manager({ engine: 'antigravity' })
-  internal.conversationId = null
-  internal.ws = socket
-  await internal.startSession(socket)
+  internal.session.identity.conversationId = null
+  internal.session.link.adopt(socket)
+  await internal.session.start.begin(socket)
   expect(frames.at(-1)).toMatchObject({ type: 'session:create' })
   expect(frames.at(-1)).not.toHaveProperty('previousSessionId')
-  internal.dispatchMessage({ type: 'session:created', sessionId: 'first', engine: 'antigravity' })
-  internal.setState({ status: 'connecting' })
-  await internal.startSession(socket)
+  internal.session.dispatchMessage({ type: 'session:created', sessionId: 'first', engine: 'antigravity' })
+  internal.session.setState({ status: 'connecting' })
+  await internal.session.start.begin(socket)
   expect(frames.at(-1)).toMatchObject({ type: 'session:create', previousSessionId: 'first' })
-  internal.dispatchMessage({ type: 'session:created', sessionId: 'second', engine: 'antigravity' })
-  await internal.startSession(socket)
+  internal.session.dispatchMessage({ type: 'session:created', sessionId: 'second', engine: 'antigravity' })
+  await internal.session.start.begin(socket)
   expect(frames.at(-1)).toMatchObject({ type: 'session:create', previousSessionId: 'second' })
 })
 
@@ -28,24 +28,24 @@ const syncStates = (send: ReturnType<typeof vi.fn>) =>
 
 it('shows a failed workspace upload on the connection state until a later one succeeds', async () => {
   const { m, internal, socket, frames } = manager({ engine: 'claude' })
-  const send = internal.window.webContents.send as ReturnType<typeof vi.fn>
+  const send = internal.session.window.webContents.send as ReturnType<typeof vi.fn>
   const uploads = [false, false, true]
   internal.prepareHookSnapshot = vi.fn(async () => uploads.shift())
-  internal.conversationId = null
-  internal.ws = socket
-  await internal.startSession(socket)
+  internal.session.identity.conversationId = null
+  internal.session.link.adopt(socket)
+  await internal.session.start.begin(socket)
   expect(frames.at(-1)).toMatchObject({ type: 'session:create', hookSyncFailed: true })
   expect(m.getState().workspaceSyncFailed).toBe(true)
   const failed = syncStates(send).at(-1)
   expect(failed).toMatchObject({ workspaceSyncFailed: true })
-  internal.dispatchMessage({ type: 'session:created', sessionId: 'live', engine: 'claude' })
+  internal.session.dispatchMessage({ type: 'session:created', sessionId: 'live', engine: 'claude' })
   expect(m.getState().workspaceSyncFailed).toBe(true)
 
   // The server asks again (its 5 s retry): still failing, then the upload works.
-  internal.dispatchMessage({ type: 'session:config-request', attachId: 'a1' })
+  internal.session.dispatchMessage({ type: 'session:config-request', attachId: 'a1' })
   await vi.waitFor(() => expect(frames.at(-1)).toMatchObject({ type: 'session:config-ready', hookSyncFailed: true }))
   expect(m.getState().workspaceSyncFailed).toBe(true)
-  internal.dispatchMessage({ type: 'session:config-request', attachId: 'a2' })
+  internal.session.dispatchMessage({ type: 'session:config-request', attachId: 'a2' })
   await vi.waitFor(() => expect(frames.at(-1)).toMatchObject({ type: 'session:config-ready', hookSyncFailed: false }))
   expect(m.getState()).not.toHaveProperty('workspaceSyncFailed')
   const cleared = syncStates(send).at(-1)

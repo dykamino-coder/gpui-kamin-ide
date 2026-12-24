@@ -38,16 +38,15 @@ function fixture(tab = 'parent', options?: { engine?: string; restored?: string;
   const internal = manager as any
   // These tests exercise legacy calls; durable executor/journal behaviour has
   // its own disk-backed fixture in mcp-executor-journal.test.ts.
-  internal.announceExecutor = vi.fn()
-  internal.ws = socket
-  internal.dispatchMessage({ type: 'session:created', sessionId: tab })
+  internal.session.link.adopt(socket)
+  internal.session.dispatchMessage({ type: 'session:created', sessionId: tab })
   if (!options?.fresh) manager.setPermissionMode('ask')
   const permissions = {
     getToolCategory: vi.fn(() => 'shell'), checkPermission: vi.fn(() => 'ask'), setSessionPermission: vi.fn(),
   }
-  internal.permissionManager = permissions
-  const call = (id = 'request', taskOwner?: string) => internal.dispatchMessage({ type: 'mcp:call', requestId: id, toolName: 'Bash', input: {}, taskOwner })
-  const ack = (id = 'request', accepted = true) => internal.dispatchMessage({ type: 'mcp:result-ack', sessionId: tab, requestId: id, accepted })
+  internal.session.tools.rules = permissions
+  const call = (id = 'request', taskOwner?: string) => internal.session.dispatchMessage({ type: 'mcp:call', requestId: id, toolName: 'Bash', input: {}, taskOwner })
+  const ack = (id = 'request', accepted = true) => internal.session.dispatchMessage({ type: 'mcp:result-ack', sessionId: tab, requestId: id, accepted })
   const terminal = () => publish.mock.calls.filter(([channel, , payload]) => channel === 'mcp-activity' && payload.status !== 'pending')
   return { manager, internal, frames, policies, commands, socket, publish, permissions, call, ack, terminal }
 }
@@ -57,19 +56,19 @@ describe('workspace policy transport', () => {
     'sends %s on create, live selection and resume', async mode => {
       const f = fixture('policy', { fresh: true })
       // Leave the fixture's authenticated session as a real reconnect does.
-      f.internal.setState({ status: 'connected' })
+      f.internal.session.setState({ status: 'connected' })
       f.manager.setPermissionMode(mode)
-      await f.internal.startSession(f.socket)
+      await f.internal.session.start.begin(f.socket)
       expect(f.frames.find(frame => frame.type === 'session:create')).toMatchObject({ workspacePermission: mode })
       // A choice after create was sent still reaches the first authenticated turn.
       f.manager.setPermissionMode('readOnly')
-      f.internal.dispatchMessage({ type: 'session:created', sessionId: 'policy-new' })
+      f.internal.session.dispatchMessage({ type: 'session:created', sessionId: 'policy-new' })
       expect(f.policies.at(-1)).toEqual({ type: 'session:workspace-permission', sessionId: 'policy-new', mode: 'readOnly' })
       f.manager.setPermissionMode(mode)
       expect(f.policies.at(-1)).toEqual({ type: 'session:workspace-permission', sessionId: 'policy-new', mode })
-      f.internal.conversationId = 'policy-thread'
-      f.internal.getMirrorCursor = async () => null
-      await f.internal.startSession(f.socket)
+      f.internal.session.identity.conversationId = 'policy-thread'
+      f.internal.session.history.getMirrorCursor = async () => null
+      await f.internal.session.start.begin(f.socket)
       expect(f.frames.find(frame => frame.type === 'session:resume')).toMatchObject({ workspacePermission: mode })
     },
   )
@@ -93,9 +92,9 @@ describe('INC-2026-0077 MCP permission provenance and ownership', () => {
     execute.mockResolvedValue('executed once')
     const f = fixture()
     f.call()
-    expect(f.internal.pendingPermissions.size).toBe(1)
+    expect(f.internal.session.tools.mcp.permissions.size).toBe(1)
     expect(execute).not.toHaveBeenCalled()
-    const late = f.internal.pendingPermissions.get('request')
+    const late = f.internal.session.tools.mcp.permissions.get('request')
     f.manager.respondPermission('request', decision)
     late('allow_session')
     f.manager.respondPermission('request', 'allow_once')
@@ -109,7 +108,7 @@ describe('INC-2026-0077 MCP permission provenance and ownership', () => {
     await vi.waitFor(() => expect(f.manager.hasPendingMcp('request')).toBe(false))
     f.call()
     expect(f.terminal()).toHaveLength(1)
-    expect(f.internal.pendingPermissions.size).toBe(0)
+    expect(f.internal.session.tools.mcp.permissions.size).toBe(0)
     expect(f.publish.mock.calls.filter(([channel]) => channel === 'permission-resolved')).toHaveLength(1)
   })
 
@@ -123,24 +122,24 @@ describe('INC-2026-0077 MCP permission provenance and ownership', () => {
     expect(a.frames).toHaveLength(0)
     expect(a.terminal()).toHaveLength(0)
     expect(a.manager.hasPendingMcp('request')).toBe(true)
-    expect(a.internal.pendingPermissions.size).toBe(1)
+    expect(a.internal.session.tools.mcp.permissions.size).toBe(1)
   })
 
   it.each(['disconnect', 'socket-close'])('keeps a pending approval through %s and the reattach of the same session; Allow runs once', async action => {
     const f = fixture()
     f.call()
-    const pending = f.internal.pendingPermissions.get('request')
+    const pending = f.internal.session.tools.mcp.permissions.get('request')
     if (action === 'disconnect') f.manager.disconnect()
-    else f.internal.setState({ status: 'disconnected' }) // websocket close handler
+    else f.internal.session.setState({ status: 'disconnected' }) // websocket close handler
     await new Promise(resolve => setTimeout(resolve, 0))
-    expect(f.internal.pendingPermissions.get('request')).toBe(pending)
+    expect(f.internal.session.tools.mcp.permissions.get('request')).toBe(pending)
     expect(f.publish.mock.calls.filter(([channel]) => channel === 'permission-resolved')).toHaveLength(0)
-    f.internal.ws = f.socket
-    f.internal.dispatchMessage({ type: 'session:created', sessionId: 'parent' })
+    f.internal.session.link.adopt(f.socket)
+    f.internal.session.dispatchMessage({ type: 'session:created', sessionId: 'parent' })
     // The server still holds the call and offers it again: one call, one card.
-    f.internal.dispatchMessage({ type: 'session:open-requests', elicitations: [], mcpCalls: ['request'] })
+    f.internal.session.dispatchMessage({ type: 'session:open-requests', elicitations: [], mcpCalls: ['request'] })
     f.call()
-    expect(f.internal.pendingPermissions.size).toBe(1)
+    expect(f.internal.session.tools.mcp.permissions.size).toBe(1)
     f.manager.respondPermission('request', 'allow_once')
     await vi.waitFor(() => expect(f.frames).toHaveLength(1))
     expect(f.frames[0]).toMatchObject({ type: 'mcp:response', requestId: 'request' })
@@ -151,13 +150,13 @@ describe('INC-2026-0077 MCP permission provenance and ownership', () => {
   it('closes a pending approval the server no longer holds after the reattach, with the connection reason', async () => {
     const f = fixture()
     f.call()
-    f.internal.setState({ status: 'disconnected' })
-    f.internal.ws = f.socket
-    f.internal.dispatchMessage({ type: 'session:created', sessionId: 'parent' })
-    f.internal.dispatchMessage({ type: 'session:open-requests', elicitations: [], mcpCalls: [] })
+    f.internal.session.setState({ status: 'disconnected' })
+    f.internal.session.link.adopt(f.socket)
+    f.internal.session.dispatchMessage({ type: 'session:created', sessionId: 'parent' })
+    f.internal.session.dispatchMessage({ type: 'session:open-requests', elicitations: [], mcpCalls: [] })
     await vi.waitFor(() => expect(f.frames).toHaveLength(1))
     expect(f.frames[0].reason).toBe('Permission request cancelled: connection disconnected')
-    expect(f.internal.pendingPermissions.size).toBe(0)
+    expect(f.internal.session.tools.mcp.permissions.size).toBe(0)
     expect(f.publish.mock.calls.filter(([channel]) => channel === 'permission-resolved').map(([, , payload]) => payload))
       .toEqual([{ requestId: 'request', closed: 'connection-lost' }])
     f.ack()
@@ -168,12 +167,12 @@ describe('INC-2026-0077 MCP permission provenance and ownership', () => {
   it.each(['dispose', 'replacement'])('reconciles a pending prompt on %s without a late execution or duplicate terminal outcome', async action => {
     const f = fixture()
     f.call()
-    const late = f.internal.pendingPermissions.get('request')
+    const late = f.internal.session.tools.mcp.permissions.get('request')
     if (action === 'dispose') f.manager.dispose()
-    else f.internal.dispatchMessage({ type: 'session:created', sessionId: 'replacement' })
+    else f.internal.session.dispatchMessage({ type: 'session:created', sessionId: 'replacement' })
     late('allow_session')
     await new Promise(resolve => setTimeout(resolve, 0))
-    expect(f.internal.pendingPermissions.size).toBe(0)
+    expect(f.internal.session.tools.mcp.permissions.size).toBe(0)
     expect(f.manager.hasPendingMcp('request')).toBe(false)
     expect(f.terminal()).toHaveLength(1)
     expect(f.terminal()[0]![2]).toMatchObject({ requestId: 'request', status: 'denied', result: 'MCP call cancelled: session ended' })
@@ -184,11 +183,11 @@ describe('INC-2026-0077 MCP permission provenance and ownership', () => {
 
   it('only the owning task can cancel an approval, with a cancellation reason', async () => {
     const f = fixture()
-    f.internal.dispatchMessage({ type: 'session:created', sessionId: 'parent', mcpTaskOwner: 'owner' })
+    f.internal.session.dispatchMessage({ type: 'session:created', sessionId: 'parent', mcpTaskOwner: 'owner' })
     f.call('request', 'owner')
-    f.internal.dispatchMessage({ type: 'mcp:cancel', requestId: 'request', taskOwner: 'other' })
-    expect(f.internal.pendingPermissions.size).toBe(1)
-    f.internal.dispatchMessage({ type: 'mcp:cancel', requestId: 'request', taskOwner: 'owner' })
+    f.internal.session.dispatchMessage({ type: 'mcp:cancel', requestId: 'request', taskOwner: 'other' })
+    expect(f.internal.session.tools.mcp.permissions.size).toBe(1)
+    f.internal.session.dispatchMessage({ type: 'mcp:cancel', requestId: 'request', taskOwner: 'owner' })
     await vi.waitFor(() => expect(f.frames).toHaveLength(1))
     expect(f.frames[0]).toMatchObject({ reason: 'Permission request cancelled', taskOwner: 'owner' })
     f.ack()
@@ -207,19 +206,19 @@ describe('INC-2026-0077 MCP permission provenance and ownership', () => {
     f.call()
     f.manager.respondPermission('request', 'allow_once')
     await vi.waitFor(() => expect(execute).toHaveBeenCalledOnce())
-    f.internal.dispatchMessage({ type: 'session:created', sessionId: 'replacement' })
+    f.internal.session.dispatchMessage({ type: 'session:created', sessionId: 'replacement' })
     f.call()
     output('late old output')
-    expect(f.internal.pendingMcpCalls.get('request').output).toBeUndefined()
+    expect(f.internal.session.tools.mcp.calls.get('request').output).toBeUndefined()
     complete('late old result')
     await new Promise(resolve => setTimeout(resolve, 0))
-    expect(f.internal.pendingPermissions.size).toBe(1)
+    expect(f.internal.session.tools.mcp.permissions.size).toBe(1)
     expect(f.frames).toHaveLength(0)
     expect(f.terminal()).toHaveLength(1)
     f.manager.respondPermission('request', 'deny')
     await vi.waitFor(() => expect(f.frames).toHaveLength(1))
     expect(f.frames[0]).toMatchObject({ sessionId: 'replacement', reason: 'User denied permission' })
-    f.internal.dispatchMessage({ type: 'mcp:result-ack', sessionId: 'replacement', requestId: 'request', accepted: true })
+    f.internal.session.dispatchMessage({ type: 'mcp:result-ack', sessionId: 'replacement', requestId: 'request', accepted: true })
     await vi.waitFor(() => expect(f.manager.hasPendingMcp('request')).toBe(false))
     expect(f.terminal()).toHaveLength(2)
     expect(execute).toHaveBeenCalledOnce()
@@ -234,8 +233,8 @@ describe('INC-2026-0077 MCP permission provenance and ownership', () => {
     await Promise.resolve()
     expect(execute).not.toHaveBeenCalled()
     if (action === 'dispose') f.manager.dispose()
-    else if (action === 'replacement') f.internal.dispatchMessage({ type: 'session:created', sessionId: 'replacement' })
-    else f.internal.dispatchMessage({ type: 'mcp:cancel', requestId: 'request' })
+    else if (action === 'replacement') f.internal.session.dispatchMessage({ type: 'session:created', sessionId: 'replacement' })
+    else f.internal.session.dispatchMessage({ type: 'mcp:cancel', requestId: 'request' })
     await new Promise(resolve => setTimeout(resolve, 0))
     expect(execute).not.toHaveBeenCalled()
     if (action === 'task-cancel') {
@@ -263,7 +262,7 @@ describe('INC-2026-0077 MCP permission provenance and ownership', () => {
     f.call()
     await vi.waitFor(() => expect(f.frames).toHaveLength(1))
     expect(f.frames[0].reason).toBe('Permission request delivery failed: synthetic IPC unavailable')
-    expect(f.internal.pendingPermissions.size).toBe(0)
+    expect(f.internal.session.tools.mcp.permissions.size).toBe(0)
     expect(execute).not.toHaveBeenCalled()
     f.ack()
     await vi.waitFor(() => expect(f.manager.hasPendingMcp('request')).toBe(false))
@@ -300,19 +299,19 @@ describe('per-tab workspace policy', () => {
   it('denies a would-prompt tool silently in dontAsk and cancels an outstanding prompt on mode change', async () => {
     const f = fixture()
     f.call('before')
-    await vi.waitFor(() => expect(f.internal.pendingPermissions.has('before')).toBe(true))
+    await vi.waitFor(() => expect(f.internal.session.tools.mcp.permissions.has('before')).toBe(true))
     f.manager.setPermissionMode('dontAsk')
     f.call('after')
     await vi.waitFor(() => expect(f.frames).toHaveLength(2))
     expect(f.frames.find(frame => frame.requestId === 'after').reason).toContain('denied by policy')
-    expect(f.internal.pendingPermissions.size).toBe(0)
+    expect(f.internal.session.tools.mcp.permissions.size).toBe(0)
     expect(execute).not.toHaveBeenCalled()
   })
 })
 
 it('binds native Claude mode choices to the active engine session and independent host policy', () => {
   const { manager, frames, internal } = fixture('old')
-  const report = (sessionId: string) => internal.dispatchMessage({
+  const report = (sessionId: string) => internal.session.dispatchMessage({
     type: 'session:claude-permissions', sessionId, available: ['default', 'plan'], selected: 'default',
   })
   report('old')
@@ -322,13 +321,13 @@ it('binds native Claude mode choices to the active engine session and independen
   manager.changeClaudePermissionMode('plan', 'old')
   expect(frames).toEqual([{ type: 'session:change-claude-permission-mode', sessionId: 'old', mode: 'plan' }])
   expect(manager.getWorkspacePermission()).toBe('ask')
-  internal.dispatchMessage({ type: 'session:restarted', sessionId: 'next', engine: 'codex' })
+  internal.session.dispatchMessage({ type: 'session:restarted', sessionId: 'next', engine: 'codex' })
   report('old')
   report('next')
   manager.changeClaudePermissionMode('plan', 'next')
   expect(manager.claudePermissions).toBeUndefined()
   expect(frames).toHaveLength(1)
-  internal.dispatchMessage({ type: 'session:restarted', sessionId: 'return', engine: 'claude' })
+  internal.session.dispatchMessage({ type: 'session:restarted', sessionId: 'return', engine: 'claude' })
   report('old')
   expect(manager.claudePermissions).toBeUndefined()
   report('return')
@@ -338,8 +337,8 @@ it('binds native Claude mode choices to the active engine session and independen
 
 it('takes the permission modes an Antigravity session publishes', () => {
   const { manager, frames, internal } = fixture('old')
-  internal.dispatchMessage({ type: 'session:restarted', sessionId: 'agy', engine: 'antigravity' })
-  internal.dispatchMessage({
+  internal.session.dispatchMessage({ type: 'session:restarted', sessionId: 'agy', engine: 'antigravity' })
+  internal.session.dispatchMessage({
     type: 'session:claude-permissions', sessionId: 'agy', available: ['default', 'acceptEdits', 'plan'], selected: 'default',
   })
   expect(manager.claudePermissions?.available).toEqual(['default', 'acceptEdits', 'plan'])
@@ -363,7 +362,7 @@ it.each([
       const { manager, internal } = fixture(`gateway-${follows}`)
       manager.setPermissionMode('bypassPermissions')
       const report = (sessionId: string, selected: string) =>
-        internal.dispatchMessage({
+        internal.session.dispatchMessage({
           type: 'session:claude-permissions',
           sessionId,
           available: ['default', 'acceptEdits', 'plan'],
@@ -385,13 +384,13 @@ it.each([
 describe('conversation deletion outcome', () => {
   it('resolves with the server outcome of session:delete-data and never reports an unanswered deletion as done', async () => {
     const { manager, internal, frames } = fixture('del')
-    internal.state = { ...internal.state, status: 'authenticated' }
+    internal.session.connection.state = { ...internal.session.connection.state, status: 'authenticated' }
     const failed = manager.deleteConversationData('conv-a')
     expect(frames.at(-1)).toEqual({ type: 'session:delete-data', conversationId: 'conv-a' })
-    internal.dispatchMessage({ type: 'session:delete-result', conversationId: 'conv-a', ok: false, error: 'agy kept it' })
+    internal.session.dispatchMessage({ type: 'session:delete-result', conversationId: 'conv-a', ok: false, error: 'agy kept it' })
     await expect(failed).resolves.toEqual({ ok: false, error: 'agy kept it' })
     const done = manager.deleteConversationData('conv-b')
-    internal.dispatchMessage({ type: 'session:delete-result', conversationId: 'conv-b', ok: true })
+    internal.session.dispatchMessage({ type: 'session:delete-result', conversationId: 'conv-b', ok: true })
     await expect(done).resolves.toEqual({ ok: true })
     // No answer within the limit (an older server): unknown, not success.
     await expect(manager.deleteConversationData('conv-c', 20)).resolves.toMatchObject({ ok: false })
@@ -406,7 +405,7 @@ describe('one permission selection for engine and Bridge', () => {
     : engine === 'antigravity' && ['dontAsk', 'bypassPermissions'].includes(policy) ? 'default' : policy
   const report = (f: ReturnType<typeof fixture>, engine: string, selected: string) => {
     if (engine === 'codex') return
-    f.internal.dispatchMessage({ type: 'session:claude-permissions', sessionId: f.manager.getSessionId(),
+    f.internal.session.dispatchMessage({ type: 'session:claude-permissions', sessionId: f.manager.getSessionId(),
       available: engine === 'antigravity' ? ['default', 'acceptEdits', 'plan'] : ['default', 'acceptEdits', 'plan', 'dontAsk', 'bypassPermissions'], selected })
   }
   it.each(engines)('%s new chat executes read, edit and command without asking, including after its first mode receipt', async engine => {
@@ -416,7 +415,7 @@ describe('one permission selection for engine and Bridge', () => {
     expect(f.manager.getWorkspacePermission()).toBe('bypassPermissions')
     for (const category of ['read', 'write', 'shell']) {
       f.permissions.getToolCategory.mockReturnValue(category)
-      f.internal.dispatchMessage({ type: 'mcp:call', requestId: category, toolName: category, input: {} })
+      f.internal.session.dispatchMessage({ type: 'mcp:call', requestId: category, toolName: category, input: {} })
       await vi.waitFor(() => expect(f.frames.some(frame => frame.requestId === category && frame.type === 'mcp:response')).toBe(true))
       f.ack(category)
     }
@@ -453,7 +452,7 @@ describe('one permission selection for engine and Bridge', () => {
       report(restored, engine, 'default')
       expect(restored.manager.getWorkspacePermission()).toBe(policy)
       for (const next of [...engines.filter(id => id !== engine), engine]) {
-        restored.internal.dispatchMessage({ type: 'session:restarted', sessionId: next, engine: next })
+        restored.internal.session.dispatchMessage({ type: 'session:restarted', sessionId: next, engine: next })
         report(restored, next, 'default')
         expect(restored.manager.getWorkspacePermission()).toBe(policy)
         if (next !== 'codex' && nativeMode(next, policy) !== 'default')
@@ -472,9 +471,9 @@ describe('one effective permission state across engines (review 1440)', () => {
   const modes = (engine: string) => engine === 'antigravity' ? ['default', 'acceptEdits', 'plan'] : ['default', 'acceptEdits', 'plan', 'dontAsk', 'bypassPermissions', 'auto']
   const idle = (engine: string) => engine === 'claude' ? 'bypassPermissions' : 'default'
   const report = (f: ReturnType<typeof fixture>, engine: string, selected: string, reason?: string) => engine === 'codex'
-    ? f.internal.dispatchMessage({ type: 'session:codex-collaboration', sessionId: f.manager.getSessionId(),
+    ? f.internal.session.dispatchMessage({ type: 'session:codex-collaboration', sessionId: f.manager.getSessionId(),
       codexCollaboration: { available: ['default', 'plan'], selected: selected === 'plan' ? 'plan' : 'default' } })
-    : f.internal.dispatchMessage({ type: 'session:claude-permissions', sessionId: f.manager.getSessionId(),
+    : f.internal.session.dispatchMessage({ type: 'session:claude-permissions', sessionId: f.manager.getSessionId(),
       // The startup window refuses without modes; a busy engine names them.
       available: reason === 'startup' ? [] : modes(engine), selected, ...(reason ? { reason } : {}) })
   const changes = (f: ReturnType<typeof fixture>) => f.frames.filter(frame => frame.type === 'session:change-claude-permission-mode')
@@ -548,12 +547,12 @@ describe('one effective permission state across engines (review 1440)', () => {
     report(f, engine, start, 'busy')
     report(f, engine, start, 'busy')
     expect(changes(f)).toHaveLength(2)
-    f.internal.permissions.retryPermissionChoice()
+    f.internal.session.permissions.retryPermissionChoice()
     expect(changes(f)).toHaveLength(3)
     expect(changes(f).at(-1)).toMatchObject({ mode: target })
     report(f, engine, target)
     expect(f.manager.claudePermissions?.reason).toBeUndefined()
-    f.internal.permissions.retryPermissionChoice()
+    f.internal.session.permissions.retryPermissionChoice()
     expect(changes(f)).toHaveLength(3)
   })
 
@@ -576,7 +575,7 @@ describe('one effective permission state across engines (review 1440)', () => {
     report(f, engine, start, 'Claude must be idle at an empty prompt.')
     expect(f.manager.getWorkspacePermission()).toBe(before)
     expect(f.manager.permissionPending()).toBe(true)
-    f.internal.permissions.retryPermissionChoice()
+    f.internal.session.permissions.retryPermissionChoice()
     expect(changes(f).at(-1)).toMatchObject({ mode: target })
     report(f, engine, target)
     expect(f.manager.getWorkspacePermission()).toBe(choice)
@@ -596,7 +595,7 @@ describe('one effective permission state across engines (review 1440)', () => {
   it.each(['claude', 'antigravity'] as const)('%s: a Console Auto receipt is kept and not overridden', engine => {
     const f = fixture('auto', { engine, fresh: true })
     report(f, engine, idle(engine))
-    f.internal.dispatchMessage({ type: 'session:claude-permissions', sessionId: f.manager.getSessionId(), available: [...modes(engine), 'auto'], selected: 'auto' })
+    f.internal.session.dispatchMessage({ type: 'session:claude-permissions', sessionId: f.manager.getSessionId(), available: [...modes(engine), 'auto'], selected: 'auto' })
     report(f, engine, 'auto')
     expect(changes(f)).toHaveLength(0)
   })
@@ -615,7 +614,7 @@ describe('one effective permission state across engines (review 1440)', () => {
     (fromEngine) => {
       const f = fixture(`switch-${fromEngine}`, { engine: fromEngine, fresh: true })
       const nextSessionId = 'codex-session-after-switch'
-      f.internal.dispatchMessage({
+      f.internal.session.dispatchMessage({
         type: 'session:restarted',
         sessionId: nextSessionId,
         engine: 'codex',
@@ -645,7 +644,7 @@ describe('one effective permission state across engines (review 1440)', () => {
         )
         clearUserDenyRuleCache()
         const f = fixture(`home-deny-${engine}`, { engine, fresh: true })
-        f.internal.config.cwd = cwd
+        f.internal.session.config.cwd = cwd
         execute.mockResolvedValue('ok')
 
         const deniedCalls: Array<[string, string, Record<string, unknown>, string]> = [
@@ -662,7 +661,7 @@ describe('one effective permission state across engines (review 1440)', () => {
         ]
         for (const [requestId, toolName, input, expectedRule] of deniedCalls) {
           f.frames.length = 0
-          f.internal.dispatchMessage({ type: 'mcp:call', requestId, toolName, input })
+          f.internal.session.dispatchMessage({ type: 'mcp:call', requestId, toolName, input })
           await vi.waitFor(() =>
             expect(f.frames).toContainEqual(
               expect.objectContaining({
@@ -676,7 +675,7 @@ describe('one effective permission state across engines (review 1440)', () => {
         expect(execute).not.toHaveBeenCalled()
 
         f.frames.length = 0
-        f.internal.dispatchMessage({
+        f.internal.session.dispatchMessage({
           type: 'mcp:call',
           requestId: 'a-read',
           toolName: 'Read',

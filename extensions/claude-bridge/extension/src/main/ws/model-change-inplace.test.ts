@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { handleTabFrame as handleServerMessage } from '@kamin/bridge-client/host/session-tab'
+import { handleTabFrame as handleServerMessage } from '@kamin/bridge-client/host/tab-frame-host'
 import type { HandlerCtx } from '@kamin/bridge-client/host/server-frame-types'
 
 /** INC-2026-0053: горячая смена модели чистила консоль.

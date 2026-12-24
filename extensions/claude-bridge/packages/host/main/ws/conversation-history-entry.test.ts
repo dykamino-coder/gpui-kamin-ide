@@ -30,13 +30,13 @@ function chat(store: ConfigStore) {
     { isDestroyed: () => false, webContents: { send: vi.fn() } } as unknown as BrowserWindow, 'tab', undefined, undefined, undefined, tabHooks)
   managers.push(m)
   const internal = m as any
-  internal.ws = { readyState: 1, bufferedAmount: 0, send: vi.fn(), removeAllListeners: vi.fn(), on: vi.fn(), close: vi.fn(), terminate: vi.fn() }
+  internal.session.link.adopt({ readyState: 1, bufferedAmount: 0, send: vi.fn(), removeAllListeners: vi.fn(), on: vi.fn(), close: vi.fn(), terminate: vi.fn() })
   tabHooks.onConversationId = (_tab, conversationId, continues) => {
     if (conversationId) store.addSavedSession({ conversationId, cwd: '/w', label: 'First request', folderName: 'w',
       model: '', lastActivity: '' }, continues)
   }
-  internal.dispatchMessage({ type: 'session:created', sessionId: 'live' })
-  return (frame: object) => internal.dispatchMessage({ type: 'session:conversation-id', sessionId: 'live', ...frame })
+  internal.session.dispatchMessage({ type: 'session:created', sessionId: 'live' })
+  return (frame: object) => internal.session.dispatchMessage({ type: 'session:conversation-id', sessionId: 'live', ...frame })
 }
 
 function store(): ConfigStore {
@@ -67,7 +67,7 @@ it('drops the title of the chat left by /clear before the new one is named', () 
   tabHooks.onSessionTitle = (_tab, title) => titles.push(title)
   chat(store())
   const internal = managers.at(-1) as any
-  for (const title of ['Fix the parser', '', 'Write the release notes']) internal.dispatchMessage({ type: 'session:title', sessionId: 'live', title })
+  for (const title of ['Fix the parser', '', 'Write the release notes']) internal.session.dispatchMessage({ type: 'session:title', sessionId: 'live', title })
   tabHooks.onSessionTitle = null
   expect(titles).toEqual(['Fix the parser', '', 'Write the release notes'])
 })
