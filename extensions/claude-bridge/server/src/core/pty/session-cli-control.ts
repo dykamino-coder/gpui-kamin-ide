@@ -153,7 +153,7 @@ export class SessionCliControl {
         mod,
         () => this.osc,
         () => (!this.busy() ? undefined : !this.modTurnWorking() ? 'command' : this.compacting ? 'compacting' : 'turn'),
-        () => this.stop.note(),
+        this.stop,
       )
       mod.onInputState = (state) => {
         if (!ownsTerminal()) return
