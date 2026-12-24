@@ -8,7 +8,7 @@ import { issueJsonlDownload, jsonlAttachment, jsonlExportCaller, JsonlExportBusy
 import path from 'path'
 import { parseDeleteFilter } from './request-log'
 import { getUserTimeSeries } from '../../stats/database/aggregates'
-import { clearAll, clearTelemetryForUser, deleteRequestsByFilter } from '../../stats/database/crud'
+import { clearAll, clearTelemetryForUser, deleteUserRequests } from '../../stats/database/crud'
 import { getAllSessions } from '../../pty/session-manager'
 import { apiUserName, denyApiToken, denyForeignUser, denyForeignSubject } from '../authz'
 import { nullableEngineClause, parseEngineFilter } from '../../stats/engine-filter'
@@ -134,7 +134,7 @@ export function registerStatsRoutes(api: Hono): void {
     const { userName } = parsed.value
     const denied = denyForeignUser(c, userName)
     if (denied) return denied
-    const legacy = await deleteRequestsByFilter({ userName })
+    const legacy = await deleteUserRequests(userName)
     const telemetry = await clearTelemetryForUser(userName)
     // Счёт описывает то, что действительно удалено, по каждому набору.
     return c.json({ ok: true, deleted: legacy + telemetry.events, ...telemetry, legacy })

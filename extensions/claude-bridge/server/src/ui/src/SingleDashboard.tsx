@@ -5,7 +5,7 @@ import { formatDiskSize, storageItems } from './components/dashboard/chat-disk'
 import { TokenSessionsList, TokensStatsGrid } from './components/dashboard/StatsCard'
 import { selectedTokenId, selectTokenId } from './signals/ui'
 import { Modal } from './components/shared'
-import { serverHealth, serverStats, serverStatus, isConnected, ptySessions, feedWireRefusal } from './signals/server'
+import { serverHealth, serverStartedAt, serverStatus, isConnected, ptySessions, feedWireRefusal } from './signals/server'
 import { api } from './services/api-client'
 import { wsClient } from './services/ws-client'
 import { createPoll, pollAge, type PollState } from './services/dashboard-poll'
@@ -70,7 +70,7 @@ function handleRunHealthCheck() {
 
 export function SingleDashboard() {
   const health = serverHealth.value
-  const stats = serverStats.value
+  const startedAt = serverStartedAt.value
   const connected = isConnected.value
   const sessions = ptySessions.value
 
@@ -80,8 +80,8 @@ export function SingleDashboard() {
     return () => clearInterval(id)
   }, [])
   const liveUptime = (() => {
-    if (!stats?.startedAt) return '—'
-    const diff = Date.now() - new Date(stats.startedAt).getTime()
+    if (!startedAt) return '—'
+    const diff = Date.now() - new Date(startedAt).getTime()
     const d = Math.floor(diff / 86400000)
     const h = Math.floor((diff % 86400000) / 3600000)
     const m = Math.floor((diff % 3600000) / 60000)
@@ -211,7 +211,7 @@ export function SingleDashboard() {
             const dbValue = dbInfo
               ? `${dbInfo.type || 'duckdb'}${dbInfo.version ? ` ${dbInfo.version}` : ''}${dbInfo.sizeBytes ? ` · ${formatDiskSize(dbInfo.sizeBytes)}` : ''}`
               : '—'
-            const startedStr = stats?.startedAt ? new Date(stats.startedAt).toLocaleString() : '—'
+            const startedStr = startedAt ? new Date(startedAt).toLocaleString() : '—'
             return [
               { label: 'Version', value: status?.version || '—', color: 'var(--accent-purple)' },
               {

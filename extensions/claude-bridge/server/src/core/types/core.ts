@@ -16,15 +16,6 @@ export interface AccountInfo {
   apiKeySource?: string
 }
 
-export interface Stats {
-  requests: number
-  errors: number
-  webSearches: number
-  startedAt: Date
-  lastRequestAt: Date | null
-  lastResponse: string | null
-}
-
 export interface HealthCheck {
   sdk: boolean
   account: AccountInfo | null

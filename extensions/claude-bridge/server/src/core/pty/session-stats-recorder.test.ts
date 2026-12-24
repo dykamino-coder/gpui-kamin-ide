@@ -6,6 +6,7 @@ vi.mock('../stats/database/crud', () => ({
 }))
 
 const { handleJsonlUserEntry } = await import('./session-stats-recorder')
+const { eventBus } = await import('../events/bus')
 
 const unhandled: unknown[] = []
 const onUnhandled = (reason: unknown): void => {
@@ -24,4 +25,14 @@ it('counts a statistics row dropped by a full write queue instead of leaving the
   expect(droppedStatsWrites()).toBe(before + 1)
   expect(unhandled).toEqual([])
   expect((session as { inputCount: number }).inputCount).toBe(1)
+})
+
+it('tells the dashboards that the chat got a message, not what it says', () => {
+  const events: unknown[] = []
+  const off = eventBus.on('*', (event) => events.push(event))
+  const session = { id: 's2', userName: 'synthetic', inputCount: 0, mcpCallCount: 0 } as never
+  handleJsonlUserEntry(session, { type: 'user', message: { role: 'user', content: 'a private prompt' } } as never)
+  off()
+  expect(events).toMatchObject([{ type: 'session:updated', data: { sessionId: 's2', inputCount: 1 } }])
+  expect(JSON.stringify(events)).not.toContain('private')
 })
