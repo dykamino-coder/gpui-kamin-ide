@@ -1,23 +1,25 @@
 import type { CliModTransport } from './cli-mod-transport'
 import type { ProgramStatus } from './program-status'
+import { INTERRUPTED } from './submission-cut-in'
+import type { TurnInterrupt } from './turn-interrupt'
 
 /** Why the CLI takes no message now. `work`: a turn, or a command without one
- *  (/compact), which a message cannot join. `interrupting`: the user's attempt to end it. */
+ *  (/compact), which a message cannot join. `stop`: the user's attempt to end it. */
 export function bindModReadiness(
   mod: CliModTransport,
   status: () => ProgramStatus | undefined,
   work: () => 'turn' | 'command' | 'compacting' | undefined,
-  interrupting: () => string | undefined = () => undefined,
+  stop: Pick<TurnInterrupt, 'note' | 'justEnded'>,
 ): void {
   mod.steerWait = () =>
     status() === 'blocked'
       ? 'CLI is waiting for your action.'
-      : (interrupting() ?? (work() === 'command' ? WAITS.command : undefined))
+      : (stop.note() ?? (work() === 'command' ? WAITS.command : undefined))
   mod.promptWait = () => {
     if (status() === 'blocked') return 'CLI is waiting for your action. Open the terminal to continue.'
     const now = work()
     if (!now) return undefined
-    return interrupting() ?? WAITS[now]
+    return stop.note() ?? (now === 'turn' && stop.justEnded() ? INTERRUPTED : WAITS[now])
   }
 }
 

@@ -35,6 +35,7 @@ export function replayReattachedSession(session: PtySession): void {
       message: pe.message,
       requestedSchema: pe.requestedSchema,
       ...(pe.permission ? { permission: pe.permission } : {}),
+      askedAt: pe.createdAt,
     })
   }
   // What the server still holds: the client closes any other card of this session.

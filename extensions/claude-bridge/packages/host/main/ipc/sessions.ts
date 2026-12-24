@@ -6,6 +6,7 @@ import { exportTranscripts } from '../export-transcripts'
 import type { TabManager } from '../tab-manager'
 import { requestedTabId } from '../tab-id'
 import type { ConfigStore } from '../config/store'
+import { savedOpening } from '../config/saved-chat'
 import { deleteConversationWithTabs } from '../conversation-delete'
 import { activateSessionForTab } from '../../session-activation'
 import { reportDisplayedTab, forgetDisplayedTab } from '../../displayed-tab'
@@ -333,9 +334,8 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
       const manager = requireTabs()
       const cwd = config.cwd || ctx.getUserCwd()
       if (cwd) resumeConfig.cwd = cwd
-      resumeConfig.sessionLabel ??= ctx.configStore.getSavedSessions()
-        .find((session) => session.conversationId === config.conversationId)?.label
-      return manager.resumeSession(resumeConfig, id ? { id, toRead: true } : { toRead: true })
+      const { label, permission } = savedOpening(ctx.configStore, config.conversationId)
+      return manager.resumeSession({ ...resumeConfig, sessionLabel: resumeConfig.sessionLabel ?? label }, { ...(id ? { id } : {}), toRead: true, ...permission })
     },
   )
 
@@ -353,17 +353,6 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
   // chat is ended first, as the server deletes only a conversation no CLI runs.
   ipcMain.handle('session:delete-data', (_event: IpcMainInvokeEvent, conversationId: string) => {
     return deleteConversationWithTabs(ctx.configStore.get(), conversationId, tm())
-  })
-
-  // ─── Session Tree (re-send cached tree on renderer request) ───────────────
-  // БЕЗ реплея JSONL: канал зовётся из useInit КАЖДОЙ страницы (включая все
-  // customize-настройки) и реплей ВСЕХ табов здесь давал ~150 чанков × все
-  // вью — «каждая страница настроек грузится 10 секунд» + гигабайты
-  // транзиентных строк в хосте. Реплей живёт на своём канале
-  // jsonl:request-replay, который зовут только панели, которым он нужен.
-  ipcMain.on('tree:request', (event) => {
-    const tree = tm()?.hooks.currentTree()
-    if (tree) emitPageEvent(event.sender, 'tree-update', tree)
   })
 
   // ─── JSONL Replay (after renderer reload) ────────────────

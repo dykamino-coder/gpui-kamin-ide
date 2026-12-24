@@ -1,6 +1,7 @@
 // Discovery finds a newer transcript in the session's folder; this decides what
 // it is before the session moves to it. A successor journal keeps the chat; a
 // chat started by `/clear` is another one, and the chat left stays its own.
+import fs from 'node:fs'
 import path from 'node:path'
 import { transcriptIdOf } from '../conversation/native-paths'
 import { registeredTimers } from '../utils/registered-timers'
@@ -19,6 +20,8 @@ export class NewerTranscript {
   readonly left = new Set<string>()
   /** The chat the session's own CLI said it runs (its SessionStart hook). */
   private reported: string | null = null
+  /** The reported chat, when a `/clear` started it. */
+  private cleared: string | null = null
   /** When the CLI last reported an inline resume (null: never). */
   resumedAt: number | null = null
   private judging = false
@@ -32,9 +35,19 @@ export class NewerTranscript {
     return true
   }
 
-  report(chat: string): void {
+  /** The CLI's SessionStart hook named its chat. Returns that chat's transcript
+   *  when it lies beside `current`: discovery may have met the file before this
+   *  report, taken it for another session's chat, and never looks at it again
+   *  until its next row. An inline resume moves the session itself. */
+  report(started: { session_id?: string; source?: string } | undefined, current: string | null): string | null {
+    const chat = started?.session_id
+    if (typeof chat !== 'string' || !chat) return null
     this.reported = chat
+    this.cleared = started?.source === 'clear' ? chat : null
     for (const file of this.left) if (transcriptIdOf(path.basename(file)) === chat) this.left.delete(file)
+    if (!current || started?.source === 'resume' || !transcriptIdOf(`${chat}.jsonl`)) return null
+    const file = path.join(path.dirname(current), `${chat}.jsonl`)
+    return file !== current && fs.existsSync(file) ? file : null
   }
 
   /** Two chats in one folder can be open at once, each with its own CLI: a
@@ -48,6 +61,8 @@ export class NewerTranscript {
   /** Calls `follow` once with the relation of `next` to `previous`. Discovery
    *  repeats itself while the question is open: those calls do nothing. */
   async judge(previous: string, next: string, follow: (relation: 'continued' | 'separate') => void): Promise<void> {
+    // The CLI said so itself: nothing to read, and no other question holds it up.
+    if (this.cleared !== null && this.cleared === transcriptIdOf(path.basename(next))) return follow('separate')
     if (this.judging || this.leftByResume(next)) return
     this.judging = true
     let continues: boolean | null = null

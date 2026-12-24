@@ -137,7 +137,7 @@ function liveFollow(reduced = false) {
   vi.stubGlobal('cancelAnimationFrame', (id: number) => frames.delete(id))
   vi.spyOn(performance, 'now').mockImplementation(() => now)
   const host = {
-    scrollHeight: 1200, clientHeight: 500,
+    scrollHeight: 1200, clientHeight: 500, style: { overflowAnchor: '' },
     get scrollTop() { return top },
     set scrollTop(y: number) { top = Math.min(y, host.scrollHeight - host.clientHeight) },
     addEventListener(name: string, callback: () => void) { events[name] = callback },
@@ -190,7 +190,7 @@ it('keeps following after a quick return to the end shrinks the virtual window',
   f.unmount()
 })
 
-it('follows growing replies with one animation and keeps moving when every frame adds text', () => {
+it('follows a reply that grows on every frame with one scroll per frame and no backlog', () => {
   const f = liveFollow()
   for (let i = 1; i <= 6; i++) {
     const before = f.host.scrollTop
@@ -200,28 +200,31 @@ it('follows growing replies with one animation and keeps moving when every frame
     expect(f.frames.size).toBe(1)
     f.tick(32 + i * 16)
     expect(f.host.scrollTop).toBeGreaterThan(before)
-    expect(f.host.scrollTop).toBeLessThan(700 + 30 * i)
+    // Only the first line, after a pause, is eased.
+    if (i > 1) expect(f.host.scrollTop).toBe(700 + 30 * i)
   }
-  f.tick(308)
   expect(f.host.scrollTop).toBe(880)
   expect(f.frames.size).toBe(0)
 })
 
 it('leaves the reader in place when input interrupts motion and drops pending work on unmount', () => {
   const f = liveFollow()
-  f.host.scrollHeight += 200
+  expect(f.host.style.overflowAnchor).toBe('none') // pinned: only the motion moves the panel
+  f.tick(1000) // a pause: the next line is eased
+  f.host.scrollHeight += 60
   f.render()
-  f.tick(80)
+  f.tick(1016)
   expect(f.host.scrollTop).toBeGreaterThan(700)
-  expect(f.host.scrollTop).toBeLessThan(900)
+  expect(f.host.scrollTop).toBeLessThan(760)
   f.events.wheel!({ deltaY: -20 })
   f.host.scrollTop -= 20
   const position = f.host.scrollTop
   f.events.scroll!()
-  f.tick(240)
+  f.tick(1240)
   expect(f.host.scrollTop).toBe(position)
   expect(chatAtBottom.value).toBe(false)
-  f.host.scrollTop = 900
+  expect(f.host.style.overflowAnchor).toBe('') // reading: only the browser does
+  f.host.scrollTop = 760
   f.events.scroll!()
   f.host.scrollHeight += 45
   f.render()

@@ -87,7 +87,7 @@ it('starts a separate chat after /clear: the one left keeps its entry, its ident
 it('keeps two chats of one folder apart while both are open', async () => {
   const chat = await openChat()
   const next = randomUUID()
-  chat.session.jsonlWatcher!.poke!(next)
+  chat.session.jsonlWatcher!.poke!({ session_id: next, source: 'clear' })
   const cleared = path.join(chat.slug, `${next}.jsonl`)
   fs.writeFileSync(cleared, clearedJournal(next))
   await chat.ws.waitForFrame((m) => m.type === 'session:conversation-id' && m.conversationId === next)
@@ -101,13 +101,13 @@ it('keeps two chats of one folder apart while both are open', async () => {
     engine: 'claude',
   })
   cleanups.push(() => reopened.jsonlWatcher?.stop())
-  reopened.jsonlWatcher!.poke!(chat.first)
+  reopened.jsonlWatcher!.poke!({ session_id: chat.first, source: 'resume' })
   await ws.waitForFrame((m) => m.type === 'jsonl:status' && m.replayComplete)
   expect(reopened.jsonlWatcher!.getFilePath()).toBe(left)
   // Each writes on, and another /clear in the first tab starts a third chat.
   fs.appendFileSync(left, journal(row(randomUUID(), chat.question, 'Go on with the parser')))
   const third = randomUUID()
-  chat.session.jsonlWatcher!.poke!(third)
+  chat.session.jsonlWatcher!.poke!({ session_id: third, source: 'clear' })
   fs.writeFileSync(path.join(chat.slug, `${third}.jsonl`), clearedJournal(third))
   await chat.ws.waitForFrame((m) => m.type === 'session:conversation-id' && m.conversationId === third)
   await new Promise((resolve) => setTimeout(resolve, 1500))

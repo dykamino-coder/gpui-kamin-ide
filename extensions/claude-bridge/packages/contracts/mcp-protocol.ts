@@ -199,6 +199,8 @@ export type ServerMessage =
       requestedSchema?: Record<string, unknown>
       /** A tool waits for the person's permission (Allow / Always / Deny). */
       permission?: { input: Record<string, unknown>; always: boolean; reason?: string }
+      /** When the server asked (ms): the wait is not the turn's work. */
+      askedAt?: number
     }
   | {
       /** The server no longer asks this request: the client withdraws its card. */
@@ -218,7 +220,6 @@ export type ServerMessage =
       agentName: string
       description: string
     }
-  | { type: 'session:tree-update'; tree: unknown[] }
   | {
       type: 'session:restarted'
       /** Committed public identity, if known at switch time. Also announced separately for older clients. */

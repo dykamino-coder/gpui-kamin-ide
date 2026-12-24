@@ -100,6 +100,37 @@ describe('JsonlWatcher — explicit resume handoff', () => {
     expect(ids).toEqual([[basename(next, '.jsonl'), 'separate']])
   })
 
+  it('moves to the chat /clear started when discovery met its file before the hook', async () => {
+    // Live on 6.3.274: the chat was opened from the history, the new file was
+    // found first, taken for another session's chat and left until its next row.
+    const { dir, resumed, ids, w } = setup()
+    ;(w as unknown as { filePath: string }).filePath = resumed
+    w.poke({ session_id: RESUMED, source: 'resume' })
+    expect(w.getFilePath()).toBe(resumed)
+    const next = join(dir, 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee.jsonl')
+    writeFileSync(next, user('aaaaaaaa-0000-4000-8000-000000000001', '/clear'))
+    ;(w as unknown as { onDiscoveredNewer(p: string): void }).onDiscoveredNewer(next)
+    await new Promise((r) => setTimeout(r, 100))
+    expect(w.getFilePath()).toBe(resumed)
+    // The report alone moves the session, before any other row or scan.
+    w.poke({ session_id: basename(next, '.jsonl'), source: 'clear' })
+    expect(w.getFilePath()).toBe(next)
+    expect(ids).toEqual([[basename(next, '.jsonl'), 'separate']])
+  })
+
+  it('does not wait for the first row of a chat the CLI said /clear started', async () => {
+    const { dir, resumed, ids, w } = setup()
+    ;(w as unknown as { filePath: string }).filePath = resumed
+    const chat = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee'
+    w.poke({ session_id: chat, source: 'clear' })
+    expect(w.getFilePath()).toBe(resumed)
+    const next = join(dir, `${chat}.jsonl`)
+    writeFileSync(next, '')
+    ;(w as unknown as { onDiscoveredNewer(p: string): void }).onDiscoveredNewer(next)
+    expect(w.getFilePath()).toBe(next)
+    expect(ids).toEqual([[chat, 'separate']])
+  })
+
   it('keeps discovery from handing the view back to the newer abandoned file', async () => {
     const { dir, resumed, cleared } = setup()
     const scanner = new CompactionScanner()

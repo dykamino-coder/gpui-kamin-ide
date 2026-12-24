@@ -1561,13 +1561,13 @@ export class JsonlWatcher {
     }, INDEX_ANNOUNCE_MS)
   }
 
-  /** An outside signal that the transcript probably changed: a CLI hook
-   *  (prompt, tool, stop) reaches the server right around its JSONL write.
-   *  Looks now instead of waiting for a discovery poll or a missed fs event. */
-  poke(chat?: string): void {
-    if (chat) this.newer.report(chat)
+  /** An outside signal that the transcript probably changed: a CLI hook reaches the server right
+   *  around its JSONL write. `started`: its SessionStart names the chat it runs now. */
+  poke(started?: { session_id?: string; source?: string }): void {
+    const chat = this.newer.report(started, this.fixedTranscript ? null : this.filePath)
     if (this.stopped) return
-    if (!this.filePath) this.discoveryPoke?.()
+    if (chat) this.onDiscoveredNewer(chat)
+    else if (!this.filePath) this.discoveryPoke?.()
     else if (this.tailTimer) void this.checkForNewContent()
   }
 }

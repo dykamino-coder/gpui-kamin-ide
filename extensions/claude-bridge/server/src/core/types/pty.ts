@@ -143,8 +143,8 @@ export interface PtySession {
     /** Send everything after a byte offset — the incremental catch-up for a client that
      *  already mirrors the transcript. Callers must verify the file's fingerprint first. */
     streamFrom?(offset: number, live: () => boolean): Promise<number>
-    /** The CLI signalled activity (a hook); look at the transcript now. `chat`: the one it says it runs. */
-    poke?(chat?: string): void
+    /** The CLI signalled activity (a hook); look at the transcript now. `started`: its SessionStart, which names its chat. */
+    poke?(started?: { session_id?: string; source?: string }): void
     readSince?(since: number): boolean // a pass begun at or after `since` read to the end; else one is asked for
   }
   /** The subagent the client's Agents reader has open; a watcher started

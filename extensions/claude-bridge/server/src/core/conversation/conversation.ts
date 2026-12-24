@@ -34,12 +34,12 @@ import {
   serialized,
   syncNative,
   syncedEnd,
-  wholeTurns,
   type ContinuationFallback,
   type NativeDeliveryTimings,
   type ConversationContinuation,
   type NativeSession,
 } from './continuation'
+import { wholeTurns } from './whole-turns'
 import { nativeTranscriptPath, projectsDir, slugDirOf, transcriptPathOf } from './native-paths'
 import { archiveTranscript, restoreArchivedTranscript } from '../pty/transcript-archive'
 import { infoLog, warnLog } from '../logging'

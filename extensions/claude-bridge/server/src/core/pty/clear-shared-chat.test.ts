@@ -80,7 +80,7 @@ function open(chat: ReturnType<typeof sharedChat>) {
   return { ws, session }
 }
 const clear = (session: PtySession, id: string) => {
-  session.jsonlWatcher!.poke!(id)
+  session.jsonlWatcher!.poke!({ session_id: id, source: 'clear' })
   followReportedChat(session, 'clear', id)
 }
 

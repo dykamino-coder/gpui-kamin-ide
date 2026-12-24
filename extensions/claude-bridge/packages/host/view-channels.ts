@@ -38,9 +38,9 @@ export const STREAMING_ONLY_CHANNELS = new Set<string>([
 // cannot reach a chat it does not know (restart 1.0.165). The catch-up sends it.
 export const RESYNC_ON_REVEAL_CHANNELS = new Set<string>(["tab:switched", "tab:list-changed"])
 
-/** Commands and the session tree API belong to the chat and browser shell.
+/** Commands belong to the chat and browser shell.
  *  The Agents panel builds its tree from transcript records. */
-export const CHAT_ONLY_CHANNELS = new Set<string>(["commands:snapshot", "commands:output", "tree-update"])
+export const CHAT_ONLY_CHANNELS = new Set<string>(["commands:snapshot", "commands:output"])
 
 /** Diagnostic streams only the customize sections render: the connector test
  *  log and the Logs section (in KaminIDE their own views; the browser shell

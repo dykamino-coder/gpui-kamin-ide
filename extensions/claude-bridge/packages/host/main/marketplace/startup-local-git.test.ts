@@ -18,8 +18,8 @@ async function origin(name:string,payload:Record<string,string>):Promise<string>
 afterEach(() => {vi.restoreAllMocks();if(root){const resolved=path.resolve(root);if(path.dirname(resolved)!==path.resolve(os.tmpdir()) || !path.basename(resolved).startsWith('inc-0044-git-'))throw new Error('Unexpected fixture cleanup path');fs.rmSync(resolved,{recursive:true,force:true,maxRetries:20,retryDelay:100})}})
 it('real local Git: a failed cache copy converges on the next unchanged startup without a recopy loop', async () => {
  root=fs.mkdtempSync(path.join(os.tmpdir(),'inc-0044-git-'));fixture.home=root;fs.mkdirSync(path.join(root,'empty-hooks'))
- const remoteMarket=await origin('market-origin',{'README':'Synthetic marketplace','.gitignore':'plugins/\n'})
  const remotePlugin=await origin('plugin-origin',{'.claude-plugin/plugin.json':JSON.stringify({name:'synthetic',version:'2.0.0'}),'payload.txt':'new committed bytes'})
+ const remoteMarket=await origin('market-origin',{'.claude-plugin/marketplace.json':JSON.stringify({plugins:[{name:'synthetic',source:{source:'url',url:remotePlugin}}]}),'.gitignore':'plugins/\n'})
  const market=path.join(root,'market');await git(['clone','--template=',remoteMarket,market],root);await git(['config','core.hooksPath',path.join(root,'empty-hooks')],market)
  fs.mkdirSync(path.join(market,'plugins'));const source=path.join(market,'plugins','synthetic');await git(['clone','--template=',remotePlugin,source],root);await git(['config','core.hooksPath',path.join(root,'empty-hooks')],source)
  const plugins=path.join(root,'.claude','plugins');fs.mkdirSync(plugins,{recursive:true});const installed=path.join(plugins,'installed_plugins.json')

@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
-import { codexAgentRoles, ROLE_DIR, roleToolLimits } from './agent-roles'
+import { codexAgentRoles, holdToolLimits, ROLE_DIR, roleToolLimits } from './agent-roles'
 
 // The user's agents reach ChatGPT as codex agent roles: the same list Claude
 // reads from its synced agents folder and Antigravity gets converted, with the
@@ -42,7 +42,9 @@ it("declares the user's, the project's and the plugins' agents as roles with the
   write('alice/project/plugins/kit/.claude-plugin/plugin.json', '{"name":"kit"}')
   write('alice/project/plugins/kit/agents/helper.md', '# Helps with chores\nDo chores.\n')
 
-  const config = codexAgentRoles(session) as { agents: Record<string, { description: string; config_file: string }> }
+  const config = codexAgentRoles(session).config as {
+    agents: Record<string, { description: string; config_file: string }>
+  }
 
   expect(Object.keys(config.agents).sort()).toEqual(['kit:helper', 'reviewer', 'writer'])
   expect(config.agents.writer!.description).toBe('Project writer')
@@ -65,7 +67,7 @@ it('a removed agent leaves no role; a malformed one is reported and the others s
   // The `[agents]` table holds codex's own settings beside the roles.
   write('alice/user/agents/d.md', '---\nname: enabled\ndescription: Not a setting\n---\nD.\n')
   const rejected: string[] = []
-  const config = codexAgentRoles(session, (file) => rejected.push(path.basename(file))) as {
+  const config = codexAgentRoles(session, (file) => rejected.push(path.basename(file))).config as {
     agents: Record<string, unknown>
   }
   expect(Object.keys(config.agents)).toEqual(['a'])
@@ -75,8 +77,8 @@ it('a removed agent leaves no role; a malformed one is reported and the others s
 
 it('a session without agents or without an owner declares no roles', () => {
   const { session } = fixture()
-  expect(codexAgentRoles(session)).toEqual({})
-  expect(codexAgentRoles({ ...session, bearerHash: undefined })).toEqual({})
+  expect(codexAgentRoles(session).config).toEqual({})
+  expect(codexAgentRoles({ ...session, bearerHash: undefined }).config).toEqual({})
 })
 
 it("records each agent's tool limit as Bridge tool names, which Bridge holds for its role (PP-5)", () => {
@@ -90,16 +92,20 @@ it("records each agent's tool limit as Bridge tool names, which Bridge holds for
     '---\nname: careful\ndescription: C\ndisallowedTools:\n  - Write\n  - Edit\n---\nC.\n',
   )
   write('alice/user/agents/free.md', '---\nname: free\ndescription: F\n---\nF.\n')
-  codexAgentRoles(session)
-  const limits = roleToolLimits(session.settingsDir)!
+  const chat = {}
+  const { limits } = codexAgentRoles(session)
+  holdToolLimits(chat, limits)
+  expect(roleToolLimits(chat)).toBe(limits)
   // A specifier removes the whole tool, as in Claude.
   expect(limits.get('reader')).toEqual({ allow: ['Read', 'Grep', 'Bash'], deny: [] })
   expect(limits.get('careful')).toEqual({ deny: ['Write', 'Edit'] })
   expect(limits.has('free')).toBe(false)
-  // No limit left: the folder has none to hold.
+  // A chat started later in the same folder has its own; the first keeps what it was started with.
   fs.rmSync(path.join(state.root, 'alice/user/agents'), { recursive: true })
-  codexAgentRoles(session)
-  expect(roleToolLimits(session.settingsDir)).toBeUndefined()
+  const later = {}
+  holdToolLimits(later, codexAgentRoles(session).limits)
+  expect(roleToolLimits(later)).toBeUndefined()
+  expect(roleToolLimits(chat)).toBe(limits)
 })
 
 it('does not offer a role whose limit cannot be read, and reports what a role does without', () => {
@@ -111,7 +117,8 @@ it('does not offer a role whose limit cannot be read, and reports what a role do
     '---\nname: rich\ndescription: R\nmodel: opus\neffort: high\nmaxTurns: 5\ncolor: blue\n---\nR.\n',
   )
   const reports: Array<[string, string]> = []
-  const config = codexAgentRoles(session, (file, error) => reports.push([path.basename(file), String(error)])) as {
+  const config = codexAgentRoles(session, (file, error) => reports.push([path.basename(file), String(error)]))
+    .config as {
     agents: Record<string, { config_file: string }>
   }
   expect(Object.keys(config.agents)).toEqual(['rich'])

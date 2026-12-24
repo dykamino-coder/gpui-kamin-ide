@@ -19,6 +19,7 @@ export function noteClaudePermissions(permissions: TabPermissions, value: TabInf
     // A gateway enforces its native mode through Bridge, so Plan entered
     // in its Console is the Bridge policy too, and leaving it returns.
     // Other engines enforce their own Plan; effectivePermission shows it.
+    if (permissions.followsEngine) followEngine(permissions, value?.selected, !!info?.workspacePermissionsFollowMode)
     if (info?.workspacePermissionsFollowMode && value?.selected === 'plan' && previousMode !== 'plan') permissions.enterPlanMode()
     else if (previousMode === 'plan' && value?.selected && value.selected !== 'plan') permissions.finishPlanMode(true)
     else if (info?.workspacePermissionsFollowMode && permissions.permissionChoice?.origin !== 'manual' && !permissions.permissionChoice?.beforePlan
@@ -36,6 +37,19 @@ export function noteClaudePermissions(permissions: TabPermissions, value: TabInf
     permissions.settlePendingWorkspace()
     if (!value?.reason) permissions.applyPermissionChoice()
   }
+}
+
+/** The mode the engine restored for a chat opened without a saved choice is
+ *  the chat's permission in both layers. Plan and the engine's own 'auto' are
+ *  not a choice of Bridge's tools: the next other mode is. */
+function followEngine(permissions: TabPermissions, selected: string | undefined, gateway: boolean): void {
+  if (!selected || selected === 'plan' || selected === 'auto') return
+  const mode = gateway && selected === 'default' ? DEFAULT_WORKSPACE_PERMISSION : workspaceMode(selected)
+  if (!mode) return
+  permissions.followsEngine = false
+  permissions.permissionChoice = { workspace: mode, engine: mode, origin: 'default' }
+  if (mode === permissions.permissionMode) permissions.host.workspaceChanged(mode)
+  else permissions.setPermissionMode(mode)
 }
 
 export function noteCollaboration(permissions: TabPermissions, value: TabInfo['codexCollaboration']): void {

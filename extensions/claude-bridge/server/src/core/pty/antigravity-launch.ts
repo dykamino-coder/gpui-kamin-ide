@@ -30,6 +30,7 @@ import { antigravityModeFrame, antigravityPermissionMode } from './antigravity-p
 import { NativeModeControl } from './native-mode-control'
 import { appendAntigravityDiagnostic } from './antigravity-diagnostic'
 import { attachOutputDebounce, publishSessionTitle, sendToClient } from './session-io'
+import { PersonWaits } from './person-waits'
 import { bridgeWrite } from './bridge-command-journal'
 import { agyUsageWindows, lastAntigravityBuckets, loadAntigravityUsage, onAntigravityUsage } from './antigravity-usage'
 import { AGY_EFFORTS, agyEffortOf, agyVariant } from './antigravity-models'
@@ -300,12 +301,8 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   let session: PtySession | undefined
   let control: SessionCliControl | undefined
   // The title source and projection destination change as one generation.
-  let conversation:
-    | {
-        readonly nativeId: string
-        readonly transcript: AntigravityTranscript
-      }
-    | undefined
+  let conversation: { readonly nativeId: string; readonly transcript: AntigravityTranscript } | undefined
+  let waits: PersonWaits | undefined
   let identityPublicationPending = false
   const identity = new AntigravityConversationIdentity()
   let journalActivity: JournalActivity | undefined
@@ -470,9 +467,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     const id = payload.conversationId ?? payload.conversation_id
     if (!id) return
     if (!validId(id)) throw new Error('Invalid native id')
-    if (conversation?.nativeId === id && !identityPublicationPending) {
-      return
-    }
+    if (conversation?.nativeId === id && !identityPublicationPending) return
     identityPublicationPending = true
     // agy's /clear runs a new conversation in the same process (live 1.5.20);
     // its next hook or status line names it. The chat follows it, as a Claude
@@ -514,6 +509,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     if (!session) throw new Error('Session not registered')
     // /clear starts an independent history: no compaction link leads to it.
     if (left && !rewind.occupied && !resume.occupied && !clearedRewind) leaveSharedConversation(session, id, true)
+    nextTranscript.waits = waits ??= new PersonWaits(session)
     declareConversationIdentity(session, id, host.recordCompactLink, false)
     if (left && watching && !session.conversation) session.jsonlWatcher?.followFixedTranscript?.(nextTranscript.output)
     const previousConversation = conversation
@@ -1183,6 +1179,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     disposeSurvey = undefined
     clearTimeout(authTimer)
     endWaits()
+    waits?.dispose()
     refusalScreen.dispose()
     promptFooter.dispose()
     rewind.dispose()

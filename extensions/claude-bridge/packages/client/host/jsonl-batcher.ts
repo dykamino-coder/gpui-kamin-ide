@@ -9,6 +9,8 @@
 import type { WindowPort } from '../session/tab-ports.js'
 
 const BATCH_MS = 50
+/** How long a replaced transcript stays in view while its replacement is on the way. */
+const REPLACEMENT_MS = 1_000
 
 import { EntryQueue } from './jsonl-entry-queue.js'
 import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
@@ -41,11 +43,40 @@ export class JsonlBatcher {
   // orphaned continuation means the replay's trailing sends never happen.
   private pendingAfter: (() => void) | null = null
 
+  /** The wipe that goes out with the first row of a replacement. */
+  private wipe: (() => void) | null = null
+  private wipeTimer: ReturnType<typeof setTimeout> | null = null
+
   constructor(private window: WindowPort, private tabId: string) {}
+
+  /** The rows from here on replace the ones the views show. `wipe` tells the
+   *  views so together with the first of them, not one batch earlier: the chat
+   *  used to go empty in between. Without a row it goes out alone. */
+  replaceMain(wipe: () => void): void {
+    this.clear()
+    if (this.muted) { wipe(); return }
+    this.wipe = wipe
+    this.wipeTimer = setTimeout(() => this.sendWipe(), REPLACEMENT_MS)
+  }
+
+  private sendWipe(): void {
+    const wipe = this.wipe
+    this.dropWipe()
+    if (wipe && !this.window.isDestroyed()) wipe()
+  }
+
+  private dropWipe(): void {
+    this.wipe = null
+    if (this.wipeTimer) clearTimeout(this.wipeTimer)
+    this.wipeTimer = null
+  }
 
   /** Toggle background mode (see `muted`). Un-muting does NOT replay what was
    *  dropped — the webview's activation-time replay request serves the cache. */
-  setMuted(muted: boolean): void { this.muted = muted }
+  setMuted(muted: boolean): void {
+    if (muted) this.sendWipe()
+    this.muted = muted
+  }
 
   /** Entries were withheld while muted (since the last call): a view that had
    *  this tab's transcript is now behind. */
@@ -71,6 +102,7 @@ export class JsonlBatcher {
   private sendChunk(): boolean {
     if (this.window.isDestroyed()) { this.mainBatch = new EntryQueue(); return false }
     const chunk = this.mainBatch.take()
+    this.sendWipe()
     if (chunk.length > 0) emitPageEvent(this.window.webContents, 'jsonl-entries', this.tabId, chunk)
     return true
   }
@@ -96,6 +128,7 @@ export class JsonlBatcher {
     if (this.mainTimer !== null) { clearTimeout(this.mainTimer); this.mainTimer = null }
     if (this.drainTimer !== null) { clearTimeout(this.drainTimer); this.drainTimer = null }
     while (this.mainBatch.length > 0) { if (!this.sendChunk()) break }
+    this.sendWipe()
     // RUN a pending continuation rather than dropping it: this is how a second
     // replay starting mid-drain still emits the first one's trailing sends
     // (jsonl-status / tree / streaming-entry) BEFORE its own chunks. Dropping it
@@ -175,6 +208,7 @@ export class JsonlBatcher {
   /** Drop in-flight batches — used on compaction so pre-compact entries
    *  don't leak into the new file's stream. */
   clear(): void {
+    this.dropWipe()
     this.mainBatch = new EntryQueue()
     if (this.mainTimer) { clearTimeout(this.mainTimer); this.mainTimer = null }
     // Also kill an in-flight drain: it used to survive `clear()` and only

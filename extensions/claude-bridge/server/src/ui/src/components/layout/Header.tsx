@@ -27,12 +27,7 @@ const ASCII_BANNER = `\
 
 function handleClearHistory() {
   if (!confirm('Clear all request history? This cannot be undone.')) return
-  api
-    .clearHistory()
-    .then(() => {
-      api.getStats().catch(() => {})
-    })
-    .catch(() => {})
+  api.clearHistory().catch(() => {})
 }
 
 export function Header() {

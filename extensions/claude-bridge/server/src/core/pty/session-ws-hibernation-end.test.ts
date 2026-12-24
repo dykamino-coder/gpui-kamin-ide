@@ -58,7 +58,6 @@ vi.mock('./session-core', () => ({
   detachGraceMs: () => h.graceMs,
   findSessionByConversation: h.findByConv,
   getSession: (id: string) => h.sessions.get(id),
-  getSessionTree: () => [],
   submitText: vi.fn(),
   hibernateSession: h.hibernate,
 }))
