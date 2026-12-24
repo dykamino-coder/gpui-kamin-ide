@@ -195,7 +195,6 @@ function context(): SocketContext {
     retireBinding: vi.fn(),
     thinkingDisplayChoice: () => ({}),
     publishAttachedState: vi.fn(),
-    broadcastTree: vi.fn(),
     beginStartup: () => (ctx.startup = startupScope()),
     ownsStartup: (op: unknown) => ctx.startup === op,
   } as unknown as SocketContext

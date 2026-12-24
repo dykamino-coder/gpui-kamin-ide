@@ -1,6 +1,6 @@
 import { batch } from '@preact/signals'
 import { dropSegmentIndex, forgetCompactSegments } from './all-segments'
-import { lastSendAt, tabPromptReady, tabPromptVisible } from './connection'
+import { lastSendAt, tabPromptReady } from './connection'
 import { forgetFileContext } from './file-viewer'
 import { forgetKept } from './kept-refusals'
 import { removeTabValue } from './tab-value'
@@ -26,7 +26,6 @@ export function forgetTabSignals(id: string): void {
     setTabCost(id, null)
     removeTabValue(lastSendAt, id)
     removeTabValue(tabPromptReady, id)
-    removeTabValue(tabPromptVisible, id)
     removeTabValue(pickedEffortByTab, id)
     removeTabValue(tabActivity, id)
     removeTabValue(tabWaiting, id)

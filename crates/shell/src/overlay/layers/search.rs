@@ -21,9 +21,18 @@ pub(crate) fn add_search(
         && let Some(input) = r.palette_input.clone()
     {
         let q = input.read(cx).value().to_string();
-        let filtered = crate::ui::command_palette::filter_gated(&r.commands, &q, &r.palette_gate());
+        let filtered = r.palette_items(cx);
+        let active = crate::list_cursor::ListCursor::index(r.sov.palette_active, filtered.len());
         layer = layer.child(crate::ui::command_palette::command_palette(
-            &filtered, &q, &input, vw, vh, tx, p,
+            &filtered,
+            active,
+            &r.sov.reveal,
+            &q,
+            &input,
+            vw,
+            vh,
+            tx,
+            p,
         ));
     }
     if r.sov.quickopen_open
@@ -34,6 +43,7 @@ pub(crate) fn add_search(
             r.qo_active_idx(),
             r.theme == kamin_theme::ThemeKind::Light,
             input.read(cx).value().as_ref(),
+            &r.sov.reveal,
             &input,
             vw,
             vh,
@@ -49,6 +59,7 @@ pub(crate) fn add_search(
             r.fif_active_idx(),
             r.sov.fif_query_len,
             r.sov.fif_busy,
+            &r.sov.reveal,
             &input,
             vw,
             vh,
@@ -64,6 +75,7 @@ pub(crate) fn add_search(
             r.ws_active_idx(),
             r.theme == kamin_theme::ThemeKind::Light,
             r.sov.ws_query_len,
+            &r.sov.reveal,
             &input,
             vw,
             vh,

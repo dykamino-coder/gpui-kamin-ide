@@ -36,13 +36,13 @@ export function identityProblems(a: Snapshot, b: Snapshot): string[] {
 }
 /** Hash production core/shared code; including extra files deliberately over-invalidates. */
 export async function bridgeSources(): Promise<Source[]> {
-  const source = fileURLToPath(new URL('../../', import.meta.url))
+  const source = fileURLToPath(new URL('../../src/', import.meta.url))
   const sources: Source[] = []
   const visit = async (relative: string): Promise<void> => {
     for (const entry of await readdir(join(source, relative), { withFileTypes: true })) {
       const id = `${relative}/${entry.name}`
       if (entry.isDirectory()) {
-        if (!['native-format-map', 'fixtures'].includes(entry.name)) await visit(id)
+        if (entry.name !== 'fixtures') await visit(id)
       } else if (entry.name.endsWith('.ts') && !entry.name.includes('.test.'))
         sources.push({
           id,
@@ -220,7 +220,7 @@ export async function main(argv: string[]): Promise<number> {
   }
   if (command === 'decisions') {
     const here = fileURLToPath(new URL('./', import.meta.url))
-    const bridgeRoot = resolve(here, '../../../..')
+    const bridgeRoot = resolve(here, '../../..')
     const snapshotPath = options.get('--snapshot') ?? join(here, 'data/managed-cli.json')
     const overridesPath = options.get('--overrides') ?? join(here, 'data/decision-overrides.json')
     const outDir = options.get('--out-dir') ?? join(here, 'data/decisions')

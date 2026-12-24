@@ -157,13 +157,6 @@ async function startup(): Promise<void> {
   // hot-path processes. No-op unless the env flag is set.
   startConsoleShrinkSweep()
 
-  // Start background refresh jobs (health, account, usage)
-  import('./core/dashboard/background-jobs')
-    .then(({ startBackgroundJobs }) => {
-      startBackgroundJobs()
-    })
-    .catch(() => {})
-
   // Check auth status with retries for slow CLI startup
   const startupHealthCheck = async (attempt: number): Promise<void> => {
     try {

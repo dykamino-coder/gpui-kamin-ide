@@ -6,6 +6,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { lifecycleLog, LIFECYCLE_BACKUPS, LIFECYCLE_FILE_BYTES } from './lifecycle'
 
 let directory: string
+/** Callers cannot write these (the types refuse them); the run-time check must hold too. */
+const hostile = lifecycleLog as (event: string, fields?: Record<string, unknown>) => void
 beforeEach(() => {
   directory = fs.mkdtempSync(path.join(process.env.BRIDGE_TEST_TMP || os.tmpdir(), 'lifecycle-files-'))
   vi.stubEnv('BRIDGE_LIFECYCLE_LOG_DIR', directory)
@@ -27,9 +29,9 @@ it('allowlists keys and enum values and pseudonymizes even hostile session IDs',
     prompt: 'private-prompt',
     error: 'private-error',
   }
-  lifecycleLog('session_destroy', fields)
-  lifecycleLog('session_destroy', { ...fields, reason: 'private-reason' })
-  lifecycleLog('private-event', fields)
+  hostile('session_destroy', fields)
+  hostile('session_destroy', { ...fields, reason: 'private-reason' })
+  hostile('private-event', fields)
   const content = fs.readFileSync(path.join(directory, 'lifecycle.jsonl'), 'utf8')
   const rows = content
     .trim()
@@ -73,8 +75,8 @@ it('does not change application outcomes or print private paths when storage fai
 
 it('retains the dedupe stage and row count without arbitrary status or database paths', () => {
   lifecycleLog('db_requests_dedupe', { status: 'backup-started' })
-  lifecycleLog('db_requests_dedupe', { status: 'done', entries: 12, backup: '/private/db' })
-  lifecycleLog('db_requests_dedupe', { status: '/private/error' })
+  hostile('db_requests_dedupe', { status: 'done', entries: 12, backup: '/private/db' })
+  hostile('db_requests_dedupe', { status: '/private/error' })
   const content = fs.readFileSync(path.join(directory, 'lifecycle.jsonl'), 'utf8')
   const rows = content
     .trim()
@@ -84,6 +86,36 @@ it('retains the dedupe stage and row count without arbitrary status or database 
   expect(rows[1]).toMatchObject({ status: 'done', entries: 12 })
   expect(rows[2]).not.toHaveProperty('status')
   expect(content).not.toContain('/private/')
+})
+it('records why ChatGPT was restarted or moved without the text of the error', () => {
+  const sessionId = 'fake-session'
+  const conversationId = '00000000-0000-4000-8000-000000000001'
+  const codex = Object.assign(new Error('private-answer'), { name: 'JsonRpcTimeoutError' })
+  const missing = Object.assign(new Error('ENOENT: /private/path'), { code: 'ENOENT' })
+  lifecycleLog('codex_recover_start', { sessionId, conversationId, exitCode: 3 })
+  lifecycleLog('codex_recover_failed', { sessionId, conversationId, error: new Error('private', { cause: codex }) })
+  lifecycleLog('codex_move_start', { sessionId, conversationId, reason: 'signed-out' })
+  lifecycleLog('codex_move_deferred', { sessionId, conversationId, error: missing })
+  lifecycleLog('codex_move_failed', {
+    sessionId,
+    conversationId,
+    error: Object.assign(new Error(), { code: 'private' }),
+  })
+  lifecycleLog('codex_turn_stalled', { sessionId, stallMs: 600_000 })
+  const content = fs.readFileSync(path.join(directory, 'lifecycle.jsonl'), 'utf8')
+  const rows = content
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line))
+  expect(rows).toMatchObject([
+    { event: 'codex_recover_start', exitCode: 3, conversationRef: '53d31033b678' },
+    { event: 'codex_recover_failed', failure: 'JsonRpcTimeoutError' },
+    { event: 'codex_move_start', reason: 'signed-out' },
+    { event: 'codex_move_deferred', failure: 'ENOENT' },
+    { event: 'codex_move_failed', failure: 'other' },
+    { event: 'codex_turn_stalled', stallMs: 600_000 },
+  ])
+  expect(content).not.toMatch(/private|fake-session|00000000/)
 })
 it('INC-2026-0070: records conversation identity only as stable refs', async () => {
   const conversation = '00000000-0000-4000-8000-000000000001'
@@ -107,7 +139,7 @@ it('INC-2026-0070: records conversation identity only as stable refs', async () 
     previousConversationId: conversation,
     idSource: 'changed',
   })
-  lifecycleLog('session_request', { requestKind: 'private-kind', settingsDirSource: '/private/dir', idSource: 'x' })
+  hostile('session_request', { requestKind: 'private-kind', settingsDirSource: '/private/dir', idSource: 'x' })
   const content = fs.readFileSync(path.join(directory, 'lifecycle.jsonl'), 'utf8')
   const rows = content
     .trim()

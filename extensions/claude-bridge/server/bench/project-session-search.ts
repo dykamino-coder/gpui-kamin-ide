@@ -54,7 +54,7 @@ async function search(bytes: number, hit: boolean) {
     )
     assert(!result.isError, result.content[0]?.text)
     const page = JSON.parse(result.content[1]!.text)
-    assert.equal(page.oversized_rows + page.truncated_entries, 0)
+    assert.equal(page.oversized_rows, 0)
     scanned += page.scanned_bytes
     results += page.results
     cursor = page.next_cursor

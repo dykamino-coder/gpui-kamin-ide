@@ -3,9 +3,9 @@
 // transfer writer and checks every emitted type, field, enum and required key
 // against the pinned managed-cli.json snapshot (no hardcoded schema maps).
 import type { Capture } from './model.js'
-import type { LogItem } from '../conversation/unified-log.js'
+import type { LogItem } from '../../src/core/conversation/unified-log.js'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
-import type { CodexItem } from '../pty/codex-continuation.js'
+import type { CodexItem } from '../../src/core/pty/codex-continuation.js'
 export {
   auditAntigravityWrittenDb,
   checkProtoEnum,

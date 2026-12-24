@@ -104,7 +104,7 @@ describe('computeContextStats — general', () => {
 describe('Opus 5.5 estimates', () => {
   it('uses the new published pricing without changing historical Opus 5 costs', () => {
     expect(tierForModel('claude-opus-5-5')).toEqual({ input: 4, output: 20, cacheWrite: 5, cacheRead: 0.2, fast: 2 })
-    expect(tierForModel('claude-opus-5')).toEqual({ input: 5, output: 25, cacheWrite: 6.25, cacheRead: 0.5 })
+    expect(tierForModel('claude-opus-5')).toEqual({ input: 5, output: 25, cacheWrite: 6.25, cacheRead: 0.5, fast: 2 })
   })
 
   it('uses the native 1M context window for Opus 5.5', () => {

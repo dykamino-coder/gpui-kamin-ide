@@ -33,12 +33,15 @@ const AGENTS_SETTINGS = new Set([
   'interrupt_message',
 ])
 
-/** The limits of the roles last written into each settings folder, by role name. */
-const limits = new Map<string, Map<string, ToolLimit>>()
+/** The limits of the roles each session was started with, by role name. They go with the session. */
+const limits = new WeakMap<object, ReadonlyMap<string, ToolLimit>>()
 
-export function roleToolLimits(settingsDir: string): ReadonlyMap<string, ToolLimit> | undefined {
-  const found = limits.get(settingsDir)
-  return found?.size ? found : undefined
+export function holdToolLimits(session: object, held: ReadonlyMap<string, ToolLimit>): void {
+  if (held.size) limits.set(session, held)
+}
+
+export function roleToolLimits(session: object): ReadonlyMap<string, ToolLimit> | undefined {
+  return limits.get(session)
 }
 
 /** Claude's frontmatter fields a ChatGPT role cannot carry, with the reason. */
@@ -152,17 +155,17 @@ function describe(meta: Record<string, unknown>, body: string, name: string): st
 
 /**
  * Writes the session's role files and returns the thread `config` that
- * declares them. `reject`: one malformed agent is reported and skipped.
+ * declares them, with the tool limits Bridge holds for them. `reject`: one malformed agent is reported and skipped.
  */
 export function codexAgentRoles(
   session: { bearerHash?: string; cwd: string; settingsDir: string },
   reject?: ConfigurationRejection,
-): TomlTable {
-  if (!session.bearerHash) return {}
+): { config: TomlTable; limits: ReadonlyMap<string, ToolLimit> } {
+  const held = new Map<string, ToolLimit>()
+  if (!session.bearerHash) return { config: {}, limits: held }
   const prefix = engineDescriptor('codex').mcpToolPrefix
   const roles: TomlTable = {}
   const files: Array<[string, string]> = []
-  const held = new Map<string, ToolLimit>()
   for (const source of sources(session.bearerHash, session.cwd)) {
     try {
       const text = fs.readFileSync(source.file, 'utf8').replaceAll('mcp__user-tools__', prefix)
@@ -188,8 +191,7 @@ export function codexAgentRoles(
     }
   }
   publish(path.join(session.settingsDir, ROLE_DIR), files)
-  limits.set(session.settingsDir, held)
-  return files.length ? { agents: roles } : {}
+  return { config: files.length ? { agents: roles } : {}, limits: held }
 }
 
 /** Replaces the role folder whole: a removed agent leaves no file behind. */

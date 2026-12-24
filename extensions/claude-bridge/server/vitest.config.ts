@@ -65,6 +65,7 @@ export default defineConfig({
     // старый include указывал в пустоту, `npm test` падал "No test files").
     include: [
       'src/**/*.test.ts',
+      'test-support/**/*.test.ts',
       '../packages/host/test/*.test.ts',
       '../packages/contracts/test/*.test.ts',
       '../packages/elicitation-contract/test/*.test.ts',

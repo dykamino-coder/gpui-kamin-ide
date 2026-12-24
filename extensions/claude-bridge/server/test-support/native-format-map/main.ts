@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { main } from '../src/core/native-format-map/cli.js'
+import { main } from './cli.js'
 
 main(process.argv.slice(2))
   .then((code) => {

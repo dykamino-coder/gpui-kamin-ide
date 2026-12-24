@@ -39,7 +39,6 @@ export interface SocketContext {
   releaseLateSession(session: PtySession, operation: SocketStartup): void
   retireBinding(reason: DestroyReason): void
   sendError: typeof sendSessionError
-  broadcastTree(tokenId: string): void
   sessionWsMap: Map<string, WS>
   tokenWsMap: Map<string, Set<WS>>
   resumeLocks: Map<string, Promise<void>>

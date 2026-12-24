@@ -226,18 +226,8 @@ function remember(session: PtySession, receipt: SubmissionReceipt): void {
   publishSubmission(session, receipt)
 }
 
-/** Only fresh CLI reports call this; replaying a cached status must not reject. */
-export function terminalCommandPromptReady(session: PtySession): void {
-  const sources = engineDriver(session.engine ?? 'claude').terminalCommandPromptFallback ?? []
-  for (const item of [...(pending.get(session) ?? [])]) {
-    if (sources.includes(item.source))
-      refuseTerminalCommand(
-        session,
-        item.source,
-        'The CLI returned to its prompt without completing this command.',
-        item.id,
-      )
-  }
+export function pendingTerminalCommands(session: PtySession): readonly PendingCommand[] {
+  return [...(pending.get(session) ?? [])]
 }
 
 export function closeTerminalCommands(session: PtySession): void {

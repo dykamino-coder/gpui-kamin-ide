@@ -113,7 +113,7 @@ const TOOLS = [
   },
   {
     name: 'project_session_search',
-    description: `Search across engines for prompts, answers, thinking, tool arguments and results. Returns snippets, counts, session_id and entry index, newest chats first. For a known chat pass its ID in session_ids for a deeper literal scan. Follow next_cursor until done. Read a hit with project_session_read from_index set to that index. Rows over 16 MiB are skipped. Regex checks the first 2,097,152 UTF-16 units per entry and excludes backreferences and nested repeats. For partial results inspect oversized_rows and truncated_entries. ${SCOPE_NOTE}`,
+    description: `Search across engines for prompts, answers, thinking, tool arguments and results. Returns snippets, counts, session_id and entry index, newest chats first. For a known chat pass its ID in session_ids for a deeper literal scan. Follow next_cursor until done. Read a hit with project_session_read from_index set to that index. Rows over 16 MiB are skipped. For partial results inspect oversized_rows. ${SCOPE_NOTE}`,
     inputSchema: {
       type: 'object',
       properties: {
