@@ -79,7 +79,7 @@ export async function cloneMarketplace({ name, rawInput, auth }: CloneInput): Pr
   if (cloneUrl) {
     try {
       await publishCheckout(installLocation, async temporary => {
-        await runGit(['clone', '--', authedUrl!, temporary], { timeoutMs: 60_000 })
+        await runGit(['clone', '--depth=1', '--', authedUrl!, temporary], { timeoutMs: 60_000 })
       })
     } catch (err: any) {
       const stderrRaw = typeof err?.stderr === 'string' ? err.stderr : ''

@@ -113,6 +113,24 @@ it.each(['browser', 'desktop'] as const)('INC-2026-0077 removes only the owning 
   expect(activeWidgets.value).toHaveLength(1)
 })
 
+it('a snapshot after a lost socket asks again for the consoles the page draws', async () => {
+  const { terminalRegistry } = await import('../signals/terminal-registry')
+  const { noteConsoleWhole } = await import('../signals/terminal-cold')
+  const attachConsole = vi.fn()
+  const bridge = new Proxy({}, { get: (_, name: string) => {
+    if (name === 'attachConsole') return attachConsole
+    if (name.startsWith('on')) return () => () => {}
+    return () => Promise.resolve(name === 'listTabs' ? [] : null)
+  } }) as KaminBridgeApi
+  useBridgeListeners(bridge, { current: new Map() }, { value: false }, 'chat')
+  terminalRegistry.set('drawn', {} as never)
+  noteConsoleWhole('drawn')
+  try {
+    for (const receiver of state.receivers) receiver({ kind: 'event', channel: 'workspace:snapshot-start', args: [[], 'drawn'] })
+    expect(attachConsole.mock.calls).toEqual([['drawn']])
+  } finally { terminalRegistry.delete('drawn') }
+})
+
 it('installs the host snapshot receiver before sync, replaces stale projection and detaches subscriptions', () => {
   const bridge = new Proxy({}, { get: (_, name: string) => {
     if (name.startsWith('on')) return () => () => {}

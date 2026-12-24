@@ -10,6 +10,7 @@ import {
   handleSessionSubmissionAction,
   handleSessionResize,
   handleSessionDrawn,
+  handleSessionConsoleRequest,
 } from './session-ws-input-handlers'
 import {
   handleMcpTodoCheck,
@@ -53,6 +54,7 @@ const handlers: Handlers = {
   'session:submission-action': handleSessionSubmissionAction,
   'session:resize': handleSessionResize,
   'session:drawn': handleSessionDrawn,
+  'session:console-request': handleSessionConsoleRequest,
   'commands:clear': handleCommandsClear,
   'commands:list': handleCommandsClear,
   'commands:report': handleCommandsClear,
