@@ -1,10 +1,12 @@
 // The image runs the built server (build.mjs) beside package.json, dist/dashboard
 // and src/cli-mod only. This lays the same files out and runs them without tsx.
 import { execFileSync } from 'node:child_process'
+import { once } from 'node:events'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { Worker } from 'node:worker_threads'
 import { afterAll, beforeAll, expect, it } from 'vitest'
 import { APP_ROOT } from './core/utils/app-root'
 
@@ -38,3 +40,18 @@ it('leaves no Bridge package or source file to be found at run time', () => {
   // A path relative to a source module names nothing beside the built file.
   expect(built).not.toMatch(/new URL\(\s*["']\.[^)]*import\.meta/)
 })
+
+it('has the thread of a search by regular expression beside the server', async () => {
+  const thread = 'regex-worker.mjs'
+  expect(fs.readFileSync(path.join(image, 'dist/server/claude-bridge.mjs'), 'utf8')).toContain(thread)
+  const worker = new Worker(path.join(image, 'dist/server', thread), {
+    workerData: { pattern: /b+/gi, context: 1 },
+    execArgv: [],
+  })
+  try {
+    const [found] = await Promise.all([once(worker, 'message'), worker.postMessage('a BB c')])
+    expect(JSON.stringify(found)).toContain('BB')
+  } finally {
+    await worker.terminate()
+  }
+}, 20_000)

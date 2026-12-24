@@ -13,7 +13,8 @@ const outdir = path.resolve(process.argv[2] ?? path.join(server, 'dist/server'))
 
 const { metafile } = await build({
   absWorkingDir: server,
-  entryPoints: ['bin/claude-bridge.ts'],
+  // A thread starts from a file of its own, beside the server (regex-search.ts).
+  entryPoints: { 'claude-bridge': 'bin/claude-bridge.ts', 'regex-worker': 'src/core/project-sessions/regex-worker.ts' },
   outdir,
   outExtension: { '.js': '.mjs' },
   bundle: true,
