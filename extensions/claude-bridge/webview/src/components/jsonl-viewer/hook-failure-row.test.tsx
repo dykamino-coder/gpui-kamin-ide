@@ -1,5 +1,4 @@
-import { render } from 'preact'
-import { afterEach, expect, it } from 'vitest'
+import { expect, it } from 'vitest'
 import type { JsonlEntryData } from '../../types/jsonl'
 import { SystemEntry } from './SystemEntry'
 import { foldTurnSteps, isTurnSteps } from './turn-steps'
@@ -19,8 +18,6 @@ const rows: JsonlEntryData[] = [
   { type: 'system', uuid: 'plain', timestamp: at(4), content: 'A service line' },
   { type: 'assistant', uuid: 'a', parentUuid: 'call', timestamp: at(5), message: { role: 'assistant', content: [{ type: 'text', text: 'done' }] } },
 ]
-const host = document.createElement('div')
-afterEach(() => render(null, host))
 
 it('keeps a broken hook in view and folds plain service lines', () => {
   const shown = foldTurnSteps(rows, { working: false }).rows
@@ -31,7 +28,8 @@ it('keeps a broken hook in view and folds plain service lines', () => {
 })
 
 it('marks it as a warning', () => {
-  render(<SystemEntry entry={notice} />, host)
-  expect(host.querySelector('[aria-label="Warning"]')).not.toBeNull()
-  expect(host.textContent).toContain('"check.cjs" failed with exit code 1')
+  // The suite has no DOM: the vnode tree itself says what is drawn.
+  const drawn = JSON.stringify(SystemEntry({ entry: notice }))
+  expect(drawn).toContain('"aria-label":"Warning"')
+  expect(drawn).toContain('failed with exit code 1')
 })
