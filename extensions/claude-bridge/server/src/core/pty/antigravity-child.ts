@@ -1,4 +1,4 @@
-import { withoutStepTimes } from './antigravity-steps'
+import { withoutStepTimes } from './antigravity-step-times'
 
 /** The same receipt appears in PostToolUse.result and in the GENERIC step. */
 export function createdChild(result: unknown): string | undefined {
