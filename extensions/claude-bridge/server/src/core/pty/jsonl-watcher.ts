@@ -175,7 +175,7 @@ export class JsonlWatcher {
   private tail: TranscriptTail | null = null
   /** A change signal arrived during a tail read, whose range was already sized: it runs again. */
   private rescanRequested = false
-  private discoveryPoke: (() => void) | null = null
+  private discoveryPoke: (() => Promise<void>) | null = null
   // Re-check soon after a frame dropped by backpressure (its offset is not advanced).
   private tailRetryTimer: ReturnType<typeof setTimeout> | null = null
   // Invalidation token for in-flight initial replays: switchToFile/stop/replayAll
@@ -625,7 +625,7 @@ export class JsonlWatcher {
 
     // Scan immediately: waiting a poll interval delayed every session's open by
     // that much, and delayed the "nothing to replay" answer above with it.
-    this.discoveryPoke = () => void tick()
+    this.discoveryPoke = tick
     this.discoveryTimer = watchActivity(
       this.fixedTranscript ? path.dirname(this.fixedTranscript) : (this.slugDir ?? PROJECTS_DIR),
       this.discoveryPoke,
@@ -1558,12 +1558,12 @@ export class JsonlWatcher {
   }
 
   /** An outside signal that the transcript probably changed: a CLI hook reaches the server right
-   *  around its JSONL write. `started`: its SessionStart names the chat it runs now. */
-  poke(started?: { session_id?: string; source?: string }): void {
+   *  around its JSONL write. `started`: its SessionStart names the chat it runs now. Settles once a new search is done. */
+  poke(started?: { session_id?: string; source?: string }): Promise<void> | undefined {
     const chat = this.newer.report(started, this.fixedTranscript ? null : this.filePath)
     if (this.stopped) return
     if (chat) this.onDiscoveredNewer(chat)
-    else if (!this.filePath) this.discoveryPoke?.()
+    else if (!this.filePath) return this.discoveryPoke?.()
     else if (this.tailTimer) void this.checkForNewContent()
   }
 }

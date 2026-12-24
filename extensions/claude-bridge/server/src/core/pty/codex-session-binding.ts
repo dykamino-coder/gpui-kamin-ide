@@ -26,7 +26,7 @@ import { leaveSharedConversation } from './leave-conversation'
 import { CodexUsageRow } from './codex-usage-row'
 import { declareConversationIdentity } from './session-conversation-identity'
 import { sendToClient } from './session-io'
-import { sessionPolicyChanged } from './session-policy'
+import { sessionWasUsed } from './session-use'
 
 export interface CodexBindingHooks extends CodexThreadHooks {
   /** Bridge Console text (the virtual PTY's output). */
@@ -219,7 +219,7 @@ export class CodexSessionBinding implements SessionAgentInput {
   }
 
   activity(working: boolean): void {
-    sessionPolicyChanged(this.session.id)
+    sessionWasUsed(this.session)
     sendToClient(this.session.ws, {
       type: 'session:activity',
       sessionId: this.session.id,
