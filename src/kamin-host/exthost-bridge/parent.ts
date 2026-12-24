@@ -10,7 +10,7 @@ import type { EnvCollectionSnapshot, HostFs, IndexedFileRef, WatchEvent } from "
 import { createHostIncidentLogs } from "../incident-log.js"
 import type { MessagePortLike } from "../port.js"
 import { SLOW_FRAME_MS, isRpcFrame } from "../protocol.js"
-import { RpcEndpoint } from "../rpc.js"
+import { RpcEndpoint, RpcPeerDisconnectedError } from "../rpc.js"
 import { dropEnvCollection, syncEnvCollection } from "../services/env-collection.js"
 import { serveBroadcast } from "./broadcast.js"
 import {
@@ -71,9 +71,16 @@ export interface ExtHostHandle {
 
 function childPort(child: ChildProcess): MessagePortLike {
   return {
-    // Guard `connected`: a send after the child died (crash → respawn window)
-    // would otherwise emit an IPC 'error' event that, unhandled, crashes US.
-    post: (frame) => { if (child.connected) child.send(frame) },
+    // A send after the child died (crash → respawn window) must not surface as
+    // an unhandled IPC 'error' event, and the call that sent it must not wait.
+    post: (frame, refused) => {
+      if (!child.connected) { refused?.(new RpcPeerDisconnectedError("extension host is not running")); return }
+      child.send(frame, (error) => {
+        if (!error) return
+        console.error("exthost child: ipc error", error.message)
+        refused?.(error)
+      })
+    },
     onFrame: (fn) => {
       child.on("message", (m: unknown) => {
         if (!isRpcFrame(m)) return

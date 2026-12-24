@@ -101,6 +101,7 @@ pub(crate) fn name(event: &ShellEvent) -> &'static str {
         ShellEvent::ToolDragOverTab(..) => "host/ToolDragOverTab",
         ShellEvent::ToolMenuSub(..) => "host/ToolMenuSub",
         ShellEvent::ToolPress(..) => "host/ToolPress",
+        ShellEvent::ShowTool(..) => "host/ShowTool",
         ShellEvent::TooltipHide => "host/TooltipHide",
         ShellEvent::TooltipShow(..) => "host/TooltipShow",
         ShellEvent::Tree(..) => "host/Tree",

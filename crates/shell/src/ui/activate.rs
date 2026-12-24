@@ -47,3 +47,6 @@ mod tests;
 
 #[cfg(test)]
 mod menu_tests;
+
+#[cfg(test)]
+mod slot_tests;

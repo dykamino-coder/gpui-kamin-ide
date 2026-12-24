@@ -36,6 +36,7 @@ export function createProxyUsageRecorder(
             cache_read_input_tokens: usage.cache_read_input_tokens,
             cache_creation_input_tokens: usage.cache_creation_input_tokens,
             cache_creation: usage.cache_creation ? { ...usage.cache_creation } : undefined,
+            ...(usage.speed ? { speed: usage.speed } : {}),
           },
         },
       }
@@ -74,14 +75,15 @@ export async function recordProxyUsage(
     await db.run(
       `INSERT INTO proxy_usage
     (message_id, session_id, timestamp, model, input_tokens, output_tokens,
-      cache_read_tokens, cache_write_tokens, cache_write_1h_tokens, token_id, user_name, is_subagent)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      cache_read_tokens, cache_write_tokens, cache_write_1h_tokens, token_id, user_name, is_subagent, fast)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT (message_id) DO UPDATE SET
       input_tokens = GREATEST(proxy_usage.input_tokens, excluded.input_tokens),
       output_tokens = GREATEST(proxy_usage.output_tokens, excluded.output_tokens),
       cache_read_tokens = GREATEST(proxy_usage.cache_read_tokens, excluded.cache_read_tokens),
       cache_write_tokens = GREATEST(proxy_usage.cache_write_tokens, excluded.cache_write_tokens),
-      cache_write_1h_tokens = GREATEST(proxy_usage.cache_write_1h_tokens, excluded.cache_write_1h_tokens)`,
+      cache_write_1h_tokens = GREATEST(proxy_usage.cache_write_1h_tokens, excluded.cache_write_1h_tokens),
+      fast = COALESCE(proxy_usage.fast, excluded.fast)`,
       [
         entry.message.id,
         owner.sessionId,
@@ -95,6 +97,7 @@ export async function recordProxyUsage(
         owner.tokenId,
         owner.userName,
         entry.isSidechain ? 1 : 0,
+        usage.speed === 'fast' || null,
       ],
     )
   }

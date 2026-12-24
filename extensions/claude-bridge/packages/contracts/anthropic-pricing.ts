@@ -4,7 +4,7 @@
 // dashboard spend views (server engine-spend.ts, from aggregated rows) both
 // price Claude usage here: they differ only in how they derive the inputs
 // (a raw usage block knows its prompt size and speed; an aggregated row
-// carries a long-prompt flag and no speed).
+// carries both as flags).
 // ============================================================================
 
 /** Anthropic's base rates of a model per 1M tokens. */

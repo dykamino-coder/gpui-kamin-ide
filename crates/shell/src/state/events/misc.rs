@@ -101,6 +101,7 @@ impl RootView {
                     over_index: None,
                 });
             }
+            ShellEvent::ShowTool(slot, id) => self.show_tool(slot, &id),
             // Сюда диспетчер чужого не пришлёт
             _ => {}
         }
