@@ -15,7 +15,8 @@ import path from 'path'
 import fs from 'fs'
 import { migrateFromSqlite } from './legacy-migration'
 import { initSchema } from './schema'
-import { warnLog, debugLog, infoLog } from '../../logging'
+import { warnLog, debugLog, errorLog, infoLog } from '../../logging'
+import { confirmSwap, putOriginalBack, recoverSwap } from './compaction-files'
 import { insideStatsWrite, trackWriteCall, withStatsWrite } from './write-lock'
 import { duckDbBudget } from './memory-budget'
 import { registeredTimers } from '../../utils/registered-timers'
@@ -250,6 +251,16 @@ export async function getDbByIndex(idx: number): Promise<DuckDBConnection> {
 }
 
 async function initDb(): Promise<DuckDBConnection> {
+  try {
+    return await openDb()
+  } catch (error) {
+    if (!putOriginalBack(DUCKDB_PATH)) throw error
+    errorLog('[db-maint] the compacted database did not open; the original is back', { error: String(error) })
+    return openDb()
+  }
+}
+
+async function openDb(): Promise<DuckDBConnection> {
   const pending: DuckDBConnection[] = []
   try {
     await prepareDb(pending)
@@ -263,16 +274,7 @@ async function initDb(): Promise<DuckDBConnection> {
 
 async function prepareDb(pending: DuckDBConnection[]): Promise<void> {
   fs.mkdirSync(DATA_DIR, { recursive: true })
-
-  // Recover from a compaction interrupted by a crash BEFORE opening the pool
-  // (may rename proxy.duckdb.next/.old back into place). Lazy import avoids a
-  // cycle: maintenance imports lifecycle.
-  try {
-    const { recoverFromInterruptedCompaction } = await import('./maintenance')
-    recoverFromInterruptedCompaction()
-  } catch (err) {
-    warnLog('[db-maint] boot recovery skipped', { error: String(err) })
-  }
+  recoverSwap(DUCKDB_PATH)
 
   // One-time migration: SQLite → DuckDB.
   if (fs.existsSync(SQLITE_PATH) && fs.statSync(SQLITE_PATH).size > 0 && !fs.existsSync(DUCKDB_PATH)) {
@@ -280,11 +282,8 @@ async function prepareDb(pending: DuckDBConnection[]): Promise<void> {
     await migrateFromSqlite(SQLITE_PATH, SQLITE_BACKUP_PATH, DUCKDB_PATH)
   }
 
-  // Single instance, multiple connections off it. We use `create` (not
-  // `fromCache`) because compaction closes the instance and swaps the file
-  // at this same path — a cached handle would come back closed/stale. We're
-  // single-process and closeDb() fully drains the previous instance before a
-  // reopen, so a fresh create never races a second live handle.
+  // `create`, not `fromCache`: compaction swaps the file at this path, and
+  // closeDb() drains the previous instance before a reopen.
   // Explicit budget: DuckDB's defaults (80% of RAM, one thread per core)
   // ignore the V8 heap, Buffers and the CLI children sharing this process.
   const budget = duckDbBudget()
@@ -296,6 +295,7 @@ async function prepareDb(pending: DuckDBConnection[]): Promise<void> {
   // Schema migrations run on conn[0] only — the changes are visible to
   // every connection sharing the same DB file via DuckDB's catalog.
   await initSchema(pending[0]!)
+  await confirmSwap(pending[0]!, DUCKDB_PATH)
   debugLog('DuckDB pool initialized', { size: POOL_SIZE, path: DUCKDB_PATH })
 }
 

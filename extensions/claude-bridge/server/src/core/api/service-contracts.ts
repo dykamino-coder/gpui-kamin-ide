@@ -33,8 +33,8 @@ const test = {
   description: 'Registered only when NODE_ENV is not production. Intended for synthetic client-host integration tests.',
 }
 const binary = { ...publicRoute, tag: 'Distribution', responseMedia: 'application/octet-stream' }
-// These protocols carry user-defined JSON (hook input, OTLP attributes, MCP tool
-// schemas). JSON-valued extension fields are intentional, not missing contracts.
+const resumable = { ...binary, statuses: [200, 206] }
+// User-defined JSON (hook input, OTLP attributes, MCP tool schemas): untyped values are intentional.
 const fileMap = z.record(s.str, s.str)
 const syncBody = z.looseObject({
   skills: fileMap.optional(),
@@ -230,11 +230,11 @@ export const serviceContracts: Contract[] = [
     'GET',
     '/updates/kaminide/:target/:arch/:current',
     'Native update manifest',
-    z.object({ version: s.str, pub_date: s.str, url: s.str, notes: s.str }),
+    z.object({ version: s.str, pub_date: s.str, url: s.str, sha256: s.str, size: z.number(), notes: s.str }),
     { ...publicRoute, tag: 'Distribution', statuses: [200, 204] },
   ),
-  op('GET', '/updates/kaminide/artifact/:name', 'Native update artifact', undefined, binary),
-  op('GET', '/updates/kaminide/artifact', 'Native update artifact alias', undefined, binary),
+  op('GET', '/updates/kaminide/artifact/:name', 'Native update artifact', undefined, resumable),
+  op('GET', '/updates/kaminide/artifact', 'Native update artifact alias', undefined, resumable),
   op(
     'GET',
     '/api/openapi.json',

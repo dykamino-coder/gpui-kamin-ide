@@ -14,7 +14,8 @@ impl RootView {
     /// Применить событие. Возвращает `false`, если состояние ИНТЕРФЕЙСА оно
     /// не меняет и кадр заказывать незачем (`frame_need`).
     pub fn apply(&mut self, event: ShellEvent, cx: &mut Context<Self>) -> bool {
-        let needs_frame = super::frame_need::needs_frame(&event, &self.webviews_alive);
+        let needs_frame =
+            super::frame_need::needs_frame(&event, &self.webviews_alive, self.terminal_shown());
         match &event {
             #[cfg(debug_assertions)]
             ShellEvent::NativeAcceptance { .. } => self.apply_native_acceptance(event, cx),
@@ -76,6 +77,7 @@ impl RootView {
             | ShellEvent::Tree(TreeEvent::TreeDrop { .. })
             | ShellEvent::Tree(TreeEvent::TreeCheckbox { .. })
             | ShellEvent::Ed(EdEvent::SetFileMode { .. })
+            | ShellEvent::Ed(EdEvent::PageAddress { .. })
             | ShellEvent::Ed(EdEvent::OpenFile { .. })
             | ShellEvent::Ed(EdEvent::OpenFileAt { .. })
             | ShellEvent::Ed(EdEvent::OpenTextLocation { .. })
@@ -209,6 +211,9 @@ impl RootView {
             | ShellEvent::Term(TermEvent::TermInput { .. })
             | ShellEvent::Term(TermEvent::TermProfilesChanged)
             | ShellEvent::Term(TermEvent::TermEnsureShell)
+            | ShellEvent::Term(TermEvent::TermExited { .. })
+            | ShellEvent::Term(TermEvent::TermRestart)
+            | ShellEvent::Term(TermEvent::TermClipboard { .. })
             | ShellEvent::Term(TermEvent::TermTabScroll { .. })
             | ShellEvent::Term(TermEvent::TermSetDefaultShell { .. })
             | ShellEvent::Term(TermEvent::TermNew { .. })

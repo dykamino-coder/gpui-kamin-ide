@@ -79,12 +79,9 @@ export function sessionFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean {
       break
     }
 
-    case 'session:output': {
-      const mark = ctx.markConsoleFrame?.(msg.total)
-      if (mark === undefined) emitPageEvent(ctx.window.webContents, 'pty-output', ctx.tabId, msg.data)
-      else emitPageEvent(ctx.window.webContents, 'pty-output', ctx.tabId, msg.data, mark)
+    case 'session:output':
+      ctx.consoleOutput(msg.data, msg.total, msg.screen)
       break
-    }
 
     case 'session:exit':
       emitPageEvent(ctx.window.webContents, 'pty-exit', ctx.tabId, msg.code)

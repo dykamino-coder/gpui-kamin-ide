@@ -193,3 +193,14 @@ it('reports command additions and the final empty transition without repeated em
   internal.dispatchMessage({ type: 'commands:request' })
   expect(frames).toHaveLength(3)
 })
+
+it('tells a server it came back to which call still waits on its open permission card', () => {
+  const { manager, frames } = connected()
+  const internal = manager as any
+  internal.state = { status: 'authenticated', sessionId: 's' }
+  internal.pendingMcpCalls.set('asked', { toolName: 'Bash', input: {} })
+  internal.pendingMcpCalls.set('running', { toolName: 'Bash', input: {} })
+  internal.pendingPermissions.set('asked', () => {})
+  internal.dispatchMessage({ type: 'commands:request' })
+  expect(frames.at(-1).report.calls).toEqual([{ id: 'asked', output: '', waiting: true }, { id: 'running', output: '' }])
+})
