@@ -61166,7 +61166,7 @@ function registerHooksIPC(ctx) {
       });
       writeJsonAtomic(USER_SETTINGS, settings3);
       await syncHookConfig();
-      return { ok: true, restartRequired: true };
+      return { ok: true };
     } catch (err) {
       return hookFailure(err);
     }
@@ -61178,7 +61178,7 @@ function registerHooksIPC(ctx) {
       editHook(settings3.hooks, draft2);
       writeJsonAtomic(USER_SETTINGS, settings3);
       await syncHookConfig();
-      return { ok: true, restartRequired: true };
+      return { ok: true };
     } catch (err) {
       return hookFailure(err);
     }
@@ -61247,7 +61247,7 @@ function registerHooksIPC(ctx) {
       if (!result.ok) return { ok: false, error: "Saved locally. " + result.error };
       announceHookReview(pluginId);
       const { enabled, off } = homeSyncSettings();
-      return { ok: true, restartRequired: enabled && !off.includes("plugins") };
+      return { ok: true, live: enabled && !off.includes("plugins") };
     } catch (err) {
       return hookFailure(err);
     }
@@ -61264,7 +61264,7 @@ function registerHooksIPC(ctx) {
       if (matchers.length === 0) delete settings3.hooks[event];
       writeJsonAtomic(USER_SETTINGS, settings3);
       await syncHookConfig();
-      return { ok: true, restartRequired: true };
+      return { ok: true };
     } catch (err) {
       return hookFailure(err);
     }

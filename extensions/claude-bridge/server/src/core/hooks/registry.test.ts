@@ -3,7 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { clearSession, listSession, registerSessionHooks } from './registry'
-import { mergeAllHooks } from './source-merger'
+import { mergeClaudeClientHooks } from './source-merger'
 import type { HookSettings } from './types'
 
 const SESSION = 'registry-client-source'
@@ -67,8 +67,8 @@ describe('hook host for client settings', () => {
       const projectFile = path.join(dir, 'project.json')
       fs.writeFileSync(userFile, JSON.stringify({ hooks: { UserPromptSubmit: hooks().UserPromptSubmit } }))
       fs.writeFileSync(projectFile, JSON.stringify({ hooks: { SubagentStop: hooks().SubagentStop } }))
-      const merged = mergeAllHooks('C:\\proj', [userFile, projectFile])
-      const sources = [...merged.sourceByMatcher.values()].filter((source) => 'client' in source)
+      const merged = mergeClaudeClientHooks('C:\\proj', [userFile, projectFile])
+      const sources = [...merged.sourceByMatcher.values()]
       expect(sources).toEqual([
         { kind: 'user', client: true },
         { kind: 'project', projectPath: 'C:\\proj', client: true },

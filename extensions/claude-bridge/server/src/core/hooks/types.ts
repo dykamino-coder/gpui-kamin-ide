@@ -83,14 +83,16 @@ export interface RegisteredHook {
   blockedReason?: string
   /** Executed at an observed Bridge lifecycle boundary, not by the CLI. */
   bridgeHook?: true
-  /** A post hook added after launch, with no native relay URL. */
-  offerOnly?: true
-  /** A native relay whose client approval has been withdrawn. */
+  /** Declared by the client; the chat's settings file names it (claude-client-hooks.ts). */
+  clientHook?: true
+  /** No longer declared or allowed: a call the CLI still makes runs nothing. */
   retired?: true
   antigravityHook?: true
   /** The host verifies this scoped declaration before executing it for Codex. */
   codexToolHook?: true
-  id: string // uuid, unique per (session, event, handler) tuple
+  /** How its last failed run ended: the CLI reports that a hook failed, not why. */
+  failure?: Pick<HookExecutionResult, 'outcome' | 'exitCode' | 'receipt' | 'stderr'>
+  id: string // unique per (session, event, handler) tuple
   sessionId: string
   event: HookEvent
   matcher?: string
