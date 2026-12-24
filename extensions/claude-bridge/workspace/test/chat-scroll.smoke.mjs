@@ -76,6 +76,13 @@ test('long assistant prose stays complete and readable across streaming and cano
       }
       const snapshot = content => ({ type: 'assistant', uuid: 'stream-scroll', __streaming: true,
         __streamingActiveBlock: content.length - 1, message: { id: 'scroll-message', role: 'assistant', content } })
+      // A paragraph being written wraps like a finished one, whatever its length
+      // and wherever its deltas meet.
+      await emit('streaming-entry', snapshot([{ type: 'text', text: '' }]))
+      for (let i = 0; i < 40; i++) await emit('streaming-delta', { msgId: 'scroll-message', blockIdx: 0, kind: 'text', appendText: `Delta ${i} of one long para` + 'graph goes on. ' })
+      const written = page.locator('.block-text', { hasText: 'Delta 39' })
+      await written.waitFor()
+      assert.deepEqual(await written.evaluate(el => [el.scrollWidth - el.clientWidth, el.scrollHeight - el.clientHeight]), [0, 0], 'a paragraph being written has no scrollbars')
       for (let i = 1; i < blocks.length; i++) {
         await emit('streaming-entry', snapshot([...blocks.slice(0, i), { type: 'text', text: '' }]))
         for (let offset = 0; offset < blocks[i].text.length; offset += 200) {

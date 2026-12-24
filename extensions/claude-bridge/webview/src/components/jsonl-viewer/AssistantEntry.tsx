@@ -104,7 +104,7 @@ export function AssistantEntry({ entry: row, toolResults }: AssistantEntryProps)
         <span class="entry-role" style={`color:${roleColor}`}>
           <span class="entry-role-label" data-tooltip={modelName}>
             <span class="assistant-author-icon"><EngineIcon engine={engine} size={14} /></span>
-            {entry.localCommand && (entry.localResponseTitle ?? 'CLI · Local command')}
+            {entry.localCommand && <span class="assistant-local-title">{entry.localResponseTitle ?? 'CLI · Local command'}</span>}
           </span>
           {entry.timestamp && <JsonlTimestamp timestamp={entry.timestamp} />}
           {Array.isArray(content) && content[0]?.progressSummary && <span class="assistant-progress">· summary</span>}
@@ -135,7 +135,7 @@ export function AssistantEntry({ entry: row, toolResults }: AssistantEntryProps)
       {entry.localCommand && entry.navigation
         ? <NavigationPanel panel={entry.navigation} />
         : entry.localCommand && typeof content === 'string'
-        ? <><div style="max-height:320px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;margin-bottom:8px">{content}</div><OpenTerminalButton primary /></>
+        ? <><div style="max-height:320px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;margin-bottom:8px">{content}</div><OpenTerminalButton class="assistant-terminal" /></>
         : typeof content === 'string'
         ? <JsonlTextBlock text={content} />
         : Array.isArray(content)
