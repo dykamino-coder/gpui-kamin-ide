@@ -329,6 +329,18 @@ export const mcpReport = z.object({
   observedSessions: num,
   wastedBytes: num,
 })
+export const engineSpend = z.object({
+  usd: num,
+  reportedUsd: num,
+  estimated: z.boolean(),
+  unpricedTokens: num,
+  unpricedModels: z.array(str),
+  estimatedModelTokens: num.optional(),
+  pricesAsOf: nullableString,
+  note: str,
+  basis: str,
+})
+
 export const user = z.object({
   userName: str,
   activeSessions: num,
@@ -339,26 +351,13 @@ export const user = z.object({
   /** Plan-billed engines' API-equivalent cost, by engine id. */
   apiEquivalent: object,
   /** Every engine's spend by engine id (dashboard/controllers/engine-spend.ts). */
-  costs: z.record(
-    str,
-    z.lazy(() => engineSpend),
-  ),
+  costs: z.record(str, engineSpend),
   engines: object,
   firstSeen: nullableString,
   lastSeen: nullableString,
   periodTokens: z.object({ d7: num, d30: num }),
 })
 
-export const engineSpend = z.object({
-  usd: num,
-  reportedUsd: num,
-  estimated: z.boolean(),
-  unpricedTokens: num,
-  unpricedModels: z.array(str),
-  pricesAsOf: nullableString,
-  note: str,
-  basis: str,
-})
 export const costSeries = z.object({
   ready: z.boolean(),
   building: num.optional(),

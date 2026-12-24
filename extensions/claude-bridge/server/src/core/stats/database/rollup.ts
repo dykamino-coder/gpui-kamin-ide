@@ -2,16 +2,16 @@
 //
 // Level 1, `stats_rollup`: one row per (session, UTC 15-minute bucket, model,
 // engine, long-prompt flag) with the additive counters every dashboard metric
-// is built from, plus the session's live owner `u` (session_tokens.user_name of
-// a non-deleted session, NULL otherwise). 15 minutes is the coarsest UTC grain
-// that maps exactly onto every real time-zone offset.
+// is built from, plus the session's owner `u` (NULL without a session_tokens row)
+// and `live`: a deleted chat leaves lists, counts and context, never the spend.
+// 15 minutes is the coarsest UTC grain that maps onto every real time-zone offset.
 //
 // Level 2/3 are what the dashboard actually reads, sized by users × time, not
 // by sessions or raw events:
 //   stats_session_live        one row per live session (first/last, context)
 //   stats_user_model          per (owner, model, long-prompt) totals (roster, cost)
 //   stats_user_hour           per (owner, UTC hour, model) counters (cards)
-//   stats_user_hour_sessions  per (owner, UTC hour, g): sessions active in that
+//   stats_user_hour_sessions  per (owner, UTC hour, g): live sessions active in that
 //                             hour whose previous active hour is g hours back
 //                             (g = 26: none that recent). A session counts on a
 //                             local day D at hour h iff g > hours since D began,
@@ -53,7 +53,7 @@ import { registeredTimers } from '../../utils/registered-timers'
 const { clearTimeout, setTimeout } = registeredTimers('core.stats.database.rollup')
 export { markProxyDirtySql, markRowsDirtySql } from './rollup-window'
 /** Bump to rebuild the rollup when its definition changes. */
-export const ROLLUP_VERSION = '6'
+export const ROLLUP_VERSION = '7'
 /** Sessions per drain transaction (one write turn; ~5 s for 256 sessions on a 10 GB
  *  database, well under the write-lock head timeout; smaller batches cost more in total). */
 const DRAIN_BATCH = 256
@@ -68,11 +68,9 @@ const bootNonce = Date.now().toString(36)
 let drainTimer: ReturnType<typeof setTimeout> | null = null
 let draining: Promise<void> | null = null
 let building: Promise<void> | null = null
-/** Monotonic data revision for cache keys and client polling. */
 export function rollupRevision(): string {
   return `${bootNonce}.${revision}`
 }
-/** A write changed what readers see: new revision. */
 export function touchRollupRevision(): void {
   revision++
 }
@@ -110,6 +108,7 @@ export function rollupSelect(filter = 'TRUE', indexed?: IndexedFilter): string {
   return `
     SELECT e.session_id, hash(e.session_id) AS sid,
       CASE WHEN st.session_id IS NULL THEN NULL ELSE COALESCE(st.user_name, '') END AS u,
+      COALESCE(st.deleted = 0, FALSE) AS live,
       COALESCE(e.parent_session_id, e.session_id) AS session_key,
       CAST(COALESCE(e.is_subagent, 0) AS INTEGER) AS is_subagent,
       time_bucket(INTERVAL 15 MINUTE, e.timestamp::TIMESTAMP) AS bucket,
@@ -125,22 +124,22 @@ export function rollupSelect(filter = 'TRUE', indexed?: IndexedFilter): string {
       SUM(CASE WHEN e.type IN ('assistant', 'service') THEN COALESCE(e.cache_read_tokens,0) ELSE 0 END) AS cache_read_tokens,
       SUM(CASE WHEN e.type IN ('assistant', 'service') THEN COALESCE(e.cache_write_tokens,0) ELSE 0 END) AS cache_write_tokens,
       SUM(CASE WHEN e.type IN ('assistant', 'service') THEN COALESCE(e.cache_write_1h_tokens,0) ELSE 0 END) AS cache_write_1h_tokens,
-      MIN(e.timestamp) AS first_ts,
-      MAX(e.timestamp) AS last_ts,
+      SUM(CASE WHEN e.model_estimated THEN ${ctx} + COALESCE(e.output_tokens,0) ELSE 0 END) AS estimated_tokens,
+      MIN(e.timestamp) AS first_ts, MAX(e.timestamp) AS last_ts,
       arg_max(${ctx}, {'t': e.timestamp, 'u': e.uuid}) FILTER (WHERE ${topLevelAssistant}) AS last_ctx,
       MAX({'t': e.timestamp, 'u': e.uuid}) FILTER (WHERE ${topLevelAssistant}) AS last_ctx_key
     FROM (${accountingEventsSelect(filter, indexed)}) e
-    LEFT JOIN session_tokens st ON st.session_id = e.session_id AND st.deleted = 0
+    LEFT JOIN session_tokens st ON st.session_id = e.session_id
     WHERE (e.model IS NULL OR e.model != '<synthetic>')
     GROUP BY ALL`
 }
 
-const COLUMNS = `session_id, sid, u, session_key, is_subagent, bucket, model, engine, long_prompt, long_context, events, user_msgs,
+const COLUMNS = `session_id, sid, u, live, session_key, is_subagent, bucket, model, engine, long_prompt, long_context, events, user_msgs,
   assistant_msgs, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cache_write_1h_tokens,
-  first_ts, last_ts, last_ctx, last_ctx_key`
+  estimated_tokens, first_ts, last_ts, last_ctx, last_ctx_key`
 
 // ── Derived levels: each is a pure function of level-1 rows ─────────────
-// `src` is a relation of level-1 rows; only live sessions (u IS NOT NULL) count.
+// `src` is a relation of level-1 rows; only sessions with an owner row (u IS NOT NULL) count.
 
 /** Per-session counters of the user's sessions list; `model` = model of the
  *  session's last top-level assistant turn. */
@@ -159,7 +158,7 @@ export function sessionLiveSelect(src: string): string {
       ${SESSION_SUMS.map((c) => `SUM(${c}) AS ${c}`).join(', ')},
       -- last_ctx_key = the group's last top-level assistant row (tool rows carry a model too).
       arg_max(model, last_ctx_key) FILTER (WHERE last_ctx_key IS NOT NULL AND model IS NOT NULL AND model != '') AS model
-    FROM ${src} WHERE u IS NOT NULL GROUP BY sid`
+    FROM ${src} WHERE live GROUP BY sid`
 }
 
 const USER_MODEL_SUMS = [
@@ -171,6 +170,7 @@ const USER_MODEL_SUMS = [
   'cache_read_tokens',
   'cache_write_tokens',
   'cache_write_1h_tokens',
+  'estimated_tokens',
 ]
 export function userModelSelect(src: string, sign = 1): string {
   return `SELECT u, COALESCE(model, '') AS model, engine, long_prompt, long_context,
@@ -190,7 +190,7 @@ export function userHourSessionsSelect(src: string, sign = 1): string {
   return `SELECT u, hour, g, ${sign} * COUNT(*) AS n FROM (
       SELECT u, hour, CAST(LEAST(COALESCE(date_diff('hour', lag(hour) OVER (PARTITION BY sid ORDER BY hour), hour),
         ${NO_RECENT_HOUR}), ${NO_RECENT_HOUR}) AS INTEGER) AS g
-      FROM (SELECT DISTINCT sid, u, date_trunc('hour', bucket) AS hour FROM ${src} WHERE u IS NOT NULL)
+      FROM (SELECT DISTINCT sid, u, date_trunc('hour', bucket) AS hour FROM ${src} WHERE live)
     ) GROUP BY ALL`
 }
 
@@ -290,11 +290,11 @@ export async function initRollupSchema(db: DuckDBConnection): Promise<void> {
   }
   const sums = (cs: readonly string[]) => cs.map((c) => `${c} BIGINT NOT NULL`).join(', ')
   await db.run(`CREATE TABLE IF NOT EXISTS stats_rollup (
-    session_id TEXT NOT NULL, sid UBIGINT NOT NULL, u TEXT, session_key TEXT NOT NULL, is_subagent INTEGER NOT NULL,
+    session_id TEXT NOT NULL, sid UBIGINT NOT NULL, u TEXT, live BOOLEAN NOT NULL, session_key TEXT NOT NULL, is_subagent INTEGER NOT NULL,
     bucket TIMESTAMP NOT NULL, model TEXT, engine TEXT NOT NULL, long_prompt BOOLEAN NOT NULL, long_context BOOLEAN NOT NULL,
     events BIGINT NOT NULL, user_msgs BIGINT NOT NULL, assistant_msgs BIGINT NOT NULL,
     input_tokens BIGINT NOT NULL, output_tokens BIGINT NOT NULL, cache_read_tokens BIGINT NOT NULL,
-    cache_write_tokens BIGINT NOT NULL, cache_write_1h_tokens BIGINT NOT NULL,
+    cache_write_tokens BIGINT NOT NULL, cache_write_1h_tokens BIGINT NOT NULL, estimated_tokens BIGINT NOT NULL,
     first_ts TEXT NOT NULL, last_ts TEXT NOT NULL, last_ctx BIGINT, last_ctx_key STRUCT(t TEXT, u TEXT)
   )`)
   await db.run(`CREATE INDEX IF NOT EXISTS idx_stats_rollup_sid ON stats_rollup(sid)`)

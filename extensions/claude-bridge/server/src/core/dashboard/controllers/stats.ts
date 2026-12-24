@@ -27,6 +27,7 @@ import { cardWindow, cardZone, zoneOffset } from '../../stats/database/stats-win
 import type { CardData } from '../../stats/database/cards-overview'
 import { warnLog } from '../../logging'
 import { registerSessionDeleteRoute } from './session-delete'
+import { userUsage } from './user-usage'
 
 /** Resolve the owning user_name for a sessionId (session_tokens is the
  *  authoritative owner map). Returns undefined if unknown. */
@@ -98,61 +99,20 @@ export function registerStatsRoutes(api: Hono): void {
       inputCount: s.inputCount,
     }))
 
-    // Build per-user token maps in the shape the frontend expects
-    const userTokens: Record<string, { input: number; output: number }> = {}
-    const userModelTokens: Record<
-      string,
-      Record<
-        string,
-        {
-          input: number
-          output: number
-          cacheRead: number
-          cacheWrite: number
-        }
-      >
-    > = {}
-
-    for (const [user, entry] of Object.entries(tokenUsage.byUser)) {
-      userTokens[user] = {
-        input: entry.input + entry.cacheRead + entry.cacheCreation,
-        output: entry.output,
-      }
-    }
-
-    // Build per-user per-model tokens from cost summary + token usage
-    for (const [model, entry] of Object.entries(tokenUsage.byModel)) {
-      // Associate model tokens with each user that has usage
-      for (const [user] of Object.entries(tokenUsage.byUser)) {
-        if (!userModelTokens[user]) userModelTokens[user] = {}
-        userModelTokens[user]![model] = {
-          input: entry.input,
-          output: entry.output,
-          cacheRead: entry.cacheRead,
-          cacheWrite: entry.cacheCreation,
-        }
-      }
-    }
-
-    // Build per-user request counts from metrics
-    const userRequests: Record<string, number> = {}
-    for (const [user] of Object.entries(tokenUsage.byUser)) {
-      userRequests[user] = 1 // at least 1 request if they have token usage
-    }
+    const { getDb } = await import('../../stats/database/lifecycle')
+    const { errors, ...usage } = await userUsage(await getDb())
 
     return c.json({
       // Base Stats fields
       requests: metrics.totalEvents,
-      errors: 0,
+      errors,
       webSearches: 0,
       startedAt: new Date().toISOString(),
       lastRequestAt: null,
       lastResponse: null,
 
       // ExtendedStats fields
-      userRequests,
-      userTokens,
-      userModelTokens,
+      ...usage,
       requestLog: [],
       lastRequestTimes: {},
 

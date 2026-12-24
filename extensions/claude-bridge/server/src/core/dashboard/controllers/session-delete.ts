@@ -13,8 +13,8 @@ async function rowOf(sql: string, sessionId: string): Promise<Record<string, unk
 
 /** DELETE /api/dashboard/sessions/:sessionId?rmFile=1
  *
- *  Takes the session out of the statistics and the lists; its events stay in
- *  the history. With `rmFile=1` the chat itself is deleted first, by the same
+ *  Takes the session out of the lists and counters; what it cost stays in the
+ *  statistics. With `rmFile=1` the chat itself is deleted first, by the same
  *  deletion its owner has: transcripts, archived copy, subagents, attachments
  *  and prompts, for every engine of the chat. A failed deletion leaves the
  *  session listed, so it can be repeated. A client that has just deleted its
