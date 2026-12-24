@@ -61,6 +61,15 @@ afterEach(async () => {
   await rm(fixture.root, { recursive: true, force: true })
 })
 
+it('tells a file no server serves from a server with nothing to say', async () => {
+  const other = path.join(fixture.root, 'a.other')
+  await writeFile(other, 'hello')
+  expect(await manager.request(other, 'textDocument/hover', {}, 'tab')).toBeUndefined()
+  expect(await manager.getDiagnostics(other, 'tab')).toBeUndefined()
+  expect(peers).toHaveLength(0)
+  expect(await hover()).toEqual([{}])
+})
+
 it('reopens unchanged documents after a protocol failure', async () => {
   await hover()
   peers[0].stdout.emit('data', Buffer.from('Bad header\r\n\r\n'))

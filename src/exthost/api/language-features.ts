@@ -112,6 +112,13 @@ export class LanguageFeatures {
     return out
   }
 
+  /** Whether a provider of this kind serves the language. A query alone cannot
+   *  tell "found nothing" from "nobody to ask": both are an empty list. */
+  hasProvider(kind: "hover" | "definition" | "references", languageId: string): boolean {
+    const entries: Entry<unknown>[] = this[kind]
+    return entries.some((entry) => matchesSelector(entry.selector, languageId))
+  }
+
   async provideCompletionItems(uri: string, languageId: string, line: number, character: number, triggerKind?: number, triggerCharacter?: string): Promise<CompletionResultDto> {
     const pos = new Position(line, character)
     const context = { triggerKind: triggerKind ?? COMPLETION_TRIGGER_INVOKE, triggerCharacter }
