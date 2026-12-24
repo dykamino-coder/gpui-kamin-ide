@@ -5,6 +5,7 @@ import type { Duplex } from 'stream'
 import { isDashboardAuthEnabled, validateDashboardSession } from '../auth/dashboard-auth'
 import { commandSnapshot, commandOutput, stopCommand } from '../pty/commands'
 import { eventBus } from '../events/bus'
+import { dashboardClosed, dashboardOpened } from '../dashboard/background-jobs'
 import { getTerminalSessionCount } from './terminal'
 import { getAllSessions } from '../pty/session-manager'
 import { warnLog } from '../logging'
@@ -42,7 +43,6 @@ let lastHealth: unknown = null
 let lastHealthAt: number | null = null
 let lastAccount: unknown = null
 let lastAccountAt: number | null = null
-let lastUsage: unknown = null
 eventBus.on('health:updated', (event) => {
   lastHealth = event.data
   lastHealthAt = Date.now()
@@ -57,10 +57,6 @@ eventBus.on('health:updated', (event) => {
 eventBus.on('account:updated', (event) => {
   lastAccount = event.data
   lastAccountAt = Date.now()
-})
-
-eventBus.on('usage:updated', (event) => {
-  lastUsage = event.data
 })
 
 // ---------------------------------------------------------------------------
@@ -154,7 +150,6 @@ export function attachWebSocket(_server: HttpServer): void {
             healthCheckedAt: lastHealthAt,
             account: lastAccount,
             accountCheckedAt: lastAccountAt,
-            usage: lastUsage,
             terminalSessions: getTerminalSessionCount(),
             ptySessions: data.ptySessions,
           }
@@ -175,7 +170,11 @@ export function attachWebSocket(_server: HttpServer): void {
     resyncs.set(ws, sendInit)
     void sendInit()
 
-    ws.once('close', () => commandFeed.unsubscribe(ws))
+    dashboardOpened()
+    ws.once('close', () => {
+      dashboardClosed()
+      commandFeed.unsubscribe(ws)
+    })
     ws.on('message', (raw) => {
       void (async () => {
         if (Buffer.byteLength(raw.toString()) > 8192) return

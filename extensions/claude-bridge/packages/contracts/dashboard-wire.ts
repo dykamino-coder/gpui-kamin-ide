@@ -12,7 +12,6 @@ export type DashboardEventType =
   | 'claude:account-updated'
   | 'antigravity:account-updated'
   | 'terminal:sessions'
-  | 'usage:updated'
   | 'session:created'
   | 'session:destroyed'
   | 'session:updated'
