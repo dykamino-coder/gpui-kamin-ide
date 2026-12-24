@@ -8,6 +8,8 @@
 import { publishSubmission } from './submission-receipts'
 import { TERMINAL_COMMAND } from '../../shared/terminal-command'
 import { RETURNED_BY_ESCAPE } from './cli-submissions'
+import { SESSION_ENDED, type CarriedSubmission } from './cli-submission-state'
+import { CodexSteers } from './codex-steered-submissions'
 import type { PtySession } from '../types/pty'
 import { deferUntilConfigured } from './session-configuration-gate'
 import type { SubmissionAction } from '@kamin/bridge-submissions'
@@ -45,6 +47,7 @@ export class CodexHeldSubmissions {
   private readonly held = new Map<string, HeldSubmission>()
   private prioritized?: string
   private readonly offInput: () => void
+  readonly steers: CodexSteers
 
   constructor(
     private readonly session: PtySession,
@@ -56,11 +59,21 @@ export class CodexHeldSubmissions {
     /** Ends the running turn; resolves to a reason when it could not. */
     private readonly abort?: () => Promise<string | undefined> | void,
   ) {
+    this.steers = new CodexSteers(session)
     this.offInput = onInputActivity(session, () => this.refresh())
   }
 
   close(): void {
     this.offInput()
+    this.returnAll(SESSION_ENDED)
+    this.steers.ended(SESSION_ENDED)
+  }
+
+  /** Another engine takes the chat over (see CliSubmissions.retire). */
+  retire(): { moved: CarriedSubmission[]; returned: CarriedSubmission[] } {
+    const moved = [...this.held.values()].map(({ id, userText, createdAt }) => ({ id, text: userText, createdAt }))
+    this.held.clear()
+    return { moved, returned: this.steers.retire() }
   }
 
   refresh(): void {
@@ -163,10 +176,10 @@ export class CodexHeldSubmissions {
   }
 
   /** Escape: every waiting message goes back to its sender, none is sent. */
-  returnAll(): string[] {
+  returnAll(warning = RETURNED_BY_ESCAPE): string[] {
     const returned = [...this.held.values()]
     this.held.clear()
-    for (const item of returned) this.publish(item, 'cancelled', RETURNED_BY_ESCAPE, true)
+    for (const item of returned) this.publish(item, 'cancelled', warning, true)
     return returned.map((item) => item.id)
   }
 

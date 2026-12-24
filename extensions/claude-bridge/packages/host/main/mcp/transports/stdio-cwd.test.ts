@@ -8,7 +8,7 @@ import path from 'node:path'
 import { once } from 'node:events'
 import { afterEach, expect, it } from 'vitest'
 import type { ExternalMcpServerConfig } from '../../../shared/types'
-import { discoverProjectConfigs } from '../discovery'
+import { discoverProjectScopes } from '../project-scope'
 import type { McpServerState, TransportContext } from './context'
 import { connectStdio } from './stdio'
 
@@ -112,7 +112,7 @@ it('starts a server declared by a project .mcp.json in the project root', async 
   fs.writeFileSync(path.join(project, '.mcp.json'), JSON.stringify({
     mcpServers: { local: { command: process.execPath, args: [script] } },
   }))
-  const [config] = await discoverProjectConfigs([project])
+  const config = (await discoverProjectScopes([project])).get(project)?.[0]
   expect(config?.projectRoot).toBe(project)
   expect(await startedIn(config!)).toBe(project)
 }, 30_000)

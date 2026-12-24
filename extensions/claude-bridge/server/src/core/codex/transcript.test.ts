@@ -266,7 +266,7 @@ describe('CodexTranscriptProjector', () => {
     )
     expect(entries[0]!.message?.content).toEqual([
       { type: 'text', text: 'look' },
-      { type: 'image', source: { type: 'url', url: 'data:image/png;base64,aGVsbG8=' } },
+      { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'aGVsbG8=' } },
     ])
     expect(entries[1]!.thinkingDurationMs).toBe(4200)
     expect(entries[2]!.content).toBe('rate limited\nretry after 30s')

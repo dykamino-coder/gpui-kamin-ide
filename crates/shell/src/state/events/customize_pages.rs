@@ -125,8 +125,8 @@ impl RootView {
                 crate::layout_store::save_patch(serde_json::json!({ "iconThemeId": &id }));
                 self.icon_theme_id = Some(id);
             }
-            ShellEvent::Cz(CzEvent::UpdateAvailable(version, url)) => {
-                self.update_available = Some((version, url));
+            ShellEvent::Cz(CzEvent::UpdateAvailable(info)) => {
+                self.update_available = Some(info);
             }
             ShellEvent::Cz(CzEvent::KeybindingsList(items)) => {
                 self.contrib_keys = crate::contrib_keys::build_map(&items);

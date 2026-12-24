@@ -59,6 +59,8 @@ pub enum EdEvent {
     FsDeletePermanent(String),
     /// Переключить режим файловой панели (files|web), persist.
     SetFileMode(&'static str),
+    /// The web panel shows another address.
+    PageAddress(String),
     /// Открыть файл (клик в дереве) → запрос readText.
     OpenFile(String),
     /// Открыть файл на строке (1-based) — из поиска.

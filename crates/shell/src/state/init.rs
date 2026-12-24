@@ -232,6 +232,7 @@ impl RootView {
             problems_file_cap: 100,
             browser_input: None,
             browser_addr_selected: false,
+            page_address: Default::default(),
             design: crate::ui::design_samples::DesignState::default(),
             trees: std::collections::HashMap::new(),
             tree_all_collapsed: false,
