@@ -84,14 +84,7 @@ pub(crate) fn open_in(
                 let tx = tx.clone();
                 let path = menu.path.clone();
                 move || {
-                    let win_path = path.replace('/', "\\");
-                    let mut cmd = std::process::Command::new("explorer.exe");
-                    if is_dir {
-                        cmd.arg(&win_path);
-                    } else {
-                        cmd.arg(format!("/select,{win_path}"));
-                    }
-                    let _ = cmd.spawn();
+                    reveal(&path.replace('/', "\\"), is_dir);
                     let _ = tx.try_send(ShellEvent::Ed(EdEvent::CloseFileMenu));
                 }
             },
@@ -123,10 +116,8 @@ pub(crate) fn open_in(
                     let tx = tx.clone();
                     let path = menu.path.clone();
                     move || {
-                        let win_path = path.replace('/', "\\");
-                        let _ = std::process::Command::new("cmd")
-                            .args(["/c", "start", "", &win_path])
-                            .spawn();
+                        // Без `cmd`: он принимал `&` в пути за новую команду.
+                        let _ = open::that_detached(path.replace('/', "\\"));
                         let _ = tx.try_send(ShellEvent::Ed(EdEvent::CloseFileMenu));
                     }
                 },
@@ -135,4 +126,17 @@ pub(crate) fn open_in(
         layer = layer.child(sub);
     }
     layer
+}
+
+fn reveal(path: &str, is_dir: bool) {
+    let mut cmd = std::process::Command::new("explorer.exe");
+    if is_dir {
+        cmd.arg(path);
+    } else {
+        // Проводник ждёт кавычки вокруг пути, а не вокруг всего аргумента:
+        // иначе файл с запятой или пробелом в имени он не находит.
+        #[cfg(windows)]
+        std::os::windows::process::CommandExt::raw_arg(&mut cmd, format!("/select,\"{path}\""));
+    }
+    let _ = cmd.spawn();
 }

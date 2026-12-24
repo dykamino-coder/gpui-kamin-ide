@@ -10,6 +10,7 @@ pub(crate) mod chat_switch_retry;
 pub mod chrome;
 pub mod columns;
 pub mod consts;
+pub mod contrib_theme;
 pub mod drag;
 pub mod drop_hints;
 mod editor_close;

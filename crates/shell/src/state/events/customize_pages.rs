@@ -42,10 +42,10 @@ impl RootView {
                 self.status_items.remove(&id);
             }
             ShellEvent::Cz(CzEvent::ThemesList(themes)) => {
-                // Restore персиста contributed-темы при ПЕРВОМ списке (бут без
-                // кэша: contrib_theme_id ещё None). С кэшем тема уже применена
-                // на старте — реестр её только подтверждает.
-                if self.contrib_theme_id.is_none()
+                // Сохранённая тема при ПЕРВОМ списке: без кэша она применится
+                // здесь, а с кэшем сверится с файлом — его мог обновить
+                // поставщик, пока приложение не работало.
+                if self.contrib_theme_asked.is_none()
                     && let Some(saved) = crate::layout_store::load_raw_key("contributedThemeId")
                     && let Some(saved_id) = saved.as_str()
                     && let Some((id, _, path, dark_ui)) =
