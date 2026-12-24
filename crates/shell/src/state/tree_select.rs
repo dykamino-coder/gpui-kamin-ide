@@ -154,10 +154,21 @@ impl RootView {
                     return;
                 };
                 let mut presets = crate::layout_store::load_presets();
-                if let Some(p) = presets.iter_mut().find(|p| p.name == old) {
+                // Имя — единственный ключ раскладки: две одинаковых не
+                // различить, и удаление одной убрало бы обе.
+                if name != old && presets.iter().any(|p| p.name == name) {
+                    let taken = format!("A layout named “{name}” already exists");
+                    crate::host::rpc::toast(&tx, "warning", taken);
+                } else if let Some(p) = presets.iter_mut().find(|p| p.name == old) {
                     p.name = name;
                     crate::layout_store::save_presets(&presets);
                 }
+            }
+            ModalAction::DeletePreset(name) => {
+                let _ = tx.try_send(ShellEvent::DeleteLayoutPreset(name));
+            }
+            ModalAction::OverwritePreset(name) => {
+                let _ = tx.try_send(ShellEvent::OverwriteLayoutPreset(name));
             }
             ModalAction::SaveLayoutPreset => {
                 let Some(name) = input

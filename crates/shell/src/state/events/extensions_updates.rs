@@ -36,13 +36,12 @@ impl RootView {
                 }
                 let tx = self.tx.clone();
                 std::thread::spawn(move || {
-                    if let Some(c) = host_link::client() {
-                        crate::host::rpc::request_on(
-                            &c,
-                            "kamin:extensions:uninstall",
-                            vec![serde_json::json!(id)],
-                        );
-                    }
+                    crate::host::rpc::request_shown(
+                        "kamin:extensions:uninstall",
+                        vec![serde_json::json!(id)],
+                        &tx,
+                        "The extension was not removed",
+                    );
                     request_extensions_blocking(&tx);
                 });
             }

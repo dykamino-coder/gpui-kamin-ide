@@ -45,6 +45,17 @@ function assertInside(target: string, userExtDir: string): void {
   }
 }
 
+const NOT_AN_EXTENSION = "the archive holds no extension (extension/package.json is missing)"
+
+/** What tar said, in the words of the person who chose the file. */
+function extractFailure(err: unknown): string {
+  const { stderr } = err as { stderr?: unknown }
+  const said = typeof stderr === "string" ? stderr.trim() : ""
+  if (/unrecognized archive format/i.test(said)) return "the file is not a VSIX archive"
+  if (/extension: not found in archive/i.test(said)) return NOT_AN_EXTENSION
+  return `the archive could not be unpacked: ${said || String(err)}`
+}
+
 /** Extract a .vsix into `<userExtDir>/<id>`, overwriting any existing install of
  *  the same id. Returns the install dir + id. */
 export async function installVsixArchive(vsixPath: string, userExtDir: string): Promise<InstalledExtension> {
@@ -56,16 +67,22 @@ export async function installVsixArchive(vsixPath: string, userExtDir: string): 
     try {
       await execFileAsync(SYS_TAR, ["-xf", vsixPath, "-C", staging, "extension"])
     } catch (err) {
-      const stderr = (err as { stderr?: string }).stderr
-      throw new Error(`extract failed: ${(typeof stderr === "string" && stderr.trim()) || String(err)}`, { cause: err })
+      throw new Error(extractFailure(err), { cause: err })
     }
     const extracted = join(staging, "extension")
-    if (!existsSync(join(extracted, "package.json"))) throw new Error("VSIX has no extension/package.json")
+    if (!existsSync(join(extracted, "package.json"))) throw new Error(NOT_AN_EXTENSION)
     const id = readManifestId(extracted)
     const dir = join(userExtDir, safeFolder(id))
     assertInside(dir, userExtDir)
-    await rm(dir, { recursive: true, force: true })
-    renameSync(extracted, dir)
+    // The installed version leaves only once the new one is in its place.
+    const previous = join(staging, "previous")
+    if (existsSync(dir)) renameSync(dir, previous)
+    try {
+      renameSync(extracted, dir)
+    } catch (err) {
+      if (existsSync(previous)) renameSync(previous, dir)
+      throw err
+    }
     return { dir, id }
   } finally {
     await rm(staging, { recursive: true, force: true })

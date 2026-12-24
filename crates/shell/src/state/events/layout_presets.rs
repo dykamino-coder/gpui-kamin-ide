@@ -56,13 +56,17 @@ impl RootView {
                 }
                 let tx = self.tx.clone();
                 std::thread::spawn(move || {
-                    if let Some(c) = host_link::client() {
-                        crate::host::rpc::request_on(
-                            &c,
-                            "kamin:extensions:setEnabled",
-                            vec![serde_json::json!(id), serde_json::json!(enabled)],
-                        );
-                    }
+                    let failed = if enabled {
+                        "The extension was not turned on"
+                    } else {
+                        "The extension was not turned off"
+                    };
+                    crate::host::rpc::request_shown(
+                        "kamin:extensions:setEnabled",
+                        vec![serde_json::json!(id), serde_json::json!(enabled)],
+                        &tx,
+                        failed,
+                    );
                     request_extensions_blocking(&tx);
                 });
             }

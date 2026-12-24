@@ -71,6 +71,9 @@ pub enum ModalAction {
     RenamePreset {
         old: String,
     },
+    DeletePreset(String),
+    /// Записать текущую раскладку поверх сохранённой.
+    OverwritePreset(String),
     /// Удалить НЕСКОЛЬКО путей (мультиселект дерева) — все в корзину.
     DeleteFsMany {
         paths: Vec<String>,
