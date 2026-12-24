@@ -13,18 +13,12 @@ vi.mock('../../stats/database/lifecycle', () => ({
     }),
   }),
 }))
-vi.mock('../../telemetry/store', () => ({
-  getTokenUsageSummary: vi.fn(),
-  getCostSummary: vi.fn(),
-  getMetricsSummary: vi.fn(),
-  queryEvents: vi.fn(),
-  getEventById: vi.fn(),
-  deleteEventById: vi.fn(),
-  clearOtelData: vi.fn(),
-  clearOtelDataForUser: vi.fn(),
-}))
 vi.mock('../../stats/database/aggregates', () => ({ getUserTimeSeries: vi.fn() }))
-vi.mock('../../stats/database/crud', () => ({ clearAll: vi.fn(), deleteRequestsByFilter: vi.fn() }))
+vi.mock('../../stats/database/crud', () => ({
+  clearAll: vi.fn(),
+  clearTelemetryForUser: vi.fn(),
+  deleteRequestsByFilter: vi.fn(),
+}))
 vi.mock('../../pty/session-manager', () => ({ getAllSessions: () => [] }))
 vi.mock('../../auth/dashboard-auth', () => ({
   isDashboardAuthEnabled: () => true,

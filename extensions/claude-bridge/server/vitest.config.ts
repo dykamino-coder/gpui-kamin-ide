@@ -91,7 +91,6 @@ export default defineConfig({
         'src/core/dashboard/**',
         'src/core/stats/**',
         'src/core/sync/**',
-        'src/core/telemetry/**',
         'src/core/test-api/**',
         'src/ui/**',
       ],

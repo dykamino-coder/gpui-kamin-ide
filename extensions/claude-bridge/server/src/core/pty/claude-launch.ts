@@ -241,7 +241,7 @@ async function launchClaude(launch: EngineLaunch): Promise<PtySession> {
     signal?.throwIfAborted()
     debugLog('Creating PTY session', { sessionId, userName, cwd: config.cwd })
 
-    const env = { ...buildEnv(sessionId, userName), ...claudeToolSchemaEnv() }
+    const env = { ...buildEnv(), ...claudeToolSchemaEnv() }
     // Hook relay credential travels in the process environment, never in the
     // rewritten hook command — see HOOK_RELAY_TOKEN_ENV.
     env[HOOK_RELAY_TOKEN_ENV] = mcpToken
