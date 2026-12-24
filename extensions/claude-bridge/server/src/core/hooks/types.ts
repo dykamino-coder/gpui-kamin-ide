@@ -105,7 +105,7 @@ export type HookSource =
   // `client` marks settings uploaded by the client's sync: their commands
   // name programs and files of the client host, not of the container.
   | { kind: 'user'; client?: true }
-  | { kind: 'project'; projectPath: string; client?: true }
+  | { kind: 'project'; projectPath: string; client?: true; allowed?: true }
   | { kind: 'plugin'; pluginId: string; manifestPath: string; client?: true }
   | { kind: 'library'; templateId: string }
   | { kind: 'bridge' } // bridge-emit defaults

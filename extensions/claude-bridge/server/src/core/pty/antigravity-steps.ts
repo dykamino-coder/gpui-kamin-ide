@@ -221,11 +221,6 @@ export function toolArgs(args: unknown): Record<string, unknown> {
   )
 }
 
-/** A tool result's leading "Created At:" / "Completed At:" lines (GENERIC steps). */
-export function withoutStepTimes(content: string): string {
-  return content.replace(/^(?:(?:Created|Completed) At: [^\n]*\n)+/, '')
-}
-
 const KNOWN_EAGER_MCP_SERVERS: readonly string[] = ['bridge_interactive', 'bridge']
 
 /** Normalize an agy tool call into canonical Bridge `tool_use` shape

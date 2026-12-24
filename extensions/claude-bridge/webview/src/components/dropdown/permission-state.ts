@@ -92,7 +92,23 @@ function lastReportedMode(
 export function bridgeToolsTabPermission(
   tab: TabInfo | undefined,
 ): ChatPermissionPolicy {
-  return tab?.workspacePermission ?? DEFAULT_WORKSPACE_PERMISSION;
+  const applied = tab?.workspacePermission ?? DEFAULT_WORKSPACE_PERMISSION;
+  // An old chat nobody chose a permission in sleeps until its first message.
+  // Its tools take the mode its engine starts in: the last one it reported.
+  if (
+    !tab ||
+    tab.permissionSelection ||
+    tab.claudePermissions?.selected ||
+    applied !== DEFAULT_WORKSPACE_PERMISSION
+  )
+    return applied;
+  const info = engineInfo(tab.engine);
+  if (info.modes !== "session") return applied;
+  const last = lastReportedMode(tab.id, info.id, tab.conversationId);
+  // Neither is a choice of Bridge's tools (tab-permission-events.ts).
+  if (last === "plan" || last === "auto") return applied;
+  if (info.workspacePermissionsFollowMode && last === "default") return applied;
+  return workspacePermission(last) ?? applied;
 }
 
 /** Applied Console (CLI) permission policy for the tab. */

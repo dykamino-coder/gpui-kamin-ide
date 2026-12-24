@@ -41,7 +41,7 @@ export function EventChip({ event }: { event: string }): JSX.Element {
 }
 
 export function TypeChip({ type }: { type: string }): JSX.Element {
-  const icons: Record<string, string> = { command: 'fa-terminal', prompt: 'fa-sparkles', agent: 'fa-robot', http: 'fa-globe', mcp_tool: 'fa-plug' }
+  const icons: Record<string, string> = { command: 'fa-terminal', prompt: 'fa-wand-magic-sparkles', agent: 'fa-robot', http: 'fa-globe', mcp_tool: 'fa-plug' }
   return (
     <span style="display:inline-flex;align-items:center;gap:4px;font-size:var(--fs-xs);padding:1px 6px;border-radius:999px;background:var(--tint-muted-medium);color:var(--text-secondary);font-weight:600">
       <i class={`fas ${icons[type] ?? 'fa-cog'}`} /> {type}

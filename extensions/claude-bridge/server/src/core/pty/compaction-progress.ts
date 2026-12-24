@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { PtySession } from '../types/pty'
 import { registeredTimers } from '../utils/registered-timers'
 import { sendToClient } from './session-io'
+import type { CompactionWindow } from '../proxy/compaction-window'
 
 const { clearTimeout, setTimeout } = registeredTimers('core.pty.compaction-progress')
 
@@ -55,6 +56,15 @@ export function endCompaction(session: PtySession, owner?: object): void {
   clearTimeout(progress.timer)
   active.delete(session)
   publish(session, progress.id, false)
+}
+
+/** A compaction the Claude CLI reports itself is shown from its start: the summary's
+ *  first word comes minutes later in a long chat. A /compact of the chat is shown already. */
+export function showReportedCompaction(session: PtySession, reported: CompactionWindow): void {
+  reported.onMain = (open) => {
+    if (!open) endCompaction(session, reported)
+    else if (!active.has(session)) beginCompaction(session, reported)
+  }
 }
 
 export function resendCompaction(session: PtySession): void {

@@ -22,17 +22,20 @@ use kamin_metrics as m;
 use crate::colors::{rgba, tint};
 use crate::toast::{AUTO_DISMISS, ToastKind, ToastOpts};
 
+mod clock;
+
 pub struct ToastView {
     id: u64,
     opts: ToastOpts,
     pub overflow: usize,
     timer: Arc<ToastTimer>,
+    clock: clock::Clock,
     hovered: bool,
     hwnd: isize,
 }
 
 impl ToastView {
-    pub fn new(id: u64, opts: ToastOpts, window: &mut Window, _cx: &mut Context<Self>) -> Self {
+    pub fn new(id: u64, opts: ToastOpts, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let severity = if matches!(opts.kind, ToastKind::Error) {
             "error"
         } else {
@@ -43,11 +46,13 @@ impl ToastView {
             severity,
             AUTO_DISMISS.as_millis() as u32,
         ));
+        let clock = clock::Clock::new(&timer, window, cx);
         Self {
             id,
             opts,
             overflow: 0,
             timer,
+            clock,
             hovered: false,
             hwnd: crate::toast::raw_hwnd(window),
         }
@@ -59,19 +64,16 @@ impl Render for ToastView {
         focus_ring::begin_frame(window, cx);
         self.hovered = crate::toast::cursor_over(self.hwnd);
         self.timer.set_hovered(self.hovered);
-        if !self.timer.persistent() {
-            if self.timer.expired() {
-                let id = self.id;
-                let timer = self.timer.clone();
-                cx.defer(move |cx| {
-                    if timer.expired() {
-                        crate::toast::close(id, cx);
-                    }
-                });
-            } else {
-                crate::web::diag_why::tick("frame-request/toast-card");
-                window.request_animation_frame();
-            }
+        self.clock
+            .update(self.timer.running(), super::toast_timer::PROGRESS_STEP_MS);
+        if self.timer.expired() {
+            let id = self.id;
+            let timer = self.timer.clone();
+            cx.defer(move |cx| {
+                if timer.expired() {
+                    crate::toast::close(id, cx);
+                }
+            });
         }
         let p = kamin_theme::current_palette();
         let accent = self.opts.kind.accent(p);
@@ -228,7 +230,10 @@ impl Render for ToastView {
                         )
                     }),
             )
-            .on_hover(move |hovered, _, _| timer.set_hovered(*hovered))
+            .on_hover(move |hovered, window, _| {
+                timer.set_hovered(*hovered);
+                window.refresh();
+            })
             .focus_ring(&focus_id, CARD_RADIUS, accent)
             .tab_stop(false);
         super::toast_focus::watch(body, focus_id, self.timer.clone()).into_any_element()

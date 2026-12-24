@@ -52,7 +52,7 @@ export function BashToolRender({ input }: { input: BashInput }): JSX.Element {
       <div style="display:flex;gap:6px;margin-top:6px;align-items:center;flex-wrap:wrap">
         <BlockAction icon="fa-copy" label="Copy" onClick={copyCommand} disabled={!command} />
         <BlockAction icon="fa-rotate-right" label="Re-run" onClick={reRun} disabled={!command} title="Send the same command to the active session" />
-        <BlockAction icon="fa-arrow-down-to-line" label="Use as input" onClick={useAsInput} disabled={!command} title="Paste this command into the input bar as a code block" />
+        <BlockAction icon="fa-angles-down" label="Use as input" onClick={useAsInput} disabled={!command} title="Paste this command into the input bar as a code block" />
         <span style="flex:1" />
         {input.timeout !== undefined && (
           <span style="font-size:var(--fs-xs);color:var(--text-muted)">
@@ -132,7 +132,7 @@ export function BashResultRender({ text, isError }: { text: string; isError: boo
       <div style="display:flex;gap:6px;margin-top:4px;align-items:center;flex-wrap:wrap">
         <BlockAction icon="fa-copy" label="Copy output" onClick={copyOutput} disabled={!text} />
         <BlockAction icon="fa-share-nodes" label="Share" onClick={shareAsMarkdown} disabled={!text} title="Copy as markdown for paste into chat / docs" />
-        <BlockAction icon="fa-arrow-down-to-line" label="Use as input" onClick={useOutputAsInput} disabled={!text} title="Paste this output into the input bar (last 2000 chars)" />
+        <BlockAction icon="fa-angles-down" label="Use as input" onClick={useOutputAsInput} disabled={!text} title="Paste this output into the input bar (last 2000 chars)" />
         <span style="flex:1" />
         {totalLines > RESULT_PREVIEW_LINES && (
           <button

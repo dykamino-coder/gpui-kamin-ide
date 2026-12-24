@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { PtySession } from '../types/pty'
-import { CLI_MOD_VERSION, type CliModTransport } from './cli-mod-transport'
+import type { CliModTransport } from './cli-mod-transport'
 import { SessionCliControl } from './session-cli-control'
 import { submitTextToSession, writeInputToSession } from './session-io'
 import { applyDeterministicStatus } from '../hooks/bridge-status-hooks'
@@ -365,9 +365,7 @@ describe('interactive CLI control', () => {
       old.mod.onTurn('previous-turn')
       vi.advanceTimersByTime(15_000)
       expect(old.frames).toEqual([])
-      expect(live.frames.filter((frame) => frame.type === 'session:output')).toEqual([
-        expect.objectContaining({ data: expect.stringContaining(CLI_MOD_VERSION) }),
-      ])
+      expect(live.frames).toEqual([expect.objectContaining({ cliLink: { state: 'never', silentMs: 15_000 } })])
     } finally {
       vi.clearAllTimers()
       vi.useRealTimers()

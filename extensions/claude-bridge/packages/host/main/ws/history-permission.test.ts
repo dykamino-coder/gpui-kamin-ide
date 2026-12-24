@@ -109,6 +109,22 @@ describe('permission of a chat opened from the history', () => {
     expect(opened.connection.getWorkspacePermission()).toBe(policy)
   })
 
+  // Almost every old chat has this record; nobody chose it.
+  it.each([
+    ['default', 'ask', []],
+    ['bypassPermissions', 'bypassPermissions', []],
+    ['plan', 'bypassPermissions', []],
+  ])('a default filed as a choice does not push the engine out of %s', (native, policy, asked) => {
+    const store = history()
+    store.addSavedSession({ conversationId: 'old', cwd: '/w', label: 'Old', folderName: 'w', model: '', lastActivity: '',
+      permissionSelection: { workspace: 'bypassPermissions', engine: 'bypassPermissions', origin: 'default' } })
+    const opened = chat(store, 'old')
+    expect(opened.connection.getPermissionSelection()).toBeUndefined()
+    opened.runs(native)
+    expect(opened.asked()).toEqual(asked)
+    expect(opened.connection.getWorkspacePermission()).toBe(policy)
+  })
+
   it('a choice made before the engine reported its mode wins over it', () => {
     const store = history()
     const opened = chat(store, 'unknown')

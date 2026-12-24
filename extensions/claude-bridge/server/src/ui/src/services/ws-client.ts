@@ -6,7 +6,7 @@ import { WIRE, type WireRefusal } from '@kamin/bridge-contracts/wire-versions'
 import {
   serverHealth,
   healthCheckedAt,
-  serverStats,
+  serverStartedAt,
   isConnected,
   feedWireRefusal,
   terminalSessions,
@@ -15,7 +15,7 @@ import {
   type PtySessionInfo,
 } from '../signals/server'
 import { isCodexAccountEvent } from '../components/dashboard/codex-account-model'
-import type { BridgeEvent, InitData, ExtendedStats, HealthCheck } from '../types'
+import type { BridgeEvent, InitData, HealthCheck } from '../types'
 import { mergeRow, newRow, type SessionRow } from './session-rows'
 
 class DashboardWSClient {
@@ -175,7 +175,7 @@ class DashboardWSClient {
           ptySessions?: PtySessionInfo[]
           healthCheckedAt?: number
         }
-        serverStats.value = d.stats
+        serverStartedAt.value = d.stats?.startedAt ?? null
         if (d.health) {
           serverHealth.value = d.health
           healthCheckedAt.value = d.healthCheckedAt ? new Date(d.healthCheckedAt) : new Date()
@@ -185,9 +185,6 @@ class DashboardWSClient {
         this.onReconnect?.()
         break
       }
-      case 'stats:updated':
-        serverStats.value = msg.data as ExtendedStats
-        break
       case 'health:updated':
         serverHealth.value = msg.data as HealthCheck
         healthCheckedAt.value = new Date()

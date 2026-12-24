@@ -34,9 +34,9 @@ export class TabPermissions implements StartFields {
   permissionResetNotice = false
   restoredWorkspacePermission = false
   /** An existing chat whose permission this client does not know: its engine's
-   *  reported mode is the chat's, never the default of a new chat. Older clients
-   *  filed that default for every chat, without a choice beside it: it says
-   *  nothing about the chat. A stricter filed value is kept. */
+   *  reported mode is the chat's, never the default of a new chat. That default
+   *  was filed for every chat, alone or as a choice nobody made: it says nothing
+   *  about the chat. A stricter filed value is kept. */
   followsEngine = false
   appliedPermissionChoice: string | undefined
   permissionRetryReason: string | undefined
@@ -62,8 +62,10 @@ export class TabPermissions implements StartFields {
       this.permissionChoice = { workspace: DEFAULT_WORKSPACE_PERMISSION, engine: DEFAULT_WORKSPACE_PERMISSION, origin: 'default' }
       this.permissionResetNotice = effectiveBeforeReset !== DEFAULT_WORKSPACE_PERMISSION
     }
-    this.followsEngine = resumed && !this.permissionChoice &&
-      (restoredPermission === undefined || restoredPermission === DEFAULT_WORKSPACE_PERMISSION)
+    const filed = this.permissionChoice
+    this.followsEngine = resumed && (filed ? filed.origin === 'default' && !filed.beforePlan && !this.permissionResetNotice && filed.workspace === DEFAULT_WORKSPACE_PERMISSION
+      : restoredPermission === undefined || restoredPermission === DEFAULT_WORKSPACE_PERMISSION)
+    if (this.followsEngine) this.permissionChoice = undefined
     if (!this.permissionChoice && restoredPermission === undefined && !resumed)
       this.permissionChoice = { workspace: DEFAULT_WORKSPACE_PERMISSION, engine: DEFAULT_WORKSPACE_PERMISSION, origin: 'default' }
     if (this.permissionChoice) this.permissionMode = this.permissionChoice.workspace

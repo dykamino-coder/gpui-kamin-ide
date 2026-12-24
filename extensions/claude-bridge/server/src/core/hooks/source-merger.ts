@@ -6,6 +6,7 @@
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
+import { syncedSource } from './synced-source'
 import type { HookSettings, HookEvent, HookMatcher, HookSource } from './types'
 
 interface MergedHooks {
@@ -174,11 +175,11 @@ export function mergeAllHooks(
 
   appendClientSettings(merged, sourceByMatcher, userCwd, syncedSettingsFiles)
 
-  // ── 2. project (<cwd>/.claude/settings.json) ───────────────
+  // ── 2. project (<cwd>/.claude/settings.json, settings.local.json) ──
   if (userCwd) {
-    const projectFile = path.join(userCwd, '.claude', 'settings.json')
-    const projectHooks = readJsonHooks(projectFile)
-    if (projectHooks) {
+    for (const file of ['settings.json', 'settings.local.json']) {
+      const projectHooks = readJsonHooks(path.join(userCwd, '.claude', file))
+      if (!projectHooks) continue
       pushAll(merged, projectHooks)
       for (const matchers of Object.values(projectHooks)) {
         if (Array.isArray(matchers))
@@ -221,8 +222,7 @@ function appendClientSettings(
     const hooks = readJsonHooks(file, strict)
     if (!hooks) continue
     pushAll(merged, hooks)
-    const source: HookSource =
-      index === 0 || !userCwd ? { kind: 'user', client: true } : { kind: 'project', projectPath: userCwd, client: true }
+    const source = syncedSource(file, index === 0 ? undefined : userCwd)
     for (const matchers of Object.values(hooks)) {
       if (Array.isArray(matchers)) for (const m of matchers) sourceByMatcher.set(m, source)
     }

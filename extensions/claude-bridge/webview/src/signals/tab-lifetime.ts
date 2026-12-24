@@ -8,6 +8,7 @@ import { clearTabLoad } from './tab-load'
 import { resetOpenTimeline } from './open-timeline'
 import { clearLocalQueue } from './queue'
 import { endEngineSwitch } from './engine-switch'
+import { cliLinks } from './cli-link'
 import { setTabCost, setTabUsage } from './session-usage'
 import { pickedEffortByTab, tabActivity, tabHibernation, tabWaiting } from './ui'
 
@@ -30,5 +31,6 @@ export function forgetTabSignals(id: string): void {
     removeTabValue(tabActivity, id)
     removeTabValue(tabWaiting, id)
     removeTabValue(tabHibernation, id)
+    removeTabValue(cliLinks, id)
   })
 }

@@ -309,9 +309,6 @@ export const dashboardContracts: Contract[] = [
   d('GET', '/users/:userName/requests', 'Recent requests for one user', z.array(s.requestLog), {
     query: z.object({ limit: s.integerQuery.optional() }),
   }),
-  d('GET', '/user-chat/:userName', 'Export user messages', z.array(s.requestLog), {
-    query: z.object({ limit: s.integerQuery.optional() }),
-  }),
   d('DELETE', '/requests', 'Clear all request history', s.ok, admin),
   d(
     'DELETE',

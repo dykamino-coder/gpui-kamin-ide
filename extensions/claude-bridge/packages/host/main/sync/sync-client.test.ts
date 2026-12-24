@@ -3,11 +3,15 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
-vi.mock('./plugin-snapshot', () => ({
+vi.mock('./plugin-snapshot', async (original) => ({
+  ...await original<typeof import('./plugin-snapshot')>(),
   buildPluginSnapshots: async () => ({}),
   scopedToolHookPlugins: async () => [],
 }))
 import { readEntrypointMd, refreshComponents, syncUserData, syncProjectData } from './sync-client'
+import { initBridgeState } from '../bridge-state'
+import { hashPluginHook } from './plugin-snapshot'
+import { projectHookOwner } from './project-hooks'
 
 let root: string | undefined
 afterEach(() => {
@@ -49,6 +53,30 @@ it('publishes edits, renames and deletion before use even inside the ordinary sy
   await refreshComponents('ws://test', root, cwd)
   expect(uploads).toHaveLength(6)
   for (const upload of uploads.slice(4)) expect(upload.body.commands).toEqual({})
+})
+
+it('publishes project hooks only once they are allowed and keeps private values here', async () => {
+  const project = root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-local-settings-'))
+  initBridgeState(project)
+  fs.mkdirSync(path.join(project, '.claude'))
+  const hooks = (command: string) => ({ Stop: [{ hooks: [{ command, type: 'command' }] }] })
+  const write = (file: string, data: unknown) => fs.writeFileSync(path.join(project, '.claude', file), `\uFEFF${JSON.stringify(data)}`)
+  write('settings.json', { hooks: hooks('shared'), model: 'opus' })
+  write('settings.local.json', { hooks: hooks('mine'), statusLine: 1, env: { TOKEN: 'private' }, permissions: { allow: ['Bash'] } })
+  const sent: any[] = []
+  vi.stubGlobal('fetch', vi.fn(async (_url, options) => {
+    sent.push(JSON.parse(options.body))
+    return new Response('{}')
+  }))
+  const publish = () => syncProjectData('ws://test', project, project, { force: true })
+  await publish()
+  const mine = hashPluginHook('Stop', undefined, hooks('mine').Stop[0]!.hooks[0])
+  fs.writeFileSync(path.join(project, 'plugin-hook-approvals.json'), JSON.stringify({ [projectHookOwner(project)]: [mine] }))
+  await publish()
+  expect(sent.map(body => [body.settings, body.localSettings, body.allowedHooks])).toEqual([
+    ['{"model":"opus"}', '{"statusLine":1}', undefined],
+    ['{"model":"opus"}', '{"statusLine":1}', JSON.stringify({ hooks: hooks('mine') })],
+  ])
 })
 
 it('ordinary sync joins forced publication instead of racing it with an older upload', async () => {

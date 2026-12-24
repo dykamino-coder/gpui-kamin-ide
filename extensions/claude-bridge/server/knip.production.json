@@ -1,6 +1,6 @@
 {
   "$schema": "https://unpkg.com/knip@5/schema.json",
-  "entry": ["bin/*.ts", "src/cli-mod/hooks/*.js", "src/ui/src/main.tsx"],
+  "entry": ["bin/*.ts", "src/core/project-sessions/regex-worker.ts", "src/cli-mod/hooks/*.js", "src/ui/src/main.tsx"],
   "project": [
     "src/**/*.{ts,tsx,mts,js,mjs}",
     "bin/**/*.ts",

@@ -17,7 +17,7 @@ vi.mock('../../stats/database/aggregates', () => ({ getUserTimeSeries: vi.fn() }
 vi.mock('../../stats/database/crud', () => ({
   clearAll: vi.fn(),
   clearTelemetryForUser: vi.fn(),
-  deleteRequestsByFilter: vi.fn(),
+  deleteUserRequests: vi.fn(),
 }))
 vi.mock('../../pty/session-manager', () => ({ getAllSessions: () => [] }))
 vi.mock('../../auth/dashboard-auth', () => ({

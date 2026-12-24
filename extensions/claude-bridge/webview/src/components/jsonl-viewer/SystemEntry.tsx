@@ -214,13 +214,15 @@ export function SystemEntry({ entry }: { entry: JsonlEntryData }): JSX.Element |
   return (
     <div class="jsonl-entry jsonl-entry-system">
       <div class="entry-role">
-        <i class="fas fa-gear" style="font-size:10px;color:var(--text-disabled)" aria-hidden="true" />
+        {entry.level === 'warning'
+          ? <i class="fas fa-triangle-exclamation" style="font-size:10px;color:var(--accent-yellow)" role="img" aria-label="Warning" />
+          : <i class="fas fa-gear" style="font-size:10px;color:var(--text-disabled)" aria-hidden="true" />}
         {' '}
         {entry.timestamp && <JsonlTimestamp timestamp={entry.timestamp} />}
       </div>
       {hasCliXmlTags(content)
         ? <CliXmlContent text={content} />
-        : <div class="entry-text" style="color:var(--text-muted)">{content}</div>
+        : <div class="entry-text" style={{ color: entry.level === 'warning' ? 'var(--text-secondary)' : 'var(--text-muted)' }}>{content}</div>
       }
     </div>
   )

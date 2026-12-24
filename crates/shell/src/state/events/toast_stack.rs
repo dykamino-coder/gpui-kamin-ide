@@ -11,7 +11,7 @@ impl RootView {
     /// Показать тост (повторный id заменяет карточку).
     pub(crate) fn push_toast(&mut self, t: Toast) {
         // Общий таймер приостанавливается на hover/focus; ошибки постоянны.
-        // Фоновая проверка шлёт ExpireToast, UI повторно проверяет таймер:
+        // Общий планировщик шлёт ExpireToast, UI повторно проверяет таймер:
         // наведение после постановки события в очередь отменяет истечение.
         self.record_toast(&t);
         let timer = std::sync::Arc::new(crate::ui::toasts::ToastTimer::new(
@@ -22,23 +22,14 @@ impl RootView {
         if !timer.persistent() {
             let tx = self.tx.clone();
             let id = t.id.clone();
-            let tm = timer.clone();
-            std::thread::spawn(move || {
-                use std::sync::atomic::Ordering;
-                loop {
-                    std::thread::sleep(std::time::Duration::from_millis(100));
-                    if tm.closing.load(Ordering::Relaxed) {
-                        break;
-                    }
-                    if tm.expired() {
-                        let _ = tx.try_send(ShellEvent::ExpireToast(id.clone(), tm.clone()));
-                    }
-                }
+            timer.arm(move |timer| {
+                let _ = tx.try_send(ShellEvent::ExpireToast(id.clone(), timer));
             });
         }
         if let Some(old) = self.toast_timers.insert(t.id.clone(), timer) {
             old.closing
                 .store(true, std::sync::atomic::Ordering::Relaxed);
+            old.cancel_expiry();
         }
         self.toasts.retain(|x| x.id != t.id);
         self.toasts.push(t);
@@ -63,6 +54,7 @@ impl RootView {
     pub(crate) fn dismiss_toast(&mut self, id: String) {
         if let Some(tm) = self.toast_timers.get(&id) {
             if !tm.closing.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                tm.cancel_expiry();
                 let tx = self.tx.clone();
                 let timer = tm.clone();
                 std::thread::spawn(move || {

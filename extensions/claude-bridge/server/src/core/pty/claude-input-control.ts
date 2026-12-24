@@ -1,3 +1,4 @@
+import { showReportedCompaction } from './compaction-progress'
 import type { PtySession } from '../types/pty'
 import type { CliModTransport } from './cli-mod-transport'
 import { claudeInputGrammar } from './claude-input-grammar'
@@ -13,6 +14,7 @@ export function attachClaudeInputControl(session: PtySession, cliMod: CliModTran
   const inputScreen = new TerminalInputScreen(claudeInputGrammar, chunkStats(session))
   const control = new SessionCliControl(session, cliMod, () => publishClaudePermissions(session), { inputScreen })
   attachClaudeModeControl(session, inputScreen, pty)
+  if (cliMod) showReportedCompaction(session, cliMod.compaction)
   pty.onData((data) => {
     inputScreen.resize(pty.cols, pty.rows)
     inputScreen.output(data)

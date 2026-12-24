@@ -8,7 +8,7 @@ import { WIRE, agreeWire } from '@kamin/bridge-contracts/wire-versions'
 vi.mock('../signals/server', () => ({
   serverHealth: { value: null },
   healthCheckedAt: { value: null },
-  serverStats: { value: null },
+  serverStartedAt: { value: null },
   isConnected: { value: false },
   feedWireRefusal: { value: null },
   terminalSessions: { value: 0 },

@@ -220,6 +220,18 @@ describe('conversation digest', { timeout: 30_000 }, () => {
     expect(new Set(hours.map((h) => h.hour)).size).toBe(hours.length)
   })
 
+  it('keeps an hour whole when a long call that began before it ends after others', async () => {
+    const at = (time: string, n: number) => ({
+      type: 'user',
+      uuid: `u-${n}`,
+      timestamp: `2026-12-01T${time}Z`,
+      message: { content: 'x' },
+    })
+    fs.writeFileSync(file, lines([at('10:59:58', 0), at('11:00:01', 1), at('10:59:59', 2), at('11:20:00', 3)]))
+    const d = (await digestOf(file))!
+    expect([...d.periods, d.period!].map((p) => p.hour)).toEqual(['2026-12-01T10', '2026-12-01T11'])
+  })
+
   it('the note points at the line the verbatim history starts on', async () => {
     fs.writeFileSync(file, lines(entries(3000)))
     const h = (await handoffFromLog(file, source))!

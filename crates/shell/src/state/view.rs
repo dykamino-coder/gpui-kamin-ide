@@ -7,14 +7,10 @@
 use crate::colors::rgba;
 use crate::events::EdEvent;
 use crate::host_link::ShellEvent;
-use crate::state::consts::UI_FONT;
+use crate::state::consts::ui_font;
 use crate::state::model::RootView;
 use gpui::prelude::*;
-use gpui::{
-    AnyElement, Context, Font, FontFeatures, FontStyle, FontWeight, IntoElement, Render, Window,
-    div,
-};
-use std::sync::Arc;
+use gpui::{AnyElement, Context, IntoElement, Render, Window, div};
 
 impl Render for RootView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -204,14 +200,7 @@ impl Render for RootView {
             .flex()
             .flex_col()
             .size_full()
-            .font(Font {
-                family: UI_FONT.into(),
-                features: FontFeatures(Arc::new(vec![("tnum".into(), 1)])),
-                fallbacks: None,
-                weight: FontWeight::NORMAL,
-                style: FontStyle::Normal,
-                stretch: gpui::FontStretch::Normal,
-            })
+            .font(ui_font())
             .text_color(rgba(p.text_primary))
             // Браузерный `line-height: normal` для Bricolage = 1.169 (замер в
             // оригинале: 13px → 15.2px строка). gpui по умолчанию 1.618 —

@@ -45,6 +45,23 @@ it('allowlists keys and enum values and pseudonymizes even hostile session IDs',
   expect(rows[0]).not.toHaveProperty('idleMs')
   expect(content).not.toMatch(/private-|fake-secret|Bearer/)
 })
+it('keeps the checked facts of the CLI connection and nothing else', () => {
+  lifecycleLog('cli_mod_lost', { sessionId: 's', silentMs: 3001, cliState: 'T' })
+  lifecycleLog('cli_mod_not_loaded', { modSkip: 'version', cliVersion: '2.1.312', requiredVersion: '2.1.354' })
+  lifecycleLog('cli_mod_not_loaded', {
+    modSkip: 'private-skip' as never,
+    cliVersion: 'private-version',
+    cliState: 'private',
+  })
+  const content = fs.readFileSync(path.join(directory, 'lifecycle.jsonl'), 'utf8')
+  const rows = content
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line))
+  expect(rows[0]).toMatchObject({ event: 'cli_mod_lost', silentMs: 3001, cliState: 'T' })
+  expect(rows[1]).toMatchObject({ modSkip: 'version', cliVersion: '2.1.312', requiredVersion: '2.1.354' })
+  expect(content).not.toContain('private')
+})
 it('rotates complete records and bounds retained disk across fresh logger imports', async () => {
   // Pre-fill each generation to force real rename/retirement, not a policy mock.
   const file = path.join(directory, 'lifecycle.jsonl')

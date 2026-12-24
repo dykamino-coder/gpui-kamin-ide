@@ -130,12 +130,16 @@ pub(super) fn toast_card(
 
     if let Some(tm) = timer {
         let tm_h = tm.clone();
-        card = card.on_hover(move |hovering, _, _| {
+        card = card.on_hover(move |hovering, window, _| {
             tm_h.set_hovered(*hovering);
+            window.refresh();
         });
         if !tm.persistent() && !closing {
-            let tm_bar = tm.clone();
+            if tm.running() {
+                crate::ui::anim_tick::step(crate::ui::toast_timer::PROGRESS_STEP_MS.into());
+            }
             let life = t.life_ms();
+            let active = tm.active_ms().min(life) as f32;
             card = card.child(
                 div()
                     .absolute()
@@ -148,15 +152,7 @@ pub(super) fn toast_card(
                             .h_full()
                             .rounded(px(1.0))
                             .bg(tint(severity_color(&t.severity, p), 0.55))
-                            .with_animation(
-                                SharedString::from(format!("toast-bar-{}", t.id)),
-                                Animation::new(Duration::from_secs(1)).repeat(),
-                                move |d, _| {
-                                    crate::web::diag_why::tick("animation/toast-bar");
-                                    let active = tm_bar.active_ms().min(life) as f32;
-                                    d.w(relative(1.0 - active / life as f32))
-                                },
-                            ),
+                            .w(relative(1.0 - active / life as f32)),
                     ),
             );
         }

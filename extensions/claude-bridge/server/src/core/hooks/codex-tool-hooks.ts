@@ -6,6 +6,7 @@ import fs from 'node:fs'
 import { withSyncSnapshotLock } from '../sync/lock'
 import { getProjectSyncDir, getUserSyncDir, syncTurnedOff } from '../sync/storage'
 import { INTERACTIVE_TOOLS } from '../pty/interactive-tools'
+import { projectSettingsFiles } from '../pty/user-config-snapshot'
 import { record } from '../pty/mcp-modern'
 import type { PtySession } from '../types/pty'
 import { mergeClientHooks, unavailableHooks } from './source-merger'
@@ -13,6 +14,7 @@ import { removeSessionHooks, registerSessionHooks, listSession, registeredBy } f
 import { dispatchHook } from './dispatcher'
 import { hookBlockedReason, hookCapability, selectEngineHooks, TOOL_HOOK_EVENTS } from './hook-capabilities'
 import { queueHookNotices, flushHookNotices } from './hook-notices'
+import { noticeStoppedCall } from './stopped-call-notice'
 import { BRIDGE_TOOL_PREFIX, matcherAccepts, matcherForCli } from './tool-names'
 import { relayCondition } from './hook-condition'
 import type { HookInputPayload, RegisteredHook } from './types'
@@ -39,7 +41,7 @@ export function registerCodexToolHooks(session: PtySession, incomingProtocol?: n
   const user = getUserSyncDir(session.bearerHash)
   const settings = [path.join(user, 'settings.json')]
   const scope = session.cwd ? getProjectSyncDir(session.bearerHash, session.cwd) : user
-  if (session.cwd) settings.push(path.join(scope, 'settings.json'))
+  if (session.cwd) settings.push(...projectSettingsFiles(scope))
   const scopedPlugins = path.join(scope, 'codex-tool-hooks.json')
   let merged
   try {
@@ -167,8 +169,10 @@ export function codexToolCall(session: PtySession, tool: string, input: Record<s
           const decision = parseHookDecision(event, result)
           if (snapshots.get(session) !== signature)
             reason = 'hook configuration changed during execution; retry the call'
-          else if (decision.failed) reason = decision.failed
-          else if (decision.verdict === 'deny')
+          else if (decision.failed) {
+            reason = decision.failed
+            noticeStoppedCall(session, h, result)
+          } else if (decision.verdict === 'deny')
             reason = decision.reason ? `blocked by the hook: ${decision.reason}` : 'blocked by the hook'
           else {
             if (event === 'PreToolUse' && decision.updatedInput) current = decision.updatedInput

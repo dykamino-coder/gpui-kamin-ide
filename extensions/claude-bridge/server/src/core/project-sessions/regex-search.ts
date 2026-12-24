@@ -10,6 +10,9 @@ import type { Found } from './search-snippets'
 /** Time one entry may take. A linear pattern needs milliseconds for the largest. */
 const ENTRY_MS = 2000
 
+/** The built server has the thread's file beside it as JavaScript (build.mjs). */
+const THREAD = import.meta.url.endsWith('.ts') ? 'regex-worker.ts' : 'regex-worker.mjs'
+
 export class SlowPattern extends Error {}
 
 export class RegexSearch implements AsyncDisposable {
@@ -41,9 +44,9 @@ export class RegexSearch implements AsyncDisposable {
   }
 
   private async start(): Promise<Worker> {
-    // The thread's file is plain TypeScript that Node runs itself: without the
+    // In a checkout the file is plain TypeScript that Node runs itself: without the
     // server's own loader flags it starts several times faster.
-    const worker = new Worker(new URL('./regex-worker.ts', import.meta.url), {
+    const worker = new Worker(new URL(THREAD, import.meta.url), {
       workerData: { pattern: this.pattern, context: this.context },
       execArgv: [],
     })
