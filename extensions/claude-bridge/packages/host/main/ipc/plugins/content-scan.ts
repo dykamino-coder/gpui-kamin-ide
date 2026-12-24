@@ -3,7 +3,6 @@ import { hookGroups, hookSummary, pluginMetadata } from './plugin-metadata'
 export type { PluginContentCounts, PluginContents as PluginContentList } from '@kamin/bridge-contracts/plugin-contents'
 import path from 'path'
 import fs from 'fs'
-import os from 'os'
 import { extractFrontmatter, parseFrontmatter } from '../../plugin-helpers'
 import { installedPluginsFile } from '../../plugins/installed'
 import { findMarketplaceFile, hasPluginManifest } from '../../plugins/manifest-file'
@@ -14,14 +13,14 @@ import { readPluginJson } from '../../plugins/json-file'
  *  Counts top-level only (matches Claude Code CLI's scan behaviour). If a
  *  "plugin" ships `.claude-plugin/marketplace.json` instead of plugin.json,
  *  it's a broken install — a marketplace packaged as a plugin. CLI ignores
- *  it, so we report 0. */
+ *  it, so we report 0. `declared`: the plugin's marketplace entry, or null when it has none. */
 export function countPluginContents(
   pluginDir: string,
-  { marketplaceRoot, name = '', marketplace = '' }: { marketplaceRoot?: string; name?: string; marketplace?: string } = {},
+  { marketplaceRoot, declared }: { marketplaceRoot?: string; declared?: { lspServers?: unknown } | null } = {},
 ): PluginContentCounts {
   const counts: PluginContentCounts = { commands: 0, agents: 0, skills: 0, lspServers: 0, mcpServers: 0, hooks: 0 }
   if (!pluginDir || !fs.existsSync(pluginDir)) {
-    counts.lspServers = countPluginLspServers(name, marketplace, '', undefined)
+    counts.lspServers = countPluginLspServers(declared, '', undefined)
     return counts
   }
   try {
@@ -118,7 +117,7 @@ export function countPluginContents(
     counts.mcpServers = servers.length
     for (const group of hookGroups(hooks)) counts.hooks += group.handlers.length
     const spec = primary || typeof m?.lspServers === 'object' ? m?.lspServers : undefined
-    counts.lspServers = countPluginLspServers(name, marketplace, pluginDir, spec)
+    counts.lspServers = countPluginLspServers(declared, pluginDir, spec)
     try {
       if (m) {
         const addPaths = (field: unknown): string[] => {
@@ -150,7 +149,7 @@ export function countPluginContents(
 }
 
 /** LSP server count — .lsp.json / plugin.json:lspServers / marketplace fallback. */
-function countPluginLspServers(pluginName: string, marketplace: string, pluginDir: string, spec: unknown): number {
+function countPluginLspServers(entry: { lspServers?: unknown } | null | undefined, pluginDir: string, spec: unknown): number {
   if (pluginDir && fs.existsSync(pluginDir)) {
     const lspJson = path.join(pluginDir, '.lsp.json')
     const data = readPluginJson(lspJson)
@@ -162,13 +161,9 @@ function countPluginLspServers(pluginName: string, marketplace: string, pluginDi
       if (lsp && typeof lsp === 'object' && !Array.isArray(lsp)) return Object.keys(lsp).length
     }
   }
-  if (marketplace) {
-    const mkt = readPluginJson(findMarketplaceFile(path.join(os.homedir(), '.claude', 'plugins', 'marketplaces', marketplace)))
-    const declared = Array.isArray(mkt?.plugins) ? mkt.plugins.find((p: any) => p?.name === pluginName)?.lspServers : undefined
-    if (Array.isArray(declared)) return declared.length
-    if (declared && typeof declared === 'object') return Object.keys(declared).length
-  }
-  return 0
+  const declared = entry?.lspServers
+  if (Array.isArray(declared)) return declared.length
+  return declared && typeof declared === 'object' ? Object.keys(declared).length : 0
 }
 
 /** List the names of skills/agents/commands shipped by a plugin directory.
