@@ -109,6 +109,8 @@ export async function fixture(client = false, extra: Partial<PtySession> = {}) {
     },
     tick: () => tick(),
     turn: (turnId: string) => hooks.get('turn.start')!(engine, { turnId }, () => {}),
+    run: (name: string, event: object, next: () => unknown = () => {}) =>
+      hooks.get(name)!(engine, event, next as () => void),
     dialog: (value: boolean) => {
       dialog = value
     },
