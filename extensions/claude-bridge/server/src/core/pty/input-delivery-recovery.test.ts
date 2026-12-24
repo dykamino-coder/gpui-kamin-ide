@@ -38,3 +38,23 @@ it.each([false, true])('replays a completed receipt without submitting again, re
   expect(state.acks).toEqual(original)
   expect(sdk.prompt.submit).toHaveBeenCalledOnce()
 })
+
+it('repeats to a waiting message what the CLI does: the compaction too', async () => {
+  let now = 0
+  const state = {
+    turnId: 'turn',
+    compacting: true,
+    acks: [],
+    inputEvents: [] as Array<{ reason?: string }>,
+    inputObservations: [] as Array<{ state: string }>,
+  }
+  const delivery = createInputDelivery()
+  const sdk = { clock: { now: async () => now }, prompt: { fill: async () => ({ isFilled: true }), submit: vi.fn() } }
+  enqueueInput(delivery, { id: 1, kind: 'submit', text: 'next' }, state)
+  for (; now < 3000; now += 1000) await advanceInput(sdk, delivery, state)
+  state.compacting = false
+  await advanceInput(sdk, delivery, state)
+  expect(state.inputObservations.map((seen) => seen.state)).toEqual(['compacting', 'turn'])
+  expect(state.inputEvents.map((event) => event.reason)).toEqual(['compacting', 'compacting', 'compacting', 'turn'])
+  expect(sdk.prompt.submit).not.toHaveBeenCalled()
+})

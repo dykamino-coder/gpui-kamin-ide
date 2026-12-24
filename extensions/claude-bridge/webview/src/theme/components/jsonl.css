@@ -210,7 +210,6 @@
 @keyframes ocb-token-focus {
   to { opacity: 1; filter: blur(0); }
 }
-.stream-stable { display: inline; }
 .block-tool-use.streaming .tool-summary {
   color: var(--text-muted);
 }

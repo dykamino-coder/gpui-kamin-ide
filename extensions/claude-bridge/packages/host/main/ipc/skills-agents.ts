@@ -56,7 +56,8 @@ export function registerSkillsAgentsIPC(ctx: SkillsAgentsContext): void {
     // Conversation help always scans this conversation, without the settings cache.
     if (tabId !== undefined) {
       const tab = ctx.getTabManager()?.getTab(tabId)
-      if (!tab) throw new Error('Conversation is no longer available.')
+      // The page may ask while the chat is closing; nobody is left to read a failure.
+      if (!tab) return []
       return scanSkills(tab.config.cwd ?? null)
     }
     const cwd = ctx.getUserCwd()

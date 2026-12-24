@@ -83,6 +83,6 @@ describe('turn cut by a compaction', () => {
     const split = folds(foldTurnSteps(rows, { working: false }).rows)
     expect(split).toHaveLength(1)
     expect(split[0]!._turnSteps).toMatchObject({ startMs: Date.parse(at(110)), endMs: Date.parse(at(170)) })
-    expect(split[0]!._stepEntries.map(row => row.uuid)).toEqual(['cb', 'sum', 'tool-group-a', 'edit', 'tool-group-b'])
+    expect(split[0]!._stepEntries.map(row => row.uuid)).toEqual(['sum', 'tool-group-a', 'edit', 'tool-group-b'])
   })
 })

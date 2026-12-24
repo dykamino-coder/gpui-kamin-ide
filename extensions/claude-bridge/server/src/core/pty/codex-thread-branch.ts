@@ -5,32 +5,16 @@
 // chat shows the same history and keeps the same mode, model and context.
 import fs from 'node:fs'
 import path from 'node:path'
+import { mapJournal } from './journal-rewrite'
 
-/** The transcript of `to`: every row of `from`'s, re-addressed to `to`. */
-export function copyThreadTranscript(transcript: string, from: string, to: string): string {
-  const target = path.join(path.dirname(transcript), `${to}.jsonl`)
-  let text = ''
-  try {
-    text = fs.readFileSync(transcript, 'utf8')
-  } catch {
-    // No rows yet: the branch starts empty, as the thread does.
-  }
-  const rows = text
-    .split('\n')
-    .filter(Boolean)
-    .map((line) => {
-      try {
-        const row = JSON.parse(line) as Record<string, unknown>
-        return JSON.stringify(row.sessionId === from ? { ...row, sessionId: to } : row)
-      } catch {
-        return line
-      }
-    })
-  fs.mkdirSync(path.dirname(target), { recursive: true })
-  fs.writeFileSync(target, rows.length ? `${rows.join('\n')}\n` : '', { mode: 0o600 })
-  return target
+/** The transcript of `to`: every row of `from`'s, re-addressed to `to`. No rows
+ *  yet: the branch starts empty, as the thread does. */
+export async function copyThreadTranscript(transcript: string, from: string, to: string): Promise<void> {
+  await fs.promises.mkdir(path.dirname(transcript), { recursive: true })
+  await mapJournal<{ sessionId: string }>(transcript, path.join(path.dirname(transcript), `${to}.jsonl`), (row) =>
+    row.sessionId === from ? { ...row, sessionId: to } : row,
+  )
 }
-
 /** The choice record of `to` (mode, model, delivered context) as `from`'s. */
 export function copyChoiceRecord(file: (threadId: string) => string, from: string, to: string): void {
   try {

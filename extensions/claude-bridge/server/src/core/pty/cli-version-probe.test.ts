@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { CLI_VERSION_PROBE_TTL_MS, probeCliVersion } from './cli-mod-transport'
+import { CLI_VERSION_PROBE_TTL_MS, probeCliVersion } from './cli-version-probe'
 
 const node = (out: string) => ({
   command: process.execPath,

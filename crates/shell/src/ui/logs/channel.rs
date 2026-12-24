@@ -13,6 +13,9 @@ use kamin_metrics as m;
 use kamin_theme::Palette;
 use smol::channel::Sender;
 
+/// The panel shows the end of a channel; the copy button gives all of it.
+const MAX_LINES: usize = 400;
+
 pub(crate) fn channel_body(
     output: &OutputChannels,
     filter: Option<(&Entity<InputState>, String)>,
@@ -46,7 +49,9 @@ pub(crate) fn channel_body(
                     has_buffer,
                     p,
                     move |cx| {
-                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy_text.clone()));
+                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(
+                            copy_text.to_string(),
+                        ));
                     },
                 ))
                 .child(tool_btn(
@@ -80,20 +85,20 @@ pub(crate) fn channel_body(
             .line_height(px(m::FS_XS * 1.3))
             .text_color(rgba(p.text_primary));
         let ftext = filter.as_ref().map(|(_, f)| f.as_str()).unwrap_or("");
-        let lines: Vec<&str> = c.buffer.lines().filter(|l| matches(l, ftext)).collect();
-        let start = lines.len().saturating_sub(400);
+        // From the end: a frame does not read the whole buffer for its last lines.
+        let mut lines: Vec<&str> = (c.buffer.lines().rev())
+            .filter(|line| matches(line, ftext))
+            .take(MAX_LINES)
+            .collect();
+        lines.reverse();
         // Пустой буфер оригинал НЕ подписывает — `<pre>` просто пуст
         // (`LogsPanel.tsx:96`); подставной текст был отсебятиной
-        for line in &lines[start..] {
+        for line in lines {
             // `white-space: pre-wrap; word-break: break-word`
             // (`LogsPanel.module.css:109-110`): длинная строка ПЕРЕНОСИТСЯ, а
             // не уезжает в горизонтальный скролл. По умолчанию gpui не
             // переносит — включаем явно
-            body = body.child(
-                div()
-                    .w_full()
-                    .child(SharedString::from((*line).to_string())),
-            );
+            body = body.child(div().w_full().child(SharedString::from(line.to_string())));
         }
         // `stickToBottom` (`LogsPanel.tsx:51-70`): пока пользователь у дна
         // (зазор ≤ 6 px), прирост буфера тянет вьюпорт вниз

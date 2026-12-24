@@ -39,8 +39,10 @@ spinner" class is one of these copies diverging from (1) (§10).
   replay (changes on every replay and restart). Live-tail records carry
   `_pos`/`_posEnd` too (`jsonl-tail.ts`), no `_ord`; servers before that sent them untagged.
 - **Host cache.** Every batch goes into `cachedJsonlEntries` (dedup key
-  `_pos ?? uuid`; rows with neither are always appended), capped by
-  `trimJsonlCache`. `requestJsonlReplay` from the webview never reaches the
+  `_pos ?? uuid`; rows with neither are always appended). Limits are in
+  `chat-history-memory.ts`: 16 MB and 20 000 rows per chat, 64 MB for all chats,
+  the chat heard from least recently first. Rows go only after the mirror has
+  them; during a replay none goes by size. `requestJsonlReplay` from the webview never reaches the
   server: the host re-sends its newest 4 500 cached rows in 150-row IPC chunks,
   then status, tree and the cached streaming stub.
 - **Older pages.** `loadOlderPage(beforePos)` → server `readHistoryPage`
@@ -115,12 +117,18 @@ spinner" class is one of these copies diverging from (1) (§10).
 - `compact_boundary` (parentUuid null, `logicalParentUuid`) starts a segment.
   `compactSegments` splits the resident store at boundaries; the latest segment
   is shown by default; older resident segments are selectable.
+- The segment index (`jsonl:status`, `jsonl:boundaries-result`) also carries what
+  Agents, Todos and Plan show of rows no page holds any more: `agentRows`,
+  `childAgents` and `lists` (`packages/contracts/task-history-index.ts`). A
+  panel applies its own rows from `lists.end` on top. Each field is sent when it
+  changed; the host and the page keep the last one.
 - An out-of-window segment is loaded from the mirror by `replaceWindowWithSegment`
   with `setArchivedView(tab, ts)`. While archived, live rows and stream snapshots
   are buffered (capped) and replayed into the live window on return to Current.
 - `compacted` status clears the store (`clearJsonlEntries`) and owes a refill.
 - The CLI's own summary request (manual `/compact` and auto-compact) is
-  recognised by the server MITM at its system prompt
+  recognised by the server MITM in the request: its last message or, for a
+  separate request, its system prompt
   (`server/src/core/proxy/compaction-request.ts`). Clients get only a
   contentless `__compaction` marker. The chat shows "Compacting
   conversation…", as the CLI TUI does, never the `<analysis>` summary text

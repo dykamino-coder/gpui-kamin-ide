@@ -1,4 +1,5 @@
-// Open user-clicked text links in the native editor of the current chat.
+// Open user-clicked text links in the native editor of the current chat. A model
+// names a file by its full path or, as Markdown does, from the project's root.
 import { realpath, stat } from 'node:fs/promises'
 import path from 'node:path'
 
@@ -15,7 +16,8 @@ export function parseWorkspaceLocation(destination: string) {
   }
   const line = Number(match[2] ?? match[4] ?? 1)
   const column = Number(match[3] ?? match[5] ?? 1)
-  if (!/^[a-z]:[\\/]/i.test(file) || /[<>:"|?*]/.test(file.slice(2))) return null
+  const drive = /^[a-z]:[\\/]/i.test(file)
+  if (!file || (!drive && /^[\\/]/.test(file)) || /[<>:"|?*]/.test(drive ? file.slice(2) : file)) return null
   if ([...file].some(c => c.charCodeAt(0) < 32)) return null
   if (![line, column].every(n => Number.isSafeInteger(n) && n > 0 && n <= 0xffffffff)) return null
   return { path: file, line, column }
@@ -34,10 +36,16 @@ export async function projectTextFile(root: string, file: string) {
   } catch { return null }
 }
 
+/** Markdown writes a space as `%20`; a file that has the sign itself was tried first. */
+async function encodedFile(root: string, file: string) {
+  if (!file.includes('%')) return null
+  try { return await projectTextFile(root, path.resolve(root, decodeURIComponent(file))) } catch { return null }
+}
+
 export async function workspaceLocation(root: string, destination: string) {
   if (process.platform !== 'win32') return null
   const location = parseWorkspaceLocation(destination)
   if (!location) return null
-  const target = await projectTextFile(root, location.path)
+  const target = (await projectTextFile(root, path.resolve(root, location.path))) ?? (await encodedFile(root, location.path))
   return target ? { ...location, path: target } : null
 }

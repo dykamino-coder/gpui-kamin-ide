@@ -6,6 +6,8 @@ use super::box_repaint_tests::frames;
 use crate::{Document, RenderOpts};
 use gpui::{Context, IntoElement, Render, TestAppContext, VisualTestContext, Window};
 
+mod random_pages;
+
 pub(super) struct View {
     pub(super) doc: Document,
     pub(super) viewport: (f32, f32),
@@ -58,9 +60,17 @@ pub(super) fn open_document(
     cx: &mut TestAppContext,
     doc: Document,
 ) -> (gpui::Entity<View>, &mut VisualTestContext) {
+    open_sized(cx, doc, (400., 300.))
+}
+
+pub(super) fn open_sized(
+    cx: &mut TestAppContext,
+    doc: Document,
+    viewport: (f32, f32),
+) -> (gpui::Entity<View>, &mut VisualTestContext) {
     let (view, cx) = cx.add_window_view(|_, _| View {
         doc,
-        viewport: (400., 300.),
+        viewport,
         step: None,
     });
     let stepped = view.clone();

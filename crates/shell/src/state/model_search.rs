@@ -23,6 +23,8 @@ pub struct SearchOverlays {
     pub(crate) qo_active: usize,
     pub(crate) fif_active: usize,
     pub(crate) ws_active: usize,
+    pub(crate) palette_active: usize,
+    pub(crate) reveal: crate::ui::row_reveal::RowReveal,
     /// Find in Files открыт.
     pub fif_open: bool,
     pub fif_input: Option<Entity<InputState>>,

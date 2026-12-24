@@ -32,27 +32,30 @@ pub fn request_list_dir(tx: Sender<ShellEvent>, dir: String) {
     });
 }
 
-/// Фоновый pull file-decorations (kamin:fileDecoration:get) per path → DecoSet.
+/// Decorations asked for in one request: enough to make the round trips cheap,
+/// few enough for the first of a large folder to show at once.
+const DECORATIONS_AT_ONCE: usize = 256;
+
+/// Фоновый pull file-decorations (kamin:fileDecoration:get) → DecoSet.
 pub fn request_decorations(tx: Sender<ShellEvent>, paths: Vec<String>) {
     if paths.is_empty() {
         return;
     }
     std::thread::spawn(move || {
         let Some(client) = client() else { return };
-        let mut out = Vec::with_capacity(paths.len());
-        for p in paths {
-            if let Ok(v) = client.request("kamin:fileDecoration:get", vec![serde_json::json!(&p)]) {
-                out.push((p, v));
-            }
-        }
-        if !out.is_empty() {
-            let _ = tx.try_send(ShellEvent::Tree(TreeEvent::DecoSet(out)));
+        for paths in paths.chunks(DECORATIONS_AT_ONCE) {
+            let asked = client.request("kamin:fileDecoration:get", vec![serde_json::json!(paths)]);
+            let Ok(Value::Array(found)) = asked else {
+                continue;
+            };
+            let batch = paths.iter().cloned().zip(found).collect();
+            let _ = tx.try_send(ShellEvent::Tree(TreeEvent::DecoSet(batch)));
         }
     });
 }
 
 /// Фоновый нечёткий поиск файла (kamin:index:findFile) → QuickOpenResults.
-pub fn request_find_file(tx: Sender<ShellEvent>, query: String) {
+pub fn request_find_file(tx: Sender<ShellEvent>, query: String, generation: u64) {
     std::thread::spawn(move || {
         let Some(client) = client() else { return };
         let Ok(v) = client.request("kamin:index:findFile", vec![serde_json::json!(query)]) else {
@@ -71,7 +74,7 @@ pub fn request_find_file(tx: Sender<ShellEvent>, query: String) {
                     .collect()
             })
             .unwrap_or_default();
-        let _ = tx.try_send(ShellEvent::QuickOpenResults(hits));
+        let _ = tx.try_send(ShellEvent::QuickOpenResults(generation, hits));
     });
 }
 

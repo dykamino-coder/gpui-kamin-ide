@@ -10,7 +10,7 @@ vi.mock('../stats/database/lifecycle', () => ({ getDataDir: () => holder.dataDir
 vi.mock('../conversation/media', () => ({ nativeMedia: async (items: readonly LogItem[]) => items }))
 
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
-import { wire } from '../native-format-map/protobuf'
+import { wire } from '../../../test-support/native-format-map/protobuf'
 import { digestOf, handoffFromLog, resetDigestsForTests } from '../engine/transcript-digest'
 import { claudeRecords } from '../pty/claude-journal'
 import { codexItems } from '../pty/codex-continuation'

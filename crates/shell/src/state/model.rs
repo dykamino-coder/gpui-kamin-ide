@@ -134,8 +134,11 @@ pub struct RootView {
     /// Contributed темы (id, label, path, dark_ui) + активная.
     pub contrib_themes: Vec<(String, String, String, bool)>,
     pub contrib_theme_id: Option<String>,
+    /// Тема, которую последней попросили у хоста: ответ на прежний выбор
+    /// не перебивает новый.
+    pub contrib_theme_asked: Option<String>,
     /// Contributed keybindings: нормализованный key → command.
-    pub contrib_keys: std::collections::HashMap<String, String>,
+    pub contrib_keys: crate::contrib_keys::Bindings,
     /// Доступное обновление (version, url) — пилюля в статус-баре.
     pub update_available: Option<crate::updater::UpdateInfo>,
     /// showQuickPick от exthost + фильтр-инпут.

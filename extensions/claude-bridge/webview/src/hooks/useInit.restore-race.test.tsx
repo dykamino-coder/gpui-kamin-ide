@@ -49,7 +49,6 @@ it('a restore of pins finishing after the host restored more tabs keeps every ta
     listTabs: vi.fn(async () => [tab('a')]),
     restoreTabsState: vi.fn(() => new Promise<PersistedTabState[]>((resolve) => (restore = resolve))),
     getActiveTab: vi.fn(async () => 'a'),
-    requestTreeUpdate: vi.fn(),
     requestJsonlReplay: vi.fn(),
     showNotification: vi.fn(),
   }

@@ -24,6 +24,10 @@ export function spendNote(engine: string, c: EngineSpend): string {
       `${name} ${formatCost(c.reportedUsd)}: cost reported by ${name}${c.estimated ? ' (its own estimate)' : ''}.`,
     )
   if (table > 0 || (c.usd === 0 && c.unpricedTokens === 0)) notes.push(`${name} ${formatCost(table)}: ${c.note}.`)
+  if (c.estimatedModelTokens)
+    notes.push(
+      `${name}: ${formatTokens(c.estimatedModelTokens)} tokens named no model and are priced as the nearest response (estimate).`,
+    )
   if (c.unpricedTokens > 0)
     notes.push(`${name}: no published API price for ${c.unpricedModels.join(', ')}: shown as tokens.`)
   return notes.join(' ')

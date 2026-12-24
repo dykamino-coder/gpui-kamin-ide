@@ -15,7 +15,11 @@ interface PersistedState {
   version: 1
   tokenHash: string
   tabs: PersistedTab[]
+  /** The lists of the tokens used before, most recent first. */
+  others?: Array<{ tokenHash: string; tabs: PersistedTab[] }>
 }
+
+const OTHER_TOKENS = 8
 
 function hashToken(token: string): string {
   return crypto.createHash('sha256').update(token).digest('hex').slice(0, 8)
@@ -24,8 +28,21 @@ function hashToken(token: string): string {
 /** Throws when the list did not reach disk; the previous list stays intact. */
 export function saveTabsState(tabs: PersistedTab[], token: string): void {
   if (!token) return
-  const payload: PersistedState = { version: 1, tokenHash: hashToken(token), tabs }
-  writeFileDurably(bridgeStatePath('tabs-state.json'), JSON.stringify(payload, null, 2))
+  const file = bridgeStatePath('tabs-state.json')
+  const own = hashToken(token)
+  let others: PersistedState['others'] = []
+  try {
+    const saved = readJsonFile(file) as PersistedState | undefined
+    if (saved?.version === 1 && Array.isArray(saved.tabs))
+      others = [saved, ...(Array.isArray(saved.others) ? saved.others : [])]
+        .filter(list => list.tokenHash !== own)
+        .slice(0, OTHER_TOKENS)
+        .map(({ tokenHash, tabs }) => ({ tokenHash, tabs }))
+  } catch {
+    // Damaged: there is no list to carry over, and this save makes it whole again.
+  }
+  const payload: PersistedState = { version: 1, tokenHash: own, tabs, ...(others.length && { others }) }
+  writeFileDurably(file, JSON.stringify(payload, null, 2))
 }
 
 /** The saved tabs, or null when there are none for this token. An unreadable
@@ -45,6 +62,7 @@ export function loadTabsState(token: string): PersistedTab[] | null {
     console.warn(`[bridge] Saved tabs could not be read${kept ? `; kept as ${kept}` : ''}:`, error instanceof Error ? error.message : error)
     throw error
   }
-  if (!parsed || parsed.version !== 1 || parsed.tokenHash !== hashToken(token)) return null
-  return parsed.tabs
+  if (!parsed || parsed.version !== 1) return null
+  const own = hashToken(token)
+  return parsed.tokenHash === own ? parsed.tabs : (parsed.others?.find(list => list.tokenHash === own)?.tabs ?? null)
 }
