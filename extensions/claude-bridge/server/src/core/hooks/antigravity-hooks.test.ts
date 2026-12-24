@@ -4,7 +4,7 @@ import path from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { PtySession } from '../types/pty'
 import { listSession, clearSession } from './registry'
-import { antigravityUserHooks, registerAntigravityHooks, withAntigravityUserHooks } from './antigravity-hooks'
+import { antigravityUserHooks, registerAntigravityHooks } from './antigravity-hooks'
 import { clearHookNotices, hookNoticeEntries } from './hook-notices'
 import { applyBasePromptUpdate } from '../pty/instruction-note'
 import { hookOffer, noteClientRan } from './call-offer'
@@ -45,16 +45,6 @@ afterEach(() => {
   clearHookNotices('bob')
   fs.rmSync(state.root, { recursive: true, force: true })
 })
-
-it.each(['Status', 'PreInvocation', 'PostInvocation'])(
-  'preserves absent %s output without printing empty JSON',
-  async (event) => {
-    const own = session()
-    expect(await withAntigravityUserHooks(own, event, {}, () => undefined)).toBeUndefined()
-    const answer = { injectSteps: [{ systemMessage: { systemMessage: 'native context' } }] }
-    expect(await withAntigravityUserHooks(own, event, {}, () => answer)).toEqual(answer)
-  },
-)
 
 it('keeps an unchanged consumed once hook across a changed upload and preserves plugin ownership', async () => {
   write('user/settings.json', {
@@ -208,7 +198,7 @@ it('does not run again a post hook the client already ran on the result (PP-1)',
   } as PtySession
   write('user/settings.json', { hooks: { PostToolUse: [{ matcher: 'Read', hooks: [command('mask')] }] } })
   registerAntigravityHooks(own)
-  const offered = hookOffer(own, 'Read', tool.toolCall.args).postHooks!
+  const offered = hookOffer(own, 'call', 'Read', tool.toolCall.args).postHooks!
   expect(offered).toEqual([
     expect.objectContaining({
       required: true,

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { appendFileSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdtempSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { JsonlWatcher } from './jsonl-watcher'
@@ -156,6 +156,33 @@ describe('INC-0068 authoritative replay after a same-path rewrite', () => {
     await expect(f.state.deliver(entries, true, () => true)).resolves.toBe(true)
     expect(sent).toEqual(ids)
     expect(observed).toEqual(ids)
+  })
+
+  it('takes an append caught halfway for an append', async () => {
+    const f = await fixture()
+    await f.state.checkForNewContent()
+    const before = statSync(f.file)
+    const time = before.mtimeMs + 5
+    // What stat() shows while a write is under way: the new time, the old size.
+    const stat = { size: before.size, mtimeMs: time, ctimeMs: time, identity: `${before.dev}:${before.ino}` }
+    vi.spyOn(TranscriptTail.prototype, 'read').mockImplementationOnce(async (endPos: number) => {
+      setTimeout(() => appendFileSync(f.file, user('answer')), 2)
+      return { entries: [], spans: [], endPos, truncated: false, stat }
+    })
+    await f.state.checkForNewContent()
+    await expect.poll(() => f.delivered.map((e) => e.uuid)).toEqual(['answer'])
+    expect(f.statuses.some((s) => s.compacted)).toBe(false)
+    expect(f.resets()).toBe(1)
+  })
+  it('still finds a rewrite that keeps the size', async () => {
+    const f = await fixture()
+    await f.state.checkForNewContent()
+    writeFileSync(f.file, f.prefix + user('new-tail', 'z'.repeat(50000)))
+    f.state.fileStamp.mtime -= 1000
+    await f.state.checkForNewContent()
+    await f.complete()
+    expect(f.statuses.some((s) => s.compacted)).toBe(true)
+    expect(f.delivered.some((e) => e.uuid === 'new-tail')).toBe(true)
   })
 
   it('honors backpressure during recovery instead of losing rewritten history', async () => {

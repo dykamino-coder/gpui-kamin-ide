@@ -241,9 +241,9 @@ Generated from the capability table; `hook-table.test.ts` fails when it differs.
 
 ### PreToolUse
 
-- **Claude** — native. Source: Claude Code CLI. Fields: tool_name, tool_input, tool_use_id. Decides: blocks the tool call; permission decision. Checked: run by the CLI; Bridge only relays the declaration.
+- **Claude** — native. Source: Claude Code CLI. Fields: tool_name, tool_input, tool_use_id. Decides: blocks the tool call; permission decision: ask waits for the chat permission card in every mode, with the hook's reason. Checked: run by the CLI; Bridge only relays the declaration.
 - **ChatGPT** — bridge. Source: a tool call at the Bridge MCP gateway. Fields: tool_name, tool_input, tool_use_id (from the MCP call). Decides: allow, block or error; PreToolUse updatedInput runs the call with the new arguments, PostToolUse updatedToolOutput/updatedMCPToolOutput replaces the result, additionalContext is added to it; ask waits for the chat permission card. Checked: unit; live not recorded in this table.
-- **Antigravity** — native. Source: agy PreToolUse. Fields: toolCall id, name and args as tool_use_id, tool_name and tool_input. Decides: agy's own output schema: decision and reason, updatedInput, injectSteps, overwriteResult, terminationBehavior. Checked: unit; live not recorded in this table.
+- **Antigravity** — native. Source: agy PreToolUse. Fields: toolCall id, name and args as tool_use_id, tool_name and tool_input. Decides: agy's own output schema: decision and reason, updatedInput, injectSteps, overwriteResult, terminationBehavior. Checked: unit; live not recorded in this table. Limit: ask waits for the chat permission card for at most 590 seconds, then the call is refused.
 
 ### PostToolUse
 

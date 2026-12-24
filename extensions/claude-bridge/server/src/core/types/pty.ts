@@ -16,6 +16,7 @@ import type { ChatPermissionPolicy } from '@kamin/bridge-contracts/permission-po
 
 import type { SessionAgentInput } from './session-agent-input'
 import type { McpLogEntry } from './mcp-log'
+import type { NativeHooks } from './native-hooks'
 import type { TranscriptReader } from '../pty/transcript-reader'
 export type { SessionAgentInput } from './session-agent-input'
 
@@ -92,12 +93,7 @@ export interface PtySession {
   /** Secret token for MCP HTTP auth (per-session) */
   mcpEndpoint?: { id: string; token: string }
   mcpToken: string
-  /** Set by an engine driver whose CLI speaks its own hook protocol (not
-   *  Claude Code's): the shared hook route (hooks/routes.ts) hands it the
-   *  engine's event and payload, and the returned object is the hook's stdout
-   *  JSON (undefined: nothing). A throw answers HTTP 500, so the relay applies
-   *  its per-event failure answer. */
-  nativeHooks?: (event: string, payload: Record<string, unknown>) => object | undefined | Promise<object | undefined>
+  nativeHooks?: NativeHooks
   /** Set by an engine driver that takes the chat's permission mode as a launch
    *  setting (SessionConfig.permissionMode): the modes the chat may pick. A
    *  change restarts the engine with it (permission-modes.ts). */

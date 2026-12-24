@@ -55,6 +55,25 @@ describe('ChatHeaderStrip', () => {
     expect(button().getAttribute('aria-label')).toBe('Reconnect session')
   })
 
+  it('copies the ID of the open conversation and says so', async () => {
+    document.body.append(root)
+    const writeText = vi.fn(async () => {})
+    vi.stubGlobal('navigator', { clipboard: { writeText } })
+    try {
+      tabs.value = [{ id: 't1', label: 'New chat', status: 'connected' } as never]
+      activeTabId.value = 't1'
+      act(() => render(<ChatHeaderStrip />, root))
+      const item = () => root.querySelector<HTMLButtonElement>('.copy-id')
+      expect(item()).toBeNull()
+      act(() => { tabs.value = [{ id: 't1', label: 'Chat', status: 'connected', conversationId: 'conv-1' } as never] })
+      expect(item()!.textContent).toBe('Copy conversation ID')
+      item()!.focus()
+      await act(async () => item()!.click())
+      expect(writeText).toHaveBeenCalledWith('conv-1')
+      await expect.poll(() => item()!.dataset.copied).toBe('Copied')
+    } finally { vi.unstubAllGlobals(); root.remove() }
+  })
+
   it('keeps connection controls outside the title dropdown and confirms before deleting', async () => {
     tabs.value = [{ id: 't1', label: 'Session 1', status: 'connected' } as never]
     activeTabId.value = 't1'

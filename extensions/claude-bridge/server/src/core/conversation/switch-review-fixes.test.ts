@@ -15,7 +15,8 @@ import {
   createSingleEngineSwitchMerger,
   singleEngineSwitchesPath,
 } from './switch-record'
-import { UnifiedLog, readLogEntries, seedUnifiedLog, wholeLinesEnd } from './unified-log'
+import { seedUnifiedLog } from './switched-log'
+import { UnifiedLog, readLogEntries, wholeLinesEnd } from './unified-log'
 import { slugDirOf } from './native-paths'
 import { antigravityContinuation, antigravityDatabase } from '../pty/antigravity-journal'
 import { readHeldNotices } from '../pty/claude-held-notices'
@@ -301,8 +302,8 @@ describe('review fixes for feat/bridge-switch-record-in-history', () => {
       sessionId: 's1',
     })
     appendSingleEngineSwitch(src, splitByte, sw)
-    const extra = seedUnifiedLog(dst, src)
-    expect(extra).toBe(Buffer.byteLength(`${JSON.stringify(sw)}\n`))
+    const inserted = seedUnifiedLog(dst, src)
+    expect(inserted).toEqual([{ at: splitByte, bytes: Buffer.byteLength(`${JSON.stringify(sw)}\n`) }])
     expect(wholeLinesEnd(dst)).toBe(fs.statSync(dst).size)
     const entries = readLogEntries(dst).map((i) => i.entry)
     expect(entries).toHaveLength(81)

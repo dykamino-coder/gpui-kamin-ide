@@ -70,6 +70,9 @@ export function registerTokenRoutes(api: Hono): void {
     const body = (await c.req.json()) as { name?: string }
     const name = body.name?.trim()
     if (!name) return c.json({ error: 'name is required' }, 400)
+    // The name is what a user's history is kept under: two users cannot share it.
+    if ((await listTokens()).some((t) => t.name === name && t.id !== c.req.param('id')))
+      return c.json({ error: 'This name is already taken' }, 409)
     const token = await updateToken(c.req.param('id'), { name })
     if (!token) return c.json({ error: 'Token not found' }, 404)
     if (await isAdminSession(c)) return c.json(token)

@@ -5,6 +5,7 @@
 import { randomUUID } from 'node:crypto'
 import type { DuckDBValue } from '@duckdb/node-api'
 import { getDb } from '../stats/database/lifecycle'
+import { renameSessionOwner } from '../stats/database/session-owners'
 
 export interface ApiToken {
   id: string
@@ -112,13 +113,15 @@ export async function findTokenByValue(token: string): Promise<Pick<ApiToken, 'i
 
 export async function updateToken(id: string, patch: { name?: string }): Promise<ApiToken | null> {
   const d = await getDb()
-  const existingReader = await d.runAndReadAll('SELECT id FROM api_tokens WHERE id = ?', [id])
+  const existingReader = await d.runAndReadAll('SELECT name FROM api_tokens WHERE id = ?', [id])
   const existing = existingReader.getRowObjects()[0]
   if (!existing) return null
 
-  if (patch.name !== undefined) {
-    await d.run('UPDATE api_tokens SET name = ? WHERE id = ?', [patch.name, id])
-  }
+  const { name } = patch
+  if (name !== undefined && name !== existing.name)
+    await renameSessionOwner(d, existing.name as string, name, () =>
+      d.run('UPDATE api_tokens SET name = ? WHERE id = ?', [name, id]),
+    )
 
   invalidateCache()
 

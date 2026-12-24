@@ -46,7 +46,7 @@ describe.each(Object.entries(ENGINES))('%s', (engine, mark) => {
   it('hands the client the post hooks of the call, and each engine skips each of them exactly once', () => {
     const own = session(engine as keyof typeof ENGINES)
     const { id } = register(own, mark)
-    const offer = hookOffer(own, 'Bash', { command: 'ls' })
+    const offer = hookOffer(own, 'call', 'Bash', { command: 'ls' })
     // Post hooks of this tool only; not the async one, not PreToolUse.
     expect(offer.postHooks?.map((hook) => hook.command)).toEqual(['mask', 'on-failure'])
     expect(offer.postHooks?.[0]).toMatchObject({
@@ -54,7 +54,7 @@ describe.each(Object.entries(ENGINES))('%s', (engine, mark) => {
       required: mark !== undefined,
       payload: { hook_event_name: 'PostToolUse', tool_name: 'mcp__user-tools__Bash', cwd: '/project' },
     })
-    expect(hookOffer(own, 'Read', {}).postHooks).toBeUndefined()
+    expect(hookOffer(own, 'call', 'Read', {}).postHooks).toBeUndefined()
 
     noteClientRan(own.id, 'Bash', { command: 'ls', flags: { a: 1, b: 2 } }, { ran: [{ hookId: id('mask') }] })
     // Argument order does not matter; another call's arguments do.
@@ -86,7 +86,8 @@ it("takes from the client's report only this session's post hooks", () => {
 it('runs a once hook one time per session: on the client, held while a call has it, never again by a relay', () => {
   const own = session('antigravity')
   const { id } = register(own, 'antigravityHook', { once: true })
-  const names = (input: Record<string, unknown>) => hookOffer(own, 'Bash', input).postHooks?.map((hook) => hook.command)
+  const names = (input: Record<string, unknown>) =>
+    hookOffer(own, 'call', 'Bash', input).postHooks?.map((hook) => hook.command)
   expect(names({ n: 1 })).toEqual(['mask', 'on-failure'])
   // Held by the first call: a concurrent call does not get it, and a relay does not run it.
   expect(names({ n: 2 })).toEqual(['mask'])
@@ -101,12 +102,15 @@ it('runs a once hook one time per session: on the client, held while a call has 
 it('releases a once hook the client did not run, and a relay that runs it first spends it for the client', () => {
   const own = session('codex')
   const { id } = register(own, ENGINES.codex, { once: true })
-  expect(hookOffer(own, 'Bash', { n: 1 }).postHooks?.map((hook) => hook.command)).toEqual(['mask', 'on-failure'])
+  expect(hookOffer(own, 'call', 'Bash', { n: 1 }).postHooks?.map((hook) => hook.command)).toEqual([
+    'mask',
+    'on-failure',
+  ])
   // Settled without running it: free again.
   noteClientRan(own.id, 'Bash', { n: 1 }, { ran: [] })
   // A relay runs it first (a call the client did not hold), so the client is never offered it.
   expect(takeClientRan(own.id, id('on-failure'), 'Write', { n: 2 })).toBe(false)
-  expect(hookOffer(own, 'Bash', { n: 3 }).postHooks?.map((hook) => hook.command)).toEqual(['mask'])
+  expect(hookOffer(own, 'call', 'Bash', { n: 3 }).postHooks?.map((hook) => hook.command)).toEqual(['mask'])
   expect(takeClientRan(own.id, id('on-failure'), 'Write', { n: 4 })).toBe(true)
 })
 
@@ -173,7 +177,7 @@ describe('hook operations the client declares (PP-4)', () => {
   it('does not offer post hooks to a client that cannot run them, so the relay keeps them', () => {
     const own = { ...session('codex'), host: undefined } as unknown as PtySession
     register(own, ENGINES.codex)
-    expect(hookOffer(own, 'Bash', { command: 'ls' }).postHooks).toBeUndefined()
+    expect(hookOffer(own, 'call', 'Bash', { command: 'ls' }).postHooks).toBeUndefined()
   })
 })
 

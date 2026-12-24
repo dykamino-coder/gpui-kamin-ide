@@ -100,7 +100,7 @@ function sendWorkspaceCall(
 
   const message = {
     ...mcpCallFrame(requestId, { toolName, input, onProgress }),
-    ...hookOffer(session, toolName, input),
+    ...hookOffer(session, requestId, toolName, input),
     taskCompletionHook,
     taskCreationHook,
   }
@@ -212,7 +212,7 @@ export function trySendMcpCall(
     ws,
     frame ?? {
       ...mcpCallFrame(requestId, pending),
-      ...hookOffer(session, pending.toolName, pending.input),
+      ...hookOffer(session, requestId, pending.toolName, pending.input),
       taskCompletionHook: pending.taskCompletionHook,
       taskCreationHook: pending.taskCreationHook,
     },

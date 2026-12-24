@@ -3,9 +3,9 @@ import path from 'node:path'
 import { expect, it, vi } from 'vitest'
 import { sweepAll } from './jsonl-sweeper'
 
-// Simulate a stable directory one entry larger than the signature cache.
-// Do not create thousands of empty DuckDB transactions just to count misses.
-const files = Array.from({ length: 2049 }, (_, i) => ({
+// A history of thousands of transcripts, without thousands of empty DuckDB
+// transactions just to count the queries.
+const files = Array.from({ length: 5000 }, (_, i) => ({
   name: i + '.jsonl',
   isFile: () => true,
 }))
@@ -13,6 +13,11 @@ const queries: string[] = []
 vi.mock('../conversation/native-paths', async (original) => ({
   ...(await original<typeof import('../conversation/native-paths')>()),
   projectsDir: () => '.',
+}))
+const writes = vi.hoisted(() => new Map<string, number>())
+vi.mock('./database/session-owners', async (original) => ({
+  ...(await original<typeof import('./database/session-owners')>()),
+  ownerRevision: (id: string) => String(writes.get(id) ?? 0),
 }))
 vi.mock('./codex-rescan', () => ({ rescanCodexTranscriptsOnce: async () => [] }))
 vi.mock('./database/rollup', () => ({
@@ -39,19 +44,24 @@ vi.mock('fs/promises', async (original) => {
   }
 })
 
-it('keeps the highest-priority 2048 signatures across repeated larger scans', async () => {
-  expect((await sweepAll()).files).toBe(files.length)
-  expect(queries).toHaveLength(files.length)
+const asked = async (): Promise<string[]> => {
   queries.length = 0
   expect((await sweepAll()).files).toBe(files.length)
-  expect(queries.map((file) => path.basename(file))).toEqual(['2048.jsonl'])
+  return queries.map((file) => path.basename(file))
+}
 
-  // A new high-priority file must displace only the lowest-priority entry.
-  files.unshift(files.pop()!)
-  queries.length = 0
-  await sweepAll()
-  expect(queries.map((file) => path.basename(file))).toEqual(['2048.jsonl', '2047.jsonl'])
-  queries.length = 0
-  await sweepAll()
-  expect(queries.map((file) => path.basename(file))).toEqual(['2047.jsonl'])
+it('asks the database only about transcripts that changed, however many there are', async () => {
+  expect(await asked()).toHaveLength(files.length)
+  expect(await asked()).toEqual([])
+
+  // Another chat got its owner: the rest of the history is not checked again.
+  writes.set('4321', 1)
+  expect(await asked()).toEqual(['4321.jsonl'])
+  expect(await asked()).toEqual([])
+
+  // A transcript that was gone for a while is read as a new one.
+  const [gone] = files.splice(7, 1)
+  expect(await asked()).toEqual([])
+  files.push(gone!)
+  expect(await asked()).toEqual(['7.jsonl'])
 })

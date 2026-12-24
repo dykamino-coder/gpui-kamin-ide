@@ -10,7 +10,10 @@ const CLIENT_MCP =
 
 /** [input fields, what the hook decides, what differs under Bridge]. */
 const rows: Record<CliHookEvent, readonly [string, string, string?]> = {
-  PreToolUse: [TOOL, 'blocks the tool call; permission decision'],
+  PreToolUse: [
+    TOOL,
+    "blocks the tool call; permission decision: ask waits for the chat permission card in every mode, with the hook's reason",
+  ],
   PostToolUse: [`${TOOL}, tool_response`, 'cannot block (the tool ran); block is feedback to the model'],
   PostToolUseFailure: [TOOL, 'cannot block (the tool failed); feedback to the model'],
   PostToolBatch: ['tool_calls[]', 'additionalContext; block stops the loop before the next model call'],

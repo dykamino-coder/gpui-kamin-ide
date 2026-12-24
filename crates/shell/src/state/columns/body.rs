@@ -92,17 +92,6 @@ impl RootView {
                     move || {
                         let _ = tx_gear.try_send(ShellEvent::Cz(CzEvent::ToggleCustomize));
                     },
-                    {
-                        let tx = self.tx.clone();
-                        move |x, y| {
-                            let _ = tx.try_send(ShellEvent::OpenToolPicker(
-                                crate::activity::PanelSlot::Sidebar,
-                                x,
-                                y,
-                                false,
-                            ));
-                        }
-                    },
                 )
             })
             // `AppLayout.tsx:31`: `sidebarShown = sidebarVisible ||
@@ -149,7 +138,10 @@ impl RootView {
                                         .as_deref()
                                         .zip(self.rename_input.as_ref()),
                                     self.hover_pill.as_deref(),
-                                    &self.sessions_scroll,
+                                    crate::ui::sessions_list::ListView {
+                                        scroll: &self.sessions_scroll,
+                                        height: window.viewport_size().height.into(),
+                                    },
                                     &self.tx,
                                     p,
                                 )
@@ -158,7 +150,7 @@ impl RootView {
                                 // body is the active tool's `ActivityBody`
                                 // (tree, extensions, problems, terminal,
                                 // contributed), otherwise "No tool selected"
-                                self.tool_body(crate::activity::PanelSlot::Sidebar, p, cx)
+                                self.tool_body(crate::activity::PanelSlot::Sidebar, p, window, cx)
                                     .unwrap_or_else(|| {
                                         crate::ui::panel_placeholder::activity_placeholder(
                                             "circle-large",

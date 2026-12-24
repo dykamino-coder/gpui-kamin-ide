@@ -54025,7 +54025,7 @@ var ElicitationRelays = class {
 
 // ../packages/client/host/mcp-permission.ts
 init_page_events();
-function checkToolPermission(ctx, requestId, toolName, input, permissionHook = false) {
+function checkToolPermission(ctx, requestId, toolName, input, permissionHook = false, confirmed = false) {
   if (ctx.tools.catalogRelay(toolName)) return { allowed: true };
   const matchedDeny = ctx.tools.denyRule(toolName, input, ctx.workingDirectory?.());
   if (matchedDeny) {
@@ -54059,7 +54059,7 @@ function checkToolPermission(ctx, requestId, toolName, input, permissionHook = f
           return;
         }
         try {
-          resolve2(checkToolPermission(ctx, requestId, toolName, input));
+          resolve2(checkToolPermission(ctx, requestId, toolName, input, false, confirmed));
         } catch {
           resolve2({ allowed: false, reason: "Permission recheck failed" });
         }
@@ -54073,6 +54073,7 @@ function checkToolPermission(ctx, requestId, toolName, input, permissionHook = f
       }
     });
   }
+  if (confirmed) return { allowed: true };
   if (call) call.askedAt = performance.now();
   return new Promise((resolve2) => {
     const settle = (outcome, closed) => {
@@ -54346,7 +54347,7 @@ async function handleMcpCall(ctx, msg, publishSkills) {
   let waitedMs = 0;
   try {
     checkedMode = ctx.permissionMode();
-    const check2 = controller.signal.aborted ? { allowed: false, reason: "Execution cancelled before start" } : checkToolPermission(ctx, msg.requestId, msg.toolName, msg.input, msg.permissionHook);
+    const check2 = controller.signal.aborted ? { allowed: false, reason: "Execution cancelled before start" } : checkToolPermission(ctx, msg.requestId, msg.toolName, msg.input, msg.permissionHook, msg.confirmed === true);
     permission = await check2;
     if (call.askedAt !== void 0) waitedMs = performance.now() - call.askedAt;
   } catch (error) {

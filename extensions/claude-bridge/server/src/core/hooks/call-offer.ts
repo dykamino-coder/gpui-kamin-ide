@@ -4,6 +4,7 @@
 // offer reaches the session core (hook payloads, permissions).
 import type { PostHookCall } from '@kamin/bridge-contracts/hook-decision'
 import type { PtySession } from '../types/pty'
+import { confirmedOffer } from './asked-calls'
 import { basePayload } from './bridge-hook-run'
 import { relayCondition } from './hook-condition'
 import { offerTaskPermission, permissionOffer } from './permission-request'
@@ -51,9 +52,13 @@ export function postHookOffer(session: PtySession, tool: string, input: Record<s
   return postHooks.length ? { postHooks } : {}
 }
 
-/** Everything a Bridge tool call offers the client: the permission and post hooks. */
-export function hookOffer(session: PtySession, tool: string, input: Record<string, unknown>) {
-  return { ...permissionOffer(session, tool), ...postHookOffer(session, tool, input) }
+/** Everything a Bridge tool call offers the client: the person's answer to a hook, the permission and post hooks. */
+export function hookOffer(session: PtySession, id: string, tool: string, input: Record<string, unknown>) {
+  return {
+    ...confirmedOffer(session, id, tool, input),
+    ...permissionOffer(session, tool),
+    ...postHookOffer(session, tool, input),
+  }
 }
 
 /** A durable task's offer (mcp-tasks.ts): its permission and the post hooks, so a
@@ -63,6 +68,7 @@ export function taskOffer(
   task: { taskId: string; toolName: string; input: Record<string, unknown> },
 ) {
   return {
+    ...confirmedOffer(session, task.taskId, task.toolName, task.input),
     ...offerTaskPermission(session, task.taskId, task.toolName),
     ...postHookOffer(session, task.toolName, task.input),
   }

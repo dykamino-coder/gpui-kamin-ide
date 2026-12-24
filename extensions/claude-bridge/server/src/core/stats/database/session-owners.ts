@@ -16,11 +16,14 @@ interface SessionOwner {
 // Publish this small snapshot only after the owning transaction commits;
 // opening/reopening the database reloads it from the durable owner table.
 let owners = new Map<string, SessionOwner>()
-let tokenRevision = 0
+let loads = 0
+/** How often the row of a session was written since the owners were loaded. */
+const writes = new Map<string, number>()
 
-/** Invalidate transcript attribution only after committed ownership changes. */
-export function sessionTokenRevision(): number {
-  return tokenRevision
+/** Changes after a committed write of this session's owner, and of no other:
+ *  a new chat must not make the sweeper check every transcript again. */
+export function ownerRevision(sessionId: string): string {
+  return `${loads}.${writes.get(sessionId) ?? 0}`
 }
 
 export function readSessionOwners(): readonly SessionOwner[] {
@@ -57,7 +60,8 @@ export async function initSessionOwners(db: DuckDBConnection): Promise<void> {
       r,
     ]),
   )
-  tokenRevision++
+  loads++
+  writes.clear()
 }
 
 interface Owner {
@@ -133,11 +137,47 @@ export async function writeSessionToken(
         )
       }
     })
-    tokenRevision++
+    writes.set(sessionId, (writes.get(sessionId) ?? 0) + 1)
     if (changedOwners.size) scheduleRollupDrain()
     for (const user of changedOwners) owners.delete(user)
     for (const row of committedRows) owners.set(row.user_name, row)
   })
+}
+
+/** Everything stored under a user's name moves to the new one: chats, spend,
+ *  requests, errors and tool observations. `rename` changes the user itself. */
+export async function renameSessionOwner(
+  db: DuckDBConnection,
+  from: string,
+  to: string,
+  rename: () => Promise<unknown>,
+): Promise<void> {
+  await withStatsWrite(async () => {
+    const renamed = await transaction(db, 'session owner rename', async () => {
+      await rename()
+      // The rollup keeps the name: recompute the user's chats and their subagents.
+      await db.run(
+        `INSERT INTO stats_rollup_dirty
+          SELECT session_id FROM session_tokens WHERE user_name = $1 UNION
+          SELECT r.session_id FROM stats_rollup r JOIN session_tokens st ON st.session_id = r.session_key
+            WHERE st.user_name = $1 ON CONFLICT DO NOTHING`,
+        [from],
+      )
+      for (const table of ['session_tokens', 'requests', 'api_errors', 'mcp_tool_observations'])
+        await db.run(`UPDATE ${table} SET user_name = ? WHERE user_name = ?`, [to, from])
+      // The new name can have a history of its own, of a user removed since.
+      await db.run('DELETE FROM session_owners WHERE user_name IN (?, ?)', [from, to])
+      const reader = await db.runAndReadAll(
+        `INSERT INTO session_owners SELECT user_name, COUNT(*), MIN(created_at), MAX(created_at) FROM session_tokens
+          WHERE deleted = 0 AND user_name = ? GROUP BY user_name RETURNING user_name, first_seen, last_seen`,
+        [to],
+      )
+      return rows(reader)
+    })
+    owners.delete(from)
+    for (const row of renamed) owners.set(row.user_name, row)
+  })
+  scheduleRollupDrain()
 }
 
 /** Persist the client project with the same ownership transaction as the watcher and sweeper. */

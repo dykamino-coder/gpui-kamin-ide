@@ -12,6 +12,7 @@ import path from 'node:path'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { SqliteError } from 'better-sqlite3'
 import { warnLog } from '../logging'
+import { LongWork } from '../utils/long-work'
 import {
   lineStart,
   markOf,
@@ -27,10 +28,8 @@ import { logIndexPath, openIndexStore, removeIndexFiles, type LogIndexStore } fr
 
 /** A smaller log gets no index file: reading it takes about ten milliseconds. */
 const FILE_FROM = 2 * 1024 * 1024
-/** Bytes read at once; a longer tail is read in such steps (prepare). */
-const STEP = 1024 * 1024
-/** Connections kept open. A closed one opens again in about a millisecond. */
-const MAX_OPEN = 32
+const STEP = 256 * 1024 // Bytes read at once; a longer tail is read in such steps (prepare).
+const MAX_OPEN = 32 // Connections kept open. A closed one opens again in about a millisecond.
 
 /** By log, the longest unused first: one connection holds the file alone. */
 const open = new Map<string, LogIndex>()
@@ -165,7 +164,8 @@ export class LogIndex {
     this.db().building(true)
     let whole = false
     try {
-      while (this.guard(() => this.behind() > 0 && this.step())) await new Promise((resolve) => setImmediate(resolve))
+      const work = new LongWork()
+      while (this.guard(() => this.behind() > 0 && this.step())) if (work.over()) await work.pause()
       whole = this.behind() === 0
     } finally {
       this.unread = whole ? -1 : this.size()

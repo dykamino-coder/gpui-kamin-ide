@@ -31,6 +31,33 @@ describe('engine switch feedback', () => {
     45_000,
   )
 
+  it.each([
+    ['claude', 'codex', 'gpt-fake'],
+    ['codex', 'claude', 'claude-sonnet-5-5'],
+  ] as const)(
+    'ends the turn a %s → %s switch cut',
+    async (from, to, model) => {
+      const client = await Client.open(port)
+      try {
+        await createChat(client, { engine: from, cwd: state.home })
+        client.send({ type: 'session:submitText', data: '/fake-slow', submissionId: 'slow' })
+        await client.next((f) => f.type === 'session:activity' && f.isWorking === true)
+        const sw = await switchTo(client, to, model)
+        const sessionId = sw.restarted.sessionId
+        expect(sw.restarted).toMatchObject({ type: 'session:restarted', engine: to })
+        await expect
+          .poll(() => client.frames.findLast((f) => f.type === 'session:activity' && f.sessionId === sessionId), {
+            timeout: 15_000,
+          })
+          .toMatchObject({ isWorking: false })
+      } finally {
+        client.send({ type: 'session:end' })
+        client.close()
+      }
+    },
+    45_000,
+  )
+
   it('refuses a switch on a socket with no chat by name and keeps the socket', async () => {
     const client = await Client.open(port)
     try {

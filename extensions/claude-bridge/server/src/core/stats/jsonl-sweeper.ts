@@ -66,7 +66,7 @@ async function filesToSweep(): Promise<JsonlFileInfo[]> {
   await fillPastModelsOnce(await getDb()).catch((error) =>
     warnLog('past model estimates failed', { error: String(error) }),
   )
-  return sweepCache.prioritize(await withModifiedTimes(found))
+  return sweepCache.queue(await withModifiedTimes(found))
 }
 
 /** One transcript now, beside the sweep of all. */
