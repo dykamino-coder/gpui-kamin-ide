@@ -97,6 +97,14 @@ export async function archiveTranscript(jsonlPath: string, conversationId: strin
   return withArchiveLock(dir, () => archiveGeneration(jsonlPath, conversationId, dir))
 }
 
+/** Opening a chat waits only for its first copy. A later one goes on beside the
+ *  running chat: the kept copy covers the chat until then. */
+export async function archiveBeforeResume(jsonlPath: string, conversationId: string): Promise<void> {
+  const kept = readArchiveMeta(conversationId)
+  const copying = archiveTranscript(jsonlPath, conversationId)
+  if (!kept) await copying
+}
+
 async function archiveGeneration(jsonlPath: string, conversationId: string, dir: string): Promise<boolean> {
   let st: fs.Stats
   try {

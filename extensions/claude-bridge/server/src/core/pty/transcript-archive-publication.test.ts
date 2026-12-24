@@ -60,11 +60,23 @@ it('keeps the current transcript and metadata if staging fails', async () => {
   expect(archivedVersions(id)).toHaveLength(0)
 })
 
-it('never publishes a torn copy when the source changes during copying', async () => {
+it('keeps the whole rows there were when the chat goes on during the copy', async () => {
   onCopyStart(() => fs.appendFileSync(live, '{"type":'))
+  expect(await archiveTranscript(live, id)).toBe(true)
+  expect(fs.readFileSync(tip, 'utf8')).toBe(record(2))
+  expect(fs.readdirSync(path.dirname(tip)).filter((f) => f.endsWith('.tmp'))).toEqual([])
+})
+
+it('refuses a copy that is not how the rewritten source begins', async () => {
+  fs.writeFileSync(live, record(2) + record(3))
+  const { stat } = fsp
+  vi.spyOn(fsp, 'stat').mockImplementation(async (file, options) => {
+    // The copy is done: only now is the source written anew, longer.
+    if (String(file) === live && fs.existsSync(tip + '.tmp')) fs.writeFileSync(live, record(7) + record(8) + record(9))
+    return stat(file, options)
+  })
   expect(await archiveTranscript(live, id)).toBe(false)
   expect(fs.readFileSync(tip, 'utf8')).toBe(record(1))
-  expect(fs.readdirSync(path.dirname(tip)).filter((f) => f.endsWith('.tmp'))).toEqual([])
 })
 
 it('ends the copy when a repair shortens the source during it, and publishes nothing', async () => {
@@ -160,12 +172,12 @@ it('keeps no version of a transcript that was only touched', async () => {
   expect(await archiveTranscript(live, id)).toBe(false)
 })
 
-it('takes the append back when the transcript changes during it', async () => {
+it('takes the append back when the transcript is rewritten during it', async () => {
   await grow()
   const meta = readArchiveMeta(id)
   const open = fsp.open
   vi.spyOn(fsp, 'open').mockImplementation(async (file, flags, mode) => {
-    if (flags === 'r+') fs.appendFileSync(live, '{"type":')
+    if (flags === 'r+') fs.writeFileSync(live, record(2))
     return open(file, flags, mode)
   })
   expect(await archiveTranscript(live, id)).toBe(false)

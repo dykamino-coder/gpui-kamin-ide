@@ -908,7 +908,12 @@ export class JsonlWatcher {
         const start = saved?.end ?? (this.indexBuilder ? this.indexOffset : 0)
         let end = start
         try {
-          for await (const line of readJsonlLines(filePath, { signal, start, onChunk: cache?.onChunk })) {
+          for await (const line of readJsonlLines(filePath, {
+            signal,
+            start,
+            onChunk: cache?.onChunk,
+            background: true,
+          })) {
             if (!live()) return
             if (!line.terminated) break
             const parsed = parseJsonlLine(line.text)

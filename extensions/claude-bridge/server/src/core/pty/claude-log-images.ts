@@ -9,11 +9,16 @@ import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { infoLog, warnLog } from '../logging'
 import { claudeContent } from './claude-content'
 import { readJsonlLines } from './jsonl-lines'
+import { BoundedMap } from '../utils/bounded-map'
 import { LongWork } from '../utils/long-work'
 
 /** As JSON.stringify writes it. Inside a string value its quotes are escaped. */
 const DATA_URL = Buffer.from('"url":"data:')
-const CHUNK = 1024 * 1024
+/** Each read costs a wait for the other jobs' turn. */
+const CHUNK = 4 * 1024 * 1024
+
+/** Logs seen without such a picture: one opening asks twice. */
+const clean = new BoundedMap<string, string>(256)
 
 /** Where the first such picture is, reading raw bytes: most logs have none. */
 async function firstDataUrl(file: fsp.FileHandle, size: number): Promise<number> {
@@ -63,7 +68,12 @@ export async function convertDataUrlImages(file: string): Promise<boolean> {
     let rows = 0
     try {
       const seen = await source.stat()
-      if ((await firstDataUrl(source, seen.size)) < 0) return false
+      const state = `${seen.ino}:${seen.size}:${seen.mtimeMs}`
+      if (clean.get(file) === state) return false
+      if ((await firstDataUrl(source, seen.size)) < 0) {
+        clean.set(file, state)
+        return false
+      }
       const target = await fsp.open(staged, 'w', seen.mode)
       try {
         let copied = 0

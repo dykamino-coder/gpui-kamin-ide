@@ -18,7 +18,7 @@ export const VERSION_NAME = /^transcript-[0-9A-Za-z]+\.jsonl(?:\.zst)?$/
 const CHUNK = 1024 * 1024
 const ENDS = 64 * 1024
 
-/** What became of an attempt; `refused`: the live file is torn or changed meanwhile. */
+/** What became of an attempt; `refused`: the live file is torn or was rewritten meanwhile. */
 export type ArchiveOutcome = 'appended' | 'replaced' | 'refused'
 type NextMeta = Omit<ArchiveMeta, 'sha256'>
 
@@ -57,10 +57,14 @@ async function withMeta(dir: string, meta: ArchiveMeta, publish: () => Promise<v
   }
 }
 
-/** The live file is not what `before` saw: its writer was at work meanwhile. */
-async function changedSince(live: string, before: Stats): Promise<boolean> {
+/** The live file is no longer what `before` saw and `copy` holds. Rows that its
+ *  writer added meanwhile are no such change: the copy is how the file begins.
+ *  An edit in the middle that also made it longer shows in the sum next time. */
+async function rewrittenSince(live: string, before: Stats, copy: string): Promise<boolean> {
   const after = await fsp.stat(live)
-  return after.size !== before.size || after.mtimeMs !== before.mtimeMs || after.ino !== before.ino
+  if (after.ino !== before.ino || after.size < before.size) return true
+  if (after.size === before.size) return after.mtimeMs !== before.mtimeMs
+  return !(await sharesEnds(copy, before.size, live, after.size))
 }
 
 /**
@@ -107,7 +111,7 @@ export async function appendTranscript(
         for (let done = 0; done < chunk.length;)
           done += (await tip.write(chunk, done, chunk.length - done, at + done)).bytesWritten
       })
-      if (!whole || (await changedSince(live, before))) return 'refused'
+      if (!whole || (await rewrittenSince(live, before, target))) return 'refused'
       // On disk before the metadata that vouches for it.
       await withMeta(path.dirname(target), { ...next, sha256: sum.digest('hex') }, () => tip.datasync())
       confirmed = true
@@ -150,7 +154,7 @@ export async function publishTranscript(
     const sum = createHash('sha256')
     // The live file may shrink under the copy (a resume repair): utils/bounded-copy.md.
     await copyBounded(live, tmp, { limit: before.size, onChunk: (chunk) => sum.update(chunk) })
-    if ((await changedSince(live, before)) || !(await looksResumable(tmp))) {
+    if ((await rewrittenSince(live, before, tmp)) || !(await looksResumable(tmp))) {
       await fsp.unlink(tmp)
       return 'refused'
     }

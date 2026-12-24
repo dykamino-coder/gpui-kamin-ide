@@ -1,7 +1,8 @@
 // Every chat is served by the same thread. Work that goes through a whole
 // transcript runs in turns: one job for a few milliseconds, then the server
 // answers whatever has come in, then the next job. Five chats opening at once
-// take five turns, never one five times as long.
+// take five turns, never one five times as long. An index that nobody waits for
+// takes a turn only when no other job wants it.
 import { setImmediate } from 'node:timers'
 import { runtimeCounter } from './runtime-counters'
 
@@ -13,15 +14,17 @@ const SHORT_MS = 2
 let turnStarted = -Infinity
 let scheduled = false
 const waiting: Array<() => void> = []
-runtimeCounter('longWorkWaiting', () => waiting.length)
+const background: Array<() => void> = []
+const jobs = () => waiting.length + background.length
+runtimeCounter('longWorkWaiting', jobs)
 
 function schedule(): void {
-  if (scheduled || !waiting.length) return
+  if (scheduled || !jobs()) return
   scheduled = true
   setImmediate(() => {
     scheduled = false
     turnStarted = performance.now()
-    waiting.shift()!()
+    ;(waiting.shift() ?? background.shift())!()
     schedule()
   })
 }
@@ -29,6 +32,9 @@ function schedule(): void {
 /** One job. Ask between two pieces of work: `if (work.over()) await work.pause()`. */
 export class LongWork {
   private readonly started = performance.now()
+
+  /** `idle`: nobody waits for the result. */
+  constructor(private readonly idle = false) {}
 
   over(): boolean {
     const now = performance.now()
@@ -38,7 +44,7 @@ export class LongWork {
   /** Resolves when this job has the next turn. */
   pause(): Promise<void> {
     return new Promise((resolve) => {
-      waiting.push(resolve)
+      ;(this.idle ? background : waiting).push(resolve)
       schedule()
     })
   }
