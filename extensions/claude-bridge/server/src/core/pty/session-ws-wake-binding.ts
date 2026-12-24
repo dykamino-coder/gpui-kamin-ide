@@ -1,5 +1,5 @@
 import type { PtySession } from '../types/pty'
-import type { SleepingChat } from './session-wake'
+import { shownHistory, type SleepingChat } from './session-wake'
 import { attachLiveSession, type LiveAttach } from './session-ws-live'
 import { codexBinding } from './session-codex'
 import { sendFrameNow } from './session-wire'
@@ -10,6 +10,10 @@ export function bindWokenSession(
   old: SleepingChat,
   reused: boolean,
 ): void {
+  // The watcher sends only what follows this place, so the client has to keep
+  // the records it shows: a client without a copy on disk lost the chat here.
+  const history = shownHistory(old)
+  const kept = history?.cursor ? { historyKept: true as const } : {}
   if (reused) {
     attachLiveSession({
       ...binding,
@@ -21,14 +25,14 @@ export function bindWokenSession(
         conversationId: old.conversation?.id ?? old.cliConversationId ?? fresh.id,
         protocolVersion: old.streamProtocol ?? 0,
         host: old.host,
-        history: old.history,
+        history,
         externalTools: old.registeredTools,
         basePrompt: old.launchConfig?.basePrompt,
         workspacePermission: old.launchConfig?.workspacePermission,
         hookSyncFailed: old.launchConfig?.hookSyncFailed,
         codexHookProtocol: old.launchConfig?.codexHookProtocol,
       },
-      created: { type: 'session:restarted' },
+      created: { type: 'session:restarted', ...kept },
     })
   } else {
     fresh.streamProtocol = old.streamProtocol ?? 0
@@ -38,6 +42,7 @@ export function bindWokenSession(
     sendFrameNow(binding.ws, {
       type: 'session:restarted',
       sessionId: fresh.id,
+      ...kept,
       mcpTaskOwner: fresh.mcpEndpoint?.id,
       codexCollaboration: codexBinding(fresh)?.agent.collaboration,
       effort: fresh.effort,

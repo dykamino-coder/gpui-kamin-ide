@@ -161,6 +161,9 @@ describe('idle hibernation on the session socket', () => {
     })
     await socket.message({ type: 'session:submitText', data: 'continue', submissionId: 'sub-1' })
     expect(h.create.mock.calls[1]![3].history).toEqual(history)
+    // Only a client whose history goes on may keep what it shows.
+    const restarted = sent(socket).find((frame) => frame.type === 'session:restarted')
+    expect(restarted.historyKept).toBe(end ? true : undefined)
   })
 
   it('wakes once for messages that arrive while the CLI starts, in order', async () => {
@@ -382,7 +385,9 @@ describe('idle hibernation on the session socket', () => {
       expect(live.ws).toBe(socket)
       expect(getSessionWs(live.id)).toBe(socket)
       expect(live.jsonlWatcher.replayAll).toHaveBeenCalledWith({ mode: 'paged', cursor, continued: true })
-      expect(sent(socket)).toContainEqual(expect.objectContaining({ type: 'session:restarted', sessionId: live.id }))
+      expect(sent(socket)).toContainEqual(
+        expect.objectContaining({ type: 'session:restarted', sessionId: live.id, historyKept: true }),
+      )
       expect(h.submit).toHaveBeenCalledWith(live.id, 'x', 'x', undefined)
     },
   )
