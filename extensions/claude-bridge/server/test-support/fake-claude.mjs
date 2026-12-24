@@ -85,15 +85,11 @@ const screen = (text) =>
           ).join('')
         : `\x1b[2J\x1b[H[FAKE CLAUDE - ${conversation}]\r\n${text}\r\n\u276f `,
   )
-const settings = fs.existsSync('.claude/settings.json')
-  ? JSON.parse(fs.readFileSync('.claude/settings.json', 'utf8'))
-  : {}
-// Bridge passes its hooks (status relay included) in a --settings file.
+// Like the CLI: --settings (Bridge's own hooks) is read once, the chat's settings
+// file (the client's hooks) again after a change, and every hook of both runs.
+const hooksOf = (file) => (fs.existsSync(file) ? (JSON.parse(fs.readFileSync(file, 'utf8')).hooks ?? {}) : {})
 const settingsArg = args.indexOf('--settings')
-if (settingsArg >= 0 && fs.existsSync(args[settingsArg + 1] ?? '')) {
-  const extra = JSON.parse(fs.readFileSync(args[settingsArg + 1], 'utf8'))
-  settings.hooks = { ...(settings.hooks ?? {}), ...(extra.hooks ?? {}) }
-}
+const flagHooks = settingsArg >= 0 ? hooksOf(args[settingsArg + 1] ?? '') : {}
 const mcp = fs.existsSync('.mcp.json')
   ? JSON.parse(fs.readFileSync('.mcp.json', 'utf8')).mcpServers['user-tools']
   : undefined
@@ -125,7 +121,7 @@ async function localPost(url, body, headers = {}) {
   return JSON.parse(text)
 }
 async function hook(event, extra = {}) {
-  for (const matcher of settings.hooks?.[event] ?? []) {
+  for (const matcher of [...(flagHooks[event] ?? []), ...(hooksOf('.claude/settings.json')[event] ?? [])]) {
     for (const h of matcher.hooks ?? []) {
       const relay = (h.args ?? []).join(' ').match(/http:\/\/127\.0\.0\.1:\d+\/api\/hooks\/[^"\s]+/)
       if (relay)
