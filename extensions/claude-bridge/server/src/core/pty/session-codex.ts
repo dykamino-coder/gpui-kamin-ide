@@ -4,8 +4,7 @@ import { interruptCodexInput, showCodexStatus, interruptOrLog } from './codex-lo
 import { sessionPolicyChanged } from './session-policy'
 import { CodexUploads } from '../codex/prompt-input'
 import { workspaceAttachments } from './conversation-media'
-import { CodexSubmissionRows } from './codex-submission-rows'
-import { publishSubmission, recordSubmissionRow, submissionOriginal } from './submission-receipts'
+import { publishSubmission, submissionOriginal } from './submission-receipts'
 import { ImageProgress } from './image-progress'
 import { NavigationStore } from '../codex/navigation-store'
 import { CodexNavigation } from '../codex/navigation'
@@ -1117,7 +1116,7 @@ export class CodexSessionBinding {
 
   private send(item: HeldSubmission): void {
     this.delivering++
-    void this.deliver(item.text, item.id || undefined, item.userText, item.accepted)
+    void this.deliver(item)
       .catch((refused: SteerRefused) => this.held.requeue(item, refused.message))
       .finally(() => {
         this.delivering--
@@ -1130,9 +1129,8 @@ export class CodexSessionBinding {
     return this.held.action(id, action)
   }
 
-  /** Escape: the messages that still wait go back to their senders. */
-  returnQueue(): string[] {
-    return this.held.returnAll()
+  get queue(): CodexHeldSubmissions {
+    return this.held
   }
 
   showStatus(text: string, submissionId?: string): void {
@@ -1198,12 +1196,9 @@ export class CodexSessionBinding {
   }
 
   /** Receipts carry `userText`: the client's identity of this submission. */
-  private async deliver(
-    text: string,
-    submissionId: string | undefined,
-    userText: string,
-    accepted?: () => void,
-  ): Promise<void> {
+  private async deliver(item: HeldSubmission): Promise<void> {
+    const { text, userText, accepted } = item
+    const submissionId = item.id || undefined
     let command: ReturnType<typeof codexChatCommand> = null
     try {
       if (this.navigation.blocked) throw new Error('History navigation is unconfirmed. Open /rewind before sending.')
@@ -1252,6 +1247,7 @@ export class CodexSessionBinding {
       // A turn completed before the RPC returned is already idle.
       if (!this.disposed && !this.turnOpen && this.agent.running) this.activity(true)
       accepted?.()
+      if (this.held.steers.waits(item)) return
       this.receipt(userText, submissionId, 'read', undefined, typeof answer === 'string' ? answer : undefined)
     } catch (error) {
       // codex said no to the steer: not delivered, it waits for the next turn (send).
@@ -1469,6 +1465,7 @@ export class CodexSessionBinding {
     if (raw.kind === 'session.exited') {
       endCompaction(this.session)
       this.trackStall(raw)
+      this.inOrder(() => this.held.steers.ended())
       // Our own stop ends the thread; anything else is the app-server dying.
       if (raw.reason === 'codex app-server exited') this.recover(raw.code)
       return
@@ -1546,8 +1543,6 @@ export class CodexSessionBinding {
     )
   }
 
-  private readonly submissionRows = new CodexSubmissionRows()
-
   private write(event: AgentEvent): void {
     const entries = this.projector.project(event)
     // A report and its context snapshot are projected together. Remember
@@ -1556,8 +1551,8 @@ export class CodexSessionBinding {
     if (usage && usage === this.lastUsage) return
     const written = entries.length > 0 && this.append(entries)
     if (written && usage) this.lastUsage = usage
-    const match = this.submissionRows.observe(event, written)
-    if (match) recordSubmissionRow(this.session, match.id, match.uuid)
+    this.held.steers.observe(event, written)
+    if (event.kind === 'turn.completed') this.held.steers.ended()
   }
 
   // Journal writes wait behind a remote picture the server is fetching

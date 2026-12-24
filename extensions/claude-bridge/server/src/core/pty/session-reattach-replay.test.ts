@@ -5,7 +5,7 @@ import type { PtySession } from '../types/pty'
 
 const sent = vi.hoisted(() => [] as Record<string, unknown>[])
 const calls = vi.hoisted(() => new Map<string, { sessionId: string }>())
-vi.mock('./mcp-tasks', () => ({ drainMcpTasks: async () => {} }))
+vi.mock('./mcp-tasks', () => ({ drainMcpTasks: async () => {}, mcpTasks: { working: async () => [] } }))
 vi.mock('./session-cli-control', () => ({ sessionCliControl: () => undefined }))
 vi.mock('./submission-receipts', () => ({ replaySubmissionReceipts: () => {} }))
 vi.mock('./session-input-coordinator', () => ({ notifySessionAttachmentChanged: () => {} }))
