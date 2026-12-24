@@ -72,7 +72,7 @@ it.each(["startup", "webview", "legacy"])("delivers snapshot and restores throug
     builtinDir: join(root, "empty"), userExtDir: join(root, "extensions"), broadcast: (_method, payload) => { publications.push(payload) },
     showMessage: () => Promise.resolve(undefined), closeMessages: () => undefined, showInputBox: () => Promise.resolve(undefined), showQuickPick: (items) => { choices.push(items); return Promise.resolve([0]) },
     showOpenDialog: () => Promise.resolve(null), showSaveDialog: () => Promise.resolve(null), openExternal: () => Promise.resolve(false),
-    readClipboard: () => Promise.resolve(""), emitOutputEvent: () => undefined,
+    readClipboard: () => Promise.resolve(""), readClipboardFiles: () => Promise.resolve([]), emitOutputEvent: () => undefined,
     workspaceHost: buildWorkspaceHost(deps), storage: buildStorageHost(unused), env: buildEnvHost(deps),
     sessionsHost: buildSessionsHost(deps),
     webviewStore: { load: () => [{ ...(activation === "legacy" ? {} : { extensionId: "audit.restoration" }), viewType: "audit.panel", title: "Saved", state: { panelDraft: "saved" } }], save: () => undefined,

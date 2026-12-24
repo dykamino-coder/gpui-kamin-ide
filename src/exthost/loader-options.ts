@@ -36,6 +36,8 @@ export interface LoaderOptions {
   openExternal: (target: string) => Promise<boolean>
   /** `vscode.env.clipboard.readText` — read the system clipboard via the renderer. */
   readClipboard: () => Promise<string>
+  /** `kaminide.window.readClipboardFiles` — paths of the files on the system clipboard. */
+  readClipboardFiles: () => Promise<string[]>
   /** Output channel events — passthrough to renderer's Logs panel. */
   emitOutputEvent: (event: { channel: string; op: "append" | "replace" | "clear" | "dispose" | "show"; text?: string; extensionId: string }) => void
   /** `vscode.env.clipboard.writeText` — broadcast to the renderer to do the real write. */

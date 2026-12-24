@@ -7,7 +7,7 @@ import type { KaminSession, SessionsSnapshot } from "../../api/types.js"
 import type { WatchEvent } from "../../exthost/host-services.js"
 import { startExtHost } from "../../exthost/index.js"
 import { reviveCommandArg } from "../mcp-uri.js"
-import { SHELL_CLOSE_MESSAGES, SHELL_OPEN_EXTERNAL, SHELL_READ_CLIPBOARD, SHELL_SHOW_INPUT_BOX, SHELL_SHOW_MESSAGE, SHELL_SHOW_OPEN_DIALOG, SHELL_SHOW_SAVE_DIALOG, SHELL_SHOW_QUICK_PICK } from "../protocol.js"
+import { SHELL_CLOSE_MESSAGES, SHELL_OPEN_EXTERNAL, SHELL_READ_CLIPBOARD, SHELL_READ_CLIPBOARD_FILES, SHELL_SHOW_INPUT_BOX, SHELL_SHOW_MESSAGE, SHELL_SHOW_OPEN_DIALOG, SHELL_SHOW_SAVE_DIALOG, SHELL_SHOW_QUICK_PICK } from "../protocol.js"
 import type { RpcEndpoint } from "../rpc.js"
 import * as config from "../services/config.js"
 import * as storage from "../services/storage.js"
@@ -96,6 +96,7 @@ export async function runExtHostChild(endpoint: RpcEndpoint): Promise<void> {
     showSaveDialog: (options) => requestDismissible(null, SHELL_SHOW_SAVE_DIALOG, options),
     openExternal: (target) => requestRenderer(SHELL_OPEN_EXTERNAL, target),
     readClipboard: () => requestRenderer(SHELL_READ_CLIPBOARD),
+    readClipboardFiles: () => requestRenderer(SHELL_READ_CLIPBOARD_FILES),
     emitOutputEvent: (event) => { broadcast("kamin:output:event", event) },
     workspaceHost: buildWorkspaceHost(deps),
     storage: buildStorageHost(requestRenderer),

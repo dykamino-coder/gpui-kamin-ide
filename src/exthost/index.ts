@@ -56,6 +56,7 @@ export async function startExtHost(opts: StartOptions): Promise<ExtHost> {
     showSaveDialog: opts.showSaveDialog,
     openExternal: opts.openExternal,
     readClipboard: opts.readClipboard,
+    readClipboardFiles: opts.readClipboardFiles,
     emitOutputEvent: opts.emitOutputEvent,
     writeClipboard: (text: string) => { opts.broadcast("kamin:clipboard:write", text); },
     workspaceHost: opts.workspaceHost,

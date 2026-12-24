@@ -2223,6 +2223,18 @@
     }
   },
   {
+    "id": "api:readClipboardFiles",
+    "status": "explicitly-not-applicable-with-reason",
+    "reason": "A browser page has no paths of copied files. It uploads their contents.",
+    "evidence": "extension/src/index.ts",
+    "routes": [
+      "invoke:read-clipboard-files"
+    ],
+    "sources": {
+      "packages/contracts/api-app.ts": 1
+    }
+  },
+  {
     "id": "api:readFileAsBase64",
     "status": "supported-in-browser-host",
     "provider": "routes",

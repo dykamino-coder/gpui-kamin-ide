@@ -67,6 +67,9 @@ declare module "kaminide" {
     showOwnedMessage?(message: string, options: OwnedMessageOptions, ...items: string[]): Promise<string | undefined>
     /** API 2.2.0+ — close the notices of `owner` and every path under it. */
     closeMessages?(owner: string): void
+    /** API 2.3.0+ — the paths of the files and folders on the OS clipboard, in
+     *  their order; empty when it holds none. */
+    readClipboardFiles?(): Promise<string[]>
   }
 
   export const version: string
