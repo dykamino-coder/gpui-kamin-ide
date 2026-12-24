@@ -12,6 +12,7 @@ import fsp from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { slugDirOf } from '../conversation/native-paths'
+import { UnifiedLog } from '../conversation/unified-log'
 import { warnLog } from '../logging'
 import { withHistoryLock } from './history-lock'
 
@@ -43,6 +44,7 @@ export async function removeTracesIn(slugDir: string, nativeId: string): Promise
   if (!NATIVE_ID.test(nativeId)) return
   if (await isPlainDirectory(slugDir)) {
     const transcript = `${nativeId}.jsonl`
+    UnifiedLog.invalidate(path.join(slugDir, transcript)) // closes its index
     for (const name of await fsp.readdir(slugDir)) {
       if (name !== nativeId && !name.startsWith(`${transcript}.`)) continue
       const file = path.join(slugDir, name)

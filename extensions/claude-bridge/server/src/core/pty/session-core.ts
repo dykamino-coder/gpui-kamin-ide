@@ -995,7 +995,7 @@ export async function switchSessionEngine(
       old.segmentPump?.flush()
       let transcript: { file: string; nativeEnd: number } | undefined
       if (!interrupt && stopped.entries.length && known) {
-        UnifiedLog.of(unifiedLogPath(known)).append(stopped.entries)
+        ;(await UnifiedLog.ready(unifiedLogPath(known))).append(stopped.entries)
       } else if (!interrupt && stopped.entries.length && native) {
         // The leaving CLI still writes its native file: stage missing text until the switch commits.
         stagedDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-switch-'))
@@ -1003,7 +1003,7 @@ export async function switchSessionEngine(
         if (fs.existsSync(native)) fs.copyFileSync(native, file)
         else fs.writeFileSync(file, '')
         const nativeEnd = fs.statSync(file).size
-        new UnifiedLog(file).append(stopped.entries)
+        ;(await UnifiedLog.ready(file)).append(stopped.entries)
         transcript = { file, nativeEnd }
       }
       return transcript
@@ -1025,7 +1025,7 @@ export async function switchSessionEngine(
     })
   } finally {
     identity.finish(null)
-    if (stagedDir) fs.rmSync(stagedDir, { recursive: true, force: true })
+    if (stagedDir) UnifiedLog.removeDirectory(stagedDir)
     releaseSync()
     if (!retiring.has(old)) {
       // Abandoned before the leaving engine stopped: it keeps the chat and its declarations.

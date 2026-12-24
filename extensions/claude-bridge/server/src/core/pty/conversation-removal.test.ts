@@ -193,6 +193,11 @@ it('deletes a transcript whose session directory is gone, and its archived copy'
   const { archiveTranscript } = await import('./transcript-archive')
   expect(await archiveTranscript(file, CHAT)).toBe(true)
   const copies = () => fs.readdirSync(holder.dataDir, { recursive: true }).filter((name) => String(name).includes(CHAT))
+  // The index of a long log is a file beside it, held open by its reader (in
+  // memory where the path is too long for SQLite, as here on Windows).
+  fs.appendFileSync(file, JSON.stringify({ type: 'user', uuid: 'long', text: 'x'.repeat(3 << 20) }) + '\n')
+  const { UnifiedLog } = await import('../conversation/unified-log')
+  expect((await UnifiedLog.ready(file)).has('long')).toBe(true)
   await listed(CHAT)
   await holder.db.run('INSERT INTO jsonl_offsets (file_path, last_offset) VALUES (?, 0)', [
     file.split(path.sep).join('/'),
