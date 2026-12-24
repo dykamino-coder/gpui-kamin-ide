@@ -631,10 +631,12 @@ it.each([
   ['manual /compact', true, 'summarize'],
   ['auto-compact', true, ''],
   ['a compaction that keeps the system prompt of the chat', true, 'reported'],
+  ['a summary asked for by the last message of the chat', true, 'last'],
   ['a turn that quotes the compaction prompt', false, 'quoted'],
 ])('streams %s as a contentless compaction marker only when it is one', async (_name, compaction, variant) => {
   const { startNativeMitm } = await import('./native-mitm')
-  const { COMPACTION_SYSTEM_PROMPT } = await import('./compaction-request')
+  const { COMPACTION_MESSAGE_START, COMPACTION_MESSAGE_TASK, COMPACTION_SYSTEM_PROMPT } =
+    await import('./compaction-request')
   const [onSnapshot, onDelta, onEntryUpdate, onUsage] = [vi.fn(), vi.fn(), vi.fn(), vi.fn()]
   const window = new CompactionWindow()
   if (variant === 'reported') window.report(null, true)
@@ -643,8 +645,13 @@ it.each([
   const messages = [
     { role: 'user', content: variant === 'quoted' ? `Why does "${COMPACTION_SYSTEM_PROMPT}" show up?` : 'hi' },
   ]
+  if (variant === 'last')
+    messages.push(
+      { role: 'assistant', content: 'hello' },
+      { role: 'user', content: `${COMPACTION_MESSAGE_START}\n\n${COMPACTION_MESSAGE_TASK}e conversation so far.` },
+    )
   const system =
-    compaction && variant !== 'reported'
+    compaction && variant !== 'reported' && variant !== 'last'
       ? [
           { type: 'text', text: 'x-anthropic-billing-header: cc_version=0' },
           { type: 'text', text: COMPACTION_SYSTEM_PROMPT },

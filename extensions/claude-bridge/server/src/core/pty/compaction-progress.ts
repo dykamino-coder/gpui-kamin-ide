@@ -38,8 +38,9 @@ export function beginCompaction(session: PtySession, owner: object): void {
   if (active.get(session)?.owner === owner) return
   endCompaction(session)
   const id = 'compact:' + randomUUID()
-  // A lost CLI hook must not suppress all future activity on this tab.
-  const timer = setTimeout(() => endCompaction(session, owner), 120_000)
+  // A lost CLI hook must not suppress all future activity on this tab. A long
+  // chat compacts for minutes, and the indicator must outlast that.
+  const timer = setTimeout(() => endCompaction(session, owner), 15 * 60_000)
   timer.unref?.()
   active.set(session, { owner, id, timer })
   publish(session, id, true)
