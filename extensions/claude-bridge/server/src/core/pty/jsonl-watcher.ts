@@ -782,8 +782,7 @@ export class JsonlWatcher {
     return true
   }
 
-  /** The session left the chat of several engines this log belongs to: its next
-   *  transcript is in the engine's own folder. `projected`: Bridge names it. */
+  /** The session left a chat of several engines. `projected`: Bridge names its next transcript. */
   leaveSharedLog(settingsDir: string, left: string | null, projected: boolean): void {
     this.slugDir = slugDirOf(settingsDir, PROJECTS_DIR)
     this.subagentsDirOf = this.childDirsOf = undefined
