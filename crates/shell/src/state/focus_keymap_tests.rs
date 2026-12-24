@@ -29,7 +29,8 @@ impl Render for Keys {
             let mut content = div()
                 .size_full()
                 .track_focus(&root.focus_handle)
-                .key_context(if self.webview { "Root webview" } else { "Root" });
+                .key_context(root.keys_go_to())
+                .when(self.webview, |d| d.key_context(webview_keys(root)));
             if let Some(input) = &root.rename_input {
                 content = content.child(crate::ui::sessions::rename_row::rename_row(
                     input,
@@ -58,6 +59,13 @@ impl Render for Keys {
             root.bind_actions(content, cx)
         })
     }
+}
+
+/// Страница с фокусом внутри окна.
+fn webview_keys(root: &RootView) -> gpui::KeyContext {
+    let mut keys = gpui::KeyContext::parse(root.keys_go_to()).unwrap();
+    keys.add("webview");
+    keys
 }
 
 fn fixture(
@@ -118,6 +126,18 @@ fn commits(rx: &Receiver<ShellEvent>) -> usize {
     std::iter::from_fn(|| rx.try_recv().ok())
         .filter(|event| matches!(event, ShellEvent::CommitRename))
         .count()
+}
+
+#[gpui::test]
+fn escape_closes_a_menu_while_a_page_has_the_keyboard(cx: &mut TestAppContext) {
+    let _scope = crate::ui::focus_ring::test_scope::isolate(cx);
+    let (keys, root, _rx, cx) = fixture(cx);
+    keys.update(cx, |keys, _| keys.webview = true);
+    root.update(cx, |root, _| root.new_session_menu = Some((10., 10.)));
+    draw(cx);
+    assert!(press("escape", cx), "the menu takes Escape from the page");
+    root.read_with(cx, |root, _| assert_eq!(root.new_session_menu, None));
+    assert!(!press("escape", cx), "without a menu Escape is the page's");
 }
 
 #[gpui::test]

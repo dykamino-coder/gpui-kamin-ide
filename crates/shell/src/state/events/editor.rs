@@ -32,7 +32,6 @@ impl RootView {
             }
             ShellEvent::Cz(CzEvent::DiagSet(v)) => self.apply_diag_set(&v),
             ShellEvent::OpenToolTabMenu(slot, id, x, y) => {
-                self.close_popovers_except("ttab");
                 // Каждое открытие начинается со свёрнутого сабменю
                 // (`ActivityContextMenu.tsx:65`); клик-мимо гасил только само
                 // меню, и следующий RMB показывал сабменю у старого якоря
@@ -74,14 +73,12 @@ impl RootView {
                 self.modal_at = Some(std::time::Instant::now());
             }
             ShellEvent::OpenToolPicker(slot, x, y, up) => {
-                self.close_popovers_except("picker");
-                self.file_panel_menu = None;
-                self.tool_picker = Some((slot, x, y, up));
+                let open = self.toggles_picker(slot);
+                self.tool_picker = open.then_some((slot, x, y, up));
             }
             ShellEvent::OpenFilePanelMenu(x, y) => {
-                self.close_popovers_except("picker");
-                self.tool_picker = None;
-                self.file_panel_menu = Some((x, y));
+                let open = self.toggles_open("file_panel_menu");
+                self.file_panel_menu = open.then_some((x, y));
             }
             ShellEvent::Cz(CzEvent::OpenCustomizePanel(id)) => {
                 if !self.cz.customize_open {
@@ -110,7 +107,6 @@ impl RootView {
             }
             ShellEvent::Ed(EdEvent::CloseAllEditorTabs) => self.request_editor_close(|_| true),
             ShellEvent::Ed(EdEvent::OpenEditorTabMenu(index, path, x, y)) => {
-                self.close_popovers_except("etab");
                 let pinned = self.ed.editor_tabs.get(index).is_some_and(|t| t.pinned);
                 self.ed.editor_tab_menu = Some(crate::ui::editor_tabs::EditorTabMenu {
                     index,

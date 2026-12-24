@@ -8,6 +8,7 @@ use kamin_metrics as m;
 use kamin_theme::Palette;
 
 use crate::colors::{rgba, tint};
+use crate::ui::activate::Activate;
 use crate::ui::icon::codicon;
 
 const ARROW_LEFT: &str = "\u{ea9b}";
@@ -83,7 +84,7 @@ fn nav_btn(
         .cursor_pointer()
         .hover(move |s| s.bg(hover).text_color(rgba(p.text_primary)))
         .tooltip(crate::ui::tooltip::tooltip(tip))
-        .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| on_click(cx))
+        .on_press(move |_, cx| on_click(cx))
         // codicon базовые 16
         .child(codicon(glyph, 16.0));
     crate::ui::focus_ring::focusable(

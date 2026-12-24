@@ -49,6 +49,7 @@ beforeEach(() => {
   bridgeMock.warmSession.mockClear()
   bridgeMock.reconnectTab.mockClear()
   bridgeMock.requestJsonlReplay.mockClear()
+  bridgeMock.reportBoundTab.mockClear()
 })
 
 afterEach(() => {
@@ -66,6 +67,8 @@ it('leaves recovery to the composer when the server cannot resume the chat', () 
   act(() => render(<JsonlViewer />, root))
   act(() => { tabs.value = [{ id: TAB, status: 'error', resumeNotFound: true } as never] })
   expect(root.textContent).not.toContain('Loading conversation')
+  // The host lifts its loading cover from the recovery actions at once.
+  expect(bridgeMock.reportBoundTab).toHaveBeenCalledExactlyOnceWith(TAB)
   act(() => { vi.advanceTimersByTime(45_000) })
   expect(root.querySelector('[role="alert"]')).toBeNull()
   expect(root.textContent).not.toContain('No messages yet.')
@@ -214,7 +217,9 @@ describe('JsonlViewer: an offline chat whose history is on the server', () => {
     tabs.value = [{ id: TAB, label: 'Session', status: 'disconnected', dormant } as never]
     activeTabId.value = TAB
     act(() => render(<JsonlViewer />, root))
+    expect(bridgeMock.reportBoundTab).not.toHaveBeenCalled()
     hostSays({ status: 'offline', historyOffline: true })
+    expect(bridgeMock.reportBoundTab).toHaveBeenCalledExactlyOnceWith(TAB)
     act(() => { vi.advanceTimersByTime(21_000) })
 
     expect(root.querySelector('[role="alert"]')).toBeNull()

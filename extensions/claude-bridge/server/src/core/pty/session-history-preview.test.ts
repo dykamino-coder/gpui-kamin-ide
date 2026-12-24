@@ -170,3 +170,31 @@ it('a woken chat continues after everything the stopped watcher delivered, its t
   ).toEqual([])
   expect(after.frames.filter((f) => f.type === 'jsonl:status' && f.replayComplete)).toHaveLength(1)
 })
+
+// Claude sets the time of the transcript it resumes: the woken chat, shown up to
+// its end already, was sent whole again for it (the screen blinked).
+it('a woken chat is not sent again when the CLI only sets the time of its transcript', async () => {
+  const file = transcript()
+  const before = collector()
+  const watch = (frames: ReturnType<typeof collector>, history: ReturnType<typeof continueFrom>) => {
+    const none = undefined
+    const w = new JsonlWatcher(0, ...frames.args, none, none, none, none, none, none, () => true, history)
+    w.start(file)
+    return w
+  }
+  const stopped = watch(before, { mode: 'paged' })
+  await before.completed
+  const end = stopped.historyEnd()
+  stopped.stop()
+  const after = collector()
+  const woken = watch(after, continueFrom(end))
+  await after.completed
+  fs.utimesSync(file, new Date(1_800_000_000_000), new Date(1_800_000_000_000))
+  fs.appendFileSync(file, '')
+  await new Promise((done) => setTimeout(done, 2500))
+  fs.appendFileSync(file, record('e', 'user'))
+  await until(() => uuids(after.frames).includes('e'))
+  woken.stop()
+  expect(uuids(after.frames)).toEqual(['e'])
+  expect(after.frames.some((f) => f.type === 'jsonl:status' && f.compacted)).toBe(false)
+})

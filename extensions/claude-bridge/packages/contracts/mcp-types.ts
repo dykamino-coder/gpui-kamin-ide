@@ -1,5 +1,6 @@
 import type { AgentEngine } from './engine-types.js'
 import type { ToolCategory } from './client-tools.js'
+import type { PermissionSelection } from './permission-policy.js'
 
 // MCP tool call from server
 export interface McpToolCall {
@@ -59,6 +60,8 @@ export interface SavedSession {
   folderName: string
   model: string
   lastActivity: string
+  /** The permission the chat runs with; absent in an entry of an older client. */
+  permissionSelection?: PermissionSelection | undefined
   // No message count: nothing counts a saved chat's messages, and the 0 older
   // clients stored was never a count (ConfigStore drops it on read).
 }

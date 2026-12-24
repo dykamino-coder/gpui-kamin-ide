@@ -111,8 +111,9 @@ export function infoFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean {
     }
 
     case 'session:title': {
-      const title = (msg as any).title as string
-      if (title) {
+      // Empty: the session moved to another chat, which has no title yet.
+      const title = (msg as any).title as unknown
+      if (typeof title === 'string') {
         emitPageEvent(ctx.window.webContents, 'session:title', ctx.tabId, title)
         ctx.notifySessionTitle(title)
       }

@@ -32,7 +32,7 @@ export interface TailPass {
   /** More complete records may follow (the batch cap was reached). */
   truncated: boolean
   /** Nothing new at `offset`; `stat` says whether the file shrank or was rewritten. */
-  stat?: { size: number; mtimeMs: number; identity: string }
+  stat?: { size: number; mtimeMs: number; ctimeMs: number; identity: string }
 }
 
 const MIN_READ = 64 * 1024
@@ -120,7 +120,7 @@ export class TranscriptTail {
         spans: [],
         endPos: offset,
         truncated: false,
-        stat: { size: st.size, mtimeMs: st.mtimeMs, identity: `${st.dev}:${st.ino}` },
+        stat: { size: st.size, mtimeMs: st.mtimeMs, ctimeMs: st.ctimeMs, identity: `${st.dev}:${st.ino}` },
       }
     }
     const pass = this.parse(offset, filled)

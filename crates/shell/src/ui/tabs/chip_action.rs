@@ -1,6 +1,7 @@
 //! Кнопка-действие чипа сессии (disconnect / pin).
 
 use crate::colors::{rgba, tint};
+use crate::ui::activate::Activate;
 use crate::ui::focus_ring::FocusRing;
 use crate::ui::sessions::glyphs::FA_THUMBTACK;
 use gpui::prelude::*;
@@ -49,10 +50,7 @@ pub(crate) fn chip_action(
         })
         .hover(move |s| s.bg(hover_bg).text_color(rgba(p.text_primary)))
         .tooltip(crate::ui::tooltip::tooltip(tip))
-        .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
-            cx.stop_propagation();
-            on_click();
-        })
+        .on_press(move |_, _| on_click())
         .child(icon)
         .into_any_element()
 }

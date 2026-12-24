@@ -40,6 +40,14 @@ impl RootView {
         let vw = f32::from(vp.width);
         let vh = f32::from(vp.height);
 
+        // Подпись кнопки под открытым меню не всплывает поверх него; у пунктов
+        // самого меню она остаётся.
+        let menu_open = !crate::overlay::diag_states::open_overlays(self).is_empty();
+        let hint = self
+            .tooltip_live
+            .clone()
+            .filter(|(_, (x, y))| !menu_open || crate::web::covered_by_overlay(*x, *y));
+
         // Снимки состояний для стендов.
         crate::overlay::diag_states::publish_states(self);
 
@@ -71,7 +79,7 @@ impl RootView {
         // Живой тултип — ПОСЛЕДНИМ: подсказки элементов внутри поповеров/меню
         // должны ложиться поверх их карт (раньше жил в passive, первым слоем,
         // и layout-поповер накрывал собственный тултип — скрин юзера).
-        if let Some((text, (mx, my))) = self.tooltip_live.clone() {
+        if let Some((text, (mx, my))) = hint {
             layer = layer.hint(crate::ui::tooltip::tooltip_box_at(&text, mx, my, window));
         }
 

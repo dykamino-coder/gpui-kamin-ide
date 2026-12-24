@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { VirtualPty } from '../codex/virtual-pty'
 import type { PtySession } from '../types/pty'
-import { hardKillSignal, killPtyAndWait, KILL_ESCALATE_MS } from './session-stop'
+import { IDLE_KILL_ESCALATE_MS, killPtyAndWait, KILL_ESCALATE_MS } from './session-stop'
 
 function fixture() {
   let exited = () => {}
@@ -48,11 +48,16 @@ describe('session PTY retirement', () => {
     expect(vi.getTimerCount()).toBe(0)
   })
 
-  it('disposes a lost exit subscription at the original deadline', async () => {
+  it.each([
+    ['a CLI', undefined, KILL_ESCALATE_MS],
+    ['an idle CLI', { idle: true }, IDLE_KILL_ESCALATE_MS],
+  ])('asks %s to end, kills it after the pause and stops waiting at the deadline', async (_name, options, pause) => {
     const f = fixture()
-    const wait = killPtyAndWait(f.session)
-    vi.advanceTimersByTime(KILL_ESCALATE_MS)
-    expect(f.pty.kill.mock.calls).toEqual(process.platform === 'win32' ? [[undefined]] : [[undefined], ['SIGKILL']])
+    const wait = killPtyAndWait(f.session, options)
+    vi.advanceTimersByTime(pause - 1)
+    expect(f.pty.kill.mock.calls).toEqual([[]])
+    vi.advanceTimersByTime(1)
+    expect(f.pty.kill.mock.calls).toEqual(process.platform === 'win32' ? [[]] : [[], ['SIGKILL']])
     expect(f.dispose).not.toHaveBeenCalled()
     vi.advanceTimersByTime(1000)
     await wait
@@ -61,11 +66,11 @@ describe('session PTY retirement', () => {
     expect(vi.getTimerCount()).toBe(0)
   })
 
-  it('disposes after an immediate synchronous exit and never escalates', async () => {
+  it('disposes after a synchronous exit and never escalates', async () => {
     const f = fixture()
     f.pty.kill.mockImplementationOnce(f.exit)
-    await killPtyAndWait(f.session, { immediate: true })
-    expect(f.pty.kill.mock.calls).toEqual([[hardKillSignal(f.session)]])
+    await killPtyAndWait(f.session, { idle: true })
+    expect(f.pty.kill.mock.calls).toEqual([[]])
     expect(f.dispose).toHaveBeenCalledOnce()
     expect(vi.getTimerCount()).toBe(0)
   })
@@ -78,13 +83,13 @@ describe('session PTY retirement', () => {
     expect(f.pty.onExit).not.toHaveBeenCalled()
   })
 
-  it('preserves the immediate virtual engine signal even on Windows', async () => {
+  it('ends an idle engine without a process of its own once, with no pause', async () => {
     const stop = vi.fn(async () => 0)
     const pty = new VirtualPty({ stop, interrupt() {} })
-    const wait = killPtyAndWait({ pty } as unknown as PtySession, { immediate: true })
+    const wait = killPtyAndWait({ pty } as unknown as PtySession, { idle: true })
     await vi.advanceTimersByTimeAsync(0)
     await wait
-    expect(stop).toHaveBeenCalledWith('SIGKILL')
+    expect(stop).toHaveBeenCalledOnce()
     expect(vi.getTimerCount()).toBe(0)
   })
 })

@@ -3,6 +3,8 @@
 use crate::colors::{rgba, tint};
 use crate::events::TermEvent;
 use crate::host_link::ShellEvent;
+use crate::ui::activate::Activate;
+use crate::ui::focus_ring::FocusRing;
 use crate::ui::terminal_tab_controls::concave_corner;
 use gpui::prelude::*;
 use gpui::{SharedString, div, px};
@@ -25,6 +27,7 @@ pub(crate) fn term_tab<E: gpui::ParentElement>(
     let group = SharedString::from(format!("term-tab-g-{i}"));
     let mut tab = div()
         .id(SharedString::from(format!("term-tab-{i}")))
+        .focus_ring(&format!("term-tab-{i}"), 4.0, rgba(p.accent_primary))
         .group(group.clone())
         .relative()
         .flex()
@@ -45,9 +48,9 @@ pub(crate) fn term_tab<E: gpui::ParentElement>(
         .text_color(rgba(p.text_secondary))
         .whitespace_nowrap()
         .cursor_pointer()
-        .on_mouse_down(gpui::MouseButton::Left, {
+        .on_press({
             let tx = tx.clone();
-            move |_, _, cx| {
+            move |_, cx| {
                 cx.stop_propagation();
                 let _ = tx.try_send(ShellEvent::Term(TermEvent::TermSelect(i)));
             }
@@ -79,6 +82,7 @@ pub(crate) fn term_tab<E: gpui::ParentElement>(
     let txc = tx.clone();
     let mut close = div()
         .id(SharedString::from(format!("term-tabx-{i}")))
+        .focus_ring(&format!("term-tabx-{i}"), 4.0, rgba(p.accent_primary))
         .w(px(16.0))
         .h(px(16.0))
         .flex()
@@ -90,7 +94,7 @@ pub(crate) fn term_tab<E: gpui::ParentElement>(
             move |s| s.bg(hb).opacity(1.0)
         })
         .tooltip(crate::ui::tooltip::tooltip("Close"))
-        .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
+        .on_press(move |_, cx| {
             cx.stop_propagation();
             let _ = txc.try_send(ShellEvent::Term(TermEvent::TermClose(i)));
         })
@@ -100,6 +104,10 @@ pub(crate) fn term_tab<E: gpui::ParentElement>(
     } else {
         close.opacity(0.0).group_hover(group, |s| s.opacity(0.7))
     };
+    close = close.when(
+        crate::ui::focus_ring::focused_id().as_deref() == Some(&format!("term-tabx-{i}")),
+        |c| c.opacity(0.7),
+    );
     tab = tab.child(close);
     tabs = tabs.child(tab);
     tabs

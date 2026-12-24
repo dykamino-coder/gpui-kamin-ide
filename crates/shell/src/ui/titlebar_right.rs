@@ -2,6 +2,7 @@
 
 use crate::colors::{rgba, tint};
 use crate::probe::registry::probe_area;
+use crate::ui::activate::Activate;
 use crate::ui::focus_ring::FocusRing;
 use crate::ui::icon::{
     CHROME_CLOSE, CHROME_MAXIMIZE, CHROME_MINIMIZE, CHROME_RESTORE, FA_BUG, FA_TABLE_COLUMNS,
@@ -53,7 +54,7 @@ pub(crate) fn search_and_actions(
             .tooltip(crate::ui::tooltip::tooltip(
                 "Open command palette (Ctrl+Shift+P)",
             ))
-            .on_mouse_down(gpui::MouseButton::Left, move |_, _, _| open_palette())
+            .on_press(move |_, _| open_palette())
             .child(codicon(SEARCH, 12.0))
             // .searchHint padding 0 8
             .child(div().px(px(m::SPACE_2)).child("Type a command…"))
@@ -124,10 +125,9 @@ pub(crate) fn window_controls(p: &Palette, state: &TitlebarState, window: &Windo
                 .text_color(rgba(p.text_muted))
                 .hover(move |s| s.bg(rgba(p.bg_surface)).text_color(rgba(p.accent_primary)))
                 .tooltip(crate::ui::tooltip::tooltip("DevTools"))
-                .on_mouse_down(gpui::MouseButton::Left, {
+                .on_press({
                     let tx = state.tx.clone();
-                    move |_, _, cx| {
-                        cx.stop_propagation();
+                    move |_, _| {
                         let _ = tx.try_send(crate::host_link::ShellEvent::TitlebarDevtools);
                     }
                 })

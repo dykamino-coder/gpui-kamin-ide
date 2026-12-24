@@ -2,6 +2,7 @@
 
 use crate::colors::{rgba, tint};
 use crate::probe::registry::probe_area;
+use crate::ui::activate::Activate;
 use crate::ui::focus_ring::FocusRing;
 use crate::ui::icon::codicon;
 use gpui::prelude::*;
@@ -46,7 +47,7 @@ pub(crate) fn control_button(
         .text_color(rgba(p.text_muted))
         .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
         .tooltip(crate::ui::tooltip::tooltip(tip))
-        .on_mouse_down(gpui::MouseButton::Left, move |_, window, _cx| match area {
+        .on_press(move |window, _cx| match area {
             WindowControlArea::Min => window.minimize_window(),
             // `zoom_window()` на Windows умеет ТОЛЬКО разворачивать
             WindowControlArea::Max => crate::overlay::toggle_main_maximize(),
@@ -108,7 +109,7 @@ pub(crate) fn action_button(
         }))
         .hover(move |s| s.bg(hover_bg).text_color(rgba(p.text_primary)))
         .tooltip(crate::ui::tooltip::tooltip(tip))
-        .on_mouse_down(gpui::MouseButton::Left, move |_, w, cx| on_click(w, cx))
+        .on_press(move |w, cx| on_click(w, cx))
         .child(child);
     if active {
         btn = btn

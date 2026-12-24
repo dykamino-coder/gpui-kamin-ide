@@ -24,6 +24,7 @@ import { forgetDigest } from '../engine/transcript-digest'
 import { slugDirOf } from '../conversation/native-paths'
 import { purgePromptHistory, removeNativeTraces } from './conversation-traces'
 import { layoutOf, removeSessionDirectory } from './conversation-removal'
+import { deleteConversationFiles } from '../conversation/delete-conversation'
 import { forgetAttachments } from '../conversation/submission-attachments'
 import { forgetModelSwitchNotes } from './model-switch-note'
 import { ConversationDeletionError } from './deletion-error'
@@ -35,7 +36,6 @@ import { activeSegment, loadManifest, saveManifest, type ConversationManifest } 
 import { nativeSerialized, type NativeDeliveryTimings } from '../conversation/continuation'
 import {
   commitSwitch,
-  deleteConversationFiles,
   discardSeeded,
   engineEffortIn,
   nativeTranscriptPath,
@@ -884,7 +884,7 @@ export interface EngineSwitchResult {
 /** Stop a session the engine switch replaced. Its transcript is copied up to
  *  the end first; what the dying CLI still writes reaches the unified log
  *  through the pump's last copy (the log skips entries it already has). */
-async function retireSwitchedSession(old: PtySession, options?: { immediate?: boolean }): Promise<void> {
+async function retireSwitchedSession(old: PtySession, options?: { idle?: boolean }): Promise<void> {
   const t0 = performance.now()
   retiring.add(old)
   try {
@@ -1142,14 +1142,14 @@ async function switchEngineHeld(step: EngineSwitchStep): Promise<EngineSwitchRes
   let sourceStopped = false
   let targetClosed = false
   const closeTarget = async () => {
-    const immediate = driver.switchTurn?.working(session) === false
+    const idle = driver.switchTurn?.working(session) === false
     session.isRestarting = true
     sessionClosing(session, 'restart')
     session.outputDebounce?.dispose()
     session.jsonlWatcher?.stop()
     session.statusLineWatcher?.stop()
     if (session.streamingProxy) await session.streamingProxy.stop()
-    await killPtyAndWait(session, { immediate })
+    await killPtyAndWait(session, { idle })
     session.segmentPump?.stop()
     rejectPendingForSession(session.id, 'Preparing native continuation')
     closeToolNotificationStream(session.id)
@@ -1254,10 +1254,10 @@ async function switchEngineHeld(step: EngineSwitchStep): Promise<EngineSwitchRes
     // Always wait for the leaving CLI to exit and complete its final segment
     // pump flush BEFORE deliverSwitchTail / attachTranscript so late native
     // writes can never land in the new engine's segment. With no turn in flight
-    // (idle, or its interruption settled) it ends at once after the flush, not
-    // after KILL_ESCALATE_MS (3 s) of a polite exit the switch would wait for.
+    // (idle, or its interruption settled) one that ignores the stop request is
+    // killed after IDLE_KILL_ESCALATE_MS, not after the longer KILL_ESCALATE_MS.
     settleMs = lap()
-    await retireSwitchedSession(old, { immediate: !wasWorking || !engineDriver(fromEngine).switchTurn?.working(old) })
+    await retireSwitchedSession(old, { idle: !wasWorking || !engineDriver(fromEngine).switchTurn?.working(old) })
     retireMs = lap()
     sourceStopped = true
     sendToClient(ws, { type: 'session:engine-switch-progress', step: 'finishing' })

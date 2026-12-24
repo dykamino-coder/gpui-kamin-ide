@@ -3,6 +3,7 @@
 use crate::colors::rgba;
 use crate::events::TreeEvent;
 use crate::host_link::ShellEvent;
+use crate::ui::activate::Activate;
 use crate::ui::contributed_tree::BASE_INDENT_PX;
 use crate::ui::contributed_tree::CIRCLE_OUTLINE;
 use crate::ui::contributed_tree::FOLDER;
@@ -113,23 +114,8 @@ pub(crate) fn checkbox(
         // (`TreeViewBody.tsx:121-123,166-170`): чекбокс — таб-стоп и
         // переключается с клавиатуры
         .focus_ring(&format!("ctcb:{view}:{}", node.handle), 3.0, accent)
-        .on_key_down({
-            let tx = tx.clone();
-            let (view, handle) = (view.to_string(), node.handle.clone());
-            move |ev: &gpui::KeyDownEvent, _, cx| {
-                let k = ev.keystroke.key.as_str();
-                if k == "space" || k == "enter" {
-                    cx.stop_propagation();
-                    let _ = tx.try_send(ShellEvent::Tree(TreeEvent::TreeCheckbox {
-                        view: view.clone(),
-                        handle: handle.clone(),
-                        state: next,
-                    }));
-                }
-            }
-        })
         .cursor_pointer()
-        .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
+        .on_press(move |_, cx| {
             // Тоггл независим от клика по строке
             cx.stop_propagation();
             let _ = tx.try_send(ShellEvent::Tree(TreeEvent::TreeCheckbox {

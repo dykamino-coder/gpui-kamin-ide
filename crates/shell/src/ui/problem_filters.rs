@@ -3,6 +3,7 @@
 use crate::colors::{rgba, tint};
 use crate::events::CzEvent;
 use crate::host_link::ShellEvent;
+use crate::ui::activate::Activate;
 use crate::ui::icon::codicon;
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
@@ -66,7 +67,7 @@ pub(crate) fn count_btn(
                 })
             })
             .tooltip(crate::ui::tooltip::tooltip(tip))
-            .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
+            .on_press(move |_, cx| {
                 cx.stop_propagation();
                 let _ = tx.try_send(ShellEvent::Cz(CzEvent::ToggleProblemsFilter(sev)));
             });

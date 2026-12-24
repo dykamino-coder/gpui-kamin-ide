@@ -1,6 +1,7 @@
 //! Инфо-элемент статус-бара: глиф, метка, тон, тултип.
 
 use crate::colors::{rgba, tint};
+use crate::ui::activate::Activate;
 use crate::ui::icon::codicon;
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
@@ -65,12 +66,7 @@ pub(crate) fn item(
     );
     let clickable = on_click.is_some();
     if let Some(cb) = on_click {
-        el = el
-            .cursor_pointer()
-            .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
-                cx.stop_propagation();
-                cb();
-            });
+        el = el.cursor_pointer().on_press(move |_, _| cb());
     }
     // `tabIndex={-1}` (`StatusBar.tsx:154`, комментарий оригинала прямо
     // говорит: «keeps them out of the tab order — no no-op activation»).

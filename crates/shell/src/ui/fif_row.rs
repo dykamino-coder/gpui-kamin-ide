@@ -3,6 +3,8 @@
 use crate::colors::{rgba, tint};
 use crate::events::EdEvent;
 use crate::host_link::ShellEvent;
+use crate::ui::activate::Activate;
+use crate::ui::focus_ring::FocusRing;
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
 use kamin_metrics as m;
@@ -57,10 +59,14 @@ pub(crate) fn hit_row(
     let tx = tx.clone();
     let abs = h.abs.clone();
     let line = h.line;
-    // Строка — `<li>` БЕЗ `tabIndex` (`FindInFiles.tsx:114`): не таб-стоп и
-    // кольца `:focus-visible` не получает. Кольцо тут было бы нашей выдумкой
+    // Результаты поиска доступны через Tab с видимым кольцом фокуса.
     div()
         .id(SharedString::from(format!("fif-{}-{}", h.abs, h.line)))
+        .focus_ring(
+            &format!("fif-{}-{}", h.abs, h.line),
+            4.0,
+            rgba(p.accent_primary),
+        )
         .relative()
         .when(first, |row| row.child(reveal.marker()))
         .flex()
@@ -79,7 +85,7 @@ pub(crate) fn hit_row(
                 let _ = tx.try_send(ShellEvent::OverlayRowHover("fif", row_index));
             }
         })
-        .on_mouse_down(gpui::MouseButton::Left, move |_, _, _| {
+        .on_press(move |_, _| {
             let _ = tx.try_send(ShellEvent::Ed(EdEvent::OpenFileAt(abs.clone(), line)));
             let _ = tx.try_send(ShellEvent::Ed(EdEvent::SetFileMode("files")));
             let _ = tx.try_send(ShellEvent::CloseFindInFiles);

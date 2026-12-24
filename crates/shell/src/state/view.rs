@@ -85,7 +85,7 @@ impl Render for RootView {
         let root = div()
             .relative()
             .track_focus(&self.focus_handle)
-            .key_context("Root")
+            .key_context(self.keys_go_to())
             // `window.addEventListener("scroll", …, true)` оригинала
             // (`FileContextMenu.tsx:50,53`): ЛЮБОЕ прокручивание закрывает
             // файловое контекст-меню. `on_scroll_wheel` тут не годится — он

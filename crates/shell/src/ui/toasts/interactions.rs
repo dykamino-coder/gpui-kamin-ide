@@ -22,12 +22,17 @@ impl Render for Fixture {
             sticky: false,
             duration_ms: Some(100),
         };
-        div().w(px(500.)).h(px(400.)).child(card::toast_card(
-            &item,
-            Some(&self.timer),
-            &self.tx,
-            kamin_theme::ThemeKind::Dark.palette(),
-        ))
+        div()
+            .w(px(500.))
+            .h(px(400.))
+            .key_context("Root")
+            .on_action(|_: &crate::actions::PressEnter, _, cx| cx.propagate())
+            .child(card::toast_card(
+                &item,
+                Some(&self.timer),
+                &self.tx,
+                kamin_theme::ThemeKind::Dark.palette(),
+            ))
     }
 }
 

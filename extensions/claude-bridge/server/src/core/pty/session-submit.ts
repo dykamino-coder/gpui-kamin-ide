@@ -34,6 +34,21 @@ import { titleSnippet } from './session-title'
 import { sendToClient, publishSessionTitle, deliverText } from './session-io'
 import { prepareMessageFile } from './message-file'
 
+/** The message did not reach the CLI: its sender gets it back with the reason. */
+function returnToSender(session: PtySession, id: string, text: string, warning: string): void {
+  publishSubmission(session, {
+    type: 'session:submission',
+    sessionId: session.id,
+    id,
+    text,
+    state: 'cancelled',
+    rejected: true,
+    cancelable: false,
+    warning,
+    createdAt: Date.now(),
+  })
+}
+
 export function submitTextToSession(
   session: PtySession,
   text: string,
@@ -46,19 +61,14 @@ export function submitTextToSession(
   if (!acceptsInput(session) || pendingHistory) {
     // Without a receipt the client keeps its optimistic Queued bubble forever.
     if (submissionId)
-      publishSubmission(session, {
-        type: 'session:submission',
-        sessionId: session.id,
-        id: submissionId,
+      returnToSender(
+        session,
+        submissionId,
         text,
-        state: 'cancelled',
-        rejected: true,
-        cancelable: false,
-        warning: pendingHistory
+        pendingHistory
           ? 'Native continuation is pending; this message was not delivered. Resume the conversation to retry.'
           : 'Session is not running; this message was not delivered.',
-        createdAt: Date.now(),
-      })
+      )
     return
   }
   session.lastActivityAt = new Date()
@@ -75,24 +85,19 @@ export function submitTextToSession(
   if (submissionId) {
     const refused = inputBudget(session).hold(submissionId, text)
     if (refused) {
-      publishSubmission(session, {
-        type: 'session:submission',
-        sessionId: session.id,
-        id: submissionId,
-        text,
-        state: 'cancelled',
-        rejected: true,
-        cancelable: false,
-        warning: refused,
-        createdAt: Date.now(),
-      })
+      returnToSender(session, submissionId, text, refused)
       return
     }
   }
   // Preserve order while a command waits for hooks or the first turn waits for the CLI.
   const gate = deliveryGates.get(session)
   if (gate) {
-    void gate.then(() => submitTextToSession(session, text, submissionId, context, preparedFileText))
+    void gate.then(
+      () => submitTextToSession(session, text, submissionId, context, preparedFileText),
+      (error: Error) => {
+        if (submissionId) returnToSender(session, submissionId, text, error.message)
+      },
+    )
     return
   }
   if (!preparedFileText && !TERMINAL_COMMAND.test(text) && Buffer.byteLength(text, 'utf8') > LONG_MESSAGE_FILE_BYTES) {
@@ -108,17 +113,12 @@ export function submitTextToSession(
       .catch((error) => {
         deliveryGates.delete(session)
         if (submissionId)
-          publishSubmission(session, {
-            type: 'session:submission',
-            sessionId: session.id,
-            id: submissionId,
+          returnToSender(
+            session,
+            submissionId,
             text,
-            state: 'cancelled',
-            rejected: true,
-            cancelable: false,
-            createdAt: Date.now(),
-            warning: `Not sent: could not save the complete message file. ${error instanceof Error ? error.message : String(error)}`,
-          })
+            `Not sent: could not save the complete message file. ${error instanceof Error ? error.message : String(error)}`,
+          )
       })
     deliveryGates.set(session, ready)
     return

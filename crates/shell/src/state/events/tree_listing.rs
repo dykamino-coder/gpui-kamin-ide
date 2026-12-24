@@ -181,7 +181,6 @@ impl RootView {
                 crate::layout_store::save_patch(serde_json::json!({ "treeExpanded": expanded }));
             }
             ShellEvent::Ed(EdEvent::OpenFileMenu(path, is_dir, x, y)) => {
-                self.close_popovers_except("file");
                 let root = self.workspace.as_deref();
                 let is_root =
                     |path: &str| root.is_some_and(|r| crate::ui::file_list::same_path(r, path));

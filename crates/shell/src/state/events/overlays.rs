@@ -166,14 +166,10 @@ impl RootView {
             }
             ShellEvent::OverlayMove(delta) => self.move_overlay_active(delta, cx),
             ShellEvent::ToggleLayoutPopover => {
-                self.close_popovers_except("layout");
-                self.layout_popover = !self.layout_popover;
-                self.appearance_popover = false;
+                self.layout_popover = self.toggles_open("layout_popover");
             }
             ShellEvent::ToggleAppearancePopover => {
-                self.close_popovers_except("appearance");
-                self.appearance_popover = !self.appearance_popover;
-                self.layout_popover = false;
+                self.appearance_popover = self.toggles_open("appearance_popover");
             }
             ShellEvent::OverlayRowHover(kind, idx) => match kind {
                 "qo" => self.sov.qo_active = idx,

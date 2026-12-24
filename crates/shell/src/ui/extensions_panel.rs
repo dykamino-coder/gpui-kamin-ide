@@ -5,8 +5,10 @@
 //! (Реальные иконки расширений — data-URL с хоста — фаза расширений.)
 
 pub use crate::ui::ext_row::ExtDesc;
+use crate::ui::focus_ring::FocusRing;
 
 use crate::events::CzEvent;
+use crate::ui::activate::Activate;
 use crate::ui::ext_row::{ext_row, group_header};
 use gpui::prelude::*;
 use gpui::{AnyElement, div, px};
@@ -71,6 +73,7 @@ pub fn extensions_panel(
             .child(
                 div()
                     .id("ext-install-vsix")
+                    .focus_ring("ext-install-vsix", 4.0, rgba(p.accent_primary))
                     // `.installBtn { letter-spacing: 0 }`
                     .letter_spacing(px(0.))
                     .flex()
@@ -89,7 +92,7 @@ pub fn extensions_panel(
                         move |s| s.bg(hb)
                     })
                     .tooltip(crate::ui::tooltip::tooltip("Install from a .vsix archive"))
-                    .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
+                    .on_press(move |_, cx| {
                         cx.stop_propagation();
                         let _ = tx.try_send(ShellEvent::Cz(CzEvent::InstallVsixPrompt));
                     })

@@ -21,7 +21,7 @@ import {
   STORE_SLACK,
   SCROLL_UP_MAX,
 } from '../../signals/jsonl'
-import { boundTabId } from '../../signals/session-binding'
+import { boundTabId, shownTabId } from '../../signals/session-binding'
 import { ActivityStrip } from '../chat-header/ActivityStrip'
 import { generatingImages } from '../../signals/image-generation'
 import { ImageProgress } from './ImageProgress'
@@ -383,15 +383,15 @@ export function JsonlViewer(): JSX.Element {
   // out of the frame, so no host surface could show the gap or notice a
   // divergence that never closed. Only the chat reports; the tools panels do not
   // display a transcript and would just contradict it.
-  const bound = boundTabId.value
+  const shown = shownTabId.value
   useLayoutEffect(() => {
-    if (!bound || bound !== currentTabId) return
+    if (!shown || shown !== currentTabId) return
     try {
-      bridge.reportBoundTab?.(bound)
+      bridge.reportBoundTab?.(shown)
     } catch {
       /* older host without the channel */
     }
-  }, [bound, currentTabId])
+  }, [shown, currentTabId])
 
   // A missing conversation already has recovery actions in the composer.
   useEffect(() => {

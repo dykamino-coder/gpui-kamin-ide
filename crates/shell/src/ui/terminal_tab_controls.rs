@@ -3,6 +3,7 @@
 use crate::colors::rgba;
 use crate::events::TermEvent;
 use crate::host_link::ShellEvent;
+use crate::ui::activate::Activate;
 use gpui::prelude::*;
 use gpui::{AnyElement, div, px};
 use kamin_metrics as m;
@@ -88,12 +89,15 @@ pub(crate) fn scroll_btn(
         b = b
             .cursor_pointer()
             .hover(move |s| s.bg(hb).text_color(rgba(p.text_primary)))
-            .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
+            .on_press(move |_, cx| {
                 cx.stop_propagation();
                 let _ = tx.try_send(ShellEvent::Term(TermEvent::TermTabScroll(delta)));
             });
     } else {
-        b = b.opacity(0.35);
+        return b
+            .opacity(0.35)
+            .cursor(gpui::CursorStyle::OperationNotAllowed)
+            .into_any_element();
     }
     crate::ui::focus_ring::focusable(
         b,
