@@ -23,18 +23,18 @@ import { isLineStart, openTranscript, readLines } from './line-reader'
 import { includeReceipts, possibleReceipt, projectEntry } from './message-files'
 import { searchTargets } from './search-targets'
 import { redact } from './redact'
-import { compileSearch, findSnippets, literalBytes, literalPrefilter } from './search-pattern'
-export { compileSearch } from './search-pattern'
+import { RegexSearch, SlowPattern } from './regex-search'
+import { compileSearch, literalBytes, literalPrefilter } from './search-pattern'
+import { findSnippets, type Found } from './search-snippets'
 import { KINDS, classify, inTimeRange, searchableText, timestampOf, type Kind } from './render'
 import { validConversationId, type CallerContext } from './scope'
 import type { ToolOutput } from './types'
 
-/** Broad searches and regex use one slice. A named transcript can consume
- * more slices while the reader stays responsive, without another model turn. */
+/** Broad searches use one slice. A named transcript can consume more slices
+ * while the reader stays responsive, without another model turn. */
 export const SCAN_BUDGET_BYTES = 8 * 1024 * 1024
 const TARGET_BYTES = 320 * 1024 * 1024
 const TARGET_MS = 1500
-const MAX_REGEX_CHARS = 2 * 1024 * 1024
 
 export async function searchSessions(ctx: CallerContext, args: Record<string, unknown>): Promise<ToolOutput> {
   const query = strArg(args.query, 'query', bounds.query)
@@ -72,15 +72,26 @@ export async function searchSessions(ctx: CallerContext, args: Record<string, un
   }
   let out = ''
   let results = 0
-  const targeted = !isRegex && ids?.size === 1 && list.length === 1
+  const targeted = ids?.size === 1 && list.length === 1
   const untilMs = performance.now() + TARGET_MS
   let checkpoint = SCAN_BUDGET_BYTES
   let scanned = 0
   let redactions = 0
   let oversized = 0
-  let truncated = 0
   let next: Cursor | null = null
   const budget = maxChars - 800
+  await using regex = isRegex ? new RegexSearch(re, context, ctx.signal) : null
+  const find = async (text: string, at: string): Promise<Found> => {
+    if (!regex) return findSnippets(re, text, context)
+    try {
+      return await regex.find(text)
+    } catch (e) {
+      if (!(e instanceof SlowPattern)) throw e
+      throw new ArgError(
+        `regex takes too long on ${at}: drop a leading .* or a repeated group, or search for literal text`,
+      )
+    }
+  }
   scan: for (; ti < list.length; ti++) {
     ctx.signal?.throwIfAborted()
     const t = list[ti]!
@@ -112,13 +123,9 @@ export async function searchSessions(ctx: CallerContext, args: Record<string, un
           const entry = projectEntry(line.text, t.messageRoots)
           const kind = entry ? classify(entry) : null
           if (entry && kind && kinds.has(kind) && inTimeRange(entry, since, until)) {
-            let text = searchableText(entry, kind)
+            const text = searchableText(entry, kind)
             if (entry.sentAsFile) scanned += Buffer.byteLength(text)
-            if (isRegex && text.length > MAX_REGEX_CHARS) {
-              text = text.slice(0, MAX_REGEX_CHARS)
-              truncated++
-            }
-            const { count, snippets } = findSnippets(re, text, context)
+            const { count, snippets } = await find(text, `${t.key} #${line.index}`)
             if (count > 0) {
               const r = redact(
                 `${t.conversationId}${t.agentId ? ` agent=${t.agentId}` : ''} #${line.index} ${timestampOf(entry) || '-'} ${kind} (${count} match${count === 1 ? '' : 'es'})\n` +
@@ -158,11 +165,10 @@ export async function searchSessions(ctx: CallerContext, args: Record<string, un
     results,
     scanned_bytes: scanned,
     oversized_rows: oversized,
-    truncated_entries: truncated,
     next_cursor: next ? encodeCursor(next) : null,
     done: next === null,
     redactions,
   })
-  const note = oversized || truncated ? '(partial search: see oversized_rows and truncated_entries)\n' : ''
+  const note = oversized ? '(partial search: see oversized_rows)\n' : ''
   return { blocks: [note + (out || '(no matches)'), footer], entries: results }
 }

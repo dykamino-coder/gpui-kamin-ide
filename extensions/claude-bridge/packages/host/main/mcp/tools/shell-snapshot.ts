@@ -24,6 +24,12 @@ import { endProcessTree } from '../../../process-tree'
 
 type Snapshot = { file: string; remove: () => void }
 let capture: { owner: AbortController; result: Promise<Snapshot | null> } | undefined
+/** One slow start (a cold disk, a busy machine) must not leave every later
+ *  command with a login shell. The wait doubles so a broken profile costs little. */
+const RETRY_MS = 60_000
+const MAX_RETRY_MS = 3_600_000
+let failures = 0
+let retryAt = Infinity
 
 const SEPARATOR = '\u0001OCB-SNAPSHOT\u0001'
 
@@ -171,17 +177,26 @@ function saveSnapshot(contents: string): Snapshot | null {
  *  if snapshot creation failed — callers should fall back to login shell.
  *  In-flight promise deduped so parallel bashExecute calls share one capture. */
 export async function getOrCreateSnapshot(bashPath: string): Promise<string | null> {
-  if (!capture) {
-    const owner = new AbortController()
-    capture = { owner, result: captureSnapshot(bashPath, owner) }
-  }
-  return (await capture.result)?.file ?? null
+  if (capture && Date.now() < retryAt) return (await capture.result)?.file ?? null
+  const again = capture !== undefined
+  retryAt = Infinity
+  const owner = new AbortController()
+  const result = captureSnapshot(bashPath, owner).then((snapshot) => {
+    if (snapshot || capture?.owner !== owner) return snapshot
+    retryAt = Date.now() + Math.min(RETRY_MS * 2 ** failures++, MAX_RETRY_MS)
+    return null
+  })
+  capture = { owner, result }
+  // The login shell works meanwhile: only the first capture is waited for.
+  return again ? null : (await result)?.file ?? null
 }
 
 /** A host may unload the extension without exiting the process. */
 export async function disposeShellSnapshot(): Promise<void> {
   const pending = capture
   capture = undefined
+  failures = 0
+  retryAt = Infinity
   if (!pending) return
   pending.owner.abort()
   const snapshot = await pending.result

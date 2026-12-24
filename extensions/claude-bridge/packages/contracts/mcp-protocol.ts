@@ -220,7 +220,6 @@ export type ServerMessage =
       agentName: string
       description: string
     }
-  | { type: 'session:tree-update'; tree: unknown[] }
   | {
       type: 'session:restarted'
       /** Committed public identity, if known at switch time. Also announced separately for older clients. */

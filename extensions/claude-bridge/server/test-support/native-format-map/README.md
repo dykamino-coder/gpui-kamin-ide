@@ -17,7 +17,7 @@ reads the Antigravity binary named in the configuration and invokes its version
 command. It needs no account, conversation files, Claude installation or Codex sources.
 
 ```sh
-npm run native-format-map -- inspect --engine antigravity --config src/core/native-format-map/data/image.json --out agy.json
+npm run native-format-map -- inspect --engine antigravity --config test-support/native-format-map/data/image.json --out agy.json
 ```
 
 Use the engine name codex with matching Rust source and archive paths, or claude
@@ -37,7 +37,7 @@ npm run native-format-map -- diff before.json after.json --mapping data/mapping.
 ```
 
 Paths above are caller paths; repository data is under
-`src/core/native-format-map/data`. `data/image.json` is a capture configuration
+`test-support/native-format-map/data`. `data/image.json` is a capture configuration
 example. Add `"corpus": "/inputs/corpus-manifest.json"` for private evidence.
 The source and archive paths are unused by the runtime `check` command.
 
@@ -53,7 +53,7 @@ review required; 2 means extraction/configuration failed. Missing scenarios make
 even an empty diff red. `snapshot` writes its partial result before returning 1.
 
 ```sh
-npm run native-format-map -- check --config src/core/native-format-map/data/image.json --check src/core/native-format-map/data/managed-cli.json
+npm run native-format-map -- check --config test-support/native-format-map/data/image.json --check test-support/native-format-map/data/managed-cli.json
 npm run native-format-map -- diff before.json after.json --mapping mapping.json --out review.md
 npm run native-format-map:decisions
 npm run native-format-map -- decisions --verify
@@ -174,9 +174,9 @@ messages, omit meta/sidechain context and thinking, may summarize for a token
 budget, preserve a matched supported tool pair structurally, otherwise render it
 as text; an unfinished call may be omitted, and tool-error flags need separate
 review. Native protobuf persistence and CLI transcript input are distinct from
-Bridge's projection. See `../conversation/portable-turns.ts`,
-`../conversation/continuation.ts`, `../pty/antigravity-step-entries.ts` and
-`../pty/antigravity-transcript.ts` for the actual implementation.
+Bridge's projection. See `../../src/core/conversation/portable-turns.ts`,
+`../../src/core/conversation/continuation.ts`, `../../src/core/pty/antigravity-step-entries.ts` and
+`../../src/core/pty/antigravity-transcript.ts` for the actual implementation.
 
 A follow-up PR must exercise the canonical conversation through the normal Bridge
 in all six directions and reopen it with the receiving client. Compare saved,

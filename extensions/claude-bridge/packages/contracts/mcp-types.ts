@@ -50,21 +50,6 @@ export interface ElicitationResponse {
   content?: Record<string, unknown>
 }
 
-// Session tree node
-export interface TreeNode {
-  id: string
-  type: 'session' | 'agent' | 'team' | 'teammate'
-  label: string
-  status: 'active' | 'idle' | 'busy' | 'done' | 'error' | 'exited'
-  model?: string
-  children: TreeNode[]
-  parentId?: string
-  folderName?: string
-  cwd?: string
-  /** Auto-generated session topic from CLI (e.g. "Fix auth bug") */
-  sessionTitle?: string
-}
-
 // Saved session for resume
 export interface SavedSession {
   engine?: AgentEngine

@@ -12,19 +12,12 @@ import { PluginCard } from './PluginCard'
 import { showToast } from '../../../signals/toasts'
 import { Button } from '../../ui/Button'
 import { readPluginsCache, writePluginsCache } from './plugins-cache'
+import { pluginMatchesSearch } from './plugin-search'
 import styles from './PluginsPanel.module.css'
 
 type Tab = 'active' | 'anthropic' | 'personal'
 
-function normalizeForSearch(str: string): string {
-  return str.replace(/[-_]/g, ' ').toLowerCase()
-}
-
-function pluginMatchesSearch(p: { name: string; description?: string }, q: string): boolean {
-  if (!q) return true
-  const nq = normalizeForSearch(q)
-  return normalizeForSearch(p.name).includes(nq) || normalizeForSearch(p.description || '').includes(nq)
-}
+const errorText = (err: unknown): string => err instanceof Error ? err.message : String(err)
 
 export function PluginsPanel(): JSX.Element {
   const bridge = useBridge()
@@ -35,6 +28,7 @@ export function PluginsPanel(): JSX.Element {
   const [plugins, setPlugins] = useState<MarketplacePlugin[]>([])
   const [installedPlugins, setInstalledPlugins] = useState<any[]>([])
   const [loading, setLoading] = useState(false)
+  const [loadError, setLoadError] = useState<string | null>(null)
   // Background revalidation in progress (cache already painted) — drives the
   // thin non-blocking progress bar instead of the full-surface spinner.
   const [bgRefreshing, setBgRefreshing] = useState(false)
@@ -79,10 +73,7 @@ export function PluginsPanel(): JSX.Element {
     return () => { cancelled = true; off() }
   }, [bridge])
 
-  // Subscribe once to the browse-progress stream. The main process emits
-  // these before every git-clone inside `plugins:browse-marketplace`, which
-  // is why a cold fetch of `claude-plugins-official` stalls for 30+s on a
-  // bare spinner. Now we surface "Loading N/TOTAL — <pluginName>" instead.
+  // Subscribe once to the browse-progress stream of a long marketplace list.
   useEffect(() => {
     const off = bridge.onPluginsBrowseProgress((p) => {
       if (disposed.current || currentTab.current === 'active') return
@@ -94,6 +85,7 @@ export function PluginsPanel(): JSX.Element {
 
   async function loadMarketplaces(activeTab: Tab, force = false): Promise<void> {
     const generation = ++loadGeneration.current
+    setLoadError(null)
     if (activeTab === 'active') {
       await loadInstalled(force, generation)
       return
@@ -115,8 +107,8 @@ export function PluginsPanel(): JSX.Element {
       } else {
         setPlugins([]); setLoading(false); setBgRefreshing(false); setLoadProgress(null)
       }
-    } catch {
-      if (isCurrent(generation)) { setPlugins([]); setLoading(false); setBgRefreshing(false); setLoadProgress(null) }
+    } catch (err) {
+      if (isCurrent(generation)) { setPlugins([]); setLoadError(errorText(err)); setLoading(false); setBgRefreshing(false); setLoadProgress(null) }
     }
   }
 
@@ -148,6 +140,7 @@ export function PluginsPanel(): JSX.Element {
   async function loadMarketplacePlugins(name: string, force = false, generation?: number): Promise<void> {
     if (disposed.current || currentTab.current === 'active' || (currentMarketplace.current && currentMarketplace.current !== name)) return
     generation ??= ++loadGeneration.current
+    setLoadError(null)
     const cacheKey = `mkt.${name}`
     const cached = force ? null : readPluginsCache<MarketplacePlugin[]>(cacheKey)
     if (cached) {
@@ -160,9 +153,10 @@ export function PluginsPanel(): JSX.Element {
       if (!isCurrent(generation)) return
       setPlugins(result ?? [])
       writePluginsCache(cacheKey, result ?? [])
-    } catch {
+    } catch (err) {
       if (!isCurrent(generation)) return
-      if (!cached) setPlugins([])
+      if (cached) showToast({ type: 'error', title: `${name} was not refreshed`, message: errorText(err) })
+      else { setPlugins([]); setLoadError(errorText(err)) }
     }
     if (!isCurrent(generation)) return
     setLoading(false); setBgRefreshing(false); setLoadProgress(null)
@@ -279,6 +273,11 @@ export function PluginsPanel(): JSX.Element {
         </>
       )
     }
+  } else if (loadError) {
+    content = <div class={styles.placeholder} role="alert">
+      <p>The marketplace could not be loaded: {loadError}</p>
+      <Button onClick={() => void handleRefresh()}>Retry</Button>
+    </div>
   } else {
     const filtered = plugins.filter((p) => pluginMatchesSearch(p, search))
     if (filtered.length === 0) {
@@ -308,11 +307,9 @@ export function PluginsPanel(): JSX.Element {
               pluginPath={p.pluginPath}
               counts={(p as any).counts}
               isRemoteSource={(p as any).isRemoteSource}
+              isDownloaded={(p as any).isDownloaded}
               cloneFailed={(p as any).cloneFailed}
               cloneError={(p as any).cloneError}
-              cloneUrl={(p as any).cloneUrl}
-              cloneRef={(p as any).cloneRef}
-              isLocalSourceMissing={(p as any).isLocalSourceMissing}
               declaredSourcePath={(p as any).declaredSourcePath}
               onRefresh={() => loadMarketplacePlugins(selectedMarketplace!)}
             />

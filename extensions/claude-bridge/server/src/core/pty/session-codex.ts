@@ -35,7 +35,7 @@ import {
 } from '../codex/codex-errors'
 import { codexUnavailableReason, type CodexRuntime } from '../codex/codex-runtime'
 import { bridgeMcpThreadConfig, mergeTables } from '../codex/config-toml'
-import { codexAgentRoles } from '../codex/agent-roles'
+import { codexAgentRoles, holdToolLimits } from '../codex/agent-roles'
 import { continueHookNotices, queueConfigurationNotice } from '../hooks/hook-notices'
 import { JsonRpcError } from '../codex/jsonrpc'
 import { CodexConsoleRenderer, consoleBanner } from '../codex/console-render'
@@ -353,15 +353,12 @@ export async function createCodexSession(
     throw new Error(`ChatGPT is unavailable: ${codexUnavailableReason(error)}`, { cause: error })
   })
   signal?.throwIfAborted()
-  const threadConfig = mergeTables(
-    bridgeMcpThreadConfig({
-      url: `http://127.0.0.1:${bridgeConfig.port}/mcp/${mcpEndpoint.id}`,
-      token: mcpEndpoint.token,
-    }),
-    codexAgentRoles({ bearerHash: config.bearerHash, cwd: config.cwd || '', settingsDir }, (source, error) =>
-      queueConfigurationNotice({ id: sessionId }, source, error),
-    ),
+  const roles = codexAgentRoles(
+    { bearerHash: config.bearerHash, cwd: config.cwd || '', settingsDir },
+    (source, error) => queueConfigurationNotice({ id: sessionId }, source, error),
   )
+  const url = `http://127.0.0.1:${bridgeConfig.port}/mcp/${mcpEndpoint.id}`
+  const threadConfig = mergeTables(bridgeMcpThreadConfig({ url, token: mcpEndpoint.token }), roles.config)
   // A resumed thread continues on the model and effort last chosen in it —
   // unless an engine switch brings the chat back to it on a model and effort
   // picked now (config.segmentStart): that choice wins and is kept.
@@ -489,6 +486,7 @@ export async function createCodexSession(
     ...(config.conversation ? { conversation: config.conversation } : {}),
   }
   await startupStep(signal, 'Syncing Codex hooks', () => refreshCodexToolHooks(session, signal))
+  holdToolLimits(session, roles.limits)
   const releaseEndpoint = holdMcpEndpoint(session)
   let agent!: CodexAgentSession
   let freshThread = false
@@ -873,7 +871,7 @@ export class CodexSessionBinding {
     this.flushStream()
     this.activity(false)
     this.appendSystem('The ChatGPT app-server stopped. Restarting it and resuming this conversation…', 'warning')
-    lifecycleLog('codex_recover_start', { sessionId: this.session.id, threadId, code })
+    lifecycleLog('codex_recover_start', { sessionId: this.session.id, conversationId: threadId, exitCode: code })
     let resumed = false
     this.recovering = (async () => {
       try {
@@ -889,12 +887,12 @@ export class CodexSessionBinding {
           'Resumed the conversation on a restarted ChatGPT app-server. A reply that was in progress was cut off; send the message again if it is missing.',
           'warning',
         )
-        lifecycleLog('codex_recover_done', { sessionId: this.session.id, threadId })
+        lifecycleLog('codex_recover_done', { sessionId: this.session.id, conversationId: threadId })
         resumed = true
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error)
         this.appendSystem(`ChatGPT could not be restarted: ${reason}`, 'error')
-        lifecycleLog('codex_recover_failed', { sessionId: this.session.id, threadId, reason })
+        lifecycleLog('codex_recover_failed', { sessionId: this.session.id, conversationId: threadId, error })
         // Let the transcript watcher deliver the reason before the session ends.
         await new Promise((resolve) => setTimeout(resolve, DEAD_NOTICE_GRACE_MS))
         this.markDead(code)
@@ -918,7 +916,8 @@ export class CodexSessionBinding {
     const threadId = old.conversationId()
     if (!threadId || !old.hostRetired || this.turnOpen || old.running) return undefined
     const oldHost = old.host
-    lifecycleLog('codex_move_start', { sessionId: this.session.id, threadId, reason: old.hostRetired })
+    const ids = { sessionId: this.session.id, conversationId: threadId }
+    lifecycleLog('codex_move_start', { ...ids, reason: old.hostRetired })
     this.recovering = (async () => {
       try {
         this.offEvents()
@@ -930,7 +929,7 @@ export class CodexSessionBinding {
         } catch (error) {
           if (!oldHost.alive) throw error
           next = await this.hooks!.reopen(threadId, old.model, oldHost)
-          lifecycleLog('codex_move_deferred', { sessionId: this.session.id, threadId, reason: String(error) })
+          lifecycleLog('codex_move_deferred', { ...ids, error })
         }
         if (this.stopping || this.disposed) {
           await next.stop('session destroyed')
@@ -940,12 +939,12 @@ export class CodexSessionBinding {
         this.offEvents = this.follow(next)
         if (next.host !== oldHost) {
           this.appendSystem("Continued this conversation on the server's current ChatGPT sign-in.", 'warning')
-          lifecycleLog('codex_move_done', { sessionId: this.session.id, threadId })
+          lifecycleLog('codex_move_done', ids)
         }
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error)
         this.appendSystem(`ChatGPT could not continue on the server's current sign-in: ${reason}`, 'error')
-        lifecycleLog('codex_move_failed', { sessionId: this.session.id, threadId, reason })
+        lifecycleLog('codex_move_failed', { ...ids, error })
         await new Promise((resolve) => setTimeout(resolve, DEAD_NOTICE_GRACE_MS))
         this.markDead(null)
       } finally {
@@ -1000,9 +999,9 @@ export class CodexSessionBinding {
     )
     lifecycleLog('codex_thread_replaced', {
       sessionId: this.session.id,
-      from: old.conversationId() ?? undefined,
-      to: threadId,
-      resumed: Boolean(resumeThreadId),
+      previousConversationId: old.conversationId() ?? undefined,
+      conversationId: threadId,
+      resumeRequested: Boolean(resumeThreadId),
     })
     void runObservedLifecycle(this.session, { event: 'SessionStart', source: resumeThreadId ? 'resume' : 'clear' })
     this.pushPlanLimits()

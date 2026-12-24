@@ -49,4 +49,15 @@ describe('saved tabs', () => {
     saveTabsState([tab('first')], 'other-token')
     expect(loadTabsState('synthetic-token')).toBeNull()
   })
+
+  it('keeps the list of a token while another one is in use', () => {
+    saveTabsState([tab('first')], 'synthetic-token')
+    saveTabsState([tab('second')], 'other-token')
+    saveTabsState([tab('third')], 'other-token')
+    expect(loadTabsState('synthetic-token')).toEqual([tab('first')])
+    expect(loadTabsState('other-token')).toEqual([tab('third')])
+    for (let i = 0; i < 20; i++) saveTabsState([], `passing-${i}`)
+    expect(loadTabsState('synthetic-token')).toBeNull()
+    expect(JSON.parse(fs.readFileSync(file(), 'utf8')).others).toHaveLength(8)
+  })
 })

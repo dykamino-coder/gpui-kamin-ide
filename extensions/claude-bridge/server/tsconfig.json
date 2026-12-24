@@ -35,7 +35,13 @@
       "@kamin/bridge-client/*": ["../packages/client/*.ts"]
     }
   },
-  "include": ["src/**/*", "bin/**/*", "../packages/host/test/*.ts", "../packages/contracts/test/*.ts"],
+  "include": [
+    "src/**/*",
+    "bin/**/*",
+    "test-support/native-format-map/**/*",
+    "../packages/host/test/*.ts",
+    "../packages/contracts/test/*.ts"
+  ],
   // The client interop test reaches the host's MCP client, whose types include the
   // VS Code host facade (@kaminide/host-compat); the extension's typecheck covers them.
   "exclude": [

@@ -65,17 +65,16 @@ it('repairs once on an unchanged pull and keeps the last good revision when depe
   const manifest = path.join(dir, '.claude-plugin/plugin.json')
   put(manifest, { name: 'sample', version: '1.0.0' })
   put(path.join(market, '.claude-plugin/marketplace.json'), {
-    plugins: [{ name: 'sample', source: './plugins/sample' }],
+    plugins: [{ name: 'sample', source: { source: 'url', url: 'https://example.invalid/sample.git' } }],
   })
   put(path.join(home, '.claude/plugins/known_marketplaces.json'), {
     local: { installLocation: market },
   })
   fs.mkdirSync(path.join(dir, '.git'))
-  await call('install', 'sample', 'local', dir)
   let revision = 'a'.repeat(40)
-  git.mockImplementation(async (args) => ({
-    stdout: args[0] === 'pull' ? 'Already up to date.' : revision,
-  }))
+  git.mockImplementation(async () => ({ stdout: revision }))
+  await call('install', 'sample', 'local', dir)
+  revision = 'c'.repeat(40)
   const update = () => call('refresh-plugin-source', 'sample', 'local')
   expect(await update()).toMatchObject({ ok: true, changed: true })
   const repaired = read(installed)
@@ -169,7 +168,7 @@ it('commits all dependency switches in one settings replacement', async () => {
   expect(spy.mock.calls.filter(([, destination]) => destination === settings)).toHaveLength(1)
 })
 
-it('reads each marketplace catalog once per dependency scan and observes the next edit', async () => {
+it('reads each marketplace catalog once for the source and once per dependency scan and observes the next edit', async () => {
   const market = path.join(home, 'market')
   const known = path.join(home, '.claude/plugins/known_marketplaces.json')
   const catalog = path.join(market, '.claude-plugin/marketplace.json')
@@ -182,7 +181,7 @@ it('reads each marketplace catalog once per dependency scan and observes the nex
   const reads = vi.spyOn(fs, 'readFileSync')
   const asyncReads = vi.spyOn(fs.promises, 'readFile')
   await call('install', 'root', 'fixture', source)
-  expect(reads.mock.calls.filter(([file]) => file === catalog)).toHaveLength(1)
+  expect(reads.mock.calls.filter(([file]) => file === catalog)).toHaveLength(2)
   expect(asyncReads.mock.calls.filter(([file]) => file === catalog)).toHaveLength(0)
   put(catalog, { plugins: [{ name: 'root', dependencies: ['new-missing'] }] })
   await expect(call('install', 'root', 'fixture', source)).rejects.toThrow('new-missing')
@@ -275,9 +274,12 @@ it('keeps the existing cache when a declared source goes missing despite a same-
     test: { installLocation: market },
   })
   put(path.join(market, '.claude-plugin/marketplace.json'), {
-    plugins: [{ name: 'sample', source: './missing' }],
+    plugins: [{ name: 'sample', source: './sample' }],
   })
   await call('install', 'sample', 'test', fixture('sample'))
+  put(path.join(market, '.claude-plugin/marketplace.json'), {
+    plugins: [{ name: 'sample', source: './missing' }],
+  })
   const before = read(installed)
   expect(await call('get-source-path', 'sample', 'test')).toBeNull()
   await expect(call('sync-cache', 'sample', 'test')).rejects.toThrow('not found')

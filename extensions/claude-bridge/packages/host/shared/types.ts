@@ -44,7 +44,6 @@ export type {
   SavedSession,
   SessionUsage,
   SessionUsageWindow,
-  TreeNode,
   WorkspacePermissionMode,
 } from '@kamin/bridge-contracts/types'
 

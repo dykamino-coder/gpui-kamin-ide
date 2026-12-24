@@ -26,7 +26,7 @@ export type HandlerEvents = Pick<HandlerCtx,
   | 'activity' | 'consoleOutput' | 'setSettingsDir' | 'isRendererMuted'
   | 'notifyElicitationRequest' | 'settleElicitation' | 'reconcileOpenRequests' | 'notifySessionTitle'
   | 'notifyConversationId' | 'settleDeletion' | 'notifyAgentPreferences'
-  | 'noteEngines' | 'notifyTreeUpdate' | 'trackActivityForIdle'
+  | 'noteEngines' | 'trackActivityForIdle'
   | 'noteReplayCompleteForIdle' | 'notifyActivity' | 'handleMcpCall' | 'handleHookExecute'
 >
 
