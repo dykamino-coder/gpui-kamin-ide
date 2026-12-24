@@ -22,6 +22,8 @@ export class NewerTranscript {
   private reported: string | null = null
   /** The reported chat, when a `/clear` started it. */
   private cleared: string | null = null
+  /** The chat a `/clear` started, reported before its file was there. */
+  private awaited: string | null = null
   /** When the CLI last reported an inline resume (null: never). */
   resumedAt: number | null = null
   private judging = false
@@ -47,10 +49,22 @@ export class NewerTranscript {
     if (typeof chat !== 'string' || !chat) return null
     this.reported = chat
     this.cleared = started?.source === 'clear' ? chat : null
+    this.awaited = null
     for (const file of this.left) if (transcriptIdOf(path.basename(file)) === chat) this.left.delete(file)
     if (!current || started?.source === 'resume' || !transcriptIdOf(`${chat}.jsonl`)) return null
     const file = path.join(path.dirname(current), `${chat}.jsonl`)
-    return file !== current && fs.existsSync(file) ? file : null
+    if (file === current) return null
+    if (fs.existsSync(file)) return file
+    this.awaited = this.cleared && file
+    return null
+  }
+
+  /** Discovery takes the file written last, and the CLI may still write to the
+   *  chat it leaves: the file its report named is taken however old it is. */
+  readonly awaits = (candidate: string): boolean => {
+    if (this.awaited !== candidate) return false
+    this.awaited = null
+    return true
   }
 
   /** Two chats in one folder can be open at once, each with its own CLI: a

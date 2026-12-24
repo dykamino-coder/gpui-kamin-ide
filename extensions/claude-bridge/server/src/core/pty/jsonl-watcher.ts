@@ -760,6 +760,7 @@ export class JsonlWatcher {
       currentFilePath: this.filePath,
       sessionCreatedAt: this.sessionCreatedAt,
       left: this.newer.left,
+      awaits: this.newer.awaits,
       onNewer: (candidate) => this.onDiscoveredNewer(candidate),
     }
     this.compactionUnsub = compactionScanner.subscribe(this.compactionSub)
@@ -818,7 +819,6 @@ export class JsonlWatcher {
     this.cancelDebounce()
     // Revoke A's readers/searches before callbacks can announce B's identity.
     this.stopSubagentWatchers()
-    // Stop current polling + native watcher
     if (this.tailTimer) {
       this.tailTimer.clear()
       this.tailTimer = null
