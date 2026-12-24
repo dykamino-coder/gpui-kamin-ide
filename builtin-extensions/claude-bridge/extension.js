@@ -56243,6 +56243,7 @@ function mcpActivity(requestId, call, ending) {
 // ../packages/contracts/engine-capabilities.ts
 var CLAUDE = {
   usageLines: "assistant",
+  agentsInOwnCost: false,
   transcript: "native",
   transcriptSuccessors: true,
   switchMarkers: "sidecar",
@@ -56268,6 +56269,7 @@ var CLAUDE = {
 };
 var CODEX = {
   usageLines: "api-usage",
+  agentsInOwnCost: false,
   transcript: "projection",
   transcriptSuccessors: "unverified",
   switchMarkers: "transcript",
@@ -56290,6 +56292,8 @@ var CODEX = {
 };
 var ANTIGRAVITY = {
   usageLines: "api-usage",
+  // The status line names total_usd and subagent_usd, not how they relate.
+  agentsInOwnCost: "unverified",
   transcript: "projection",
   // agy `/clear` starts an independent chat in the same settings directory.
   transcriptSuccessors: false,
