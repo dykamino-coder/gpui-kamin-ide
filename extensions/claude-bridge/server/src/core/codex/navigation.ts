@@ -12,8 +12,8 @@ interface HistoryApi {
 export interface NavigationHooks {
   busy(): boolean
   hold(): Promise<() => void>
-  prepare(turnId: string): string[]
-  apply(): void
+  prepare(turnId: string): string[] | Promise<string[]>
+  apply(): void | Promise<void>
 }
 const title = 'Return to a prompt'
 const panel = (detail: string): NavigationPanel => ({ title, detail })
@@ -203,7 +203,7 @@ export class CodexNavigation {
       )
         return panel('History changed. Open /rewind again to choose a current boundary.')
       const draft = source![1].draft
-      const discardedTurns = this.hooks.prepare(choice.turnId)
+      const discardedTurns = await this.hooks.prepare(choice.turnId)
       const ids = Object.entries(this.store.state.sources)
       // The transcript supplies the actual suffix, independent of insertion or
       // acknowledgement order of Bridge originals (including steers).
@@ -229,7 +229,7 @@ export class CodexNavigation {
       this.store.update((state) => {
         state.intent!.confirmed = true
       })
-      return this.finish(false)
+      return await this.finish(false)
     } finally {
       release()
     }
@@ -240,9 +240,9 @@ export class CodexNavigation {
     const intent = this.store.state.intent!
     const release = await this.hooks.hold()
     try {
-      if (intent.confirmed) return this.finish(false)
+      if (intent.confirmed) return await this.finish(false)
       const head = (await this.api().history()).data[0]?.id ?? null
-      if (head === intent.previous) return this.finish(true)
+      if (head === intent.previous) return await this.finish(true)
       if (head === intent.baseline) {
         this.store.update((state) => {
           delete state.intent
@@ -267,9 +267,9 @@ export class CodexNavigation {
     }
   }
 
-  private finish(uncertain: boolean): NavigationPanel {
+  private async finish(uncertain: boolean): Promise<NavigationPanel> {
     const intent = this.store.state.intent!
-    this.hooks.apply()
+    await this.hooks.apply()
     this.store.update((state) => {
       state.offer = { requestId: intent.requestId, draft: intent.draft, uncertain }
       for (const id of intent.discarded) delete state.sources[id]
