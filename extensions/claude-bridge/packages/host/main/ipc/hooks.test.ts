@@ -3,14 +3,16 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-const { handlers, marker } = vi.hoisted(() => ({
+const { handlers, marker, announce } = vi.hoisted(() => ({
   handlers: new Map<string, (...args: any[]) => Promise<any>>(),
   marker: vi.fn(),
+  announce: vi.fn(),
 }))
 vi.mock('@kaminide/host-compat', () => ({
   ipcMain: { handle: (name: string, handler: (...args: any[]) => Promise<any>) => handlers.set(name, handler) },
 }))
-vi.mock('./plugins/handlers-install', () => ({ getHookApprovalReviewMarker: marker }))
+vi.mock('../sync/hook-approvals', () => ({ getHookApprovalReviewMarker: marker, announceHookReview: announce, trackHookUpload: (upload: unknown) => upload,
+  reviewedHashes: (_id: string, _stored: unknown, hashes: string[]) => [...new Set(hashes)] }))
 const uploads = vi.hoisted(() => ({ refreshComponents: vi.fn(), syncUserData: vi.fn(), syncProjectData: vi.fn(), resetSyncTimers: vi.fn() }))
 vi.mock('../sync/sync-client', () => uploads)
 vi.mock('../bridge-state', () => ({ bridgeStatePath: (file: string) => path.join(root, file) }))
@@ -35,6 +37,7 @@ beforeEach(async () => {
 afterEach(() => {
   handlers.clear()
   marker.mockReset()
+  announce.mockReset()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
   fs.rmSync(root, { recursive: true, force: true })
@@ -153,4 +156,40 @@ it.each([false, true])('lists hooks referenced by plugin manifests (array=%s)', 
   }
   const { hooks } = await invoke('list-all')
   expect(hooks.map((item: any) => item.handler.command)).toEqual(array ? refs : refs.slice(0, 1))
+})
+
+it('lists the hooks of both project settings files', async () => {
+  const cwd = path.join(root, 'project')
+  fs.mkdirSync(path.join(cwd, '.claude'), { recursive: true })
+  for (const file of ['settings.json', 'settings.local.json']) {
+    const hooks = { Stop: [{ hooks: [{ type: 'command', command: file }] }] }
+    fs.writeFileSync(path.join(cwd, '.claude', file), JSON.stringify({ hooks }))
+  }
+  const { hooks } = await invoke('list-all', cwd)
+  expect(hooks.map((item: any) => [item.handler.command, item.source.kind])).toEqual([
+    ['settings.json', 'project'],
+    ['settings.local.json', 'project'],
+  ])
+})
+
+it('announces a review once it is saved, and again once the server has it', async () => {
+  const steps: string[] = []
+  announce.mockImplementation((id: string) => {
+    const saved = JSON.parse(fs.readFileSync(path.join(root, 'plugin-hook-approvals.json'), 'utf8'))
+    steps.push(`announce ${id} ${saved[id]}`)
+  })
+  uploads.syncUserData.mockImplementation(async () => { steps.push('upload'); return { ok: true } })
+  await invoke('set-plugin-approval', 'p@local', ['a'])
+  expect(steps).toEqual(['announce p@local a', 'upload', 'announce p@local a'])
+
+  // A failed upload leaves the server's report as it was.
+  steps.length = 0
+  uploads.syncUserData.mockResolvedValueOnce({ ok: false, error: 'HTTP 503' })
+  await invoke('set-plugin-approval', 'p@local', ['b'])
+  expect(steps).toEqual(['announce p@local b'])
+})
+
+it.each(['active', 'get-log', 'get-library'])('reports an unavailable hook route for %s', async name => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{}', { status: 503 })))
+  await expect(invoke(name, ...(name === 'active' ? ['session'] : []))).rejects.toThrow()
 })

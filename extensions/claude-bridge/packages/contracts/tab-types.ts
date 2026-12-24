@@ -1,4 +1,4 @@
-import type { PermissionState } from '@kamin/bridge-client/session/tab-types'
+import type { PermissionState } from '@kamin/bridge-client/protocol'
 import type { ConnectionState } from './connection-types.js'
 import type { ConnectionRefusal } from './connection-types.js'
 import type { AgentEngine } from './engine-types.js'
@@ -74,7 +74,6 @@ export interface LayoutState {
   filePanelWidthRatio?: number
   filePanelBottomVisible?: boolean
   filePanelSplit?: number
-  hideSystemLines?: boolean
   /** How a turn's intermediate steps show (signals/turn-steps.ts). */
   turnSteps?: 'folded' | 'expanded'
   engineModelNames?: Partial<Record<AgentEngine, readonly Pick<CodexModelInfo, 'id' | 'model' | 'displayName' | 'efforts'>[]>>

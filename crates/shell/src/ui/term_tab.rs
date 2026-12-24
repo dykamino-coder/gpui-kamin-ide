@@ -55,13 +55,17 @@ pub(crate) fn term_tab<E: gpui::ParentElement>(
                 let _ = tx.try_send(ShellEvent::Term(TermEvent::TermSelect(i)));
             }
         })
-        .child(crate::ui::icon::codicon("\u{ea85}", 12.0)) // codicon-terminal
+        .child(match t.exit {
+            None => crate::ui::icon::codicon("\u{ea85}", 12.0), // codicon-terminal
+            // codicon-circle-slash: шелл завершился
+            Some(_) => crate::ui::icon::codicon("\u{eabd}", 12.0).text_color(rgba(p.accent_red)),
+        })
         .child(
             div()
                 .max_w(px(160.0))
                 .overflow_hidden()
                 .text_ellipsis()
-                .child(SharedString::from(t.title.clone())),
+                .child(SharedString::from(t.title())),
         );
     if is_active {
         // Активный сливается с editor-bg поверхностью тела +

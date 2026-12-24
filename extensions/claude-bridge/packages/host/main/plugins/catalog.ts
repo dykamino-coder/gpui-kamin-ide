@@ -1,6 +1,7 @@
 import { readKnownMarketplaces, type KnownMarketplaces } from '../marketplace/known-store'
 import { readJsonObject } from '../json-settings'
 import { findMarketplaceFile } from './manifest-file'
+import { marketplaceEntries } from './source'
 
 type Entry = Record<string, any>
 interface Index {
@@ -25,9 +26,7 @@ export class PluginCatalog {
     const root = this.root(market)
     const file = root ? readJsonObject(findMarketplaceFile(root) ?? '') : {}
     const entries = new Map<string, Entry>()
-    for (const row of Array.isArray(file.plugins) ? file.plugins : []) {
-      if (typeof row?.name === 'string' && !entries.has(row.name)) entries.set(row.name, row)
-    }
+    for (const row of marketplaceEntries(file)) entries.set(row.name, row)
     const allow = file.allowCrossMarketplaceDependenciesOn
     const index = { entries, allowed: new Set<string>(Array.isArray(allow) ? allow : []) }
     this.indexes.set(market, index)

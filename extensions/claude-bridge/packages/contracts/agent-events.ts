@@ -93,6 +93,8 @@ export type AgentEvent = Base &
         output: AgentToolOutput[]
         error?: string
         durationMs?: number
+        /** When the call began (`at` is its end); absent when the engine did not say. */
+        startedAt?: number
       }
     /** The engine began compacting the context (the compaction item started). */
     | { kind: 'context.compacting'; turnId: string; id?: string; trigger?: 'manual' | 'auto' }

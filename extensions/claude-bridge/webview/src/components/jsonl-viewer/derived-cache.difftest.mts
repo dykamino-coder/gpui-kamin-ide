@@ -32,8 +32,7 @@ function project(model: RenderModel): string {
     grp: Array.isArray(e._groupEntries) ? e._groupEntries.length : null,
   }))
   // Revisions are allocated globally per map. Compare their payload across tabs.
-  return JSON.stringify({ rows, flags: model.ver.split('|').slice(1), results: [...(model.toolResults ?? [])],
-    systemLineCount: model.systemLineCount })
+  return JSON.stringify({ rows, flags: model.ver.split('|').slice(1), results: [...(model.toolResults ?? [])] })
 }
 
 // Oracle = a forced full recompute (unique structureVersion each call → never a

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { connect, mocks } from './terminal-fixture.test-support'
 import { eventBus } from '../events/bus'
 import {
+  antigravityAccount,
   antigravityObservedSignIn,
   observeAntigravitySignIn,
   releaseAntigravityHomeForTests,
@@ -29,6 +30,10 @@ it('clears an earlier refusal and notifies open selectors after a successful con
   process.emit('data', 's test@example.invalid (Google OAuth).\x1b[0m\r\n')
   expect(antigravityObservedSignIn()).toBe(false)
   process.emit('exit', { exitCode: 0 })
+  expect(antigravityObservedSignIn()).toBe(true)
+  expect(reports).toEqual([{ engine: 'antigravity', loggedIn: true }])
+  // The dashboard immediately requests a fresh reading after the event.
+  expect(antigravityAccount(true).loggedIn).toBe(true)
   expect(antigravityObservedSignIn()).toBe(true)
   expect(reports).toEqual([{ engine: 'antigravity', loggedIn: true }])
   expect(mocks.spawn).toHaveBeenCalledOnce()

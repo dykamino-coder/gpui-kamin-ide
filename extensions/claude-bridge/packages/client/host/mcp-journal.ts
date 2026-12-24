@@ -181,9 +181,30 @@ export class McpExecutorJournal {
 
 function boundedOutcome(outcome: McpOutcome, byteLength: (text: string) => number): McpOutcome {
   if (outcome.type === 'mcp:denied') return { ...outcome, reason: outcome.reason.slice(0, 1024) }
-  if (byteLength(JSON.stringify(outcome.result) ?? '') <= DURABLE_RESULT_BYTES) return outcome
-  const result = outcome.result as { isError?: boolean; exitCode?: number; content?: unknown }
-  const text = typeof outcome.result === 'string' ? outcome.result : JSON.stringify(result.content ?? result)
-  const head = new TextDecoder().decode(new TextEncoder().encode(text).subarray(0, (EXECUTOR_LIMITS.resultBytes - 8192) / 6))
-  return { ...outcome, result: { isError: result.isError, exitCode: result.exitCode, outputTruncated: true, content: [{ type: 'text', text: head + '\n[Output truncated; execution outcome preserved.]' }] } }
+  const value = outcome.result
+  const result = value as { isError?: boolean; exitCode?: number; content?: unknown }
+  // A string's JSON includes at least its UTF-16 length plus two quotes.
+  // Skip both large copies when that lower bound already exceeds the limit.
+  let text: string
+  if (typeof value === 'string' && value.length + 2 > DURABLE_RESULT_BYTES) {
+    text = value
+  } else {
+    const json = JSON.stringify(value) ?? ''
+    if (byteLength(json) <= DURABLE_RESULT_BYTES) return outcome
+    text = typeof value === 'string' ? value : result.content == null ? json : JSON.stringify(result.content)
+  }
+  // Reserve room for metadata and worst-case JSON escaping. encodeInto stops
+  // at a whole code point and the decoded prefix never retains the full result.
+  const buffer = new Uint8Array(Math.floor((EXECUTOR_LIMITS.resultBytes - 8192) / 6))
+  const { written } = new TextEncoder().encodeInto(text, buffer)
+  const head = new TextDecoder().decode(buffer.subarray(0, written))
+  return {
+    ...outcome,
+    result: {
+      ...(result.isError !== undefined && { isError: result.isError }),
+      ...(result.exitCode !== undefined && { exitCode: result.exitCode }),
+      outputTruncated: true,
+      content: [{ type: 'text', text: head + '\n[Output truncated; execution outcome preserved.]' }],
+    },
+  }
 }

@@ -1,12 +1,12 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { matchesRange, type HistoryRange } from '@kamin/bridge-contracts/history-range'
-import { isChatStoredEntry } from '@kamin/bridge-client/session/chat-stored-entries'
+import { isChatStoredEntry } from '@kamin/bridge-client/transcript'
 import { useBridge } from '../../hooks/useBridge'
 import { buildToolResultMap } from '../../lib/tool-result-cache'
 import { trimHeavyToolResults } from '../../signals/heavy-tool-result'
 import { foldAssistantEntries } from '../../signals/merge-assistant'
+import { showSystemLines } from '../../signals/turn-steps'
 import { displaySegments } from '../../signals/compact-segments'
-import { hideSystemLines } from '../../signals/system-lines'
 import type { JsonlEntryData } from '../../types/jsonl'
 import { rowKey } from './scroll-anchor'
 import { archiveModel } from './derived-cache'
@@ -24,12 +24,13 @@ type Props = { tab: string; before: number; range?: HistoryRange }
 export function ArchivePages({ tab, before, range }: Props) {
   const bridge = useBridge()
   const [pages, setPages] = useState<Page[]>(() => [{ before, height: 1 }])
-  const arrival = useRef<number | undefined>(undefined)
+  const arrival = useRef<{ top: number; height: number } | null>(null)
   const root = useRef<HTMLDivElement>(null)
   const watcher = useRef<IntersectionObserver | null>(null)
   useEffect(() => {
     const el = root.current!
     const host = el.closest<HTMLElement>('.chat-panel')!
+    let frontier: number | undefined = before
     const pending = new Map<number, number>()
     const failed = (cursor: number) => {
       // A synchronous send failure must not let its timer cancel a later retry.
@@ -86,7 +87,12 @@ export function ArchivePages({ tab, before, range }: Props) {
       // Offline mirror reads can omit nextPos. Their first raw byte offset
       // is authoritative even if filtering drops the entire page.
       const nextPos = p.nextPos ?? p.records[0]?._pos
-      arrival.current = host.scrollTop
+      // Only a new page adds space above the reader. Re-entering a measured
+      // spacer must not push the viewport back out and retrigger its eviction.
+      if (p.beforePos === frontier) {
+        arrival.current ??= { top: host.scrollTop, height: el.getBoundingClientRect().height }
+        frontier = typeof nextPos === 'number' && nextPos > 0 && nextPos < p.beforePos ? nextPos : undefined
+      }
       setPages((old) => {
         const updated: Page[] = old.map((page) =>
           page.before !== p.beforePos ? page : { ...page, entries: records, failed: false },
@@ -114,15 +120,13 @@ export function ArchivePages({ tab, before, range }: Props) {
     const first = root.current?.firstElementChild
     if (first) watcher.current?.observe(first)
   }, [pages.length])
-  const measured = useRef(0)
   useLayoutEffect(() => {
+    const previous = arrival.current
+    if (!previous) return
+    arrival.current = null
     const el = root.current!
     const host = el.closest<HTMLElement>('.chat-panel')!
-    const height = el.getBoundingClientRect().height
-    if (arrival.current !== undefined && height !== measured.current)
-      host.scrollTop = arrival.current + height - measured.current
-    arrival.current = undefined
-    measured.current = height
+    host.scrollTop = previous.top + el.getBoundingClientRect().height - previous.height
   }, [pages])
   return (
     <div ref={root} style="overflow-anchor:none">
@@ -150,18 +154,18 @@ export function ArchivePages({ tab, before, range }: Props) {
 }
 
 function ArchiveContent({ tab, entries }: { tab: string; entries: JsonlEntryData[] }) {
-  const hide = hideSystemLines.value
   const segments = displaySegments.value
   const endOf = (timestamp?: string) => {
     if (!timestamp || !segments.length || segments[0]?.resident) return undefined
     return segments.find((seg) => !seg.toTs || timestamp < seg.toTs)?.toTs
   }
+  const inline = showSystemLines.value
   const { rows, tools } = useMemo(() => {
     const tools = buildToolResultMap(entries)
     const model = archiveModel(entries, tools)
-    const { rows } = displayRows(model, entries, undefined, hide, false, turnBoundaryContext(tab))
+    const { rows } = displayRows(model, entries, undefined, false, { ...turnBoundaryContext(tab), showSystemLines: inline })
     return { rows, tools }
-  }, [entries, hide, tab])
+  }, [entries, tab, inline])
   return (
     <>
       {rows.map((entry, index) => (

@@ -33,8 +33,81 @@ import { BridgeHost } from './bridge-host'
 import { routerOf } from './bridge-host.test-support'
 import { MAX_DEFERRED_REPLIES_PER_VIEW } from './deferred-replies'
 
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>(done => { resolve = done })
+  return { promise, resolve }
+}
+
 const actualRouter = (postMessage: (frame: any) => Promise<boolean>) => routerOf(BridgeHost, postMessage)
 describe('BR-24 actual BridgeHost.onMessage route', () => {
+  it.each([true, false])('settles an in-flight reply after the panel reopens, accepted=%s', async accepted => {
+    const ids: number[] = []
+    const first = deferred<boolean>()
+    const started = deferred<void>()
+    const f = actualRouter(async frame => {
+      ids.push(frame.id)
+      if (ids.length > 1) return true
+      started.resolve()
+      return first.promise
+    })
+    ipc.invokeHandler.mockResolvedValueOnce('ok')
+    const call = f.host.onMessage({ kind: 'invoke', id: 1, channel: 'get-config', generation: 'doc' }, f.source)
+    await started.promise
+    await f.host.flushDeferredReplies(f.source)
+    first.resolve(accepted)
+    await call
+    expect(ids).toEqual(accepted ? [1] : [1, 1])
+    expect(f.host.deferredReplies.size(f.source)).toBe(0)
+    expect(f.host.deferredReplies.request(f.source, 'doc', 1)).toBeUndefined()
+  })
+
+  it('retries a late refusal on a second reveal without another handler call or dropping the queue', async () => {
+    const retry = deferred<boolean>()
+    const started = deferred<void>()
+    const ids: number[] = []
+    const f = actualRouter(async frame => {
+      ids.push(frame.id)
+      if (ids.length <= 2) return false
+      if (ids.length > 3) return true
+      started.resolve()
+      return retry.promise
+    })
+    ipc.invokeHandler.mockClear().mockResolvedValue('ok')
+    for (const id of [1, 2]) await f.host.onMessage({ kind: 'invoke', id, channel: 'get-config', generation: 'doc' }, f.source)
+    const opening = f.host.flushDeferredReplies(f.source)
+    await started.promise
+    await f.host.flushDeferredReplies(f.source)
+    retry.resolve(false)
+    await opening
+    expect(ids).toEqual([1, 2, 1, 1, 2])
+    expect(ipc.invokeHandler).toHaveBeenCalledTimes(2)
+    expect(f.host.deferredReplies.size(f.source)).toBe(0)
+  })
+
+  it('retries only the latest human-wait phase on a reveal during delivery', async () => {
+    const send = deferred<boolean>()
+    const handler = deferred<string>()
+    const phases: boolean[] = []
+    const f = actualRouter(async frame => {
+      if (frame.kind !== 'invoke-human-wait') return true
+      phases.push(frame.waiting)
+      return phases.length === 1 ? send.promise : true
+    })
+    ipc.invokeHandler.mockImplementationOnce(() => handler.promise)
+    const request = { id: 1, generation: 'doc' }
+    const call = f.host.onMessage({ ...request, kind: 'invoke', channel: 'future:choice' }, f.source)
+    const phase = (waiting: boolean) => f.host.onMessage({ ...request, kind: 'invoke-human-wait', waiting }, f.source)
+    const waiting = phase(true)
+    const answered = phase(false)
+    const showing = f.host.flushDeferredReplies(f.source)
+    send.resolve(false)
+    await Promise.all([waiting, answered, showing])
+    expect(phases).toEqual([true, false])
+    handler.resolve('ok')
+    await call
+  })
+
   it.each([false, true])('retries current human phase after a late delivery accepted=%s without reordering', async accepted => {
     const frames: any[] = []
     let finishDelivery!: (accepted: boolean) => void

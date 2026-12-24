@@ -2,7 +2,7 @@
 // text (live acceptance 1.0.180, K3) is offered back as what it is: neither
 // choice loses the typed text, and nothing calls it another page's draft.
 import { expect, it } from 'vitest'
-import { WorkspaceDraftClient } from './workspace-draft-client'
+import { WorkspaceDraftClient } from '@kamin/bridge-client/composer'
 import type { WorkspaceDraftReply, WorkspaceDraftState } from '@kamin/bridge-contracts/workspace-draft'
 
 const value = (text: string) => ({ text, attachments: [] })

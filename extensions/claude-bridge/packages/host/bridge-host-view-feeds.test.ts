@@ -29,6 +29,8 @@ vi.mock('./main/ipc/sync', () => ({}))
 vi.mock('./incident-diagnostics', () => ({}))
 
 import { BridgeHost } from './bridge-host'
+import { DeferredReplies } from './deferred-replies'
+import { ResyncTracker } from './resync-tracker'
 import { FolderChanges } from './folder-change'
 
 // At start every Bridge panel got every transcript: each page asks for a replay
@@ -51,14 +53,16 @@ function host() {
       say: (msg: unknown) => listener?.(msg),
     }
   }
+  const folderChanges = new FolderChanges<object>()
   const bridge = Object.assign(Object.create(BridgeHost.prototype), {
     webviews: new Set(),
     webviewRoles: new Map(),
     disposed: false,
     sink: {},
-    folderChanges: new FolderChanges(),
+    folderChanges,
     invokeDiagnostics: { attach() {}, detach() {}, setHidden() {} },
-    resync: { isHidden: () => false, markStale: vi.fn(), setVisible: () => false, forget() {} },
+    deferredReplies: new DeferredReplies<object>(),
+    resync: new ResyncTracker<object>(),
     tabManager: {
       forgetTerminalView: vi.fn(),
       tabListSnapshot: () => ({ revision: 1, tabs: [] }),
@@ -67,7 +71,12 @@ function host() {
     event: { sender: 'sink' },
   }) as BridgeHost & { catchUpFrames?: () => Frame[] }
   bridge.catchUpFrames = () => []
-  return { bridge, seen, view }
+  const changeFolder = () => {
+    folderChanges.next()
+    const host = bridge as unknown as { webviews: Set<object>; tellFolderChange(view: object): void }
+    for (const view of host.webviews) host.tellFolderChange(view)
+  }
+  return { bridge, seen, view, changeFolder }
 }
 
 const transcript = [
@@ -154,7 +163,7 @@ it('a page still loading is sent nothing; its first message gets it one catch-up
   f.bridge.broadcast('tab:switched', 'tab', 2, 1)
   await settle()
   expect(f.seen.get('tools')).toEqual([])
-  tools.say({ kind: 'send', channel: 'tree:request', args: [] })
+  tools.say({ kind: 'send', channel: 'session:warm', args: [] })
   await settle()
   const channels = f.seen.get('tools')!.map((m) => m.channel)
   expect(channels).toEqual(['tab:list-changed', 'tab:switched'])
@@ -162,4 +171,41 @@ it('a page still loading is sent nothing; its first message gets it one catch-up
   f.bridge.broadcast('session:title', 'tab', 'Now')
   await settle()
   expect(f.seen.get('tools')!.at(-1)!.channel).toBe('session:title')
+})
+
+it.each(['chat', 'tools'] as const)('coalesces folder switches until the %s page listens', async role => {
+  const f = host()
+  const view = f.view(role)
+  f.bridge.attach(view as never, role, { untilReady: true })
+  for (let i = 0; i < 2; i++) {
+    f.changeFolder()
+    f.bridge.setWebviewVisible(view as never, true)
+  }
+  await settle()
+  expect(f.seen.get(role)).toEqual([])
+  view.say({ kind: 'send', channel: 'session:warm', args: [] })
+  view.say({ kind: 'send', channel: 'session:warm', args: [] })
+  await settle()
+  expect(f.seen.get(role)).toEqual([{ kind: 'event', channel: 'workspace:folder-changed', args: [2] }])
+  f.changeFolder()
+  await settle()
+  expect(f.seen.get(role)?.map(m => m.args)).toEqual([[2], [3]])
+})
+
+it('defers a hidden page to reveal and forgets a disposed loading page', async () => {
+  const f = host()
+  const live = f.view('live'), gone = f.view('gone')
+  f.bridge.attach(live as never, 'tools', { untilReady: true })
+  const sub = f.bridge.attach(gone as never, 'tools', { untilReady: true })
+  f.bridge.setWebviewVisible(live as never, false)
+  f.changeFolder()
+  sub.dispose()
+  live.say({ kind: 'send', channel: 'session:warm', args: [] })
+  await settle()
+  expect(f.seen.get('live')).toEqual([])
+  expect(f.seen.get('gone')).toEqual([])
+  f.bridge.setWebviewVisible(live as never, true)
+  f.bridge.setWebviewVisible(live as never, true)
+  await settle()
+  expect(f.seen.get('live')?.map(m => m.args)).toEqual([[1]])
 })

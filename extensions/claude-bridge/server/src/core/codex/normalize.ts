@@ -12,6 +12,7 @@
 import type { AgentEvent, AgentTokenUsage } from '@kamin/bridge-contracts/agent-events'
 import type { ItemNotification, TokenUsageBreakdown, Turn } from './protocol'
 import { GeneratedImages } from './generated-images'
+import { ItemStarts } from './item-starts'
 import { normalizeItem } from './normalize-items'
 
 export { SESSION_CONTEXT_OPEN } from './normalize-items'
@@ -35,7 +36,7 @@ function turnStatus(turn: Turn): 'completed' | 'interrupted' | 'failed' {
 
 export class CodexEventNormalizer {
   private readonly images = new GeneratedImages()
-  private readonly reasoningStarts = new Map<string, number>()
+  private readonly starts = new ItemStarts()
   /** The last final error notice of each open turn. codex reports a turn-failing
    *  error as an `error` notification and again as the failed turn's error. */
   private readonly turnErrors = new Map<string, string>()
@@ -89,7 +90,7 @@ export class CodexEventNormalizer {
             : typeof p.item.id === 'string' && p.item.id
               ? [{ ...base, kind: 'image.started', id: p.item.id, turnId: p.turnId }]
               : []
-        return normalizeItem(method === 'item/completed', p as ItemNotification, base, this.reasoningStarts)
+        return normalizeItem(method === 'item/completed', p as ItemNotification, base, this.starts)
       case 'item/agentMessage/delta':
         return [{ ...base, kind: 'message.assistant.delta', id: p.itemId, turnId: p.turnId, delta: p.delta }]
       case 'item/reasoning/summaryTextDelta':

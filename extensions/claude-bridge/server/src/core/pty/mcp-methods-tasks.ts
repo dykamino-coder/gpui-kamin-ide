@@ -1,8 +1,8 @@
 import { record } from './mcp-modern'
 import { jsonRpcError } from './mcp-request'
 import type { McpRequestContext } from './mcp-request-context'
-import { taskPending, taskView } from './mcp-task-store'
-import { cancelMcpTask, mcpTasks, notifyMcpTask } from './mcp-tasks'
+import { taskPending, taskView, type TaskRecord } from './mcp-task-store'
+import { cancelMcpTask, mcpTasks, notifyMcpTask, sendMcpTaskSnapshot } from './mcp-tasks'
 import { openToolNotificationStream } from './mcp-tool-notify'
 import { getSession } from './session-manager'
 export async function handleTasksGet(context: McpRequestContext): Promise<Response> {
@@ -40,20 +40,18 @@ export async function handleSubscriptionsListen(context: McpRequestContext): Pro
   const ids = notifications?.taskIds ?? []
   if (!Array.isArray(ids) || ids.length > 64 || ids.some((id) => typeof id !== 'string' || id.length > 128))
     return jsonResponse(jsonRpcError(body.id, -32602, 'Invalid task subscription'), 400)
-  try {
-    const tasks = []
-    if (session.mcpEndpoint)
-      for (const id of ids) {
-        const task = await mcpTasks.get(session.mcpEndpoint.id, id)
-        if (task) tasks.push(task)
-      }
+  const subscriptionId = body.id
+  const open = (tasks: TaskRecord[]) => {
     const response = openToolNotificationStream(sessionId, () => !!getSession(sessionId), c.req.raw.signal, {
-      id: body.id,
+      id: subscriptionId,
       toolsListChanged: notifications?.toolsListChanged === true,
       taskIds: tasks.map((task) => task.taskId),
     })
-    for (const task of tasks) notifyMcpTask(sessionId, task)
+    for (const task of tasks) sendMcpTaskSnapshot(sessionId, task)
     return response
+  }
+  try {
+    return session.mcpEndpoint && ids.length ? await mcpTasks.subscribe(session.mcpEndpoint.id, ids, open) : open([])
   } catch {
     return jsonResponse(jsonRpcError(body.id, -32603, 'Task persistence unavailable'), 503)
   }

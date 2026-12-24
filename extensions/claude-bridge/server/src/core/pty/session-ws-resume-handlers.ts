@@ -16,13 +16,16 @@ import { codexBinding } from './session-codex'
 import { conversationIdentityStamp } from './session-conversation-identity'
 import { sendConfigurationError } from './session-error'
 import { INPUT_BUDGET } from './session-input-budget'
+import { mcpTasks } from './mcp-tasks'
 import { findSessionByConversation, followCompactLinks } from './session-manager'
+import { UnreadableManifestError } from '../conversation/manifest'
 import { ConversationAlreadyOwnedError } from './session-conversation-owner'
 import { ResumeNotFoundError } from './session-resume-not-found'
 import { sendAgentPreferences } from './session-ws-agent'
 import type { SocketContext, SocketMessage } from './session-ws-context'
 import { reuseResumedSession } from './session-ws-resume-reuse'
 import { SESSION_PROTOCOLS } from './session-ws-policy'
+import { openAsleep } from './session-ws-asleep-opening'
 import { createOpeningSession } from './session-ws-resume-opening'
 import { startupStep } from './session-startup'
 export async function handleSessionResume(ctx: SocketContext, msg: SocketMessage<'session:resume'>): Promise<void> {
@@ -51,10 +54,7 @@ export async function handleSessionResume(ctx: SocketContext, msg: SocketMessage
     if (msg.conversationId) {
       const canonical = followCompactLinks(msg.conversationId)
       if (canonical !== msg.conversationId) {
-        infoLog('Resume: canonicalized to chain tip before lock', {
-          requested: msg.conversationId,
-          tip: canonical,
-        })
+        infoLog('Resume: canonicalized to chain tip before lock', { requested: msg.conversationId, tip: canonical })
         msg.conversationId = canonical
       }
     }
@@ -77,6 +77,13 @@ export async function handleSessionResume(ctx: SocketContext, msg: SocketMessage
       releaseResumeLock()
       return
     }
+    // A background tab's own reconnect starts nothing: it sleeps until the user acts in it.
+    const unfinished = !!msg.taskOwner && mcpTasks.hasWorkingOwner(msg.taskOwner)
+    if (msg.attachOnly && !unfinished) {
+      resumeEnd = 'not_running'
+      sendFrameNow(ctx.ws, { type: 'session:not-running' })
+      return
+    }
 
     try {
       // The client's engine of a chat this server does not have; any
@@ -92,9 +99,7 @@ export async function handleSessionResume(ctx: SocketContext, msg: SocketMessage
         effort: typeof msg.effort === 'string' && msg.effort.length <= 32 ? msg.effort : undefined,
         noSpawnOnNotFound: msg.noSpawnOnNotFound === true,
         ...(resumeEngine ? { engine: resumeEngine } : {}),
-        // A resumed session respawns the CLI, so it must carry the
-        // prompt too — otherwise the instructions only ever applied to
-        // brand-new sessions.
+        // The CLI is respawned, so it gets the prompt too, as a new session does.
         basePrompt: msg.basePrompt,
         ...ctx.thinkingDisplayChoice(msg.thinkingDisplay),
         transcriptMirrorDir: msg.transcriptMirrorDir,
@@ -105,6 +110,11 @@ export async function handleSessionResume(ctx: SocketContext, msg: SocketMessage
         protocolVersion: msg.protocolVersion ?? 0,
         history: msg.history,
         carryRegistrations: Array.isArray(msg.externalTools) ? { registeredTools: msg.externalTools } : undefined,
+      }
+      if (msg.startAsleep && !unfinished) {
+        await openAsleep(ctx, msg, sessionConfig, requestedId, resolved, operation)
+        resumeEnd = 'asleep'
+        return
       }
       const { session, openGate, opening } = await createOpeningSession(
         ctx,
@@ -132,7 +142,7 @@ export async function handleSessionResume(ctx: SocketContext, msg: SocketMessage
       ctx.tokenWsMap.get(resolved.tokenId)!.add(ctx.ws)
 
       sendFrameNow(ctx.ws, {
-        // The opening already said session:created: now its CLI runs.
+        // The opening already said session:created.
         type: opening ? 'session:started' : 'session:created',
         ...SESSION_PROTOCOLS,
         inputBytes: INPUT_BUDGET.bytes,
@@ -172,9 +182,6 @@ export async function handleSessionResume(ctx: SocketContext, msg: SocketMessage
         })
       }
 
-      // Send initial tree to this client
-      ctx.broadcastTree(resolved.tokenId)
-
       // Fire BridgeReconnect bridge-emit event — the client just
       // re-attached to (or first-attached to) this resumed session.
       void import('../hooks/bridge-emitter')
@@ -186,10 +193,7 @@ export async function handleSessionResume(ctx: SocketContext, msg: SocketMessage
         )
         .catch((error) => debugLog('Reconnect hook failed', { error: String(error) }))
 
-      debugLog('Session resumed via WS', {
-        sessionId: session.id,
-        conversationId: msg.conversationId,
-      })
+      debugLog('Session resumed via WS', { sessionId: session.id, conversationId: msg.conversationId })
     } catch (err) {
       if (!ctx.ownsStartup(operation)) return
       if (err instanceof ConversationAlreadyOwnedError) {
@@ -208,8 +212,9 @@ export async function handleSessionResume(ctx: SocketContext, msg: SocketMessage
         sendFrameNow(ctx.ws, { type: 'session:resume-not-found' })
         return
       }
-      if (err instanceof EngineDisabledError) {
-        resumeEnd = 'engine_disabled'
+      // Opening again would end the same way: the client shows why and waits.
+      if (err instanceof EngineDisabledError || err instanceof UnreadableManifestError) {
+        resumeEnd = err instanceof EngineDisabledError ? 'engine_disabled' : 'failed'
         ctx.sendError(ctx.ws, err.message, undefined, undefined, false)
         return
       }

@@ -242,6 +242,12 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "26.15.0"
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            extensions/claude-bridge/extension/package-lock.json
+            extensions/claude-bridge/workspace/package-lock.json
+            extensions/claude-bridge/packages/browser-client/package-lock.json
 
       - name: Freeze the reviewed release notes
         if: needs.release-context.outputs.notes_sha256 != ''

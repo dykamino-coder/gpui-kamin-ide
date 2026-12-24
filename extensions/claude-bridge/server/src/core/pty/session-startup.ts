@@ -1,5 +1,7 @@
+import { warnLog } from '../logging'
 import { registeredTimers } from '../utils/registered-timers'
 import { runtimeCounter } from '../utils/runtime-counters'
+import { SERVER_CLOSING, serverClosing } from '../server/closing'
 
 const timers = registeredTimers('session.startup-deadline')
 // The existing resume-lock safety budget also bounds the work owning that lock.
@@ -69,7 +71,7 @@ export async function startupStep<T>(
           if (finished) {
             void Promise.resolve()
               .then(() => late?.(value))
-              .catch(() => {})
+              .catch((error) => warnLog('Undoing a late startup step failed', { err: String(error) }))
             return
           }
           finished = true
@@ -87,6 +89,7 @@ export async function startupStep<T>(
 }
 
 export async function withSessionStartup<T>(parent: AbortSignal | undefined, run: (signal: AbortSignal) => Promise<T>) {
+  if (serverClosing()) throw new Error(SERVER_CLOSING)
   const scope = startupScope(parent)
   try {
     return await run(scope.signal)

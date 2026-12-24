@@ -57,6 +57,16 @@ export class EngineCostProjection {
     this.state = state ?? { conversations: {} }
   }
 
+  checkpoint() {
+    return { state: this.state, seen: [...this.seen] }
+  }
+
+  static resume(saved: ReturnType<EngineCostProjection['checkpoint']>): EngineCostProjection {
+    const projection = new EngineCostProjection(saved.state)
+    for (const id of saved.seen) projection.seen.add(id)
+    return projection
+  }
+
   accept(line: CostLine): CostObservation | null {
     this.usage = null
     if (!isEngineUsageLine(line) && engineCostOf(line) === null) return null

@@ -1,7 +1,5 @@
-// ============================================================================
 // Persistent settings — stored in DuckDB, editable via dashboard UI
 // Priority: DB value > env var > default
-// ============================================================================
 //
 // Reads are sync via the in-memory cache (`getSetting*`). The cache is
 // hydrated lazily on first call by kicking off an async DB read in the
@@ -16,12 +14,12 @@ import fs from 'fs'
 import { getDb } from '../stats/database/lifecycle'
 import { mergeLoopbackNoProxy } from './no-proxy'
 
-// All setting keys
 export type SettingKey =
   | 'engineEnablement'
   | 'httpProxy'
   | 'httpsProxy'
   | 'noProxy'
+  | 'githubReleasesMirror'
   | 'caCert'
   | 'maxConcurrent'
   | 'logLevel'
@@ -37,12 +35,12 @@ export type SettingKey =
   | 'sessionCache'
   | 'sendCutIn'
 
-// Env var fallback map
 const ENV_MAP: Record<SettingKey, string | null> = {
   engineEnablement: null,
   httpProxy: 'CLAUDE_PROXY_HTTP_PROXY',
   httpsProxy: 'CLAUDE_PROXY_HTTPS_PROXY',
   noProxy: 'CLAUDE_PROXY_NO_PROXY',
+  githubReleasesMirror: null,
   caCert: 'CLAUDE_PROXY_CA_CERT',
   maxConcurrent: 'CLAUDE_PROXY_MAX_CONCURRENT',
   maxConcurrentOpus: 'CLAUDE_PROXY_MAX_CONCURRENT_OPUS',
@@ -65,6 +63,7 @@ const DEFAULTS: Record<SettingKey, string> = {
   httpProxy: '',
   httpsProxy: '',
   noProxy: '',
+  githubReleasesMirror: '',
   caCert: '',
   maxConcurrent: '6',
   maxConcurrentOpus: '6',
@@ -241,6 +240,7 @@ export function getEditableSettings(): Record<string, string | number | boolean 
     httpsProxy: getSetting('httpsProxy') || null,
     noProxy: getSetting('noProxy') || null,
     caCert: getSetting('caCert') || null,
+    githubReleasesMirror: getSetting('githubReleasesMirror'),
     maxConcurrent: getSettingInt('maxConcurrent', 6),
     maxConcurrentOpus: getSettingInt('maxConcurrentOpus', 6),
     maxConcurrentSonnet: getSettingInt('maxConcurrentSonnet', 6),

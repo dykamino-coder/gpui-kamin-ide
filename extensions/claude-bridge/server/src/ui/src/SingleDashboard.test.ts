@@ -31,15 +31,11 @@ function find(node: any, type: unknown): Node | undefined {
   return node.type === type ? node : find(node.props?.children, type)
 }
 
-it('delegates account reads to registry cards without a separate usage request', async () => {
+it('delegates account reads to registry cards', async () => {
   vi.spyOn(api, 'getStatus').mockResolvedValue({} as any)
   vi.spyOn(api, 'getSessions').mockResolvedValue({ sessions: [] } as any)
-  vi.spyOn(api, 'getRequests').mockResolvedValue([])
   vi.spyOn(api, 'getAuthStatus').mockResolvedValue({ loggedIn: true })
   vi.spyOn(api, 'refreshHealth').mockResolvedValue({} as any)
-  vi.spyOn(api, 'getAccount').mockResolvedValue({ email: 'claude@example.test', plan: 'Max' } as any)
-  const usage = { fiveHour: { utilization: 42 }, sevenDay: { utilization: 17 } }
-  vi.spyOn(api, 'getUsage').mockResolvedValue(usage as any)
   SingleDashboard()
   const cleanup = vi.mocked(useEffect).mock.calls[1]![0]()
   try {
@@ -47,8 +43,6 @@ it('delegates account reads to registry cards without a separate usage request',
     const cards = find(SingleDashboard(), EngineCards)!.props
     expect(cards.accountDetails).toBeUndefined()
     expect(cards.refreshAccount).toBeUndefined()
-    expect(api.getAccount).not.toHaveBeenCalled()
-    expect(api.getUsage).not.toHaveBeenCalled()
   } finally {
     cleanup?.()
     vi.restoreAllMocks()

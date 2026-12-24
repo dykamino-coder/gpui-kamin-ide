@@ -124,3 +124,31 @@ export function accumulateJsonlStats(session: PtySession, entry: JsonlEntry): vo
       (u.cache_creation_input_tokens ?? 0)
   }
 }
+
+export function checkpointJsonlStats(session: PtySession) {
+  const { userMessages, assistantMessages, contextTokens, totalTokens, engineCosts } = session
+  return {
+    userMessages,
+    assistantMessages,
+    contextTokens,
+    totalTokens,
+    engineCosts,
+    last: lastAsstMsgId.get(session),
+    projection: costProjections.get(session)!.checkpoint(),
+  }
+}
+
+/** Prepare first so a rejected cache never partially changes a live session. */
+export function prepareJsonlStats(session: PtySession, saved: ReturnType<typeof checkpointJsonlStats>) {
+  const projection = EngineCostProjection.resume(saved.projection)
+  return () => {
+    session.userMessages = saved.userMessages
+    session.assistantMessages = saved.assistantMessages
+    session.contextTokens = saved.contextTokens
+    session.totalTokens = saved.totalTokens
+    session.engineCosts = saved.engineCosts ?? {}
+    if (saved.last) lastAsstMsgId.set(session, saved.last)
+    else lastAsstMsgId.delete(session)
+    costProjections.set(session, projection)
+  }
+}

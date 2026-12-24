@@ -8,6 +8,7 @@ import os from 'os'
 import { publishSync, syncTarget, type SyncResult } from './sync-publication'
 import type { SyncUserData, SyncProjectData } from '../../shared/sync-types'
 import { buildPluginSnapshots, scopedToolHookPlugins } from './plugin-snapshot'
+import { publishedProjectHooks, withoutHooks } from './project-hooks'
 import { orderedFiles, walkComponentTree } from './component-walk'
 import { attachSkillResources, componentText } from './component-resources'
 import { createResourceBudget, type ResourceBudget } from '@kamin/bridge-contracts/component-limits'
@@ -51,7 +52,11 @@ export async function readEntrypointMd(
 ): Promise<Record<string, string>> {
   const result: Record<string, string> = {}
   await walkComponentTree(baseDir, kind === 'commands', async (entry, full) => {
-    if (entry.isDirectory()) {
+    // Skill installers and dotfile managers link a component into place, as
+    // the native CLI allows. A linked folder of commands is not entered: its
+    // links could lead back here.
+    const linked = entry.isSymbolicLink() ? await fs.promises.stat(full).catch(() => null) : null
+    if (entry.isDirectory() || (kind !== 'commands' && linked?.isDirectory())) {
       // Prefer canonical names while accepting lowercase entrypoints.
       const candidates =
         kind === 'skills'
@@ -73,11 +78,12 @@ export async function readEntrypointMd(
       }
       return
     }
-    if (entry.isFile() && entry.name.toLowerCase().endsWith('.md')) {
+    if ((entry.isFile() || linked?.isFile()) && entry.name.toLowerCase().endsWith('.md')) {
       try {
-        const stat = await fs.promises.stat(full)
+        const file = linked ? await fs.promises.realpath(full) : full
+        const stat = linked ?? (await fs.promises.stat(file))
         if (stat.size > 100_000) return
-        const raw = await componentText(full, stat)
+        const raw = await componentText(file, stat)
         if (raw === undefined) return
         const relative = path.relative(baseDir, full).split(path.sep).join('/')
         result[relative] = annotateWithClientPath(raw, full)
@@ -96,6 +102,19 @@ export async function readEntrypointMd(
 async function safeReadFile(filePath: string): Promise<string | undefined> {
   try {
     return await fs.promises.readFile(filePath, 'utf-8')
+  } catch {
+    return undefined
+  }
+}
+
+/** What the server applies from a person's own project settings. The file also
+ *  holds private `env` values and permission answers: they stay on this machine. */
+async function localSettings(file: string): Promise<string | undefined> {
+  const text = (await safeReadFile(file))?.replace(/^\uFEFF/, '')
+  if (!text?.trim()) return undefined
+  try {
+    const { disableAllHooks, statusLine } = JSON.parse(text)
+    return JSON.stringify({ disableAllHooks, statusLine })
   } catch {
     return undefined
   }
@@ -143,6 +162,8 @@ async function projectData(projectPath: string, budget: ResourceBudget): Promise
     agents,
     commands,
     settings,
+    local,
+    allowedHooks,
     claudeMd,
     dotClaudeMd,
     claudeJson,
@@ -156,6 +177,8 @@ async function projectData(projectPath: string, budget: ResourceBudget): Promise
     readEntrypointMd(path.join(dotClaudeDir, 'agents'), 'agents'),
     readEntrypointMd(path.join(dotClaudeDir, 'commands'), 'commands', componentSources),
     safeReadFile(path.join(dotClaudeDir, 'settings.json')),
+    localSettings(path.join(dotClaudeDir, 'settings.local.json')),
+    publishedProjectHooks(projectPath),
     safeReadFile(path.join(projectPath, 'CLAUDE.md')),
     safeReadFile(path.join(dotClaudeDir, 'CLAUDE.md')),
     safeReadFile(path.join(projectPath, '.claude.json')),
@@ -170,7 +193,9 @@ async function projectData(projectPath: string, budget: ResourceBudget): Promise
     rules,
     agents,
     commands,
-    settings,
+    settings: withoutHooks(settings),
+    localSettings: local,
+    allowedHooks,
     claudeMd,
     dotClaudeMd,
     claudeJson,

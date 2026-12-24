@@ -1,4 +1,4 @@
-import { diagnosticPreview } from '@kamin/bridge-client/session/transcript-diagnostics'
+import { diagnosticPreview } from '@kamin/bridge-client/transcript'
 import type { JSX } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
 import { showToast } from '../../signals/toasts'

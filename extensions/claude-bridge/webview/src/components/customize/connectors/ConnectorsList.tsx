@@ -24,7 +24,8 @@ export function ConnectorsList({ servers, filter, selectedId, onSelect }: Props)
   const errored = rest.filter((s) => !!s.error || s.status === 'error')
   const idle = rest.filter((s) => !s.error && s.status !== 'error')
   const onDemand = idle.filter(s => s.onDemand)
-  const sleeping = idle.filter(s => !s.onDemand)
+  const notAllowed = idle.filter(s => s.consent?.given === false)
+  const sleeping = idle.filter(s => !s.onDemand && s.consent?.given !== false)
 
   const showBuiltin = !q || 'user tools'.includes(q)
 
@@ -46,6 +47,15 @@ export function ConnectorsList({ servers, filter, selectedId, onSelect }: Props)
         </ConnectorGroup>
       )}
 
+      {notAllowed.length > 0 && (
+        <ConnectorGroup title="Not allowed yet">
+          <div class={styles.groupNote}>From the project's files. Starts only after you allow it.</div>
+          {notAllowed.map(s => (
+            <ConnectorItem key={s.id} server={s} isActive={selectedId === s.id} onClick={() => onSelect(s.id)} />
+          ))}
+        </ConnectorGroup>
+      )}
+
       {connected.length > 0 && (
         <ConnectorGroup title="Connected">
           {connected.map((s) => (
@@ -61,6 +71,7 @@ export function ConnectorsList({ servers, filter, selectedId, onSelect }: Props)
 
       {onDemand.length > 0 && (
         <ConnectorGroup title="On demand">
+          <div class={styles.groupNote}>Starts on the first tool call.</div>
           {onDemand.map(s => (
             <ConnectorItem key={s.id} server={s} isActive={selectedId === s.id} onClick={() => onSelect(s.id)} />
           ))}

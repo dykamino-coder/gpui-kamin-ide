@@ -2,6 +2,7 @@
 // PTY Session Types
 // ============================================================================
 
+import type { OutputDebounce } from './output-debounce'
 import type { WebSocket as WS } from 'ws'
 import type { ToolDefinition } from '@kamin/bridge-contracts/session-create-message'
 import type {
@@ -15,6 +16,7 @@ import type { ChatPermissionPolicy } from '@kamin/bridge-contracts/permission-po
 
 import type { SessionAgentInput } from './session-agent-input'
 import type { McpLogEntry } from './mcp-log'
+import type { TranscriptReader } from '../pty/transcript-reader'
 export type { SessionAgentInput } from './session-agent-input'
 
 // ---------------------------------------------------------------------------
@@ -118,24 +120,15 @@ export interface PtySession {
   outputBuffer: string[]
   /** Running byte total of outputBuffer: the hot output path never re-sums the buffer. */
   outputBufferBytes: number
-  /** Private output batching lifecycle; reset on attachment changes, dispose on teardown. */
-  outputDebounce?: {
-    reset(): void
-    dispose(): void
-    /** The client has drawn console output up to this `total` of the current connection. */
-    taken(total: unknown): void
-  }
-  /** ms timestamp of the last client `session:resize`. A visible KaminIDE
-   *  console heartbeats a resize every ~5s; silence ⇒ nobody's watching this
-   *  console. Used by the opt-in idle-console PTY shrink. */
+  outputDebounce?: OutputDebounce
+  /** Time (ms) of the last client `session:resize`: a shown console sends one every ~5 s. */
   lastResizeAt: number
   /** The PTY is held at the tiny idle-console size (opt-in shrink) until a real client resize. */
   consoleShrunk: boolean
   /** Watcher of the status-line result file (live limits / context fill). */
   statusLineWatcher?: { stop(): void }
-  jsonlWatcher?: {
+  jsonlWatcher?: TranscriptReader & {
     stop(): void
-    getFilePath(): string | null
     replayAll?(history?: SessionConfig['history']): void
     historyRewritten?(): void
     historyEnd?(): { head: string; pos: number } | null // where the delivered paged history ends; a wake goes on from there
@@ -143,7 +136,7 @@ export interface PtySession {
     adoptResumedTranscript?(conversationId: string): boolean
     /** An engine's projection moved to another conversation's file (agy's /clear). */
     followFixedTranscript?(file: string): boolean
-    segmentRange?(fromTs: string, toTs: string): Promise<{ lower: number; upper: number } | null>
+    detachedReader?(): TranscriptReader
     scanSubagents?(): Promise<void>
     selectSubagent?(agentId: string | null): void
     /** Send everything after a byte offset — the incremental catch-up for a client that
@@ -384,31 +377,29 @@ export interface SyncPluginFile {
   content: string
 }
 
-export interface SyncUserData {
+/** What a person's home and a project have in common. */
+interface SyncScope {
   componentSources?: Record<string, string>
-  rules?: Record<string, string>
   toolHookPlugins?: Array<{ id: string; sourceRoot: string; hooks: Record<string, unknown[]> }>
   skills: Record<string, string> // relativePath → fileContent
   agents: Record<string, string>
-  commands: Record<string, string> // ~/.claude/commands/*.md — custom slash commands
-  plugins: Record<string, SyncPluginData>
-  settings?: string
-  claudeMd?: string
-  agentsMd?: string // ~/.claude/AGENTS.md (applied only without a user CLAUDE.md)
+  commands: Record<string, string> // .claude/commands/*.md, custom slash commands
+  settings?: string // .claude/settings.json (hooks and configuration)
+  claudeMd?: string // ~/.claude/CLAUDE.md or the project's root one
+  agentsMd?: string // AGENTS.md beside it (used only without a CLAUDE.md)
 }
 
-export interface SyncProjectData {
-  componentSources?: Record<string, string>
-  plugins?: Record<string, SyncPluginData>
-  toolHookPlugins?: Array<{ id: string; sourceRoot: string; hooks: Record<string, unknown[]> }>
-  skills: Record<string, string>
+export interface SyncUserData extends SyncScope {
+  rules?: Record<string, string>
+  plugins: Record<string, SyncPluginData>
+}
+
+export interface SyncProjectData extends SyncScope {
   rules: Record<string, string>
-  agents: Record<string, string>
-  commands: Record<string, string> // .claude/commands/*.md
-  settings?: string // .claude/settings.json (hooks and project config)
-  claudeMd?: string // root CLAUDE.md
+  plugins?: Record<string, SyncPluginData>
+  localSettings?: string // the server's part of .claude/settings.local.json
+  allowedHooks?: string // {hooks} of both files that the person allowed
   dotClaudeMd?: string // .claude/CLAUDE.md
-  agentsMd?: string // root AGENTS.md (CLI fallback when the project has no CLAUDE.md)
   dotAgentsMd?: string // .claude/AGENTS.md
   claudeJson?: string // .claude.json
   projectPath: string // for identification

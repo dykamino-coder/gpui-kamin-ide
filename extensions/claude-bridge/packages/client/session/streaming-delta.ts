@@ -9,10 +9,18 @@ export interface StreamingTextDelta {
   kind: 'text' | 'thinking'
 }
 
-export function appendStreamingText(entry: any, delta: StreamingTextDelta): boolean {
+type StreamingMessage = { __streaming?: boolean; message?: { id?: string; content?: unknown } }
+
+export function appendStreamingText(frame: unknown, delta: StreamingTextDelta): boolean {
+  const entry = frame as StreamingMessage | null | undefined
   if (entry?.__streaming !== true || entry.message?.id !== delta.msgId ||
       !Number.isSafeInteger(delta.blockIdx) || delta.blockIdx < 0 || typeof delta.appendText !== 'string') return false
   const content = entry.message?.content
+  if (typeof content === 'string') {
+    if (delta.blockIdx !== 0 || delta.kind !== 'text') return false
+    entry.message = { ...entry.message, content: content + delta.appendText }
+    return true
+  }
   if (!Array.isArray(content)) return false
   const block = content[delta.blockIdx]
   if (delta.kind === 'text' && block?.type === 'text') block.text = (block.text ?? '') + delta.appendText

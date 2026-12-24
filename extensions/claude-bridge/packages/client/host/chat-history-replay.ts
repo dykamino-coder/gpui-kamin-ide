@@ -107,8 +107,6 @@ export function replayJsonlToRenderer(this: ChatHistoryStore, opts: { mirrorPain
         replayComplete: true,
       })
     }
-    const tree = this.host.currentTree()
-    if (tree) send('tree-update', tree)
     // Live frames follow the history so canonical rows win on matching ids.
     replayStreams()
   }

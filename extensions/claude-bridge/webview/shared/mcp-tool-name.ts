@@ -1,1 +1,1 @@
-export { stripMcpPrefix } from '@kamin/bridge-client/session/mcp-tool-name'
+export { stripMcpPrefix } from '@kamin/bridge-client/transcript'

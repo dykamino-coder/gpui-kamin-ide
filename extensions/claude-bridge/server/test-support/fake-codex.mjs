@@ -17,6 +17,9 @@
 //   /fake-reroute <model>         emit model/rerouted, then echo
 //   /fake-crash                   start the turn, then the app-server process dies
 //   /fake-hang                    start the turn, then stay silent until interrupted
+//   /fake-busy [ms]               like a tool that runs: messages steered into the turn wait in memory
+//                                 for its end (after ms), and an interrupt drops them.
+//                                 Steering in "fixture crash" ends the app-server process
 //   /fake-recall <word>           answer with the lines naming <word> of what the thread knows:
 //                                 developer instructions, its earlier inputs and answers, and the
 //                                 rest of this message (how a model 'remembers' a conversation)
@@ -325,7 +328,9 @@ const handlers = {
     // What the thread was told, for /fake-recall (a hidden context block included).
     ;(t.inputs ??= []).push(...context, text)
     saveThread(t)
-    queueMicrotask(() => void runTurn(t, turnId, text, context))
+    // The RPC response may precede turn/started on a real app-server.
+    if (text === 'fixture delayed start') setTimeout(() => void runTurn(t, turnId, text, context), 150)
+    else queueMicrotask(() => void runTurn(t, turnId, text, context))
     return { turn: { id: turnId, status: 'inProgress', error: null, items: [] } }
   },
   'turn/steer': (p) => {
@@ -342,7 +347,9 @@ const handlers = {
     if (t.active.id !== p.expectedTurnId)
       throw new RpcError(-32600, `expected active turn id \`${p.expectedTurnId}\` but found \`${t.active.id}\``)
     const text = (p.input ?? []).map((i) => i.text ?? '').join('\n')
-    userMessage(t, t.active.id, text)
+    if (text === 'fixture crash') setTimeout(() => process.exit(9), 20)
+    if (t.active.steered) t.active.steered.push(text)
+    else userMessage(t, t.active.id, text)
     return { turnId: t.active.id }
   },
   'turn/interrupt': (p) => {
@@ -517,6 +524,12 @@ async function runTurn(t, turnId, text, context = []) {
     } else if (text === '/fake-hang') {
       while (!t.active?.interrupted) await new Promise((r) => setTimeout(r, 20))
       status = 'interrupted'
+    } else if (text.startsWith('/fake-busy')) {
+      t.active.steered = []
+      const until = Number(text.split(' ')[1]) || Infinity
+      while (!t.active?.interrupted && Date.now() - started < until) await new Promise((r) => setTimeout(r, 20))
+      if (t.active?.interrupted) status = 'interrupted'
+      else for (const steered of t.active.steered) userMessage(t, turnId, steered)
     } else if (text.startsWith('/fake-fail')) {
       status = 'failed'
       error = {

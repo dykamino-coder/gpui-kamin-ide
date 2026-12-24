@@ -1,5 +1,29 @@
+import { randomUUID } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
+
+/** Another store can write the same record: a name of its own for every write
+ *  keeps one from publishing or removing the other's file. */
+export const temporaryName = (file: string) => `${file}.${process.pid}.${randomUUID()}.tmp`
+
+/** A write lasts moments; what is older was left by a process that stopped. */
+const ABANDONED_MS = 3_600_000
+
+/** The names in the store's directory, created if missing, without abandoned writes. */
+export async function openTaskDirectory(directory: string): Promise<string[]> {
+  await fs.mkdir(directory, { recursive: true, mode: 0o700 })
+  const names = await fs.readdir(directory)
+  for (const name of names) {
+    if (!/^[a-f0-9-]{36}\.json\.(.+\.)?tmp$/.test(name)) continue
+    const file = path.join(directory, name)
+    try {
+      if (Date.now() - (await fs.stat(file)).mtimeMs > ABANDONED_MS) await unlinkIfPresent(file)
+    } catch {
+      // Finished meanwhile, or not removable now; the next start tries again.
+    }
+  }
+  return names
+}
 
 export async function unlinkIfPresent(file: string) {
   try {

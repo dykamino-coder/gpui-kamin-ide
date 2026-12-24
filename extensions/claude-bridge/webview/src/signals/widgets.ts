@@ -1,6 +1,12 @@
 import { computed, signal } from '@preact/signals'
+import { clearStreamRetry } from './stream-retry'
 
 export type WidgetType = 'elicitation' | 'permission' | 'askUser' | 'mcpElicitation'
+
+export const QUESTION_KINDS: Record<string, WidgetType> = {
+  'permission-request': 'permission', 'elicitation-request': 'elicitation',
+  'ask-user-question': 'askUser', 'mcp-elicitation-request': 'mcpElicitation',
+}
 
 export interface ActiveWidget {
   requestId: string
@@ -8,6 +14,8 @@ export interface ActiveWidget {
   resolved: boolean
   closed?: 'connection-lost'
   receiptDue?: number
+  /** When the person was asked (ms). */
+  since?: number
   type: WidgetType
   data: any
 }
@@ -34,20 +42,28 @@ export function endQuestionSnapshot(): void {
 // A question card is identified by its tab, its kind and its request id:
 // request ids come from different sources (each server session, each tool) and
 // can repeat across tabs, so the id alone never names one card.
-const tabOf = (widget: ActiveWidget): string => widget.data?.tabId ?? ''
+export const cardTab = (widget: ActiveWidget): string => widget.data?.tabId ?? ''
+const tabOf = cardTab
+export function hasPendingQuestion(tabId: string): boolean {
+  return activeWidgets.value.some(w => !w.resolved && !w.closed && (!tabOf(w) || tabOf(w) === tabId))
+}
+
 const same = (widget: ActiveWidget, tabId: string, type: WidgetType, requestId: string): boolean =>
   widget.requestId === requestId && widget.type === type && tabOf(widget) === tabId
 
 /** Shows a question. A resend of the same card replaces it; every other
  *  pending question, of this tab or another, stays until it is answered. */
 export function showQuestion(tabId: string, type: WidgetType, requestId: string, data: any): void {
-  const card: ActiveWidget = { requestId, resolved: false, type, data }
   const list = activeWidgets.value
   const at = list.findIndex(widget => same(widget, tabId, type, requestId))
+  // The sender's time survives a page reload; an older one names none.
+  const since = (data?.request ?? data?.data)?.askedAt ?? list[at]?.since ?? Date.now()
+  const card: ActiveWidget = { requestId, resolved: false, since, type, data }
   // A replay on reconnect may resend the same question. Keep the local
   // draft only for identical input, never for a changed schema or prompt.
   const previous = list[at]
   if (previous?.closed) return
+  clearStreamRetry(tabId)
   if (previous && JSON.stringify(previous.data) === JSON.stringify(data)) {
     unseen?.delete(previous.data)
     if (!previous.resolved) return

@@ -3,6 +3,7 @@ import type { DestroyReason } from '../logging/lifecycle'
 import type { PtySession, SessionConfig } from '../types/pty'
 import type { ClientToServerMsg } from '../types/ws'
 import type { OpeningAgentPreview } from './opening-agent-preview'
+import type { SleepingChat } from './session-wake'
 import type { ConfigMailbox } from './session-ws-opening'
 import type { LiveAttach } from './session-ws-live'
 import type { sendSessionError } from './session-error'
@@ -28,13 +29,16 @@ export interface SocketContext {
   heldForStart: Map<string, string>
   returnHeldForStart(warning: string): void
   liveAttach: Omit<LiveAttach, 'live' | 'tokenId' | 'msg'>
+  /** The transcript of the sleeping chat on this socket; undefined while a session runs. */
+  readonly sleepingTranscript: SleepingChat['transcript'] | undefined
+  /** Leaves the chat asleep without a session; `show` sends what the client sees of it. */
+  fallAsleep(session: SleepingChat, show: () => void): void
   beginStartup(reason: DestroyReason): SocketStartup
   cancelStartup(reason: SocketStartup['reason']): void
   ownsStartup(operation: SocketStartup): boolean
   releaseLateSession(session: PtySession, operation: SocketStartup): void
   retireBinding(reason: DestroyReason): void
   sendError: typeof sendSessionError
-  broadcastTree(tokenId: string): void
   sessionWsMap: Map<string, WS>
   tokenWsMap: Map<string, Set<WS>>
   resumeLocks: Map<string, Promise<void>>

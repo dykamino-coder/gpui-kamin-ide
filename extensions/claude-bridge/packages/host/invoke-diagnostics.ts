@@ -1,5 +1,5 @@
 import { createHmac, randomBytes } from 'node:crypto'
-import { WIRE } from '@kamin/bridge-client/transport/wire-versions'
+import { WIRE } from '@kamin/bridge-client/host'
 
 const key = randomBytes(32)
 const boot = randomBytes(8).toString('hex')
@@ -8,7 +8,7 @@ const MAX_ID = Number.MAX_SAFE_INTEGER
 const rendererStages = new Set(['renderer-sent', 'renderer-received', 'renderer-duplicate', 'renderer-unknown', 'renderer-other-document', 'renderer-ended', 'renderer-send-threw'])
 const knownChannels = new Set(['view:start', 'get-config', 'tab:list', 'tab:get-active', 'tabs:restore-state',
   'hooks:set-plugin-approval', 'hooks:get-plugin-approval', 'hooks:list-pending-plugin-approvals',
-  'plugins:list-marketplaces', 'plugins:list-installed', 'mcp:get-servers', 'session:get-saved'])
+  'plugins:list-marketplaces', 'plugins:list-installed', 'plugins:compatibility', 'mcp:get-servers', 'session:get-saved'])
 
 export interface SafeInvokeBoundary {
   event: 'invoke-boundary'

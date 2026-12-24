@@ -35,7 +35,8 @@
   {"id":"send:open-folder","status":"explicitly-not-applicable-with-reason","reason":"KaminIDE host feature, not Bridge","evidence":"packages/host/core-ipc.ts","sources":{"packages/contracts/page-channels.ts":1,"packages/host/core-ipc.ts":1}},
   {"id":"send:permission-console:ready","status":"explicitly-not-applicable-with-reason","reason":"Desktop GPUI/CEF keyboard focus handoff for the separate native Console view. The browser console has no native view focus owner.","evidence":"extension/src/permission-console-focus.ts","sources":{"webview/src/components/terminal/TerminalContainer.tsx":1}},
   {"id":"send:permission-response","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-channels.ts":1,"packages/host/main/ipc/sessions.ts":1}},
-  {"id":"send:pty-drawn","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-channels.ts":1,"packages/host/main/ipc/sessions.ts":1}},
+  {"id":"send:pty-attach","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-channels.ts":1,"packages/host/main/ipc/console.ts":1}},
+  {"id":"send:pty-drawn","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-channels.ts":1,"packages/host/main/ipc/console.ts":1}},
   {"id":"send:pty-input","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-channels.ts":1,"packages/host/main/ipc/sessions.ts":1}},
   {"id":"send:pty-resize","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-channels.ts":1,"packages/host/main/ipc/sessions.ts":1}},
   {"id":"send:pty-submit-text","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-channels.ts":1,"packages/host/main/ipc/sessions.ts":1}},
@@ -57,11 +58,10 @@
   {"id":"send:tab:switch","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-channels.ts":1,"packages/host/main/ipc/sessions.ts":1}},
   {"id":"send:theme:set","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-channels.ts":1,"packages/host/core-ipc.ts":1}},
   {"id":"send:toolusage:open","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-channels.ts":1,"packages/host/bridge-host.ts":1}},
-  {"id":"send:tree:request","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-channels.ts":1,"packages/host/main/ipc/sessions.ts":1}},
   {"id":"send:vscode:open","status":"explicitly-not-applicable-with-reason","reason":"KaminIDE host feature, not Bridge","evidence":"packages/host/core-ipc.ts","sources":{"packages/contracts/page-channels.ts":1,"packages/host/core-ipc.ts":1}},
   {"id":"send:workspace:effect-result","status":"supported-in-browser-host","provider":"environment","sources":{"webview/src/browser/browser-effects.ts":2,"workspace/src/browser-environment.ts":1}},
   {"id":"send:workspace:effect-state","status":"supported-in-browser-host","provider":"environment","sources":{"webview/src/browser/browser-effects.ts":1,"workspace/src/browser-environment.ts":1}},
   {"id":"send:workspace:file-panel","status":"supported-in-browser-host","provider":"file-panel-control","sources":{"webview/src/signals/workspace-file-panel.ts":1,"workspace/src/files.ts":1}},
-  {"id":"send:workspace:sync","status":"supported-in-browser-host","provider":"presentation","sources":{"packages/browser-client/src/socket.ts":1,"webview/src/hooks/useBridgeListeners.ts":1,"workspace/src/files.ts":1,"workspace/src/runtime.ts":1,"workspace/src/shell-state.ts":1}},
+  {"id":"send:workspace:sync","status":"supported-in-browser-host","provider":"presentation","sources":{"packages/browser-client/src/socket.ts":1,"webview/src/hooks/bridge-listeners/workspace.ts":1,"workspace/src/files.ts":1,"workspace/src/runtime.ts":1,"workspace/src/shell-state.ts":1}},
   {"id":"send:workspace:terminal-sync","status":"supported-in-browser-host","provider":"terminal","requires":["host-terminal"],"sources":{"webview/src/browser/workspace-terminal.ts":1,"workspace/src/terminals.ts":1}}
 ]

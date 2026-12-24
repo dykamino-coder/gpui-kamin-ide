@@ -1,9 +1,5 @@
-// stdio transport for MCP servers.
-//
-// Spawns the configured executable directly, or a resolved Windows batch
-// launcher through cmd.exe with its arguments escaped. JSON-RPC frames
-// are newline-delimited on stdout. stderr is mirrored to console AND split
-// per-line into the UI log pane so non-devs can diagnose boot failures.
+// Spawn the MCP executable or escaped Windows batch launcher. Read newline-delimited
+// JSON-RPC from stdout and mirror each stderr line to the console and connector log.
 
 import { spawn } from 'child_process'
 import { reachStage } from '../start-report'
@@ -11,6 +7,7 @@ import { type McpResult, errorResult, externalToolResult } from '../tool-result'
 import { collectMcpList } from '../pagination'
 import type { McpServerState, TransportContext } from './context'
 import { awaitMcpReply, rejectPendingMcpRequests, withProgressToken } from './request-deadline'
+import { stopPeer } from '../../lib/stop-peer'
 import { stdioLaunch } from './stdio-launch'
 import { stdioWorkingDirectory } from './stdio-cwd'
 import { openStdio, statelessBody, statelessRounds } from './stateless'
@@ -20,6 +17,11 @@ export { stdioWorkingDirectory } from './stdio-cwd'
 function stderrFailure(line: string): boolean {
   if (/^\s*\[?(?:trace|debug|info)\b/i.test(line)) return false
   return /\b(?:error|fatal|panic|exception|failed|refused|ENOENT|ECONNREFUSED|EPIPE|MODULE_NOT_FOUND)\b|cannot find module/i.test(line)
+}
+
+function missingProfile(line: string): boolean {
+  return /конфигурация не найдена|configuration (?:file )?not found/i.test(line)
+    || /(?:^|\s)(?:стенд|профиль)\s+.{1,120}?\s+не настроен(?:[.!,;:\s]|$)/i.test(line)
 }
 
 export async function connectStdio(ctx: TransportContext, id: string): Promise<void> {
@@ -61,7 +63,7 @@ export async function connectStdio(ctx: TransportContext, id: string): Promise<v
       if (settled) return
       settled = true
       ctx.appendLog(id, 'error', `[stdio] connect timeout after ${CONNECT_TIMEOUT_MS / 1000}s — no initialize response; killing child`)
-      try { proc.kill() } catch { /* already dead */ }
+      stopPeer(proc)
       reject(new Error(`Connection timeout (${CONNECT_TIMEOUT_MS / 1000}s)`))
     }, CONNECT_TIMEOUT_MS)
     const finish = (ok: boolean, err?: Error) => {
@@ -82,11 +84,9 @@ export async function connectStdio(ctx: TransportContext, id: string): Promise<v
       ctx.appendLog(id, 'error', failure.message)
       rejectPendingMcpRequests(state, failure)
       finish(false, failure)
-      proc.kill()
+      stopPeer(proc)
     })
-    // Decode across chunk boundaries: a multi-byte UTF-8 character split
-    // between two reads would otherwise turn into two U+FFFD in the JSON-RPC
-    // frame (Cyrillic tool results arrived corrupted).
+    // Keep split UTF-8 characters intact across reads of JSON-RPC frames.
     proc.stdout?.setEncoding('utf8')
     proc.stderr?.setEncoding('utf8')
     ctx.appendLog(id, 'info', `[stdio] spawned pid=${proc.pid ?? 'n/a'}`); if (proc.pid !== undefined) reachStage(state, 'initialize')
@@ -117,7 +117,7 @@ export async function connectStdio(ctx: TransportContext, id: string): Promise<v
       ctx.appendLog(id, 'error', msg)
       state.status = 'error'
       state.error = 'Circuit breaker: too many stderr errors'
-      try { proc.kill() } catch { /* already dead */ }
+      stopPeer(proc)
       ctx.notifyChanged()
       // Settle a pending connect Promise so the manager doesn't sit on the
       // connection timeout — reject immediately as a connect failure.
@@ -169,7 +169,7 @@ export async function connectStdio(ctx: TransportContext, id: string): Promise<v
         ctx.appendLog(id, 'stderr', line)
         // A launcher can print instructions after its actual error. Keep the
         // diagnosis without forwarding local paths or token setup links.
-        if (/конфигурация не найдена|configuration (?:file )?not found/i.test(line)) missingConfig = true
+        if (missingProfile(line)) missingConfig = true
         if (state.start) state.start.lastStderr = missingConfig
           ? 'Missing configuration. Set up this connector profile before retrying.'
           : line.trim()

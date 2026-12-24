@@ -1,4 +1,4 @@
-import { stripVTControlCharacters } from 'node:util'
+import { agySignInAnswer } from '../pty/antigravity-sign-in-link'
 import { shellCommand, type EngineTerminalLaunch } from './admin-driver'
 
 // Observe the native account command already running for the administrator.
@@ -15,14 +15,14 @@ export function agyAccountCommand(command: string, action: 'login' | 'logout' | 
           if (action === 'status') tail = (tail + data).slice(-2048)
         },
         exit(code) {
-          const answer = stripVTControlCharacters(tail).trim().split(/\r?\n/).at(-1) ?? ''
+          const answer = agySignInAnswer(tail)
           tail = ''
           if (action !== 'status') {
-            if (code === 0) observeAntigravitySignIn(action === 'login', true)
-          } else if (code === 0 && /^Signed in as \S.+/i.test(answer)) {
-            observeAntigravitySignIn(true, true)
-          } else if (code === 1 && /^Error: not signed in(?:;|$)/i.test(answer)) {
-            observeAntigravitySignIn(false, true)
+            if (code === 0) observeAntigravitySignIn(action === 'login', 'admin')
+          } else if (code === 0 && answer === true) {
+            observeAntigravitySignIn(true, 'admin')
+          } else if (code === 1 && answer === false) {
+            observeAntigravitySignIn(false, 'admin')
           }
         },
       },

@@ -11,12 +11,13 @@
 // date is the driver's. A driver that cannot (or fails) is a fallback with a
 // named reason, logged with the switch.
 
+import { restoreHistoryItem } from '../pty/message-file'
 import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import type { ContentBlock, JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import type { ConversationManifest, ConversationSegment } from './manifest'
 import { lineEngine } from '@kamin/bridge-contracts/engine-accounting'
 import type { HandoffSource } from '../engine/handoff'
-import { ENGINE_SWITCH_SUBTYPE, readLogOutside, UnifiedLog, type LogItem } from './unified-log'
+import { readLogOutside, UnifiedLog, type LogItem } from './unified-log'
 import { formatSwitchCompact, isSwitchEntry, updateTrackedAgent, type AgentIdentity } from './switch-record'
 import { MediaUnavailable } from './media'
 import { stripLegacyContexts } from './legacy-context'
@@ -382,39 +383,6 @@ export function isTurnEntry(e: JsonlEntry): boolean {
   return (e.type === 'user' || e.type === 'assistant') && !e.isSidechain
 }
 
-/** Follow which tool calls wait for their result after entry `e`. An engine
- *  switch closes them all: the engine that made them has left and never
- *  answers them in this conversation. An in-engine model switch (same engine)
- *  keeps pending tool calls open so wholeTurns never cuts a call mid-turn. */
-function track(pending: Set<string>, e: JsonlEntry): void {
-  const marker = e as JsonlEntry & { subtype?: unknown; engine?: unknown; fromEngine?: unknown }
-  if (marker.type === 'system' && marker.subtype === ENGINE_SWITCH_SUBTYPE) {
-    if (!marker.fromEngine || marker.fromEngine !== marker.engine) pending.clear()
-    return
-  }
-  if (!isTurnEntry(e) || !Array.isArray(e.message?.content)) return
-  for (const block of e.message.content) {
-    if (block.type === 'tool_use' && block.id) pending.add(block.id)
-    else if (block.type === 'tool_result') pending.delete(block.tool_use_id)
-  }
-}
-
-/**
- * The prefix of `items` made of whole turns: it ends after an entry where no
- * tool call is waiting for its result. A turn still running is left for
- * later, so no native session gets a call without its result; a call the
- * switch cut stops nothing past the switch.
- */
-export function wholeTurns(items: readonly LogItem[]): LogItem[] {
-  const pending = new Set<string>()
-  let end = 0
-  items.forEach((item, i) => {
-    track(pending, item.entry)
-    if (pending.size === 0) end = i + 1
-  })
-  return items.slice(0, end)
-}
-
 /** Whether the items hold anything a native session has to learn. */
 export function hasTurns(items: readonly LogItem[]): boolean {
   return items.some((item) => isTurnEntry(item.entry) || isSwitchEntry(item.entry))
@@ -435,7 +403,9 @@ function originalHistory(items: readonly LogItem[], source: HandoffSource): LogI
   // Compaction summaries are derived context, not original conversation.
   // Keep every original message and tool result on both sides of a boundary.
   return stripLegacyContexts(
-    items.filter(({ entry }) => !entry.isCompactSummary),
+    items
+      .filter(({ entry }) => !entry.isCompactSummary)
+      .map((item) => restoreHistoryItem(item, source.messageFileRoots)),
     source.legacyContexts,
   )
 }
@@ -474,8 +444,7 @@ export function prepareSegmentDelivery(
   if (!segment.syncDelivery) {
     const parts = deliveryParts(target, items, source, budget)
     const { delivery } = parts
-    // A service row needs no receipt. Freezing it would bound every later
-    // retry to a range that cannot deliver anything.
+    // Service rows need no receipt; freezing one would bound later deliveries.
     if (!hasTurns(delivery.items) && !delivery.earlier) return delivery
     segment.syncDelivery = {
       from: items[0]?.offset ?? 0,
@@ -548,8 +517,6 @@ export async function seedNative(
   }
 }
 
-// One continuation step at a time per conversation: the background sync and a
-// switch never write the same native session together.
 const queues = new Map<string, Promise<unknown>>()
 
 export function serialized<T>(conversationId: string, step: () => Promise<T>): Promise<T> {

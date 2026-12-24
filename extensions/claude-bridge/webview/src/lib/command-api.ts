@@ -14,7 +14,7 @@
 //
 // `raw()` is the general case: every bridge channel by name, so the surface
 // covers all of Bridge without this file having to enumerate it.
-import { resumeNotFoundError } from '@kamin/bridge-client/session/resume-not-found'
+import { resumeNotFoundError } from '@kamin/bridge-client/transcript'
 import { switchChatEngine } from './switch-chat-engine'
 import { isModelSelection } from '@kamin/bridge-contracts/agent-preferences'
 import { LEGACY_ENGINE, type AgentEngine, type KaminBridgeApi } from '@kamin/bridge-contracts/types'

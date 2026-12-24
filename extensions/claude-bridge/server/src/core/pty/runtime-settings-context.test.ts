@@ -15,7 +15,13 @@ describe('standing rules name the tools each engine really has', () => {
   })
 
   it('steers Codex to look tools up by exact name, not by description words', () => {
-    expect(CODEX_RUNTIME_TEXT.discovery).toContain('t.name === "mcp__bridge__Read"')
-    expect(CODEX_RUNTIME_TEXT.discovery).toContain('never filter by description words')
+    const instructions = CODEX_RUNTIME_TEXT.discovery((tool) => tool === 'Read')
+    expect(instructions).toContain('mcp__user-tools__Read({file_path})')
+    expect(instructions).not.toContain('mcp__user-tools__Grep')
+    expect(instructions).toContain('Match exact names, never description words')
+    expect(instructions).toContain('ALL_TOOLS.map(t => t.name)')
+    expect(instructions).toContain('get_commit')
+    expect(instructions).toContain('Verify the provider')
+    expect(instructions).toContain('tool_search for deferred tools')
   })
 })

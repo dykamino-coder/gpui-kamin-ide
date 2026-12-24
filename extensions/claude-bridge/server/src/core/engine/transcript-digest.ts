@@ -27,9 +27,11 @@ import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { warnLog } from '../logging'
+import { restoreHistoryMessage } from '../pty/message-file'
 import {
   HANDOFF_BUDGET_BYTES,
   TurnDigest,
+  readHandoff,
   fromDigest,
   withoutContextBlocks,
   type DigestState,
@@ -305,7 +307,7 @@ function feed(d: Digest, raw: Buffer, start: number, out: Rec[]): void {
   const at = ts(e)
   const hour = at && /^\d{4}-\d\d-\d\dT\d\d/.test(at) ? at.slice(0, 13) : (d.period?.hour ?? null)
   if (hour) {
-    if (d.period && d.period.hour !== hour) {
+    if (d.period && d.period.hour < hour) {
       d.periods.push(d.period)
       out.push({ k: 'p', ...d.period })
       d.period = null
@@ -428,8 +430,6 @@ async function update(file: string, budget: number, persist: boolean): Promise<D
     let d = cache.get(file)
     if (d && (d.handoff.budget !== budget || (persist && !d.persisted))) d = undefined
     if (d && d.identity === identity && d.size === st.size && d.mtimeMs === st.mtimeMs) return touch(d)
-    // A known digest still holds when the log only grew past its end and its
-    // last line is unchanged; anything else goes through the checkpoints.
     if (d && !(st.size >= d.end && d.identity === identity && (await lastLineHolds(fh, d)))) d = undefined
     const built = !d
     d ??= await load(file, fh, st.size, budget, persist)
@@ -544,11 +544,8 @@ export function copyDigest(from: string, to: string): void {
   }
 }
 
-/**
- * The switch handoff of a log, from its digest: the last checkpoint plus the
- * lines after it. Same block as handoff.ts `readHandoff` (which reads the
- * whole log).
- */
+/** Reuse the digest for ordinary attachments. For file-backed messages the
+ * verified original depends on this conversation's upload roots. */
 export async function handoffFromLog(
   file: string,
   source: HandoffSource,
@@ -556,16 +553,18 @@ export async function handoffFromLog(
 ): Promise<Handoff | null> {
   const budget = options.budgetBytes ?? HANDOFF_BUDGET_BYTES
   const d = await digestOf(file, budget)
+  const roots = source.messageFileRoots
+  if (d?.handoff.hasMessageFile !== false && roots?.some((root) => fs.existsSync(root + '/.bridge-uploads')))
+    return readHandoff(file, source, options)
   const h = d ? d.handoff.clone() : new TurnDigest(budget)
   if (d && d.size > d.end) {
-    // A last line without its newline yet: counted for this block only.
     try {
       const fh = await fsp.open(file, 'r')
       try {
         const buf = Buffer.allocUnsafe(d.size - d.end)
         const { bytesRead } = await fh.read(buf, 0, buf.length, d.end)
         const text = buf.toString('utf8', 0, bytesRead)
-        if (text.trim()) h.add(JSON.parse(text) as JsonlEntry, d.lines)
+        if (text.trim()) h.add(restoreHistoryMessage(JSON.parse(text) as JsonlEntry, roots), d.lines)
       } finally {
         await fh.close()
       }

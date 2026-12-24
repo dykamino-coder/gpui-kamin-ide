@@ -18,6 +18,7 @@ use kamin_theme::Palette;
 use crate::colors::{rgba, tint};
 use crate::host_link::ShellEvent;
 use crate::ui::picker_frame::{self, Style};
+use crate::ui::row_reveal::RowReveal;
 
 const BOX_W: f32 = 640.0;
 pub(crate) const MAX_ROWS: usize = 50;
@@ -34,6 +35,7 @@ pub(crate) fn hit_row(
     row_index: usize,
     first: bool,
     light: bool,
+    reveal: &RowReveal,
     tx: &smol::channel::Sender<ShellEvent>,
     p: &Palette,
 ) -> AnyElement {
@@ -59,6 +61,8 @@ pub(crate) fn hit_row(
     div()
         .id(SharedString::from(format!("qo-{}", h.abs)))
         .focus_ring(&format!("qo-{}", h.abs), 4.0, rgba(p.accent_primary))
+        .relative()
+        .when(first, |row| row.child(reveal.marker()))
         .flex()
         .items_baseline()
         .gap(px(m::SPACE_2))
@@ -111,6 +115,7 @@ pub fn quick_open(
     light: bool,
     // Текст запроса: пустой не показывает «No matches»
     query: &str,
+    reveal: &RowReveal,
     input: &Entity<InputState>,
     viewport_w: f32,
     viewport_h: f32,
@@ -135,7 +140,7 @@ pub fn quick_open(
         .py(px(m::SPACE_1))
         // .list max-height: min(50vh, 480)
         .max_h(px((0.5 * viewport_h).min(480.0)))
-        .overflow_y_scrollbar();
+        .overflow_y_scrollbar_with(&reveal.scroll);
     // Пустой запрос не рисует «No matches» (`QuickOpen.tsx:105`)
     let has_query = !query.trim().is_empty();
     if results.is_empty() && has_query {
@@ -151,7 +156,7 @@ pub fn quick_open(
         );
     } else {
         for (i, h) in results.iter().take(MAX_ROWS).enumerate() {
-            list = list.child(hit_row(h, i, i == active, light, tx, p));
+            list = list.child(hit_row(h, i, i == active, light, reveal, tx, p));
         }
     }
 

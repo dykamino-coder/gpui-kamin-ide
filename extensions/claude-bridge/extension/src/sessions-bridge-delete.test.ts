@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { WIRE, WIRE_HEADER } from '@kamin/bridge-client/transport/wire-versions'
+import { WIRE, WIRE_HEADER } from '@kamin/bridge-client/protocol'
 
 let onSessionsChangedHandler: ((e: { added: any[]; removed: any[]; changed: any[] }) => void) | undefined
 const kaminState = vi.hoisted(() => ({

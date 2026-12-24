@@ -50,7 +50,7 @@ const prose = (rows: readonly JsonlEntryData[]): string[] =>
 function view(name: string, rows: JsonlEntryData[], working: boolean) {
   const uuids = new Set(rows.map((row) => String(row.uuid)))
   const model = getRenderModel(name, rows, [], 0, 1)
-  return displayRows(model, rows, undefined, true, working, { known: (id: string) => uuids.has(id), turnStartAt: () => undefined } as never).rows
+  return displayRows(model, rows, undefined, working, { known: (id: string) => uuids.has(id)}).rows
 }
 const folded = (rows: JsonlEntryData[]) => rows.filter(isTurnSteps).flatMap((fold) => (fold as TurnStepsEntry)._stepEntries.flatMap(members))
 const shown = (rows: JsonlEntryData[]) => rows.filter((row) => !isTurnSteps(row))

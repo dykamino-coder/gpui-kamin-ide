@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { HttpRequest } from '@kamin/bridge-client/transport/http'
+import type { HttpRequest } from '@kamin/bridge-client/http'
 import { workspaceHttp } from '../src/workspace-http'
 
 function host(answers: Record<string, { status: number; body?: unknown }>) {

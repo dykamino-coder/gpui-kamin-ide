@@ -14,6 +14,7 @@ import { parseUserFrontmatter } from '../user-frontmatter'
 import { engineDescriptor } from '../engine/engines'
 import { userConfigSnapshot } from '../pty/user-config-snapshot'
 import type { ConfigurationRejection } from '../pty/skills-snapshot'
+import { agentPatternNotes, agentToolNames, type ToolLimit } from '../engine/agent-tool-names'
 import { renderToml, type TomlTable } from './config-toml'
 
 /** Where a session's role files live; codex reads a role's file when it spawns. */
@@ -32,18 +33,15 @@ const AGENTS_SETTINGS = new Set([
   'interrupt_message',
 ])
 
-/** An agent's tool limit, as Bridge tool names: `allow` absent means every tool. */
-export interface ToolLimit {
-  allow?: string[]
-  deny: string[]
+/** The limits of the roles each session was started with, by role name. They go with the session. */
+const limits = new WeakMap<object, ReadonlyMap<string, ToolLimit>>()
+
+export function holdToolLimits(session: object, held: ReadonlyMap<string, ToolLimit>): void {
+  if (held.size) limits.set(session, held)
 }
 
-/** The limits of the roles last written into each settings folder, by role name. */
-const limits = new Map<string, Map<string, ToolLimit>>()
-
-export function roleToolLimits(settingsDir: string): ReadonlyMap<string, ToolLimit> | undefined {
-  const found = limits.get(settingsDir)
-  return found?.size ? found : undefined
+export function roleToolLimits(session: object): ReadonlyMap<string, ToolLimit> | undefined {
+  return limits.get(session)
 }
 
 /** Claude's frontmatter fields a ChatGPT role cannot carry, with the reason. */
@@ -62,19 +60,9 @@ const NOT_CARRIED: Record<string, string> = {
   mcpServers: 'ChatGPT roles cannot add MCP servers',
   experimental: 'ChatGPT roles have no such options',
 }
+/** Every frontmatter field of a Claude agent besides its name, description and tools. */
+export const CLAUDE_AGENT_FIELDS = ['model', 'effort', ...Object.keys(NOT_CARRIED)]
 const EFFORTS = new Set(['low', 'medium', 'high', 'xhigh'])
-
-/** `Read, Bash(git *)` or a YAML list → Bridge tool names; a specifier removes the whole tool, as in Claude. */
-function toolNames(value: unknown, field: string, prefix: string): string[] | undefined {
-  if (value === undefined || value === null) return undefined
-  const entries = typeof value === 'string' ? value.split(',') : Array.isArray(value) ? value : undefined
-  if (!entries || entries.some((entry) => typeof entry !== 'string'))
-    throw new Error(`${field} must be a comma-separated string or a list of tool names`)
-  return (entries as string[])
-    .map((entry) => entry.replace(/\(.*$/s, '').trim())
-    .map((entry) => (entry.startsWith(prefix) ? entry.slice(prefix.length) : entry))
-    .filter(Boolean)
-}
 
 /** The fields this agent sets that its role does not carry, with the reason for each. */
 function notCarried(meta: Record<string, unknown>): string[] {
@@ -94,13 +82,13 @@ export function codexRoleReport(
   meta: Record<string, unknown>,
   prefix = engineDescriptor('codex').mcpToolPrefix,
 ): { limit?: ToolLimit; effort?: string; notCarried: string[] } {
-  const allow = toolNames(meta.tools, 'tools', prefix)
-  const deny = toolNames(meta.disallowedTools, 'disallowedTools', prefix) ?? []
+  const allow = agentToolNames(meta.tools, 'tools', [prefix])
+  const deny = agentToolNames(meta.disallowedTools, 'disallowedTools', [prefix]) ?? []
   if (allow && !allow.length) throw new Error('tools names no tool, so the agent would have none')
   return {
     ...(allow || deny.length ? { limit: { ...(allow ? { allow } : {}), deny } } : {}),
     ...(EFFORTS.has(String(meta.effort)) ? { effort: String(meta.effort) } : {}),
-    notCarried: notCarried(meta),
+    notCarried: [...notCarried(meta), ...agentPatternNotes(meta)],
   }
 }
 
@@ -167,17 +155,17 @@ function describe(meta: Record<string, unknown>, body: string, name: string): st
 
 /**
  * Writes the session's role files and returns the thread `config` that
- * declares them. `reject`: one malformed agent is reported and skipped.
+ * declares them, with the tool limits Bridge holds for them. `reject`: one malformed agent is reported and skipped.
  */
 export function codexAgentRoles(
   session: { bearerHash?: string; cwd: string; settingsDir: string },
   reject?: ConfigurationRejection,
-): TomlTable {
-  if (!session.bearerHash) return {}
+): { config: TomlTable; limits: ReadonlyMap<string, ToolLimit> } {
+  const held = new Map<string, ToolLimit>()
+  if (!session.bearerHash) return { config: {}, limits: held }
   const prefix = engineDescriptor('codex').mcpToolPrefix
   const roles: TomlTable = {}
   const files: Array<[string, string]> = []
-  const held = new Map<string, ToolLimit>()
   for (const source of sources(session.bearerHash, session.cwd)) {
     try {
       const text = fs.readFileSync(source.file, 'utf8').replaceAll('mcp__user-tools__', prefix)
@@ -203,8 +191,7 @@ export function codexAgentRoles(
     }
   }
   publish(path.join(session.settingsDir, ROLE_DIR), files)
-  limits.set(session.settingsDir, held)
-  return files.length ? { agents: roles } : {}
+  return { config: files.length ? { agents: roles } : {}, limits: held }
 }
 
 /** Replaces the role folder whole: a removed agent leaves no file behind. */

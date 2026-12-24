@@ -1,3 +1,4 @@
+import { deliverBatch, REPLAY_BACKPRESSURE_RETRY_MS } from './jsonl-delivery'
 import { isTranscriptRecord } from '../../shared/jsonl-record'
 // ============================================================================
 // JSONL File Watcher — discovers and tails Claude Code session JSONL files
@@ -28,7 +29,9 @@ import { SubagentJsonlWatcher } from './subagent-jsonl-watcher'
 import { compactionScanner, type CompactionSub } from './compaction-scanner'
 import { fingerprintTranscript, canResume, isRecordBoundary, recordUuidMatches } from './jsonl-fingerprint'
 import { readHistoryPage } from './jsonl-page'
+import { CHECKPOINT_BYTES, type PagedIndexCache } from './paged-index-cache'
 import { SegmentIndexBuilder, type SegmentIndex } from './segment-index-builder'
+import { detachedReader, segmentRange, type TranscriptReader } from './transcript-reader'
 import { ChildAgentIndex } from './child-agent-index'
 import { OwedRun } from './owed-run'
 import { readJsonlLines, readRange } from './jsonl-lines'
@@ -42,14 +45,13 @@ import {
   batchSpan,
   loadBatch,
   normalizeOutcome,
-  oversizedStub,
   type SendOutcome,
   type Tagged,
 } from './jsonl-replay'
 import { debugLog } from '../logging'
 import { watchActivity, type ActivityWatch } from '../utils/file-activity'
 import { ActivityGroup } from '../utils/activity-group'
-import { projectsDir, slugDirOf } from '../conversation/native-paths'
+import { projectsDir, slugDirOf, transcriptIdOf } from '../conversation/native-paths'
 import { noteAppended } from '../engine/transcript-digest'
 import { bornBefore, parseJsonlLine } from './jsonl-line'
 import { registeredTimers } from '../utils/registered-timers'
@@ -65,17 +67,7 @@ const INDEX_ANNOUNCE_MS = 500
 // Live tail: complete records read per pass (a longer single record is read
 // whole). Further growth is picked up by an immediate follow-up pass.
 const TAIL_BATCH_BYTES = 4 * 1024 * 1024
-// First re-check delay while the client socket is over the replay high-water
-// mark; doubles up to REPLAY_BACKPRESSURE_RETRY_MS.
-const DRAIN_POLL_MS = 25
 const INITIAL_BATCH_DELAY_MS = 10
-// Pause-and-retry the SAME replay batch when the client socket is backpressured
-// (sendEntries → false, bufferedAmount past the 16MB cap). Without this the
-// initial/reattach replay fired the whole 26MB session at the socket in ~0.5s;
-// frames past the cap were silently dropped AND the flood overran the WebView2
-// renderer heap → prod OOM crash. Slightly longer than the tail retry: replay is
-// a bulk burst, so give the socket real time to drain before resending.
-const REPLAY_BACKPRESSURE_RETRY_MS = 250
 // How many times the tail preview re-offers itself while the client's socket is
 // not yet attached (a fresh resume attaches within a second or two).
 const PREVIEW_SEND_ATTEMPTS = 12
@@ -138,7 +130,7 @@ export class JsonlWatcher {
   // Live dashboard-stat hooks: onReplayReset fires once at the start of every
   // full replay; onStatsEntry fires for every parsed entry (replay + tail).
   private onReplayReset?: () => void
-  private onStatsEntry?: (entry: JsonlEntry, end: number, file: string | null) => void
+  private onStatsEntry?: (entry: JsonlEntry, end: number, file: string | null, start: number) => void
 
   /** The slug directory where this session's JSONL files live */
   private slugDir: string | null
@@ -153,6 +145,14 @@ export class JsonlWatcher {
    *  retried or split delivery repeats records here. */
   onEntries?: (entries: readonly JsonlEntry[]) => void
   onRead?: () => void
+  /** The counter pass reached the end of its input, independently of delivery. */
+  onStatsReady?: (file: string) => void
+  openIndexCache?: () => PagedIndexCache
+  private indexing?: PagedIndexCache
+
+  noteTitle(source: string, start: number, end: number): void {
+    this.indexing?.noteTitle(source, start, end)
+  }
 
   private discoveryTimer: ActivityWatch | null = null
   private discoveryTimeout: ReturnType<typeof setTimeout> | null = null
@@ -225,7 +225,7 @@ export class JsonlWatcher {
     onConversationId?: (conversationId: string, reason?: TranscriptSwitchReason) => void,
     sendSubagentEntries?: SubagentSender,
     onReplayReset?: () => void,
-    onStatsEntry?: (entry: JsonlEntry, end: number, file: string | null) => void,
+    onStatsEntry?: (entry: JsonlEntry, end: number, file: string | null, start: number) => void,
     writable?: () => boolean,
     private history?: HistoryRequest & { continued?: true },
     private captureSubagentSender?: () => SubagentSender,
@@ -705,7 +705,7 @@ export class JsonlWatcher {
 
     for (const file of files) {
       if (this.stopped) return null
-      if (!file.isFile() || !file.name.endsWith('.jsonl')) continue
+      if (!file.isFile() || !transcriptIdOf(file.name)) continue
       const filePath = path.join(dir, file.name)
       try {
         const stat = await fsp.stat(filePath)
@@ -868,7 +868,7 @@ export class JsonlWatcher {
   private foldStats(entry: JsonlEntry, start: number, end: number): void {
     if (start < this.statsOffset) return
     this.statsOffset = end
-    this.onStatsEntry?.(entry, end, this.filePath)
+    this.onStatsEntry?.(entry, end, this.filePath, start)
   }
 
   /** Counters restart from zero; the next pass folds the file from byte 0. */
@@ -894,16 +894,27 @@ export class JsonlWatcher {
         const gen = this.replayGen
         const signal = this.replayAbort?.signal
         const live = () => !this.stopped && this.filePath === filePath && this.replayGen === gen
-        const builder = this.indexBuilder?.clone() ?? new SegmentIndexBuilder(this.children)
-        const start = this.indexBuilder ? this.indexOffset : 0
+        const cache =
+          !this.indexBuilder &&
+          !this.statsOffset &&
+          this.history?.mode === 'paged' &&
+          (this.fileStamp?.size ?? 0) >= CHECKPOINT_BYTES
+            ? this.openIndexCache?.()
+            : undefined
+        const saved = cache && (await cache.load(filePath, this.children, live, signal))
+        if (!live()) return
+        if (saved) this.statsOffset = saved.end
+        this.indexing = cache
+        const builder = saved?.builder ?? this.indexBuilder?.clone() ?? new SegmentIndexBuilder(this.children)
+        const start = saved?.end ?? (this.indexBuilder ? this.indexOffset : 0)
         let end = start
         try {
-          for await (const line of readJsonlLines(filePath, { signal, start })) {
+          for await (const line of readJsonlLines(filePath, { signal, start, onChunk: cache?.onChunk })) {
             if (!live()) return
             if (!line.terminated) break
             const parsed = parseJsonlLine(line.text)
             if (parsed) {
-              builder.add(parsed, line.start)
+              builder.add(parsed, line.start, line.end, cache && (() => cache.noteAgent(line.start, line.end)))
               // The counters fill here too, so they do not wait for a client.
               this.foldStats(parsed, line.start, line.end)
             }
@@ -913,12 +924,18 @@ export class JsonlWatcher {
           return
         }
         if (!live()) return
+        this.onStatsReady?.(filePath)
         this.indexBuilder = builder
         this.indexOffset = end
+        this.indexing = undefined
+        void cache?.save(filePath, builder, end, live).catch(() => {
+          /* A cache miss only costs a scan. */
+        })
         this.historyIndex = builder.build()
         this.sendStatus({ status: 'watching', filePath, segmentIndex: this.historyIndex })
       } while (this.rebuildIndexAgain && !this.stopped)
     } finally {
+      this.indexing = undefined
       this.rebuildingIndex = false
       if (this.rebuildIndexAgain && !this.stopped) void this.rebuildSegmentIndex()
     }
@@ -1011,48 +1028,15 @@ export class JsonlWatcher {
     this.replayAbort = null
   }
 
-  /** Wait until the client socket can take another frame (or the caller is no
-   *  longer live). Polls a cheap probe — nothing is re-read or re-serialised. */
-  private async waitWritable(live: () => boolean): Promise<boolean> {
-    let wait = DRAIN_POLL_MS
-    while (live()) {
-      if (!this.writable || this.writable()) return true
-      await delay(wait)
-      wait = Math.min(REPLAY_BACKPRESSURE_RETRY_MS, wait * 2)
-    }
-    return false
-  }
-
-  /** Deliver a batch with backpressure. Temporary pressure waits for drain;
-   *  a frame that can never fit is split by halves, and a single record that
-   *  can never fit is replaced by an explicit stub — never retried forever. */
-  private async deliver(entries: JsonlEntry[], replay: boolean, live: () => boolean): Promise<boolean> {
-    if (entries.length === 0) return true
-    this.onEntries?.(entries)
-    for (;;) {
-      if (!(await this.waitWritable(live))) return false
-      const r = normalizeOutcome(this.sendEntries(entries, replay))
-      if (r === 'sent') return true
-      if (r === 'oversized') {
-        if (entries.length > 1) {
-          const mid = entries.length >> 1
-          return (
-            (await this.deliver(entries.slice(0, mid), replay, live)) && this.deliver(entries.slice(mid), replay, live)
-          )
-        }
-        const e = entries[0] as Tagged
-        const bytes =
-          typeof e._pos === 'number' && typeof e._posEnd === 'number'
-            ? e._posEnd - e._pos
-            : Buffer.byteLength(JSON.stringify(e), 'utf8')
-        console.warn('[jsonl] record too large for one frame; sending a stub', { uuid: e.uuid, bytes })
-        const stub = normalizeOutcome(this.sendEntries([oversizedStub(e, bytes)], replay))
-        if (stub === 'sent' || stub === 'oversized') return true
-        continue // the stub met ordinary pressure: wait and retry the record
-      }
-      // backpressured / closed: wait for drain (closed → live() decides).
-      await delay(DRAIN_POLL_MS)
-    }
+  private deliver(entries: JsonlEntry[], replay: boolean, live: () => boolean): Promise<boolean> {
+    // Account for source records once, even if a large frame needs splitting.
+    if (entries.length) this.onEntries?.(entries)
+    return deliverBatch(entries, {
+      send: (batch) => this.sendEntries(batch, replay),
+      writable: this.writable,
+      live,
+      delay,
+    })
   }
 
   private async readInitialContent(): Promise<void> {
@@ -1091,6 +1075,7 @@ export class JsonlWatcher {
         }
         this.lastOffset = 0
         this.startPolling()
+        this.onStatsReady?.(filePath)
         // An empty transcript still has to SAY it finished: `replayComplete` is
         // the client's only signal that the chat is done loading.
         this.sendStatus({ status: 'watching', filePath, replayComplete: true })
@@ -1192,7 +1177,7 @@ export class JsonlWatcher {
           bounds.push(idx.length)
         }
         idx.push(line.start, line.end)
-        builder.add(parsed, line.start)
+        builder.add(parsed, line.start, line.end)
         if (!live()) return
         // Stats are reset per replay and re-accumulated, so they fold every
         // record. `onUserEntry` is NOT fired for history: it records a NEW
@@ -1211,6 +1196,7 @@ export class JsonlWatcher {
         this.replayRewrittenFile(filePath)
         return
       }
+      this.onStatsReady?.(filePath)
       this.timing('index.done', `${String(idx.length)} records`)
       const base = globalOrdCounter
       globalOrdCounter = base + idx.length
@@ -1353,13 +1339,12 @@ export class JsonlWatcher {
   private replaceOnPage = false
 
   async segmentRange(fromTs: string, toTs: string): Promise<{ lower: number; upper: number } | null> {
-    if (!this.filePath) return null
-    const boundaries = this.historyIndex?.boundaries
-    if (!boundaries) return null
-    const lower = fromTs ? boundaries.find((b) => b.ts === fromTs)?.pos : 0
-    const upper = toTs ? boundaries.find((b) => b.ts === toTs)?.pos : (await fsp.stat(this.filePath)).size
-    if (lower === undefined || upper === undefined) return null
-    return { lower, upper }
+    return segmentRange(this.filePath, this.historyIndex, fromTs, toTs)
+  }
+
+  /** Reads this transcript after the watcher is gone, without holding it. */
+  detachedReader(): TranscriptReader {
+    return detachedReader(this.filePath, this.historyIndex)
   }
 
   historyRewritten(): void {
@@ -1554,7 +1539,7 @@ export class JsonlWatcher {
     for (const [i, parsed] of entries.entries()) {
       const [start, end] = spans[i]!
       if (start < this.indexOffset) continue // already folded by an earlier pass
-      this.indexBuilder.add(parsed, start)
+      this.indexBuilder.add(parsed, start, end)
       this.foldStats(parsed, start, end)
     }
     this.indexOffset = Math.max(this.indexOffset, to)

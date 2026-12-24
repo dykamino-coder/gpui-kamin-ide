@@ -1,2 +1,20 @@
 // The session socket's client frames live with the SDK that sends them.
-export type * from '@kamin/bridge-client/session/client-frames'
+export type {
+  PostHookRun,
+  SessionInputFrame,
+  SessionInterruptFrame,
+  SessionResizeFrame,
+  SessionDrawnFrame,
+  SessionEndFrame,
+  SessionResumeFrame,
+  SessionConfigReadyFrame,
+  SessionChangeEffortFrame,
+  SessionChangeModelFrame,
+  SessionSwitchEngineFrame,
+  McpResponseFrame,
+  McpDeniedFrame,
+  ElicitationResponseFrame,
+  CommandClientMessage,
+  ClientMessage,
+  SessionCreateMessage,
+} from '@kamin/bridge-client/protocol'

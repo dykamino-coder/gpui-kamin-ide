@@ -38,7 +38,7 @@ const profiles = {
     relay: true,
     nativeAsync: false,
     input: 'MCP name/arguments/result→tool_name/tool_input/tool_response; Bridge session identity',
-    output: 'allow/block/error; updatedInput, output replacement and context applied; ask denied (PP-4)',
+    output: 'allow/block/error; updatedInput, output replacement and context applied; ask shown on the chat card',
   },
   antigravity: {
     source: 'agy 1.5.24 embedded hooks schema; antigravity-user-config relay',
@@ -118,7 +118,9 @@ function incompatibility(
       return 'this relay supports synchronous commands only'
     if (handler.host && handler.host !== 'auto' && handler.host !== 'local')
       return 'synced commands must execute on the authenticated client'
-    if (source.kind === 'project') return 'project commands require a reviewed user or plugin declaration'
+    // Only an older client sends project hooks nobody was asked about.
+    if (source.kind === 'project' && !source.allowed)
+      return 'project commands run once they are allowed; update KaminIDE to review them'
   }
   if (clientRelay && handler.if !== undefined) {
     const rule = parseRule(handler.if)

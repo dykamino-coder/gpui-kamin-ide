@@ -1,7 +1,7 @@
 // Engine types re-exported so an embedding UI never imports private paths. The
 // declaration bundle inlines them into dist/index.d.ts.
 export type {
-  TabInfo as Tab, AgentEngine, ConnectionConfig, ConnectionState as SessionConnectionState, SessionUsage, SessionUsageWindow,
+  TabInfo as Tab, AgentEngine, EngineModelsPayload, ConnectionConfig, ConnectionState as SessionConnectionState, SessionUsage, SessionUsageWindow,
   PermissionDecision, PermissionRequest, ElicitationRequest, SavedSession,
   ExternalMcpServerConfig as McpServerConfig, ExternalMcpServerInfo as McpServer, McpActivity, McpToolInfo, McpResourceInfo,
   McpResourceTemplateInfo, McpPromptInfo, McpRegistryEntry, MarketplaceInfo as Marketplace,
@@ -9,6 +9,11 @@ export type {
 export type { JsonlEntry, JsonlStatus } from '@kamin/bridge-contracts/jsonl-types'
 
 import type { AgentEngine, ExternalMcpServerConfig, McpRegistryEntry } from '@kamin/bridge-contracts/types'
+
+export type { SessionRestarted, EngineSwitchProgress } from '@kamin/bridge-contracts/types'
+
+export type { SubmissionAction, SubmissionState, SubmissionUpdate } from '@kamin/bridge-submissions'
+export type { RefusalRestore, WorkspaceDraft, WorkspaceDraftState, WorkspaceDraftUpdate, WorkspaceDraftWireReply } from '@kamin/bridge-client/composer'
 
 export type TabId = string
 
@@ -175,7 +180,7 @@ export interface MarketplacePlugin {
   isRemoteSource?: boolean
   cloneFailed?: boolean
   cloneError?: string
-  isLocalSourceMissing?: boolean
+  isDownloaded?: boolean
 }
 /** Result of a settings mutation: open sessions pick the change up after a restart. */
 export type RestartResult = { ok: true; restartRequired?: boolean } | { ok: false; error: string }
@@ -219,3 +224,5 @@ export interface HookTestResult { ok: boolean; effectiveHost?: string; result?: 
 export interface PluginHook { event: string; matcher?: string; handler: HookHandler; hash: string }
 /** Hooks of an enabled plugin that do not run until approved (`plugin-hooks:awaiting-approval`). */
 export interface PendingPluginHookApproval { pluginId: string; hooks: PluginHook[]; approvedHashes: string[] }
+/** What the user was shown when answering. The host saves nothing when it has changed since; without `hooks` only the stored approval is compared. */
+export type ShownHookReview = Pick<PendingPluginHookApproval, 'pluginId' | 'approvedHashes'> & Partial<Pick<PendingPluginHookApproval, 'hooks'>>

@@ -1,3 +1,4 @@
+import { streamRetry } from '../signals/stream-retry'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 const effects = vi.hoisted(() => [] as Array<() => void>)
 vi.mock('preact/hooks', () => ({ useRef: (value: unknown) => ({ current: value }), useEffect: (fn: () => (() => void)) => effects.push(fn()) }))
@@ -56,4 +57,17 @@ it('a closed tab forgets that its process sent hooks', () => {
   emit('onTabCreated', { id: 'closed', label: 'new process', status: 'connected' })
   emit('onSessionActivity', 'closed', { rawTitle: 'working', isWorking: true })
   expect(working('closed')).toBe(true)
+})
+
+it('drops old retry notices on a process change and ignores frames after close', () => {
+  const emit = listen()
+  const id = 'retry-tab'
+  emit('onStreamingStatus', id, { code: 429 })
+  expect(streamRetry.peek().has(id)).toBe(true)
+  emit('onSessionRestarted', id, { engine: 'codex' })
+  expect(streamRetry.peek().has(id)).toBe(false)
+  emit('onStreamingStatus', id, { code: 503 })
+  emit('onTabClosed', id)
+  emit('onStreamingStatus', id, { code: 429 })
+  expect(streamRetry.peek().has(id)).toBe(false)
 })

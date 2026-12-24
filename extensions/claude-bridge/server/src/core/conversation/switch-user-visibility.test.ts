@@ -13,9 +13,10 @@ import { BRIDGE_PROMPT_ID_PREFIX, isBridgeRecord } from '@kamin/bridge-contracts
 import { recentConsoleMessages } from '../codex/console-history'
 import { buildHandoff } from '../engine/handoff'
 import { digestOf, resetDigestsForTests } from '../engine/transcript-digest'
-import { wire } from '../native-format-map/protobuf'
+import { wire } from '../../../test-support/native-format-map/protobuf'
 import { classify } from '../project-sessions/render'
 import { antigravityContinuation, antigravityDatabase } from '../pty/antigravity-journal'
+import { readHeldNotices } from '../pty/claude-held-notices'
 import { claudeContinuation } from '../pty/claude-journal'
 import { codexItems } from '../pty/codex-continuation'
 import { isVisibleEntry } from '../pty/segment-index'
@@ -130,24 +131,22 @@ describe('transferred user prompt visibility across A -> Claude -> A and A -> Cl
     const { p1, m1 } = await switchAgyToClaude(sessionsDir)
 
     // Claude native journal: real user prompts and tool_results have NO isMeta
-    // (visible in CLI), while synthetic switch notices carry isMeta: true (seen
-    // by the model, hidden from CLI/chat user bubbles). All carry bridge promptId.
+    // (visible in CLI). The switch notice after them is held for the next message.
+    // All carry bridge promptId.
     const claudeFile = nativeTranscriptPath(p1.segment)!
     const claudeRows = readLogEntries(claudeFile).map((i) => i.entry)
     const claudeUsers = claudeRows.filter((e) => e.type === 'user')
-    expect(claudeUsers.length).toBeGreaterThanOrEqual(3)
+    expect(claudeUsers.length).toBeGreaterThanOrEqual(2)
     for (const u of claudeUsers) {
-      const isSwitchNotice = typeof u.message?.content === 'string' && u.message.content.includes('Model switched')
-      expect(u.isMeta).toBe(isSwitchNotice ? true : undefined)
+      expect(u.isMeta).toBeUndefined()
       expect((u as { promptId?: string }).promptId).toMatch(new RegExp(`^${BRIDGE_PROMPT_ID_PREFIX}`))
       expect(isBridgeRecord(u)).toBe(true)
     }
     const promptEntry = claudeUsers.find((u) => u.message?.content === 'Please read package.json')!
     expect(isVisibleEntry(promptEntry)).toBe(true)
     expect(classify(promptEntry as never)).toBe('user')
-    expect(
-      claudeUsers.some((u) => typeof u.message?.content === 'string' && u.message.content.includes('Model switched')),
-    ).toBe(true)
+    expect(claudeRows.at(-1)!.type).toBe('assistant')
+    expect(readHeldNotices(claudeFile).map((n) => n.content)).toEqual([expect.stringContaining('Model switched')])
 
     // Claude answers a new user prompt; SegmentPump copies ONLY Claude's new rows into unified log.
     const c1 = '00000000-0000-4000-8000-0000000000c1'

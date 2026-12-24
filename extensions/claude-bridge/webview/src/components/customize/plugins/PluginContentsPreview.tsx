@@ -4,8 +4,9 @@ import { useState } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
 import styles from './PluginContentsPreview.module.css'
 
-/** The parent keys this lazy preview by directory so late responses stay with their original card. */
-export function PluginContentsPreview({ dir }: { dir: string }): JSX.Element | null {
+/** The parent keys this lazy preview by directory so late responses stay with their original card.
+ *  With no directory the plugin's files are downloaded first. */
+export function PluginContentsPreview({ dir, name, marketplace }: { dir: string; name: string; marketplace: string }): JSX.Element | null {
   const bridge = useBridge()
   const [open, setOpen] = useState(false)
   const [contents, setContents] = useState<PluginContents | null>(null)
@@ -18,9 +19,15 @@ export function PluginContentsPreview({ dir }: { dir: string }): JSX.Element | n
     setLoading(true)
     setError(null)
     try {
-      const result = await bridge.getPluginContents(dir)
+      let source: string | null = dir
+      if (!source) {
+        const download = await bridge.retryPluginSource(name, marketplace)
+        if (!download.ok) throw new Error(download.error)
+        source = await bridge.getPluginSourcePath(name, marketplace)
+      }
+      const result = source ? await bridge.getPluginContents(source) : null
       if (result) setContents(result)
-      else setError('Plugin not yet downloaded — install to see contents.')
+      else setError('The contents could not be read.')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load contents')
     } finally {
@@ -41,7 +48,7 @@ export function PluginContentsPreview({ dir }: { dir: string }): JSX.Element | n
       </button>
       {open && (
         <div class={styles.body}>
-          {loading && <div class={styles.muted}><i class="fas fa-spinner fa-spin" /> Loading…</div>}
+          {loading && <div class={styles.muted}><i class="fas fa-spinner fa-spin" /> {dir ? 'Loading…' : 'Downloading…'}</div>}
           {error && <div class={styles.error}>{error}</div>}
           {contents && (
             <>
@@ -52,7 +59,7 @@ export function PluginContentsPreview({ dir }: { dir: string }): JSX.Element | n
                 items={contents.skills}
               />
               <Section
-                icon="fa-user-robot"
+                icon="fa-robot"
                 color="var(--accent-primary)"
                 label="Agents"
                 items={contents.agents}

@@ -1,8 +1,9 @@
-import { BridgeHttp, bridgeHttpBase } from '@kamin/bridge-client/transport/http'
+import { BridgeHttp, bridgeHttpBase } from '@kamin/bridge-client/http'
 import { PublicationBudget } from './publication-budget'
 import { tokenHash } from '../../sync-namespace'
 import type { SyncUserData, SyncProjectData } from '../../shared/sync-types'
 import { homeSyncSettings, withoutDisabled } from './home-sync'
+import { pluginStateChanged } from '../plugins/plugin-state'
 import { explainHomeSyncOnce, reportSyncFailure } from './home-sync-notices'
 
 export interface SyncResult {
@@ -92,6 +93,7 @@ export function publishSync(
       const resp = await syncCall(target, user ? 'sync.user' : 'sync.project', budget.serialize(data))
       if (!resp.ok) return failure(target, `${scope} sync failed: ${resp.status} ${typeof resp.data === 'string' ? resp.data : JSON.stringify(resp.data)}`)
       published.set(key, now)
+      pluginStateChanged('uploaded')
       return { ok: true }
     } catch (err) {
       return failure(target, `${scope} sync error: ${err instanceof Error ? err.message : String(err)}`)
@@ -119,6 +121,7 @@ async function kept(target: SyncTarget, user: boolean, key: string, now: number)
 export async function removeSnapshots(target: SyncTarget): Promise<string | undefined> {
   try {
     const response = await syncCall(target, 'sync.remove')
+    if (response.ok) pluginStateChanged('uploaded')
     return response.ok ? undefined : `the server did not remove its copy: ${response.status}`
   } catch (error) {
     return `the server did not remove its copy: ${error instanceof Error ? error.message : String(error)}`

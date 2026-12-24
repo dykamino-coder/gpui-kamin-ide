@@ -36,7 +36,6 @@
   "[\"src/signals/jsonl.ts\",\"exports\",\"getJsonlEntries\"]",
   "[\"src/signals/queue.ts\",\"exports\",\"consumedRowCount\"]",
   "[\"src/signals/queue.ts\",\"exports\",\"sweepStaleQueue\"]",
-  "[\"src/signals/system-lines.ts\",\"exports\",\"resetHideSystemLinesState\"]",
   "[\"src/signals/tab-connection-reconcile.ts\",\"exports\",\"ConnectionSnapshotRequestGate\"]",
   "[\"src/signals/tab-connection-reconcile.ts\",\"exports\",\"resetConnectionReconciliation\"]",
   "[\"src/signals/tool-usage.ts\",\"exports\",\"toolUsageSeenCount\"]",

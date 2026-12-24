@@ -3,16 +3,12 @@ import { generatorText, pendingImage, registerGenerator, generatorReply, type Im
 import { hash } from 'node:crypto'
 import { resultOwner, toolResults, type PendingCall } from './antigravity-results'
 import { antigravityMedia } from './antigravity-media'
+import { contextMessage } from './antigravity-context-message'
 import { noteToolOverflow } from './antigravity-overflow'
 import type { ContentBlock, JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { ENGINE_USAGE_SUBTYPE, type EngineUsageBlock } from '@kamin/bridge-contracts/engine-accounting'
-import {
-  HIDDEN_STATUSES,
-  canonicalAntigravityToolUses,
-  stepKind,
-  userRequest,
-  withoutStepTimes,
-} from './antigravity-steps'
+import { HIDDEN_STATUSES, canonicalAntigravityToolUses, stepKind, userRequest } from './antigravity-steps'
+import { stepCompletedAt, withoutStepTimes } from './antigravity-step-times'
 
 export type AntigravityEntry = JsonlEntry & {
   engine: 'antigravity'
@@ -50,7 +46,7 @@ export function projectStep(row: Record<string, unknown> & { type: string; statu
   const { key, index, calls, write } = ctx
   const mediaBlocks = () => ctx.resolvedMedia ?? antigravityMedia(undefined, row, ctx.diagnostic)
   const id = (suffix = '') => hash('sha256', `${ctx.nativeId}:${key}${suffix}`)
-  const timestamp = typeof row.created_at === 'string' ? row.created_at : undefined
+  let timestamp = typeof row.created_at === 'string' ? row.created_at : undefined
   const base = (uuid: string, type: AntigravityEntry['type']): AntigravityEntry => ({
     type,
     uuid,
@@ -191,12 +187,7 @@ export function projectStep(row: Record<string, unknown> & { type: string; statu
           : []
       if (content.length) writeImages(content)
       // The model's context, not the conversation: hidden like Claude's meta lines.
-      if (text || failure)
-        write({
-          ...base(id(), 'user'),
-          isMeta: true,
-          message: { role: 'user', content: [{ type: 'text', text: `${row.type}: ${text || failure}` }] },
-        })
+      if (text || failure) write({ ...base(id(), 'user'), isMeta: true, ...contextMessage(row.type, text || failure) })
       return
     }
     case 'error':
@@ -238,6 +229,7 @@ export function projectStep(row: Record<string, unknown> & { type: string; statu
           message: { role: 'assistant', content: [{ type: 'tool_use', id: callId, name, input: {} }] },
         })
       }
+      timestamp = stepCompletedAt(text) ?? timestamp
       const media = mediaBlocks()
       const images = row.type === 'GENERATE_IMAGE' && !failed && !failure ? media.filter((b) => b.type === 'image') : []
       const rest = images.length ? media.filter((b) => b.type !== 'image') : media

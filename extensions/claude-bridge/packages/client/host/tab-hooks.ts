@@ -2,7 +2,7 @@
 // object per host (the tab manager's), passed to each SessionTab.
 // Fields are set by the host's wiring (in KaminIDE: bridge-host, core-ipc,
 // ipc/sessions, sessions-bridge, the workspace runtime); unset hooks are skipped.
-import type { AgentEngine, AgentEngineInfo, ConnectionState, TreeNode, WorkspacePermissionMode } from '@kamin/bridge-contracts/types'
+import type { AgentEngine, AgentEngineInfo, ConnectionState, WorkspacePermissionMode } from '@kamin/bridge-contracts/types'
 import { KNOWN_ENGINES } from '@kamin/bridge-contracts/types'
 
 /** What a host can execute (built-in tools, platform, place), as it declares it at session start. */
@@ -21,12 +21,6 @@ export interface HookTab {
 export class TabHooks<Tab extends HookTab = HookTab> {
   /** The registered engines as the server last described them (agent:preferences). */
   engines: readonly AgentEngineInfo[] = KNOWN_ENGINES
-  // Keep server ids intact across replay. Tab metadata can change between requests.
-  lastTree: TreeNode[] | null = null
-  enrichTree: ((tree: TreeNode[]) => TreeNode[]) | null = null
-  currentTree(): TreeNode[] | null {
-    return this.lastTree && this.enrichTree ? this.enrichTree(this.lastTree) : this.lastTree
-  }
   onWorkspacePermission: ((tabId: string, mode: WorkspacePermissionMode) => void) | null = null
   onSessionInfo: ((tabId: string, effort?: string, model?: string) => void) | null = null
   // The server told this tab the user's main agent (agent:preferences).
@@ -42,9 +36,9 @@ export class TabHooks<Tab extends HookTab = HookTab> {
   // Declared method-style: the tab passes itself, so a host's hooks typed for its
   // own tab subclass stay assignable where the library holds them as the base tab.
   onAuthenticated: { hook(connection: Tab): void }['hook'] | null = null
-  // Optional callback to get external MCP tool schemas for session:create
+  // Optional callback to get external MCP tool schemas for session:create, for a chat with this folder
   getExternalToolSchemas:
-    | (() => Array<{
+    | ((cwd?: string) => Array<{
         name: string
         description: string
         inputSchema: Record<string, unknown>
@@ -79,5 +73,8 @@ export class TabHooks<Tab extends HookTab = HookTab> {
   // Per-tab connection status + working state, mirrored onto the host's own
   // session metadata (in KaminIDE: the status dot, by SessionsBridge).
   onStatus: ((tabId: string, status: ConnectionState['status']) => void) | null = null
+  // A tab off screen reconnected to a server that no longer runs its session.
+  // The tab closed its socket: the host marks it dormant until the user acts in it.
+  onNotRunning: ((tabId: string) => void) | null = null
   onActivity: ((tabId: string, working: boolean, hookDriven: boolean) => void) | null = null
 }

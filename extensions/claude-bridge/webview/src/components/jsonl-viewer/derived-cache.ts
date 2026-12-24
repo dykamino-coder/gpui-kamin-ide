@@ -24,7 +24,7 @@
 
 import type { JsonlEntryData } from '../../types/jsonl'
 import { getToolResults, dropToolResults, type ToolResultMap } from '../../lib/tool-result-cache'
-import { computeChainUuids } from './compute-chain-uuids'
+import { activeBranchIds } from '@kamin/bridge-client/transcript'
 import {
   groupChatSegment,
   buildInterruptSkipFlags,
@@ -33,7 +33,6 @@ import {
   isSkippedUserEntry,
   type CompactSegmentRange,
 } from './prepare-jsonl-entries'
-import { countHideableSystemLines } from './system-line-filter'
 import { isWorkStop, workPauses, type WorkPauses } from './turn-work-pauses'
 
 export interface RenderModel {
@@ -45,7 +44,6 @@ export interface RenderModel {
    *  windows (renderCap) and mounts. */
   visibleMerged: JsonlEntryData[]
   /** Number of drawable system/status rows in `visibleMerged` hidden by the toggle. */
-  systemLineCount: number
   /** Timing survives invisible CLI interruption markers, without prompt badges. */
   workPauses?: WorkPauses
   /** vnode-cache invalidation key: tool-result revision + interrupt/skip counts. */
@@ -72,8 +70,7 @@ const cache = new Map<string, SegmentSlot>()
 const keyOf = (tabId: string, segIdx: number): string => `${tabId}:${String(segIdx)}`
 
 /** Evict every cached segment-model for a tab — call when its JSONL is cleared
- *  so a closed/compacted huge session's multi-MB model isn't retained (mirrors
- *  the window.__jsonlEntries eviction in signals/jsonl.ts). */
+ *  so a closed/compacted huge session's multi-MB model isn't retained. */
 export function dropRenderModelCache(tabId: string): void {
   const prefix = `${tabId}:`
   for (const k of [...cache.keys()]) if (k.startsWith(prefix)) cache.delete(k)
@@ -100,7 +97,7 @@ function computeModel(
   // per tab (see getToolResults): every segment model referencing the SAME map
   // instead of building its own is what stopped the duplication.
   const toolResults = tools.map
-  const chainUuids = isLatestSegment ? computeChainUuids(scopedEntries) : null
+  const chainUuids = isLatestSegment ? activeBranchIds(scopedEntries) : null
   const visCtx = { toolResults, isLatestSegment, chainUuids }
   const { interruptFlags, skippedFlags } = buildInterruptSkipFlags(merged)
 
@@ -130,9 +127,8 @@ function computeModel(
   }
 
   const ver = `${tools.revision}|${interruptFlags.size}|${skippedFlags.size}`
-  const systemLineCount = countHideableSystemLines(visibleMerged)
 
-  return { merged, toolResults, visibleMerged, systemLineCount, ver, workPauses: workPauses(timingRows) }
+  return { merged, toolResults, visibleMerged, ver, workPauses: workPauses(timingRows, scopedEntries) }
 }
 
 interface StreamPosition {

@@ -17,9 +17,9 @@ const answer = (id: string, engine: string): JsonlEntryData => ({
   message: { role: 'assistant', content: [{ type: 'text', text: id }] },
 })
 const model = (rows: JsonlEntryData[]): RenderModel => ({
-  merged: rows, visibleMerged: rows, ver: 'v', systemLineCount: 0, toolResults: undefined,
+  merged: rows, visibleMerged: rows, ver: 'v', toolResults: undefined,
 })
-const boundary = { turnStartAt: () => undefined }
+const boundary = {}
 
 it('marks the assistant caption for compact placement beside and below prose', () => {
   act(() => render(<AssistantEntry entry={answer('first', 'claude')} />, root))
@@ -35,7 +35,7 @@ it('marks the assistant caption for compact placement beside and below prose', (
 it('gives every assistant message the icon of the engine that wrote it, across a switch and streaming', () => {
   const rows = [prompt, answer('first', 'claude'), answer('second', 'claude'), answer('third', 'codex'),
     { ...answer('fourth', 'codex'), __streaming: true }]
-  const projected = displayRows(model(rows), rows, undefined, true, true, boundary)
+  const projected = displayRows(model(rows), rows, undefined, true, boundary)
   act(() => render(<>{projected.rows.filter(r => r.type === 'assistant').map(r => <AssistantEntry key={r.uuid} entry={r} />)}</>, root))
   const icons = [...root.querySelectorAll('.assistant-message')].map(m => m.querySelector('.assistant-author-icon [data-engine-icon]')?.getAttribute('data-engine-icon'))
   expect(icons).toEqual(['claude', 'claude', 'codex', 'codex'])

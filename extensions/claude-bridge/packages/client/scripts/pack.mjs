@@ -16,11 +16,12 @@
 // is JSON: { consumer, runner, tarball }. Run it with HOME/USERPROFILE set to a
 // folder of your own: npm writes its cache there.
 import { execFileSync, spawnSync } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { runNpm } from '../../pack-npm.mjs'
 
 const client = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const packages = path.dirname(client)
@@ -50,22 +51,39 @@ function tool(file) {
   throw new Error(`${file} is not installed in extension/ or server/`)
 }
 const tsc = tool('typescript/bin/tsc')
-// npm's CLI: the one running this script (npm_execpath), else the one installed with this node.
-const npmCli = [
-  process.env.npm_execpath,
-  path.join(path.dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js'),
-  path.join(path.dirname(process.execPath), '..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js'),
-].find((file) => file && /npm-cli\.js$/.test(file) && existsSync(file))
-if (!npmCli) throw new Error('npm-cli.js not found next to ' + process.execPath)
-
 const env = { ...process.env, npm_config_cache: path.join(out, 'npm-cache'), npm_config_update_notifier: 'false' }
-const run = (args, cwd) => execFileSync(process.execPath, args, { cwd, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] })
-const npm = (args, cwd) => run([npmCli, ...args], cwd)
+const options = cwd => ({ cwd, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] })
+const run = (args, cwd) => execFileSync(process.execPath, args, options(cwd))
+const npm = (args, cwd) => runNpm(args, options(cwd))
 
 // 1. Declarations and ESM in dist/, the dependency first.
 for (const dir of [submissions, elicitation, client]) {
   rmSync(path.join(dir, 'dist'), { recursive: true, force: true })
   run([tsc, '-p', 'tsconfig.build.json'], dir)
+}
+
+// Keep the public entry points separate. Share their implementation chunks so
+// a consumer loading the composer and session sees a single copy of each class.
+// TypeScript emits the declarations, including documentation and private types.
+const { build } = createRequire(tool('esbuild/package.json'))('esbuild')
+async function packDist(source, target, names) {
+  const dist = path.join(source, 'dist')
+  cpSync(dist, path.join(target, 'dist'), { recursive: true, filter: file => !file.endsWith('.js') })
+  await build({
+    absWorkingDir: dist,
+    entryPoints: names.map(name => name + '.js'),
+    outdir: path.join(target, 'dist'),
+    format: 'esm',
+    platform: 'neutral',
+    target: 'es2022',
+    bundle: true,
+    splitting: true,
+    packages: 'external',
+    minifySyntax: true,
+    minifyWhitespace: true,
+    charset: 'utf8',
+    tsconfigRaw: {},
+  })
 }
 
 // 2. The release tarball, staged: the client's dist/ and README with
@@ -75,14 +93,15 @@ for (const dir of [submissions, elicitation, client]) {
 const stage = path.join(out, 'stage')
 rmSync(stage, { recursive: true, force: true })
 const bundled = path.join(stage, 'node_modules', '@kamin', 'bridge-submissions')
-cpSync(path.join(client, 'dist'), path.join(stage, 'dist'), { recursive: true })
+const entries = Object.values(readJson(path.join(client, 'package.json')).exports)
+await packDist(client, stage, entries.map(entry => path.basename(entry.default, '.js')))
 cpSync(path.join(client, 'README.md'), path.join(stage, 'README.md'))
-cpSync(path.join(submissions, 'dist'), path.join(bundled, 'dist'), { recursive: true })
+await packDist(submissions, bundled, ['index'])
 const submissionsManifest = readJson(path.join(submissions, 'package.json'))
 writeFileSync(path.join(bundled, 'package.json'), JSON.stringify(submissionsManifest, null, 2) + '\n')
 // The repository resolves the relay contract from its source; the bundled copy names its dist/.
 const relayBundled = path.join(stage, 'node_modules', '@kamin', 'bridge-elicitation')
-cpSync(path.join(elicitation, 'dist'), path.join(relayBundled, 'dist'), { recursive: true })
+await packDist(elicitation, relayBundled, ['index'])
 const { exports: _sourceExports, ...relayManifest } = readJson(path.join(elicitation, 'package.json'))
 writeFileSync(path.join(relayBundled, 'package.json'), JSON.stringify({
   ...relayManifest,
@@ -116,6 +135,7 @@ mkdirSync(path.join(consumer, 'src'), { recursive: true })
 writeFileSync(path.join(consumer, 'package.json'), JSON.stringify({ name: 'packed-consumer', private: true, type: 'module' }, null, 2))
 npm(['install', '--offline', '--no-audit', '--no-fund', '--ignore-scripts', tarball], consumer)
 for (const file of ['headless.ts', 'run-headless.ts']) cpSync(path.join(client, 'examples', file), path.join(consumer, 'src', file))
+cpSync(path.join(client, 'test', 'composer-probe.fixture.ts'), path.join(consumer, 'src', 'composer-probe.ts'))
 // The ./http entry resolves by its export map, types and runtime both.
 writeFileSync(
   path.join(consumer, 'src', 'http-probe.ts'),
@@ -128,10 +148,35 @@ if (target !== 'http://127.0.0.1:9/health' || unset.ok) throw new Error('http en
 // So does ./transcript, the wire model @kamin/bridge-contracts re-exports.
 writeFileSync(
   path.join(consumer, 'src', 'transcript-probe.ts'),
-  `import { appendStreamingText, type JsonlEntry } from '@kamin/bridge-client/transcript'
+  `import { conversationRecordKind, ConversationMessageCounter, countConversationMessages, isSubagentRecord } from '@kamin/bridge-client/transcript'
+import { activeBranchIds, isMainChatUserEntry, AgentHistoryIndex, MessageDisplay, orderEntries, lineEngine, appendStreamingText, mergeSubmissionRows, pendingSubmissionRows, type PendingSubmission, type JsonlEntry } from '@kamin/bridge-client/transcript'
+import { AGENT_ENGINES, WIRE, agreeWire, type ClientMessage } from '@kamin/bridge-client/protocol'
+const channel: ClientMessage['type'] = 'session:interrupt'
+if (!channel || !AGENT_ENGINES.includes('codex') || !agreeWire('session', WIRE.session).ok) throw new Error('session protocol')
 const entry = { __streaming: true, message: { id: 'm', content: [{ type: 'text', text: 'a' }] } }
 const grown = appendStreamingText(entry, { msgId: 'm', blockIdx: 0, appendText: 'b', kind: 'text' })
-const record: Pick<JsonlEntry, 'type'> = { type: 'assistant' }
+const record: JsonlEntry = { type: 'assistant', uuid: 'a', parentUuid: 'q', engine: 'codex',
+  message: { content: [{ type: 'tool_use', name: 'Agent', id: 'call', input: {} }] } }
+const rows = orderEntries<JsonlEntry>([record, { type: 'user', uuid: 'q' }])
+if (!activeBranchIds(rows)?.has('q') || rows.filter(isMainChatUserEntry).length !== 1) throw new Error('transcript branch')
+const child: JsonlEntry = { type: 'assistant', agentId: 'helper', uuid: 'agent', message: { content: 'Child' } }
+const prompt: JsonlEntry = { type: 'user', uuid: 'prompt', message: { content: 'Question' } }
+const counter = new ConversationMessageCounter()
+if (!isSubagentRecord(child) || conversationRecordKind(child) !== 'teammate') throw new Error('child delivery')
+if (counter.add(prompt) !== 1 || ConversationMessageCounter.resume(counter.checkpoint()).add(prompt) !== 0 ||
+    countConversationMessages([prompt, record, child, prompt]) !== 1) throw new Error('message counts')
+const view = new MessageDisplay()
+const shown = { uuid: 'r', type: 'assistant', message: { content: [{ type: 'text', text: 'stored' }] } }
+view.set('tab', 'r', 'rendered')
+if (view.project('tab', shown).message.content[0]?.text !== 'rendered' || shown.message.content[0]?.text !== 'stored') throw new Error('display override')
+const agents = new AgentHistoryIndex()
+for (const row of rows) agents.add(row)
+if (rows[0]?.uuid !== 'q' || lineEngine(rows[1]) !== 'codex' || agents.links()[0]?.call !== 'call') throw new Error('agent history')
+const send: PendingSubmission = { id: 's', text: 'hello', timestamp: '2026-01-01T00:00:00Z', state: 'queued', originatedHere: true, sentWhileReady: true }
+const pending = pendingSubmissionRows([], [send])
+const ordered = mergeSubmissionRows([entry], pending)
+if (ordered[0] !== pending[0] || ordered[1] !== entry) throw new Error('optimistic send order')
+if (pendingSubmissionRows([{ type: 'user', uuid: 'u', _ord: 1, message: { content: 'hello' } }], [send]).length) throw new Error('duplicate send')
 if (!grown || entry.message.content[0]!.text !== 'ab' || record.type !== 'assistant') throw new Error('transcript entry')
 `,
 )
@@ -141,6 +186,7 @@ const compilerOptions = {
 }
 writeFileSync(path.join(consumer, 'tsconfig.json'), JSON.stringify({ compilerOptions, include: ['src'] }, null, 2))
 run([tsc, '-p', '.'], consumer)
+run([path.join('dist', 'composer-probe.js')], consumer)
 run([path.join('dist', 'http-probe.js')], consumer)
 run([path.join('dist', 'transcript-probe.js')], consumer)
 
@@ -149,7 +195,6 @@ const browser = path.join(out, 'browser')
 rmSync(browser, { recursive: true, force: true })
 mkdirSync(browser)
 cpSync(path.join(client, 'examples', 'browser.ts'), path.join(browser, 'browser.ts'))
-const { build } = createRequire(tool('esbuild/package.json'))('esbuild')
 await build({
   entryPoints: [path.join(browser, 'browser.ts')], bundle: true, format: 'esm', platform: 'browser',
   nodePaths: [path.join(consumer, 'node_modules')], outfile: path.join(browser, 'browser.js'), logLevel: 'silent',

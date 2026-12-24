@@ -3,8 +3,9 @@
 import type { ExtendedConnectionState } from './connection-state.js'
 import type { JsonlBatcher } from './jsonl-batcher.js'
 import type { LiveStreamCache } from './live-stream-cache.js'
-import type { SessionActivity } from '../session/session-activity.js'
+import type { TabActivity } from './tab-activity.js'
 import type { SessionUsage } from '@kamin/bridge-contracts/types'
+import type { ConsoleScreen } from './tab-console.js'
 import type { ConversationCostTotals } from '@kamin/bridge-contracts/conversation-cost'
 
 /** A frame from the Bridge server, as it comes off the wire: the dispatch reads
@@ -23,7 +24,7 @@ export interface HandlerCtx {
   window: { webContents: { send(channel: string, ...args: any[]): void } }
   tabId: string
   batcher: JsonlBatcher
-  activity?: SessionActivity
+  activity?: TabActivity
   /** The host's protocol checks (the host's adapter supplies them). */
   rules?: FrameRules
 
@@ -54,7 +55,6 @@ export interface HandlerCtx {
    *  order): the mirror must not take it, or its cursor jumps to the end of the
    *  file and the gap not yet sent is filtered as a "duplicate" forever. */
   pushJsonlCache: (entries: any[], replay?: boolean) => void
-  getCachedJsonl: () => any[]
   streams: LiveStreamCache
   pushSubagentCache: (key: string, agentName: string, agentId: string | undefined, entries: any[]) => void
   setCachedJsonlStatus: (status: any) => void
@@ -63,8 +63,8 @@ export interface HandlerCtx {
    *  round-trip; cleared on compaction (the file changed). */
   setSegmentIndex: (index: { boundaries: { ts: string }[]; counts: number[] } | null) => void
   isIntentionallyDisconnected: () => boolean
-  /** A console frame stamped with the server's count: the mark the views report it by. */
-  markConsoleFrame?: (total: unknown) => number | undefined
+  /** Console output: stamped with the server's count, or the whole console (`screen`). */
+  consoleOutput: (data: string, total: unknown, screen?: ConsoleScreen) => void
   /** Fatal protocol/lifecycle failure: close the socket and reattach rather
    *  than inventing an authenticated state locally. */
   terminateSessionWithError: (error: string, awaitClosed?: boolean) => void
@@ -99,7 +99,6 @@ export interface HandlerCtx {
   notifyAgentPreferences?: (engine: any) => void
   /** The server's registry of engines (agent:preferences `engines`). */
   noteEngines?: (engines: readonly any[]) => void
-  notifyTreeUpdate: (tree: any[]) => void
   trackActivityForIdle: (rawTitle: string | undefined, isWorking: boolean, hookDriven: boolean) => void
   /** The replay closed: end the idle tracker's settle window (C17). */
   noteReplayCompleteForIdle: () => void

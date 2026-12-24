@@ -2,6 +2,7 @@ import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 
 /** Where an opening session will be, before its engine starts. */
 export interface SessionPlacement {
+  settingsDir?: string
   sessionId: string
   /** Logical owner of the preview, before the driver adopts its native segment. */
   conversationId?: string

@@ -3,6 +3,7 @@ import { Hono } from 'hono'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { createHash } from 'node:crypto'
 const h = vi.hoisted(() => ({ file: '', owner: 'owner', rows: vi.fn() }))
 vi.mock('../../stats/database/lifecycle', () => ({
@@ -12,18 +13,12 @@ vi.mock('../../stats/database/lifecycle', () => ({
     }),
   }),
 }))
-vi.mock('../../telemetry/store', () => ({
-  getTokenUsageSummary: vi.fn(),
-  getCostSummary: vi.fn(),
-  getMetricsSummary: vi.fn(),
-  queryEvents: vi.fn(),
-  getEventById: vi.fn(),
-  deleteEventById: vi.fn(),
-  clearOtelData: vi.fn(),
-  clearOtelDataForUser: vi.fn(),
-}))
 vi.mock('../../stats/database/aggregates', () => ({ getUserTimeSeries: vi.fn() }))
-vi.mock('../../stats/database/crud', () => ({ clearAll: vi.fn(), deleteRequestsByFilter: vi.fn() }))
+vi.mock('../../stats/database/crud', () => ({
+  clearAll: vi.fn(),
+  clearTelemetryForUser: vi.fn(),
+  deleteUserRequests: vi.fn(),
+}))
 vi.mock('../../pty/session-manager', () => ({ getAllSessions: () => [] }))
 vi.mock('../../auth/dashboard-auth', () => ({
   isDashboardAuthEnabled: () => true,
@@ -222,7 +217,7 @@ describe('INC-2026-0018 authorized HTTP export', () => {
       const { serve } = await import('@hono/node-server')
       const { build } = await import('esbuild')
       const { default: puppeteer } = await import('puppeteer-core')
-      const uiRoot = path.resolve('src/ui')
+      const uiRoot = fileURLToPath(new URL('../../../ui/', import.meta.url))
       const bundle = await build({
         stdin: {
           contents:

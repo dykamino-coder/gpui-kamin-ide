@@ -1,13 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { wsClient } from './ws-client'
-import {
-  cachedAccount,
-  codexAccountEventAt,
-  feedWireRefusal,
-  isConnected,
-  terminalSessions,
-  ptySessions,
-} from '../signals/server'
+import { codexAccountEventAt, feedWireRefusal, isConnected, terminalSessions, ptySessions } from '../signals/server'
 import { WIRE, agreeWire } from '@kamin/bridge-contracts/wire-versions'
 
 // Server CI installs only server dependencies, not the dashboard.
@@ -15,24 +8,15 @@ import { WIRE, agreeWire } from '@kamin/bridge-contracts/wire-versions'
 vi.mock('../signals/server', () => ({
   serverHealth: { value: null },
   healthCheckedAt: { value: null },
-  serverStats: { value: null },
+  serverStartedAt: { value: null },
   isConnected: { value: false },
   feedWireRefusal: { value: null },
   terminalSessions: { value: 0 },
   ptySessions: { value: [] },
-  cachedAccount: { value: null },
-  accountCheckedAt: { value: null },
-  cachedUsage: { value: null },
   codexAccountEventAt: { value: 0 },
 }))
 vi.mock('../signals/auth', () => ({ getSessionToken: () => 'synthetic-token' }))
 vi.mock('../signals/commands', () => ({ commandSnapshots: { value: [] }, commandOutput: { value: null } }))
-vi.mock('../signals/requests', () => ({
-  addRequest: vi.fn(),
-  updateRequest: vi.fn(),
-  addError: vi.fn(),
-  seedErrors: vi.fn(),
-}))
 
 class Socket {
   static OPEN = 1
@@ -232,23 +216,18 @@ describe('dashboard socket lifecycle (INC-2026-0014)', () => {
     expect(ptySessions.value).toEqual([])
   })
 
-  it('routes codex account:updated to the ChatGPT card without replacing the Claude account', () => {
-    const claude = { email: 'synthetic@example.test', subscriptionType: 'max' }
-    cachedAccount.value = claude as never
+  it('routes only a codex account:updated to the ChatGPT card', () => {
     codexAccountEventAt.value = 0
     wsClient.connect('ws://synthetic/first')
     latest().onopen?.()
     const push = (data: unknown) => latest().onmessage?.({ data: JSON.stringify({ type: 'account:updated', data }) })
-    push({ engine: 'codex', loggedIn: true })
-    expect(cachedAccount.value).toBe(claude)
-    expect(codexAccountEventAt.value).toBeGreaterThan(0)
     push({ email: 'other@example.test' })
-    expect(cachedAccount.value).toEqual({ email: 'other@example.test' })
+    expect(codexAccountEventAt.value).toBe(0)
+    push({ engine: 'codex', loggedIn: true })
+    expect(codexAccountEventAt.value).toBeGreaterThan(0)
   })
 
   it('refreshes the ChatGPT card on the dedicated codex event', () => {
-    const claude = { email: 'synthetic@example.test' }
-    cachedAccount.value = claude as never
     codexAccountEventAt.value = 0
     wsClient.connect('ws://synthetic/first')
     latest().onopen?.()
@@ -256,7 +235,6 @@ describe('dashboard socket lifecycle (INC-2026-0014)', () => {
       data: JSON.stringify({ type: 'codex:account-updated', data: { engine: 'codex', loggedIn: false } }),
     })
     expect(codexAccountEventAt.value).toBeGreaterThan(0)
-    expect(cachedAccount.value).toBe(claude)
   })
 })
 

@@ -31,6 +31,8 @@ const bridgeMock = vi.hoisted(() => {
 
 vi.mock('../../hooks/useBridge', () => ({ useBridge: () => bridgeMock }))
 
+import { showSystemLines } from '../../signals/turn-steps'
+import { ArchivePages } from './ArchivePages'
 import { JsonlViewer } from './JsonlViewer'
 import { activeTabId, tabs } from '../../signals/tabs'
 import { jsonlEntriesByTab } from '../../signals/jsonl'
@@ -61,6 +63,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  showSystemLines.value = false
   act(() => render(null, root))
   clearTabLoad(TAB)
   activeTabId.value = null
@@ -114,4 +117,147 @@ it('a lost older page is asked for again instead of blocking every later approac
   act(() => { vi.advanceTimersByTime(50) })
   expect(bridgeMock.loadOlderPage.mock.calls.length).toBeGreaterThanOrEqual(2)
   expect(bridgeMock.loadOlderPage).toHaveBeenLastCalledWith(TAB, 1000, expect.any(Number), undefined)
+})
+
+
+it('anchors a newly prepended archive page once without jumping back out of a reloaded spacer', () => {
+  let intersect!: (node: Element, visible: boolean) => void
+  vi.stubGlobal('IntersectionObserver', class {
+    constructor(callback: (entries: Array<{target: Element; isIntersecting: boolean}>) => void) {
+      intersect = (target, isIntersecting) => act(() => callback([{ target, isIntersecting }]))
+    }
+    observe() {}
+    disconnect() {}
+  })
+  // The first response adds a new page. A later reload changes the height
+  // of a page already under the reader (e.g. text wrapped after a resize).
+  let height = 300
+  const reply = () => act(() => {
+    for (const fn of bridgeMock.pageListeners) fn(TAB, { beforePos: 500, nextPos: 300, records: [
+      { type: 'system', subtype: 'hook_response', uuid: 'archived-hook', _pos: 320, content: 'Archived hook' },
+    ] })
+  })
+  panel.scrollTop = 20
+  act(() => render(<ArchivePages tab={TAB} before={500} />, root))
+  const page = root.querySelector<HTMLElement>('[data-cursor="500"]')!
+  vi.spyOn(page, 'getBoundingClientRect').mockImplementation(() => ({ height }) as DOMRect)
+  intersect(page, true)
+  expect(bridgeMock.loadOlderPage).toHaveBeenCalledTimes(1)
+  // The page is 300 px tall plus the next one-pixel fetch sentinel.
+  Object.defineProperty(root.firstElementChild!, 'getBoundingClientRect', {
+    value: () => ({ height: page.dataset.loaded ? 1 + height : parseFloat(page.style.height) || 0 }),
+  })
+  reply()
+  expect(panel.scrollTop).toBe(320)
+  intersect(page, false)
+  panel.scrollTop = 0
+  intersect(page, true)
+  expect(bridgeMock.loadOlderPage).toHaveBeenCalledTimes(2)
+  height = 400
+  reply()
+  expect(panel.scrollTop).toBe(0)
+  expect(page.dataset.loaded).toBe('yes')
+  expect(page.textContent).not.toContain('Archived hook')
+  act(() => { showSystemLines.value = true })
+  expect(page.textContent).toContain('Archived hook')
+  act(() => { showSystemLines.value = false })
+  expect(page.textContent).not.toContain('Archived hook')
+  expect(bridgeMock.loadOlderPage).toHaveBeenCalledTimes(2)
+})
+
+function shortPanel(height: () => number, prefix: object[] = []) {
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(height)
+  vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(height)
+  jsonlEntriesByTab.value = new Map([[TAB, [...prefix,
+    { type: 'user', uuid: 'recent', _pos: 900, timestamp: '2026-12-22T00:00:00Z', message: { role: 'user', content: 'recent' } },
+  ] as never]])
+  activeTabId.value = TAB
+  act(() => render(<JsonlViewer />, root))
+  hostSays({ replayComplete: true })
+  act(() => { vi.advanceTimersByTime(60) })
+}
+
+function olderPage(page: object) {
+  act(() => { for (const fn of bridgeMock.pageListeners) fn(TAB, { beforePos: 900, records: [], ...page }) })
+}
+
+it('fills a short conversation when its panel becomes visible without a scroll event', () => {
+  let height = 0
+  const callbacks: Array<() => void> = []
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(callback: (entries: ResizeObserverEntry[]) => void) { callbacks.push(() => callback([])) }
+    observe() {}
+    disconnect() {}
+  })
+  shortPanel(() => height)
+  expect(bridgeMock.loadOlderPage).not.toHaveBeenCalled()
+  height = 1050
+  act(() => { for (const notify of callbacks) notify() })
+  act(() => { vi.advanceTimersByTime(50) })
+  expect(bridgeMock.loadOlderPage).toHaveBeenCalledExactlyOnceWith(TAB, 900, expect.any(Number), undefined)
+  olderPage({ nextPos: 0, records: [
+    { type: 'user', uuid: 'previous', _pos: 0, timestamp: '2026-12-21T00:00:00Z', message: { role: 'user', content: 'earlier prompt' } },
+    { type: 'system', subtype: 'hook_response', uuid: 'previous-hook', _pos: 300, content: 'Previous hook' },
+    { type: 'system', subtype: 'compact_boundary', uuid: 'boundary', timestamp: '2026-12-21T01:00:00Z', _pos: 650 },
+  ] })
+  expect(root.textContent).toContain('earlier prompt')
+  expect(root.textContent).not.toContain('Previous hook')
+  act(() => { showSystemLines.value = true })
+  expect(root.textContent).toContain('Previous hook')
+  act(() => { showSystemLines.value = false })
+  expect(root.textContent).toContain('recent')
+})
+
+it('uses the first persisted cursor past a local row after restart', () => {
+  shortPanel(() => 950, [{ type: 'system', uuid: 'local', timestamp: '2026-12-21T00:00:00Z' }])
+  expect(bridgeMock.loadOlderPage).toHaveBeenCalledExactlyOnceWith(TAB, 900, expect.any(Number), undefined)
+})
+
+it('retries a temporarily unavailable short history on upward input without duplicate reads', () => {
+  shortPanel(() => 950)
+  olderPage({ unavailable: true })
+  panel.scrollTop = 0 // jsdom does not clamp scrollTop for a non-overflowing panel
+  act(() => {
+    for (let i = 0; i < 4; i++) panel.dispatchEvent(new WheelEvent('wheel', { deltaY: -1 }))
+  })
+  expect(bridgeMock.loadOlderPage).toHaveBeenCalledTimes(2)
+  olderPage({ nextPos: 0 })
+  act(() => { panel.dispatchEvent(new WheelEvent('wheel', { deltaY: -1 })) })
+  expect(bridgeMock.loadOlderPage).toHaveBeenCalledTimes(2)
+})
+
+it('refills after a temporary mirror miss without waiting for input or polling every frame', () => {
+  shortPanel(() => 950)
+  olderPage({ unavailable: true })
+  act(() => { vi.advanceTimersByTime(1000) })
+  expect(bridgeMock.loadOlderPage).toHaveBeenCalledTimes(1)
+  act(() => { vi.advanceTimersByTime(15000) })
+  act(() => { vi.advanceTimersByTime(50) })
+  expect(bridgeMock.loadOlderPage).toHaveBeenCalledTimes(2)
+  olderPage({ unavailable: true })
+  act(() => { vi.advanceTimersByTime(60000) })
+  act(() => { vi.advanceTimersByTime(50) })
+  expect(bridgeMock.loadOlderPage).toHaveBeenCalledTimes(2)
+})
+
+it('asks for the next page when wheeling against the top of a tall panel without a scroll event', () => {
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(500)
+  vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(2500)
+  jsonlEntriesByTab.value = new Map([[TAB, [
+    { type: 'user', uuid: 'first', _pos: 900, message: { role: 'user', content: 'visible' } },
+  ] as never]])
+  activeTabId.value = TAB
+  act(() => render(<JsonlViewer />, root))
+  hostSays({ replayComplete: true })
+  act(() => { vi.advanceTimersByTime(60) })
+  expect(bridgeMock.loadOlderPage).not.toHaveBeenCalled()
+  panel.scrollTop = 0
+  act(() => {
+    panel.dispatchEvent(new WheelEvent('wheel', { deltaY: 10 }))
+  })
+  expect(bridgeMock.loadOlderPage).not.toHaveBeenCalled()
+  act(() => {
+    for (let i = 0; i < 4; i++) panel.dispatchEvent(new WheelEvent('wheel', { deltaY: -10 }))
+  })
+  expect(bridgeMock.loadOlderPage).toHaveBeenCalledExactlyOnceWith(TAB, 900, expect.any(Number), undefined)
 })

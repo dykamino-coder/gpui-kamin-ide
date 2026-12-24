@@ -73,28 +73,17 @@ impl RootView {
                     {
                         let path = path.to_string_lossy().to_string();
                         std::thread::spawn(move || {
-                            let ok = host_link::client()
-                                .map(|c| {
-                                    c.request(
-                                        "kamin:extensions:installVsix",
-                                        vec![serde_json::json!(path)],
-                                    )
-                                    .is_ok()
-                                })
-                                .unwrap_or(false);
-                            let _ = tx.try_send(ShellEvent::Toast(crate::ui::toasts::Toast {
-                                id: "vsix-install".into(),
-                                severity: if ok { "success" } else { "error" }.into(),
-                                title: None,
-                                message: if ok {
-                                    "Extension installed".into()
-                                } else {
-                                    "VSIX install failed".into()
-                                },
-                                actions: Vec::new(),
-                                duration_ms: None,
-                                sticky: false,
-                            }));
+                            let name = crate::file_names::basename_of(&path);
+                            let failed = format!("“{name}” was not installed");
+                            if crate::host::rpc::request_shown(
+                                "kamin:extensions:installVsix",
+                                vec![serde_json::json!(path)],
+                                &tx,
+                                &failed,
+                            ) {
+                                let done = "Extension installed".into();
+                                crate::host::rpc::toast(&tx, "success", done);
+                            }
                             host_link::request_status(tx.clone());
                             crate::state::fs_ops::request_extensions_pub(tx);
                         });
@@ -175,7 +164,7 @@ impl RootView {
                 self.pending_focus_step = Some(forward);
                 cx.notify();
             }
-            ShellEvent::OverlayMove(delta) => self.move_overlay_active(delta),
+            ShellEvent::OverlayMove(delta) => self.move_overlay_active(delta, cx),
             ShellEvent::ToggleLayoutPopover => {
                 self.close_popovers_except("layout");
                 self.layout_popover = !self.layout_popover;
@@ -189,6 +178,7 @@ impl RootView {
             ShellEvent::OverlayRowHover(kind, idx) => match kind {
                 "qo" => self.sov.qo_active = idx,
                 "fif" => self.sov.fif_active = idx,
+                "palette" => self.sov.palette_active = idx,
                 _ => self.sov.ws_active = idx,
             },
             ShellEvent::SetOverlayQuery(which, text) => {
@@ -215,7 +205,9 @@ impl RootView {
                 self.sov.ws_open = false;
                 self.close_ws();
             }
-            ShellEvent::WorkspaceSymbolsResults(hits) => self.sov.ws_results = hits,
+            ShellEvent::WorkspaceSymbolsResults(g, hits) if self.sov.ws_gen == g => {
+                self.sov.ws_results = hits;
+            }
             // Сюда диспетчер чужого не пришлёт
             _ => {}
         }

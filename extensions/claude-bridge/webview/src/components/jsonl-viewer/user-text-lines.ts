@@ -1,10 +1,25 @@
+export const USER_TEXT_PREVIEW_CHARS = 4096
+// Bound a single synchronous text layout, even for multi-megabyte lines.
+const MEASURE_CHARS = 1536
+
 /** Измеряем тем же шрифтом и шириной. Большая вставка никогда не попадает
  * целиком в скрытый DOM: считаем абзацы порциями, повторяющиеся кэшируем. */
-export function measureUserLines(source: HTMLElement, text: string, done: (lines: number, height: number) => void): () => void {
+export function measureUserLines(
+  source: HTMLElement,
+  text: string,
+  done: (lines: number, height: number) => void,
+  bounds?: Pick<DOMRectReadOnly, 'width' | 'height'>,
+): () => void {
   const css = getComputedStyle(source)
   const height = parseFloat(css.lineHeight) || 20
-  const width = source.getBoundingClientRect().width
+  const { width, height: rendered } = bounds ?? source.getBoundingClientRect()
   if (!width) { done(text.split('\n').length, height); return () => {} }
+  // Only the parent clips. The inner node still lays out every wrapped line
+  // of the complete preview, so reading its height needs no second DOM tree.
+  if (text.length <= USER_TEXT_PREVIEW_CHARS) {
+    done(Math.max(1, Math.round(rendered / height)), height)
+    return () => {}
+  }
   const mirror = document.createElement('div')
   // Chromium leaves the font shorthand empty when feature/variation settings
   // are present. Copy longhands so the mirror cannot fall back to body text.
@@ -20,9 +35,6 @@ export function measureUserLines(source: HTMLElement, text: string, done: (lines
     mirror.textContent = value || ' '
     return Math.max(1, Math.round(mirror.getBoundingClientRect().height / height))
   }
-  if (text.length <= 16_000) {
-    done(count(text), height); mirror.remove(); return () => {}
-  }
   let cancelled = false, timer: ReturnType<typeof setTimeout> | undefined
   let offset = 0, total = 0, carry = ''
   const cache = new Map<string, number>()
@@ -30,15 +42,18 @@ export function measureUserLines(source: HTMLElement, text: string, done: (lines
   const run = () => {
     const start = performance.now()
     while (!cancelled && offset < text.length) {
-      const end = text.indexOf('\n', offset)
-      const boundary = end < 0 ? text.length : end
-      const next = Math.min(boundary, offset + 12_000)
+      // End at a complete line when possible. Searching only this slice
+      // avoids scanning the entire remaining suffix on every chunk.
+      const chunk = text.slice(offset, offset + MEASURE_CHARS)
+      const newline = chunk.lastIndexOf('\n')
+      const complete = newline >= 0 || offset + chunk.length === text.length
+      const next = offset + (newline < 0 ? chunk.length : newline + 1)
       const part = carry + text.slice(offset, next)
       let lines = cache.get(part)
       if (lines === undefined) { lines = count(part); if (cache.size < 256) cache.set(part, lines) }
-      if (next < boundary && lines > 1) {
+      if (!complete && lines > 1) {
         // Последняя визуальная строка переносится в следующую порцию.
-        mirror.textContent = part
+        if (mirror.textContent !== part) mirror.textContent = part
         const node = mirror.firstChild!
         const top = (at: number) => {
           range.setStart(node, at); range.setEnd(node, at + 1)
@@ -51,10 +66,10 @@ export function measureUserLines(source: HTMLElement, text: string, done: (lines
           if (top(mid) < lastTop - 0.5) low = mid + 1; else high = mid
         }
         carry = part.slice(low); total += lines - 1; offset = next
-      } else if (next < boundary) {
+      } else if (!complete) {
         carry = part; offset = next
       } else {
-        total += lines; carry = ''; offset = end < 0 ? text.length : end + 1
+        total += lines; carry = ''; offset = next
       }
       if (performance.now() - start >= 4) { timer = setTimeout(run, 0); return }
     }

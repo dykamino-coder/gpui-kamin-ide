@@ -9,11 +9,12 @@ import { deleteConversation } from '../../hooks/useSavedSessions'
 import { showToast } from '../../signals/toasts'
 import { SESSION_MENU, type SessionMenuAction, type SessionMenuResult } from '@kamin/bridge-contracts/session-menu'
 import './session-menu.css'
-import { HideSystemLinesButton } from './HideSystemLinesButton'
+import { showSystemLines } from '../../signals/turn-steps'
 import { TurnStepsButton } from './TurnStepsButton'
 import { CommandsButton } from './CommandsButton'
 import { DiagnosticButton } from './DiagnosticButton'
 import { MemoryInfoButton } from './MemoryInfoButton'
+import { ChatStatistics } from './ChatStatistics'
 import { RegenerateTitleButton } from './RegenerateTitleButton'
 import { DownloadJsonlButton } from './DownloadJsonlButton'
 
@@ -100,7 +101,10 @@ export function SessionMenu({ tabId, title, connected, conversationId }: Props) 
         list[(index + (e.key === 'ArrowDown' ? 1 : -1) + list.length) % list.length]?.focus()
       }}>
       <TurnStepsButton />
-      <HideSystemLinesButton />
+      <button type="button" aria-pressed={showSystemLines.value}
+        onClick={() => { showSystemLines.value = !showSystemLines.value }}>
+        <i class="fas fa-filter" aria-hidden="true" />Show system lines
+      </button>
       <hr />
       <button type="button" disabled={pinned === undefined} onClick={() => void run(pinned ? 'unpin' : 'pin')}>
         <i class="fas fa-thumbtack" />{pinned ? 'Unpin session' : 'Pin session'}
@@ -121,6 +125,7 @@ export function SessionMenu({ tabId, title, connected, conversationId }: Props) 
       <hr />
       <CommandsButton tabId={tabId} visible={open} />
       {open && <MemoryInfoButton />}
+      {open && <ChatStatistics key={tabId} tabId={tabId} />}
       <hr />
       <button class="delete-session" type="button" disabled={browser ? !conversationId : pinned === undefined}
         onClick={() => void run('delete')}><i class="far fa-trash-can" />Delete session</button>

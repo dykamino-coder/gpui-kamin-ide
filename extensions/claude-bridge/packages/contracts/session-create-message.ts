@@ -1,2 +1,8 @@
 // The start frame of the session socket, declared with the SDK.
-export type * from '@kamin/bridge-client/session/session-create-message'
+export type {
+  HistoryRequest,
+  ToolDefinition,
+  HostDeclarationFrame,
+  SessionCreateMessage,
+  HistoryCursor,
+} from '@kamin/bridge-client/protocol'

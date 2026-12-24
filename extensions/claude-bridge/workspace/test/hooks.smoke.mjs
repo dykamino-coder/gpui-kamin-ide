@@ -38,8 +38,10 @@ test('workspace hooks retain settings, execute locally and report rejected clear
     },
     review: {
       ids: ['api:hooksListPendingPluginApprovals', 'invoke:hooks:list-pending-plugin-approvals',
-        'api:hooksGetPluginApproval', 'invoke:hooks:get-plugin-approval', 'api:hooksSetPluginApproval', 'invoke:hooks:set-plugin-approval'],
-      assertion: 'The pending installed plugin leaves the review queue after its exact handler hash is accepted',
+        'api:hooksGetPluginApproval', 'invoke:hooks:get-plugin-approval', 'api:hooksSetPluginApproval', 'invoke:hooks:set-plugin-approval',
+        'api:onPluginHooksReviewed', 'event:plugin-hooks:reviewed', 'api:pluginCompatibility', 'invoke:plugins:compatibility',
+        'api:onPluginCompatibilityChanged', 'event:plugins:compatibility-changed'],
+      assertion: 'The pending installed plugin and the opened project leave the review queue after their exact handler hashes are accepted; the kept compatibility report and the page are told about the plugin',
     },
     library: {
       ids: ['api:hooksGetLibrary', 'invoke:hooks:get-library', 'api:hooksInstallTemplate', 'invoke:hooks:install-template',
@@ -49,7 +51,11 @@ test('workspace hooks retain settings, execute locally and report rejected clear
   })
   let cleared = false, fail = true
   const requests = []
-  const fixture = await previewFixture(t, { prepare, onHooks(req, res) {
+  const fixture = await previewFixture(t, { prepare, onSync(req, res) {
+    req.resume()
+    res.setHeader('Content-Type', 'application/json')
+    res.end(JSON.stringify(req.url.includes('/compatibility') ? { scope: { kind: 'user' }, plugins: [], versions: { server: 'fixture', engines: {} } } : { ok: true }))
+  }, onHooks(req, res) {
     requests.push(req.url)
     const send = data => res.end(JSON.stringify(data))
     if (req.url === '/api/hooks/library') return send({ templates: [template] })
@@ -93,12 +99,34 @@ test('workspace hooks retain settings, execute locally and report rejected clear
     assert.ok(!requests.includes('/api/hooks/test'))
   })
   await evidence.prove('review', async () => {
+    const projectId = `project:${fixture.root}`
     const pending = await call('hooksListPendingPluginApprovals')
     const item = pending.find(row => row.pluginId === pluginId)
     const hash = item.hooks[0].hash
     assert.ok(hash)
+    const report = await call('pluginCompatibility', { read: 'settled' })
+    assert.deepEqual(report.state.waiting.map(row => row.pluginId), [pluginId])
+    assert.deepEqual(await call('pluginCompatibility', { read: 'ready', version: report.version }), { version: report.version, unchanged: true })
+    await page.evaluate(() => {
+      window.compatibilityChanged = 0
+      window.kaminBridge.onPluginCompatibilityChanged(() => window.compatibilityChanged++)
+      window.reviewed = []
+      window.kaminBridge.onPluginHooksReviewed(id => window.reviewed.push(id))
+    })
     assert.equal((await call('hooksSetPluginApproval', pluginId, [hash])).ok, true)
+    await page.waitForFunction(id => window.reviewed.includes(id), pluginId)
+    await page.waitForFunction(() => window.compatibilityChanged > 0)
+    // The upload of the review publishes the project too: its own hooks join
+    // the queue then, and the kept report follows without being asked again.
+    let waiting = []
+    for (const until = Date.now() + 6000; Date.now() < until && waiting.join() !== projectId;)
+      waiting = (await call('pluginCompatibility', { read: 'settled' })).state.waiting.map(row => row.pluginId)
+    assert.deepEqual(waiting, [projectId])
     assert.ok((await call('hooksGetPluginApproval', pluginId)).hashes.includes(hash))
+    const [project, ...others] = await call('hooksListPendingPluginApprovals')
+    assert.deepEqual(others, [])
+    assert.equal(project.pluginId, projectId)
+    assert.equal((await call('hooksSetPluginApproval', project.pluginId, project.hooks.map(row => row.hash))).ok, true)
     assert.deepEqual(await call('hooksListPendingPluginApprovals'), [])
   })
   await evidence.prove('library', async () => {

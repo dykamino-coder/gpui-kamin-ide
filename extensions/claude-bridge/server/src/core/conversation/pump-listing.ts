@@ -3,6 +3,7 @@
 // asynchronous one the pump's safety check uses on the event loop.
 import fs from 'node:fs'
 import path from 'node:path'
+import { transcriptIdOf } from './native-paths'
 
 interface Candidate {
   file: string
@@ -26,7 +27,7 @@ export function successors(dir: string, since: number, current: string | null, c
     throw error
   }
   for (const name of names) {
-    if (!name.endsWith('.jsonl')) continue
+    if (!transcriptIdOf(name)) continue
     const file = path.join(dir, name)
     if (file === current) continue
     try {
@@ -59,7 +60,7 @@ export async function pendingWork(state: CopiedState): Promise<boolean> {
   }
   const names = await fs.promises.readdir(dir).catch(() => [] as string[])
   for (const name of names) {
-    if (!name.endsWith('.jsonl')) continue
+    if (!transcriptIdOf(name)) continue
     const candidate = path.join(dir, name)
     if (candidate === file) continue
     const st = await fs.promises.stat(candidate).catch(() => null)

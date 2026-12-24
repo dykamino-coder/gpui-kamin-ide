@@ -21,7 +21,7 @@ function seeded(engine: (typeof engines)[number]) {
   ]
   internal.history.pushJsonlCache(old)
   internal.history.lastSegmentIndex = { boundaries: [{ ts: '2026-01-01' }], counts: [2] }
-  internal.batcher.queueMain([{ type: 'assistant', uuid: `${engine}-late`, _pos: 20, _posEnd: 30 }])
+  internal.history.batcher.queueMain([{ type: 'assistant', uuid: `${engine}-late`, _pos: 20, _posEnd: 30 }])
   const close = vi.fn(async () => {})
   internal.history.mirror = { close }
   internal.history.mirrorHead = 'old-head'
@@ -42,7 +42,7 @@ describe.each(engines)('%s: conversation reset', (engine) => {
     expect(close).toHaveBeenCalledOnce()
     expect(internal.history.mirror).toBeNull()
     expect(send).toHaveBeenCalledWith('jsonl-status', 'tab', { status: 'searching', compacted: true })
-    internal.batcher.flushMain()
+    internal.history.batcher.flushMain()
     vi.runAllTimers()
     expect(entriesSent(send)).toEqual([])
     expect(m.getChatEntries()).toEqual([])

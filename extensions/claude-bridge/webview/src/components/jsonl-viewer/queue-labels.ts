@@ -2,7 +2,7 @@
 export function queueLabels() {
   const ru = (document.documentElement.lang || navigator.language).toLowerCase().startsWith('ru')
   return ru ? {
-    queued: 'В очереди', sending: 'Отправляется', cutIn: 'Отправлено в текущий ход',
+    asFile: 'Отправлено файлом', queued: 'В очереди', sending: 'Отправляется', cutIn: 'Отправлено в текущий ход',
     cutInHint: 'Сообщение передано в идущий ход, не прерывая его',
     position: (n: number, total: number) => `${n} из ${total}${n === 1 ? ' · первым' : ''}`,
     push: 'Отправить сейчас', interrupt: 'Прервать и отправить', cancel: 'Отменить',
@@ -11,7 +11,7 @@ export function queueLabels() {
     cancelHint: 'Убрать это сообщение из очереди до доставки агенту',
     expand: (n?: number) => n === undefined ? 'Развернуть' : `Развернуть (${n} строк)`, collapse: 'Свернуть',
   } : {
-    queued: 'Queued', sending: 'Sending', cutIn: 'Sent into the running turn',
+    asFile: 'Sent as a file', queued: 'Queued', sending: 'Sending', cutIn: 'Sent into the running turn',
     cutInHint: 'Delivered into the running turn without interrupting it',
     position: (n: number, total: number) => `${n} of ${total}${n === 1 ? ' · next' : ''}`,
     push: 'Send now', interrupt: 'Interrupt and send', cancel: 'Cancel',

@@ -3,7 +3,7 @@
 export interface EngineRuntimeText {
   readonly cli: string
   readonly settingsHome: string
-  readonly discovery: string
+  readonly discovery: (available: (tool: string) => boolean) => string
   readonly nativeAgents: string
   readonly report: string
   /** The gateway's question tool as this engine names it; the native one is off. */
@@ -13,7 +13,7 @@ export interface EngineRuntimeText {
 export const CLAUDE_RUNTIME_TEXT: EngineRuntimeText = {
   cli: 'Claude Code',
   settingsHome: '~/.claude',
-  discovery: 'For deferred tools use `ToolSearch` with `select:<tool name>`.',
+  discovery: () => 'For deferred tools use `ToolSearch` with `select:<tool name>`.',
   nativeAgents: 'Agent, SendMessage',
   report: 'through the native `SendMessage` tool (`to: "team-lead"`)',
   ask: '`mcp__user-tools__AskUserQuestion`',
@@ -24,8 +24,26 @@ export const CLAUDE_RUNTIME_TEXT: EngineRuntimeText = {
 export const CODEX_RUNTIME_TEXT: EngineRuntimeText = {
   cli: 'Codex',
   settingsHome: '~/.codex',
-  discovery:
-    'In code mode, look a tool up in ALL_TOOLS by its exact name (`ALL_TOOLS.filter(t => t.name === "mcp__bridge__Read")`) and print only the entries you will call; never filter by description words. Call known tools in the same exec when possible. Otherwise use tool_search for deferred tools.',
+  discovery(available) {
+    // sessionInstructions translates these names to each tool's actual server.
+    const calls = [
+      ['Read', '{file_path}'],
+      ['Glob', '{pattern}'],
+      ['Grep', '{pattern, glob, output_mode:"content"}'],
+      ['TodoList', '{}'],
+    ] as const
+    const examples = calls
+      .filter(([name]) => available(name))
+      .map(([name, args]) => `\`tools.mcp__user-tools__${name}(${args})\``)
+    const direct = examples.length
+      ? `In code mode call known tools directly in the first exec with text(await ...). Examples include ${examples.join(', ')}. `
+      : ''
+    return (
+      `${direct}Match exact names, never description words. For unknown signatures, check ALL_TOOLS. ` +
+      'Connectors may use bare names. Before reporting a missing connector or starting login, check ALL_TOOLS.map(t => t.name) for operations such as get_commit or list_pull_requests. ' +
+      'Verify the provider in the exact tool definition before calling a shared name like create_branch. Outside code mode use tool_search for deferred tools.'
+    )
+  },
   nativeAgents: 'agent tools',
   report: 'to the parent through the available native agent channel',
   ask: '`mcp__bridge_interactive__AskUserQuestion`',
@@ -34,7 +52,7 @@ export const CODEX_RUNTIME_TEXT: EngineRuntimeText = {
 export const ANTIGRAVITY_RUNTIME_TEXT: EngineRuntimeText = {
   cli: 'Antigravity CLI',
   settingsHome: '~/.gemini',
-  discovery:
+  discovery: () =>
     'For on-demand tools read the schema listed by the bridge gateway with read_file, then use call_mcp_tool on that server.',
   nativeAgents: 'agent tools',
   report: 'to the parent via send_message',

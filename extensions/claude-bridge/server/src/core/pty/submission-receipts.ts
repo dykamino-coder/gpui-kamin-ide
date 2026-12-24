@@ -1,4 +1,5 @@
 import type { PublishedSubmissionReceipt, SubmissionReceiptFields } from '@kamin/bridge-submissions'
+import type { TurnRetry } from '@kamin/bridge-contracts/turn-retry'
 // All delivery paths share addressed receipts, including native agentInput.
 import type { PtySession } from '../types/pty'
 import { sendToClient } from './session-io'
@@ -10,6 +11,7 @@ import { publishSessionTitle } from './session-title-publication'
 import { titleSnippet } from './session-title'
 
 interface Entry {
+  sentAsFile?: boolean
   text: string
   /** The composer draft that produced this submission (text and attachments). */
   original?: NavigationDraft
@@ -25,6 +27,10 @@ interface Entry {
 export function setSubmissionNotice(session: PtySession, id: string, notice: string): void {
   const entry = entries(session).get(id)
   if (entry) entry.notice = notice
+}
+export function setSubmissionSentAsFile(session: PtySession, id: string): void {
+  const entry = entries(session).get(id)
+  if (entry) entry.sentAsFile = true
 }
 const receipts = new WeakMap<PtySession, Map<string, Entry>>()
 const nativeSubmissionIds = new WeakMap<PtySession, string>()
@@ -140,6 +146,7 @@ export function publishSubmission(session: PtySession, receipt: PublishedSubmiss
     ...(cutIn ? { cutIn: true } : {}),
     actions: receipt.actions ?? (receipt.state === 'uncertain' && !receipt.committed ? ['dismiss'] : []),
     text: entry.text,
+    ...(entry.sentAsFile ? { sentAsFile: true } : {}),
     ...(restore ? { restore } : {}),
     ...(entry.notice ? { notice: entry.notice } : {}),
   }
@@ -186,6 +193,27 @@ function closeReceipt(session: PtySession, id: string, receiptMissing = false): 
   receipts.get(session)?.delete(id)
   inputBudget(session).settle(id)
   sendDismissed(session, id, receiptMissing)
+}
+
+/** The message the latest turn answers, with those sent into that turn: what
+ *  Retry of a turn cut by a restart sends. Undefined when none is confirmed. */
+export function latestTurnMessage(session: PtySession): TurnRetry | undefined {
+  const parts: { uuid: string; entry: Entry }[] = []
+  for (const entry of [...(receipts.get(session)?.values() ?? [])].reverse()) {
+    const { receipt } = entry
+    if (receipt?.state !== 'read' || receipt.rejected || receipt.localResponse !== undefined) continue
+    const uuid = entry.recordedUuid ?? receipt.uuid
+    if (!uuid) return undefined
+    parts.unshift({ uuid, entry })
+    if (!receipt.cutIn) break
+  }
+  if (!parts.length) return undefined
+  const draft = parts.length === 1 ? parseNavigationDraft(parts[0]!.entry.original) : undefined
+  return {
+    uuids: parts.map((part) => part.uuid),
+    text: parts.map((part) => part.entry.text).join('\n\n'),
+    ...(draft ? { draft } : {}),
+  }
 }
 
 /** Called after a queue's own action, so its internal lifecycle also settles. */

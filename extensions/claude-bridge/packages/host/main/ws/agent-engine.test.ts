@@ -225,8 +225,16 @@ describe('agent engine on the client connection', () => {
     expect(frames.some((f) => f.type === 'session:change-model' && f.model === 'gpt-6.1-sol')).toBe(false)
   })
 
+  it('ignores a restart before the socket has authenticated a session', () => {
+    const { internal, sent } = manager({ engine: 'claude' })
+    internal.dispatchMessage({ type: 'session:restarted', sessionId: 'early', engine: 'codex' })
+    expect(sent.some((e) => e.channel === 'session-restarted')).toBe(false)
+    expect(internal.getEngine()).toBe('claude')
+  })
+
   it('keeps the shown chat when the joining engine goes on from it, and reloads it otherwise', () => {
     const { internal } = manager({ engine: 'claude' })
+    internal.dispatchMessage({ type: 'session:created', sessionId: 's1', engine: 'claude' })
     const clear = vi.spyOn(internal.history, 'clearJsonlCache')
     internal.dispatchMessage({ type: 'session:restarted', sessionId: 's2', engine: 'codex', historyKept: true })
     expect(clear).not.toHaveBeenCalled()
@@ -236,6 +244,7 @@ describe('agent engine on the client connection', () => {
 
   it('shows the native history fallback notice after a successful switch', () => {
     const { internal, sent } = manager({ engine: 'claude' })
+    internal.dispatchMessage({ type: 'session:created', sessionId: 's1', engine: 'claude' })
     const engineNotice = 'The history is included with your next message.'
     internal.dispatchMessage({
       type: 'session:restarted', sessionId: 's2', engine: 'codex', engineNotice,

@@ -1,4 +1,4 @@
-import type { ContentBlock as ModelBlock } from '@kamin/bridge-contracts/jsonl-types'
+import type { ContentBlock as ModelBlock, JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 
 type AnyKey<U> = U extends unknown ? keyof U : never
 type FieldOf<U, K extends PropertyKey> = U extends unknown ? (K extends keyof U ? U[K] : never) : never
@@ -16,6 +16,8 @@ export type ContentBlock = { type: ModelBlock['type'] } & {
    *  `thinkingDurationMs`), carried onto the block when rows are merged. */
   durationMs?: number
   thinkingExpanded?: boolean
+  /** Claude progress shown as prose. Only summaries carry a visible label. */
+  progressSummary?: boolean
   /** Set by trimHeavyToolResults when a fat tool_result body was truncated
    *  in-memory: the ORIGINAL char count, so the "N chars" label stays honest
    *  even though `content` now holds only a prefix. Absent = untrimmed. */
@@ -39,7 +41,7 @@ export interface JsonlMessage {
   stop_reason?: string | null
 }
 
-export interface JsonlEntryData {
+export interface JsonlEntryData extends Pick<JsonlEntry, 'sentAsFile'> {
   navigation?: import('@kamin/bridge-submissions/navigation').NavigationPanel
   /** Engine supplied by the transcript normalizer or local reply; legacy Claude entries omit it. */
   engine?: string
@@ -58,7 +60,7 @@ export interface JsonlEntryData {
   type: string
   uuid?: string
   /** parentUuid→uuid chain — used by orderEntries to keep a child after its
-   *  parent, and by compute-chain-uuids for the active-branch membership set. */
+   *  parent, and by activeBranchIds for the active-branch membership set. */
   parentUuid?: string
   /** Server reverse-replay ordinal (monotonic per process); fallback
    *  for rows without timestamps/positions. Absent on live streaming stubs. */
@@ -71,6 +73,8 @@ export interface JsonlEntryData {
   content?: string
   subtype?: string
   level?: string
+  /** A turn cut by a server restart: what Retry sends again. */
+  retry?: import('@kamin/bridge-contracts/turn-retry').TurnRetry
   /** For assistant entries */
   model?: string
   usage?: MessageUsage
@@ -101,10 +105,12 @@ export interface JsonlEntryData {
   // pragmatic trade — see refactor plan stage B3.
   isCompactSummary?: boolean
   isMeta?: boolean
-  compactMetadata?: import('@kamin/bridge-client/session/transcript-model').CompactMetadata
+  /** ChatGPT, Antigravity: times (ms) the chat waited for the person since its previous row. */
+  userWaits?: Array<[from: number, to: number]>
+  compactMetadata?: import('@kamin/bridge-client/transcript').CompactMetadata
   interruptedByUser?: boolean
   skippedByUser?: boolean
-  attachment?: import('@kamin/bridge-client/session/transcript-model').EntryAttachment
+  attachment?: import('@kamin/bridge-client/transcript').EntryAttachment
   /** Tool-burst pseudo-entry: collapses N consecutive tool_use turns into
    *  one card. JsonlViewer fills this when grouping. */
   _groupEntries?: JsonlEntryData[]

@@ -74,6 +74,21 @@ it('an ask() survives the first naming of a new conversation and a reconnect to 
   chat.close()
 })
 
+it('does not take replayed answers for a new question in an existing conversation', async () => {
+  const { chat, server } = session()
+  server(conversationId('s1', 'existing'))
+  const answer = chat.ask('question', { id: 'q1' })
+  server({ type: 'session:submission', id: 'q1', state: 'read' })
+  server(activity('s1', true))
+  server(activity('s1', false))
+  server({ type: 'jsonl:status', status: 'watching' })
+  server({ type: 'jsonl:entries', entries: [assistant('past', 'previous answer')] })
+  server({ type: 'jsonl:status', status: 'watching', replayComplete: true })
+  server({ type: 'jsonl:entries', entries: [assistant('now', 'new answer')] })
+  await expect(answer).resolves.toMatchObject({ text: 'new answer' })
+  chat.close()
+})
+
 it('a local answer names the conversation the session is bound to', async () => {
   const { chat, server } = session()
   server(conversationId('s1', 'c1'))

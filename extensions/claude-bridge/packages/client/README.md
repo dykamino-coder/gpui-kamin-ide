@@ -9,8 +9,10 @@ socket through a small transport port.
 
 `session/` also holds the tab's permission and engine policies, and the
 history rules every host and view shares: the display order of transcript rows
-(`order-entries`, by file position, one time scale and parent), the live rows
-kept while a view reads an archive (`pending-history`), the transition a view
+(`order-entries`, by file position, one time scale and parent), the active branch after rewinds
+(`activeBranchIds` returns a UUID set or `null` when the segment cannot be
+filtered), human prompts (`isMainChatUserEntry`), task notices
+(`parseMcpTaskNotification`), the live rows kept while a view reads an archive (`pending-history`), the transition a view
 is in between segments (`range-transitions`), the open question cards a host
 keeps for every page (`question-ledger`) and the bounded index of transcript
 rows that settled a submission (`transcript-claims`). `host/` holds the chat
@@ -31,6 +33,75 @@ their own use `BridgeSession`.
 Inside this repository the package is resolved by name (`@kamin/bridge-client`)
 through tsconfig `paths`, Vite/Vitest aliases and esbuild plugins, from source;
 it is never installed with a `file:` dependency.
+
+### Main chat and agent transcripts
+
+`@kamin/bridge-client/transcript` exposes the same message rules used by the
+chat and server segment index. Apply them to ordered journal records.
+
+```ts
+import { ConversationMessageCounter, conversationRecordKind, isSubagentRecord } from '@kamin/bridge-client/transcript'
+
+const counter = new ConversationMessageCounter()
+for (const row of entries) {
+  if (isSubagentRecord(row)) renderAgentActivity(row)
+  else renderChatRow(conversationRecordKind(row), row)
+  total += counter.add(row)
+}
+```
+
+`conversationRecordKind` distinguishes human, assistant, action, tool, thought,
+task, teammate and system records. Use `conversationText` for reader-facing text
+and `isConversationMessage` for countable prose and prompts. A visible API error
+can be an assistant notice without being an answer. The counter de-duplicates
+replayed rows and split replies. Keep one counter per conversation, save
+`checkpoint()` alongside the running total and restore it with
+`ConversationMessageCounter.resume(keys)`. For one array use
+`countConversationMessages(entries)`.
+
+`onReply` and `ask()` follow the main agent. A top-level `agentId`,
+`subagentId` or `isSidechain` marks a child record. Its transcript remains
+available through history. A nested tool result naming a child does not
+change the parent record's origin.
+
+### Live presentation
+
+`MessageDisplay` from `@kamin/bridge-client/transcript` applies a live
+`jsonl:display` update to a view. Feed `set(tabId, messageId, displayContent)`
+from the browser client's `onMessageDisplay` event, render `project(tabId, row)`,
+and call `clear(tabId)` when discarding a transcript. Keep the original row
+for history and model input. An override can arrive after the original text
+was visible. It is not a redaction mechanism.
+
+## Drafts and attachments
+
+The optional `@kamin/bridge-client/composer` entry works with both the native
+page transport and the workspace browser client. Connect one binding per
+workspace and watch each open tab before editing it.
+
+```ts
+import { connectWorkspaceDrafts } from '@kamin/bridge-client/composer'
+
+const drafts = connectWorkspaceDrafts(workspace, {
+  changed: () => showSaveStatus(drafts.client.status(tabId)),
+  notice: (id, text) => showNotice(id, text),
+})
+const stop = drafts.client.watch(tabId, draft => renderDraft(draft))
+drafts.client.save(tabId, { text: 'Follow up', attachments: [] })
+const original = await drafts.whole(tabId, pendingMessage)
+stop()
+drafts.dispose()
+```
+
+Use a fresh attachments array when its contents change. The client caches
+the manifest by identity and strips previews only for images the host can
+reopen. `draftOf` checks file references and reports missing fields. Upload
+files through the workspace before passing their references to `save`.
+On reconnect the binding reads the current revision. A write with no reply
+is never sent again automatically. For a conflict, `resolve(id, true)` keeps
+local edits and `resolve(id, false)` loads the host copy. For a returned
+submission, `settleReturned(id, true)` prepends the message to current typing.
+`whole` returns undefined if the host cannot recover a truncated message.
 
 ## Installing
 
@@ -116,8 +187,8 @@ after it ends. The rest are HTTP keep-alive connections:
   for at most 600 s by default, and the 2-minute usage refresh reuses it
   before then, so the pool stays at its two connections.
 - Clients on the Windows side of the port forward (podman gateway): 6
-  connections held idle by their callers. The server keeps an idle inbound
-  connection for up to 2 h (`keepAliveTimeout`, `server/src/index.ts`).
+  connections held idle by their callers. These builds kept an idle inbound
+  connection for 2 h; now 11 minutes (`server/src/core/server/http-timeouts.ts`).
 - The workspace host's 2 connections to the server, which it closed after
   about 15 minutes idle.
 
@@ -243,12 +314,54 @@ A chat client that never imports it does not carry it.
 | `deleteConversationOnServer`, `DeletionResult`, `DeletionServer`, `DeletionConnection` | Delete a conversation by the token. A `not-found` answer counts as deleted. A server older than the route also answers 404, and only there is the chat connection used. A confirmed deletion also drops the conversation from the server's statistics (best effort, not awaited). |
 | `exportTranscripts`, `Transcript`, `TranscriptProgress`, `TranscriptSink`, `ExportResult` | Every transcript of the token, in byte ranges into the caller's sink. The size is frozen at the first range. A range that is longer than asked, ends early or shrinks fails that transcript, never the export. |
 
-The third public entry, `@kamin/bridge-client/transcript`, is the transcript wire model: the
+Use `@kamin/bridge-client/protocol` when implementing an adapter. It provides
+`ClientMessage` for typed socket frames, `WIRE` and `agreeWire` for negotiation,
+and the same engine descriptions and permission rules the hosts use. A normal
+chat client can leave negotiation and delivery to `BridgeSession`.
+
+For a workspace adapter, use `ReconnectSchedule`, `RECONNECT_BASE_MS` and
+`SOCKET_OPEN_TIMEOUT_MS` from `/protocol` with the socket port from the root.
+The `/http` entry exports `HttpClient` and `WORKSPACE_ROUTES` for the workspace's
+cookie session and preview. The browser client uses these public entries.
+
+The public entry `@kamin/bridge-client/transcript`, is the transcript wire model: the
+tool name without its MCP server prefix (`stripMcpPrefix`), the
 record and block types (`JsonlEntry`, `ContentBlock` and its kinds, `JsonlStatus`) and the
 pure rule that grows a streaming message by a delta (`appendStreamingText`, `StreamingTextDelta`,
 `STREAM_STUB_TTL_MS`). `@kamin/bridge-contracts` re-exports it (`jsonl-types`,
 `streaming-delta`), so the shared contracts depend on a supported entry of this package, never on
 its internal paths; `scripts/pack.mjs` resolves and runs it from the tarball.
+
+Use `assistantBlocks(record)` when combining replies. It wraps a string
+in a single text block and returns an existing block array unchanged. Treat the
+result as read-only if you still need the original snapshot. For a string,
+`appendStreamingText` accepts only text deltas at block index zero.
+
+To restore agent cards, feed the original ordered records to the index before
+folding assistant messages for display. Keep one index per conversation.
+
+```ts
+import { AgentHistoryIndex, orderEntries, type JsonlEntry } from '@kamin/bridge-client/transcript'
+
+function agentCards(records: readonly JsonlEntry[]) {
+  const agents = new AgentHistoryIndex()
+  for (const row of orderEntries([...records])) agents.add(row)
+  return agents.links()
+}
+```
+
+The same entry provides `lineEngine` and `historyModel` for model labels,
+`TranscriptClaims` to avoid reusing a row for two sends, and `QuestionLedger`
+to restore unanswered cards when a tab reconnects.
+
+A transcript reader can pass the stored records and its own `PendingSubmission[]`
+to `pendingSubmissionRows(records, sends)` from the same entry. It returns
+`PendingSubmissionRow[]` for display. Pass these rows to
+`mergeSubmissionRows(records, pending)` to keep an idle send above its first
+streamed answer and active-turn sends at the end. The projection leaves the
+records and receipts unchanged. Only a delivery receipt can commit a send.
+When matching by text, the queue follows journal order and claims each record
+once. A recorded submission ID takes priority over identical text.
 
 Internal entries, for this repository only and not covered by
 `CLIENT_API_VERSION`: `@kamin/bridge-client/host` (everything above plus the

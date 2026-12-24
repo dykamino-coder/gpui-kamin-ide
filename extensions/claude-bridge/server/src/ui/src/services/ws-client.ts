@@ -6,20 +6,16 @@ import { WIRE, type WireRefusal } from '@kamin/bridge-contracts/wire-versions'
 import {
   serverHealth,
   healthCheckedAt,
-  serverStats,
+  serverStartedAt,
   isConnected,
   feedWireRefusal,
   terminalSessions,
   ptySessions,
-  cachedAccount,
-  accountCheckedAt,
-  cachedUsage,
   codexAccountEventAt,
   type PtySessionInfo,
 } from '../signals/server'
 import { isCodexAccountEvent } from '../components/dashboard/codex-account-model'
-import { addRequest, updateRequest, addError, seedErrors } from '../signals/requests'
-import type { BridgeEvent, InitData, ExtendedStats, HealthCheck, RequestLogEntry } from '../types'
+import type { BridgeEvent, InitData, HealthCheck } from '../types'
 import { mergeRow, newRow, type SessionRow } from './session-rows'
 
 class DashboardWSClient {
@@ -177,34 +173,18 @@ class DashboardWSClient {
         const d = msg.data as InitData & {
           terminalSessions?: number
           ptySessions?: PtySessionInfo[]
-          account?: unknown
           healthCheckedAt?: number
-          accountCheckedAt?: number
-          usage?: unknown
         }
-        serverStats.value = d.stats
+        serverStartedAt.value = d.stats?.startedAt ?? null
         if (d.health) {
           serverHealth.value = d.health
           healthCheckedAt.value = d.healthCheckedAt ? new Date(d.healthCheckedAt) : new Date()
         }
-        if (d.account) {
-          cachedAccount.value = d.account as any
-        }
-        if (d.accountCheckedAt) {
-          accountCheckedAt.value = new Date(d.accountCheckedAt)
-        }
-        if (d.usage) {
-          cachedUsage.value = d.usage
-        }
-        if (d.stats?.requestLog) seedErrors(d.stats.requestLog)
         if (typeof d.terminalSessions === 'number') terminalSessions.value = d.terminalSessions
         if (d.ptySessions) ptySessions.value = d.ptySessions
         this.onReconnect?.()
         break
       }
-      case 'stats:updated':
-        serverStats.value = msg.data as ExtendedStats
-        break
       case 'health:updated':
         serverHealth.value = msg.data as HealthCheck
         healthCheckedAt.value = new Date()
@@ -218,27 +198,9 @@ class DashboardWSClient {
         engineAccountsEventAt.value++
         break
       case 'account:updated':
-        // The ChatGPT (codex) account shares the event name; it must not
-        // replace the cached Claude account.
-        if (isCodexAccountEvent(msg.data)) {
-          codexAccountEventAt.value = Date.now()
-          break
-        }
-        cachedAccount.value = msg.data as any
-        accountCheckedAt.value = new Date()
+        // The Claude account shares the event name; only the ChatGPT card listens here.
+        if (isCodexAccountEvent(msg.data)) codexAccountEventAt.value = Date.now()
         break
-      case 'usage:updated':
-        cachedUsage.value = msg.data
-        break
-      case 'request:start':
-        addRequest(msg.data as RequestLogEntry)
-        break
-      case 'request:complete': {
-        const e = msg.data as RequestLogEntry
-        updateRequest(e.id, e)
-        if (e.status === 'error') addError(e)
-        break
-      }
       case 'terminal:sessions': {
         const t = msg.data as { count: number }
         terminalSessions.value = t.count

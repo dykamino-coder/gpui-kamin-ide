@@ -13,6 +13,7 @@ export const STREAM_FRAMES: ReadonlySet<string> = new Set([
   'session:activity',
   'streaming:entry',
   'streaming:delta',
+  'jsonl:display',
   'streaming:status',
   'session:model-changed',
   'session:codex-collaboration',
@@ -46,6 +47,7 @@ export function malformedField(frame: Frame): string | undefined {
   switch (frame.type) {
     case 'session:created':
     case 'session:started':
+    case 'session:restarted':
       return text(frame.sessionId) ? undefined : 'sessionId'
     case 'session:conversation-id':
       if (!text(frame.conversationId)) return 'conversationId'
@@ -72,7 +74,7 @@ export function isStreamFrame(frame: Frame): boolean {
 export function admits<M extends { type: string }>(frame: M, gate: AdmissionGate<M>): boolean {
   const msg = frame as unknown as Frame
   if (malformedField(msg) !== undefined) return false
-  if (msg.type === 'session:output' && !gate.authenticated) return false
+  if (!gate.authenticated && (msg.type === 'session:output' || msg.type === 'session:restarted')) return false
   if (isStreamFrame(msg)) {
     const bound = gate.bound ? gate.bound(frame) : gate.authenticated && text(msg.sessionId) && msg.sessionId === gate.sessionId
     if (!bound) return false

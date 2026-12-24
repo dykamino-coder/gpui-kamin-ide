@@ -1,4 +1,5 @@
 import '../packages/test-support/setup.mjs'
+import { hangGuards } from '../packages/test-support/hang-guards.mjs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { bridgeHostDependencies } from './build-packages.mjs'
@@ -25,14 +26,15 @@ export default {
       { find: '@kamin/bridge-elicitation', replacement: path.resolve(dir, '../packages/elicitation-contract/index.ts') },
       { find: '@kamin/bridge-submissions/fixtures', replacement: path.resolve(dir, '../packages/submission-contract/fixtures.ts') },
       { find: '@kamin/bridge-submissions', replacement: path.resolve(dir, '../packages/submission-contract/index.ts') },
-      { find: /^@kamin\/bridge-client\/(host|node|http|transcript)$/, replacement: path.resolve(dir, '../packages/client') + '/$1.ts' },
+      { find: /^@kamin\/bridge-client\/(host|node|http|protocol|composer|transcript)$/, replacement: path.resolve(dir, '../packages/client') + '/$1.ts' },
       { find: /^@kamin\/bridge-client\/(session|host|transport)\/(.+)$/, replacement: path.resolve(dir, '../packages/client') + '/$1/$2' },
       { find: /^@kamin\/bridge-client$/, replacement: path.resolve(dir, '../packages/client/index.ts') },
     ],
   },
   test: {
+    ...hangGuards,
     fsModuleCachePath: `${process.env.HOME}/.vitest-cache`,
-    setupFiles: [fileURLToPath(new URL('../packages/test-support/setup.mjs', import.meta.url))],
+    setupFiles: [fileURLToPath(new URL('../packages/test-support/setup.mjs', import.meta.url)), fileURLToPath(new URL('../packages/test-support/wait-limit.mjs', import.meta.url))],
     // The client library's own suite runs here: this host is its first consumer.
     include: ['build-packages.test.mjs', 'src/**/*.{test,spec}.ts', 'acceptance/**/*.test.ts', '../packages/client/test/**/*.test.ts', '../packages/host/**/*.{test,spec}.ts'],
     exclude: ['node_modules', 'dist', '../packages/host/test/**'],

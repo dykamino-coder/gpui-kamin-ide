@@ -2,9 +2,8 @@
 // Database Lifecycle — DuckDB connection + one-time SQLite migration
 // ============================================================================
 //
-// One Connection per process — DuckDB allows concurrent multi-thread
-// writes within a process via MVCC, so callers share this single
-// connection. All operations are Promise-based (Neo client).
+// A pool of connections shares one DuckDB instance. Opening the pool and
+// running schema migrations count as one operation until every slot is ready.
 //
 // First-boot migration: if proxy.db (SQLite) exists and proxy.duckdb
 // doesn't, attach SQLite read-only and copy every table over. The
@@ -14,8 +13,10 @@
 import { DuckDBInstance, DuckDBConnection } from '@duckdb/node-api'
 import path from 'path'
 import fs from 'fs'
+import { migrateFromSqlite } from './legacy-migration'
 import { initSchema } from './schema'
-import { warnLog, debugLog, infoLog } from '../../logging'
+import { warnLog, debugLog, errorLog, infoLog } from '../../logging'
+import { confirmSwap, putOriginalBack, recoverSwap } from './compaction-files'
 import { insideStatsWrite, trackWriteCall, withStatsWrite } from './write-lock'
 import { duckDbBudget } from './memory-budget'
 import { registeredTimers } from '../../utils/registered-timers'
@@ -94,14 +95,18 @@ function waitDrained(timeoutMs: number): Promise<void> {
  *  this process is open and no other call is executing or can start until it
  *  returns. `fn` receives a raw connection that bypasses the gate. */
 export async function withExclusiveDb<T>(
-  fn: (conn: DuckDBConnection) => Promise<T>,
+  fn: (conn: DuckDBConnection, closePool: () => void) => Promise<T>,
   opts: { drainTimeoutMs?: number } = {},
 ): Promise<T> {
+  return withDrainedPool(async () => fn(await getDbForMaintenance(), () => disconnectPool()), opts.drainTimeoutMs)
+}
+
+function withDrainedPool<T>(fn: () => Promise<T>, timeoutMs = 30_000): Promise<T> {
   return withStatsWrite(async () => {
     beginMaintenance()
     try {
-      await waitDrained(opts.drainTimeoutMs ?? 30_000)
-      return await fn(await getDbForMaintenance())
+      await waitDrained(timeoutMs)
+      return await fn()
     } finally {
       endMaintenance()
     }
@@ -139,11 +144,19 @@ const LEASED = new Set([
 ])
 const handles: DuckDBConnection[] = []
 
-async function ensurePool(): Promise<void> {
-  while (pool.length === 0) {
-    if (!initPromise) initPromise = initDb()
-    await initPromise
+function openPool(): Promise<DuckDBConnection> {
+  if (!initPromise) {
+    inFlight++
+    initPromise = initDb().finally(callDone)
   }
+  return initPromise
+}
+
+async function ensurePool(): Promise<void> {
+  while (maintenanceGate) await maintenanceGate
+  // A handle is stable across closes. Do not reopen a pool that shutdown
+  // just drained while this acquisition was waiting for the initial schema.
+  if (!pool.length) await openPool()
 }
 
 // Statements that write. Every one of them runs as (or inside) a turn of the
@@ -160,8 +173,9 @@ async function leasedCall(index: number, method: string, args: unknown[]): Promi
   if (!insideStatsWrite() && isWriteSql(args[0])) {
     return withStatsWrite(() => leasedCall(index, method, args), { label: String(args[0]).trim().slice(0, 40) })
   }
-  while (maintenanceGate) await maintenanceGate
-  await ensurePool()
+  // Admission and incrementing inFlight must be in the same synchronous
+  // turn. An unconditional await here would let maintenance slip between them.
+  while (maintenanceGate || !pool.length) await (maintenanceGate ?? openPool())
   const conn = pool[index % pool.length] as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>
   inFlight++
   const untrack = trackWriteCall(conn as unknown as { interrupt(): void })
@@ -202,26 +216,16 @@ function handle(index: number): DuckDBConnection {
  *  concurrently which DuckDB serialises and may error). Always call
  *  getDb() inside each parallel branch. */
 export async function getDb(): Promise<DuckDBConnection> {
-  while (maintenanceGate) await maintenanceGate
   await ensurePool()
   // The last slot is reserved for background rollup work (getDbBackground).
-  return handle(nextConn++ % (pool.length - 1))
+  return handle(nextConn++ % (POOL_SIZE - 1))
 }
 
 /** The reserved slot for long background statements (stats rollup build and
  *  drains): request readers on getDb() never queue behind them. */
 export async function getDbBackground(): Promise<DuckDBConnection> {
-  while (maintenanceGate) await maintenanceGate
   await ensurePool()
   return handle(POOL_SIZE - 1)
-}
-
-/** Synchronous accessor — only valid AFTER `await initStatsDb()` has
- *  resolved at server boot. Returns the FIRST pool connection. Used by
- *  hot paths that can't be made async (none currently). */
-export function getDbSync(): DuckDBConnection {
-  if (pool.length === 0) throw new Error('DuckDB not initialized — call await initStatsDb() at boot')
-  return handle(0)
 }
 
 /** Eager initializer — call once during server startup. */
@@ -234,11 +238,7 @@ export async function initStatsDb(): Promise<DuckDBConnection> {
  *  (that would await its own gate → deadlock). This bypasses the gate and
  *  (re-)inits the pool if needed. Do NOT use anywhere else. */
 export async function getDbForMaintenance(): Promise<DuckDBConnection> {
-  if (pool.length === 0) {
-    if (!initPromise) initPromise = initDb()
-    await initPromise
-  }
-  return pool[0]!
+  return pool[0] ?? openPool()
 }
 
 /** Get a SPECIFIC pool connection by index (0..POOL_SIZE-1). Used by
@@ -246,175 +246,74 @@ export async function getDbForMaintenance(): Promise<DuckDBConnection> {
  *  to avoid issuing concurrent queries against the same DuckDB conn —
  *  which DuckDB serialises and can error. Index is taken mod pool size. */
 export async function getDbByIndex(idx: number): Promise<DuckDBConnection> {
-  while (maintenanceGate) await maintenanceGate
   await ensurePool()
   return handle(idx)
 }
 
-/** Pool size — exposed so worker counts can size themselves. */
-export function getDbPoolSize(): number {
-  return pool.length || POOL_SIZE
+async function initDb(): Promise<DuckDBConnection> {
+  try {
+    return await openDb()
+  } catch (error) {
+    if (!putOriginalBack(DUCKDB_PATH)) throw error
+    errorLog('[db-maint] the compacted database did not open; the original is back', { error: String(error) })
+    return openDb()
+  }
 }
 
-async function initDb(): Promise<DuckDBConnection> {
-  fs.mkdirSync(DATA_DIR, { recursive: true })
-
-  // Recover from a compaction interrupted by a crash BEFORE opening the pool
-  // (may rename proxy.duckdb.next/.old back into place). Lazy import avoids a
-  // cycle: maintenance imports lifecycle.
+async function openDb(): Promise<DuckDBConnection> {
+  const pending: DuckDBConnection[] = []
   try {
-    const { recoverFromInterruptedCompaction } = await import('./maintenance')
-    recoverFromInterruptedCompaction()
-  } catch (err) {
-    warnLog('[db-maint] boot recovery skipped', { error: String(err) })
+    await prepareDb(pending)
+    pool.push(...pending)
+    return pool[0]!
+  } catch (error) {
+    disconnectPool(pending)
+    throw error
   }
+}
+
+async function prepareDb(pending: DuckDBConnection[]): Promise<void> {
+  fs.mkdirSync(DATA_DIR, { recursive: true })
+  recoverSwap(DUCKDB_PATH)
 
   // One-time migration: SQLite → DuckDB.
   if (fs.existsSync(SQLITE_PATH) && fs.statSync(SQLITE_PATH).size > 0 && !fs.existsSync(DUCKDB_PATH)) {
     debugLog('Migrating SQLite stats DB to DuckDB...', { sqlite: SQLITE_PATH, duckdb: DUCKDB_PATH })
-    await migrateFromSqlite()
+    await migrateFromSqlite(SQLITE_PATH, SQLITE_BACKUP_PATH, DUCKDB_PATH)
   }
 
-  // Single instance, multiple connections off it. We use `create` (not
-  // `fromCache`) because compaction closes the instance and swaps the file
-  // at this same path — a cached handle would come back closed/stale. We're
-  // single-process and closeDb() fully drains the previous instance before a
-  // reopen, so a fresh create never races a second live handle.
+  // `create`, not `fromCache`: compaction swaps the file at this path, and
+  // closeDb() drains the previous instance before a reopen.
   // Explicit budget: DuckDB's defaults (80% of RAM, one thread per core)
   // ignore the V8 heap, Buffers and the CLI children sharing this process.
   const budget = duckDbBudget()
-  instance = await DuckDBInstance.create(DUCKDB_PATH, { memory_limit: budget.memory_limit, threads: budget.threads })
+  instance = await DuckDBInstance.create(DUCKDB_PATH, { ...budget })
   infoLog('DuckDB resource budget', { ...budget })
   for (let i = 0; i < POOL_SIZE; i++) {
-    pool.push(await instance.connect())
+    pending.push(await instance.connect())
   }
   // Schema migrations run on conn[0] only — the changes are visible to
   // every connection sharing the same DB file via DuckDB's catalog.
-  await initSchema(pool[0]!)
+  await initSchema(pending[0]!)
+  await confirmSwap(pending[0]!, DUCKDB_PATH)
   debugLog('DuckDB pool initialized', { size: POOL_SIZE, path: DUCKDB_PATH })
-  return pool[0]!
 }
 
-/** Open SQLite with DuckDB's `sqlite_scanner` and copy every user table
- *  into a fresh DuckDB file. On any failure: delete the partial DuckDB
- *  file and re-throw — boot will retry on next start, no data lost. */
-async function migrateFromSqlite(): Promise<void> {
-  let inst: DuckDBInstance | null = null
-  let conn: DuckDBConnection | null = null
-  try {
-    inst = await DuckDBInstance.create(DUCKDB_PATH)
-    conn = await inst.connect()
-    // Run schema FIRST so all DuckDB tables exist with their proper
-    // PRIMARY KEY / UNIQUE constraints. We then INSERT data from the
-    // attached SQLite — `CREATE TABLE x AS SELECT * FROM legacy.x`
-    // does NOT preserve constraints (DuckDB strips PK/UNIQUE from
-    // CTAS), which would later break `INSERT … ON CONFLICT (col)`
-    // queries that reference the PK.
-    await initSchema(conn)
-    await conn.run(`INSTALL sqlite`)
-    await conn.run(`LOAD sqlite`)
-    await conn.run(`ATTACH '${SQLITE_PATH.replace(/'/g, "''")}' AS legacy (TYPE SQLITE, READ_ONLY)`)
-    // Discover SQLite tables (only those that also exist in DuckDB
-    // post-initSchema — legacy/dropped tables are skipped).
-    const sqliteRows = (
-      await conn.runAndReadAll(
-        `SELECT table_name AS name FROM information_schema.tables
-       WHERE table_catalog = 'legacy' AND table_schema = 'main'`,
-      )
-    ).getRowObjects()
-    const sqliteTables = sqliteRows.map((r) => String((r as any).name))
-    const duckRows = (
-      await conn.runAndReadAll(
-        `SELECT table_name AS name FROM information_schema.tables
-       WHERE table_catalog = current_catalog() AND table_schema = 'main'`,
-      )
-    ).getRowObjects()
-    const duckTables = new Set(duckRows.map((r) => String((r as any).name)))
-
-    for (const t of sqliteTables) {
-      if (!duckTables.has(t)) {
-        debugLog(`skip table "${t}" — not in current DuckDB schema (legacy/dropped)`)
-        continue
-      }
-      // Match column lists — INSERT only the columns DuckDB knows about.
-      const duckColsRows = (
-        await conn.runAndReadAll(
-          `SELECT column_name FROM information_schema.columns
-         WHERE table_catalog = current_catalog() AND table_schema = 'main' AND table_name = ?`,
-          [t],
-        )
-      ).getRowObjects()
-      const duckCols = duckColsRows.map((r) => String((r as any).column_name))
-      const sqliteColsRows = (
-        await conn.runAndReadAll(
-          `SELECT column_name FROM information_schema.columns
-         WHERE table_catalog = 'legacy' AND table_schema = 'main' AND table_name = ?`,
-          [t],
-        )
-      ).getRowObjects()
-      const sqliteCols = new Set(sqliteColsRows.map((r) => String((r as any).column_name)))
-      const sharedCols = duckCols.filter((c) => sqliteCols.has(c))
-      if (sharedCols.length === 0) {
-        debugLog(`skip "${t}" — no common columns with legacy`)
-        continue
-      }
-      const colList = sharedCols.map((c) => `"${c}"`).join(', ')
-      // ON CONFLICT DO NOTHING — initSchema may have seeded sentinel
-      // rows (e.g. `settings.session_meta_v1_seeded`); legacy SQLite
-      // may have its own row for the same key. Skip duplicates.
-      await conn.run(`INSERT OR IGNORE INTO "${t}" (${colList}) SELECT ${colList} FROM legacy."${t}"`)
-      const cReader = await conn.runAndReadAll(`SELECT COUNT(*) AS n FROM "${t}"`)
-      const n = (cReader.getRowObjects()[0] as any).n
-      debugLog(`migrated table "${t}"`, { rows: Number(n), cols: sharedCols.length })
-    }
-    await conn.run(`DETACH legacy`)
-    // initSchema seeded the empty target before the legacy rows were copied.
-    // Let the normal reopen backfill owners from those imported sessions.
-    await conn.run("DELETE FROM settings WHERE key = 'session_owners_v1'")
-    fs.renameSync(SQLITE_PATH, SQLITE_BACKUP_PATH)
-    debugLog('SQLite → DuckDB migration complete; SQLite renamed to .pre-duckdb-backup')
-  } catch (err) {
-    warnLog('SQLite → DuckDB migration FAILED, rolling back', { error: String(err) })
-    try {
-      conn?.disconnectSync?.()
-    } catch (error) {
-      warnLog('stats: migration disconnect failed', { error: String(error) })
-    }
-    try {
-      inst?.closeSync?.()
-    } catch (error) {
-      warnLog('stats: migration instance close failed', { error: String(error) })
-    }
-    try {
-      fs.rmSync(DUCKDB_PATH, { force: true })
-    } catch (error) {
-      warnLog('stats: migration cleanup failed', { error: String(error) })
-    }
-    throw err
-  } finally {
-    try {
-      conn?.disconnectSync?.()
-    } catch (error) {
-      warnLog('stats: migration final disconnect failed', { error: String(error) })
-    }
-    try {
-      inst?.closeSync?.()
-    } catch (error) {
-      warnLog('stats: migration final close failed', { error: String(error) })
-    }
-  }
+/** Shutdown shares the writer and drain barrier with compaction. An unused
+ * pool must stay closed, so do not acquire a connection just to close it. */
+export function closeDb(): Promise<void> {
+  return withDrainedPool(async () => disconnectPool())
 }
 
-export async function closeDb(): Promise<void> {
-  // Drain pool: close every connection first, then the instance.
-  for (const c of pool) {
+function disconnectPool(connections = pool): void {
+  for (const c of connections) {
     try {
       c.disconnectSync?.()
     } catch (error) {
       warnLog('stats: pool disconnect failed', { error: String(error) })
     }
   }
-  pool.length = 0
+  connections.length = 0
   try {
     instance?.closeSync?.()
   } catch (error) {

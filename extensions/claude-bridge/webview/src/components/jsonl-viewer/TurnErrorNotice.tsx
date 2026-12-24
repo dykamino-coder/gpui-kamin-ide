@@ -2,7 +2,9 @@ import type { JSX } from 'preact'
 import { turnEndNotice, type TurnEndAction } from '@kamin/bridge-contracts/turn-end-notice'
 import type { JsonlEntryData } from '../../types/jsonl'
 import { useBridge } from '../../hooks/useBridge'
+import { chatMovedOn, offeredRetry, retryTurn } from '../../lib/turn-retry'
 import { dashboardUrl } from '../../signals/agent'
+import { activeTabId } from '../../signals/tabs'
 import { modelMenuRequest } from '../../signals/ui'
 import { JsonlTimestamp } from './JsonlTimestamp'
 import './turn-error.css'
@@ -30,6 +32,8 @@ export function TurnErrorNotice({ entry, text }: { entry: JsonlEntryData; text: 
   const kind = notice?.kind
   const limit = kind === 'rate_limit'
   const action = notice?.action ?? 'retry'
+  const tabId = activeTabId.value
+  const retry = action === 'retry' ? offeredRetry(tabId, entry) : null
   function act(): void {
     if (action === 'switch-model') modelMenuRequest.value = { at: Date.now() }
     else if (action === 'sign-in')
@@ -44,8 +48,11 @@ export function TurnErrorNotice({ entry, text }: { entry: JsonlEntryData; text: 
         {limit && <span class="turn-error-title">Usage limit</span>}
         <span class="turn-error-text">{notice?.text || text}</span>
         {notice?.resets && <span class="turn-error-reset">{resetText(notice.resets)}</span>}
-        {action === 'retry'
-          ? <span class="turn-error-next">{ACTION_LABEL.retry}</span>
+        {tabId && retry
+          ? <button type="button" class="turn-error-action" onClick={() => retryTurn(bridge, tabId, entry)}
+              title="Send the message again. Commands this turn already ran may run a second time.">Retry</button>
+          : action === 'retry'
+          ? !chatMovedOn(tabId, entry) && <span class="turn-error-next">{ACTION_LABEL.retry}</span>
           : <button type="button" class="turn-error-action" onClick={act}>{ACTION_LABEL[action]}</button>}
       </span>
       {entry.timestamp && <JsonlTimestamp timestamp={entry.timestamp} />}

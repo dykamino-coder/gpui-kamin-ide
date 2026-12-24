@@ -23,6 +23,8 @@ export interface PostHookRun {
   outcome: 'success' | 'error' | 'timeout' | 'cancelled'
   exitCode: number
   durationMs: number
+  /** The hook ended normally, but its answer could not be read. */
+  invalid?: true
 }
 
 export interface SessionInputFrame {
@@ -49,6 +51,11 @@ export interface SessionDrawnFrame {
   total: number
 }
 
+/** A page draws this console and lacks what it printed before (answered by a `session:output` with `screen`). */
+export interface SessionConsoleRequestFrame {
+  type: 'session:console-request'
+}
+
 /** Client explicitly ends the session (Disconnect button / tab close). Unlike a
  *  bare socket drop, which only detaches the session for a grace window, this
  *  destroys it; `handoff` passes it to another client first. */
@@ -69,6 +76,13 @@ export interface SessionResumeFrame {
   codexHookProtocol?: 1
   /** Missing transcript returns session:resume-not-found without spawning. */
   noSpawnOnNotFound?: boolean
+  /** Join the running session only; when none runs, answer session:not-running. */
+  attachOnly?: boolean
+  /** Opened only to be read: show the history and start no engine before the first act.
+   *  An older server ignores it and starts the chat. */
+  startAsleep?: boolean
+  /** With attachOnly or startAsleep: the owner of this chat's tool tasks. An unfinished one starts the session. */
+  taskOwner?: string | undefined
   token: string
   conversationId: string
   cwd?: string
@@ -175,6 +189,7 @@ export type ClientMessage =
   | SessionInterruptFrame
   | SessionResizeFrame
   | SessionDrawnFrame
+  | SessionConsoleRequestFrame
   | SessionConfigReadyFrame
   | SessionChangeEffortFrame
   | SessionChangeModelFrame

@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { readHandoff, type HandoffSource } from './handoff'
 import {
   copyDigest,
@@ -111,6 +111,24 @@ describe('conversation digest', { timeout: 30_000 }, () => {
     expect(handoff?.text).toContain('end after restart')
   })
 
+  it('uses cached history even with an ordinary upload directory', async () => {
+    fs.mkdirSync(path.join(dir, '.bridge-uploads'))
+    fs.writeFileSync(file, lines(entries(200)))
+    const expected = await handoffFromLog(file, source)
+    resetDigestsForTests()
+    expect((await digestOf(file))?.handoff.hasMessageFile).toBe(false)
+    const handle = await fs.promises.open(file, 'r')
+    const read = vi.spyOn(handle, 'read')
+    const spy = vi.spyOn(fs.promises, 'open').mockResolvedValueOnce(handle)
+    try {
+      expect(await handoffFromLog(file, { ...source, messageFileRoots: [dir] })).toEqual(expected)
+      expect(read).not.toHaveBeenCalled()
+    } finally {
+      spy.mockRestore()
+      await handle.close()
+    }
+  })
+
   it('a restart reads only the lines after the last checkpoint', async () => {
     fs.writeFileSync(file, lines(entries(2000)))
     await digestOf(file)
@@ -200,6 +218,18 @@ describe('conversation digest', { timeout: 30_000 }, () => {
     expect(hours.reduce((n, h) => n + h.bytes, 0)).toBe(fs.statSync(file).size)
     expect(hours.reduce((n, h) => n + h.turns, 0)).toBe(d.handoff.total)
     expect(new Set(hours.map((h) => h.hour)).size).toBe(hours.length)
+  })
+
+  it('keeps an hour whole when a long call that began before it ends after others', async () => {
+    const at = (time: string, n: number) => ({
+      type: 'user',
+      uuid: `u-${n}`,
+      timestamp: `2026-12-01T${time}Z`,
+      message: { content: 'x' },
+    })
+    fs.writeFileSync(file, lines([at('10:59:58', 0), at('11:00:01', 1), at('10:59:59', 2), at('11:20:00', 3)]))
+    const d = (await digestOf(file))!
+    expect([...d.periods, d.period!].map((p) => p.hour)).toEqual(['2026-12-01T10', '2026-12-01T11'])
   })
 
   it('the note points at the line the verbatim history starts on', async () => {

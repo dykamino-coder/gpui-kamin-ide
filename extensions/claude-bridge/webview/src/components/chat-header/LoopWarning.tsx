@@ -6,7 +6,7 @@ import { archivedViewTs } from '../../signals/jsonl'
 import { activeSegmentTsByTab } from '../../signals/compact-segments'
 import { tabWaiting, tabActivity } from '../../signals/ui'
 import { tabs } from '../../signals/tabs'
-import { activeWidgets } from '../../signals/widgets'
+import { hasPendingQuestion } from '../../signals/widgets'
 import { loopSignal } from '../../utils/loop-observation'
 import styles from './LoopWarning.module.css'
 
@@ -27,9 +27,7 @@ export function LiveLoopWarning({ bridge, tabId }: Pick<Props, 'bridge' | 'tabId
 export function LoopWarning({ bridge, tabId, connected, working }: Props) {
   const [dismissed, setDismissed] = useState<ReadonlySet<string>>(() => new Set())
   const observation = loopObservations.value.get(tabId)
-  const waiting =
-    tabWaiting.value.get(tabId) ||
-    activeWidgets.value.some((w) => !w.resolved && (!w.data?.tabId || w.data.tabId === tabId))
+  const waiting = tabWaiting.value.get(tabId) || hasPendingQuestion(tabId)
   const live =
     connected &&
     working &&

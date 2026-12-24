@@ -38,7 +38,12 @@ async function upload(files: Record<string, string>, project?: string) {
     if (!transaction.unchanged)
       for (const [name, value] of Object.entries(files)) fs.writeFileSync(path.join(transaction.directory, name), value)
     const changed = await transaction.commit()
-    return { changed, unchanged: transaction.unchanged, errors: transaction.configurationErrors }
+    return {
+      changed,
+      unchanged: transaction.unchanged,
+      errors: transaction.configurationErrors,
+      revision: transaction.revision,
+    }
   } finally {
     transaction.dispose()
   }
@@ -68,6 +73,20 @@ describe('repeated settings synchronisation', () => {
     const project = await upload({ 'settings.json': '/a', '_projectPath.txt': '/a' }, '/a')
     expect(project.unchanged).toBe(true)
     expect(spent()).toEqual({ reads: 0, copies: 0 })
+  })
+
+  it('shares the merged identity across routes and invalidates either changed source', async () => {
+    const project = { '_projectPath.txt': '/a', 'settings.json': 'one' }
+    const user = { 'CLAUDE.md': 'first' }
+    await upload(user)
+    const first = (await upload(project, '/a')).revision('/a')
+    expect(first).toBeDefined()
+    const repeated = await upload(user)
+    expect(repeated.revision('/a')).toBe(first)
+    expect(repeated.revision('/missing')).toBeUndefined()
+    const second = (await upload({ ...project, 'settings.json': 'two' }, '/a')).revision('/a')
+    expect(second).not.toBe(first)
+    expect((await upload({ 'CLAUDE.md': 'second' })).revision('/a')).not.toBe(second)
   })
 
   it('takes the full way for another upload and for a tree changed on disk since', async () => {

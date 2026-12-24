@@ -26,6 +26,7 @@ impl Modal {
     pub(crate) fn default_button(&self) -> &'static str {
         match self.action {
             ModalAction::QuitWithoutSaving
+            | ModalAction::DiscardAndQuit
             | ModalAction::DiscardEditorTabs(_)
             | ModalAction::OverwriteEditor { .. } => "modal-cancel",
             _ => "modal-confirm",
@@ -39,6 +40,8 @@ pub enum ModalAction {
     /// Демо-модалка Design-панели — подтверждение без побочных эффектов.
     Noop,
     QuitWithoutSaving,
+    /// Выйти, отбросив несохранённые правки редактора.
+    DiscardAndQuit,
     /// Снести старый Electron-Bridge (реимпорт сессий → uninstall).
     RemoveLegacyBridge,
     DiscardEditorTabs(std::sync::Arc<[(gpui::EntityId, u64)]>),
@@ -68,7 +71,11 @@ pub enum ModalAction {
     RenamePreset {
         old: String,
     },
+    DeletePreset(String),
+    /// Записать текущую раскладку поверх сохранённой.
+    OverwritePreset(String),
     /// Удалить НЕСКОЛЬКО путей (мультиселект дерева) — все в корзину.
+    UninstallExtension(String),
     DeleteFsMany {
         paths: Vec<String>,
     },

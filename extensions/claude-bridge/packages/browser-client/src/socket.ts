@@ -3,12 +3,17 @@ import {
   type SessionSocket,
   type SocketListener,
   type WebSocketLike,
-} from '@kamin/bridge-client/transport/socket'
-import { ReconnectSchedule } from '@kamin/bridge-client/transport/schedule'
-import { SOCKET_OPEN_TIMEOUT_MS } from '@kamin/bridge-client/transport/policy'
+} from '@kamin/bridge-client'
 import { joinParts } from '@kamin/bridge-contracts/message-parts'
 import { MAX_BUFFER, MAX_FRAME } from '@kamin/bridge-contracts/socket-limits'
-import { WIRE, readWireAnswer, readWireRefusal, type WireRefusal } from '@kamin/bridge-client/transport/wire-versions'
+import {
+  ReconnectSchedule,
+  SOCKET_OPEN_TIMEOUT_MS,
+  WIRE,
+  readWireAnswer,
+  readWireRefusal,
+  type WireRefusal,
+} from '@kamin/bridge-client/protocol'
 import { readWorkspaceSync, withFileView } from '@kamin/bridge-contracts/workspace-protocol'
 import type { HostPort } from './host-port'
 export type { HostPort } from './host-port'

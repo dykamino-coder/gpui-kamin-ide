@@ -5,6 +5,8 @@ export {
   hasPromptAttachment,
   normalizePrompt,
   mainPromptText,
+  messageFilePrompt,
+  LONG_MESSAGE_FILE_BYTES,
   isMainTranscriptRow,
   type TranscriptScope,
 } from './prompt-text.js'

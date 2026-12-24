@@ -17,7 +17,7 @@ import { ViewResyncs } from "./view-resyncs"
 import { FolderChanges } from "./folder-change"
 import { DeferredReplies, type InvokeTicket } from "./deferred-replies"
 import { withHumanWait } from './human-interaction'
-import { QUESTION_CHANNELS, type QuestionFrame } from '@kamin/bridge-client/session/question-ledger'
+import { QUESTION_CHANNELS, type QuestionFrame } from '@kamin/bridge-client/transcript'
 import type { BrowserWindow, WebContents } from "@kaminide/host-compat"
 import { ipcMain } from "@kaminide/host-compat"
 import { TabManager } from "./main/tab-manager"
@@ -32,9 +32,10 @@ import type { SubmissionStorage } from "./submission-state"
 import { invokeReply, type DeliveryScope, type HostFrame, type InvokeOutcome } from "@kamin/bridge-contracts/workspace-protocol"
 import { ViewOutbox } from "./view-outbox"
 import { CONSOLE_OUTPUT, ViewFrames } from "./view-frames"
+import { CHAT_ONLY_CHANNELS, CUSTOMIZE_ONLY_CHANNELS, HEAVY_SESSION_CHANNELS, RESYNC_ON_REVEAL_CHANNELS, STREAMING_ONLY_CHANNELS } from "./view-channels"
 import { catchUp } from "./catch-up"
 import { projectForChat } from "@kamin/bridge-contracts/chat-preview"
-import { projectForTools } from "@kamin/bridge-client/session/tools-projection"
+import { projectForTools } from "@kamin/bridge-client/transcript"
 import { bridgeStatePath } from "./main/bridge-state"
 import { registerSkillsAgentsIPC } from "./main/ipc/skills-agents"
 import { registerHooksIPC } from "./main/ipc/hooks"
@@ -49,7 +50,6 @@ import { pluginLspManager, setPluginLspProjectResolver } from "./main/plugin-lsp
 import { resetSyncTimers, syncUserData } from "./main/sync/sync-client"
 import { cancelTabQuestions, disposeUiTools, setupUiTools, planApprovalFor } from "./main/mcp/tools/ui-tools"
 import { setToastRouteHandler } from "./main/notifications/toast-window"
-import { setPermissionStorageDir } from "./main/mcp/permission-manager"
 import { McpServerManager } from "./main/mcp/manager"
 import { probeHostDeclaration, HostToolCatalog, type HostTraits } from "./main/mcp/host-declaration"
 import { setExternalMcpManager } from "./main/mcp/executor"
@@ -89,54 +89,6 @@ export interface InboundMessage {
 /** A webview's panel family. Mirrors the webview-side WebviewRole. */
 export type WebviewRole = "chat" | "tools" | "customize"
 
-/** Per-session firehose channels withheld from customize panels (they render
- *  none of the conversation). Keep in sync with the webview event map — these
- *  are the ones that carry per-entry / per-frame session data. Control events
- *  (mcp-servers-changed, config-ready, toast:route, …) are NOT here; customize
- *  still needs them. */
-const HEAVY_SESSION_CHANNELS = new Set<string>([
-  "jsonl-entries",
-  "jsonl-subagent-entries",
-  "streaming-entry",
-  "streaming-delta",
-  "streaming-status",
-  "pty-output",
-  "pty:data",
-])
-
-/** Live-stream channels the TOOLS panels also don't need: plan/todos read only
- *  finalized jsonl (TaskCreate/TodoWrite), and the agent/console views don't
- *  render the MITM stream. These fire ~30×/s during a response, so cloning them
- *  to the four tools panels was pure relay-flood cost on the host thread — the
- *  same kamin:webview:post saturation the freeze work traced. Mirrors the
- *  client-side `streamingOn = role === 'chat'` gate 1:1. (Customize is already
- *  covered by HEAVY_SESSION_CHANNELS above.) */
-const STREAMING_ONLY_CHANNELS = new Set<string>([
-  "streaming-entry",
-  "streaming-delta",
-  "streaming-status",
-])
-
-/** Channels whose loss behind a hidden view is REPAIRABLE by `resyncActive()`
- *  (re-send tab:switched + replay the cached JSONL). Missing one of these marks
- *  the view stale so its reveal catches it up. HEAVY_SESSION_CHANNELS are
- *  implicitly included — this set is the non-heavy remainder. */
-// The tab list is state too: a view that missed one keeps a stale list and
-// cannot reach a chat it does not know (restart 1.0.165). The catch-up sends it.
-const RESYNC_ON_REVEAL_CHANNELS = new Set<string>(["tab:switched", "tab:list-changed"])
-
-/** Channels only the chat header renders (the commands popover and badge).
- *  The tools and customize panels never show it, and in an idle KaminIDE the
- *  snapshot reached all four open views twice a second. */
-const CHAT_ONLY_CHANNELS = new Set<string>(["commands:snapshot", "commands:output"])
-
-/** Diagnostic streams only the customize sections render: the connector test
- *  log and the Logs section (in KaminIDE their own views; the browser shell
- *  shows them inside its chat page, attached as `shell`). An MCP server writing
- *  to stderr kept them flowing to the chat and tools panels, ahead of a chat's
- *  history, while nothing showed them. */
-const CUSTOMIZE_ONLY_CHANNELS = new Set<string>(["mcp:test-log", "mcp:test-log-cleared", "logs:entry", "logs:cleared"])
-
 /** How an embedder sets up the host. */
 export interface BridgeHostOptions {
   persistConnectionToken?: boolean
@@ -159,7 +111,7 @@ export interface BridgeHostOptions {
 }
 
 export class BridgeHost {
-  // Every Bridge webview view attaches here (chat, the 4 tools panels, the 10
+  // Every Bridge webview view attaches here (chat, the tools panels, the
   // customize sections). Events fan out to all — except the per-session heavy
   // channels, withheld by role (see post()); invoke replies target the origin.
   private readonly webviews = new Set<vscode.Webview>()
@@ -232,6 +184,7 @@ export class BridgeHost {
     const missed = this.loadingViews?.get(view)
     if (missed === undefined) return
     this.loading.delete(view)
+    this.tellFolderChange(view)
     if (missed) catchUp(this, [view], { list: true, switched: true, delivery: true })
   }
   private onResyncNeeded: ((views: vscode.Webview[]) => void) | undefined
@@ -280,7 +233,6 @@ export class BridgeHost {
       ipcMain.on("diag:renderer-sample", (_event, sample: unknown) => listener(sample))
     })
 
-    setPermissionStorageDir(context.globalStorageUri.fsPath)
     this.configStore = new ConfigStore(context.globalStorageUri.fsPath, opts.persistConnectionToken)
     opts.prepareConfig?.(this.configStore)
     this.tabManager = new TabManager(this.sink)
@@ -312,7 +264,10 @@ export class BridgeHost {
     // PTY session as "external tool schemas" and dispatched back through the
     // executor when Claude calls them.
     this.mcpManager = new McpServerManager(this.sink)
-    setExternalMcpManager(this.mcpManager)
+    const chatFolder = (tabId: string) => this.tabManager.getTab(tabId)?.config.cwd
+    setExternalMcpManager(this.mcpManager, chatFolder)
+    this.tabManager.onProjectOpened = cwd => this.mcpManager.addProjectRoot(cwd)
+    this.tabManager.onProjectClosed = cwd => this.mcpManager.removeProjectRoot(cwd)
     setHookEmitConfigStore(this.configStore)
     this.mcpStartup = mcpStartup(async () => {
       if (process.env.KAMIN_DISABLE_EXTERNAL_MCP !== '1') await this.mcpManager.initAll()
@@ -363,6 +318,7 @@ export class BridgeHost {
     }
     registerHooksIPC({ configStore: this.configStore, getProjectPaths })
     registerMcpIPC({
+      config: () => this.configStore.get(),
       getMcpServerManager: () => this.mcpManager,
       openUrlInBrowser: async (url: string) => { if (await vscode.env.openExternal(vscode.Uri.parse(url)) === false) throw new Error('Authorization page was not opened') },
     })
@@ -415,7 +371,7 @@ export class BridgeHost {
     }
     // Plugins + marketplace (install/uninstall/clone/browse). Runtime refresh
     // updates sync metadata, MCP servers and per-session host monitors.
-    const reloadPlugins = registerPluginsIPC({ reloadPluginRuntime })
+    const reloadPlugins = registerPluginsIPC({ reloadPluginRuntime, compatibility: { config: () => this.configStore.get(), servers: () => this.mcpManager?.getServers() ?? [] } })
     this.cancelMarketplaceStartup = registerMarketplaceIPC(() => this.sink, reloadPlugins)
     this.releaseLogs = registerLogsIPC(this.sink)
     registerSyncIPC({
@@ -424,13 +380,13 @@ export class BridgeHost {
     registerCoreIpc(context, this.configStore, this.tabManager)
 
     // Feed external MCP tool schemas into every session at create/auth, and re-register on all authenticated connections when the server set changes.
-    const buildPayload = () => this.mcpManager.getExternalToolSchemas().map(s => ({
+    const buildPayload = (cwd?: string) => this.mcpManager.getExternalToolSchemas(cwd).map(s => ({
       name: s.name, description: s.description, inputSchema: s.inputSchema,
     }))
-    const startReports = () => this.mcpManager.getServers().flatMap(s => (s.enabled && s.start ? [s.start] : []))
-    const sendMcpCatalog = (connection: ConnectionManager): void => {
-      const catalog = this.mcpManager.getExternalContentCatalog()
-      connection.sendRaw({ type: "mcp:register-external-content", ...catalog })
+    // Always, with no tools too: the server tells "no servers" from "a server failed" by `servers` (start-report.ts).
+    const sendMcpCatalog = (connection: ConnectionManager, cwd?: string): void => {
+      connection.sendRaw({ type: "mcp:register-external-tools", tools: buildPayload(cwd), servers: this.mcpManager.getStartReports(cwd) })
+      connection.sendRaw({ type: "mcp:register-external-content", ...this.mcpManager.getExternalContentCatalog(cwd) })
     }
     this.tabManager.hooks.getExternalToolSchemas = buildPayload
     // Declare what this host can execute (registered tools minus the ones with
@@ -449,28 +405,24 @@ export class BridgeHost {
     this.tabManager.hooks.onAuthenticated = (connection) => {
       if (this.disposed) return
       prevOnAuth?.(connection)
+      let cwd: string | undefined
       for (const info of this.tabManager.listTabs()) {
         if (this.tabManager.getConnection(info.id) !== connection) continue
         const tab = this.tabManager.getTab(info.id)
         if (tab) {
+          cwd = tab.config.cwd
           pluginLspManager.activateTab(tab.id)
           void stopMonitorsForTab(tab.id)
           startTabMonitors(tab)
         }
         break
       }
-      // Always, with no tools too: the server tells "no servers" from "a server failed" by `servers` (start-report.ts).
-      connection.sendRaw({ type: "mcp:register-external-tools", tools: buildPayload(), servers: startReports() })
-      sendMcpCatalog(connection)
+      sendMcpCatalog(connection, cwd)
     }
     this.mcpManager.onToolsChanged = () => {
-      const tools = buildPayload()
       for (const tab of this.tabManager.listTabs()) {
         const conn = this.tabManager.getConnection(tab.id)
-        if (conn && conn.getExtendedState().status === "authenticated") {
-          conn.sendRaw({ type: "mcp:register-external-tools", tools, servers: startReports() })
-          sendMcpCatalog(conn)
-        }
+        if (conn?.getExtendedState().status === "authenticated") sendMcpCatalog(conn, chatFolder(tab.id))
       }
     }
 
@@ -575,6 +527,9 @@ export class BridgeHost {
     return scope && 'receipts' in scope ? latest : [...this.openQuestions(), ...latest]
   }
 
+  /** The chats `views` missed console output of since the last catch-up. */
+  takeMissedConsoles(views: readonly vscode.Webview[]): string[] { return this.viewFrames.takeMissed(views) }
+
   /** Every message's delivery state, the latest state of each chat and the
    *  questions still waiting, as frames for a view that lost everything. */
   deliverySnapshot(scope?: DeliveryScope): HostFrame[] {
@@ -603,8 +558,8 @@ export class BridgeHost {
       for (const wv of views) {
         if (!this.webviews.has(wv) || !this.renders(wv, channel)) continue
         if (this.withheldWhileLoading(wv, true)) continue
-        if (this.resync.isHidden(wv)) { this.resync.markStale(wv); continue }
-        this.outbox(wv).box.stream([this.forView(wv, msg)], accepted => this.deliveryResult(wv, true, accepted))
+        if (this.resync.isHidden(wv)) { this.missedBy(wv, msg); continue }
+        this.outbox(wv).box.stream([this.forView(wv, msg)], accepted => this.deliveryResult(wv, true, accepted, msg))
       }
     }
   }
@@ -646,29 +601,49 @@ export class BridgeHost {
     if (visible) void this.flushDeferredReplies(webview)
     // Showing or hiding a view starts its resync bookkeeping over: a panel
     // reported as not responding is tried again when the user shows it.
-    if (this.resync.isHidden(webview) !== !visible) this.resyncRuns?.reset(webview)
+    if (this.resync.isHidden(webview) !== !visible) {
+      const gap = this.resyncRuns?.reset(webview)
+      if (!visible && gap) this.resync.markStale(webview)
+    }
     if (this.resync.setVisible(webview, visible)) this.resyncs.need(webview)
     if (visible) this.tellFolderChange(webview)
   }
 
   /** A view hidden during a folder switch learns of it when it is shown. */
   private tellFolderChange(view: vscode.Webview): void {
+    // FolderChanges remembers the newest switch until both ready and visible.
+    if (this.loadingViews?.has(view)) return
     // Through the view's ordered queue, so it never overtakes a catch-up.
     this.folderChanges.deliver(view, this.resync.isHidden(view), frame => this.sendTo(view, frame))
   }
 
+  // A reveal can overtake a negative acknowledgement from the shell.
+  // One retry per new reveal, never a timer or a second handler execution.
+  private replyReveals?: WeakMap<vscode.Webview, object>
+
   /** Send the invoke replies this view refused while it was hidden, oldest
    *  first. A reply the view still refuses stays held for the next reveal. */
   async flushDeferredReplies(webview: vscode.Webview): Promise<void> {
+    const reveals = this.replyReveals ??= new WeakMap()
+    reveals.set(webview, {})
     for (const ticket of this.deferredReplies.phases(webview)) await this.deliverPhase(webview, ticket)
+    await this.drainReplies(webview)
+  }
+
+  private async drainReplies(webview: vscode.Webview): Promise<void> {
     const pending = this.deferredReplies.take(webview)
     for (let i = 0; i < pending.length; i++) {
       if (!this.deferredReplies.isCurrent(webview, pending[i].ticket)) continue
       let accepted = false
+      const reveal = this.replyReveals?.get(webview)
       try { accepted = await this.sendTo(webview, pending[i].frame) } catch { /* view gone: nothing to keep */ }
       pending[i].flushed(accepted)
       if (!this.deferredReplies.isCurrent(webview, pending[i].ticket)) continue
       if (!accepted) {
+        if (this.replyReveals?.get(webview) !== reveal) {
+          i--
+          continue
+        }
         // `i` was refused again (hidden once more): keep it and the rest.
         this.deferredReplies.restore(webview, pending.slice(i))
         return
@@ -681,11 +656,12 @@ export class BridgeHost {
     if (ticket.deliveringPhase) return ticket.deliveringPhase
     ticket.deliveringPhase = (async () => {
       while (ticket.phase && this.deferredReplies.isCurrent(view, ticket)) {
+        const reveal = this.replyReveals?.get(view)
         const phase = ticket.phase
         let accepted = false
         try { accepted = await this.sendTo(view, phase) } catch { /* retain until the next delivery */ }
-        if (!accepted) return
-        if (ticket.phase === phase) ticket.phase = undefined
+        if (!accepted && this.replyReveals?.get(view) === reveal) return
+        if (accepted && ticket.phase === phase) ticket.phase = undefined
       }
     })()
     try { await ticket.deliveringPhase } finally { ticket.deliveringPhase = undefined }
@@ -751,13 +727,24 @@ export class BridgeHost {
     this.onResyncStalled = fn
   }
 
-  private deliveryResult(view: vscode.Webview, resyncable: boolean, accepted: boolean): void {
+  /** An old warning may still be on screen after the panel recovered. */
+  isResyncStalled(view: vscode.Webview): boolean {
+    return this.resyncRuns?.stalled(view) === true
+  }
+
+  /** A resyncable frame did not reach `view`: its next reveal catches it up. */
+  private missedBy(view: vscode.Webview, frame: Record<string, unknown>): void {
+    this.viewFrames.miss(view, frame)
+    this.resync.markStale(view)
+  }
+
+  private deliveryResult(view: vscode.Webview, resyncable: boolean, accepted: boolean, frame: Record<string, unknown>): void {
     if (!this.webviews.has(view)) return
     if (accepted) { this.deliveryFailures?.delete(view); return }
     this.viewFrames.forget(view)
     if (!resyncable) { transportLog.warn('[bridge] one-shot webview delivery refused'); return }
     (this.deliveryFailures ??= new Set()).add(view)
-    this.resync.markStale(view)
+    this.missedBy(view, frame)
     // The view missed output: it draws nothing a CLI could wait for until it
     // reports again.
     this.tabManager.forgetTerminalView(view)
@@ -772,20 +759,26 @@ export class BridgeHost {
   /** One resync of `views`: `produce` sends its frames through the given sink
    *  (synchronously, as catchUp does). Each view's frames are judged together. */
   runResync(views: vscode.Webview[], produce: (send: (channel: string, ...args: unknown[]) => void) => void): void {
-    for (const view of views) this.viewFrames.forget(view)
-    const runs = new Map(views.map(view => [view, this.resyncs.begin(view)] as const))
+    // SessionsBridge batches requests for 300 ms. A hide, reload or detach
+    // can cancel the last request before that timer fires.
+    const active = views.filter(view => this.webviews.has(view) && this.resyncs.requested(view))
+    if (!active.length) return
+    for (const view of active) this.viewFrames.forget(view)
+    const runs = new Map(active.map(view => [view, this.resyncs.begin(view)] as const))
     try {
       produce((channel, ...args) => {
         const msg = { kind: "event", channel, args } as HostFrame
         for (const [wv, run] of runs) {
           if (!this.webviews.has(wv) || !this.renders(wv, channel)) continue
           if (this.withheldWhileLoading(wv, true)) continue
-          if (this.resync.isHidden(wv)) { this.resync.markStale(wv); continue }
+          if (this.resync.isHidden(wv)) { this.missedBy(wv, msg); continue }
           run.sent()
           this.outbox(wv).box.stream([this.forView(wv, msg)], accepted => {
+            if (!accepted) this.viewFrames.miss(wv, msg)
+            if (!run.current()) return
             if (!accepted) this.tabManager.forgetTerminalView(wv)
             run.settled(accepted)
-          })
+          }, run.current)
         }
       })
     } finally {
@@ -960,13 +953,13 @@ export class BridgeHost {
       // as stale-making — a dropped one-shot (toast, dialog) isn't recoverable
       // by resync and must not latch a full replay on every later reveal.
       if (this.resync.isHidden(wv)) {
-        if (resyncable) this.resync.markStale(wv)
+        if (resyncable) this.missedBy(wv, msg)
         continue
       }
       if (args && !this.viewFrames.admit(wv, channel, args)) continue
       void this.sendTo(wv, this.forView(wv, msg)).then(
-        accepted => this.deliveryResult(wv, resyncable, accepted),
-        () => this.deliveryResult(wv, resyncable, false),
+        accepted => this.deliveryResult(wv, resyncable, accepted, msg),
+        () => this.deliveryResult(wv, resyncable, false, msg),
       )
     }
   }
@@ -1040,11 +1033,15 @@ export class BridgeHost {
       const reply = async (frame: InvokeOutcome): Promise<void> => {
         if (!this.deferredReplies.isCurrent(source, ticket)) return
         const full = invokeReply(msg, frame)
+        const reveal = this.replyReveals?.get(source)
         const outcome = await trace.reply(() => this.sendTo(source, full))
         // Refused by a hidden view: the requesting page is alive and waits for
         // this answer, so hold it until the view is shown (see DeferredReplies).
-        if (outcome === "refused") this.deferredReplies.defer(source, { ticket, frame: full, flushed: trace.deferred() })
-        else this.deferredReplies.release(source, ticket)
+        if (outcome === "refused") {
+          this.deferredReplies.defer(source, { ticket, frame: full, flushed: trace.deferred() })
+          if (this.replyReveals?.get(source) !== reveal && this.deferredReplies.isCurrent(source, ticket))
+            await this.drainReplies(source)
+        } else this.deferredReplies.release(source, ticket)
       }
       if (!ipcMain.hasHandler(msg.channel)) {
         trace.handler('unregistered')

@@ -112,15 +112,18 @@ export function configPendingOpening(options: {
    *  session's watcher continues from are written into it before the start. */
   config: SessionConfig
   requestedId: string
-  configReady: Promise<ConfigResult | undefined>
-  onPlaced(placement: SessionPlacement): void
-}): SessionOpening & { stop(): void } {
+  /** The chat stays asleep after this: its segment index is sent here, not by a session. */
+  asleep?: boolean
+  /** Asked at the start; absent: the config already has the upload's result. */
+  configReady?: () => Promise<ConfigResult | undefined>
+  onPlaced?(placement: SessionPlacement): void
+}): SessionOpening & { stop(): void; reader(): HistoryPreview['reader'] } {
   const { ws, config } = options
   const clientHistory = config.history
   let preview: HistoryPreview | undefined
   return {
     placed(placement) {
-      options.onPlaced(placement)
+      options.onPlaced?.(placement)
       sendToClient(ws, {
         type: 'session:created',
         ...SESSION_PROTOCOLS,
@@ -148,14 +151,18 @@ export function configPendingOpening(options: {
         engine: placement.engine,
         conversation: placement.conversation,
         transcript: placement.transcript,
+        settingsDir: placement.settingsDir,
         history: clientHistory,
+        index: options.asleep,
       })
     },
     async ready() {
-      const result = await options.configReady
-      if (!result) throw new Error('Workspace configuration did not arrive before startup ended')
-      config.hookSyncFailed = result.hookSyncFailed
-      config.codexHookProtocol = result.codexHookProtocol
+      if (options.configReady) {
+        const result = await options.configReady()
+        if (!result) throw new Error('Workspace configuration did not arrive before startup ended')
+        config.hookSyncFailed = result.hookSyncFailed
+        config.codexHookProtocol = result.codexHookProtocol
+      }
       if (!preview) return
       let timer: ReturnType<typeof setTimeout> | undefined
       await Promise.race([preview.done, new Promise<void>((resolve) => (timer = setTimeout(resolve, PREVIEW_WAIT_MS)))])
@@ -169,5 +176,6 @@ export function configPendingOpening(options: {
     stop() {
       preview?.stop()
     },
+    reader: () => preview?.reader,
   }
 }

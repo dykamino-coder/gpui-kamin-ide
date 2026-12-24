@@ -10,15 +10,17 @@ import path from 'path'
 import { debugLog, warnLog } from '../logging'
 import { SESSIONS_BASE } from './session-paths'
 import { archiveTranscript, readArchiveMeta, restoreArchivedTranscript } from './transcript-archive'
+import { convertDataUrlImages } from './claude-log-images'
 import { NO_REPAIR, repairJsonlTail, type JsonlRepairStats } from './jsonl-repair'
 import { transcriptEngine } from './transcript-engine'
 import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
 import { projectOwner, type ProjectOwner } from '../conversation/project-owner'
-import { MANIFEST_FILE } from '../conversation/manifest'
+import { isConversationDir } from '../conversation/manifest'
 import {
   computeProjectSlug,
   projectsDir as cliProjectsDir,
   slugDirOf,
+  transcriptIdOf,
   transcriptPathOf,
 } from '../conversation/native-paths'
 
@@ -83,7 +85,7 @@ async function locateSettingsDir(
       // A multi-engine conversation's log is Bridge's own (conversation/
       // unified-log.ts): no CLI resumes it, and the Claude repair would read
       // its codex segments as broken entries and cut them.
-      const unified = existing !== null && fs.existsSync(path.join(existing, MANIFEST_FILE))
+      const unified = isConversationDir(existing ?? slug, conversationId)
       // Repair before CLI reads it — without this CLI will pick a
       // synthetic <synthetic> UUID as previous_message_id → 400 forever,
       // or choke on a torn line / broken parentUuid chain left by a
@@ -186,18 +188,17 @@ function reverseSlugCandidate(slug: string, tokenId?: string): string | null {
 // JSONL repair on resume
 // ---------------------------------------------------------------------------
 
-/**
- * Repair a Claude CLI conversation JSONL before --resume. Bounded to the
- * transcript tail and fully asynchronous — see `jsonl-repair.ts` for the
- * corruption model and why the whole file is never read here.
- */
+/** Repair a Claude CLI conversation JSONL before --resume: its tail
+ *  (`jsonl-repair.ts`) and pictures Claude's API refuses (`claude-log-images.ts`). */
 export async function repairJsonl(jsonlPath: string): Promise<JsonlRepairStats> {
   // Only a Claude CLI transcript is repaired. Any other is Bridge's own
   // projection (codex: its assistant ids are codex item ids and it has no
   // stop_reason, which the Claude repair would read as synthetic/broken entries
   // and cut); that engine resumes from its own store anyway.
   if (capabilitiesOf(transcriptEngine(jsonlPath))?.transcript !== 'native') return NO_REPAIR
-  return repairJsonlTail(jsonlPath)
+  const converted = await convertDataUrlImages(jsonlPath)
+  const stats = await repairJsonlTail(jsonlPath)
+  return converted ? { ...stats, repaired: true } : stats
 }
 
 /** Only an engine known not to chain its transcripts is excluded; an unverified
@@ -228,11 +229,10 @@ export async function resolveNewestInChain(settingsDir: string, conversationId: 
       return null
     }
     const files: { id: string; mtime: number; size: number }[] = []
-    for (const f of names) {
-      if (!f.endsWith('.jsonl')) continue
+    for (const id of names.flatMap((name) => transcriptIdOf(name) ?? [])) {
       try {
-        const st = await fsp.stat(path.join(dir, f))
-        if (st.size > 0) files.push({ id: f.slice(0, -'.jsonl'.length), mtime: st.mtimeMs, size: st.size })
+        const st = await fsp.stat(path.join(dir, `${id}.jsonl`))
+        if (st.size > 0) files.push({ id, mtime: st.mtimeMs, size: st.size })
       } catch {
         /* vanished */
       }

@@ -159,16 +159,16 @@ it('reuses Tools order until the cache changes and releases the previous transcr
   append(20)
   append(10)
   expect(positions()).toEqual([10, 20])
-  const order = host.toolOrder
+  const order = host.history.toolOrder
   expect(order).toEqual([1, 0])
   append(20)
   expect(positions()).toEqual([10, 20])
-  expect(host.toolOrder).toBe(order)
+  expect(host.history.toolOrder).toBe(order)
   append(15)
   expect(positions()).toEqual([10, 15, 20])
   host.dispatchMessage({ type: 'jsonl:status', status: 'watching', compacted: true })
-  expect(host.jsonlKeys.of).toBeNull()
-  expect(host.toolOrder).toBeUndefined()
+  expect(host.history.jsonlKeys.of).toBeNull()
+  expect(host.history.toolOrder).toBeUndefined()
   expect(positions()).toEqual([])
   append(20)
   expect(positions()).toEqual([20])
@@ -192,4 +192,15 @@ it('reports command additions and the final empty transition without repeated em
   expect(frames).toHaveLength(2)
   internal.dispatchMessage({ type: 'commands:request' })
   expect(frames).toHaveLength(3)
+})
+
+it('tells a server it came back to which call still waits on its open permission card', () => {
+  const { manager, frames } = connected()
+  const internal = manager as any
+  internal.state = { status: 'authenticated', sessionId: 's' }
+  internal.pendingMcpCalls.set('asked', { toolName: 'Bash', input: {} })
+  internal.pendingMcpCalls.set('running', { toolName: 'Bash', input: {} })
+  internal.pendingPermissions.set('asked', () => {})
+  internal.dispatchMessage({ type: 'commands:request' })
+  expect(frames.at(-1).report.calls).toEqual([{ id: 'asked', output: '', waiting: true }, { id: 'running', output: '' }])
 })

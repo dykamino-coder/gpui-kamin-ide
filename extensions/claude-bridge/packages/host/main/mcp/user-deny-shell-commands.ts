@@ -16,6 +16,7 @@ import {
   type ShellDialect,
   type ShellWord,
 } from './user-deny-shell'
+import { assignedCommand, canonicalPowerShellCommand } from './user-deny-powershell'
 
 const MAX_DEPTH = 8
 const BASH_KEYWORDS = new Set(['if', 'then', 'else', 'elif', 'do', 'while', 'until', '!', 'coproc', 'function'])
@@ -25,70 +26,6 @@ const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/
 export function programName(word: string): string {
   const base = word.replaceAll('\\', '/').split('/').pop() ?? word
   return base.replace(/\.exe$/i, '').toLowerCase()
-}
-
-const POWERSHELL_ALIASES: Readonly<Record<string, string>> = {
-  gci: 'Get-ChildItem',
-  ls: 'Get-ChildItem',
-  dir: 'Get-ChildItem',
-  rm: 'Remove-Item',
-  del: 'Remove-Item',
-  erase: 'Remove-Item',
-  ri: 'Remove-Item',
-  rd: 'Remove-Item',
-  rmdir: 'Remove-Item',
-  cat: 'Get-Content',
-  gc: 'Get-Content',
-  type: 'Get-Content',
-  cp: 'Copy-Item',
-  copy: 'Copy-Item',
-  cpi: 'Copy-Item',
-  mv: 'Move-Item',
-  move: 'Move-Item',
-  mi: 'Move-Item',
-  ren: 'Rename-Item',
-  rni: 'Rename-Item',
-  ni: 'New-Item',
-  mkdir: 'New-Item',
-  md: 'New-Item',
-  sc: 'Set-Content',
-  ac: 'Add-Content',
-  clc: 'Clear-Content',
-  tee: 'Tee-Object',
-  gi: 'Get-Item',
-  si: 'Set-Item',
-  ii: 'Invoke-Item',
-  gp: 'Get-ItemProperty',
-  sp: 'Set-ItemProperty',
-  iwr: 'Invoke-WebRequest',
-  curl: 'Invoke-WebRequest',
-  wget: 'Invoke-WebRequest',
-  irm: 'Invoke-RestMethod',
-  iex: 'Invoke-Expression',
-  icm: 'Invoke-Command',
-  saps: 'Start-Process',
-  start: 'Start-Process',
-  kill: 'Stop-Process',
-  spps: 'Stop-Process',
-  ps: 'Get-Process',
-  gps: 'Get-Process',
-  cd: 'Set-Location',
-  chdir: 'Set-Location',
-  sl: 'Set-Location',
-  pwd: 'Get-Location',
-  gl: 'Get-Location',
-  echo: 'Write-Output',
-  write: 'Write-Output',
-  sls: 'Select-String',
-  '%': 'ForEach-Object',
-  foreach: 'ForEach-Object',
-  '?': 'Where-Object',
-  where: 'Where-Object',
-}
-
-/** PowerShell alias -> cmdlet (Claude Code canonicalizes common aliases before matching). */
-export function canonicalPowerShellCommand(word: string): string {
-  return POWERSHELL_ALIASES[word.toLowerCase()] ?? word
 }
 
 export interface InlineScript {
@@ -242,7 +179,8 @@ export interface SimpleCommand {
 
 /** Strip keywords, assignments, case patterns, redirections and wrappers from one simple command. */
 export function simpleCommand(segment: string, dialect: ShellDialect): SimpleCommand {
-  let words = splitRedirections(shellWords(segment, dialect)).words
+  const command = dialect === 'powershell' ? assignedCommand(segment) : segment
+  let words = splitRedirections(shellWords(command, dialect)).words
   if (dialect === 'bash') words = words.flatMap(expandBraces)
   const scripts: InlineScript[] = []
   for (let guard = 0; guard < 32 && words.length > 0; guard++) {
@@ -294,12 +232,15 @@ export function shellCommandCandidates(command: string, dialect: ShellDialect, d
     add(segment)
     const { words, scripts } = simpleCommand(segment, dialect)
     if (words.length > 0) {
-      const rest = words.slice(1).map((w) => w.raw)
       const first = words[0]!.value
-      add([first, ...rest].join(' '))
       // Stricter than Claude Code: `/bin/rm` and `rm.exe` are the program `rm`.
-      add([programName(first), ...rest].join(' '))
-      if (dialect === 'powershell') add([canonicalPowerShellCommand(first), ...rest].join(' '))
+      const names = [first, programName(first)]
+      if (dialect === 'powershell') names.push(canonicalPowerShellCommand(first))
+      // `cat "a"` runs `cat a`: a rule covers both spellings.
+      for (const form of ['raw', 'value'] as const) {
+        const rest = words.slice(1).map((w) => w[form])
+        for (const name of names) add([name, ...rest].join(' '))
+      }
     }
     if (depth >= MAX_DEPTH) continue
     for (const script of scripts)
@@ -309,7 +250,7 @@ export function shellCommandCandidates(command: string, dialect: ShellDialect, d
 }
 
 function escapeRegex(text: string): string {
-  return text.replace(/[.+^${}()|[\]\\]/g, '\\$&')
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
 /** Claude Code Bash rule pattern: `*` is any text; a lone trailing ` *` (or `:*`) also matches the bare command. */

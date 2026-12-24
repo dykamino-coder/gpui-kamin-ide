@@ -22,8 +22,8 @@ import {
   prepareSegmentDelivery,
   serialized,
   syncNative,
-  wholeTurns,
 } from '../conversation/continuation'
+import { wholeTurns } from '../conversation/whole-turns'
 import { UnifiedLog } from '../conversation/unified-log'
 import { MediaUnavailable } from '../conversation/media'
 import { legacyContextReceipts } from '../conversation/legacy-context'
@@ -170,6 +170,7 @@ export function syncConversation(ref: ConversationRef, allowBatch = false): Prom
               engines: [...new Set(manifest.segments.map((s) => s.engine))],
               target: segment.engine,
               legacyContexts: legacyContextReceipts(manifest, log),
+              messageFileRoots: [manifest.dir, ...manifest.segments.map((s) => s.settingsDir)],
             },
             undefined,
             () => saveManifest(manifest),

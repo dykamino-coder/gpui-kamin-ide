@@ -27,6 +27,8 @@ export interface PermissionRequest {
   toolName: string
   input: Record<string, unknown>
   category: ToolCategory
+  /** When the card was shown (ms). */
+  askedAt?: number
 }
 
 // Elicitation (interactive prompt from Claude)
@@ -37,28 +39,15 @@ export interface ElicitationRequest {
   requestedSchema?: Record<string, unknown>
   /** A tool waits for the person's permission: its input, and whether the
    *  engine offers to allow it for the rest of the session (Always). */
-  permission?: { input: Record<string, unknown>; always: boolean }
+  permission?: { input: Record<string, unknown>; always: boolean; reason?: string }
+  /** When the server asked (ms); absent from an older one. */
+  askedAt?: number
 }
 
 export interface ElicitationResponse {
   requestId: string
   action: 'accept' | 'deny' | 'dismiss'
   content?: Record<string, unknown>
-}
-
-// Session tree node
-export interface TreeNode {
-  id: string
-  type: 'session' | 'agent' | 'team' | 'teammate'
-  label: string
-  status: 'active' | 'idle' | 'busy' | 'done' | 'error' | 'exited'
-  model?: string
-  children: TreeNode[]
-  parentId?: string
-  folderName?: string
-  cwd?: string
-  /** Auto-generated session topic from CLI (e.g. "Fix auth bug") */
-  sessionTitle?: string
 }
 
 // Saved session for resume
@@ -95,6 +84,10 @@ export interface ExternalMcpServerConfig {
   sourcePath?: string
   /** Where this server config came from */
   sourceType?: 'plugin' | 'claude-config' | 'project'
+  /** Folder of the project the server belongs to: only the chats inside it see the server. */
+  projectRoot?: string
+  /** A server that came with the project's files: it starts only once the person agreed. */
+  consent?: { key: string; given: boolean }
   /** Plugin name (for plugin-sourced servers) */
   pluginName?: string
   /** Original server key inside the plugin before bridge-internal scoping. */
@@ -124,7 +117,7 @@ export interface McpToolInfo {
 }
 
 // The client's report of each MCP server's start is a client frame: the packed client library carries no contracts.
-import type { McpServerStart } from '@kamin/bridge-client/session/client-frames-transfer'
+import type { McpServerStart } from '@kamin/bridge-client/protocol'
 export type { McpServerStart }
 
 export interface ExternalMcpServerInfo extends ExternalMcpServerConfig {

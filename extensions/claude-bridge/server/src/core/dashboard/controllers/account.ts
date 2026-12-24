@@ -32,7 +32,9 @@ export function accountFromAuthStatus(parsed: Record<string, any>, localInfo: Lo
     displayName: localInfo.displayName || null,
   }
 }
-const authCache = new TtlCache<{ loggedIn: boolean; authMethod?: string; apiProvider?: string }>(2 * 60 * 1000)
+const authCache = new TtlCache<{ loggedIn: boolean; authMethod?: string; apiProvider?: string; error?: string }>(
+  2 * 60 * 1000,
+)
 
 export async function loadDashboardAccount(
   force = false,
@@ -101,7 +103,7 @@ export function registerAccountRoutes(api: Hono): void {
           loggedIn: false,
           error: `Empty stdout from \`claude auth status\`. stderr: ${(stderr || '').slice(0, 200)}`,
         }
-        authCache.set(fallback as any)
+        authCache.set(fallback)
         return c.json(fallback)
       }
       let parsed: any
@@ -109,7 +111,7 @@ export function registerAccountRoutes(api: Hono): void {
         parsed = JSON.parse(trimmed)
       } catch {
         const fallback = { loggedIn: false, error: `claude auth status returned non-JSON: ${trimmed.slice(0, 200)}` }
-        authCache.set(fallback as any)
+        authCache.set(fallback)
         return c.json(fallback)
       }
       const status = {
@@ -123,7 +125,7 @@ export function registerAccountRoutes(api: Hono): void {
       return c.json(status)
     } catch (err) {
       const fallback = { loggedIn: false, error: err instanceof Error ? err.message : 'Auth check failed' }
-      authCache.set(fallback as any)
+      authCache.set(fallback)
       return c.json(fallback)
     }
   })

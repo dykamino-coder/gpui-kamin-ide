@@ -17,6 +17,7 @@ const approval = (pluginId: string) => ({
 })
 let container: HTMLDivElement
 let listed: ReturnType<typeof approval>[]
+let reviewed: (pluginId: string) => void
 
 beforeEach(() => {
   vi.resetModules()
@@ -26,30 +27,49 @@ beforeEach(() => {
   listed = [approval('t188cx@t188local'), approval('t188ok@t188local')]
   window.kaminBridge = {
     onPluginHooksAwaitingApproval: () => () => {},
-    hooksListPendingPluginApprovals: vi.fn(async () => listed),
+    onPluginHooksReviewed: (listener: typeof reviewed) => { reviewed = listener; return () => {} },
+    hooksListPendingPluginApprovals: vi.fn(async (owner?: string) => listed.filter(item => !owner || item.pluginId === owner)),
     hooksSetPluginApproval: vi.fn(async () => ({ ok: true })),
   } as unknown as Window['kaminBridge']
 })
 afterEach(() => {
+  showPage(true)
   act(() => { render(null, container) })
   document.body.replaceChildren()
 })
 
+/** KaminIDE hides the chat while Customize is open, and the host drops the events of a hidden page. */
+function showPage(shown: boolean): void {
+  Object.defineProperty(document, 'hidden', { configurable: true, value: !shown })
+  document.dispatchEvent(new Event('visibilitychange'))
+}
 async function settle(): Promise<void> {
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 5)) })
 }
 const title = () => container.querySelector('#plugin-hook-approval-title')?.textContent ?? null
 const button = (text: string) => Array.from(container.querySelectorAll('button')).find(b => b.textContent?.trim() === text)!
 
-it('names every waiting plugin once at the start, then reviews each in turn', async () => {
+it('opens the review without a notice that says the same', async () => {
   const { PluginHookApprovalModal } = await import('./PluginHookApprovalModal')
   act(() => { render(<PluginHookApprovalModal />, container) })
   await settle()
+  expect(title()).toBe('Allow hooks from t188cx@t188local?')
+  expect(toasts.showToast).not.toHaveBeenCalled()
+})
+
+it('names every waiting plugin once while the chat is not on screen, then reviews each in turn', async () => {
+  const { PluginHookApprovalModal } = await import('./PluginHookApprovalModal')
+  showPage(false)
+  act(() => { render(<PluginHookApprovalModal />, container) })
+  await settle()
+  expect(title()).toBeNull()
   expect(toasts.showToast).toHaveBeenCalledOnce()
   expect(toasts.showToast.mock.calls[0]![0]).toMatchObject({
-    title: "2 plugins' hooks wait for your approval",
+    title: 'Hooks wait for your approval',
     message: 't188cx@t188local, t188ok@t188local: their hooks do not run until you allow them.',
   })
+  await act(async () => { showPage(true) })
+  await settle()
   expect(title()).toBe('Allow hooks from t188cx@t188local?')
   await act(async () => { button('Reject all').click() })
   await settle()
@@ -84,4 +104,169 @@ it('opens only the plugin the Compatibility view asks for on the Customize page'
   await act(async () => { button('Reject all').click() })
   await settle()
   expect(title()).toBeNull()
+})
+
+it('moves to the next plugin, then closes, when the reviews are saved in another page', async () => {
+  const { PluginHookApprovalModal } = await import('./PluginHookApprovalModal')
+  act(() => { render(<PluginHookApprovalModal />, container) })
+  await settle()
+  const [first, second] = [listed[0]!, listed[1]!]
+  expect(title()).toBe(`Allow hooks from ${first.pluginId}?`)
+
+  // Its declaration changed meanwhile: it waits again, so the review stays.
+  reviewed(first.pluginId)
+  await settle()
+  expect(title()).toBe(`Allow hooks from ${first.pluginId}?`)
+
+  listed = [second]
+  reviewed(first.pluginId)
+  await settle()
+  expect(title()).toBe(`Allow hooks from ${second.pluginId}?`)
+
+  listed = []
+  reviewed(second.pluginId)
+  await settle()
+  expect(title()).toBeNull()
+})
+
+it('does not skip the next plugin when the event comes before the reply to its own save', async () => {
+  let reply!: (result: { ok: boolean }) => void
+  window.kaminBridge.hooksSetPluginApproval = () => new Promise(resolve => { reply = resolve })
+  const { PluginHookApprovalModal } = await import('./PluginHookApprovalModal')
+  act(() => { render(<PluginHookApprovalModal />, container) })
+  await settle()
+  const [first, second] = [listed[0]!, listed[1]!]
+  await act(async () => { button('Reject all').click() })
+  listed = [second]
+  reviewed(first.pluginId)
+  await settle()
+  expect(title()).toBe(`Allow hooks from ${second.pluginId}?`)
+  expect(button('Reject all').disabled).toBe(false)
+  await act(async () => { reply({ ok: true }) })
+  await settle()
+  expect(title()).toBe(`Allow hooks from ${second.pluginId}?`)
+})
+it('shows what waits now when its page is shown after a missed event', async () => {
+  const { PluginHookApprovalModal } = await import('./PluginHookApprovalModal')
+  act(() => { render(<PluginHookApprovalModal />, container) })
+  await settle()
+  const second = listed[1]!
+  showPage(false)
+  listed = [second] // the first is approved on the Compatibility page; no event comes here
+  await settle()
+  expect(title()).toBeNull()
+  showPage(true)
+  await settle()
+  expect(title()).toBe(`Allow hooks from ${second.pluginId}?`)
+
+  showPage(false)
+  listed = [approval('new@local')]
+  showPage(true)
+  await settle()
+  expect(title()).toBe('Allow hooks from new@local?')
+  showPage(false)
+  listed = []
+  showPage(true)
+  await settle()
+  expect(title()).toBeNull()
+})
+
+it('sends what it showed with the answer, and shows the current review when the host refuses it', async () => {
+  const save = vi.fn(async () => ({ ok: false, error: 'changed' }))
+  window.kaminBridge.hooksSetPluginApproval = save
+  const { PluginHookApprovalModal } = await import('./PluginHookApprovalModal')
+  act(() => { render(<PluginHookApprovalModal />, container) })
+  await settle()
+  const [first, second] = [listed[0]!, listed[1]!]
+  listed = [second]
+  await act(async () => { button('Reject all').click() })
+  await settle()
+  expect(save).toHaveBeenCalledExactlyOnceWith(first.pluginId, [], { hooks: [`${first.pluginId}-h`], approved: [] })
+  expect(title()).toBe(`Allow hooks from ${second.pluginId}?`)
+})
+
+it('keeps a review asked for while the list is being read', async () => {
+  let ask!: (data: ReturnType<typeof approval>) => void
+  let answer!: (items: ReturnType<typeof approval>[]) => void
+  window.kaminBridge.onPluginHooksAwaitingApproval = (listener) => { ask = listener as typeof ask; return () => {} }
+  window.kaminBridge.hooksListPendingPluginApprovals = () => new Promise(resolve => { answer = resolve as typeof answer })
+  const { PluginHookApprovalModal } = await import('./PluginHookApprovalModal')
+  act(() => { render(<PluginHookApprovalModal />, container) })
+  await settle()
+  act(() => ask(approval('late@local')))
+  answer([]) // read before the plugin was installed
+  await settle()
+  expect(title()).toBe('Allow hooks from late@local?')
+})
+it('never draws the review of before the page was hidden, and keeps the selection of one that still waits', async () => {
+  const { PluginHookApprovalModal } = await import('./PluginHookApprovalModal')
+  act(() => { render(<PluginHookApprovalModal />, container) })
+  await settle()
+  const [first, second] = [listed[0]!, listed[1]!]
+  const drawn: Array<string | null> = []
+  const observer = new MutationObserver(() => { drawn.push(title()) })
+  const box = () => container.querySelector<HTMLInputElement>('input[type="checkbox"]')!
+  await act(async () => { box().click() })
+
+  showPage(false)
+  await settle()
+  expect(title()).toBeNull() // what the first frame after showing has
+  showPage(true)
+  await settle()
+  expect(title()).toBe(`Allow hooks from ${first.pluginId}?`)
+  expect(box().checked).toBe(true)
+
+  showPage(false)
+  await settle()
+  listed = [second]
+  let answer!: () => void
+  window.kaminBridge.hooksListPendingPluginApprovals = () => new Promise(resolve => { answer = () => resolve(listed) })
+  observer.observe(container, { childList: true, subtree: true, characterData: true })
+  showPage(true)
+  await settle()
+  expect(title()).toBeNull()
+  answer()
+  await settle()
+  observer.disconnect()
+  expect(new Set(drawn)).toEqual(new Set([`Allow hooks from ${second.pluginId}?`]))
+})
+it('names a project by its folder and opens its review again after an answer', async () => {
+  const { PluginHookApprovalModal } = await import('./PluginHookApprovalModal')
+  const { ProjectHooksReview } = await import('./ProjectHooksReview')
+  const answered = approval('project:C:\\work\\shop')
+  answered.approvedHashes = [answered.hooks[0]!.hash]
+  window.kaminBridge.hooksListPendingPluginApprovals = vi.fn(async (owner?: string) => owner === answered.pluginId ? [answered] : [])
+  act(() => { render(<><ProjectHooksReview folder={'C:\\work\\shop'} /><PluginHookApprovalModal requestedOnly /></>, container) })
+  await settle()
+  expect(container.textContent).toContain('Project hooks: all of 1 allowed')
+  await act(async () => { button('Review').click() })
+  await settle()
+  expect(title()).toBe('Allow hooks from the project shop?')
+  expect(container.querySelector('#plugin-hook-approval-description code')?.textContent).toBe('C:\\work\\shop')
+  // A page shown again reads the queue: nothing waits, and the review stays open.
+  await act(async () => { showPage(false); showPage(true) })
+  await settle()
+  expect(title()).toBe('Allow hooks from the project shop?')
+})
+
+it('puts a review off until its hooks are others', async () => {
+  const { PluginHookApprovalModal } = await import('./PluginHookApprovalModal')
+  act(() => { render(<PluginHookApprovalModal />, container) })
+  await settle()
+  await act(async () => { button('Not now').click() })
+  expect(title()).toBe('Allow hooks from t188ok@t188local?')
+  expect(toasts.showToast).toHaveBeenCalledOnce()
+  const dialog = container.querySelector('[role=dialog]')!
+  await act(async () => { dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+  expect(title()).toBeNull()
+  expect(window.kaminBridge.hooksSetPluginApproval).not.toHaveBeenCalled()
+
+  reviewed('another@local')
+  await settle()
+  expect(title()).toBeNull()
+
+  listed[0]!.hooks[0]!.hash = 'changed'
+  reviewed('another@local')
+  await settle()
+  expect(title()).toBe('Allow hooks from t188cx@t188local?')
 })

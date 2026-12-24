@@ -83,18 +83,11 @@ impl RootView {
                 let _ = self.tx.try_send(ShellEvent::CloseQuickOpen);
             }
         } else if self.palette_open {
-            // Первый пункт отфильтрованного списка — ровно то, что
-            // выполняет Enter у оригинала (`CommandPalette.tsx:47-54`)
-            let q = self
-                .palette_input
-                .as_ref()
-                .map(|inp| inp.read(cx).value().to_string())
-                .unwrap_or_default();
-            if let Some(first) =
-                crate::ui::command_palette::filter_gated(&self.commands, &q, &self.palette_gate())
-                    .first()
-            {
-                let _ = self.tx.try_send(ShellEvent::RunCommand(first.id.clone()));
+            let items = self.palette_items(cx);
+            let active =
+                crate::list_cursor::ListCursor::index(self.sov.palette_active, items.len());
+            if let Some(command) = items.get(active) {
+                let _ = self.tx.try_send(ShellEvent::RunCommand(command.id.clone()));
             }
         } else if let Some(id) = &self.renaming_session {
             // Root keymap потребляет Enter раньше on_key_down строки.
@@ -102,6 +95,10 @@ impl RootView {
             // Хэндл инпута умирает вместе с ним: без возврата фокус остаётся
             // на мёртвом id, и Tab/F2 не доходят до Root до первого клика.
             self.modal_focus_return = Some(format!("srow:{id}"));
+        } else if self.modal.is_none() {
+            // Nothing above the window waits for Enter: the focused control does.
+            cx.propagate();
+            return;
         }
         cx.notify();
     }

@@ -4,7 +4,7 @@ import { createHash } from 'crypto'
 import type { KaminSession } from 'kaminide'
 import type { TabManager } from '@kamin/bridge-host/main/tab-manager'
 import { hostGeneration } from '@kamin/bridge-host/main/host-generation'
-import { openSessionRecord, sessionRecordOf } from '@kamin/bridge-client/host/session-record'
+import { openSessionRecord, sessionRecordOf } from '@kamin/bridge-client/host'
 import type { ConnectionConfig, TabInfo } from '@kamin/bridge-host/shared/types'
 
 type RestoredTab = Pick<
@@ -105,6 +105,7 @@ export class NativeRespawnState {
         {
           background: true,
           dormant: tab.dormant === true,
+          toRead: tab.id !== saved.activeTabId,
           restored: { id: tab.id, label: tab.label, createdAt: tab.createdAt },
         },
       )
@@ -118,7 +119,7 @@ export class NativeRespawnState {
     const changed = active && active.id !== saved.activeNativeId
     const selected = changed ? this.nativeToTab.get(active.id) : saved.activeTabId
     if (selected && this.tm.getTab(selected)) {
-      if (changed) this.tm.attachDormant(selected)
+      if (changed) this.tm.attachDormant(selected, true)
       this.tm.switchTab(selected)
     }
     return true

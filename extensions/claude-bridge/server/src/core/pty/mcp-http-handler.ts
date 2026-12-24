@@ -45,6 +45,7 @@ import crypto from 'crypto'
 import type { Context } from 'hono'
 import { engineOrLegacy } from '../engine/engines'
 import { codexToolCall, hookToolError } from '../hooks/codex-tool-hooks'
+import { askForHook } from '../hooks/hook-ask'
 import { debugLog, errorLog, warnLog } from '../logging'
 import { runForSession } from '../project-sessions/session-glue'
 import { isProjectSessionTool, projectSessionToolsEnabled } from '../project-sessions/tools'
@@ -54,6 +55,7 @@ import { isUndeclaredBuiltin, undeclaredToolMessage } from './host-declaration'
 import { trackForegroundCall } from './mcp-foreground-calls'
 import { MODERN_MCP, modernRequest, record, supportsTasks } from './mcp-modern'
 import { mcpProgress } from './mcp-progress'
+import { failedAfterWait, ToolDeniedError, waitMeta } from './person-waits'
 import { sessionToolAccess } from './mcp-session-catalog'
 import { TaskAdmissionError, TaskPersistenceQueueError } from './mcp-task-admission'
 import { requestTaskCancellation, runTaskShellTool } from './mcp-task-shell-tools'
@@ -311,10 +313,9 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
     const stopped = new AbortController()
     const untrack = trackForegroundCall(sid, body.id, () => stopped.abort())
     try {
-      const reason = await hooks.before()
-      if (reason) return reason
-      if (stopped.signal.aborted || c.req.raw.signal.aborted || session?.teardown)
-        return 'Tool cancelled before execution.'
+      const signal = AbortSignal.any([stopped.signal, c.req.raw.signal, disconnected.signal])
+      const reason = await hooks.before((tool, input, why) => askForHook(session!, tool, input, why, signal))
+      return reason || (signal.aborted || session?.teardown ? 'Tool cancelled before execution.' : undefined)
     } finally {
       untrack()
     }
@@ -572,6 +573,8 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
                 }
                 if (task?.status === 'failed' && task.error) {
                   directOutcome = task
+                  const waited = failedAfterWait(task)
+                  if (waited) return await finish(waited)
                   return jsonRpcError(body.id, task.error.code, task.error.message)
                 }
                 const result = {
@@ -630,24 +633,13 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
           // Otherwise wrap raw result in text
           return await finish(
             truncateMcpResult(
-              {
-                content: [
-                  {
-                    type: 'text',
-                    text: typeof result === 'string' ? result : JSON.stringify(result),
-                  },
-                ],
-              },
+              { content: [{ type: 'text', text: typeof result === 'string' ? result : JSON.stringify(result) }] },
               toolName,
             ),
           )
         } catch (err) {
           const errMsg = err instanceof Error ? err.message : String(err)
-          errorLog('MCP tool call failed', {
-            sessionId,
-            toolName,
-            error: errMsg,
-          })
+          errorLog('MCP tool call failed', { sessionId, toolName, error: errMsg })
           logMcpRequest(
             session,
             `tools/call:${toolName}`,
@@ -662,6 +654,7 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
           return await finish({
             content: [{ type: 'text', text: `Error: ${errMsg}` }],
             isError: true,
+            ...waitMeta(err instanceof ToolDeniedError ? err.waitedMs : 0),
           })
         } finally {
           release()

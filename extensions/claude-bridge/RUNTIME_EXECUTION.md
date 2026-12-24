@@ -26,6 +26,21 @@ merge Diagnostic PR. Отсутствие PR реализации или стр�
 возобновляет ранее порученный snapshot. Изменение правил запуска не продвигает
 задачи и не меняет состав или статус существующих пачек.
 
+## bridge-1222-connectors-console
+
+[KaminIDE 1.0.193 / Bridge 6.3.270](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.193) (`889d6a6b8`, [#2006](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2006)) includes the changes from [#1999](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1999) for proxy settings, connectors, hooks and the Codex console. The [main build](https://github.com/dykamino-coder/gpui-kamin-ide/actions/runs/51172136992) and [publication](https://github.com/dykamino-coder/gpui-kamin-ide/actions/runs/51178295024) passed. The operator owns deployment and the live GitHub access check.
+
+[INC-2026-0191](runtime-issues/INC-2026-0191.md) — done in [#2005](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2005) (`64c05e1c5`). The [package validation](https://github.com/dykamino-coder/gpui-kamin-ide/actions/runs/51157268883) included the CEF libraries and locales. On candidate `cd7a82dffd2f6bb888d005a337a28c5d243f9ced` from [#2006](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2006), the [clean install](https://github.com/dykamino-coder/gpui-kamin-ide/actions/runs/51171471153) launched with the packaged CEF files. The [upgrade test](https://github.com/dykamino-coder/gpui-kamin-ide/actions/runs/51171400765) installed 1.0.191 and the published 1.0.192, then used the running client to update and restart. Both profiles showed 1.0.193 in the UI, version file and registry. Explorer registration and the installation log passed.
+
+### Original prerequisite at `a93732aa2`
+
+Source `a93732aa2`. [INC-2026-0191](runtime-issues/INC-2026-0191.md) blocked
+[#2003](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2003).
+The original plan was to check the Cargo output layout, fail packaging on missing
+CEF files and verify both a clean installation and an upgrade from a running
+1.0.192. Automated packaging checks precede release-candidate Windows acceptance.
+No other backlog items enter this batch.
+
 ## Значения полей
 
 - `ready` — следующий artifact можно делать от свежего `origin/main`;
@@ -46,9 +61,31 @@ merge Diagnostic PR. Отсутствие PR реализации или стр�
 - `observation` — только заранее определённая полевая проверка;
 - `none` — новых PR по задаче сейчас не требуется.
 
+## Chat delivery acceptance — 2026-12-23
+
+Batch bridge-1223. The snapshot below records the original plan. The accepted scope now includes these two changes.
+
+- [INC-2026-0192](runtime-issues/INC-2026-0192.md) · done for hidden chat recovery · [#2007](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2007) · 21cf97f746df591bd737afa108f33e29db31309a
+- [INC-2026-0193](runtime-issues/INC-2026-0193.md) · done for chat replay and delivery · [#2008](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2008) · 10a5e2fb2e5dfdb639fb1323a0d0f22f8da11818
+
+The maintainer owns the coordinated release and installer check. Deployment and provider connectivity remain with the operator.
+
+## Chat and Bridge delivery — 2026-12-23
+
+Batch bridge-1223, requested by the owner after 1.0.192. Source snapshot `a93732aa2`. One coordinated release follows the accepted changes. The pending 1.0.193 release and installer work belong to a separate batch.
+
+- [INC-2026-0192](runtime-issues/INC-2026-0192.md) covers hidden CEF recovery. The maintainer owns the Windows gate and automated checks. Independent of the Bridge client bundle.
+- The remaining local changes cover chat history and activity, shared client delivery, engine handoff and workspace tools. Check them against the open activity and long-message changes before integration. Register independent runtime findings with their change. No authority over unrelated pull requests.
+
 ## Chat diagnostics — 2026-12-22
 
 Addendum to the Bridge memory and shared-client review at `b1dc04c0f`. [INC-2026-0190](runtime-issues/INC-2026-0190.md) is an independent change in [#1964](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1964). Duplicate delivery revealed retained message bodies and previews shared across tabs. The maintainer will check isolation, bounded retention, tab reuse and the JSON saved after a focus change. No dependency on the long-message delivery branch. Earlier batch scope stays unchanged.
+
+## Bridge chat continuity — 2026-12-23
+
+Addendum to bridge-1223, source `64c05e1c5`. [INC-2026-0193](runtime-issues/INC-2026-0193.md) covers the shared session contract, server delivery, chat view and browser adapter. The maintainer owns the native archive check, workspace MCP checks, packaged clients and Windows and Linux regression coverage. The native check uses the shell from [#2007](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2007). Merge after the shell and before the coordinated release. The live account and network checks on the reporting deployment stay with its operator.
+
+This change adapts the long-message transport from [#1969](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1969) and the live turn display explored in [#1988](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1988). Compare those branches before any later merge to avoid reintroducing an older version. Neither branch is changed by this registration.
 
 ## Bridge client and engine fixes — 2026-12-21
 

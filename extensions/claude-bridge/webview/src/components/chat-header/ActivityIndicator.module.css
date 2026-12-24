@@ -2,12 +2,9 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  padding: 6px 12px;
-  flex-shrink: 0;
-  max-width: 800px;
-  width: 100%;
-  margin: 0 auto;
-  box-sizing: border-box;
+  min-width: 0;
+  flex: 0 1 auto;
+  max-width: 65%;
 }
 
 
@@ -42,7 +39,9 @@
 }
 
 .text {
-  font-size: var(--fs-xs);
+  flex: 0 0 auto;
+  max-width: 100%;
+  font-size: var(--fs-sm);
   color: var(--text-muted);
   white-space: nowrap;
   overflow: hidden;

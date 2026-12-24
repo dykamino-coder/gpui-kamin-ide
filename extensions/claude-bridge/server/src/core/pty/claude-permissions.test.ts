@@ -18,7 +18,7 @@ import { answerNativePlanApproval } from './claude-plan-approval'
 import { notePlanTranscript } from './plan-transcript'
 import type { PtySession } from '../types/pty'
 import type { HookInputPayload } from '../hooks/types'
-import * as conversations from '../conversation/conversation'
+import * as nativePaths from '../conversation/native-paths'
 import * as database from '../stats/database/lifecycle'
 
 vi.mock('../hooks/bridge-lifecycle', () => ({ runObservedLifecycle: vi.fn(async () => undefined) }))
@@ -142,7 +142,7 @@ describe('native Claude permission selection', () => {
     a.session.inputCount = 0
     a.session.mcpCallCount = 0
     a.session.jsonlWatcher = { getFilePath: () => null } as any
-    vi.spyOn(conversations, 'slugDirOf').mockReturnValue(dir)
+    vi.spyOn(nativePaths, 'slugDirOf').mockReturnValue(dir)
     const startup = () =>
       observeClaudePermission(a.session, {
         hook_event_name: 'SessionStart',

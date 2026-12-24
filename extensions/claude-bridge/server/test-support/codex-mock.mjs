@@ -110,6 +110,7 @@ function outputFor(step, n, index, body) {
  *   scripts?: Record<string, Array<Array<object> | { fail: { code: string, message: string } }>>,
  *   mcpToken?: string,
  *   mcpTools?: Array<object>,
+ *   unavailableOnInitialize?: (url: URL) => boolean,
  *   holdTools?: string[],
  *   mcpStream?: (req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse, url: URL) => void,
  *   usage?: { input: number, output: number },
@@ -159,7 +160,13 @@ export async function startCodexMock(options = {}) {
         const raw = await readBody(req)
         const msg = raw ? JSON.parse(raw) : {}
         // Tests use synthetic tokens only; the header is kept to prove per-thread isolation.
-        mcpRequests.push({ path: url.pathname, authorized, authorization: req.headers.authorization, body: msg })
+        mcpRequests.push({
+          path: url.pathname,
+          authorized,
+          query: url.search,
+          authorization: req.headers.authorization,
+          body: msg,
+        })
         if (!authorized) {
           res.writeHead(401).end()
           return
@@ -170,6 +177,10 @@ export async function startCodexMock(options = {}) {
         }
         let result = {}
         if (msg.method === 'initialize') {
+          if (options.unavailableOnInitialize?.(url)) {
+            res.writeHead(503).end()
+            return
+          }
           result = {
             protocolVersion: msg.params?.protocolVersion ?? '2025-03-26',
             capabilities: { tools: options.mcpStream ? { listChanged: true } : {} },

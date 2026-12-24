@@ -1,6 +1,7 @@
 // Tasks remain owned by the token's settings directory across PTY replacement.
 import { startingEndpoints } from './mcp-endpoints'
 export { holdMcpEndpoint } from './mcp-endpoints'
+import type { McpTaskOutcome, TaskRecord } from './mcp-task-record'
 import { taskRoot } from './mcp-identity'
 import path from 'node:path'
 import type { PtySession } from '../types/pty'
@@ -8,10 +9,10 @@ import { taskOffer } from '../hooks/call-offer'
 import { notifyTaskChanged } from './mcp-tool-notify'
 import { sendToClient } from './session-io'
 import { traceSent } from './mcp-trace'
-import { McpTaskStore, taskDeadline, taskPending, taskView, type TaskRecord } from './mcp-task-store'
+import { McpTaskStore, taskDeadline, taskPending, taskView } from './mcp-task-store'
 import { errorLog } from '../logging'
 import { commandsChanged } from './commands-change'
-import { waitForTask } from './mcp-task-wait'
+import { deadlineCheckAt, endLostWait, waitForTask } from './mcp-task-wait'
 import { registeredTimers } from '../utils/registered-timers'
 
 const { clearTimeout, setTimeout } = registeredTimers('core.pty.mcp-tasks')
@@ -207,6 +208,8 @@ async function drainOnce(): Promise<void> {
       continue
     }
     try {
+      const session = resolveMcpEndpoint(task.owner)
+      task = await endLostWait(mcpTasks, task, session)
       const legacyUnresolved = task.delivered && !task.delivery && task.status === 'working'
       if (Date.now() >= taskDeadline(task) && (!task.cancelRequested || legacyUnresolved)) {
         task = (await mcpTasks.update(task.owner, task.taskId, (record) => {
@@ -217,13 +220,11 @@ async function drainOnce(): Promise<void> {
             record.input = {}
           } else if (legacyUnresolved) record.status = 'indeterminate'
         }))!
-        const session = resolveMcpEndpoint(task.owner)
         if (session) notifyMcpTask(session.id, task)
       }
       if (!taskPending(task)) continue
-      const session = resolveMcpEndpoint(task.owner)
       if (session) await dispatch(task, session)
-      if (Date.now() < taskDeadline(task)) wakeDelivery(taskDeadline(task))
+      if (Date.now() < taskDeadline(task)) wakeDelivery(deadlineCheckAt(task))
       // An offer/cancellation needs a receipt; a running executor sends its
       // outcome itself. Reconnect registration reconciles disconnected work.
       if (session?.ws.readyState === 1 && (task.cancelRequested || (!task.delivered && !task.delivery?.accepted)))
@@ -269,17 +270,7 @@ export async function awaitMcpTask(
   return waitForTask(mcpTasks, owner, taskId, graceMs, signal)
 }
 
-export async function settleMcpTask(
-  session: PtySession,
-  outcome: {
-    requestId: string
-    taskOwner?: string
-    executorId?: string
-    type: string
-    result?: unknown
-    reason?: string
-  },
-): Promise<boolean> {
+export async function settleMcpTask(session: PtySession, outcome: McpTaskOutcome): Promise<boolean> {
   if (!outcome.taskOwner || outcome.taskOwner !== session.mcpEndpoint?.id) return false
   if (outcome.executorId && executors.get(session.ws) !== outcome.executorId) return false
   const task = await mcpTasks.settle(
@@ -300,9 +291,12 @@ export async function settleMcpTask(
 export function notifyMcpTask(sessionId: string, task: TaskRecord): void {
   commandsChanged(sessionId)
   void drainTasks()
-  notifyTaskChanged(
-    sessionId,
-    taskView(task),
-    taskPending(task) ? undefined : () => mcpTasks.issue(task.owner, task.taskId),
-  )
+  sendMcpTaskSnapshot(sessionId, task)
+}
+
+// Opening a subscription only replays state. It must not invalidate command
+// panels or restart delivery. Queued acknowledgements only need the two ids.
+export function sendMcpTaskSnapshot(sessionId: string, task: TaskRecord): void {
+  const { owner, taskId } = task
+  notifyTaskChanged(sessionId, taskView(task), taskPending(task) ? undefined : () => mcpTasks.issue(owner, taskId))
 }

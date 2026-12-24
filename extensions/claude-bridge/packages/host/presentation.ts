@@ -1,12 +1,11 @@
 import { endSubmission, obsoleteSubmission, reconcileReturn } from '@kamin/bridge-submissions'
-import { TranscriptClaims } from '@kamin/bridge-client/session/transcript-claims'
+import { QuestionLedger, TranscriptClaims } from '@kamin/bridge-client/transcript'
 import { PendingReturns, type Returned } from './draft-recovery.js'
 import type { ClientFrame, DeliveryScope, HostFrame } from '@kamin/bridge-contracts/workspace-protocol'
 import { createHash } from 'node:crypto'
 import type { SubmissionStorage } from './submission-state.js'
 import { DEFAULT_WINDOW_LIMITS, finished, SubmissionWindow, type DraftRef, type Held, type Receipt, type SentDraft, type WindowLimits } from './submission-window.js'
 import { registrySupport } from '@kamin/bridge-contracts/agent-preferences'
-import { QuestionLedger } from '@kamin/bridge-client/session/question-ledger'
 import { withoutBridgeContext } from '@kamin/bridge-submissions'
 import { draftOf, type WorkspaceDraft } from '@kamin/bridge-contracts/workspace-draft'
 import { confirmedReceiptIds, LOST_RECEIPT_WARNING, lostAfterSnapshot, matchReceiptsToTranscript, retainDeliveryProgress, queueWatermark, needsTextMatch, type QueueEntry, type SubmissionUpdate } from '@kamin/bridge-submissions'
@@ -22,7 +21,7 @@ function trackPending(tabs: Map<string, Set<string>>, tabId: string, id: string)
   else tabs.set(tabId, new Set([id]))
 }
 const TAB_EVENTS = new Set(['session:activity', 'session:usage', 'session:cost', 'session:title', 'connection-state-changed'])
-const GLOBAL_EVENTS = new Set(['tree-update', 'mcp-servers-changed', 'mcp-loading', 'mcp-ready', 'config-ready'])
+const GLOBAL_EVENTS = new Set(['mcp-servers-changed', 'mcp-loading', 'mcp-ready', 'config-ready'])
 /** Receipt status changes are written together: one write per burst. */
 export const PERSIST_DELAY_MS = 200
 export const STORAGE_REFUSED_WARNING = 'Not sent: the workspace could not save this message first (check its disk space and permissions). ' +
@@ -438,7 +437,7 @@ export class WorkspacePresentation {
   forgetSessions(): void {
     this.questions.forgetSessions()
     this.engines.clear()
-    for (const [key, frame] of this.latest) if (key === 'tree-update' || !GLOBAL_EVENTS.has(String(frame.channel))) this.latest.delete(key)
+    for (const [key, frame] of this.latest) if (!GLOBAL_EVENTS.has(String(frame.channel))) this.latest.delete(key)
     this.returns.clear()
     this.submissions.clear()
     this.awaitingDisk.clear()

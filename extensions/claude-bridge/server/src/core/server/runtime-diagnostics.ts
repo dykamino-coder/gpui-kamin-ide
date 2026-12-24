@@ -2,8 +2,10 @@ import { ChildProcess } from 'node:child_process'
 import { Socket } from 'node:net'
 import { monitorEventLoopDelay, performance } from 'node:perf_hooks'
 import { getHeapStatistics } from 'node:v8'
+import { WebSocket } from 'ws'
 import { logger } from '../logger'
 import type { PtySession } from '../types/pty'
+import { sessionHookCount } from '../hooks/registry'
 import { sessionChunkStats } from '../pty/chunk-stats'
 import { activePtyCount } from '../pty/active-ptys'
 import { ptyWorkDiagnostics } from '../pty/pty-work'
@@ -39,7 +41,20 @@ export function runtimeDiagnostics(sessions: readonly PtySession[], handles = ac
     maxMs: delay.count ? delay.max / 1e6 : 0,
   }
   delay.reset()
-  const sockets = new Set(sessions.map((s) => s.ws).filter(Boolean))
+  // During the reconnect grace period the CLI keeps a reference to the
+  // previous socket. Only count live transports, once per shared connection.
+  const sockets = new Set<WebSocket>()
+  let running = 0
+  let attached = 0
+  let detached = 0
+  for (const session of sessions) {
+    if (session.state === 'running') running++
+    if (session.detachedAt) detached++
+    else if (session.ws?.readyState === WebSocket.OPEN) {
+      sockets.add(session.ws)
+      attached++
+    }
+  }
   return {
     memory: {
       heapUsed: memory.heapUsed,
@@ -68,15 +83,16 @@ export function runtimeDiagnostics(sessions: readonly PtySession[], handles = ac
     ptys: activePtyCount(),
     structures: runtimeCounterValues(),
     children: { directHandles: handles.filter((h) => h instanceof ChildProcess).length },
-    sessionCounts: { total: sessions.length, running: sessions.filter((s) => s.state === 'running').length },
+    sessionCounts: { total: sessions.length, running, attached, detached },
     sessions: sessions.map((s) => ({
       id: s.id,
       chunks: sessionChunkStats(s) ?? null,
+      hookHandlers: sessionHookCount(s.id),
       buffers: {
         outputLines: s.outputBuffer?.length ?? 0,
         // The existing counter counts UTF-16 code units, excluding line separators.
         outputUtf16Bytes: 2 * (s.outputBufferBytes ?? 0),
-        webSocketQueuedBytes: s.ws?.bufferedAmount ?? 0,
+        webSocketQueuedBytes: !s.detachedAt && sockets.has(s.ws) ? (s.ws.bufferedAmount ?? 0) : 0,
       },
       work: ptyWorkDiagnostics(s.pty),
     })),
@@ -99,7 +115,13 @@ export function logRuntimeResources(runtime: ReturnType<typeof runtimeDiagnostic
       structures,
       children,
       sessionCounts,
-      sessions: runtime.sessions.map(({ buffers, work, chunks }, index) => ({ index, buffers, work, chunks })),
+      sessions: runtime.sessions.map(({ buffers, work, chunks, hookHandlers }, index) => ({
+        index,
+        buffers,
+        work,
+        chunks,
+        hookHandlers,
+      })),
     }),
   )
 }

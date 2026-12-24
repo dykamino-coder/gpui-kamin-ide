@@ -18,11 +18,13 @@
 
 /** Console output: the frames only a view drawing a console needs. */
 export const CONSOLE_OUTPUT = 'pty-output'
+/** Tells a view of the chats whose console output it was not given. */
+const CONSOLE_MISSED = 'pty-missed'
 
 /** Frames of a chat that leave its activity and capability as the page holds
  *  them: transcript, stream, console output and usage. */
 const NEUTRAL = new Set([
-  'pty-output', 'streaming-entry', 'streaming-delta', 'streaming-status', 'jsonl-entries',
+  'pty-output', 'streaming-entry', 'streaming-delta', 'streaming-status', 'jsonl-display', 'jsonl-entries',
   'jsonl-subagent-entries', 'jsonl-status', 'jsonl:boundaries-result', 'jsonl:older-page', 'session:usage',
   'session:cost',
 ])
@@ -52,6 +54,29 @@ export class ViewFrames<V extends object> {
   private held = new WeakMap<V, Map<string, Map<Kind, string>>>()
   /** Chats whose CLI reports its state by hooks: their pages ignore console output. */
   private hooked = new Set<string>()
+
+  /** Per view, the chats whose console output it was not given. */
+  private missed = new WeakMap<V, Set<string>>()
+
+  /** `view` did not get this frame. Lost console output cannot be sent again
+   *  from here: the view is told, and asks for the consoles it draws. */
+  miss(view: V, { channel, args }: { channel?: unknown; args?: unknown }): void {
+    if (!Array.isArray(args) || (channel !== CONSOLE_OUTPUT && channel !== CONSOLE_MISSED)) return
+    const tabs: unknown[] = channel === CONSOLE_OUTPUT ? args.slice(0, 1) : args[0]
+    let missed = this.missed.get(view)
+    if (!missed) this.missed.set(view, missed = new Set())
+    for (const tabId of tabs) if (typeof tabId === 'string') missed.add(tabId)
+  }
+
+  /** The chats `views` missed console output of, once. */
+  takeMissed(views: readonly V[]): string[] {
+    const tabs = new Set<string>()
+    for (const view of views) {
+      for (const tabId of this.missed.get(view) ?? []) tabs.add(tabId)
+      this.missed.delete(view)
+    }
+    return [...tabs]
+  }
 
   /** What a frame says about its chat, before it goes to any view. */
   observe(channel: string, args: readonly unknown[]): void {

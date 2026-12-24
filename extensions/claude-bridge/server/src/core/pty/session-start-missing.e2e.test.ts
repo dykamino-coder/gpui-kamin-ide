@@ -8,6 +8,8 @@ import { state, port, createChat, say, claudeMonitor } from './session-codex-fix
 import { Client, text } from '../../../test-support/session-client'
 
 vi.stubEnv('BRIDGE_SYNC_BASE', path.join(state.home, 'startup-sync'))
+// The runtime image sets NODE_ENV=production, which disables the fake CLIs.
+vi.stubEnv('NODE_ENV', 'test')
 vi.stubEnv('BRIDGE_DEV_FAKE_CLI', '1')
 vi.stubEnv('BRIDGE_FAKE_CLI_HOME', state.home)
 vi.mock('../engine/engine-enablement', async (original) => ({
@@ -105,10 +107,8 @@ it.each(['codex', 'claude', 'antigravity'] as const)(
         durationMs: result.durationMs,
         bothRepliesMs: Math.round(performance.now() - start),
       })
-    // Nothing of one chat is routed into the other. The owner's session tree
-    // lists every chat of both clients by its title (the first prompt), so it
-    // is the one frame that names both.
-    const routed = (client: Client) => JSON.stringify(client.frames.filter((f) => f.type !== 'session:tree-update'))
+    // Nothing of one chat is routed into the other.
+    const routed = (client: Client) => JSON.stringify(client.frames)
     expect(routed(a)).not.toContain('beta-start')
     expect(routed(b)).not.toContain('alpha-start')
     expect(performance.now() - start).toBeLessThan(5000)

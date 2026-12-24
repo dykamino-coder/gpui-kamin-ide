@@ -45,6 +45,10 @@ export class ReconnectOutbox {
     this.emit({ id: message.id, text: message.text, state: 'queued', cancelable: true, warning: HOLD_WARNING })
   }
 
+  get empty(): boolean {
+    return this.held.size === 0
+  }
+
   has(id: string): boolean {
     return this.held.has(id)
   }

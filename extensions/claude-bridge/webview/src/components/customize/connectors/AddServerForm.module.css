@@ -40,3 +40,10 @@
 .grow {
   flex: 1;
 }
+
+.hint {
+  margin: 0;
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+  color: var(--text-muted);
+}

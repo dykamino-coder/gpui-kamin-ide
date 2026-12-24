@@ -68,9 +68,11 @@ export async function configurationTransaction(
   }
   let committed = unchanged
   const checks = new Map<string, 'accepted' | 'rejected'>()
+  const revisions = new Map<string, string>()
   const configurationErrors: ConfigurationRejection[] = []
   return {
     directory: candidate,
+    revision: (project: string) => revisions.get(project),
     previousSkills: path.join(destination, 'skills'),
     validation: (engine: string, project: string) => checks.get(JSON.stringify([tokenHash, engine, project])),
     unchanged,
@@ -90,6 +92,8 @@ export async function configurationTransaction(
         const content = cwd
           ? `${fixedContent}:${candidateContent}`
           : `${candidateContent}:${projectRoot ? await fingerprint(projectRoot) : ''}`
+        // Both routes identify the same overlay by its user and project contents.
+        revisions.set(project, content)
         for (const driver of engineDrivers()) {
           if (!engineEnabled(driver.id) || !driver.userConfiguration?.validate) continue
           const key = JSON.stringify([tokenHash, driver.id, project])

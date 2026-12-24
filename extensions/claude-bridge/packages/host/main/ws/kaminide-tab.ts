@@ -3,9 +3,12 @@
 // hooks, notices, skills, task journal and incident log.
 import type { BrowserWindow } from '@kaminide/host-compat'
 import { ipcMain } from '@kaminide/host-compat'
-import { SessionTab } from '@kamin/bridge-client/host/session-tab'
-import type { HookResult, SessionTabPorts } from '@kamin/bridge-client/host/session-tab-ports'
-import { TabHooks as LibraryTabHooks } from '@kamin/bridge-client/host/tab-hooks'
+import {
+  SessionTab,
+  type HookResult,
+  type SessionTabPorts,
+  TabHooks as LibraryTabHooks,
+} from '@kamin/bridge-client/host'
 import { mcpDiagnostic } from '@kamin/bridge-client/node'
 import type WebSocket from 'ws'
 import { sessionHelpCard } from '@kamin/bridge-contracts/session-commands'
@@ -23,7 +26,7 @@ import { mcpExecutorJournal } from './mcp-executor-journal'
 import { closeResumeChoice, offerResumeChoice } from './resume-notice'
 import { relayQuestions, sessionSocket } from './session-socket'
 
-export type { ExtendedConnectionState } from '@kamin/bridge-client/host/session-tab'
+export type { ExtendedConnectionState } from '@kamin/bridge-client/host'
 export type { DeletionResult, ExtendedStatus } from '@kamin/bridge-client/host'
 type Skills = Parameters<typeof sessionHelpCard>[1]
 

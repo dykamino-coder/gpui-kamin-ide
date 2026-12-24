@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { SegmentIndexBuilder } from './segment-index-builder'
-import { AgentHistoryIndex } from '@kamin/bridge-client/session/agent-history-index'
+import { AgentHistoryIndex } from '@kamin/bridge-client/transcript'
 import { ChildAgentIndex } from './child-agent-index'
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'

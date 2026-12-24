@@ -4,6 +4,7 @@
 // its snapshotted user SessionEnd hooks run once here.
 
 import type { WebSocket as WS } from 'ws'
+import { eventBus } from '../events/bus'
 import type { PtySession } from '../types/pty'
 import { conversationIdentityStamp, nativeConversationIdentity } from '../pty/session-conversation-identity'
 import { cancelSessionLocalExecs, dispatchHook } from './dispatcher'
@@ -21,9 +22,16 @@ export interface SleepingSessionEnd {
   run(reason: string): Promise<void>
   /** Cancel deferred SessionEnd when the sleeping chat wakes or continues. */
   cancel(): void
-  /** Schedule deferred SessionEnd after a socket disconnect if the conversation
-   *  does not resume elsewhere within `graceMs`. */
-  scheduleOnDisconnect(graceMs: number, waitStop: Promise<void>, isContinued: () => boolean): void
+  /** Run the hooks after `graceMs` unless the conversation goes on in another
+   *  session before that; that session then ends with hooks of its own. */
+  runUnlessContinued(graceMs: number, waitStop: Promise<void>, isContinued: () => boolean): void
+}
+
+/** A chat that never started has no session to end. */
+export const NO_SESSION_END: SleepingSessionEnd = {
+  run: async () => {},
+  cancel: () => {},
+  runUnlessContinued: () => {},
 }
 
 function formatFailure(result: HookExecutionResult): string {
@@ -47,8 +55,11 @@ export function captureSleepingSessionEnd(session: PtySession, getWs: () => WS |
   let settled = false
   let pending: Promise<void> | null = null
   let disconnectTimer: ReturnType<typeof setTimeout> | null = null
+  let offCreated: (() => void) | undefined
 
   const clearTimer = () => {
+    offCreated?.()
+    offCreated = undefined
     if (!disconnectTimer) return
     clearTimeout(disconnectTimer)
     disconnectTimer = null
@@ -135,10 +146,12 @@ export function captureSleepingSessionEnd(session: PtySession, getWs: () => WS |
     settled = true
   }
 
-  const scheduleOnDisconnect = (graceMs: number, waitStop: Promise<void>, isContinued: () => boolean) => {
+  const runUnlessContinued = (graceMs: number, waitStop: Promise<void>, isContinued: () => boolean) => {
     if (settled || disconnectTimer) return
+    // At once, not only at the deadline: it may have gone on and ended by then.
+    offCreated = eventBus.on('session:created', () => void (isContinued() && cancel()))
     disconnectTimer = setTimeout(() => {
-      disconnectTimer = null
+      clearTimer()
       if (settled || isContinued()) return
       void waitStop.then(() => {
         if (settled || isContinued()) return
@@ -148,5 +161,5 @@ export function captureSleepingSessionEnd(session: PtySession, getWs: () => WS |
     disconnectTimer.unref?.()
   }
 
-  return { run, cancel, scheduleOnDisconnect }
+  return { run, cancel, runUnlessContinued }
 }

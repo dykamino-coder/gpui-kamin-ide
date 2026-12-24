@@ -7,7 +7,8 @@
 
 import { NATIVE_REPLACED_TOOL_NAMES } from '@kamin/bridge-contracts/mcp-tools'
 import { pathRuleMatches, type PathRuleContext } from './path-rule'
-import { bashRuleMatches, powershellRuleMatches, wildcardMatches } from './rule-matchers'
+import { bashRuleMatches } from './bash-rule'
+import { powershellRuleMatches, wildcardMatches } from './rule-matchers'
 import { BRIDGE_TOOL_PREFIX } from './tool-names'
 import type { HookInputPayload } from './types'
 

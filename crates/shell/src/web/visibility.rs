@@ -89,17 +89,30 @@ pub(crate) fn is_visible(id: &str) -> bool {
     VIEWS.lock().is_ok_and(|v| v.visible.contains(id))
 }
 
-/// Значение для `was_hidden` при создании браузера: создание асинхронное, и
-/// пока оно шло, вью могло уйти с экрана. Свёрнутость окна здесь не
-/// учитывается: такой браузер не записан в усыплённые, и разворот окна его бы
-/// не разбудил.
-pub(crate) fn hidden_flag(id: &str) -> ::std::os::raw::c_int {
-    if is_visible(id) || crate::host::webview_page::retained(id) {
-        0
-    } else {
-        1
+impl Views {
+    // До первого тика sleep_hidden панель ещё не усыплена. Если скрыть её
+    // раньше, wake не найдёт её в asleep и первый кадр так и не придёт.
+    fn start_hidden(&mut self, id: &str, retained: bool) -> bool {
+        if self.window_hidden && self.visible.contains(id) {
+            self.asleep.insert(id.to_owned());
+            return true;
+        }
+        !retained && self.asleep.contains(id)
     }
 }
+
+pub(crate) fn hidden_flag(id: &str) -> ::std::os::raw::c_int {
+    let retained = crate::host::webview_page::retained(id);
+    VIEWS.lock().is_ok_and(|mut v| v.start_hidden(id, retained)) as _
+}
+
+pub(super) fn sleeping() -> HashSet<String> {
+    VIEWS.lock().map(|v| v.asleep.clone()).unwrap_or_default()
+}
+
+#[cfg(test)]
+#[path = "visibility_start_tests.rs"]
+mod start_tests;
 
 /// Окно свернули или развернули (`WindowVisibility` GPUI).
 ///

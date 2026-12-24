@@ -8,7 +8,7 @@ import { sessionEndpoint } from '../transport/endpoint.js'
 import type { ServerFrame } from '../transport/frames.js'
 import { INVALID_TOKEN_CLOSE_CODE } from '../transport/policy.js'
 import { webSocketFactory, type SessionSocket } from '../transport/socket.js'
-import { SessionCore } from './core.js'
+import { SessionProtocol } from './core.js'
 import type { CoreHost } from './core-host.js'
 import { RETURNED_BY_ESCAPE, type SubmissionAction } from './desk.js'
 import { CLOSED_WARNING } from './outbox.js'
@@ -25,7 +25,7 @@ import { Channel, describe, newId } from './util.js'
 import { Lifetime, type WaitOptions } from './wait.js'
 
 export class BridgeSession extends SessionEvents {
-  private readonly core: SessionCore<SessionSocket, ServerFrame>
+  private readonly core: SessionProtocol<SessionSocket, ServerFrame>
   /** Paged history: ask for older pages and archived segments, hear them. */
   readonly history: SessionHistoryView
   /** The conversation this session is bound to (KaminIDE's identity rules) and the way out of it. */
@@ -52,7 +52,7 @@ export class BridgeSession extends SessionEvents {
     super()
     this.token = options.token
     const socket = options.socket ?? webSocketFactory()
-    this.core = new SessionCore(this.coreHost(), socket, options.conversationId ?? null, undefined, options.heartbeat)
+    this.core = new SessionProtocol(this.coreHost(), socket, options.conversationId ?? null, undefined, options.heartbeat)
     const conversation = (this.conversation = this.bond = new SessionConversation(this.core.identity, {
       startNew: () => this.core.chooseNewConversation(),
       retry: () => this.core.retryStoredConversation(),
@@ -62,8 +62,8 @@ export class BridgeSession extends SessionEvents {
     this.replies = new SessionReplies({ conversationId: () => conversation.id, replayComplete: () => history.replayComplete }, this.fault)
     this.tools = new SessionToolCalls(options.toolCall, (frame) => this.core.sendSerialized(frame), (frame) => this.core.send(frame))
     this.target = {
-      core: this.core, tools: this.tools, history, receipts: this.receipts, replies: this.replies,
-      current: () => this.current, sessionId: () => this.sessionId, setState: (state) => this.setState(state),
+      core: this.core, conversation, tools: this.tools, history, receipts: this.receipts, replies: this.replies,
+      current: () => this.current, setState: (state) => this.setState(state),
       started: () => (this.leaving = false), emit: (frame) => this.frames.emit(frame),
     }
   }
@@ -199,6 +199,7 @@ export class BridgeSession extends SessionEvents {
 
   /** The session start on `socket`: resume the bound conversation, or create one. */
   private start(fresh = false): void {
+    this.setState({ status: 'connected' })
     if (this.life.ended) return // closed from a state listener: no session starts
     const previous = this.leaving && fresh ? undefined : this.core.authenticatedSessionId
     this.core.link.send(this.bond.startFrame({ ...this.options, token: this.token }, previous))
@@ -215,15 +216,9 @@ export class BridgeSession extends SessionEvents {
       authenticated: () => this.current.status === 'authenticated',
       connecting: () => this.setState({ status: 'connecting' }),
       socketError: (error) => this.setState(failedState(this.current, describe(error))),
-      opened: () => {
-        this.setState({ status: 'connected' })
-        this.start(true)
-      },
+      opened: () => this.start(true),
       // A new conversation on the open socket: the server ends its session first.
-      start: () => {
-        this.setState({ status: 'connected' })
-        this.start()
-      },
+      start: () => this.start(),
       dispatch: (frame) => dispatchFrame(frame, this.target),
       socketClosed: () => this.tools.detached(),
       disconnected: () => this.setState({ status: 'disconnected' }),

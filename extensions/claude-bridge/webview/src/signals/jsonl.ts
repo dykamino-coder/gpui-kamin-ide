@@ -1,21 +1,34 @@
-import { TranscriptDiagnostics, diagnosticRow } from '@kamin/bridge-client/session/transcript-diagnostics'
+import {
+  FileReceiptIndex,
+  replayKeys,
+  rowKey,
+  TranscriptDiagnostics,
+  diagnosticRow,
+  PendingHistory,
+  appendInOrder,
+  carryOrder,
+  minimumOrdinal,
+  orderEntries,
+  prependInOrder,
+  appendStreamingText,
+  STREAM_STUB_TTL_MS as STUB_TTL_MS,
+  type StreamingTextDelta,
+  isChatStoredEntry,
+} from '@kamin/bridge-client/transcript'
 import { isMainChatUserEntry } from '../lib/transcript-roles'
 import { completedReplays } from './tab-load'
-import { PendingHistory } from '@kamin/bridge-client/session/pending-history'
 import type { HistoryRange } from '@kamin/bridge-contracts/history-range'
+import { clearMessageText } from './message-display'
 import { bumpStructureVersion, forgetStructure } from './jsonl-structure'
-import { signal, computed } from '@preact/signals'
+import { signal } from '@preact/signals'
 import { setGeneratingImage } from './image-generation'
 import { noteCompactionStream } from './compaction'
 import { activeTabId } from './tabs'
 import type { JsonlEntryData } from '../types/jsonl'
-import { appendInOrder, carryOrder, orderEntries } from '@kamin/bridge-client/session/order-entries'
 import { mergeAssistantEntry, foldAssistantEntries, foldAssistantParts } from './merge-assistant'
 import { setReplayProgress } from './replay-progress'
 import { dropRenderModelCache } from '../components/jsonl-viewer/derived-cache'
 import { trimHeavyToolResults } from './heavy-tool-result'
-import { appendStreamingText, STREAM_STUB_TTL_MS as STUB_TTL_MS, type StreamingTextDelta } from '@kamin/bridge-client/session/streaming-delta'
-import { isChatStoredEntry } from '@kamin/bridge-client/session/chat-stored-entries'
 import { stripBridgeContext } from '../utils/bridge-context'
 import { setThinkingExpanded, clearThinkingExpanded } from './thinking-display'
 
@@ -41,27 +54,8 @@ export const jsonlSeenUuidsByTab = signal<Map<string, Set<string>>>(new Map())
 // uuid set. Non-reactive: pure bookkeeping, reset in clearJsonlEntries.
 const seenRowKeysByTab = new Map<string, Set<string>>()
 
-/** Stable dedup key for a uuid-less row, or undefined if it has none. */
-function rowKey(e: JsonlEntryData): string | undefined {
-  if (typeof e._pos === 'number') return `p${String(e._pos)}`
-  const ord = (e as { _ord?: number })._ord
-  return typeof ord === 'number' ? `o${String(ord)}` : undefined
-}
-
-function entryUuids(e: JsonlEntryData): string[] {
-  return e.__uuids ?? (e.uuid ? [e.uuid] : [])
-}
-
-/** Rebuild both dedup sets from the rows the store holds now. */
 function reindexSeen(tabId: string, entries: readonly JsonlEntryData[]): void {
-  const seen = new Set<string>()
-  const keys = new Set<string>()
-  for (const e of entries) {
-    const uuids = entryUuids(e)
-    if (uuids.length > 0) { for (const u of uuids) seen.add(u); continue }
-    const key = rowKey(e)
-    if (key) keys.add(key)
-  }
+  const { seen, keys } = replayKeys(entries)
   const nextSeen = new Map(jsonlSeenUuidsByTab.value)
   nextSeen.set(tabId, seen)
   jsonlSeenUuidsByTab.value = nextSeen
@@ -352,12 +346,13 @@ function ensureStubSweeper(tabId: string): void {
 /** Does a stub carry text the user has already seen? An empty stub (block
  *  started, no delta yet) is disposable; a stub with real text/thinking is a
  *  rendered answer we must not erase. */
-export function stubHasContent(e: JsonlEntryData): boolean {
+export function stubHasContent(e: JsonlEntryData, includeThinking = true): boolean {
   const c = e.message?.content
+  if (typeof c === 'string') return c.trim().length > 0
   if (!Array.isArray(c)) return false
   for (const b of c as { type?: string; text?: string; thinking?: string }[]) {
     if (b?.type === 'text' && typeof b.text === 'string' && b.text.trim()) return true
-    if (b?.type === 'thinking' && typeof b.thinking === 'string' && b.thinking.trim()) return true
+    if (includeThinking && b?.type === 'thinking' && typeof b.thinking === 'string' && b.thinking.trim()) return true
   }
   return false
 }
@@ -370,10 +365,9 @@ export function stubHasContent(e: JsonlEntryData): boolean {
  *  the final flush — erasing THAT is the "answer streamed then vanished" bug. */
 export function stubSuperseded(entries: JsonlEntryData[], i: number): boolean {
   const stub = entries[i]!
-  const msgId = stub.message?.id
   for (let j = i + 1; j < entries.length; j++) {
     const e = entries[j]!
-    if (e.__streaming === undefined && startsTurn(e, msgId)) return true
+    if (e.__streaming === undefined && startsTurn(e, stub)) return true
   }
   // orderEntries sorts every stub after all canonical rows (it has no timestamp
   // or position), so the loop above never sees a successor in a sorted store.
@@ -382,18 +376,19 @@ export function stubSuperseded(entries: JsonlEntryData[], i: number): boolean {
   const anchor = stub.__streamAnchorTs
   if (typeof anchor !== 'number') return false
   for (const e of entries) {
-    if (e.__streaming !== undefined || !startsTurn(e, msgId)) continue
+    if (e.__streaming !== undefined || !startsTurn(e, stub)) continue
     const ts = e.timestamp ? Date.parse(e.timestamp) : NaN
     if (ts > anchor) return true
   }
   return false
 }
 
-/** A canonical row that begins a new turn: a real user message (not a tool
- *  result or meta row, which the CLI writes inside a turn), or another API message. */
-function startsTurn(e: JsonlEntryData, msgId: string | undefined): boolean {
-  if (e.type === 'assistant') return !e.isSidechain && !!e.message?.id && e.message.id !== msgId
-  return isMainChatUserEntry(e)
+/** A new user turn or another API reply retires an abandoned stream.
+ * An error ends a thinking indicator but cannot replace already displayed text. */
+function startsTurn(e: JsonlEntryData, stub: JsonlEntryData): boolean {
+  if (e.type !== 'assistant') return isMainChatUserEntry(e)
+  if (e.isSidechain || !e.message?.id || e.message.id === stub.message?.id) return false
+  return !e.isApiErrorMessage || !stubHasContent(stub, false)
 }
 
 /** Newest CLI timestamp among the canonical rows near the end of the store. */
@@ -409,21 +404,13 @@ function newestCanonicalTs(entries: readonly JsonlEntryData[]): number {
   return max
 }
 
-function textLength(e: JsonlEntryData): number {
-  const c = e.message?.content
-  if (!Array.isArray(c)) return 0
-  let n = 0
-  for (const b of c) if (b?.type === 'text' && typeof b.text === 'string') n += b.text.trim().length
-  return n
-}
-
 /** D5 / INC-2026-0088: the CLI writes a turn's thinking row before its text
  *  row. Folding that row into the stub replaced the streamed prose with an
  *  empty canonical body until the text row landed. While the canonical rows
  *  carry no text yet, keep the stub on screen and hold them under it; the
  *  first canonical text takes over, byte-exact. */
 function holdStreamedProse(target: JsonlEntryData, merged: JsonlEntryData): JsonlEntryData {
-  if (target.__streaming === undefined || textLength(target) === 0 || textLength(merged) > 0) return merged
+  if (target.__streaming === undefined || !stubHasContent(target, false) || stubHasContent(merged, false)) return merged
   return { ...target, __assistantParts: merged.__assistantParts, __uuids: merged.__uuids }
 }
 
@@ -550,17 +537,27 @@ function ingestEntries(tabId: string, entries: JsonlEntryData[], ofShownWindow: 
   let changedFrom = Infinity
   let nextEntries: JsonlEntryData[] = existing
   const msgIdToIdx = new Map<string, number>()
+  let receipts: FileReceiptIndex | undefined
+  function restoreReceipt(e: JsonlEntryData): boolean {
+    if (!e.sentAsFile) return false
+    const index = (receipts ??= new FileReceiptIndex()).take(nextEntries, e)
+    if (index === undefined) return false
+    if (!mutated) { nextEntries = existing.slice(); mutated = true }
+    nextEntries[index] = e
+    changedFrom = Math.min(changedFrom, index)
+    return true
+  }
   for (const e of entries) {
     // uuid first; uuid-less rows by file position (see seenRowKeysByTab).
     // `_ord` is re-tagged on every server replay, so it is only the fallback
     // for a row that has no position.
     if (e.uuid) {
-      if (seen.has(e.uuid)) { diagnostics.record(tabId, 'uuid-dup', e); continue }
+      if (seen.has(e.uuid)) { if (!restoreReceipt(e)) diagnostics.record(tabId, 'uuid-dup', e); continue }
       seen.add(e.uuid)
     } else {
       const key = rowKey(e)
       if (key !== undefined) {
-        if (keySeen.has(key)) { diagnostics.record(tabId, key.startsWith('p') ? 'pos-dup' : 'ord-dup', e); continue }
+        if (keySeen.has(key)) { if (!restoreReceipt(e)) diagnostics.record(tabId, key.startsWith('p') ? 'pos-dup' : 'ord-dup', e); continue }
         keySeen.add(key)
       }
     }
@@ -593,8 +590,20 @@ function ingestEntries(tabId: string, entries: JsonlEntryData[], ofShownWindow: 
   // chronology for mixed legacy history, and parent-before-child edges. A
   // continuation is checked against the window's order proof (suffix only);
   // a late row, a missing parent's arrival or a fold orders the window whole.
+  let prepended = 0
   const seenUuids = seen
-  if (changedFrom === Infinity && appendInOrder(existing, nextEntries, (u) => seenUuids.has(u))) {
+  const known = (uuid: string) => seenUuids.has(uuid)
+  if (ofShownWindow && changedFrom === Infinity && prependInOrder(existing, nextEntries, known)) {
+    changedFrom = 0
+    prepended = nextEntries.length - existing.length
+    const index = assistantIndex.get(existing)
+    if (index) {
+      for (const [id, i] of index) index.set(id, i + prepended)
+      for (const [id, i] of msgIdToIdx) index.set(id, i - existing.length)
+      assistantIndex.delete(existing)
+      assistantIndex.set(nextEntries, index)
+    }
+  } else if (changedFrom === Infinity && appendInOrder(existing, nextEntries, known)) {
     const index = assistantIndex.get(existing)
     if (index) {
       for (const [id, i] of msgIdToIdx) index.set(id, i)
@@ -612,7 +621,7 @@ function ingestEntries(tabId: string, entries: JsonlEntryData[], ofShownWindow: 
 
   const nextMap = new Map(jsonlEntriesByTab.value)
   nextMap.set(tabId, nextEntries)
-  bumpStructureVersion(tabId, changedFrom)
+  bumpStructureVersion(tabId, changedFrom, prepended)
   jsonlEntriesByTab.value = nextMap
 
   if (seenIsNew) {
@@ -673,6 +682,7 @@ export function getJsonlGeneration(tabId: string): number {
 }
 
 export function clearJsonlEntries(tabId: string): void {
+  clearMessageText(tabId)
   diagnostics.clear(tabId)
   clearTaskProjection(tabId)
   completedReplays.delete(tabId)
@@ -693,14 +703,6 @@ export function clearJsonlEntries(tabId: string): void {
   nextSeen.delete(tabId)
   jsonlSeenUuidsByTab.value = nextSeen
   seenRowKeysByTab.delete(tabId)
-  // Drop the input-history seed reference too — JsonlViewer stashes the full
-  // entries array on `window.__jsonlEntries[tabId]` and it was NEVER deleted, so
-  // a closed/compacted huge session's ~100MB object graph stayed reachable
-  // forever, defeating GC and pushing the shared WebView2 renderer toward OOM.
-  try {
-    const store = (window as unknown as { __jsonlEntries?: Record<string, unknown> }).__jsonlEntries
-    if (store) delete store[tabId]
-  } catch { /* window unavailable */ }
   setReplayProgress(tabId, null) // a cleared/compacted tab's old bar is meaningless
 }
 
@@ -811,15 +813,8 @@ export function prependJsonlEntries(tabId: string, older: JsonlEntryData[]): boo
   })
   if (fresh.length === 0) return false
 
-  // Offload fat tool_result bodies on THIS ingest path too — scroll-up loads
-  // OLDER history back into the store, so without this a read/grep/bash-heavy
-  // session re-grows the renderer toward the OOM the trim exists to prevent, just
-  // via scroll-up instead of live append (matches appendJsonlEntries).
-  for (const e of fresh) trimHeavyToolResults(e)
-
-  // Rebase the legacy ordinal fallback below the current window.
-  let minOrd = Number.MAX_SAFE_INTEGER
-  for (const e of existing) { const o = (e as { _ord?: number })._ord; if (typeof o === 'number' && o < minOrd) minOrd = o }
+  // Rebase once. The common ingest path trims heavy results for all sources.
+  const minOrd = minimumOrdinal(existing)
   const base = (minOrd === Number.MAX_SAFE_INTEGER ? 0 : minOrd) - fresh.length
   fresh.forEach((e, i) => { (e as { _ord?: number })._ord = base + i })
 
@@ -827,26 +822,3 @@ export function prependJsonlEntries(tabId: string, older: JsonlEntryData[]): boo
   // page boundary can cut through a split assistant message already in-store.
   return ingestEntries(tabId, fresh, true)
 }
-
-// ── Last thinking preview for ActivityIndicator ─────────────────────────
-// Returns the most recent `thinking` text from the active assistant stream.
-export const activeThinkingPreview = computed<string>(() => {
-  const id = activeTabId.value
-  if (!id) return ''
-  const entries = jsonlEntriesByTab.value.get(id) ?? []
-  for (let i = entries.length - 1; i >= 0; i--) {
-    const e = entries[i]
-    if (!e || e.type !== 'assistant') continue
-    const content = e.message?.content
-    if (!Array.isArray(content)) continue
-    for (let j = content.length - 1; j >= 0; j--) {
-      const b: any = content[j]
-      if (b && b.type === 'thinking' && typeof b.thinking === 'string' && b.thinking.trim()) {
-        return b.thinking.trim()
-      }
-    }
-    // Stop at first non-thinking assistant — older thoughts aren't current
-    return ''
-  }
-  return ''
-})

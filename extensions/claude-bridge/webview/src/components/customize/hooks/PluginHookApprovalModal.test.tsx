@@ -35,6 +35,7 @@ beforeEach(() => {
   off = vi.fn()
   window.kaminBridge = {
     onPluginHooksAwaitingApproval: (listener: typeof enqueue) => { enqueue = listener; return off },
+    onPluginHooksReviewed: () => () => {},
     hooksListPendingPluginApprovals: () => new Promise<Approval[]>(resolve => { resolvePending = resolve }),
     hooksSetPluginApproval: save,
   } as unknown as Window['kaminBridge']
@@ -101,7 +102,7 @@ it('restores the focus from before the FIRST modal after rejecting a two-plugin 
   expect(dialog()).toBeNull()
   expect(document.activeElement).toBe(composer)
   expect(restored).toHaveBeenCalledOnce()
-  expect(save.mock.calls).toEqual([['first', []], ['second', []]])
+  expect(save.mock.calls.map(([id, hashes]) => [id, hashes])).toEqual([['first', []], ['second', []]])
 })
 
 it('takes a new return target for a later event and restores it on unmount', async () => {
@@ -145,7 +146,7 @@ it('lays a hook out for narrow panels: name and Details share a line, the rest s
   const checkbox = row.querySelector('input')!
   expect(name.getAttribute('for')).toBe(checkbox.id)
   expect(body.getAttribute('for')).toBe(checkbox.id)
-  // Reject and Allow wrap as one group.
+  // The answers wrap as one group.
   const actions = dialog().querySelector('[data-hook-actions]')!
-  expect(Array.from(actions.querySelectorAll('button')).map(b => b.textContent?.trim())).toEqual(['Reject all', 'Allow 0 of 1'])
+  expect(Array.from(actions.querySelectorAll('button')).map(b => b.textContent?.trim())).toEqual(['Not now', 'Reject all', 'Allow 0 of 1'])
 })

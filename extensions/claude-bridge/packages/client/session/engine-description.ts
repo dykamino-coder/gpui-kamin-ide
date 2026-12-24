@@ -1,3 +1,9 @@
+/** Engine ids are short lowercase tokens (the server registry's keys). */
+const ENGINE_ID = /^[a-z][a-z0-9_-]{0,63}$/
+export function isAgentEngine(value: unknown): value is string {
+  return typeof value === 'string' && ENGINE_ID.test(value)
+}
+
 export const AGENT_ENGINES = ['claude', 'codex', 'antigravity'] as const
 export type KnownAgentEngine = (typeof AGENT_ENGINES)[number]
 /** An engine id as the server's registry names it. Opaque to the client: an

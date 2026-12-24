@@ -1,4 +1,5 @@
 import '../packages/test-support/setup.mjs'
+import { hangGuards } from '../packages/test-support/hang-guards.mjs'
 import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vitest/config'
 import { availableParallelism } from 'node:os'
@@ -25,6 +26,9 @@ export default defineConfig({
         new URL('../packages/submission-contract/fixtures.ts', import.meta.url),
       ),
       '@kamin/bridge-submissions': fileURLToPath(new URL('../packages/submission-contract/index.ts', import.meta.url)),
+      '@kamin/bridge-client/composer': fileURLToPath(new URL('../packages/client/composer.ts', import.meta.url)),
+      '@kamin/bridge-client/protocol': fileURLToPath(new URL('../packages/client/protocol.ts', import.meta.url)),
+      '@kamin/bridge-client/http': fileURLToPath(new URL('../packages/client/http.ts', import.meta.url)),
       '@kamin/bridge-client/transcript': fileURLToPath(new URL('../packages/client/transcript.ts', import.meta.url)),
       '@kamin/bridge-client/session': fileURLToPath(new URL('../packages/client/session', import.meta.url)),
       '@kamin/bridge-client/host': fileURLToPath(new URL('../packages/client/host', import.meta.url)),
@@ -34,8 +38,12 @@ export default defineConfig({
     },
   },
   test: {
+    ...hangGuards,
     fsModuleCachePath: `${process.env.HOME}/.vitest-cache`,
-    setupFiles: [fileURLToPath(new URL('./test-support/setup.mjs', import.meta.url))],
+    setupFiles: [
+      fileURLToPath(new URL('./test-support/setup.mjs', import.meta.url)),
+      fileURLToPath(new URL('../packages/test-support/wait-limit.mjs', import.meta.url)),
+    ],
     // Each integration worker can also run four DuckDB threads and PTY children.
     // Budget the whole worker, rather than starting one database per CPU core.
     maxWorkers: Math.max(1, Math.floor(availableParallelism() / 5)),
@@ -57,6 +65,7 @@ export default defineConfig({
     // старый include указывал в пустоту, `npm test` падал "No test files").
     include: [
       'src/**/*.test.ts',
+      'test-support/**/*.test.ts',
       '../packages/host/test/*.test.ts',
       '../packages/contracts/test/*.test.ts',
       '../packages/elicitation-contract/test/*.test.ts',
@@ -83,7 +92,6 @@ export default defineConfig({
         'src/core/dashboard/**',
         'src/core/stats/**',
         'src/core/sync/**',
-        'src/core/telemetry/**',
         'src/core/test-api/**',
         'src/ui/**',
       ],

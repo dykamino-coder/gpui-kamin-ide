@@ -15,11 +15,10 @@ import {
   type PermissionOutcome,
 } from '@kamin/bridge-client/host'
 import type { PermissionDecision } from '@kamin/bridge-host/shared/types'
-import type { McpOutcome } from '@kamin/bridge-client/host'
+import { type McpOutcome, type PermissionMode } from '@kamin/bridge-client/host'
 import type { ClientMessage, ServerMessage } from '@kamin/bridge-contracts/mcp-protocol'
 import type { ToolCallContext } from '@kamin/bridge-host/main/mcp/tool-context'
 import type { PermissionManager } from '@kamin/bridge-host/main/mcp/permission-manager'
-import type { PermissionMode } from '@kamin/bridge-client/host/session-tab'
 import { hostTools } from '@kamin/bridge-host/main/ws/host-tools'
 
 export { callTiming, outcomeActivity, withUserWait, type PendingMcpExecution, type PermissionOutcome }

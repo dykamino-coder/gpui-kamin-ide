@@ -1,4 +1,8 @@
 .tag {
+  max-width: 50%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   display: inline-block;
   padding: 1px 4px;
   border-radius: var(--radius-xs);
@@ -15,6 +19,10 @@
 
 .plugin {
   color: var(--accent-green);
+}
+
+.project {
+  color: var(--accent-primary);
 }
 
 .auto {

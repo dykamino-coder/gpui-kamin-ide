@@ -47,16 +47,16 @@ afterEach(() => {
 describe('Antigravity permission reset notice and hibernation heartbeat', () => {
   it('reads the same main rows for the ledger without copying streams or subagent history', () => {
     const { manager, internal } = createManager('ledger')
-    internal.permissionResetNotice = true
+    internal.permissions.permissionResetNotice = true
     internal.dispatchMessage({ type: 'jsonl:entries', replay: true, entries: [
       { type: 'user', _pos: 5, uuid: 'new' },
       { type: 'user', _pos: 1, uuid: 'old' },
       { type: 'cost-state', _pos: 6 },
     ] })
     const snapshot = manager.getViewSnapshot(1)
-    const streams = vi.spyOn(internal.streams, 'snapshot')
-    internal.cachedSubagentEntries.push('worker', 'agent', 'worker', [{ type: 'user', uuid: 'sub' }])
-    const agents = vi.spyOn(internal.cachedSubagentEntries, Symbol.iterator)
+    const streams = vi.spyOn(internal.history.streams, 'snapshot')
+    internal.history.cachedSubagentEntries.push('worker', 'agent', 'worker', [{ type: 'user', uuid: 'sub' }])
+    const agents = vi.spyOn(internal.history.cachedSubagentEntries, Symbol.iterator)
     const rows = manager.getChatEntries(1)
     expect(rows).toEqual(snapshot.entries)
     expect(rows.map(row => row.uuid)).toEqual(['new', 'permissions-reset:ledger'])

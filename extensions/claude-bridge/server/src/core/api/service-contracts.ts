@@ -33,8 +33,8 @@ const test = {
   description: 'Registered only when NODE_ENV is not production. Intended for synthetic client-host integration tests.',
 }
 const binary = { ...publicRoute, tag: 'Distribution', responseMedia: 'application/octet-stream' }
-// These protocols carry user-defined JSON (hook input, OTLP attributes, MCP tool
-// schemas). JSON-valued extension fields are intentional, not missing contracts.
+const resumable = { ...binary, statuses: [200, 206] }
+// User-defined JSON (hook input, OTLP attributes, MCP tool schemas): untyped values are intentional.
 const fileMap = z.record(s.str, s.str)
 const syncBody = z.looseObject({
   skills: fileMap.optional(),
@@ -65,16 +65,6 @@ export const serviceContracts: Contract[] = [
         'MCP JSON-RPC 2.0 session transport. POST carries request/notification or batch; GET opens SSE; DELETE closes transport. Session ownership and protocol validation remain in the MCP handler.',
     }),
   ),
-  op('POST', '/otel/v1/metrics', 'Receive OTLP JSON metrics', z.object({}), {
-    tag: 'Telemetry',
-    security: [],
-    body: z.object({ resourceMetrics: z.array(s.object) }),
-  }),
-  op('POST', '/otel/v1/logs', 'Receive OTLP JSON logs', z.object({}), {
-    tag: 'Telemetry',
-    security: [],
-    body: z.object({ resourceLogs: z.array(s.object) }),
-  }),
   op(
     'GET',
     '/api/sync/:tokenId/reload-diagnostics',
@@ -99,6 +89,13 @@ export const serviceContracts: Contract[] = [
     sync,
   ),
   op('DELETE', '/api/sync/:tokenId', 'Remove synced snapshots', z.object({ ok: s.bool, removed: s.num }), sync),
+  op(
+    'GET',
+    '/api/sync/:tokenId/download-mirrors',
+    'GitHub release mirror for connector installation',
+    z.object({ githubReleasesMirror: s.nullableString }),
+    sync,
+  ),
   op('GET', '/api/sync/:tokenId/tree', 'Synced file tree', z.looseObject({ projects: z.array(s.object) }), sync),
   op(
     'GET',
@@ -223,11 +220,11 @@ export const serviceContracts: Contract[] = [
     'GET',
     '/updates/kaminide/:target/:arch/:current',
     'Native update manifest',
-    z.object({ version: s.str, pub_date: s.str, url: s.str, notes: s.str }),
+    z.object({ version: s.str, pub_date: s.str, url: s.str, sha256: s.str, size: z.number(), notes: s.str }),
     { ...publicRoute, tag: 'Distribution', statuses: [200, 204] },
   ),
-  op('GET', '/updates/kaminide/artifact/:name', 'Native update artifact', undefined, binary),
-  op('GET', '/updates/kaminide/artifact', 'Native update artifact alias', undefined, binary),
+  op('GET', '/updates/kaminide/artifact/:name', 'Native update artifact', undefined, resumable),
+  op('GET', '/updates/kaminide/artifact', 'Native update artifact alias', undefined, resumable),
   op(
     'GET',
     '/api/openapi.json',

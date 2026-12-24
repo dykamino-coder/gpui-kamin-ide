@@ -231,6 +231,7 @@ pub(crate) fn connect_ws(endpoint: HostEndpoint, tx: Sender<ShellEvent>, state: 
                     *slot = None;
                 }
             }
+            super::webview_inbound::wake();
             deferred::forget(generation);
             let _ = disc_tx.try_send(ShellEvent::WsDisconnected);
             std::thread::sleep(Duration::from_millis(kamin_ws::RETRY_DELAY_MS));
@@ -254,6 +255,7 @@ pub(crate) fn connect_ws(endpoint: HostEndpoint, tx: Sender<ShellEvent>, state: 
                     client.as_ref()
                 ));
                 *client_slot().lock().unwrap() = Some((generation, client.clone()));
+                super::webview_inbound::wake();
                 rebind::adopt_endpoint(&endpoint, &tx);
                 super::webview_state::restore_panels(&client);
                 let _ = tx.try_send(ShellEvent::WsConnected);

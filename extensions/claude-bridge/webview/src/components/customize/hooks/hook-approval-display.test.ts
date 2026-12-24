@@ -5,6 +5,7 @@ import {
   formatHookDeclaration,
   formatReviewText,
   handlerSummary,
+  splitSummary,
   handlerTimeout,
   handlerTypeLabel,
   initiallySelectedHookHashes,
@@ -110,5 +111,21 @@ describe('hook approval row summary', () => {
     expect(handlerTimeout({ type: 'command', command: 'x', timeout: 900 })).toBe(900)
     expect(handlerTimeout({ type: 'command', command: 'x', timeout: '5' })).toBeNull()
     expect(handlerTimeout(null)).toBeNull()
+  })
+})
+
+describe('splitSummary', () => {
+  it.each([
+    ['C:/diag/tools/node-26.15.0/node.exe C:/work/hooks/count.mjs --log out.txt', 'C:/diag/tools/node-26.15.0/node.exe C:/work/hooks/', 'count.mjs --log out.txt'],
+    ['"C:\\Program Files\\nodejs\\node.exe" "C:\\my hooks\\done.js" Stop', '"C:\\Program Files\\nodejs\\node.exe" "C:\\my hooks\\', 'done.js" Stop'],
+    ['node hook.mjs', 'node ', 'hook.mjs'],
+    ['/usr/local/bin/notify --title Done', '/usr/local/bin/', 'notify --title Done'],
+    ['"C:\\Program Files\\App\\notify.exe" --now', '"C:\\Program Files\\App\\', 'notify.exe" --now'],
+    ['echo done > /tmp/x', '', 'echo done > /tmp/x'],
+    // A second command after the script is never in the part that is cut.
+    ['bash /a/b/run.sh && rm -rf /', 'bash /a/b/', 'run.sh && rm -rf /'],
+  ])('keeps what runs out of the part that is cut: %s', (summary, head, tail) => {
+    expect(splitSummary(summary)).toEqual([head, tail])
+    expect(head + tail).toBe(summary)
   })
 })

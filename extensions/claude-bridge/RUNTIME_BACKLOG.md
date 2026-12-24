@@ -1,5 +1,9 @@
 # Runtime backlog: что осталось и как продолжать
 
+## Bridge connectors and Windows setup — 2026-12-22
+
+[KaminIDE 1.0.193 / Bridge 6.3.270](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.193) (`889d6a6b8`, [#2006](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2006)) includes [#1999](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1999) and the Windows package fix [#2005](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2005). [INC-2026-0191](runtime-issues/INC-2026-0191.md) is done. Clean installation and in-app upgrade passed on Windows. See the [acceptance runs](RUNTIME_EXECUTION.md#bridge-1222-connectors-console). The operator will check the live GitHub sign-in and first tool call after deployment with access to the release download.
+
 ## Bridge connectors and Customize — 2026-12-21
 
 Snapshot `1266cd5fa`. [INC-2026-0187](runtime-issues/INC-2026-0187.md) (#1943) and [INC-2026-0188](runtime-issues/INC-2026-0188.md) (#1944) passed automated acceptance. Both shipped in [KaminIDE 1.0.189 / Bridge 6.3.266](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.189) (`bef8b619f`). After deployment the reporting operator will check the live GitHub setup and switch back to hidden Customize pages. See [execution details](RUNTIME_EXECUTION.md).

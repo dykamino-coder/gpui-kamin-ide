@@ -30,6 +30,7 @@ vi.mock('./incident-diagnostics', () => ({}))
 
 import { BridgeHost } from './bridge-host'
 import { catchUp, resyncParts } from './catch-up'
+import { SEND_WINDOW } from './view-outbox'
 import { FIRST_PAUSE_MS, MAX_FAILURES } from './view-resyncs'
 import { ResyncTracker } from './resync-tracker'
 
@@ -47,7 +48,7 @@ afterEach(() => { vi.useRealTimers() })
 
 const settle = async () => { for (let i = 0; i < 40; i++) await new Promise((resolve) => setImmediate(resolve)) }
 
-function stand(role: 'chat' | 'customize' = 'chat') {
+function stand(role: 'chat' | 'tools' | 'customize' = 'chat') {
   const page: Frame[] = []
   const state = { refusing: true }
   // A slow page: it takes small live notices, refuses transcript and catch-up frames.
@@ -163,6 +164,75 @@ it('does not retry a hidden Customize page and catches up once on reveal', async
   expect(f.resyncs).toHaveLength(1)
   expect(f.page.filter(frame => frame.channel === 'tab:list-changed')).toHaveLength(1)
   expect(f.page.some(frame => frame.channel === 'jsonl-entries')).toBe(false)
+})
+
+it.each(['backoff', 'stalled'] as const)('recovers a Tools gap on reveal during %s without another event', async phase => {
+  const f = stand('tools')
+  f.host.broadcast('tab:list-changed', [{ id: 'a' }], 1)
+  await settle()
+  if (phase === 'stalled') {
+    for (let n = 1; n < MAX_FAILURES; n++) {
+      vi.advanceTimersByTime(FIRST_PAUSE_MS * 2 ** (n - 1))
+      await settle()
+    }
+    expect(f.stalled).toHaveBeenCalledOnce()
+  }
+  const attempts = f.resyncs.length
+  f.host.setWebviewVisible(f.view as never, false)
+  vi.advanceTimersByTime(90_000)
+  await settle()
+  expect(f.resyncs).toHaveLength(attempts)
+  f.state.refusing = false
+  f.host.setWebviewVisible(f.view as never, true)
+  f.host.setWebviewVisible(f.view as never, true)
+  await settle()
+  expect(f.page.filter(frame => frame.channel === 'tab:list-changed')).toHaveLength(1)
+  f.host.setWebviewVisible(f.view as never, false)
+  f.host.setWebviewVisible(f.view as never, true)
+  await settle()
+  expect(f.resyncs).toHaveLength(attempts + 1)
+})
+
+it('drops queued replay frames on hide and ignores late refusals after a fresh Tools reveal', async () => {
+  const f = stand('tools')
+  let release!: (ok: boolean) => void
+  const delayed = new Promise<boolean>(resolve => { release = resolve })
+  f.view.postMessage.mockImplementation(() => delayed)
+  f.host.setWebviewVisible(f.view as never, false)
+  f.host.broadcast('tab:switched', 'a')
+  f.host.setWebviewVisible(f.view as never, true)
+  await settle()
+  expect(f.view.postMessage).toHaveBeenCalledTimes(SEND_WINDOW)
+  f.host.setWebviewVisible(f.view as never, false)
+  f.view.postMessage.mockImplementation(async frame => { f.page.push(frame); return true })
+  f.host.setWebviewVisible(f.view as never, true)
+  const forget = f.host.getTabManager().forgetTerminalView
+  vi.mocked(forget).mockClear()
+  release(false)
+  await settle()
+  expect(forget).not.toHaveBeenCalled()
+  expect(f.page.map(frame => frame.channel)).toEqual([
+    'tab:list-changed', 'tab:switched', ...Array(10).fill('jsonl-entries'), 'jsonl-status', 'session:submission',
+  ])
+  expect(f.resyncs).toHaveLength(2)
+})
+
+it('does not build a delayed replay for a panel already hidden or disposed', async () => {
+  const f = stand('tools')
+  const produce = vi.fn()
+  f.host.setResyncHandler(views => {
+    setTimeout(() => f.host.runResync(views, produce), 300)
+  })
+  f.host.broadcast('tab:switched', 'a')
+  await settle()
+  f.host.setWebviewVisible(f.view as never, false)
+  vi.advanceTimersByTime(300)
+  expect(produce).not.toHaveBeenCalled()
+  f.host.setWebviewVisible(f.view as never, true)
+  vi.advanceTimersByTime(300)
+  expect(produce).toHaveBeenCalledOnce()
+  f.host.runResync([{} as never], produce)
+  expect(produce).toHaveBeenCalledOnce()
 })
 
 function sizedStand() {

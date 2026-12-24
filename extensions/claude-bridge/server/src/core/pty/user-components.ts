@@ -2,11 +2,11 @@ import { engineDescriptor, isAgentEngineId } from '../engine/engines'
 import { captureComponents, componentResource, COMPONENT_URI } from './component-snapshot'
 import type { PtySession } from '../types/pty'
 import { logger } from '../logger'
-import { CONTEXT_TAG, withLeadingContextBlock } from '../engine/handoff'
+import { CONTEXT_TAG, promptHookContext, withLeadingContextBlock } from '../engine/handoff'
 import { substituteArguments } from './component-arguments'
 import { bridgePromptText } from './bridge-prompts'
 import type { ChatCommandEntry } from '@kamin/bridge-contracts/bridge-prompt-commands'
-import { runObservedLifecycle } from '../hooks/bridge-lifecycle'
+import { runPromptExpansion } from '../hooks/bridge-lifecycle'
 
 export { COMPONENT_URI }
 function usesCatalog(session: PtySession): boolean {
@@ -78,33 +78,22 @@ export function componentInvocation(session: PtySession, text: string): Componen
   return { input: withLeadingContextBlock(text, block), block, ...(notice ? { notice } : {}), expanded }
 }
 
-// A message that waits for the engine passes delivery again with the same
-// submission id: its expansion is reported the first time only.
-const reportedExpansions = new WeakMap<PtySession, Set<string>>()
-
-function firstDelivery(session: PtySession, submissionId: string | undefined): boolean {
-  if (!submissionId) return true
-  let seen = reportedExpansions.get(session)
-  if (!seen) reportedExpansions.set(session, (seen = new Set()))
-  if (seen.has(submissionId)) return false
-  seen.add(submissionId)
-  if (seen.size > 64) seen.delete(seen.values().next().value!)
-  return true
-}
-
-/** The invocation of a message on its way to the engine. Expanding the user's
- *  command here is Bridge's own act, so its UserPromptExpansion hooks run now,
- *  once per message; a lookup (componentInvocation) runs none. They are not
- *  awaited: the expansion is already the engine's input. */
+/** Receipts and the delivery gate keep retries behind the original decision.
+ *  A catalog lookup alone never runs a hook. */
 export function deliveredInvocation(
   session: PtySession,
   text: string,
-  submissionId?: string,
-): ComponentInvocation | undefined {
+): ComponentInvocation | undefined | Promise<ComponentInvocation> {
   const invocation = componentInvocation(session, text)
-  if (invocation?.expanded && firstDelivery(session, submissionId))
-    void runObservedLifecycle(session, { event: 'UserPromptExpansion', ...invocation.expanded, prompt: text })
-  return invocation
+  if (!invocation?.expanded) return invocation
+  const decision = runPromptExpansion(session, text, invocation.expanded)
+  if (!decision) return invocation
+  return decision.then(({ blocked, context }) => {
+    if (blocked) throw new Error(`UserPromptExpansion blocked this command: ${blocked}`)
+    if (!context.length) return invocation
+    const block = [invocation.block, promptHookContext(context)].join('\n\n')
+    return { ...invocation, block, input: withLeadingContextBlock(text, block) }
+  })
 }
 
 /** A Bridge prompt command (bridge-prompts.ts), delivered as a user command is:

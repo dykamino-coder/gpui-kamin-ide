@@ -1,7 +1,7 @@
 import path from 'node:path'
 import fs from 'node:fs'
 import { getProjectSyncDir, getUserSyncDir } from '../sync/storage'
-import { replaceSkillsOverlay, type ConfigurationRejection } from './skills-snapshot'
+import { replaceSkillsOverlay, type ConfigurationRejection, type SkillRenderer } from './skills-snapshot'
 
 // A nonempty or unreadable root still requires normal discovery through
 // ListWorkspaceSkills. Never walk a whole plugin tree on the prompt path.
@@ -32,6 +32,15 @@ export interface UserConfigRoots {
   project?: string
 }
 
+/** Hooks of a project that the person allowed. Only the client writes this name:
+ *  what a repository's own settings say never counts as allowed. */
+export const ALLOWED_HOOKS_FILE = 'allowed-hooks.json'
+
+/** A project's synced settings; the person's own file comes after the shared one and wins. */
+export function projectSettingsFiles(project: string): string[] {
+  return ['settings.json', 'settings.local.json', ALLOWED_HOOKS_FILE].map((file) => path.join(project, file))
+}
+
 export function userConfigSnapshot(tokenHash: string, cwd?: string, roots?: UserConfigRoots) {
   const user = roots?.user ?? getUserSyncDir(tokenHash)
   const project = roots ? roots.project : cwd ? getProjectSyncDir(tokenHash, cwd) : undefined
@@ -39,11 +48,17 @@ export function userConfigSnapshot(tokenHash: string, cwd?: string, roots?: User
   return {
     user,
     project,
-    settings: [path.join(user, 'settings.json'), ...(project ? [path.join(project, 'settings.json')] : [])],
+    settings: [path.join(user, 'settings.json'), ...(project ? projectSettingsFiles(project) : [])],
     plugins: path.join(pluginOwner, 'plugins.json'),
     pluginRoot: path.join(pluginOwner, 'plugins'),
-    overlay(destination: string, component: string, reject?: ConfigurationRejection) {
-      replaceSkillsOverlay(destination, path.join(user, component), project && path.join(project, component), reject)
+    overlay(destination: string, component: string, reject?: ConfigurationRejection, render?: SkillRenderer) {
+      replaceSkillsOverlay(
+        destination,
+        path.join(user, component),
+        project && path.join(project, component),
+        reject,
+        render,
+      )
     },
   }
 }

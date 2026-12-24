@@ -38,7 +38,7 @@ function both(frames: Array<Record<string, unknown>>): { session: string[]; tab:
   }
   vi.runOnlyPendingTimers()
   chat.close()
-  const cached = (tab.internal.cachedJsonlEntries ?? []) as Array<{ uuid?: string }>
+  const cached = (tab.internal.history.cachedJsonlEntries ?? []) as Array<{ uuid?: string }>
   return { session: heard, tab: cached.map((row) => row.uuid ?? '') }
 }
 

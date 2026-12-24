@@ -5,6 +5,7 @@ use crate::host_link::ShellEvent;
 use crate::ui::activate::Activate;
 use crate::ui::focus_ring::FocusRing;
 use crate::ui::icon::codicon;
+use crate::ui::modal::{Modal, ModalAction};
 use crate::ui::popover::frame::menu_item;
 use crate::ui::popover::frame::menu_label;
 use gpui::prelude::*;
@@ -158,7 +159,12 @@ pub(crate) fn presets_section(tx: &Sender<ShellEvent>, p: &Palette) -> gpui::Div
                     "\u{eb4a}", // codicon-save-as
                     false,
                     "Overwrite with the current layout",
-                    ShellEvent::OverwriteLayoutPreset(name.clone()),
+                    ask(
+                        "Overwrite layout?",
+                        format!("<b>{name}</b> will be replaced with the current layout. This cannot be undone."),
+                        "Overwrite",
+                        ModalAction::OverwritePreset(name.clone()),
+                    ),
                     tx.clone(),
                 ))
                 .child(icon_btn(
@@ -186,10 +192,34 @@ pub(crate) fn presets_section(tx: &Sender<ShellEvent>, p: &Palette) -> gpui::Div
                     "\u{ea81}", // codicon-trash
                     false,
                     "Delete layout",
-                    ShellEvent::DeleteLayoutPreset(name.clone()),
+                    ask(
+                        "Delete layout?",
+                        format!("<b>{name}</b> will be removed. This cannot be undone."),
+                        "Delete",
+                        ModalAction::DeletePreset(name),
+                    ),
                     tx.clone(),
                 )),
         );
     }
     col
+}
+
+fn ask(
+    title: &'static str,
+    body: String,
+    confirm: &'static str,
+    action: ModalAction,
+) -> ShellEvent {
+    ShellEvent::OpenModal(Modal {
+        title: title.into(),
+        body: body.into(),
+        confirm_label: confirm.into(),
+        danger: true,
+        prompt: None,
+        placeholder: None,
+        validate: None,
+        cancel_label: None,
+        action,
+    })
 }

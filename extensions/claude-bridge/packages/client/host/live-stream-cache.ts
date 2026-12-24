@@ -12,6 +12,7 @@ type Slot = { entry: Stream; updated: number; withheld: boolean; shared: boolean
 // can mutate, once after publishing a snapshot, never for each token.
 function writableStream(entry: Stream): Stream {
   const content = entry.message?.content
+  if (typeof content === 'string') return { ...entry }
   if (!Array.isArray(content)) return entry
   const blocks = content.map(b => b?.type === 'text' || b?.type === 'thinking' ? { ...b } : b)
   return { ...entry, message: { ...entry.message, content: blocks } }
@@ -93,6 +94,14 @@ export class LiveStreamCache {
       if (!slot.entry.__compaction) continue
       if (!entries.some(e => (e.type === 'system' && e.subtype === 'compact_boundary') || e.isCompactSummary)) return
       this.pending.delete(id)
+    }
+  }
+
+  // A new connection replays its own active progress. A refusal while
+  // offline produces no transcript boundary to invalidate the old marker.
+  clearCompaction(): void {
+    for (const [id, slot] of this.pending) {
+      if (slot.entry.__compaction) this.pending.delete(id)
     }
   }
 

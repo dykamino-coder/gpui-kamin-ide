@@ -141,4 +141,23 @@ it('maintains the same roster when the JSONL sweeper discovers the session first
   expect(await owners()).toEqual([{ user_name: 'carol', sessions: 1n }])
   expect((await sweepOneByPath(file)).inserted).toBe(0)
   expect(await owners()).toEqual([{ user_name: 'carol', sessions: 1n }])
+
+  // Only the watcher knows the full client path. A later resume elsewhere
+  // must not move the old transcript into another project's tool scope.
+  for (const [tokenId, cwd, expected] of [
+    ['other-token', '/work/unrelated', null],
+    ['synthetic-token', '/work/app_one', '/work/app_one'],
+    ['synthetic-token', '/work/app/one', '/work/app_one'],
+  ] as const) {
+    attachSessionJsonlWatcher(
+      { id: 'pty', ws: { readyState: 3 }, tokenId, userName: 'carol', settingsDir: dir } as PtySession,
+      { cwd } as SessionConfig,
+      0,
+      { recordCompactLink() {} },
+    )
+    await discovered('swept')
+    const row = await state.db.runAndReadAll("SELECT token_id, cwd FROM session_tokens WHERE session_id = 'swept'")
+    expect(row.getRowObjects()).toEqual([{ token_id: 'synthetic-token', cwd: expected }])
+  }
+  expect(await owners()).toEqual([{ user_name: 'carol', sessions: 1n }])
 })

@@ -8,7 +8,7 @@ import { bridge, unavailable, UNIT, type HookCell } from './hook-cells.js'
 const TOOL = 'tool_name, tool_input, tool_use_id (from the MCP call)'
 const GATE = 'a tool call at the Bridge MCP gateway'
 const TOOL_OUTPUT =
-  'allow, block or error; PreToolUse updatedInput runs the call with the new arguments, PostToolUse updatedToolOutput/updatedMCPToolOutput replaces the result, additionalContext is added to it; ask is a denial until the client can show it'
+  'allow, block or error; PreToolUse updatedInput runs the call with the new arguments, PostToolUse updatedToolOutput/updatedMCPToolOutput replaces the result, additionalContext is added to it; ask waits for the chat permission card'
 const NOT_APPLIED = 'Bridge observes it after codex: the output is not applied'
 
 export const CODEX_CLI_CELLS: Record<CliHookEvent, HookCell> = {
@@ -34,9 +34,9 @@ export const CODEX_CLI_CELLS: Record<CliHookEvent, HookCell> = {
   UserPromptExpansion: bridge(
     "Bridge's own expansion of a typed user command",
     c.EXPANSION_FIELDS,
-    'no',
+    'blocks the expansion; additionalContext',
     c.UNIT_PENDING,
-    c.OBSERVED_EXPANSION,
+    c.EXPANSION_LIMIT,
   ),
   SessionStart: bridge('codex thread started or resumed', 'source (startup, resume or clear)', 'no', UNIT, NOT_APPLIED),
   SessionEnd: bridge("Bridge's session teardown", 'reason', 'no', UNIT),
@@ -72,7 +72,7 @@ export const CODEX_CLI_CELLS: Record<CliHookEvent, HookCell> = {
     c.PERMISSION_LIMIT,
   ),
   PermissionDenied: unavailable(c.NO_CLASSIFIER),
-  MessageDisplay: bridge(c.DISPLAY_SOURCE, c.DISPLAY_FIELDS, 'no', c.UNIT_PENDING, c.DISPLAY_LIMIT),
+  MessageDisplay: bridge(c.DISPLAY_SOURCE, c.DISPLAY_FIELDS, 'displayContent replaces live text', c.UNIT_PENDING, c.DISPLAY_LIMIT),
   Elicitation: bridge(
     `codex's mcpServer/elicitation/request (an MCP server or app that codex runs asks the person), and ${c.CLIENT_ELICITATION_SOURCE}`,
     c.ELICITATION_FIELDS,

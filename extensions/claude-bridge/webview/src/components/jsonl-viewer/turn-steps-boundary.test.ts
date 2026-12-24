@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import type { JsonlEntryData } from '../../types/jsonl'
 import { foldTurnSteps, isTurnSteps, type TurnStepsEntry } from './turn-steps'
 
@@ -80,11 +80,9 @@ describe('turn cut by a compaction', () => {
       attachment: { type: 'edited_text_file', filename: 'example.ts' },
     }
     const rows = [boundary, summary, tools('a', 110, 'sum'), edit, tools('b', 120, 'edit'), say('x', 170, 'b-result', 'done')]
-    const turnStartAt = vi.fn((row: JsonlEntryData) => row.uuid === 'cb' ? Date.parse(at(0)) : undefined)
-    const split = folds(foldTurnSteps(rows, { working: false, turnStartAt }).rows)
+    const split = folds(foldTurnSteps(rows, { working: false }).rows)
     expect(split).toHaveLength(1)
     expect(split[0]!._turnSteps).toMatchObject({ startMs: Date.parse(at(110)), endMs: Date.parse(at(170)) })
-    expect(split[0]!._stepEntries.map(row => row.uuid)).toEqual(['cb', 'sum', 'tool-group-a', 'edit', 'tool-group-b'])
-    expect(turnStartAt).not.toHaveBeenCalled()
+    expect(split[0]!._stepEntries.map(row => row.uuid)).toEqual(['sum', 'tool-group-a', 'edit', 'tool-group-b'])
   })
 })

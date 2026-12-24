@@ -40,7 +40,11 @@ it("reports each plugin's skills, hooks and agents per engine, with the reasons"
         dirName: 'kit',
         sourceRoot: '/src/kit',
         hooks: {
-          PostToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'node mask.mjs' }] }],
+          PostToolUse: [
+            { matcher: 'Bash', hooks: [{ type: 'command', command: 'node mask.mjs' }] },
+            { matcher: 'Read', hooks: [{ type: 'command', command: 'node later.mjs', async: true }] },
+          ],
+          Stop: [{ hooks: [{ type: 'command', command: 'node done.mjs' }] }],
           PostToolBatch: [{ hooks: [{ type: 'command', command: 'node batch.mjs' }] }],
         },
       },
@@ -54,6 +58,11 @@ it("reports each plugin's skills, hooks and agents per engine, with the reasons"
   )
   write('alice/user/plugins/kit/agents/broken.md', '---\nname: broken\ndescription: B\ntools: 7\n---\nB.\n')
 
+  write(
+    'alice/user/plugins/kit/agents/committer.md',
+    '---\nname: committer\ntools: Read, Bash(git add *, git rm *)\ndisallowedTools: [Write(/etc/**)]\n---\nCommit.\n',
+  )
+
   const report = await pluginCompatibility('alice')
 
   expect(report.scope).toEqual({ kind: 'user' })
@@ -64,9 +73,19 @@ it("reports each plugin's skills, hooks and agents per engine, with the reasons"
 
   const batch = kit!.hooks.find((hook) => hook.event === 'PostToolBatch')!
   expect(batch.summary).toBe('node batch.mjs')
-  expect(batch.engines.claude).toEqual({ runs: true })
+  expect(batch.engines.claude).toEqual({ runs: true, newChatsOnly: true })
   expect(batch.engines.codex).toMatchObject({ runs: false, reason: expect.any(String) })
   expect(kit!.hooks.find((hook) => hook.event === 'PostToolUse')).toMatchObject({ matcher: 'Bash' })
+
+  // Only Claude keeps the hooks it started with, except the ones Bridge refreshes for it.
+  const hook = (summary: string) => kit!.hooks.find((entry) => entry.summary === summary)!.engines
+  expect(hook('node mask.mjs').claude).toEqual({ runs: true })
+  expect(hook('node later.mjs').claude).toEqual({ runs: true, newChatsOnly: true })
+  expect(hook('node done.mjs')).toEqual({
+    claude: { runs: true, newChatsOnly: true },
+    codex: { runs: true },
+    antigravity: { runs: true },
+  })
 
   const reader = kit!.agents.find((agent) => agent.name === 'kit:reader')!
   expect(reader.engines.claude).toMatchObject({
@@ -76,11 +95,29 @@ it("reports each plugin's skills, hooks and agents per engine, with the reasons"
   })
   expect(reader.engines.codex).toMatchObject({ runs: true, limit: { allow: ['Read', 'Grep'], deny: [] } })
   expect(reader.engines.codex!.notCarried.join(' ')).toContain('maxTurns (ChatGPT roles have no turn limit)')
-  // A limit ChatGPT cannot read is not guessed at: the role is not offered.
-  expect(kit!.agents.find((agent) => agent.name === 'kit:broken')!.engines.codex).toMatchObject({
-    runs: false,
-    reason: expect.stringContaining('tools must be'),
+  expect(reader.engines.antigravity).toEqual({
+    runs: true,
+    limit: { allow: ['Read', 'Grep'], deny: [] },
+    notCarried: [
+      'maxTurns (Bridge does not pass it to an Antigravity subagent)',
+      'hooks (Bridge does not pass it to an Antigravity subagent)',
+    ],
   })
+  // Both hold whole tools, so a pattern that widens or narrows one is said.
+  const committer = kit!.agents.find((agent) => agent.name === 'kit:committer')!
+  for (const engine of ['codex', 'antigravity'] as const)
+    expect(committer.engines[engine]).toEqual({
+      runs: true,
+      limit: { allow: ['Read', 'Bash'], deny: ['Write'] },
+      notCarried: [
+        'the pattern of Bash(git add *, git rm *) (the whole tool is allowed)',
+        'the pattern of Write(/etc/**) (the whole tool is denied)',
+      ],
+    })
+  // A limit that cannot be read is not guessed at: the agent is not offered.
+  const broken = kit!.agents.find((agent) => agent.name === 'kit:broken')!
+  for (const engine of ['codex', 'antigravity'] as const)
+    expect(broken.engines[engine]).toMatchObject({ runs: false, reason: expect.stringContaining('tools must be') })
 })
 
 it('answers an account without plugins with an empty list', async () => {

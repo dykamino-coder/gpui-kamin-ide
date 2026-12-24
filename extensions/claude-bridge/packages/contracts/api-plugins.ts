@@ -1,4 +1,5 @@
 import type { MarketplaceInfo, MarketplacePlugin } from './mcp-types.js'
+import type { CompatibilityAnswer, CompatibilityAsk } from './plugin-compatibility.js'
 import type { PluginContents } from './plugin-contents.js'
 import type { MonitorError, MonitorLine } from './monitor-log.js'
 
@@ -25,6 +26,10 @@ export interface PluginsApi {
     }[]
   >
   getPluginContents(pluginDir: string): Promise<PluginContents | null>
+  /** What each plugin gives each engine: the report the host keeps ready. */
+  pluginCompatibility(ask: CompatibilityAsk): Promise<CompatibilityAnswer>
+  /** The kept report became another one. */
+  onPluginCompatibilityChanged(cb: () => void): () => void
   syncPluginCache(pluginName: string, marketplace: string): Promise<{ version: string; cacheDir: string }>
   getPluginSourcePath(pluginName: string, marketplace: string): Promise<string | null>
   openFolder(folderPath: string): void

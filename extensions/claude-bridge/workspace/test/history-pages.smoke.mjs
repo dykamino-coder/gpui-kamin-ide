@@ -6,6 +6,41 @@ import { chromium } from 'playwright'
 import { previewFixture } from './fixtures/preview-fixture.mjs'
 import { fixtureEvidence, writeFixture } from '../acceptance/fixture-evidence.mjs'
 
+test('a short replay retries the same page when the server has not opened its history file', { timeout: 20000 }, async t => {
+  const fixture = await previewFixture(t, { conversations: true })
+  const browser = await chromium.launch({ headless: true })
+  t.after(() => browser.close())
+  const page = await browser.newPage()
+  page.setDefaultTimeout(5000)
+  await fixture.openPage(page)
+  await page.getByRole('button', { name: 'No folder session', exact: true }).click()
+  await firstConversation(page, 5000)
+  const tab = await page.evaluate(async () => (await window.kaminBridge.listTabs())[0])
+  await fixture.waitForPeer(tab.conversationId)
+  const send = frame => fixture.send(tab.conversationId, frame)
+  const row = (uuid, pos) => ({
+    type: 'user', uuid, parentUuid: pos ? 'picture' : null, _pos: pos, timestamp: new Date(1700000000000 + pos).toISOString(),
+    message: { role: 'user', content: uuid },
+  })
+  const beforePos = 3024871
+  const request = f => f.type === 'jsonl:segment-request' && f.beforePos === beforePos
+  send({ type: 'jsonl:status', status: 'watching', replayComplete: true })
+  send({ type: 'jsonl:entries', entries: [row('tail-after-image', beforePos)] })
+  await fixture.wait(request)
+  const frame = { type: 'jsonl:segment-response', fromTs: '', toTs: '', beforePos, nextPos: 0 }
+  send({ ...frame, records: [], bytesRead: 0 })
+  const deadline = Date.now() + 5000
+  while (fixture.receivedFrames().filter(request).length < 2 && Date.now() < deadline) await page.waitForTimeout(50)
+  assert.equal(fixture.receivedFrames().filter(request).length, 2)
+  send({ ...frame, records: [
+    row('recovered-before-image', 0),
+    { type: 'assistant', uuid: 'picture', parentUuid: 'recovered-before-image', _pos: 200, timestamp: new Date(1700000000200).toISOString(),
+      message: { role: 'assistant', content: [{ type: 'text', text: 'image caption' }] } },
+  ], bytesRead: beforePos, endPos: beforePos })
+  await page.locator('.chat-panel [data-row-key="recovered-before-image"]').waitFor()
+  assert.equal(await page.locator('.chat-panel [data-row-key="tail-after-image"]').count(), 1)
+})
+
 test('compact history isolates the first archive from live pages sharing the same cursor', { timeout: 30000 }, async t => {
   const fixture = await previewFixture(t, { conversations: true })
   const browser = await chromium.launch({ headless: true })

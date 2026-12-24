@@ -10,6 +10,7 @@ export function SupportCell({ support }: { support: EngineSupport | undefined })
   return support.runs ? (
     <span style="color:var(--accent-green);font-size:var(--fs-xs)" data-state="runs">
       <i class="fas fa-check" style="margin-right:4px" />Runs
+      {support.newChatsOnly && <div style={muted}>Applies to new chats</div>}
     </span>
   ) : (
     <span style="color:var(--accent-red);font-size:var(--fs-xs)" data-state="not-run" title={support.reason}>
@@ -51,14 +52,17 @@ const MCP_STATE: Record<ExternalMcpServerInfo['status'], { label: string; color:
   error: { label: 'Failed', color: 'var(--accent-red)', icon: 'fas fa-xmark' },
 }
 
+// Its tools are offered from the cache, so nothing is missing (host manager.ts, LAZY_STDIO_MCP).
+const ON_DEMAND = { label: 'Starts on first tool call', color: 'var(--text-secondary)', icon: 'fas fa-moon' }
+
 /** A plugin's MCP server on this host: its stage, and the reason when it failed or was refused. */
 export function McpCell({ server }: { server: ExternalMcpServerInfo }): JSX.Element {
-  const state = MCP_STATE[server.status] ?? MCP_STATE.disconnected
+  const state = server.onDemand ? ON_DEMAND : MCP_STATE[server.status] ?? MCP_STATE.disconnected
   const reason = server.revisionRefusal?.message || server.error || ''
   return (
-    <span style={`color:${state.color};font-size:var(--fs-xs)`} data-state={server.status}>
+    <span style={`color:${state.color};font-size:var(--fs-xs)`} data-state={server.onDemand ? 'on-demand' : server.status}>
       <i class={state.icon} style="margin-right:4px" />{state.label}
-      {server.status === 'connected' && <span style={muted}> · {server.tools?.length ?? 0} tools</span>}
+      {(server.onDemand || server.status === 'connected') && <span style={muted}> · {server.tools?.length ?? 0} tools</span>}
       {reason && <div style="color:var(--text-secondary);margin-top:2px">{reason}</div>}
     </span>
   )

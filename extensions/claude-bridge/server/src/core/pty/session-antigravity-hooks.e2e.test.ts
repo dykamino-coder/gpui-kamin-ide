@@ -3,6 +3,36 @@ import fs from 'node:fs'
 import { describe, expect, it } from 'vitest'
 
 describe('Antigravity chat over the Bridge session WebSocket', () => {
+  it('applies the client expansion decision before sending a command to Antigravity', async () => {
+    await upload('tok-a', 'user', {
+      commands: { 'audit.md': 'REVIEW $ARGUMENTS' },
+      settings: JSON.stringify({
+        hooks: { UserPromptExpansion: [{ matcher: 'audit', hooks: [{ type: 'command', command: 'check' }] }] },
+      }),
+    })
+    const own = await chat('/work/audit')
+    try {
+      own.client.hookResponse = () => success({ decision: 'block', reason: 'restricted' })
+      own.client.send({ type: 'session:submitText', data: '/audit private', submissionId: 'audit-1' })
+      const blocked = await own.client.next((f) => f.type === 'session:submission' && f.id === 'audit-1')
+      expect(blocked).toMatchObject({
+        rejected: true,
+        state: 'cancelled',
+        warning: expect.stringContaining('restricted'),
+      })
+      expect(own.client.hookCalls).toContainEqual(
+        expect.objectContaining({
+          event: 'UserPromptExpansion',
+          payload: expect.objectContaining({ command_name: 'audit', command_args: 'private' }),
+        }),
+      )
+      await own.send('next message')
+    } finally {
+      own.close()
+      await upload('tok-a', 'user', { settings: '{}', commands: {} })
+    }
+  }, 45_000)
+
   it('relays owned hooks once with conditions and decisions, isolated from another session', async () => {
     await upload('tok-a', 'user', {
       settings: JSON.stringify({

@@ -10,7 +10,10 @@ const files = Array.from({ length: 2049 }, (_, i) => ({
   isFile: () => true,
 }))
 const queries: string[] = []
-vi.mock('../conversation/native-paths', () => ({ projectsDir: () => '.' }))
+vi.mock('../conversation/native-paths', async (original) => ({
+  ...(await original<typeof import('../conversation/native-paths')>()),
+  projectsDir: () => '.',
+}))
 vi.mock('./codex-rescan', () => ({ rescanCodexTranscriptsOnce: async () => [] }))
 vi.mock('./database/rollup', () => ({ scheduleRollupDrain: () => undefined, markDirtySql: () => ({}) }))
 vi.mock('./database/lifecycle', () => ({

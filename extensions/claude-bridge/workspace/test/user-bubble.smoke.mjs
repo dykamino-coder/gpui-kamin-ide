@@ -102,14 +102,18 @@ test('large pasted messages count rendered lines across measurement chunks', { t
     'Words near a chunk boundary must wrap exactly as the complete paragraph. '.repeat(700),
     Array.from({ length: 700 }, (_, i) => `Line ${i}: pasted text\n`).join(''),
     'unbroken'.repeat(6000),
+    ('Перенос в длинной строке 😀 '.repeat(115) + '\n\nКороткая строка\n').repeat(4),
+    ('x'.repeat(1535) + '\n').repeat(4),
+    'かな交じり文'.repeat(990),
   ]
   for (const [index, text] of examples.entries()) {
     await emit('jsonl-entries', [bubblePrompt(`paste-${index}`, text, index + 2)])
-    const bubble = page.locator('.user-bubble').last()
+    const bubble = page.locator(`[data-row-key="paste-${index}"] .user-bubble`)
     const toggle = bubble.getByRole('button', { name: /^Expand \(\d+ lines\)$/ })
     await toggle.waitFor()
     const label = await toggle.textContent()
     await toggle.click()
+    assert.equal(await bubble.locator('.entry-text').textContent(), text)
     const actual = await bubble.locator('.entry-text').evaluate(el =>
       Math.round(el.scrollHeight / parseFloat(getComputedStyle(el).lineHeight)))
     assert.equal(label, `Expand (${actual} lines)`, `large paste ${index} uses the full rendered line count`)

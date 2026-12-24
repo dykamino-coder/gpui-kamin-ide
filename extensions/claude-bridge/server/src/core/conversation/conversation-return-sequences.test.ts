@@ -10,6 +10,7 @@ import { commitSwitch, deliverSwitchTail, planSwitch, startSegmentPump, unifiedL
 import { activeSegment, resetManifestCacheForTests, type ConversationManifest } from './manifest'
 import { nativeTranscriptPath } from './native-paths'
 import { readLogEntries, UnifiedLog } from './unified-log'
+import { readHeldNotices } from '../pty/claude-held-notices'
 import { claudeContinuation } from '../pty/claude-journal'
 import { repairJsonlTail } from '../pty/jsonl-repair'
 
@@ -226,9 +227,12 @@ describe('native returns preserve the shown identity set after every switch', ()
           .sort()
         if (!readLogEntries(log).some(({ entry }) => entry.bridgeRecovery)) expect(actual).toEqual(shown)
         expect(new Set(actual).size).toBe(actual.length)
-        // Claude's real continuation store also holds every switch record from the log.
+        // Claude's real continuation store also holds every switch record from the log:
+        // in the transcript, or held for the next message when nothing follows it.
         if (target === 'claude') {
-          const nativeUuids = new Set(readLogEntries(nativeTranscriptPath(source)!).map(({ entry }) => entry.uuid))
+          const native = nativeTranscriptPath(source)!
+          const nativeUuids = new Set(readLogEntries(native).map(({ entry }) => entry.uuid))
+          for (const { uuid } of readHeldNotices(native)) nativeUuids.add(uuid)
           for (const id of switchIds) expect(nativeUuids.has(id)).toBe(true)
         }
       }

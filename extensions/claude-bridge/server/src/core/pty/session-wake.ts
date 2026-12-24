@@ -1,11 +1,13 @@
 import type { WebSocket } from 'ws'
+import type { SleepingSessionEnd } from '../hooks/sleeping-session-end'
 import type { PtySession, SessionConfig } from '../types/pty'
 import { engineOrLegacy } from '../engine/engines'
 import { engineDriver } from './engine-drivers'
 import { flushedPristineTranscript } from './claude-permissions'
 import { ConversationAlreadyOwnedError } from './session-conversation-owner'
 import { continueFrom } from './session-history-preview'
-import { createSession, findSessionByConversation } from './session-manager'
+import { createSession, detachGraceMs, findSessionByConversation } from './session-manager'
+import { sessionTranscript, type TranscriptSource } from './transcript-reader'
 import { getSessionTitleState } from './session-title'
 import { publishSessionTitle } from './session-io'
 
@@ -28,7 +30,15 @@ export type SleepingChat = Pick<
   | 'registeredResources'
   | 'registeredResourceTemplates'
   | 'registeredPrompts'
-> & { history?: SessionConfig['history']; title?: ReturnType<typeof getSessionTitleState> }
+> & {
+  history?: SessionConfig['history']
+  title?: ReturnType<typeof getSessionTitleState>
+  /** Opened to be read, never started: its first start is the resume in
+   *  `launchConfig`, once this has completed it (hook upload, shown history). */
+  unstarted?: () => Promise<void>
+  /** Older pages and downloads come from here, not from an engine. */
+  transcript: TranscriptSource
+}
 
 export function sleepingChat(s: PtySession): SleepingChat {
   return {
@@ -50,7 +60,33 @@ export function sleepingChat(s: PtySession): SleepingChat {
     registeredPrompts: s.registeredPrompts,
     history: continueFrom(s.jsonlWatcher?.historyEnd?.()), // the woken chat goes on from what the client shows
     title: getSessionTitleState(s),
+    transcript: sessionTranscript(s),
   }
+}
+
+/** The running session that goes on with this chat, on any socket. */
+function continuation(old: SleepingChat): PtySession | undefined {
+  const launch = old.launchConfig ?? {}
+  for (const id of [
+    old.conversation?.id,
+    old.cliConversationId,
+    launch.resumeConversationId,
+    launch.pristineClaudeId,
+  ]) {
+    const live = id && findSessionByConversation(old.tokenId, id)
+    if (live) return live
+  }
+  return undefined
+}
+
+/** The client is gone, or the chat could not wake: it ends unless some client
+ *  goes on with it within the grace that a running chat gets too. */
+export function endUnlessContinued(chat: {
+  session: SleepingChat
+  done: Promise<void>
+  pendingEnd: SleepingSessionEnd
+}): void {
+  chat.pendingEnd.runUnlessContinued(detachGraceMs(), chat.done, () => !!continuation(chat.session))
 }
 
 /** A wake races with resumes on other sockets just as two cold resumes do.
@@ -64,14 +100,12 @@ export async function wakeConversationSession(
   signal?: AbortSignal,
 ): Promise<{ session: PtySession; reused: boolean }> {
   const launch = old.launchConfig ?? {}
-  for (const id of [
-    old.conversation?.id,
-    old.cliConversationId,
-    launch.resumeConversationId,
-    launch.pristineClaudeId,
-  ]) {
-    const live = id && findSessionByConversation(old.tokenId, id)
-    if (live) return { session: live, reused: true }
+  const live = continuation(old)
+  if (live) return { session: live, reused: true }
+  if (old.unstarted) {
+    await old.unstarted()
+    const resume = { ...launch, cols, rows, carryRegistrations: old }
+    return ownedOrCreated(() => createSession(ws, user, old.tokenId, resume, signal))
   }
   // Engines can name an empty chat before writing its transcript.
   const nativeId =
@@ -86,7 +120,7 @@ export async function wakeConversationSession(
     (launch.pristineClaudeId && flushedPristineTranscript(old.settingsDir, launch.pristineClaudeId)
       ? launch.pristineClaudeId
       : undefined)
-  try {
+  return ownedOrCreated(async () => {
     const session = await createSession(
       ws,
       user,
@@ -114,7 +148,13 @@ export async function wakeConversationSession(
     // The cursor skips previously delivered title rows; the bounded cache may
     // also have evicted this chat, or its CLI may not have named it yet.
     if (old.title) publishSessionTitle(session, old.title.title, old.title.source)
-    return { session, reused: false }
+    return session
+  })
+}
+
+async function ownedOrCreated(create: () => Promise<PtySession>): Promise<{ session: PtySession; reused: boolean }> {
+  try {
+    return { session: await create(), reused: false }
   } catch (error) {
     if (error instanceof ConversationAlreadyOwnedError) return { session: error.session, reused: true }
     throw error

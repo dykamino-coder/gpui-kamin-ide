@@ -1,10 +1,10 @@
-import type { RunningCommand, ShellSnapshot } from '@kamin/bridge-client/session/command-report'
+import type { RunningCommand, ShellSnapshot } from '@kamin/bridge-client/protocol'
 export type {
   CommandReport,
   CommandSnapshot,
   RunningCommand,
   ShellSnapshot,
-} from '@kamin/bridge-client/session/command-report'
+} from '@kamin/bridge-client/protocol'
 
 /** The local view and remote command feed use the same terminal state. */
 export function shellCommand(shell: ShellSnapshot, disconnected = false): RunningCommand {

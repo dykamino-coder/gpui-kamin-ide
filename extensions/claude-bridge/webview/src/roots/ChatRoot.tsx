@@ -23,7 +23,7 @@ import { JsonlViewer } from '../components/jsonl-viewer/JsonlViewer'
 import { ToolCounterToast } from '../components/chat-header/ToolCounterToast'
 import { LiveLoopWarning } from '../components/chat-header/LoopWarning'
 import { CliPanelNotice } from '../components/chat-header/CliPanelNotice'
-import { ActivityStrip } from '../components/chat-header/ActivityStrip'
+import { CliLinkNotice } from '../components/chat-header/CliLinkNotice'
 import { WidgetsPanel } from '../components/widgets/WidgetsPanel'
 import { InputBar } from '../components/input-bar/InputBar'
 import { Tooltip } from '../components/overlays/Tooltip'
@@ -112,9 +112,9 @@ export function ChatRoot({ aboveInput }: { aboveInput?: ComponentChildren } = {}
         <ContentArea navigation={<ConversationSegmentTabs />}>
           <ChatPanelContents />
         </ContentArea>
-        <ActivityStrip />
         <LiveLoopWarning bridge={bridge} tabId={tabId} />
         <CliPanelNotice bridge={bridge} tabId={tabId} />
+        <CliLinkNotice tabId={tabId} />
         <WidgetsPanel />
         <InputBar>{aboveInput}</InputBar>
       </div>

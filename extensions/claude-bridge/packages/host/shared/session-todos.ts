@@ -1,6 +1,5 @@
 import { parseTodos, serializeTodos } from '@kamin/bridge-contracts/todo-view'
-import { stripMcpPrefix } from '@kamin/bridge-client/session/mcp-tool-name'
-import { cacheReorderIfNeeded, inCacheFileOrder } from '@kamin/bridge-client/host'
+import { stripMcpPrefix, cacheReorderIfNeeded, inCacheFileOrder } from '@kamin/bridge-client/host'
 
 interface Entry {
   _pos?: number
@@ -81,6 +80,11 @@ export class SessionTodos {
     const snapshot = confirmedTodos(rows as Entry[])
     this.mirror = snapshot && serializeTodos(snapshot)
     this.dirty = true
+  }
+
+  /** The list read so far stands until a later write replaces it. */
+  settle(): void {
+    if (this.history) this.mirror = this.json
   }
 
   historyChanged(reset = false): void {

@@ -210,7 +210,6 @@
 @keyframes ocb-token-focus {
   to { opacity: 1; filter: blur(0); }
 }
-.stream-stable { display: inline; }
 .block-tool-use.streaming .tool-summary {
   color: var(--text-muted);
 }
@@ -311,9 +310,13 @@
   padding: 2px 8px 2px 0; border: 0; border-radius: var(--radius-sm);
   background: transparent; color: inherit; font: inherit; text-align: left;
 }
-button.turn-steps-summary { cursor: pointer; }
-button.turn-steps-summary:hover { background: color-mix(in srgb, var(--text-primary) 6%, transparent); }
-button.turn-steps-summary:hover .turn-steps-note,
+button.turn-steps-summary:enabled { cursor: pointer; }
+.turn-steps-running .turn-steps-summary { overflow: hidden; }
+.turn-steps-summary:disabled { opacity: 1; max-width: 100%; }
+.turn-steps-summary:disabled [role=status] { max-width: 100%; }
+.turn-steps-running .turn-steps-note { flex: 0 0 auto; max-width: 45%; }
+button.turn-steps-summary:enabled:hover { background: color-mix(in srgb, var(--text-primary) 6%, transparent); }
+button.turn-steps-summary:enabled:hover .turn-steps-note,
 .turn-steps-summary:focus-visible .turn-steps-note { color: var(--text-primary); }
 .turn-steps-summary:focus-visible { outline: 2px solid var(--accent-blue); outline-offset: 2px; }
 .turn-steps-mark { flex: none; font-size: var(--fs-sm); color: var(--text-secondary); }
@@ -326,7 +329,6 @@ button.turn-steps-summary:hover .turn-steps-note,
 .turn-steps-chevron { flex: none; font-size: 10px; color: var(--text-muted); transition: transform 0.12s ease; }
 .turn-steps-open .turn-steps-chevron { transform: rotate(90deg); }
 .turn-steps-body.asst-merge-container { margin-top: 2px; }
-.turn-steps-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .block-tool-use {
   margin: var(--space-2) 0; border: 1px solid var(--bg-surface);
   border-radius: var(--radius-sm); overflow: hidden;

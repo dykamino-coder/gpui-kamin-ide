@@ -14,7 +14,7 @@ use crate::host_link::ShellEvent;
 use crate::ui::popover::placement::{Side, fit};
 
 /// Минимальная ширина меню — от неё считается кламп по вьюпорту.
-const MENU_MIN_W: f32 = 200.0;
+const MENU_MIN_W: f32 = 240.0;
 
 /// Коробка меню шеллов, спозиционированная относительно кнопки «+».
 pub(crate) fn shell_menu(
@@ -124,7 +124,15 @@ fn profile_row(
                     16.0,
                 )),
         )
-        .child(div().flex_1().whitespace_nowrap().child(prof.label.clone()));
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(0.))
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_ellipsis()
+                .child(prof.label.clone()),
+        );
     if is_default {
         // .defaultTag: fs-xs, text-muted, uppercase, ls .04em
         row = row.child(
@@ -159,6 +167,7 @@ fn default_star(
             m::RADIUS_SM,
             rgba(p.accent_primary),
         )
+        .flex_shrink_0()
         .w(px(24.0))
         .h(px(24.0))
         .flex()

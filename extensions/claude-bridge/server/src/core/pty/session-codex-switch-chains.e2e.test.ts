@@ -3,9 +3,46 @@ import { switchTo, after, answerAfter } from './session-switch-fixture.test-supp
 import { Client, text } from '../../../test-support/session-client'
 import fs from 'node:fs'
 import path from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { BridgeSession } from '@kamin/bridge-client'
+import { describe, expect, it, vi } from 'vitest'
 
 describe('engine switch inside one chat', () => {
+  it('resumes the switched conversation in the standalone SDK and answers on the new engine', async () => {
+    const session = new BridgeSession({
+      serverUrl: `http://127.0.0.1:${port}`,
+      cwd: '/work/project',
+      token: 'tok-a',
+      engine: 'claude',
+    })
+    const wait = { timeoutMs: 15_000 }
+    try {
+      session.connect()
+      const first = await session.ready(wait)
+      expect((await session.ask('/fake-note 4217', wait)).text).toContain('4217')
+      const conversation = await session.conversation.identified(wait)
+      const changes: string[] = []
+      session.onMessage((frame) => {
+        if (frame.type === 'session:restarted' || frame.type === 'session:engine-switch-failed')
+          changes.push(String(frame.engine ?? frame.error))
+      })
+      expect(session.send({ type: 'session:switch-engine', engine: 'codex', model: 'gpt-fake' })).toBe(true)
+      await vi.waitFor(() => expect(changes).toEqual(['codex']), { timeout: 15_000 })
+      // Each engine owns a native transcript. Resume the joining engine's id.
+      await vi.waitFor(() => expect(session.conversationId).not.toBe(conversation), { timeout: 15_000 })
+      const joined = await session.conversation.identified(wait)
+      const switched = session.sessionId
+      expect(switched).toBeTruthy()
+      expect(switched).not.toBe(first.sessionId)
+      expect((await session.ask('before reconnect', wait)).text).toMatch(/^echo: before reconnect /)
+      session.drop()
+      expect((await session.ready(wait)).sessionId).toBe(switched)
+      expect(session.conversationId).toBe(joined)
+      expect((await session.ask('after reconnect', wait)).text).toMatch(/^echo: after reconnect /)
+    } finally {
+      session.close()
+    }
+  }, 60_000)
+
   // Each chain recalls only at its end: an earlier recall answer would put the
   // marker into the carried history and hide a lost prompt.
   const chains: Array<[string, string[]]> = [
@@ -87,8 +124,10 @@ describe('engine switch inside one chat', () => {
       )
       expect(listed.calls.filter((c) => c.method === 'turn/start').map((c) => c.effort)).toEqual(['medium'])
       expect(listed.answer).toContain('effort=medium]')
+      // Retire each temporary runtime permanently. A late acquire must not
+      // restart its child process after the fixture has switched owners.
       // A catalog without a default: no level is shown and none is sent.
-      await runtimeMod.codexRuntime().close()
+      await runtimeMod.codexRuntime().close({ shutdown: true })
       runtimeMod.setCodexRuntimeForTests(
         newRuntime({ FAKE_CODEX_UNREPORTED_EFFORT: 'low', FAKE_CODEX_NO_DEFAULT_EFFORT: '1' }),
       )
@@ -96,7 +135,7 @@ describe('engine switch inside one chat', () => {
       expect(unlisted.created).toMatchObject({ effort: null })
       expect(unlisted.calls.filter((c) => c.method === 'turn/start').map((c) => c.effort)).toEqual([null])
     } finally {
-      await runtimeMod.codexRuntime().close()
+      await runtimeMod.codexRuntime().close({ shutdown: true })
       runtimeMod.setCodexRuntimeForTests(working)
     }
   }, 60_000)
@@ -114,7 +153,7 @@ describe('engine switch inside one chat', () => {
       expect(failed.restarted.error).toContain('thread start refused')
       expect(client.frames.slice(failed.from).some((f) => f.type === 'session:restarted')).toBe(false)
     } finally {
-      await runtimeMod.codexRuntime().close()
+      await runtimeMod.codexRuntime().close({ shutdown: true })
       runtimeMod.setCodexRuntimeForTests(working)
     }
     // The Claude session still runs the chat, with its conversation as it was.

@@ -1,2 +1,21 @@
 .service-entry { margin: 2px 0; color: var(--text-muted); font-size: var(--app-font-size-small, 12px); }
 .service-entry pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 320px; overflow: auto; }
+/* In the text column, with the steps row and the reply; an open steps fold
+   already insets its rows. */
+.service-data { margin-left: var(--chat-gutter); }
+.asst-merge-container .service-data { margin-left: 0; }
+.service-data-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.service-data-toggle:hover { color: var(--text-secondary); }
+.service-data-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.service-data-toggle i { width: 10px; font-size: 9px; }

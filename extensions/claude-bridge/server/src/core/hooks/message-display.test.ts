@@ -125,6 +125,34 @@ afterEach(() => {
 describe.each(['codex', 'antigravity'] as const)('%s: MessageDisplay', (engine) => {
   const make = rows[engine]
 
+  it('sends displayContent separately from the stored answer and never forwards it to a later socket', async () => {
+    const place = journal()
+    write(place.file, make.user('p1', 'first question'))
+    const { session, page } = chat(engine, `display-${engine}-result`, place)
+    await vi.waitFor(() => expect(page.replayed()).toBe(true))
+    const output = {
+      ...ok,
+      stdout: JSON.stringify({ hookSpecificOutput: { hookEventName: 'MessageDisplay', displayContent: 'projected' } }),
+    }
+    dispatch.mockResolvedValueOnce(output)
+    write(place.file, make.assistant('m1', 'stored answer'))
+    const updates = (target: Page) => target.frames.filter((frame) => frame.type === 'jsonl:display')
+    await vi.waitFor(() => expect(updates(page)).toHaveLength(1), { timeout: 4000 })
+    expect(updates(page)[0]).toMatchObject({ sessionId: session.id, messageId: 'm1', displayContent: 'projected' })
+    expect(page.received(false)).toContain('m1')
+    expect(fs.readFileSync(place.file, 'utf8')).not.toContain('projected')
+    const pending = Promise.withResolvers<typeof output>()
+    dispatch.mockReturnValueOnce(pending.promise)
+    write(place.file, make.assistant('m2', 'second answer'))
+    await vi.waitFor(() => expect(dispatch).toHaveBeenCalledTimes(2), { timeout: 4000 })
+    const next = new Page()
+    session.ws = next as never
+    pending.resolve(output)
+    await settle()
+    expect(updates(next)).toEqual([])
+    expect(updates(page)).toHaveLength(1)
+  })
+
   it('runs once for a message the page receives live, and not again on restore or reconnect', async () => {
     const place = journal()
     // History written before this server run: a prompt and its answer.

@@ -30,7 +30,23 @@ const CURSOR = {
   type: 'string',
   description: 'next_cursor from the previous page, unchanged. Other paging arguments are ignored with it.',
 }
-const MAX_CHARS = { type: 'number', description: 'Output cap per call in characters (default 60000, max 200000).' }
+// MCP clients and the server use exactly the same numeric contract.
+const integer = (minimum: number, maximum: number) => ({ type: 'integer' as const, minimum, maximum })
+export const bounds = {
+  conversations: { ...integer(1, 200), default: 50 },
+  agents: { ...integer(1, 500), default: 100 },
+  offset: { ...integer(0, 1_000_000), default: 0 },
+  index: integer(0, Number.MAX_SAFE_INTEGER),
+  tail: integer(1, 1000),
+  maxChars: { ...integer(1000, 200_000), default: 60_000 },
+  briefChars: { ...integer(2000, 200_000), default: 40_000 },
+  turns: { ...integer(1, 50), default: 10 },
+  results: { ...integer(1, 200), default: 30 },
+  context: { ...integer(0, 1000), default: 120 },
+  sessions: 200,
+  query: 1000,
+}
+const MAX_CHARS = { ...bounds.maxChars, description: 'Output character limit.' }
 const SCOPE_NOTE = 'Read-only, same Bridge token and project folder only. Credentials redacted.'
 
 const TOOLS = [
@@ -40,8 +56,8 @@ const TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
-        limit: { type: 'number', description: 'Conversations per page (default 50, max 200).' },
-        offset: { type: 'number', description: 'next_offset from the previous page.' },
+        limit: { ...bounds.conversations, description: 'Conversations per page.' },
+        offset: { ...bounds.offset, description: 'next_offset from the previous page.' },
         include_archived: {
           type: 'boolean',
           description: 'Include transcripts kept only in the Bridge archive (default true).',
@@ -69,9 +85,9 @@ const TOOLS = [
         kinds: KINDS_SCHEMA,
         since: SINCE,
         until: UNTIL,
-        from_index: { type: 'number', description: 'Start at this entry index (inclusive).' },
-        to_index: { type: 'number', description: 'Stop before this entry index (exclusive).' },
-        tail: { type: 'number', description: 'Return only the last N matching entries (1..1000).' },
+        from_index: { ...bounds.index, description: 'First index (inclusive).' },
+        to_index: { ...bounds.index, description: 'Stop before this index.' },
+        tail: { ...bounds.tail, description: 'Last N entries.' },
         cursor: CURSOR,
         max_chars: MAX_CHARS,
       },
@@ -86,9 +102,9 @@ const TOOLS = [
       properties: {
         session_id: ID,
         agent_id: AGENT,
-        from_index: { type: 'number', description: 'First line index (inclusive).' },
-        to_index: { type: 'number', description: 'Stop before this line index (exclusive).' },
-        tail: { type: 'number', description: 'Only the last N lines (1..1000).' },
+        from_index: { ...bounds.index, description: 'First index (inclusive).' },
+        to_index: { ...bounds.index, description: 'Stop before this index.' },
+        tail: { ...bounds.tail, description: 'Last N entries.' },
         cursor: CURSOR,
         max_chars: MAX_CHARS,
       },
@@ -97,23 +113,31 @@ const TOOLS = [
   },
   {
     name: 'project_session_search',
-    description: `Search across engines for prompts, answers, thinking, tool arguments and results. Returns snippets, counts, session_id and entry index, newest chats first. For a known chat pass its ID in session_ids for a deeper literal scan. Follow next_cursor until done. Read a hit with project_session_read from_index set to that index. Rows over 16 MiB are skipped. Regex checks the first 2,097,152 UTF-16 units per entry and excludes backreferences and nested repeats. For partial results inspect oversized_rows and truncated_entries. ${SCOPE_NOTE}`,
+    description: `Search across engines for prompts, answers, thinking, tool arguments and results. Returns snippets, counts, session_id and entry index, newest chats first. For a known chat pass its ID in session_ids for a deeper literal scan. Follow next_cursor until done. Read a hit with project_session_read from_index set to that index. Rows over 16 MiB are skipped. For partial results inspect oversized_rows. ${SCOPE_NOTE}`,
     inputSchema: {
       type: 'object',
       properties: {
-        query: { type: 'string', description: 'Text or regex to find.' },
+        query: { type: 'string', minLength: 1, maxLength: bounds.query, description: 'Text or regex to find.' },
         regex: { type: 'boolean', description: 'Treat query as a regex (default false).' },
         case_sensitive: { type: 'boolean', description: 'Default false.' },
         kinds: KINDS_SCHEMA,
         since: SINCE,
         until: UNTIL,
-        session_ids: { type: 'array', items: { type: 'string' }, description: 'Restrict to these conversations.' },
+        session_ids: {
+          type: 'array',
+          maxItems: bounds.sessions,
+          items: { type: 'string' },
+          description: 'Restrict to these conversations.',
+        },
         include_subagents: {
           type: 'boolean',
           description: 'Also search subagent/teammate transcripts (default false).',
         },
-        max_results: { type: 'number', description: 'Matching entries per page (default 30, max 200).' },
-        context_chars: { type: 'number', description: 'Snippet context on each side (default 120).' },
+        max_results: { ...bounds.results, description: 'Matching entries per page.' },
+        context_chars: {
+          ...bounds.context,
+          description: `Snippet characters per side (0–${bounds.context.maximum}). Use project_session_read for the full entry.`,
+        },
         cursor: CURSOR,
         max_chars: MAX_CHARS,
       },
@@ -136,8 +160,8 @@ const TOOLS = [
       type: 'object',
       properties: {
         session_id: ID,
-        limit: { type: 'number', description: 'Agents per page (default 100, max 500).' },
-        offset: { type: 'number', description: 'next_offset from the previous page.' },
+        limit: { ...bounds.agents, description: 'Agents per page.' },
+        offset: { ...bounds.offset, description: 'next_offset from the previous page.' },
       },
       required: ['session_id'],
     },
@@ -150,8 +174,8 @@ const TOOLS = [
       properties: {
         session_id: ID,
         agent_id: AGENT,
-        turns: { type: 'number', description: 'Recent turns to include (default 10, max 50).' },
-        max_chars: { type: 'number', description: 'Brief size cap (default 40000, max 200000).' },
+        turns: { ...bounds.turns, description: 'Recent turns to include.' },
+        max_chars: { ...bounds.briefChars, description: 'Brief character limit.' },
       },
       required: ['session_id'],
     },

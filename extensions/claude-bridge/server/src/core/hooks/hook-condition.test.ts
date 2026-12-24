@@ -10,7 +10,8 @@ import { conditionForCli, conditionHolds, parseRule } from './hook-condition'
 import { httpHookAnswer } from './http-hook-answer'
 import { rewriteHooksForCli } from './proxy-rewriter'
 import { clearSession, listSession } from './registry'
-import { bashRuleMatches, powershellRuleMatches, wildcardMatches } from './rule-matchers'
+import { bashRuleMatches } from './bash-rule'
+import { powershellRuleMatches, wildcardMatches } from './rule-matchers'
 import { pathRuleMatches } from './path-rule'
 import type { HookHandler, HookInputPayload } from './types'
 
@@ -103,7 +104,7 @@ describe('native hook condition translation', () => {
 })
 
 describe('native argument rules', () => {
-  // Counts and candidates checked against CLI 2.1.322, not shell execution.
+  // Checked against CLI 2.1.322, substitutions against its docs and CLI 2.1.177; not shell execution.
   it.each([
     ['git *', 'git --version', true],
     ['git *', "printf '$(pwd)'", false],
@@ -111,7 +112,9 @@ describe('native argument rules', () => {
     ['git *', 'echo fixture # git status', false],
     ['git *', 'FOO=x git --version >/tmp/out', true],
     ['git:*', 'echo fixture && git --version', true],
-    ['git *', 'printf $(pwd)', true],
+    // A rule that is only a command's name looks inside a substitution.
+    ['git *', 'printf $(pwd)', false],
+    ['git push *', 'printf $(pwd)', true],
     ['git *', 'if true; then echo fixture; fi', false],
     ['echo *', 'if true; then echo fixture; fi', true],
     ['echo $HOME', 'echo $HOME', false],

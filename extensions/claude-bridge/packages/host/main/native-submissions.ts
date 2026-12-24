@@ -12,7 +12,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import type { DeliveryScope, HostFrame, ClientFrame } from '@kamin/bridge-contracts/workspace-protocol'
-import { boundClaims } from '@kamin/bridge-client/session/transcript-claims'
+import { boundClaims } from '@kamin/bridge-client/transcript'
 import { WorkspacePresentation } from '../presentation'
 import {
   WorkspaceSubmissionState,

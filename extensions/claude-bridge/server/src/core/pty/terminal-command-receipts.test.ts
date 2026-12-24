@@ -1,6 +1,7 @@
 import 'reflect-metadata'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { engineDrivers } from './engine-drivers'
+import { resendCompaction } from './compaction-progress'
 import { attachClaudeCommandReceipts } from './claude-launch'
 import { TerminalInputScreen } from './terminal-input-screen'
 import { claudeInputGrammar } from './claude-input-grammar'
@@ -8,8 +9,13 @@ import { ANTIGRAVITY_COMMAND_OPERATIONS } from '@kamin/bridge-contracts/antigrav
 
 const sent = vi.hoisted(() => [] as Array<Record<string, unknown>>)
 const delivery = vi.hoisted(() => ({ fail: false }))
+const markers = vi.hoisted(() => [] as unknown[])
 vi.mock('./session-io', () => ({
   sendToClient: (_ws: unknown, msg: Record<string, unknown>) => {
+    if (msg.type === 'streaming:entry') {
+      markers.push(msg.entry)
+      return true
+    }
     if (delivery.fail) {
       delivery.fail = false
       throw new Error('delivery interrupted')
@@ -32,10 +38,10 @@ import {
   sessionStartCommand,
   settleTerminalCommand,
   trackTerminalCommand,
-  terminalCommandPromptReady,
   closeTerminalCommands,
   latchTerminalCommandOutcome,
 } from './terminal-command-receipts'
+import { REPORT_GRACE_MS, terminalCommandPromptReady } from './terminal-command-prompt'
 
 const A = '0b6e1f1c-5a8a-4c4e-9d43-3f6a3c1f2b10'
 const B = '7d2c9e40-1f3b-4a55-8e61-2c9b0d4e6f71'
@@ -90,6 +96,47 @@ describe('terminal command receipts', () => {
   beforeEach(() => {
     sent.length = 0
     delivery.fail = false
+    markers.length = 0
+  })
+
+  it.each(['claude', 'antigravity'] as const)(
+    '%s brackets only the delivered compact and replays it while active',
+    (engine) => {
+      const s = session()
+      s.engine = engine
+      driverSettles(s)
+      trackTerminalCommand(s, 'compact', '/compact', 1)
+      resendCompaction(s)
+      expect(markers).toEqual([
+        expect.objectContaining({ __compaction: true, __streaming: true }),
+        expect.objectContaining({ __compaction: true, __streaming: true }),
+      ])
+      refuseTerminalCommand(s, 'compact', 'Nothing to compact yet')
+      resendCompaction(s)
+      expect(markers).toHaveLength(3)
+      expect(markers[2]).toMatchObject({ __compaction: true, __streaming: false, message: { content: [] } })
+      trackTerminalCommand(s, 'second', '/compact', 2)
+      closeTerminalCommands(s)
+      expect(markers).toHaveLength(5)
+      expect(markers[4]).toMatchObject({ __streaming: false })
+    },
+  )
+
+  it('stops displaying progress after a lost completion without inventing a receipt', () => {
+    vi.useFakeTimers()
+    try {
+      const s = session()
+      driverSettles(s)
+      trackTerminalCommand(s, 'manual', '/compact', 1)
+      vi.advanceTimersByTime(15 * 60_000)
+      resendCompaction(s)
+      expect(markers).toMatchObject([{ __streaming: true }, { __streaming: false }])
+      expect(sent).toEqual([])
+      expect(settleTerminalCommand(s, 'compact', A)).toBe(true)
+      expect(markers).toHaveLength(2)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it.each(['commit', 'refusal', 'cancel'] as const)(
@@ -244,13 +291,35 @@ describe('terminal command receipts', () => {
   })
 
   it('a command without a refusal notification closes on a fresh ready prompt', () => {
-    const s = session()
-    driverSettles(s)
-    trackTerminalCommand(s, 'picker', '/resume old chat', 1)
-    terminalCommandPromptReady(s)
-    terminalCommandPromptReady(s)
-    expect(hasPendingTerminalCommand(s)).toBe(false)
-    expect(sent).toEqual([expect.objectContaining({ id: 'picker', rejected: true })])
+    vi.useFakeTimers()
+    try {
+      const s = session()
+      driverSettles(s)
+      trackTerminalCommand(s, 'picker', '/resume old chat', 1)
+      terminalCommandPromptReady(s)
+      terminalCommandPromptReady(s)
+      expect(sent).toEqual([])
+      vi.advanceTimersByTime(REPORT_GRACE_MS)
+      expect(hasPendingTerminalCommand(s)).toBe(false)
+      expect(sent).toEqual([expect.objectContaining({ id: 'picker', rejected: true })])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('a /clear whose report comes after the prompt is a completed one', () => {
+    vi.useFakeTimers()
+    try {
+      const s = session()
+      trackTerminalCommand(s, 'clear', '/clear', 1)
+      terminalCommandPromptReady(s)
+      vi.advanceTimersByTime(REPORT_GRACE_MS - 1)
+      expect(settleTerminalCommand(s, 'clear', B)).toBe(true)
+      vi.advanceTimersByTime(REPORT_GRACE_MS)
+      expect(sent).toEqual([expect.objectContaining({ id: 'clear', committed: true })])
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('never applies an event to a delivery sent after that event', () => {

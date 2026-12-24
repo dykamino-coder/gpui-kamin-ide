@@ -26,6 +26,18 @@ describe('sessionInstructions tool naming hygiene across engines', () => {
     },
   )
 
+  it('offers direct code-mode calls only for tools the host can execute', () => {
+    const host = { tools: ['Read', 'Grep'], platform: 'linux', place: 'the workspace' }
+    const text = sessionInstructions({ cwd: '/project', host }, 'codex')
+    expect(text).toContain('tools.mcp__bridge__Read({file_path})')
+    expect(text).toContain('tools.mcp__bridge__Grep({pattern, glob, output_mode:"content"})')
+    expect(text).not.toMatch(/tools\.mcp__\w+__(Glob|TodoList)\(/)
+    const all = sessionInstructions({ cwd: '/project' }, 'codex')
+    expect(all).toMatch(/tools\.mcp__bridge(?:_more)?__TodoList\(\{\}\)/)
+    expect(all).not.toContain('mcp__user-tools__')
+    expect(sessionInstructions({ cwd: '/project', host }, 'antigravity')).not.toContain('tools.mcp__')
+  })
+
   it.each(['codex', 'antigravity'] as const)(
     'refreshes %s skill discovery after sync without asking for an empty catalog',
     (engine) => {

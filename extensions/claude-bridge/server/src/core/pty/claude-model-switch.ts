@@ -6,6 +6,7 @@ import fs from 'node:fs'
 import { nativeTranscriptPath } from '../conversation/conversation'
 import { appendSingleEngineSwitch, formatSwitchNotice, singleEngineSwitchesPath } from '../conversation/switch-record'
 import { lastUuidIn, wholeLinesEnd } from '../conversation/unified-log'
+import { heldNoticesPath } from './claude-held-notices'
 import { noteLiveModelSwitch } from './model-switch-note'
 import { deliverSwitchNative, fileSize, makeSwitch, type ModelSwitchRecording } from './model-switch-native'
 import { conversationIdentityStamp } from './session-conversation-identity'
@@ -13,28 +14,30 @@ import { trySendToClient } from './session-io'
 
 interface FileSnapshot {
   size: number
-  cursorFile: string
-  cursorRaw: Buffer | null
+  /** Bridge's own files next to the transcript; null: there was none. */
+  sidecars: Array<{ file: string; raw: Buffer | null }>
 }
 
 function snapshotFile(nativeFile: string | null): FileSnapshot | null {
   if (!nativeFile || !fs.existsSync(nativeFile)) return null
-  const cursorFile = `${nativeFile}.bridge-sync.json`
-  let cursorRaw: Buffer | null = null
-  try {
-    if (fs.existsSync(cursorFile)) cursorRaw = fs.readFileSync(cursorFile)
-  } catch {
-    cursorRaw = null
-  }
-  return { size: fileSize(nativeFile), cursorFile, cursorRaw }
+  const sidecars = [`${nativeFile}.bridge-sync.json`, heldNoticesPath(nativeFile)].map((file) => {
+    try {
+      return { file, raw: fs.readFileSync(file) }
+    } catch {
+      return { file, raw: null }
+    }
+  })
+  return { size: fileSize(nativeFile), sidecars }
 }
 
 function restoreFile(nativeFile: string | null, snap: FileSnapshot | null): void {
   if (!nativeFile || !snap) return
   try {
     if (fs.existsSync(nativeFile)) fs.truncateSync(nativeFile, snap.size)
-    if (snap.cursorRaw !== null) fs.writeFileSync(snap.cursorFile, snap.cursorRaw, { mode: 0o600 })
-    else fs.rmSync(snap.cursorFile, { force: true })
+    for (const { file, raw } of snap.sidecars) {
+      if (raw !== null) fs.writeFileSync(file, raw, { mode: 0o600 })
+      else fs.rmSync(file, { force: true })
+    }
   } catch {
     /* best effort */
   }

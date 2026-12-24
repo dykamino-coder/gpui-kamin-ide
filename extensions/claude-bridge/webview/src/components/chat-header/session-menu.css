@@ -47,3 +47,16 @@
 .open-project i:last-child { margin-left: auto; }
 .open-project[aria-expanded=true] i:last-child { transform: rotate(90deg); }
 .session-targets { padding-left: 20px; }
+.session-statistics > button i:last-child { margin-left: auto; font-size: var(--fs-xs); }
+.session-statistics section, .session-statistics > [role=status] {
+  margin: 3px 6px 6px; padding: 9px 11px;
+  background: color-mix(in srgb, var(--text-primary) 5%, transparent);
+  color: var(--text-secondary); border-radius: var(--radius-md); font-size: var(--fs-xs);
+}
+.session-statistics dl {
+  margin: 0; display: grid; grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px 10px; font-variant-numeric: tabular-nums;
+}
+.session-statistics dd { text-align: right; margin: 0; overflow-wrap: anywhere; color: var(--text-primary); }
+.session-statistics dl > :nth-child(-n+2) { font-weight: 600; }
+.session-statistics dl > dt:nth-child(3), .session-statistics dl > dt:nth-child(5) { padding-left: 10px; }

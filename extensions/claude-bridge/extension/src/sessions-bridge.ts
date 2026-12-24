@@ -16,7 +16,7 @@ import { isAgentEngine } from '@kamin/bridge-host/shared/types'
 import { NativeRespawnState } from './native-respawn-state'
 import { sessionDraftChats } from './native-draft-chats'
 import type { NativeDrafts } from '@kamin/bridge-host/main/ipc/drafts'
-import { choiceUpdate, openSessionRecord, sessionChoice, type SessionRecord } from '@kamin/bridge-client/host/session-record'
+import { choiceUpdate, openSessionRecord, sessionChoice, type SessionRecord } from '@kamin/bridge-client/host'
 import { catchUp, resyncParts } from '@kamin/bridge-host/catch-up'
 
 // Warm pool: how long after install/config the OTHER open sessions are resumed
@@ -517,7 +517,7 @@ export class SessionsBridge {
     const tm = this.host.getTabManager()
     const existing = this.kaminToTab.get(s.id)
     if (existing && tm.getTab(existing)) {
-      if (userOpened) tm.attachDormant(existing)
+      if (userOpened) tm.attachDormant(existing, true)
       tm.switchTab(existing)
       this.openChat()
       return
@@ -536,14 +536,14 @@ export class SessionsBridge {
       if (!draft?.engine) this.pendingChoice = null
       record = { ...record, ...choice }
     }
-    const tabId = openSessionRecord(tm, { serverUrl: cfg.serverUrl, token: cfg.token }, record)
+    const tabId = openSessionRecord(tm, { serverUrl: cfg.serverUrl, token: cfg.token }, record, { toRead: userOpened })
     // Legacy rows can share a conversation. A deduplicated resume returns
     // its existing tab without switching to it.
     const reused = this.tabToKamin.has(tabId)
     if (reused) this.forgetTab(tabId, true)
     this.bind(s.id, tabId)
     if (reused) {
-      if (userOpened) tm.attachDormant(tabId)
+      if (userOpened) tm.attachDormant(tabId, true)
       tm.switchTab(tabId)
     }
     this.openChat()

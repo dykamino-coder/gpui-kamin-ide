@@ -10,6 +10,7 @@ import { Hono } from 'hono'
 import type { PtySession } from '../types/pty'
 import { MCP_TOOLS } from '@kamin/bridge-contracts/mcp-tools'
 import { antigravityToolLoading } from './antigravity-eager-tools'
+import { bridgeMcpThreadConfig } from '../codex/config-toml'
 import { INTERACTIVE_TOOLS } from './interactive-tools'
 import type { ToolSchemaMode } from '../config/tool-schemas'
 
@@ -55,12 +56,25 @@ async function listTools(): Promise<{ tools: Tool[]; ms: number[] }> {
 }
 
 /** The tools whose full schema an engine declares in the first request. */
-function upFront(engine: Engine, mode: ToolSchemaMode, tools: Tool[]): Set<string> {
-  if (mode === 'eager') return new Set(tools.map((tool) => tool.name))
+function upFront(engine: Engine, mode: ToolSchemaMode, tools: Tool[], codeModeOnly: boolean): Set<string> {
+  if (engine === 'antigravity') return new Set(antigravityToolLoading(session, mode).eager)
   if (engine === 'claude')
-    return new Set(tools.filter((tool) => tool._meta?.['anthropic/alwaysLoad']).map((t) => t.name))
-  if (engine === 'codex') return new Set(tools.filter((tool) => INTERACTIVE_TOOLS.has(tool.name)).map((t) => t.name))
-  return new Set(antigravityToolLoading(session, mode).eager)
+    return new Set(tools.filter((tool) => mode === 'eager' || tool._meta?.['anthropic/alwaysLoad']).map((t) => t.name))
+
+  // Apply the same allow/deny lists as the actual Codex thread, including external tools.
+  const options = { url: 'http://127.0.0.1/mcp/ab', token: 'ab-token', schemas: mode, codeModeOnly }
+  type Server = { enabled_tools?: string[]; disabled_tools?: string[]; omit_tools_from?: string[] }
+  const servers = Object.values(bridgeMcpThreadConfig(options).mcp_servers as Record<string, Server>)
+  const declared = new Set<string>()
+  for (const { name } of tools) {
+    const owners = servers.filter(
+      (server) =>
+        (!server.enabled_tools || server.enabled_tools.includes(name)) && !server.disabled_tools?.includes(name),
+    )
+    expect(owners, name).toHaveLength(1)
+    if (owners[0]!.omit_tools_from?.includes('deferred')) declared.add(name)
+  }
+  return declared
 }
 
 const bytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value))
@@ -75,7 +89,7 @@ beforeEach(() => {
     mcpLog: [],
     mcpCallCount: 0,
     lastActivityAt: new Date(),
-    registeredTools: [],
+    registeredTools: [{ name: 'ext_lookup', description: 'Look up a record', inputSchema: { type: 'object' } }],
     host,
   } as unknown as PtySession
   mocks.getSession.mockReturnValue(session)
@@ -84,13 +98,22 @@ beforeEach(() => {
 describe('tool schema A/B on a fake engine', () => {
   it('eager declares every schema; lazy declares the interactive ones and names the rest', async () => {
     const rows: string[] = []
-    for (const engine of ['claude', 'codex', 'antigravity'] as const) {
+    for (const [engine, codeModeOnly] of [
+      ['claude', false],
+      ['codex', false],
+      ['codex', true],
+      ['antigravity', false],
+    ] as const) {
+      const label = engine === 'codex' ? (codeModeOnly ? 'codex code' : 'codex direct') : engine
       session.engine = engine
       const { tools, ms } = await listTools()
       const names = tools.map((tool) => tool.name)
       const result: Record<ToolSchemaMode, number> = { lazy: 0, eager: 0 }
       for (const mode of ['lazy', 'eager'] as const) {
-        const full = upFront(engine, mode, tools)
+        expect(names).toContain('ext_lookup')
+        const full = upFront(engine, mode, tools, codeModeOnly)
+        if (mode === 'eager') expect(full).toEqual(new Set(names))
+        else expect(full).not.toContain('ext_lookup')
         for (const name of INTERACTIVE_TOOLS) if (names.includes(name)) expect(full).toContain(name)
         const declared = tools.filter((tool) => full.has(tool.name))
         const named = tools.filter((tool) => !full.has(tool.name)).map((tool) => tool.name)
@@ -98,7 +121,7 @@ describe('tool schema A/B on a fake engine', () => {
           bytes(declared.map(({ name, description, inputSchema }) => ({ name, description, inputSchema }))) +
           bytes(named)
         rows.push(
-          `| ${engine} | ${mode} | ${declared.length} | ${named.length} | ${(result[mode] / 1024).toFixed(1)} | ${Math.round(result[mode] / 4)} | ${median(ms).toFixed(2)} |`,
+          `| ${label} | ${mode} | ${declared.length} | ${named.length} | ${(result[mode] / 1024).toFixed(1)} | ${Math.round(result[mode] / 4)} | ${median(ms).toFixed(2)} |`,
         )
       }
       expect(result.lazy).toBeLessThan(result.eager)

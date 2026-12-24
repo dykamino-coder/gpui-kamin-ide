@@ -17,6 +17,16 @@ pub(super) enum Phase {
     Suspended,
 }
 
+/// The shell times out only a missing renderer. CEF owns the deadline of
+/// each actual attempt and the backoff between attempts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PanelLoad {
+    Untracked,
+    Loading,
+    Ready,
+    Failed,
+}
+
 pub(super) struct Entry<T> {
     pub owner: String,
     pub incarnation: u64,
@@ -54,6 +64,14 @@ impl<T> Default for Runtime<T> {
     }
 }
 impl<T> Runtime<T> {
+    pub fn panel_load(&self, id: &str) -> PanelLoad {
+        match self.entries.get(id).map(|e| e.phase) {
+            None | Some(Phase::Suspended) => PanelLoad::Untracked,
+            Some(Phase::Requested | Phase::Loading | Phase::Retry) => PanelLoad::Loading,
+            Some(Phase::Ready) => PanelLoad::Ready,
+            Some(Phase::Failed) => PanelLoad::Failed,
+        }
+    }
     pub fn current(&self, id: &str, incarnation: u64) -> bool {
         self.entries.get(id).is_some_and(|e| {
             e.incarnation == incarnation
@@ -188,6 +206,16 @@ impl<T> Runtime<T> {
     pub fn changed(&self, id: &str, revision: Option<u64>, _now: Instant) -> bool {
         self.entries.get(id).is_some_and(|e| e.revision != revision)
     }
+    // Chromium не обязан давать первый кадр, пока вью спит. Создание
+    // браузера по-прежнему ограничено сроком даже у скрытой панели.
+    pub fn defer_sleeping(&mut self, sleeping: &std::collections::HashSet<String>, now: Instant) {
+        for (id, e) in &mut self.entries {
+            if e.phase == Phase::Loading && sleeping.contains(id) {
+                e.started = now;
+            }
+        }
+    }
+
     pub fn overdue(&self, now: Instant) -> Vec<(String, u64)> {
         self.entries
             .iter()

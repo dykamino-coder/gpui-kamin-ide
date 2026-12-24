@@ -89,6 +89,8 @@ const result = await build({
   },
   plugins: [sharedComposition, bridgePackages],
   logOverride: { 'import-is-undefined': 'error' },
+  minifySyntax: true,
+  charset: 'utf8',
   metafile: true,
 })
 

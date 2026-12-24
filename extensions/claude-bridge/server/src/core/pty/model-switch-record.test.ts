@@ -32,7 +32,7 @@ vi.mock('./engine-drivers', async () => {
 })
 
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
-import { wire } from '../native-format-map/protobuf'
+import { wire } from '../../../test-support/native-format-map/protobuf'
 import { antigravityContinuation, antigravityDatabase } from './antigravity-journal'
 import { claudeContinuation } from './claude-journal'
 import { AntigravityTranscript } from './antigravity-transcript'
@@ -44,7 +44,7 @@ import {
 } from './model-switch-record'
 import type { PtySession } from '../types/pty'
 import { nativeTranscriptPath, slugDirOf } from '../conversation/native-paths'
-import { mergeSingleEngineSwitches } from '../conversation/switch-record'
+import { createSingleEngineSwitchMerger } from '../conversation/switch-record'
 import { UnifiedLog, readLogEntries, seedUnifiedLog, type LogItem } from '../conversation/unified-log'
 
 let tmp = ''
@@ -148,7 +148,7 @@ describe('in-engine model switches across Claude, Codex and Antigravity', () => 
     expect(peekModelSwitchNote(session, 'After')).toBeNull()
 
     // Replay and first cross-engine seed both merge the sidecar in chronological order.
-    const replayed = mergeSingleEngineSwitches(nativeFile, [u1, a1, u2])
+    const replayed = createSingleEngineSwitchMerger().merge(nativeFile, [u1, a1, u2])
     expect(replayed.map((e) => (e as { subtype?: string }).subtype ?? e.uuid)).toEqual([
       'u1',
       'a1',

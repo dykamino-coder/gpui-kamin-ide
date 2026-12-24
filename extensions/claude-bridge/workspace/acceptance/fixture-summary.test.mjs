@@ -1,19 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { fixtureIndex } from './fixture-summary.mjs'
+import { fixtureGroups as groups, fixtureIndex } from './fixture-summary.mjs'
 import { fixtureEvidence } from './fixture-evidence.mjs'
 
 // Schema validation only. None of these records leave the unit test.
 const env = { BRIDGEWEB_ACC_SOURCE: 'a'.repeat(40), BRIDGEWEB_ACC_RUN: 'unit', BRIDGEWEB_ACC_SOURCE_DIRTY: '0' }
-const groups = {
-  files: 'files', preview: 'preview', interaction: 'interaction', terminal: 'terminal', catalog: 'catalog', hooks: 'hooks',
-  plugins: 'plugins', agents: 'agents', attachments: 'attachments', 'console-flow': 'console-flow',
-  preferences: 'preferences', 'task-history': 'task-history',
-  'session-events': 'session-events', elicitation: 'elicitation', resync: 'resync', 'draft-contract': 'draft-contract', 'queue-dismiss': 'queue-dismiss', 'history-pages': 'history-pages',
-  'model-labels': 'model-labels', 'chat-images': 'chat-images',
-  'core-tool': 'core-tools', 'mcp-browser': 'mcp-browser', lsp: 'lsp', monitor: 'monitors',
-  'session-restart': 'session-restart', 'session-delete': 'composer-drafts',
-}
 const supported = new Set([...Object.keys(groups), 'missing'].map(name => 'capability:api:' + name))
 function sample() {
   return Object.fromEntries(Object.entries(groups).map(([group, file]) => [group, {

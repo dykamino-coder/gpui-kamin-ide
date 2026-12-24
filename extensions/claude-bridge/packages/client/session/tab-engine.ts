@@ -40,6 +40,8 @@ export class TabEngine implements StartFields {
     chosenModel: string | null
   } | null = null
   heldModelLists = new Map<AgentEngine, boolean>()
+  /** A pick or a model list request waits for the session. */
+  get unsent(): boolean { return !!this.unsentEffort || !!this.unsentPick || this.heldModelLists.size > 0 }
 
   changeEffort(effort: string): boolean {
     if (this.host.identityHeld() || this.host.pendingNewConversation() || this.switchUndo) return false

@@ -22,6 +22,17 @@
     }
   },
   {
+    "id": "api:attachConsole",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "send:pty-attach"
+    ],
+    "sources": {
+      "packages/contracts/api-chat.ts": 1
+    }
+  },
+  {
     "id": "api:browseMarketplace",
     "status": "supported-in-browser-host",
     "provider": "routes",
@@ -96,18 +107,6 @@
     ],
     "sources": {
       "packages/contracts/api-session.ts": 1
-    }
-  },
-  {
-    "id": "api:checkMicAccess",
-    "status": "explicitly-not-applicable-with-reason",
-    "reason": "Removed native/PWA microphone transport; browser getUserMedia and shared whisper:transcribe provide Bridge voice input.",
-    "evidence": "webview/src/hooks/useVoiceInput.ts",
-    "routes": [
-      "invoke:mic:check-access"
-    ],
-    "sources": {
-      "packages/contracts/api-app.ts": 1
     }
   },
   {
@@ -604,6 +603,17 @@
     ],
     "sources": {
       "packages/contracts/api-app.ts": 1
+    }
+  },
+  {
+    "id": "api:pluginCompatibility",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "invoke:plugins:compatibility"
+    ],
+    "sources": {
+      "packages/contracts/api-plugins.ts": 1
     }
   },
   {
@@ -1170,30 +1180,6 @@
     }
   },
   {
-    "id": "api:nativeMicStart",
-    "status": "explicitly-not-applicable-with-reason",
-    "reason": "Removed native/PWA microphone transport; browser getUserMedia and shared whisper:transcribe provide Bridge voice input.",
-    "evidence": "webview/src/hooks/useVoiceInput.ts",
-    "routes": [
-      "invoke:native-mic:start"
-    ],
-    "sources": {
-      "packages/contracts/api-app.ts": 1
-    }
-  },
-  {
-    "id": "api:nativeMicStop",
-    "status": "explicitly-not-applicable-with-reason",
-    "reason": "Removed native/PWA microphone transport; browser getUserMedia and shared whisper:transcribe provide Bridge voice input.",
-    "evidence": "webview/src/hooks/useVoiceInput.ts",
-    "routes": [
-      "invoke:native-mic:stop"
-    ],
-    "sources": {
-      "packages/contracts/api-app.ts": 1
-    }
-  },
-  {
     "id": "api:newAgentSession",
     "status": "explicitly-not-applicable-with-reason",
     "reason": "Opens a new KaminIDE native session on the other agent; the browser host has no KaminIDE session list (browser GPT chats are a follow-up).",
@@ -1353,7 +1339,7 @@
     "id": "api:onConfigReady",
     "status": "explicitly-not-applicable-with-reason",
     "reason": "Legacy subscription has no current host producer. Current UI queries config/cwd/MCP/saved sessions and refreshes from connection/tab events.",
-    "evidence": "webview/src/hooks/useBridgeListeners.ts",
+    "evidence": "webview/src/hooks/bridge-listeners/host.ts",
     "routes": [
       "event:config-ready"
     ],
@@ -1387,7 +1373,7 @@
     "id": "api:onCwdChanged",
     "status": "explicitly-not-applicable-with-reason",
     "reason": "Legacy subscription has no current host producer. Current UI queries config/cwd/MCP/saved sessions and refreshes from connection/tab events.",
-    "evidence": "webview/src/hooks/useBridgeListeners.ts",
+    "evidence": "webview/src/hooks/bridge-listeners/host.ts",
     "routes": [
       "event:cwd-changed"
     ],
@@ -1610,7 +1596,7 @@
     "id": "api:onMcpLoading",
     "status": "explicitly-not-applicable-with-reason",
     "reason": "Legacy subscription has no current host producer. Current UI queries config/cwd/MCP/saved sessions and refreshes from connection/tab events.",
-    "evidence": "webview/src/hooks/useBridgeListeners.ts",
+    "evidence": "webview/src/hooks/bridge-listeners/host.ts",
     "routes": [
       "event:mcp:loading"
     ],
@@ -1633,7 +1619,7 @@
     "id": "api:onMcpReady",
     "status": "explicitly-not-applicable-with-reason",
     "reason": "Legacy subscription has no current host producer. Current UI queries config/cwd/MCP/saved sessions and refreshes from connection/tab events.",
-    "evidence": "webview/src/hooks/useBridgeListeners.ts",
+    "evidence": "webview/src/hooks/bridge-listeners/host.ts",
     "routes": [
       "event:mcp:ready"
     ],
@@ -1672,6 +1658,17 @@
     ],
     "sources": {
       "packages/contracts/api-mcp-servers.ts": 1
+    }
+  },
+  {
+    "id": "api:onMessageDisplay",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "event:jsonl-display"
+    ],
+    "sources": {
+      "packages/contracts/api-history.ts": 1
     }
   },
   {
@@ -1752,6 +1749,17 @@
     }
   },
   {
+    "id": "api:onOutputMissed",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "event:pty-missed"
+    ],
+    "sources": {
+      "packages/contracts/api-chat.ts": 1
+    }
+  },
+  {
     "id": "api:onPermissionRequest",
     "status": "supported-in-browser-host",
     "provider": "routes",
@@ -1779,6 +1787,28 @@
     "provider": "routes",
     "routes": [
       "event:plugin-hooks:awaiting-approval"
+    ],
+    "sources": {
+      "packages/contracts/api-hooks.ts": 1
+    }
+  },
+  {
+    "id": "api:onPluginCompatibilityChanged",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "event:plugins:compatibility-changed"
+    ],
+    "sources": {
+      "packages/contracts/api-plugins.ts": 1
+    }
+  },
+  {
+    "id": "api:onPluginHooksReviewed",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "event:plugin-hooks:reviewed"
     ],
     "sources": {
       "packages/contracts/api-hooks.ts": 1
@@ -1827,7 +1857,7 @@
     "id": "api:onSavedSessionsChanged",
     "status": "explicitly-not-applicable-with-reason",
     "reason": "Legacy subscription has no current host producer. Current UI queries config/cwd/MCP/saved sessions and refreshes from connection/tab events.",
-    "evidence": "webview/src/hooks/useBridgeListeners.ts",
+    "evidence": "webview/src/hooks/bridge-listeners/host.ts",
     "routes": [
       "event:saved-sessions:changed"
     ],
@@ -2020,17 +2050,6 @@
     ],
     "sources": {
       "packages/contracts/api-app.ts": 1
-    }
-  },
-  {
-    "id": "api:onTreeUpdate",
-    "status": "supported-in-browser-host",
-    "provider": "routes",
-    "routes": [
-      "event:tree-update"
-    ],
-    "sources": {
-      "packages/contracts/api-session.ts": 1
     }
   },
   {
@@ -2405,17 +2424,6 @@
     }
   },
   {
-    "id": "api:requestTreeUpdate",
-    "status": "supported-in-browser-host",
-    "provider": "routes",
-    "routes": [
-      "send:tree:request"
-    ],
-    "sources": {
-      "packages/contracts/api-session.ts": 1
-    }
-  },
-  {
     "id": "api:resize",
     "status": "supported-in-browser-host",
     "provider": "routes",
@@ -2634,18 +2642,6 @@
     ],
     "sources": {
       "packages/contracts/api-chat.ts": 1
-    }
-  },
-  {
-    "id": "api:sendTeamMessage",
-    "status": "explicitly-not-applicable-with-reason",
-    "reason": "Obsolete unregistered client compatibility call; CLI native SendMessage owns team mailboxes in the server container.",
-    "evidence": "server/src/core/pty/session-env.ts",
-    "routes": [
-      "invoke:send-team-message"
-    ],
-    "sources": {
-      "packages/contracts/api-session.ts": 1
     }
   },
   {

@@ -1,15 +1,5 @@
-// ============================================================================
-// Database Schema — DuckDB tables + migrations
-// ============================================================================
-//
-// DuckDB-flavored DDL. Differences from the previous SQLite version:
-//   - SEQUENCE for autoincrement (DuckDB doesn't support AUTOINCREMENT)
-//   - VACUUM replaced with CHECKPOINT (DuckDB native)
-//   - INSERT OR IGNORE / OR REPLACE → ON CONFLICT DO NOTHING / DO UPDATE
-//     (handled at callsite, not schema)
-// Idempotent on every boot via CREATE TABLE IF NOT EXISTS / try-catch
-// ALTER for additive migrations.
-
+// DuckDB schema and additive migrations run on every boot.
+// Tables and sequences must be idempotent. Conflict policy belongs to callers.
 import type { DuckDBConnection } from '@duckdb/node-api'
 import { initAccountingSchema } from './accounting-schema'
 import { initEngineCostSchema } from './engine-costs'
@@ -127,9 +117,6 @@ export async function initSchema(db: DuckDBConnection): Promise<void> {
     )
   `)
   await db.run(`CREATE INDEX IF NOT EXISTS idx_jsonl_events_session ON jsonl_events(session_id)`)
-  await db.run(`CREATE INDEX IF NOT EXISTS idx_jsonl_events_timestamp ON jsonl_events(timestamp)`)
-  await db.run(`CREATE INDEX IF NOT EXISTS idx_jsonl_events_type ON jsonl_events(type)`)
-  await db.run(`CREATE INDEX IF NOT EXISTS idx_jsonl_events_model ON jsonl_events(model)`)
   await db.run(`CREATE INDEX IF NOT EXISTS idx_jsonl_events_message_id ON jsonl_events(message_id)`)
 
   // Token attribution + subagent flag (added later as migrations).
@@ -137,13 +124,13 @@ export async function initSchema(db: DuckDBConnection): Promise<void> {
   await tryExec(db, 'ALTER TABLE jsonl_events ADD COLUMN is_subagent INTEGER DEFAULT 0')
   await tryExec(db, 'ALTER TABLE jsonl_events ADD COLUMN parent_session_id TEXT')
   await tryExec(db, 'ALTER TABLE jsonl_events ADD COLUMN user_name TEXT')
-  await tryExec(db, 'CREATE INDEX IF NOT EXISTS idx_jsonl_events_token_id ON jsonl_events(token_id)')
-  await tryExec(db, 'CREATE INDEX IF NOT EXISTS idx_jsonl_events_user_name ON jsonl_events(user_name)')
-  await tryExec(db, 'CREATE INDEX IF NOT EXISTS idx_jsonl_events_is_subagent ON jsonl_events(is_subagent)')
 
   // Drop legacy day/hour columns if migrated from SQLite (clients group
   // by local TZ from `timestamp`).
-  await tryExec(db, 'DROP INDEX IF EXISTS idx_jsonl_events_day')
+  // Six more indexes saved a few milliseconds on lookups nobody makes (a scan of
+  // 1.4 million events takes 3-6 ms) and held 20 MB in memory at every write.
+  for (const column of ['day', 'timestamp', 'type', 'model', 'token_id', 'user_name', 'is_subagent'])
+    await tryExec(db, `DROP INDEX IF EXISTS idx_jsonl_events_${column}`)
   await tryExec(db, 'ALTER TABLE jsonl_events DROP COLUMN day')
   await tryExec(db, 'ALTER TABLE jsonl_events DROP COLUMN hour')
 
@@ -172,6 +159,8 @@ export async function initSchema(db: DuckDBConnection): Promise<void> {
   await tryExec(db, 'ALTER TABLE session_tokens ADD COLUMN title TEXT')
   await tryExec(db, 'ALTER TABLE session_tokens ADD COLUMN last_context INTEGER DEFAULT 0')
   await tryExec(db, 'ALTER TABLE session_tokens ADD COLUMN compact_boundaries INTEGER DEFAULT 0')
+  await db.run('ALTER TABLE session_tokens ADD COLUMN IF NOT EXISTS chat_summary TEXT')
+  await db.run('ALTER TABLE session_tokens ADD COLUMN IF NOT EXISTS paged_index BLOB')
   await tryExec(db, 'ALTER TABLE session_tokens ADD COLUMN pre_boundary_snapshots TEXT')
   await tryExec(db, 'ALTER TABLE session_tokens ADD COLUMN leaf_uuids TEXT')
   await tryExec(db, 'ALTER TABLE session_tokens ADD COLUMN context_tokens INTEGER DEFAULT 0')
@@ -252,7 +241,7 @@ export async function initSchema(db: DuckDBConnection): Promise<void> {
   await tryExec(db, 'DROP TABLE IF EXISTS pty_sessions') // unused under new sweeper
   await tryExec(db, 'DROP TABLE IF EXISTS counters')
 
-  // ── OTel telemetry — metrics + events from Claude Code CLI via OTLP receiver
+  // ── CLI telemetry stored by older versions: no writer or reader, kept so its owner can delete it
   // DuckDB SEQUENCE replaces SQLite AUTOINCREMENT.
   await tryExec(db, `CREATE SEQUENCE IF NOT EXISTS seq_otel_metrics_id START 1`)
   await db.run(`

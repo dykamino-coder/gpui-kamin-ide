@@ -6,6 +6,7 @@ import { errorLog } from '../logging'
 import { applyBasePromptUpdate } from './instruction-note'
 import { isSafeModelId } from './live-switch'
 import { codexBinding } from './session-codex'
+import { switchConversationIdentity } from './session-conversation-identity'
 import { sendToClient } from './session-io'
 import { getSession, submitText, switchSessionEngine } from './session-manager'
 import { sendAgentPreferences } from './session-ws-agent'
@@ -83,6 +84,8 @@ export async function handleSessionSwitchEngine(
     sendFrameNow(ctx.ws, {
       type: 'session:restarted',
       sessionId: next.id,
+      // A disconnect can lose the separate announcement sent for older clients.
+      ...switchConversationIdentity(next),
       mcpTaskOwner: next.mcpEndpoint?.id,
       codexCollaboration: codexBinding(next)?.agent.collaboration,
       effort: next.effort,
@@ -111,7 +114,6 @@ export async function handleSessionSwitchEngine(
       })
     for (const item of carried.moved) submitText(next.id, item.text, item.id)
     void sendAgentPreferences(ctx.ws, session.tokenId)
-    ctx.broadcastTree(session.tokenId)
   } catch (err) {
     // Superseded (the chat ended meanwhile): its new owner is not ours to touch.
     if (operation && !ctx.ownsStartup(operation)) {

@@ -22,12 +22,23 @@ it('trims nonessential traffic and keeps MCP Tasks in the background (CLI 2.1.31
   vi.stubEnv('CLAUDE_CODE_DISABLE_MCP_TASK_BACKGROUND', '1')
   vi.stubEnv('CLAUDE_CODE_DISABLE_MCP_TASKS', '1')
   try {
-    const env = buildSessionEnv('synthetic-session', 'synthetic-user')
+    const env = buildSessionEnv()
     expect(env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC).toBe('1')
     expect(env).not.toHaveProperty('CLAUDE_CODE_DISABLE_MCP_TASK_BACKGROUND')
     expect(env).not.toHaveProperty('CLAUDE_CODE_DISABLE_MCP_TASKS')
     expect(env.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS).toBe('1')
     expect(env.CLAUDE_CODE_NO_FLICKER).toBe('1')
+  } finally {
+    vi.unstubAllEnvs()
+  }
+})
+
+it('exports no telemetry, whatever the server inherited', () => {
+  vi.stubEnv('CLAUDE_CODE_ENABLE_TELEMETRY', '1')
+  try {
+    const env = buildSessionEnv()
+    expect(env).not.toHaveProperty('CLAUDE_CODE_ENABLE_TELEMETRY')
+    expect(Object.keys(env).filter((name) => name.startsWith('OTEL_') && !(name in process.env))).toEqual([])
   } finally {
     vi.unstubAllEnvs()
   }

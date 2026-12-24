@@ -85,7 +85,6 @@ import { getDb } from '../stats/database/lifecycle'
 import { initSchema } from '../stats/database/schema'
 import { startRollupBuild } from '../stats/database/rollup'
 import { contracts, createSpecification, registeredContracts, openApiPath, contractMiddleware } from '../api/registry'
-import { recordEvent } from '../telemetry/store'
 import { resolveToken } from '../auth/tokens'
 import { tokenHash } from '../sync/routes'
 import { generateSyntheticStats } from '../stats/database/synthetic-stats'
@@ -111,13 +110,6 @@ beforeAll(async () => {
     endIso: new Date().toISOString(),
   })
   await startRollupBuild(async () => db)
-  await recordEvent({
-    sessionId: 'synthetic-session',
-    userName: 'Synthetic',
-    eventName: 'claude_code.api_request',
-    timestamp: new Date().toISOString(),
-    data: { model: 'synthetic', inputTokens: 12, outputTokens: 4 },
-  })
 }, 30000)
 afterAll(() => {
   db?.disconnectSync()
@@ -193,8 +185,6 @@ describe('admin API discovery', () => {
       '/api/dashboard/users',
       '/api/dashboard/tokens/tok-user00/sessions',
       '/api/dashboard/users/Synthetic/requests',
-      '/api/dashboard/user-chat/Synthetic',
-      '/api/dashboard/requests',
       '/api/dashboard/errors/count',
       '/api/dashboard/errors/timeseries',
       '/api/dashboard/errors/recent',
@@ -209,13 +199,23 @@ describe('admin API discovery', () => {
       )!
       expect(route.response?.safeParse(body).success, url).toBe(true)
     }
-    const requests = await (await app.request('/api/dashboard/requests')).json()
-    expect(requests).toHaveLength(1)
-    expect(requests[0].inputTokens).toBe(12)
+    const stats = await (await app.request('/api/dashboard/stats')).json()
+    expect(stats.requests).toBeGreaterThan(0)
     const users = await (await app.request('/api/dashboard/users')).json()
     expect(users.length).toBeGreaterThan(0)
     const cards = await (await app.request('/api/dashboard/stats/users-overview')).json()
     expect(Object.keys(cards.cards).length).toBeGreaterThan(0)
+  })
+
+  it('receives no telemetry and still deletes what older versions stored', async () => {
+    const app = createApp()
+    for (const url of ['/otel/v1/logs', '/otel/v1/metrics'])
+      expect((await app.request(url, { method: 'POST', body: '{}' })).status, url).toBe(404)
+    const at = new Date().toISOString()
+    await db.run(`INSERT INTO otel_events (user_name, event_name, timestamp) VALUES ('Old', 'e', ?)`, [at])
+    await db.run(`INSERT INTO otel_metrics (user_name, metric_name, value, timestamp) VALUES ('Old', 'm', 1, ?)`, [at])
+    const cleared = await app.request('/api/dashboard/requests/filter?userName=Old', { method: 'DELETE' })
+    expect(await cleared.json()).toEqual({ ok: true, deleted: 1, events: 1, metrics: 1, legacy: 0 })
   })
 
   it('validates token writes before mutation and masks non-admin read/rename responses', async () => {

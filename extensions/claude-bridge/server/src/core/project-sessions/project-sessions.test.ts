@@ -3,7 +3,7 @@
 // authenticated session; files, directories and symlinks are real.
 import fs from 'node:fs'
 import path from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   addConversation,
   assistant,
@@ -21,8 +21,7 @@ import {
 } from './fixtures.test-support'
 import { readerStats } from './line-reader'
 import { NOT_FOUND, type CallerContext } from './scope'
-import { compileSearch } from './search'
-import { runProjectSessionTool, type AccessRecord, type ProjectSessionToolName } from './tools'
+import { PROJECT_SESSION_TOOLS, runProjectSessionTool, type AccessRecord, type ProjectSessionToolName } from './tools'
 
 const TOKEN = '6f1c2d7e-0000-4000-8000-000000000001'
 const OTHER_TOKEN = '6f1c2d7e-0000-4000-8000-000000000002'
@@ -313,6 +312,57 @@ describe('project_session_raw', () => {
 })
 
 describe('project_session_search', () => {
+  it('publishes the bounds of search arguments to the engine', () => {
+    const tool = PROJECT_SESSION_TOOLS.find((t) => t.name === 'project_session_search')!
+    expect(tool.inputSchema.properties).toMatchObject({
+      context_chars: { type: 'integer', default: 120, minimum: 0, maximum: 1000 },
+      max_chars: { type: 'integer', default: 60000, minimum: 1000, maximum: 200000 },
+      session_ids: { maxItems: 200 },
+    })
+  })
+
+  it('limits excess snippet context without losing a hit or weakening other validation', async () => {
+    const ctx = ctxFor(l, TOKEN, CWD)
+    addConversation(l, TOKEN, CWD, A, [user('far away' + 'x'.repeat(2000) + 'needle', at(0))])
+    const query = { query: 'needle', kinds: ['user'], max_chars: 200_000 }
+    const search = (context_chars: unknown) => call(ctx, 'project_session_search', { ...query, context_chars })
+    const result = await search(95000)
+    expect(result.isError).toBe(false)
+    expect(result.body).toContain('needle')
+    expect(result.body).not.toContain('far away')
+    expect(result.page).toMatchObject({ results: 1, context_chars: 1000, context_capped: true })
+    expect(result.body).toEqual((await search(1000)).body)
+    for (const invalid of [-1, 1.5, 'all', Number.MAX_SAFE_INTEGER + 1])
+      expect((await search(invalid)).isError).toBe(true)
+  })
+
+  it.each([false, true])(
+    'finds an owned chat without enumerating the shared archive directory (named archive %s)',
+    async (named) => {
+      const ctx = ctxFor(l, TOKEN, CWD)
+      const { file, slugDir } = addConversation(l, TOKEN, CWD, A, [user('needle', at(1))])
+      const dir = path.join(l.archiveRoot, A)
+      fs.mkdirSync(dir)
+      fs.renameSync(file, path.join(dir, 'transcript.jsonl'))
+      fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify({ slug: path.basename(slugDir) }))
+      const read = fs.readdirSync
+      const scan = vi.spyOn(fs, 'readdirSync').mockImplementation(((...args: Parameters<typeof read>) => {
+        if (args[0] === l.archiveRoot) return [...Array.from({ length: 5000 }, (_, i) => 'other-' + i), A]
+        return read(...args)
+      }) as typeof read)
+      try {
+        const request = named ? { query: 'needle', session_ids: [A, A, FOREIGN] } : { query: 'needle' }
+        const hit = await call(ctx, 'project_session_search', request)
+        expect.soft(hit.page.results).toBe(1)
+        expect.soft(hit.body).toContain('needle')
+        if (!named) expect.soft((await call(ctx, 'project_sessions_list')).body).toContain(A)
+        expect(scan).not.toHaveBeenCalledWith(l.archiveRoot)
+      } finally {
+        scan.mockRestore()
+      }
+    },
+  )
+
   it('keeps escaped Unicode across a read boundary and counts discarded ASCII rows', async () => {
     const ctx = ctxFor(l, TOKEN, CWD)
     const head = JSON.stringify(user('skip', at(0))) + '\n'
@@ -329,15 +379,15 @@ describe('project_session_search', () => {
     expect(second.body).toContain('ЖУК')
   })
 
-  it('finds literal hits past the regex limit and reports incomplete scans', async () => {
+  it('finds literal and regex hits deep in an entry and reports incomplete scans', async () => {
     const ctx = ctxFor(l, TOKEN, CWD)
     const { file } = addConversation(l, TOKEN, CWD, A, [user('x'.repeat(2 * 1024 * 1024) + 'Профиль роли', at(0))])
     const args = { query: 'профиль роли', session_ids: [A] }
     const literal = await call(ctx, 'project_session_search', args)
     expect(literal.body).toContain('Профиль роли')
-    expect(literal.page).toMatchObject({ done: true, results: 1, truncated_entries: 0, oversized_rows: 0 })
+    expect(literal.page).toMatchObject({ done: true, results: 1, oversized_rows: 0 })
     const regex = await call(ctx, 'project_session_search', { ...args, regex: true })
-    expect(regex.page).toMatchObject({ results: 0, truncated_entries: 1 })
+    expect(regex.page).toMatchObject({ done: true, results: 1 })
     fs.appendFileSync(file, 'x'.repeat(16 * 1024 * 1024 + 1) + '\n')
     const partial = await call(ctx, 'project_session_search', { ...args, query: 'отсутствует' })
     expect(partial.page).toMatchObject({ results: 0, oversized_rows: 1 })
@@ -379,7 +429,7 @@ describe('project_session_search', () => {
     expect(seen).toBeGreaterThan(3)
   })
 
-  it('searches subagents on request and refuses risky regexes', async () => {
+  it('searches subagents on request', async () => {
     const { slugDir } = addConversation(l, TOKEN, CWD, A, [user('lead', at(0))])
     fs.mkdirSync(path.join(slugDir, A, 'subagents'), { recursive: true })
     fs.writeFileSync(
@@ -391,11 +441,26 @@ describe('project_session_search', () => {
     expect((await call(ctx, 'project_session_search', { query: 'needle', include_subagents: true })).body).toContain(
       `${A} agent=x1 #0`,
     )
-    for (const q of ['(a+)+$', '(a|aa)*b', '(\\w+\\s?)*$', '(a)\\1', 'x'.repeat(300)]) {
-      expect(() => compileSearch(q, true, false)).toThrow()
+  })
+
+  it('stops a backtracking regex at its deadline without holding up the server', async () => {
+    addConversation(l, TOKEN, CWD, A, [user('needle ' + 'a b c '.repeat(100_000), at(0))])
+    const ctx = ctxFor(l, TOKEN, CWD)
+    let longest = 0
+    let last = performance.now()
+    const beat = setInterval(() => {
+      longest = Math.max(longest, performance.now() - last)
+      last = performance.now()
+    }, 5)
+    const slow = await call(ctx, 'project_session_search', { query: '.*error.*timeout', regex: true })
+    clearInterval(beat)
+    expect(slow.isError).toBe(true)
+    expect(slow.body).toContain(`${A} #0`)
+    expect(longest).toBeLessThan(1000)
+    for (const query of ['(n(e+))+dle', '(e)\\1']) {
+      expect((await call(ctx, 'project_session_search', { query, regex: true })).page.results).toBe(1)
     }
-    expect(() => compileSearch('foo(bar)?baz[+*]+', true, false)).not.toThrow()
-    expect((await call(ctx, 'project_session_search', { query: '(a+)+', regex: true })).isError).toBe(true)
+    expect((await call(ctx, 'project_session_search', { query: '(', regex: true })).isError).toBe(true)
   })
 })
 
@@ -589,8 +654,6 @@ describe('bounded memory', () => {
     const targeted = await call(ctx, 'project_session_search', { session_ids: [A], query: 'very end' })
     expect(targeted.page).toMatchObject({ results: 1, done: true, next_cursor: null })
     expect(targeted.body).toContain('#40000')
-    const regex = await call(ctx, 'project_session_search', { session_ids: [A], query: 'very end', regex: true })
-    expect(regex.page.next_cursor).toBeTruthy()
     let search = await call(ctx, 'project_session_search', { query: 'very end' })
     expect(search.page.next_cursor).toBeTruthy()
     const cursors = new Set<string>()

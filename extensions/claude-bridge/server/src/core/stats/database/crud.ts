@@ -3,7 +3,7 @@ import { warnLog } from '../../logging'
 // Database CRUD — insert, update, delete, query operations
 // ============================================================================
 
-import type { RequestLogEntry, RequestFilter } from '../types'
+import type { RequestLogEntry } from '../types'
 import { getDb } from './lifecycle'
 import { withStatsWrite } from './write-lock'
 
@@ -91,51 +91,32 @@ export async function insertRequest(entry: RequestLogEntry): Promise<void> {
 // Delete / Prune
 // ---------------------------------------------------------------------------
 
-/** Delete requests matching a filter. Returns number of deleted rows. */
-export async function deleteRequestsByFilter(filter: RequestFilter): Promise<number> {
+/** Remove one user's rows from the request log; how many went away. */
+export async function deleteUserRequests(userName: string): Promise<number> {
   const d = await getDb()
-  const wheres: string[] = []
-  const values: unknown[] = []
-
-  if (filter.endpoint) {
-    wheres.push('endpoint = ?')
-    values.push(filter.endpoint)
-  }
-  if (filter.pluginId) {
-    wheres.push('plugin_id = ?')
-    values.push(filter.pluginId)
-  }
-  if (filter.userName) {
-    wheres.push('user_name = ?')
-    values.push(filter.userName)
-  }
-  if (filter.status) {
-    wheres.push('status = ?')
-    values.push(filter.status)
-  }
-  if (filter.isUserRequest !== undefined) {
-    wheres.push('is_user_request = ?')
-    values.push(filter.isUserRequest ? 1 : 0)
-  }
-  if (filter.sessionKey) {
-    wheres.push('session_key = ?')
-    values.push(filter.sessionKey)
-  }
-
-  if (wheres.length === 0) return 0 // Safety: refuse to delete everything without a filter
-
-  const whereClause = wheres.join(' AND ')
-  const cntRow = (
-    await d.runAndReadAll(`SELECT COUNT(*) AS n FROM requests WHERE ${whereClause}`, values as any[])
-  ).getRowObjects()[0] as any
-  const cnt = Number(cntRow?.n ?? 0)
-  if (cnt === 0) return 0
-  await d.run(`DELETE FROM requests WHERE ${whereClause}`, values as any[])
-  return cnt
+  const [row] = (
+    await d.runAndReadAll('SELECT COUNT(*) AS n FROM requests WHERE user_name = ?', [userName])
+  ).getRowObjects()
+  const count = Number(row?.n ?? 0)
+  if (count) await d.run('DELETE FROM requests WHERE user_name = ?', [userName])
+  return count
 }
 
-/** The request history the dashboard's "clear all" empties: the legacy request
- *  log and the OTel metrics/events behind the request list. Nothing else. */
+/** Remove one user's rows from the telemetry older versions stored. Counts are
+ *  taken before the delete: the caller reports what really went away. */
+export async function clearTelemetryForUser(userName: string): Promise<{ events: number; metrics: number }> {
+  const d = await getDb()
+  const clear = async (table: 'otel_events' | 'otel_metrics'): Promise<number> => {
+    const sql = `FROM ${table} WHERE user_name = ?`
+    const [row] = (await d.runAndReadAll(`SELECT COUNT(*) AS n ${sql}`, [userName])).getRowObjects()
+    await d.run(`DELETE ${sql}`, [userName])
+    return Number(row?.n ?? 0)
+  }
+  return { metrics: await clear('otel_metrics'), events: await clear('otel_events') }
+}
+
+/** The request history the dashboard's "clear all" empties: the prompt log and
+ *  the CLI telemetry older versions stored. Nothing else. */
 export const HISTORY_TABLES = ['requests', 'otel_metrics', 'otel_events'] as const
 
 /** Clear the whole request history in one transaction. Only tables the

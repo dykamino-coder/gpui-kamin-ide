@@ -1,83 +1,12 @@
 // IPC handlers: install / uninstall / install-from-local-folder.
 // Extracted from `electron/main/ipc/plugins.ts` (Sprint 2 / Stage C, C2).
 
-import { ipcMain, BrowserWindow, type IpcMainInvokeEvent } from '@kaminide/host-compat'
+import { ipcMain, type IpcMainInvokeEvent } from '@kaminide/host-compat'
 import { publishPlugin, type PluginInstall, type PluginPublication } from '../../plugins/publish'
 import { enabledDependants, assertCanEnablePlugins, resolveDependencyClosure } from '../../plugins/dependencies'
-import type { PluginCatalog } from '../../plugins/catalog'
+import { requestHookApproval } from '../../sync/hook-approvals'
+import { filesToInstall } from '../../plugins/declared-files'
 import { changePlugins, type PluginRegistry } from '../../plugins/registry'
-import fs from 'fs'
-import { bridgeStatePath } from '../../bridge-state'
-import { collectPluginHooks, hashPluginHook } from '../../sync/plugin-snapshot'
-import {
-  listEnabledInstalledPlugins,
-  readEffectivePluginManifest,
-} from '../../plugin-helpers'
-import crypto from 'crypto'
-import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
-
-export interface PendingPluginHookApproval {
-  pluginId: string
-  hooks: Array<{ event: string; matcher?: string; handler: any; hash: string }>
-  approvedHashes: string[]
-}
-
-function hookReviewMarker(hashes: string[]): string {
-  const digest = crypto.createHash('sha256').update([...hashes].sort().join(','), 'utf-8').digest('hex').slice(0, 16)
-  return `reviewed:${digest}`
-}
-
-async function collectHookApprovalEntries(pluginId: string, pluginRoot: string, catalog?: PluginCatalog): Promise<PendingPluginHookApproval> {
-  const at = pluginId.lastIndexOf('@')
-  const manifest = await readEffectivePluginManifest(pluginRoot, pluginId.slice(0, at), pluginId.slice(at + 1), catalog)
-  const hooks = await collectPluginHooks(pluginRoot, manifest)
-  const flat: PendingPluginHookApproval['hooks'] = []
-  for (const [event, matchers] of Object.entries(hooks)) {
-    if (!Array.isArray(matchers)) continue
-    for (const m of matchers as Array<{ matcher?: string; hooks: any[] }>) {
-      for (const handler of m.hooks ?? []) {
-        flat.push({ event, matcher: m.matcher, handler, hash: hashPluginHook(event, m.matcher, handler) })
-      }
-    }
-  }
-  let approvedHashes: string[] = []
-  try {
-    const approvalFile = bridgeStatePath('plugin-hook-approvals.json')
-    approvedHashes = JSON.parse(fs.readFileSync(approvalFile, 'utf-8'))?.[pluginId] ?? []
-  } catch {}
-  return { pluginId, hooks: flat, approvedHashes }
-}
-
-export async function getPendingHookApproval(pluginId: string, pluginRoot: string, catalog?: PluginCatalog): Promise<PendingPluginHookApproval | null> {
-  const approval = await collectHookApprovalEntries(pluginId, pluginRoot, catalog)
-  const approved = new Set(approval.approvedHashes)
-  const marker = hookReviewMarker(approval.hooks.map(hook => hook.hash))
-  if (approval.hooks.length === 0 || approved.has(marker) || approval.hooks.every(hook => approved.has(hook.hash))) return null
-  return approval
-}
-
-export async function getHookApprovalReviewMarker(pluginId: string): Promise<string | null> {
-  const plugin = (await listEnabledInstalledPlugins()).find(candidate => candidate.key === pluginId)
-  if (!plugin) return null
-  const approval = await collectHookApprovalEntries(pluginId, plugin.installPath)
-  return hookReviewMarker(approval.hooks.map(hook => hook.hash))
-}
-
-export async function listPendingHookApprovals(): Promise<PendingPluginHookApproval[]> {
-  const pending = await Promise.all((await listEnabledInstalledPlugins())
-    .map(plugin => getPendingHookApproval(plugin.key, plugin.installPath)))
-  return pending.filter((entry): entry is PendingPluginHookApproval => entry !== null)
-}
-
-export async function requestHookApproval(pluginId: string, pluginRoot: string, catalog?: PluginCatalog): Promise<void> {
-  const pending = await getPendingHookApproval(pluginId, pluginRoot, catalog)
-  if (!pending) return
-  // Chat and Customize can belong to different BridgeHost sinks. Registration
-  // order must not decide which approval UI receives a new request.
-  for (const win of BrowserWindow.getAllWindows()) {
-    if (!win.isDestroyed()) emitPageEvent(win.webContents, 'plugin-hooks:awaiting-approval', pending)
-  }
-}
 
 async function requestDependencyHookApprovals(data: PluginRegistry, dependencyIds: readonly string[]): Promise<void> {
   for (const dependencyId of dependencyIds) {
@@ -103,7 +32,7 @@ export async function installPluginCache(input: Omit<PluginInstall, 'update'>) {
 
 export function registerInstallHandlers(reloadMcp: () => Promise<void>): void {
   ipcMain.handle('plugins:install', async (_event: IpcMainInvokeEvent, pluginName: string, marketplace: string, pluginPath: string) => {
-    const { key, cacheDir, version } = await installPluginCache({ name: pluginName, marketplace, source: pluginPath })
+    const { key, cacheDir, version } = await installPluginCache({ name: pluginName, marketplace, ...await filesToInstall(pluginName, marketplace, pluginPath) })
     // Pick up plugin-declared MCP servers immediately without restart.
     await reloadMcp()
     // Fire bridge-emit event so user-registered hooks can react to the install.

@@ -22,7 +22,7 @@ import { lifecycleLog } from '../logging/lifecycle'
 import { attachSessionJsonlWatcher } from './session-jsonl-wiring'
 import { ensureSegmentTranscript } from '../conversation/conversation'
 import { sendToClient, attachStartupAutoResponder, attachOutputDebounce } from './session-io'
-import { refreshClaudePostHooks } from '../hooks/claude-live-post'
+import { refreshClaudePostHooks, refreshedInOpenChats } from '../hooks/claude-live-post'
 import { HOOK_RELAY_TOKEN_ENV } from '../hooks/command-relay'
 import { buildSessionEnv as buildEnv, modelForResume } from './session-env'
 import { watchSessionStatusLine } from './session-statusline'
@@ -42,7 +42,8 @@ import { claudeStreamingEnabled } from '../network/environment'
 import { claudeUpstreamProxy } from '../network/transport'
 import { getStreamingSettings } from '../proxy/streaming-settings'
 import { withSyncSnapshotLock } from '../sync/lock'
-import { createCliModTransport, CLI_MOD_PLUGIN } from './cli-mod-transport'
+import { CLI_MOD_PLUGIN } from './cli-mod-transport'
+import { createCliModTransport } from './cli-mod-start'
 import { CliHandlerConditions, hasCliHandlerConditions } from '../hooks/cli-handler-conditions'
 import { BASH_HOME_ENV } from '../hooks/hook-environment'
 import { sessionCliControl } from './session-cli-control'
@@ -52,6 +53,7 @@ import type { EngineDriver, EngineLaunch } from './engine-driver'
 import { claudeModelSwitch } from './claude-model-switch'
 import { changeClaudeSettings } from './claude-turn'
 import { claudeNativeCapacity, listClaudeModels } from './claude-models'
+import { carryHeldNotices } from './claude-held-notices'
 import { claudeContinuation } from './claude-journal'
 import { spawnInteractivePty, interactiveSession, wireInteractiveLifecycle } from './pty-launch'
 import { attachClaudeCommandReceipts } from './claude-command-receipts'
@@ -83,14 +85,12 @@ export const claudeDriver: EngineDriver = {
   terminalCommandPromptFallback: ['resume', 'clear'],
   terminalCommandRequiresArgument: ['resume'],
   informationCommands: {
-    help: {
-      opensPanel: true,
-      source: 'session-menu',
-    },
+    help: { opensPanel: true, source: 'session-menu' },
   },
   userConfiguration: {
     reloadSkillsCommand: '/reload-skills',
     retainOnRefreshFailure: true,
+    hookInOpenChats: refreshedInOpenChats,
     refresh: (session) => {
       if (session.bearerHash) {
         refreshClaudePostHooks(session)
@@ -241,7 +241,7 @@ async function launchClaude(launch: EngineLaunch): Promise<PtySession> {
     signal?.throwIfAborted()
     debugLog('Creating PTY session', { sessionId, userName, cwd: config.cwd })
 
-    const env = { ...buildEnv(sessionId, userName), ...claudeToolSchemaEnv() }
+    const env = { ...buildEnv(), ...claudeToolSchemaEnv() }
     // Hook relay credential travels in the process environment, never in the
     // rewritten hook command — see HOOK_RELAY_TOKEN_ENV.
     env[HOOK_RELAY_TOKEN_ENV] = mcpToken
@@ -289,10 +289,9 @@ async function launchClaude(launch: EngineLaunch): Promise<PtySession> {
               ptySessionId: sessionId,
               onUsage: usageRecorder.record,
               cliConversationId: config.resumeConversationId ?? undefined,
-              // Without the user's chosen model, the side-quest heuristic classifies
-              // every Haiku main-thread turn as a side-quest and filters it out →
-              // Haiku users saw no streaming at all.
+              // Without it the side-quest heuristic hides every Haiku turn of the main thread.
               mainModel: config.model,
+              compaction: () => cliMod?.compaction,
               onStatus: (info) => sendToClient(session.ws, { type: 'streaming:status', sessionId, ...info }),
               // NEW-client incremental path (protocolVersion>=1): a full entry only at
               // structural boundaries + tiny text/thinking appends between them. Sent
@@ -386,9 +385,7 @@ async function launchClaude(launch: EngineLaunch): Promise<PtySession> {
 
     signal?.throwIfAborted()
 
-    // ALWAYS use settingsDir as cwd on the server.
-    // User's real path (config.cwd) is written to CLAUDE.md for context only.
-    // Actual file operations go through MCP → Electron → user's machine.
+    // The CLI's cwd is always settingsDir: file operations go through MCP to the user's machine.
     // On Windows, node-pty needs .cmd extension for npm global binaries
     const claudeCmd = developmentCli?.command ?? (process.platform === 'win32' ? 'claude.cmd' : 'claude')
 
@@ -420,7 +417,6 @@ async function launchClaude(launch: EngineLaunch): Promise<PtySession> {
     if (cliMod) args.push('--plugin-dir', cliMod.hookConditions ? cliMod.conditionsPlugin() : CLI_MOD_PLUGIN)
     pty = await spawnInteractivePty(launch, claudeCmd, [...(developmentCli?.prefix ?? []), ...args], env)
     pty.onExit(removeCliSettings)
-    pty.onExit(() => cliMod?.dispose())
 
     const session: PtySession = {
       ...interactiveSession(launch, pty, mcpToken, mcpEndpoint),
@@ -429,8 +425,10 @@ async function launchClaude(launch: EngineLaunch): Promise<PtySession> {
       streamingProxy,
     }
     recordInitialSyncedInstructions(session, syncedBaseline)
+    carryHeldNotices(session, config.resumeConversationId)
 
     const inputScreen = attachClaudeInputControl(session, cliMod)
+    pty.onExit(() => cliMod?.dispose()) // after the queue settled what the CLI never claimed
     noteLaunchedClaudeMode(session, args)
     host.register(session)
     registered = true

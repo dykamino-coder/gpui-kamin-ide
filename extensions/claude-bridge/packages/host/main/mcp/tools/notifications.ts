@@ -19,7 +19,7 @@ export async function pushNotification(
   if (!context?.tabId) {
     return errorResult('no active tab to attach the notification to')
   }
-  const title = typeof input.title === 'string' && input.title ? input.title : 'Claude'
+  const title = typeof input.title === 'string' && input.title ? input.title : 'Agent message'
   const sent = spawnToast({
     kind: 'finished',
     tabId: context.tabId,

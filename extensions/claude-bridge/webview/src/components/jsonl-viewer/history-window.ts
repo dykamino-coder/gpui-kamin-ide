@@ -1,19 +1,29 @@
 import { signal } from '@preact/signals'
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
-import { tabScrollMemory } from '../../signals/scroll-memory'
+import { rememberScroll, tabScrollMemory } from '../../signals/scroll-memory'
 import type { JsonlEntryData } from '../../types/jsonl'
-import { restoreAnchor, rowKey, type ScrollAnchor, type ScrollReader } from './scroll-anchor'
+import { captureAnchor, restoreAnchor, rowKey, type ScrollAnchor, type ScrollReader } from './scroll-anchor'
 
 export const readingSegment = signal<{ tab: string; toTs: string } | null>(null)
 const ESTIMATE = 80
-const OVERSCAN = 32
+const MIN_ROWS = 48
 export const MOUNT_LIMIT = 112
+
+// Three screens of estimated rows with headroom for short messages.
+// A larger fetched history should not mount more rich markdown on a small screen.
+export function mountedRows(height: number): number {
+  return Math.min(MOUNT_LIMIT, Math.max(MIN_ROWS, Math.ceil(height / ESTIMATE) * 3))
+}
+
+function overscan(limit: number) {
+  return Math.floor(limit / 3)
+}
 
 // The fetch window can grow while the mounted window slides both ways.
 // Keep the first visible message surrounded by overscan, even after prepend.
-export function windowEnd(total: number, cap: number, index: number) {
-  if (index < 0 || cap <= MOUNT_LIMIT) return total
-  return Math.min(total, Math.max(total - cap + MOUNT_LIMIT, index + MOUNT_LIMIT - OVERSCAN))
+export function windowEnd(total: number, cap: number, index: number, limit = MOUNT_LIMIT) {
+  if (index < 0 || cap <= limit) return total
+  return Math.min(total, Math.max(total - cap + limit, index + limit - overscan(limit)))
 }
 
 export function useHistoryWindow(
@@ -26,12 +36,25 @@ export function useHistoryWindow(
   atBottom: boolean,
 ) {
   const scope = JSON.stringify([tab, view])
+  const [limit, setLimit] = useState(MIN_ROWS)
+  const needsWindow = cap > MIN_ROWS
+  useLayoutEffect(() => {
+    if (!needsWindow || typeof ResizeObserver === 'undefined') return
+    const host = ref.current?.closest<HTMLElement>('.chat-panel')
+    if (!host) return
+    const observer = new ResizeObserver(([box]) => {
+      if (box) setLimit(mountedRows(box.contentRect.height))
+    })
+    observer.observe(host)
+    return () => observer.disconnect()
+  }, [scope, needsWindow])
   const [cursor, setCursor] = useState<{ scope: string; key: string | null; index: number } | null>(null)
   const anchor = useRef<ScrollAnchor | null>(null)
+  const landing = useRef(false)
   const saved = tabScrollMemory.get(tab)
   const key = (cursor?.scope === scope && cursor.key) || saved?.anchor?.key
   const index =
-    atBottom || cap <= MOUNT_LIMIT
+    atBottom || cap <= limit
       ? -1
       : key
         ? cursor?.scope === scope && rows[cursor.index] && rowKey(rows[cursor.index]) === key
@@ -40,18 +63,20 @@ export function useHistoryWindow(
         : cursor?.scope === scope
           ? cursor.index
           : -1
-  const end = windowEnd(rows.length, cap, index)
-  const latest = useRef({ rows, cap, end })
-  latest.current = { rows, cap, end }
+  const end = windowEnd(rows.length, cap, index, limit)
+  const latest = useRef({ rows, cap, end, limit })
+  latest.current = { rows, cap, end, limit }
 
   useLayoutEffect(() => {
     const container = ref.current
     const host = container?.closest<HTMLElement>('.chat-panel')
     if (!host || !container) return
     anchor.current = null
+    landing.current = false
     readingSegment.value = null
     reader.current = (sample, pinned) => {
-      const { rows, cap, end } = latest.current
+      const { rows, cap, end, limit } = latest.current
+      landing.current = false
       if (pinned) {
         anchor.current = null
         readingSegment.value = null
@@ -64,7 +89,7 @@ export function useHistoryWindow(
         readingSegment.value = { tab, toTs: hit.historyEnd }
       // Detached archive pages have their own window. Their rows have no
       // live index, so keep the live window parked while reading them.
-      if (cap <= MOUNT_LIMIT || (hit && hit.index == null)) return
+      if (cap <= limit || (hit && hit.index == null)) return
       let i = hit?.index ?? -1
       if (i < 0) {
         const top = host.getBoundingClientRect().top
@@ -75,12 +100,13 @@ export function useHistoryWindow(
           i = Number(first.dataset.windowStart) - Math.ceil((first.getBoundingClientRect().bottom - top) / ESTIMATE)
         else if (last) i = end + Math.floor((top - last.getBoundingClientRect().top) / ESTIMATE)
         else return
+        landing.current = true
       }
       i = Math.max(0, Math.min(rows.length - 1, i))
-      const target = windowEnd(rows.length, cap, i)
+      const target = windowEnd(rows.length, cap, i, limit)
       if (
-        Math.abs(target - end) >= OVERSCAN / 2 ||
-        (target !== end && (target === rows.length || i <= rows.length - cap + OVERSCAN))
+        Math.abs(target - end) >= overscan(limit) / 2 ||
+        (target !== end && (target === rows.length || i <= rows.length - cap + overscan(limit)))
       )
         setCursor({ scope, key: rowKey(rows[i]), index: i })
     }
@@ -91,11 +117,34 @@ export function useHistoryWindow(
   }, [scope])
 
   useLayoutEffect(() => {
-    const place = saved?.anchor ?? anchor.current
-    if (atBottom || !place) return
+    if (atBottom) return
     const el = ref.current
     const host = el?.closest<HTMLElement>('.chat-panel')
-    if (!el || !host || !restoreAnchor(host, el, place)) return
+    if (!el || !host) return
+    // A prepend can invalidate the anchor and leave the viewport wholly
+    // inside the leading spacer at zero. Chromium emits no scroll event
+    // there. Reposition only the live window, never an older archive page.
+    const recoverTop = () => {
+      if (host.scrollTop > 1 || !el.firstElementChild?.hasAttribute('data-window-start')) return
+      const first = Math.max(0, rows.length - cap)
+      if (end <= windowEnd(rows.length, cap, first, limit)) return
+      landing.current = true
+      anchor.current = null
+      setCursor({ scope, key: rowKey(rows[first]), index: first })
+    }
+    // A jump into a spacer can leave scrollTop unchanged at zero after
+    // mounting. There is no second scroll event to record the real row.
+    if (landing.current) {
+      landing.current = false
+      const hit = captureAnchor(host, el)
+      if (hit && hit.anchor.offset < host.clientHeight) {
+        rememberScroll(tab, { scrollTop: host.scrollTop, atBottom: false, anchor: hit.anchor })
+        reader.current?.(hit, false)
+      } else recoverTop()
+      return
+    }
+    const place = anchor.current ?? saved?.anchor
+    if (!place || !restoreAnchor(host, el, place)) return recoverTop()
     // Off-screen rows first use intrinsic heights. Re-anchor after Chromium
     // measures the newly visible rows, unless the reader has moved again.
     let frame = 0
@@ -113,11 +162,11 @@ export function useHistoryWindow(
       cancel()
       for (const name of input) host.removeEventListener(name, cancel)
     }
-  }, [end, scope, cap, atBottom, rows.length])
+  }, [end, scope, cap, limit, atBottom, rows.length])
 
   return {
     end,
-    limit: Math.min(cap, MOUNT_LIMIT),
+    limit: Math.min(cap, limit),
     top: (start: number) => Math.max(0, start - Math.max(0, rows.length - cap)) * ESTIMATE,
     bottom: (rows.length - end) * ESTIMATE,
   }

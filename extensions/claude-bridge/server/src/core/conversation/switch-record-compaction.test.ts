@@ -11,9 +11,10 @@ vi.mock('../stats/database/lifecycle', () => ({ getDataDir: () => holder.dataDir
 vi.mock('../conversation/media', () => ({ nativeMedia: async (items: readonly LogItem[]) => items }))
 
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
-import { wire } from '../native-format-map/protobuf'
+import { wire } from '../../../test-support/native-format-map/protobuf'
 import { buildHandoff } from '../engine/handoff'
 import { resetDigestsForTests } from '../engine/transcript-digest'
+import { readHeldNotices } from '../pty/claude-held-notices'
 import { claudeContinuation } from '../pty/claude-journal'
 import { codexItems } from '../pty/codex-continuation'
 import { antigravityContinuation, antigravityDatabase } from '../pty/antigravity-journal'
@@ -156,12 +157,14 @@ describe('consecutive switches and compaction preservation', () => {
     commitSwitch(p3)
     p3.existing = true
     await deliverSwitchTail(p3, claudeContinuation, p3.segment.nativeId, true, true)
-    const claudeTail = readLogEntries(path.join(slug, `${claudeId}.jsonl`)).map((i) => claudeTextOf(i.entry))
-    expect(
-      claudeTail.some((t) => t.includes('from Claude (claude-opus-4-6) to Antigravity (gemini-4-neon-high)')),
-    ).toBe(true)
-    expect(claudeTail.some((t) => t.includes('from Antigravity (gemini-4-neon-high) to ChatGPT (gpt-5.4)'))).toBe(true)
-    expect(claudeTail.some((t) => t.includes('from ChatGPT (gpt-5.4) to Claude (claude-sonnet-4-6)'))).toBe(true)
+    // No turn follows these switches in Claude's own transcript: all go with the next message.
+    const claudeFile = path.join(slug, `${claudeId}.jsonl`)
+    expect(readLogEntries(claudeFile).some((i) => claudeTextOf(i.entry).includes('Model switched'))).toBe(false)
+    expect(readHeldNotices(claudeFile).map((n) => n.content)).toEqual([
+      expect.stringContaining('from Claude (claude-opus-4-6) to Antigravity (gemini-4-neon-high)'),
+      expect.stringContaining('from Antigravity (gemini-4-neon-high) to ChatGPT (gpt-5.4)'),
+      expect.stringContaining('from ChatGPT (gpt-5.4) to Claude (claude-sonnet-4-6)'),
+    ])
     expect(
       readLogEntries(unifiedLogPath(p3.ref)).filter(
         (i) => (i.entry as { subtype?: string }).subtype === 'engine_switch',

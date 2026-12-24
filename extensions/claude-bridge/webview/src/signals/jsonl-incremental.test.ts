@@ -1,8 +1,10 @@
 // The cost of taking in new chat data depends on the new data, not on the
 // window already held (W28: a stream frame; W29: a batch of new rows).
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { appendJsonlEntries, applyStreamingEntry, applyStreamingDelta, clearJsonlEntries, getJsonlEntries } from './jsonl'
+import { appendJsonlEntries, prependJsonlEntries, applyStreamingEntry, applyStreamingDelta, clearJsonlEntries, getJsonlEntries } from './jsonl'
 import { activeTabId } from './tabs'
+import { getJsonlStructureVersion } from './jsonl-structure'
+import { getToolResults } from '../lib/tool-result-cache'
 import { orderEntries } from '@kamin/bridge-client/session/order-entries'
 import type { JsonlEntryData } from '../types/jsonl'
 
@@ -63,6 +65,65 @@ describe('a stream frame', () => {
 })
 
 describe('a batch of new rows', () => {
+  it('keeps results on a verified prepend and lets the newest occurrence win', () => {
+    const result = (i: number, id: string, text: string) => ({
+      ...row(i), type: 'user', message: { role: 'user', content: [
+        { type: 'tool_result', tool_use_id: id, content: [{ type: 'text', text }] },
+      ] },
+    })
+    const view = () => getToolResults(TAB, getJsonlEntries(TAB), getJsonlStructureVersion(TAB))
+    appendJsonlEntries(TAB, [watched(result(6, 'same', 'new')), watched(result(7, 'last', 'last'))])
+    const first = view()
+    reads = 0
+    counting = true
+    try {
+      prependJsonlEntries(TAB, [result(4, 'older', 'previous'), result(5, 'same', 'old')] as JsonlEntryData[])
+      const second = view()
+      expect(second.map?.get('same')).toBe(first.map?.get('same'))
+      expect(second.map?.get('same')?.content).toBe('new')
+      expect(second.totalChars).toBe(15)
+      expect([...second.map!.keys()]).toEqual(['older', 'same', 'last'])
+      prependJsonlEntries(TAB, [row(3)] as unknown as JsonlEntryData[])
+      expect(view().map).toBe(second.map)
+    } finally { counting = false }
+    expect(reads).toBeLessThan(12)
+  })
+
+  it('does not reread the held transcript for an older ordered page or lose assistant positions', () => {
+    appendJsonlEntries(TAB, Array.from({ length: 800 }, (_, i) => watched(row(i + 10))))
+    reads = 0
+    counting = true
+    try {
+      for (const base of [5, 0]) {
+        const page = Array.from({ length: 5 }, (_, i) => row(i + base)) as unknown as JsonlEntryData[]
+        expect(prependJsonlEntries(TAB, page)).toBe(true)
+      }
+    } finally { counting = false }
+    expect(reads).toBe(0)
+    const parts = [1, 7, 21, 809].map(i =>
+      row(900 + i, { message: { id: `${TAB}-m${i}`, role: 'assistant', content: [{ type: 'text', text: 'extra' }] } }))
+    appendJsonlEntries(TAB, parts as unknown as JsonlEntryData[])
+    const got = getJsonlEntries(TAB)
+    expect(got).toHaveLength(810)
+    // A merged answer starts at the first position and ends at the last UUID.
+    expect(got.map(e => e._pos)).toEqual(Array.from({ length: 810 }, (_, i) => i * 10))
+    for (const i of [1, 7, 21, 809]) {
+      expect(got[i]!.uuid).toBe(`${TAB}-u${900 + i}`)
+      expect(got[i]!.message?.id).toBe(`${TAB}-m${i}`)
+      expect(JSON.stringify(got[i]!.message)).toContain('extra')
+    }
+  })
+
+  it('reorders when an older page depends on a held parent or later supplies a missing parent', () => {
+    appendJsonlEntries(TAB, [row(4), row(5)] as unknown as JsonlEntryData[])
+    prependJsonlEntries(TAB, [row(1, { parentUuid: `${TAB}-u5` })] as unknown as JsonlEntryData[])
+    expect(getJsonlEntries(TAB).map(e => e._pos)).toEqual([40, 50, 10])
+    prependJsonlEntries(TAB, [row(0, { parentUuid: `${TAB}-late` })] as unknown as JsonlEntryData[])
+    appendJsonlEntries(TAB, [row(6, { uuid: `${TAB}-late`, parentUuid: undefined })] as unknown as JsonlEntryData[])
+    const got = getJsonlEntries(TAB)
+    expect(got.findIndex(e => e.uuid === `${TAB}-late`)).toBeLessThan(got.findIndex(e => e._pos === 0))
+  })
+
   it('does not read the rows already held when it simply continues the conversation', () => {
     appendJsonlEntries(TAB, Array.from({ length: 400 }, (_, i) => watched(row(i))))
     reads = 0

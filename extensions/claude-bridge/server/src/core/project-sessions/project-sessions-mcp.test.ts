@@ -9,6 +9,8 @@ import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { computeProjectSlug } from '../conversation/native-paths'
 import { Hono } from 'hono'
+import { DuckDBInstance, type DuckDBConnection } from '@duckdb/node-api'
+import { sanitizeDirName } from '../pty/session-paths'
 import { checkEngineNeighbours, checkProjectCalls } from './project-calls.test-support'
 import type { PtySession } from '../types/pty'
 
@@ -21,7 +23,13 @@ vi.mock('../pty/session-manager', () => ({
 vi.mock('../pty/session-ws', () => ({ getSessionWs: vi.fn() }))
 vi.mock('../pty/session-io', () => ({ sendToClient: vi.fn() }))
 vi.mock('../events/bus', () => ({ eventBus: { emit: vi.fn() } }))
-vi.mock('../stats/database/lifecycle', () => ({ getDataDir: () => path.join(os.tmpdir(), 'projsess-no-archive') }))
+vi.mock('../stats/database/lifecycle', () => ({ getDataDir: () => home, getDb: async () => db }))
+let instance: DuckDBInstance
+let db: DuckDBConnection
+
+async function remember(id: string, token: string, cwd: string) {
+  await db.run('INSERT INTO session_tokens (session_id, token_id, cwd) VALUES (?, ?, ?)', [id, token, cwd])
+}
 
 const TOKEN = '6f1c2d7e-0000-4000-8000-0000000000aa'
 const OTHER = '6f1c2d7e-0000-4000-8000-0000000000bb'
@@ -35,9 +43,9 @@ let lifecycleDir = ''
 const env = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, LC: process.env.BRIDGE_LIFECYCLE_LOG_DIR }
 let app: Hono
 
-function seed(tokenId: string, sessionId: string, conversationId: string, prompt: string): string {
+function seed(tokenId: string, sessionId: string, conversationId: string, prompt: string, cwd = CWD): string {
   const base = path.join(home, '.claude', 'bridge-sessions')
-  const settingsDir = path.join(base, `${tokenId}-C_Users_alice_Projects_app`, sessionId)
+  const settingsDir = path.join(base, `${tokenId}-${sanitizeDirName(cwd)}`, sessionId)
   fs.mkdirSync(settingsDir, { recursive: true })
   const slug = computeProjectSlug(settingsDir)
   const dir = path.join(home, '.claude', 'projects', slug)
@@ -91,6 +99,12 @@ beforeAll(async () => {
   process.env.USERPROFILE = home
   process.env.BRIDGE_LIFECYCLE_LOG_DIR = lifecycleDir
   vi.resetModules()
+  instance = await DuckDBInstance.create(':memory:')
+  db = await instance.connect()
+  await db.run(
+    'CREATE TABLE session_tokens (session_id TEXT PRIMARY KEY, token_id TEXT, cwd TEXT, deleted INTEGER DEFAULT 0)',
+  )
+  await remember(NEIGHBOUR, TOKEN, CWD)
   const { handleMcpRequest } = await import('../pty/mcp-http-handler')
   app = new Hono().post('/mcp/:sessionId', handleMcpRequest)
   session('s-mine', TOKEN, seed(TOKEN, 'sess-1', MINE, 'my current chat'), MINE)
@@ -99,6 +113,8 @@ beforeAll(async () => {
 })
 
 afterAll(() => {
+  db.disconnectSync()
+  instance.closeSync()
   process.env.HOME = env.HOME
   process.env.USERPROFILE = env.USERPROFILE
   if (env.LC === undefined) delete process.env.BRIDGE_LIFECYCLE_LOG_DIR
@@ -173,6 +189,79 @@ describe('project session tools over MCP', () => {
     expect(journal).not.toContain('neighbour history')
     expect(journal).not.toContain(NEIGHBOUR)
     expect(journal).not.toContain(TOKEN)
+  })
+
+  it.each([
+    ['/work/app_one', '/work/app/one'],
+    ['C:/Projects/' + 'a'.repeat(80) + '/first', 'C:/Projects/' + 'a'.repeat(80) + '/second'],
+  ])('uses the full project path for live, closed and archived chats in %s', async (cwd, other) => {
+    const { archiveRoot } = await import('../pty/transcript-archive')
+    expect(sanitizeDirName(cwd)).toBe(sanitizeDirName(other))
+    const token = cwd.startsWith('C:') ? 'long' : 'short'
+    const caller = token + '-self'
+    const own = token + '-neighbour'
+    const peer = token + '-running'
+    const closed = token + '-closed'
+    const hidden = token + '-archived'
+    session(caller, token, seed(token, caller, caller, 'caller', cwd), caller).cwd = cwd
+    session(peer, token, seed(token, peer, peer, 'elsewhere', other), peer).cwd = other
+    seed(token, own, own, 'same folder', cwd)
+    seed(token, closed, closed, 'elsewhere', other)
+    await remember(own, token, cwd)
+    await remember(closed, token, other)
+    const resumed = token + '-resumed'
+    session(resumed, token, seed(token, resumed, resumed, 'elsewhere', other), resumed).cwd = cwd
+    await remember(resumed, token, other)
+    const archived = token + '-own-archive'
+    for (const id of [archived, hidden]) {
+      const project = id === archived ? cwd : other
+      const prompt = id === archived ? 'archived neighbour' : 'elsewhere'
+      const slug = computeProjectSlug(seed(token, id, id, prompt, project))
+      const archive = path.join(archiveRoot(), id)
+      fs.mkdirSync(archive, { recursive: true })
+      fs.renameSync(path.join(home, '.claude', 'projects', slug, id + '.jsonl'), path.join(archive, 'transcript.jsonl'))
+      fs.writeFileSync(path.join(archive, 'meta.json'), JSON.stringify({ slug }))
+      await remember(id, token, project)
+    }
+
+    const call = async (name: string, args = {}) => (await rpc(caller, 'tools/call', { name, arguments: args })).result
+    const list = await call('project_sessions_list', { include_archived: true })
+    expect(list.isError).not.toBe(true)
+    const rows = JSON.parse(list.content![0]!.text).conversations
+    expect
+      .soft(rows.map((row: { session_id: string }) => row.session_id).sort())
+      .toEqual([caller, own, archived].sort())
+    const found = await call('project_session_search', { query: 'elsewhere' })
+    expect(found.isError).not.toBe(true)
+    expect.soft(found.content![0]!.text).not.toContain('elsewhere')
+    for (const session_id of [peer, closed, hidden, resumed]) {
+      for (const operation of ['read', 'raw', 'outline', 'brief', 'subagents']) {
+        const rejected = await call('project_session_' + operation, { session_id })
+        expect(rejected.isError).toBe(true)
+        expect(rejected.content![0]!.text).toContain('Conversation not found in this project')
+      }
+    }
+    const read = await call('project_session_read', { session_id: own })
+    expect(read.content![0]!.text).toContain('same folder')
+    const restored = await call('project_session_read', { session_id: archived })
+    expect(restored.content![0]!.text).toContain('archived neighbour')
+
+    // A resumed session can carry the caller's current cwd even though
+    // its journal was created in the other project. Live state cannot
+    // establish ownership if the persistent lookup fails.
+    await db.run('ALTER TABLE session_tokens RENAME TO unavailable_tokens')
+    try {
+      for (const name of ['project_sessions_list', 'project_session_read']) {
+        const unavailable = await call(name, name === 'project_session_read' ? { session_id: resumed } : {})
+        expect.soft(unavailable.isError).toBe(true)
+        expect.soft(unavailable.content![0]!.text).toContain('temporarily unavailable')
+        expect.soft(unavailable.content![0]!.text).not.toContain('elsewhere')
+      }
+    } finally {
+      await db.run('ALTER TABLE unavailable_tokens RENAME TO session_tokens')
+    }
+    const retry = await call('project_session_read', { session_id: own })
+    expect(retry.content![0]!.text).toContain('same folder')
   })
 
   it('serves all seven tools locally and isolates foreign history', async () => {

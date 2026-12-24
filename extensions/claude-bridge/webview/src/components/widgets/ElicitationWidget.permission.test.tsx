@@ -32,6 +32,13 @@ it('reads as a permission for the tool, with no answer field', () => {
   expect(buttons()).toEqual(['Allow', 'Always', 'Deny'])
 })
 
+it('says why a hook asks', () => {
+  const asked = request(false)
+  asked.permission!.reason = 'This deletes the build. Sure?'
+  act(() => render(<ElicitationWidget tabId="tab" request={asked} />, document.body))
+  expect(document.body.textContent).toContain('This deletes the build. Sure?')
+})
+
 it('offers Always only when the engine does', () => {
   show(false)
   expect(buttons()).toEqual(['Allow', 'Deny'])

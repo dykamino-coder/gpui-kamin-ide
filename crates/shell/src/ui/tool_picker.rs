@@ -138,7 +138,7 @@ pub fn tool_picker(
         let locked = single && home.is_some_and(|h| h != slot);
         let hover_bg = tint(rgba(p.text_primary), 0.10);
         let tx = tx.clone();
-        let item_id = item_id.clone();
+
         col = col.child(
             div()
                 .id(SharedString::from(format!("tp-{item_id}")))
@@ -172,7 +172,7 @@ pub fn tool_picker(
                     let _ = tx.try_send(ev);
                 })
                 .child(tool_icon(&item_icon, p))
-                .child(div().flex_1().child(item_label.clone()))
+                .child(div().flex_1().child(item_label))
                 // Пометка одиночки: замок 12 приглушённым — «экземпляр один»
                 // Замок — только если тул НЕ закреплён здесь: у запиненной
                 // одиночки иначе рисовались И замок, И галка

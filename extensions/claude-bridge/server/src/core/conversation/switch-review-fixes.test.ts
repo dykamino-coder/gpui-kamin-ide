@@ -4,7 +4,8 @@ import path from 'node:path'
 import Database from 'better-sqlite3'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
-import { readNativeDelta, wholeTurns } from './continuation'
+import { readNativeDelta } from './continuation'
+import { wholeTurns } from './whole-turns'
 import { commitSwitch, planSwitch, unifiedLogPath } from './conversation'
 import { loadManifest, saveManifest, type ConversationManifest } from './manifest'
 import { portableTurns } from './portable-turns'
@@ -17,6 +18,7 @@ import {
 import { UnifiedLog, readLogEntries, seedUnifiedLog, wholeLinesEnd } from './unified-log'
 import { slugDirOf } from './native-paths'
 import { antigravityContinuation, antigravityDatabase } from '../pty/antigravity-journal'
+import { readHeldNotices } from '../pty/claude-held-notices'
 import { codexContinuation } from '../pty/codex-continuation'
 import { appendMultiEngineSwitch, recordRestartModelSwitch } from '../pty/model-switch-record'
 import {
@@ -126,7 +128,7 @@ describe('review fixes for feat/bridge-switch-record-in-history', () => {
     expect(delta.some((i) => i.entry.uuid === marker.uuid)).toBe(false)
   })
 
-  it('3: Claude restart writes isMeta switch notice and undo rolls back both sidecar and native JSONL', async () => {
+  it('3: Claude restart holds the switch notice for the next message and undo takes it back', async () => {
     const settingsDir = path.join(tmp, 'claude-single')
     const nativeId = '11111111-1111-4111-8111-111111111111'
     const nativeFile = path.join(slugDirOf(settingsDir), `${nativeId}.jsonl`)
@@ -139,14 +141,13 @@ describe('review fixes for feat/bridge-switch-record-in-history', () => {
     const session = { engine: 'claude', cliConversationId: nativeId, settingsDir } as unknown as PtySession
 
     const undo = await recordRestartModelSwitch(session, 'claude-sonnet-4-6', 'claude-opus-4-6')
-    const afterRows = readLogEntries(nativeFile).map((i) => i.entry)
-    expect(afterRows).toHaveLength(2)
-    expect(afterRows[1]!.isMeta).toBe(true)
-    expect(String(afterRows[1]!.message?.content)).toContain('Model switched')
+    expect(readLogEntries(nativeFile)).toHaveLength(1)
+    expect(readHeldNotices(nativeFile).map((n) => n.content)).toEqual([expect.stringContaining('Model switched')])
     expect(fs.statSync(singleEngineSwitchesPath(nativeFile)).size).toBeGreaterThan(0)
 
     undo()
     expect(fs.statSync(nativeFile).size).toBe(beforeNativeSize)
+    expect(readHeldNotices(nativeFile)).toEqual([])
     expect(fs.statSync(singleEngineSwitchesPath(nativeFile)).size).toBe(0)
   })
 

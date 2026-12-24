@@ -7,8 +7,9 @@ vi.mock('preact/hooks', () => ({
   useRef: () => ({ current: null }),
 }))
 
-it.each(['', '  ', '.', '·', '…', '✳'])('renders no spinner for an empty status %j', (text) => {
-  expect(ActivityIndicator({ visible: true, text, thinking: '  ' })).toBeNull()
+it.each(['', '  ', '.', '·', '…', '✳'])('keeps a working label across empty status updates %j', (text) => {
+  expect(JSON.stringify(ActivityIndicator({ visible: true, text, thinking: '  ' }))).toContain('Working…')
+  expect(ActivityIndicator({ visible: false, text })).toBeNull()
 })
 
 it('shows a thinking preview without a leading separator when the title is empty', () => {

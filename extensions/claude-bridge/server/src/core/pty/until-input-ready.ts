@@ -32,7 +32,13 @@ export function untilInputReady(
       if (error && options.requireReady) reject(error)
       else resolve()
     }
-    const abort = () => finish(new Error('Session wake cancelled. Retry the chat.'))
+    // The signal knows why: a start that ran out of time is not a cancelled one.
+    const abort = () =>
+      finish(
+        options.signal?.reason instanceof Error
+          ? options.signal.reason
+          : new Error('Session wake cancelled. Retry the chat.'),
+      )
     const exited = () => finish(new Error('Session exited before becoming ready. Retry the chat.'))
     const check = () => {
       if (session.state !== 'running') exited()

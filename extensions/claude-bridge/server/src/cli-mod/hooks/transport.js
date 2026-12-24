@@ -5,9 +5,9 @@
 import { createInputDelivery, enqueueInput, advanceInput } from './input-delivery.js'
 import { CLI_MOD_VERSION } from './version.js'
 import { moduleRequest, readModuleAnswer } from './protocol.js'
-/** @typedef {{id: number, rejected?: boolean}} Ack */
+/** @typedef {{id: number, rejected?: boolean, stopped?: boolean}} Ack */
 /** @typedef {{turnId: string | null}} Turn */
-/** @typedef {{turnId: string | null, active: boolean, polling: boolean, waiting: boolean, reporting: boolean, emptyPolls: number, socketPath: string, session: string, instance: string, version: string, acks: Ack[], turns: Turn[], inputEvents: {id: number, state: string, sequence?: number}[], inputObservations: {sequence: number, state: string}[], inputDelivery: ReturnType<typeof createInputDelivery>, conditionEnabled: boolean, conditionSeen: string | null, conditionSequence: number, conditionAgents: Map<string, Set<{agentId?: string}>>, conditionLocal: {marker?: string, value: string} | null}} State */
+/** @typedef {{turnId: string | null, commands: number, compacting: boolean, summarizing: boolean, active: boolean, polling: boolean, waiting: boolean, reporting: boolean, emptyPolls: number, socketPath: string, session: string, instance: string, version: string, acks: Ack[], turns: Turn[], inputEvents: {id: number, state: string, sequence?: number}[], inputObservations: {sequence: number, state: string}[], inputDelivery: ReturnType<typeof createInputDelivery>, conditionEnabled: boolean, conditionSeen: string | null, conditionSequence: number, conditionAgents: Map<string, Set<{agentId?: string}>>, conditionLocal: {marker?: string, value: string} | null}} State */
 
 /** @param {import('claude-code').EngineInterface} $ @param {State} state @param {string} route @param {boolean} [wait] @param {boolean} [recover] */
 export async function exchange($, state, route, wait = false, recover = true) {
@@ -102,10 +102,22 @@ async function poll($, state, wait) {
   }
 }
 
+/** The server must know before the CLI asks for the summary, which is not an
+ * answer for the chat. A lost report leaves the server its own recognition.
+ * @param {import('claude-code').EngineInterface} $ @param {State} state @param {string | undefined} agentId @param {boolean} open */
+async function reportCompaction($, state, agentId, open) {
+  if (!state.active) return
+  if (!agentId) state.summarizing = open
+  await moduleRequest($, state, '/compaction', { agentId: agentId ?? null, open }).catch(() => {})
+}
+
 /** @returns {State} */
 export function createState() {
   return {
     turnId: null,
+    commands: 0,
+    compacting: false,
+    summarizing: false,
     active: false,
     polling: false,
     waiting: false,
@@ -147,6 +159,28 @@ export function registerTransport(on, state) {
     }
     return next(e)
   })
+  // Compaction and other local commands have no turn: this is their only start and end.
+  on('command.run', async ($, e, next) => {
+    state.commands++
+    try {
+      return await next(e)
+    } finally {
+      state.commands--
+      // A /compact that failed has no PostCompact.
+      if (state.summarizing && state.turnId === null) await reportCompaction($, state, undefined, false)
+    }
+  })
+  // The turn's own compaction: ending the turn drops it, and the next message starts it again.
+  on('classic.PreCompact', async ($, e, next) => {
+    if (!e.agent_id) state.compacting = e.trigger === 'auto'
+    await reportCompaction($, state, e.agent_id, true)
+    return next(e)
+  })
+  on('classic.PostCompact', async ($, e, next) => {
+    if (!e.agent_id) state.compacting = false
+    await reportCompaction($, state, e.agent_id, false)
+    return next(e)
+  })
   on('turn.start', ($, e, next) => {
     if (!e.agentId) {
       state.turnId = e.turnId
@@ -157,6 +191,7 @@ export function registerTransport(on, state) {
   on('turn.complete', ($, e, next) => {
     if (!e.agentId && state.turnId === e.turnId) {
       state.turnId = null
+      state.compacting = false
       if (state.active) state.turns.push({ turnId: null })
     }
     return next(e)

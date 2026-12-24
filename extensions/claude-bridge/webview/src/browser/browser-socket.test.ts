@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { RECONNECT_BASE_MS } from '@kamin/bridge-client/transport/policy'
-import { WIRE, agreeWire } from '@kamin/bridge-client/transport/wire-versions'
+import { RECONNECT_BASE_MS, WIRE, agreeWire } from '@kamin/bridge-client/protocol'
 import { createBrowserSocket } from './browser-socket'
 
 // Retries follow the one reconnect policy of every Bridge client (first retry after RECONNECT_BASE_MS).

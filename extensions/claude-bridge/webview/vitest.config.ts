@@ -1,4 +1,5 @@
 import '../packages/test-support/setup.mjs'
+import { hangGuards } from '../packages/test-support/hang-guards.mjs'
 import { fileURLToPath } from 'node:url'
 
 export default {
@@ -20,6 +21,9 @@ export default {
         new URL('../packages/submission-contract/fixtures.ts', import.meta.url),
       ),
       '@kamin/bridge-submissions': fileURLToPath(new URL('../packages/submission-contract/index.ts', import.meta.url)),
+      '@kamin/bridge-client/composer': fileURLToPath(new URL('../packages/client/composer.ts', import.meta.url)),
+      '@kamin/bridge-client/protocol': fileURLToPath(new URL('../packages/client/protocol.ts', import.meta.url)),
+      '@kamin/bridge-client/http': fileURLToPath(new URL('../packages/client/http.ts', import.meta.url)),
       '@kamin/bridge-client/transcript': fileURLToPath(new URL('../packages/client/transcript.ts', import.meta.url)),
       '@kamin/bridge-client/session': fileURLToPath(new URL('../packages/client/session', import.meta.url)),
       '@kamin/bridge-client/host': fileURLToPath(new URL('../packages/client/host', import.meta.url)),
@@ -31,8 +35,9 @@ export default {
   // Keep the same root when running outside a full workspace checkout.
   server: { fs: { allow: [fileURLToPath(new URL('..', import.meta.url))] } },
   test: {
+    ...hangGuards,
     fsModuleCachePath: `${process.env.HOME}/.vitest-cache`,
-    setupFiles: [fileURLToPath(new URL('../packages/test-support/setup.mjs', import.meta.url))],
+    setupFiles: [fileURLToPath(new URL('../packages/test-support/setup.mjs', import.meta.url)), fileURLToPath(new URL('../packages/test-support/wait-limit.mjs', import.meta.url))],
     include: ['src/**/*.{test,spec}.{ts,tsx}', '../packages/ui/test/*.test.ts'],
     exclude: ['node_modules', 'dist'],
     silent: 'passed-only',

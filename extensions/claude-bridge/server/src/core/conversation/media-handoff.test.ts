@@ -3,8 +3,9 @@ import path from 'node:path'
 import os from 'node:os'
 import { afterEach, expect, it, vi } from 'vitest'
 import { mediaData, nativeMedia } from './media'
-import { rememberAttachments } from './submission-attachments'
+import { rememberAttachments, submittedAttachments } from './submission-attachments'
 import { portableTurns } from './portable-turns'
+import { withContextBlock } from '../engine/handoff'
 import type { LogItem } from './unified-log'
 
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII='
@@ -36,6 +37,44 @@ it.each(engines)('recovers an old %s upload only from its own shared chat', asyn
       { type: 'text' },
       { type: 'image', source: { data: png } },
     ])
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+it('matches a Claude paste to its upload before injecting the image into Codex', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'paste-upload-'))
+  vi.spyOn(process, 'cwd').mockReturnValue(dir)
+  try {
+    const file = '/client/uploads/card.png'
+    const prompt = 'look\n' + file
+    rememberAttachments('claude', 'native', prompt, [file])
+    const wrap = (text: string) => '\n<pasted_content id="6ae3">\n' + text + '\n</pasted_content id="6ae3">\n'
+    for (const engine of ['codex', 'antigravity', 'unknown']) {
+      rememberAttachments(engine, 'native', prompt, [file])
+      expect(submittedAttachments(engine, 'native', wrap(prompt))).toEqual([])
+      expect(submittedAttachments(engine, 'native', prompt)).toEqual([file])
+    }
+    const readAttachment = vi.fn(async () => ({ type: 'base64' as const, media_type: 'image/png', data: png }))
+    const deliver = async (content: string, sessionId = 'native') => {
+      const input: LogItem = {
+        offset: 0,
+        end: 1,
+        entry: { type: 'user', uuid: 'card', sessionId, message: { role: 'user', content } },
+      }
+      const context = { log: '', conversationId: 'shared', readAttachment }
+      return portableTurns(await nativeMedia([input], context), 'codex')
+    }
+    await deliver(wrap(prompt), 'other')
+    await deliver(wrap('different\n' + file))
+    await deliver(wrap(prompt).replace('</pasted_content id="6ae3">', '</pasted_content id="other">'))
+    expect(readAttachment).not.toHaveBeenCalled()
+    for (const text of [prompt, withContextBlock(prompt, 'earlier messages')]) {
+      const result = await deliver(wrap(text))
+      expect(readAttachment).toHaveBeenCalledExactlyOnceWith(file)
+      expect(result[0]?.content).toMatchObject([{ type: 'text' }, { type: 'image', source: { data: png } }])
+      readAttachment.mockClear()
+    }
   } finally {
     fs.rmSync(dir, { recursive: true, force: true })
   }

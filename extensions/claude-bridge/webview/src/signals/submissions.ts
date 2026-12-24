@@ -18,6 +18,7 @@ import { signal } from '@preact/signals'
 import { tabPromptReady } from './connection'
 import { tabActivity } from './ui'
 import { tabs } from './tabs'
+import type { PendingSubmission } from '@kamin/bridge-client/transcript'
 import type { AgentEngine, SubmissionUpdate } from '@kamin/bridge-contracts/types'
 import {
   LOST_RECEIPT_WARNING,
@@ -44,18 +45,8 @@ import { dropKept, noteKept } from './kept-refusals'
 //                          host keeps the refused draft until a composer claims
 //                          it (lib/refusal-restores); without that restorer only
 //                          the view that sent it returns its own draft.
-export interface Submission extends SubmissionUpdate {
+export interface Submission extends PendingSubmission {
   engine?: AgentEngine
-  text: string
-  timestamp: string
-  /** Store position watermark when this id first appeared: older rows never confirm it. */
-  afterOrd?: number
-  /** Identity of the transcript row that confirmed it (claims the row). */
-  matchedRow?: string
-  /** Only an optimistic send from this view can return text to its composer. */
-  originatedHere?: boolean
-  /** The first send from an idle Codex composer can race the first reply. */
-  sentWhileReady?: boolean
   /** What the composer held when this view sent it; returned if refused. */
   draft?: WorkspaceDraft
 }
@@ -67,7 +58,7 @@ export const submissions = signal(new Map<string, Submission[]>())
 // (256 receipts per session), so a late or replayed receipt cannot revive them.
 const DISPLAY = 256
 // Retain the free prompt that this view temporarily hid for optimistic sends.
-// A local answer can restore it only if no CLI activity or pending send intervened.
+// A local answer or refusal can restore it only while the same prompt is idle.
 
 /** Puts a live refusal's draft back; `own` is the draft when this view sent it. */
 export type RefusalRestorer = (tabId: string, id: string, own: WorkspaceDraft | undefined) => void
@@ -242,9 +233,10 @@ function updateSubmission(tabId: string, data: SubmissionUpdate, originatedHere 
   if (item.state === 'read' || item.state === 'cancelled' || item.state === 'fallback' || item.state === 'uncertain') {
     optimisticPrompts.delete(item.id)
     if (
-      item.localResponse !== undefined &&
-      item.state === 'read' &&
-      prompt?.ready &&
+      ((item.localResponse !== undefined && item.state === 'read') ||
+        (item.rejected && item.state === 'cancelled')) &&
+      prompt?.tabId === tabId &&
+      prompt.ready &&
       prompt.activity === tabActivity.value.get(tabId) &&
       !tabActivity.value.get(tabId)?.isWorking &&
       !next.some(

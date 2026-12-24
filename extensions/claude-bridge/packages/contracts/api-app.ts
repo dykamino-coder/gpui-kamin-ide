@@ -1,6 +1,6 @@
 import type { ConnectionConfig } from './connection-types.js'
 import type { LayoutState } from './tab-types.js'
-import type { BridgeToken, HttpAnswer, HttpRequest, ServerVersion } from '@kamin/bridge-client/transport/http'
+import type { BridgeToken, HttpAnswer, HttpRequest, ServerVersion } from '@kamin/bridge-client/http'
 import type { RendererIncidentSample } from './renderer-sample.js'
 
 /** The host application: settings, preferences, working folder, files and clipboard, logs, voice input, version and links out. */
@@ -74,9 +74,6 @@ export interface AppApi {
   openExternal(url: string): Promise<boolean>
   // ─── Voice input (Whisper) ──────────────────────────
   whisperTranscribe(audioBase64: string, mimeType: string): Promise<{ text?: string; error?: string }>
-  checkMicAccess(): Promise<string>
-  nativeMicStart(): Promise<{ error?: string }>
-  nativeMicStop(): Promise<{ audioBase64?: string; error?: string }>
   // ─── App info ───────────────────────────────────────
   getVersion(): string
   /** The open folder changed while this page was kept: re-read what came from it. */

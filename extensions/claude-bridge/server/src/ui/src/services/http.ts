@@ -1,6 +1,6 @@
 // The dashboard's one HTTP client: every route is a declared Bridge route
 // (@kamin/bridge-contracts/http-routes), called with the signed-in token.
-import { BridgeHttp, type HttpAnswer, type RouteArgs } from '@kamin/bridge-client/transport/http'
+import { BridgeHttp, type HttpAnswer, type RouteArgs } from '@kamin/bridge-client/http'
 import type { HttpRouteName } from '@kamin/bridge-contracts/http-routes'
 
 export const TOKEN_KEY = 'dashboard_session_token'

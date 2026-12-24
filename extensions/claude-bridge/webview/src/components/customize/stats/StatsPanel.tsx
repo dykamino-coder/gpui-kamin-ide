@@ -5,12 +5,12 @@
 
 import type { JSX } from 'preact'
 import { useEffect, useMemo, useState } from 'preact/hooks'
-import { CardTabBar } from '../../right-panel/CardTabBar'
+import { SectionTabs } from '../shared/SectionTabs'
 import { useBridge } from '../../../hooks/useBridge'
 import { readPanelCache, writePanelCache } from '../../../lib/panel-cache'
 import { serverFetch } from '../../../lib/server-fetch'
 import { PanelError } from '../../ui/PanelError'
-import { aggregateLocal, type DailySessions, type HourlyBucket, type DayStats } from '../../../utils/stats-local'
+import { aggregateLocal, localDay, type DailySessions, type HourlyBucket, type DayStats } from '../../../utils/stats-local'
 
 type Range = 'all' | '30d' | '7d'
 
@@ -81,13 +81,14 @@ function buildWeekGrid(heatmap: DayStats[], weeks: number): {
   const today = new Date(); today.setHours(0, 0, 0, 0)
   const todayDow = (today.getDay() + 6) % 7 // Mon=0…Sun=6
   const totalCells = weeks * 7
-  const startDate = new Date(today.getTime() - (totalCells - 1 - (6 - todayDow)) * 86_400_000)
+  const first = today.getDate() - (totalCells - 1 - (6 - todayDow))
   const map = new Map(heatmap.map(d => [d.date, d]))
   // Use local day key (matches aggregateLocal output).
   const fmtLocal = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
   const cells: Array<DayStats | null> = []
   for (let i = 0; i < totalCells; i++) {
-    const d = new Date(startDate.getTime() + i * 86_400_000)
+    // Calendar days, not 24-hour steps: a clock change must not repeat or skip one.
+    const d = new Date(today.getFullYear(), today.getMonth(), first + i)
     if (d > today) { cells.push(null); continue }
     const key = fmtLocal(d)
     cells.push(map.get(key) ?? { date: key, userMessages: 0, assistantMessages: 0, tokens: 0, sessions: 0, models: {} })
@@ -170,9 +171,8 @@ export function StatsPanel(): JSX.Element {
         border-radius:var(--radius-lg);padding:18px;box-shadow:var(--shadow-card);
         font-variant-numeric:tabular-nums;position:relative
       ">
-        {/* Header */}
-        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;gap:12px">
-          <CardTabBar
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;gap:12px;flex-wrap:wrap">
+          <SectionTabs label="Statistics views"
             tabs={[
               { id: 'overview', label: 'Overview', icon: 'fa-calendar' },
               { id: 'models', label: 'Models', icon: 'fa-robot' },
@@ -291,6 +291,7 @@ function RangeBtn({ active, onClick, children }: { active: boolean; onClick: () 
   return (
     <button
       type="button"
+      aria-pressed={active}
       onClick={onClick}
       style={`
         padding:5px 12px;border-radius:var(--radius-xs);border:none;cursor:pointer;font-size:var(--fs-sm);font-weight:600;
@@ -302,9 +303,7 @@ function RangeBtn({ active, onClick, children }: { active: boolean; onClick: () 
 }
 
 function formatDate(iso: string): string {
-  const d = new Date(iso)
-  const month = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getMonth()]
-  return `${month} ${d.getDate()}`
+  return localDay(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
 }
 
 interface ModelsViewProps {
@@ -359,12 +358,11 @@ function ModelsView({ models, timeseries, onHover }: ModelsViewProps): JSX.Eleme
   const monthLabels: Array<{ x: number; label: string }> = []
   let lastMonth = -1
   dayTotals.forEach((d, i) => {
-    const date = new Date(d.date)
+    const date = localDay(d.date)
     const m = date.getMonth()
     if (m !== lastMonth && i % Math.max(1, Math.floor(dayTotals.length / 6)) === 0) {
       lastMonth = m
-      const label = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][m] + ' ' + date.getDate()
-      monthLabels.push({ x: PAD_L + i * stepX + barW / 2, label })
+      monthLabels.push({ x: PAD_L + i * stepX + barW / 2, label: formatDate(d.date) })
     }
   })
 

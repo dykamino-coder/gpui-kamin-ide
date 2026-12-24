@@ -98,6 +98,7 @@ const receiptSchema = {
   }),
   warning: optional(string),
   notice: optional(string),
+  sentAsFile: optional(boolean),
   capable: optional(boolean),
   createdAt: optional(timestamp),
   known: optional(strings),

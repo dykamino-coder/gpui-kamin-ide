@@ -13,7 +13,7 @@ import { setSessionPromptReady } from './session-input-coordinator'
 import { deriveTitleFromEntries, parseRenameCommand } from './session-rename'
 import { antigravityContinuation, antigravityDatabase } from './antigravity-journal'
 import type { LogItem } from '../conversation/unified-log'
-import { wire } from '../native-format-map/protobuf'
+import { wire } from '../../../test-support/native-format-map/protobuf'
 
 vi.mock('../conversation/media', () => ({ nativeMedia: async (items: readonly LogItem[]) => items }))
 

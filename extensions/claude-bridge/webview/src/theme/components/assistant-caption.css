@@ -32,6 +32,10 @@ div:has(> .jsonl-entry.assistant-message),
 .assistant-message .assistant-caption span[title] {
   color: var(--text-muted) !important;
 }
+.assistant-message .assistant-progress {
+  margin-left: var(--space-1);
+  color: var(--text-muted);
+}
 .assistant-message .assistant-caption .msg-actions {
   margin-left: 4px;
   padding-left: 0;

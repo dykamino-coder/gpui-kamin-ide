@@ -5,31 +5,35 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createConditionsPlugin } from './cli-mod-plugin'
-import { probeCliVersion } from './cli-version-probe'
-export { probeCliVersion, resetCliVersionProbes, CLI_VERSION_PROBE_TTL_MS } from './cli-version-probe'
+import { CompactionWindow } from '../proxy/compaction-window'
 import type { CliHandlerConditions } from '../hooks/cli-handler-conditions'
 import { CLI_MOD_VERSION } from '../../cli-mod/hooks/version.js'
 import { CLI_MOD_ROUTES, readModuleRequest } from '../../cli-mod/hooks/protocol.js'
 import { registeredTimers } from '../utils/registered-timers'
 
 const { clearTimeout, setTimeout } = registeredTimers('core.pty.cli-mod-transport')
-import { promptCommand, type Command, type Pending } from './cli-mod-command'
+import { promptCommand, settleAcks, type Command, type Pending } from './cli-mod-command'
 export { CLI_MOD_PLUGIN } from './cli-mod-plugin'
 export { CLI_MOD_VERSION }
-/** How long an idle /poll is held open. Below the 3 s lease, so a module that
- * stops polling still expires on time. */
+/** An idle /poll is held for less than the 3 s lease: a module that stops polling expires on time. */
 export const POLL_HOLD_MS = 2000
+/** What the CLI's composer does now; `command`: a local command such as /compact runs without a turn;
+ * `compacting`: the turn compacts its conversation first. */
+const INPUT_STATES = ['turn', 'dialog', 'ready', 'command', 'compacting'] as const
+export type InputState = (typeof INPUT_STATES)[number]
 export class CliModTransport {
+  readonly storesPrompts = true
   get holdsWhileBusy(): boolean {
     return !!this.terminalDelivery
   }
   terminalDelivery?: {
     needs(text: string): boolean
-    send(text: string, done: (sent: boolean | 'waiting') => void): void
+    /** `stopped`: the interrupted line is back in the composer. */
+    send(text: string, done: (sent: boolean | 'waiting') => void, stopped?: boolean): void
   }
   promptWait?: (since: number) => string | undefined
   steerWait?: () => string | undefined
-  onInputState: (state: 'turn' | 'dialog' | 'ready') => void = () => {}
+  onInputState: (state: InputState) => void = () => {}
   readonly directory = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-mod-'))
   readonly socketPath = path.join(this.directory, 'cli.sock')
   private server: http.Server
@@ -43,9 +47,10 @@ export class CliModTransport {
   private held: { res: http.ServerResponse; timer: ReturnType<typeof setTimeout> } | undefined
   private timer?: ReturnType<typeof setTimeout>
   onTurn: (turnId: string | null) => void = () => {}
-  onUnavailable: () => void = () => {}
+  onUnavailable: (since?: number) => void = () => {}
   onUncertain: (submissionId?: string) => void = () => {}
   hookConditions?: CliHandlerConditions
+  readonly compaction = new CompactionWindow()
   constructor(readonly sessionId: string) {
     fs.chmodSync(this.directory, 0o700)
     this.server = http.createServer((req, res) => {
@@ -105,6 +110,7 @@ export class CliModTransport {
             res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(result))
             return
           }
+          if (req.url === '/compaction') this.compaction.report(data.agentId, data.open)
           if (Array.isArray(data.turns)) {
             for (const turn of data.turns.slice(0, 256)) {
               if (turn.turnId === null || (typeof turn.turnId === 'string' && turn.turnId.length < 256)) {
@@ -123,28 +129,18 @@ export class CliModTransport {
               pending.progressAt = Date.now()
               if (Number.isSafeInteger(event.sequence) && event.sequence >= this.observationSequence) {
                 this.observationSequence = event.sequence
-                this.onInputState(pending.waiting ? (event.reason === 'turn' ? 'turn' : 'dialog') : 'ready')
+                this.onInputState(pending.waiting ? (event.reason ?? 'dialog') : 'ready')
               }
             }
           }
           for (const observation of Array.isArray(data.inputObservations) ? data.inputObservations.slice(0, 128) : []) {
             if (!Number.isSafeInteger(observation.sequence) || observation.sequence <= this.observationSequence)
               continue
-            if (!['ready', 'dialog', 'turn'].includes(observation.state)) continue
+            if (!INPUT_STATES.includes(observation.state)) continue
             this.observationSequence = observation.sequence
             this.onInputState(observation.state)
           }
-          if (Array.isArray(data.acks)) {
-            for (const ack of data.acks.slice(0, 128)) {
-              const pending = this.pending.get(ack.id)
-              if (!pending?.claimed) continue
-              this.pending.delete(ack.id)
-              // A rejected submit can have passed another plugin's gate; do not replay it.
-              if (ack.rejected) {
-                if (pending.command.kind !== 'abort') this.onUncertain(pending.command.submissionId)
-              } else pending.accepted?.()
-            }
-          }
+          settleAcks(this.pending, data.acks, (id) => this.onUncertain(id))
           const commands = req.url === '/poll' ? this.takeCommands() : undefined // the module reads only /poll answers
           if (commands && !commands.length && data.wait === true && !this.held) {
             this.hold(res)
@@ -263,10 +259,11 @@ export class CliModTransport {
 
   private expire(): void {
     this.answerHeld(false)
+    const since = this.heartbeat
     this.heartbeat = 0
     clearTimeout(this.timer)
-    this.timer = undefined
     this.turnId = null
+    this.compaction.close()
     this.resetHookConditions()
     // A paused process still owns its input jobs and completed IDs. Only that
     // same instance may recover these commands; replacement retires them.
@@ -277,12 +274,15 @@ export class CliModTransport {
         item.progressAt = Date.now()
       }
     }
-    this.onUnavailable()
+    this.onUnavailable(since)
     this.armHealthDeadline()
   }
 
   private recordTurn(turnId: string | null): void {
-    if (this.turnId !== null && turnId === null) this.resetHookConditions()
+    if (this.turnId !== null && turnId === null) {
+      this.resetHookConditions()
+      this.compaction.close()
+    }
     this.turnId = turnId
     this.onTurn(turnId)
   }
@@ -311,19 +311,20 @@ export class CliModTransport {
     deferred?: () => void,
   ): boolean {
     if (!this.healthy() || this.pending.size >= 64 || Buffer.byteLength(text) > 131_072) return false
-    if (submissionId && this.terminalDelivery?.needs(userText)) {
-      return this.arm(
-        submissionId,
+    const typed = (stopped = false) =>
+      this.arm(
+        submissionId!,
         () =>
-          this.terminalDelivery!.send(text, (sent) => {
-            if (sent === 'waiting') deferred?.()
-            else if (sent) accepted?.()
-            else dropped?.()
-          }),
+          this.terminalDelivery!.send(
+            text,
+            (sent) => (sent === 'waiting' ? deferred?.() : sent ? accepted?.() : dropped?.()),
+            stopped,
+          ),
         fallback,
       )
-    }
-    return this.enqueuePrompt('submit', text, fallback, accepted, submissionId)
+    if (submissionId && this.terminalDelivery?.needs(userText)) return typed()
+    const stopped = submissionId && this.terminalDelivery ? () => void (typed(true) || dropped?.()) : fallback
+    return this.enqueuePrompt('submit', text, fallback, accepted, submissionId, stopped)
   }
 
   steer(text: string, accepted: () => void, dropped: () => void, submissionId?: string): boolean {
@@ -336,9 +337,10 @@ export class CliModTransport {
     fallback: () => void,
     accepted?: () => void,
     submissionId?: string,
+    stopped?: () => void,
   ): boolean {
     if (!this.healthy() || this.pending.size >= 64 || Buffer.byteLength(text) > 131_072) return false
-    const pending = promptCommand(++this.sequence, kind, text, fallback, accepted, submissionId)
+    const pending = { ...promptCommand(++this.sequence, kind, text, fallback, accepted, submissionId), stopped }
     this.pending.set(pending.command.id, pending)
     this.answerHeld()
     return true
@@ -387,25 +389,5 @@ export class CliModTransport {
     this.server.close()
     this.server.closeAllConnections()
     cleanupModPaths(this.directory, this.socketPath, this.created)
-  }
-}
-
-export async function createCliModTransport(
-  sessionId: string,
-  cli = { command: 'claude', prefix: [] as string[], env: process.env },
-): Promise<CliModTransport | undefined> {
-  if (process.env.BRIDGE_CLI_MOD === '0' || process.platform !== 'linux') return undefined
-  // Do not load version-specific hooks into an unknown CLI. The handshake also
-  // checks the version in case the executable changes between probe and spawn.
-  let transport: CliModTransport | undefined
-  try {
-    const version = await probeCliVersion(cli)
-    if (version !== `${CLI_MOD_VERSION} (Claude Code)`) return undefined
-    transport = new CliModTransport(sessionId)
-    await transport.listen()
-    return transport
-  } catch {
-    transport?.dispose()
-    return undefined
   }
 }

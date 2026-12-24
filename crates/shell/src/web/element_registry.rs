@@ -11,8 +11,7 @@ pub fn ensure_focus_handles(cx: &mut gpui::App) {
         .unwrap_or_default();
     let mut map = FOCUS_HANDLES.lock().unwrap();
     for id in ids {
-        map.entry(id.to_owned())
-            .or_insert_with(|| cx.focus_handle());
+        map.entry(id).or_insert_with(|| cx.focus_handle());
     }
 }
 

@@ -45,6 +45,7 @@ pub(crate) fn hit_row(
     row_index: usize,
     h: &TextHit,
     first: bool,
+    reveal: &crate::ui::row_reveal::RowReveal,
     tx: &smol::channel::Sender<ShellEvent>,
     p: &Palette,
 ) -> AnyElement {
@@ -66,6 +67,8 @@ pub(crate) fn hit_row(
             4.0,
             rgba(p.accent_primary),
         )
+        .relative()
+        .when(first, |row| row.child(reveal.marker()))
         .flex()
         .flex_col()
         .gap(px(2.0))

@@ -11,6 +11,8 @@ const h = vi.hoisted(() => ({
   rememberEffort: vi.fn(),
   wss: null as any,
   root: '',
+  drain: vi.fn(async () => undefined),
+  settleAbandoned: vi.fn(async () => undefined),
   reattach: vi.fn((session: any, ws: any) => (session.ws = ws)),
   restartEffort: vi.fn(),
   restartModel: vi.fn(),
@@ -79,13 +81,14 @@ vi.mock('./session-manager', () => ({
       ? h.restartModel(id, s.model, ...rest)
       : h.restartEffort(id, s.effort, ...rest),
   takeRetiredSubmissions: () => ({ moved: [], returned: [] }),
-  getSessionTree: () => [],
   deleteSessionByConversationId: h.deleteData,
 }))
 vi.mock('./session-ws-agent', { spy: true })
 vi.mock('./mcp-tasks', () => ({
   mcpIdentity: async () => ({ id: 'synthetic-endpoint', token: 'synthetic-endpoint-token' }),
   startMcpTaskDelivery: vi.fn(),
+  drainMcpTasks: h.drain,
+  settleAbandonedTasks: h.settleAbandoned,
   settleMcpTask: vi.fn(async () => false),
   cancelEndedSessionTasks: vi.fn(async () => undefined),
   mcpTasks: { hasWorkingOwner: () => false },
@@ -744,6 +747,8 @@ describe('INC-2026-0013 actual WebSocket startup ownership', () => {
         await lost
         expect(session.detachGraceTimer).toBeTruthy()
         expect(getSessionWs(session.id)).toBeUndefined()
+        h.drain.mockClear()
+        h.settleAbandoned.mockClear()
         const next = await connect()
         const resumed = new Promise<void>((resolve) =>
           next.on('message', (raw) => {
@@ -753,11 +758,13 @@ describe('INC-2026-0013 actual WebSocket startup ownership', () => {
         next.send(JSON.stringify({ type: 'session:resume', token: 'synthetic', conversationId: 'conversation' }))
         await resumed
         expect(getSessionWs(session.id)?.readyState).toBe(WebSocket.OPEN)
+        expect(h.drain).toHaveBeenCalledTimes(1)
         expect(session.detachGraceTimer).toBeNull()
         expect(h.create).toHaveBeenCalledTimes(1)
         const exited = new Promise<void>((resolve) => session.pty.onExit(() => resolve()))
         next.close()
         await exited
+        expect(h.settleAbandoned).toHaveBeenCalledWith(session, 200)
         expect(core.sessions.size).toBe(0)
         expect(getSessionWs(session.id)).toBeUndefined()
       } finally {

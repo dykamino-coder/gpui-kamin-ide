@@ -1,3 +1,5 @@
+import { SHELL_MAX_MS } from '@kamin/bridge-contracts/shell-limits'
+
 /** Who stopped a task. It is reported to the CLI so a cancelled notice names its cause. */
 export type TaskCancelReason = 'interrupt' | 'agent' | 'cli' | 'session-ended' | 'deadline'
 export const TASK_CANCEL_REASON: Record<TaskCancelReason, string> = {
@@ -20,6 +22,15 @@ export interface TaskRecord {
   ttlMs: number
   pollIntervalMs: number
   executionDeadlineMs?: number
+  /** The wait for the person's permission (mcp-task-person.ts). */
+  person?: {
+    /** The client's last word: the permission card was open, so the command had not started. */
+    asked: boolean
+    /** Since when the card has been open on a connected client. */
+    since?: number
+    /** How long it was open before that. */
+    ms: number
+  }
   background?: boolean
   command?: string
   description?: string
@@ -80,6 +91,7 @@ export function taskView(task: TaskRecord): Record<string, unknown> {
     resultIssuedAt: _issued,
     resultFetchedAt: _fetched,
     executionDeadlineMs: _deadline,
+    person,
     background: _background,
     command: _command,
     description: _description,
@@ -92,10 +104,53 @@ export function taskView(task: TaskRecord): Record<string, unknown> {
       ? { statusMessage: 'Executor restarted before recording an outcome; execution remains unresolved.' }
       : task.status === 'cancelled' && task.cancelReason
         ? { statusMessage: TASK_CANCEL_REASON[task.cancelReason] }
-        : {}),
+        : task.status === 'working' && person?.asked
+          ? { statusMessage: TASK_ASKED }
+          : {}),
   }
 }
 
+export const TASK_ASKED = 'Not started yet: it waits for the user to allow it in KaminIDE.'
+
 export function taskPending(task: Pick<TaskRecord, 'status'>): boolean {
   return task.status === 'working' || task.status === 'indeterminate'
+}
+
+export interface McpTaskOutcome {
+  requestId: string
+  taskOwner?: string
+  executorId?: string
+  type: string
+  result?: unknown
+  reason?: string
+}
+
+// Sized for one server's ceiling of about 50 Bridge sessions. Commands run on the
+// users' machines, so a working task costs the server only its record.
+const SESSION_CEILING = 50
+export const TASK_LIMITS = {
+  activePerOwner: 8,
+  active: SESSION_CEILING * 8,
+  retained: 2048,
+  perOwner: 256,
+  // Includes worst-case reservations for 400 working results plus the old
+  // 128 MiB store on upgrade. Terminal payloads are not held in the RAM index.
+  bytes: 512 * 1024 * 1024,
+  resultBytes: 512 * 1024,
+  inputBytes: 64 * 1024,
+  ttlMs: 86_400_000,
+  executionMs: SHELL_MAX_MS,
+  backgroundExecutionMs: 86_340_000, // Leave cancellation grace before the 24-hour retention expires.
+  // A foreground command that settles within this window answers inline, like
+  // native Bash's default 2-minute timeout; only longer runs stay a task.
+  foregroundGraceMs: 120_000,
+  queued: 1024,
+}
+/** Time the task waited for the person's permission. It is not the command's: no deadline counts it. */
+export function personWaitMs({ person }: Pick<TaskRecord, 'person'>, now = Date.now()): number {
+  if (!person) return 0
+  return person.ms + (person.since === undefined ? 0 : Math.max(0, now - person.since))
+}
+export function taskDeadline(task: TaskRecord, now = Date.now()): number {
+  return (task.executionDeadlineMs ?? Date.parse(task.createdAt) + TASK_LIMITS.executionMs) + personWaitMs(task, now)
 }

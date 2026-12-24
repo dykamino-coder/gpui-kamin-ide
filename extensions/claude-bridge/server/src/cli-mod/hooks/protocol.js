@@ -8,7 +8,15 @@ import { CLI_MOD_VERSION } from './version.js'
 export const CLI_MOD_PROTOCOL = 1
 
 /** Every route the server answers. */
-export const CLI_MOD_ROUTES = ['/hello', '/poll', '/hooks/prepare', '/hooks/restore', '/hooks/release', '/hooks/wait']
+export const CLI_MOD_ROUTES = [
+  '/hello',
+  '/poll',
+  '/compaction',
+  '/hooks/prepare',
+  '/hooks/restore',
+  '/hooks/release',
+  '/hooks/wait',
+]
 
 /** @typedef {{session: string, instance: string, version: string}} ModuleIdentity */
 

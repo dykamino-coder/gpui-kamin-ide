@@ -1,11 +1,11 @@
 import { firstPrompt } from './codex-resume-first-prompt'
+import { PersonWaits } from './person-waits'
 import { startupStep } from './session-startup'
-import { interruptCodexInput, showCodexStatus } from './codex-local-status'
+import { interruptCodexInput, showCodexStatus, interruptOrLog } from './codex-local-status'
 import { sessionPolicyChanged } from './session-policy'
 import { CodexUploads } from '../codex/prompt-input'
 import { workspaceAttachments } from './conversation-media'
-import { CodexSubmissionRows } from './codex-submission-rows'
-import { publishSubmission, recordSubmissionRow, submissionOriginal } from './submission-receipts'
+import { publishSubmission, submissionOriginal } from './submission-receipts'
 import { ImageProgress } from './image-progress'
 import { NavigationStore } from '../codex/navigation-store'
 import { CodexNavigation } from '../codex/navigation'
@@ -35,26 +35,26 @@ import {
 } from '../codex/codex-errors'
 import { codexUnavailableReason, type CodexRuntime } from '../codex/codex-runtime'
 import { bridgeMcpThreadConfig, mergeTables } from '../codex/config-toml'
-import { codexAgentRoles } from '../codex/agent-roles'
+import { codexAgentRoles, holdToolLimits } from '../codex/agent-roles'
 import { continueHookNotices, queueConfigurationNotice } from '../hooks/hook-notices'
 import { JsonRpcError } from '../codex/jsonrpc'
 import { CodexConsoleRenderer, consoleBanner } from '../codex/console-render'
 import { recentConsoleMessages } from '../codex/console-history'
 import { unifiedLogPath } from '../conversation/conversation'
-import { CodexTranscriptProjector, codexContextFact, type CodexTranscriptEntry } from '../codex/transcript'
+import { codexContextFact } from '../codex/transcript'
 import { followActivity } from '../codex/follow-activity'
 import { CodexSubagentTranscripts } from '../codex/subagent-transcripts'
 import { restoreSubagentHistory } from '../codex/subagent-history'
-import { hasRemoteImages, InOrder, inlineRemoteImages } from '../codex/codex-media'
 import { VirtualPty } from '../codex/virtual-pty'
 import { eventBus } from '../events/bus'
 import { providerErrorType, recordApiError } from '../stats/api-errors'
-import { lastUuidIn, offChain, visitLinesBackwards } from '../conversation/unified-log'
-import { isEngineUsageLine, type EngineContextFact } from '@kamin/bridge-contracts/engine-accounting'
+import { transcriptHasTurns } from './codex-transcript-state'
+import { CodexJournal, describeUnsaved, type JournalHooks } from './codex-journal'
+import { sendActionError } from './session-error'
+import type { EngineContextFact } from '@kamin/bridge-contracts/engine-accounting'
 import { debugLog, warnLog } from '../logging'
-import { noteAppended } from '../engine/transcript-digest'
 import { lifecycleLog } from '../logging/lifecycle'
-import { projectsDir as cliProjectsDir, transcriptPathOf } from '../conversation/native-paths'
+import { projectsDir as cliProjectsDir, transcriptIdOf, transcriptPathOf } from '../conversation/native-paths'
 import { holdMcpEndpoint, mcpIdentity } from './mcp-tasks'
 import { ResumeNotFoundError } from './session-resume-not-found'
 import { attachOutputDebounce, publishSessionTitle, sendToClient } from './session-io'
@@ -76,9 +76,10 @@ export { codexEffort } from './codex-effort'
 import { HOOK_SYNC_ERROR, refreshCodexToolHooks } from '../hooks/codex-tool-hooks'
 import { runObservedLifecycle, runPromptSubmit, turnEndHook } from '../hooks/bridge-lifecycle'
 import { codexSubagentHooks } from '../hooks/codex-subagent-hooks'
-import { withLeadingContextBlock } from '../engine/handoff'
+import { promptHookContext, withLeadingContextBlock } from '../engine/handoff'
 import { clearSession as clearHooks } from '../hooks/registry'
 import type { PtySession, SessionConfig } from '../types/pty'
+import { beginCompaction, endCompaction } from './compaction-progress'
 import { registeredTimers } from '../utils/registered-timers'
 const { clearTimeout, setTimeout } = registeredTimers('core.pty.session-codex')
 export interface CodexSessionDeps {
@@ -90,12 +91,13 @@ export interface CodexSessionDeps {
   recordCompactLink(oldId: string, newId: string): void
   /** Where Claude-compatible transcripts live (tests point it at a temp dir). */
   projectsDir?: string
-  /** A running turn with no codex event (and no tool running) for this long is
-   *  reported as stalled. Default BRIDGE_CODEX_STALL_MS or 5 min. */
+  /** Silence of a running turn (no event, no tool) that is a stall. Default BRIDGE_CODEX_STALL_MS or 5 min. */
   stallMs?: number
 }
 const DEFAULT_STALL_MS = 5 * 60_000
 const DEAD_NOTICE_GRACE_MS = 1_500
+/** How long the end of a chat waits for rows its disk refuses. */
+const JOURNAL_CLOSE_MS = 5_000
 export interface CodexBindingHooks {
   /** Resume the thread on `host`, by default the runtime's current app-server. */
   reopen(threadId: string, model: string | null, host?: CodexHost): Promise<CodexAgentSession>
@@ -129,25 +131,6 @@ export function codexTranscriptPath(settingsDir: string, threadId: string, dir =
 }
 
 export { transcriptEngine } from './transcript-engine'
-
-/** Resume the chain and the most recent token report independently. Codex
- * can resend that report on attachment, even after a later system notice. */
-function transcriptTail(file: string) {
-  const tail: { parent: string | null; usage?: string } = { parent: null }
-  visitLinesBackwards(file, (line) => {
-    if (!line || (tail.parent && !line.includes('api_usage'))) return false
-    try {
-      const entry = JSON.parse(line) as CodexTranscriptEntry
-      if (typeof entry.uuid !== 'string' || !entry.uuid) return false
-      if (!offChain(entry)) tail.parent ??= entry.uuid
-      if (entry.engine === 'codex' && isEngineUsageLine(entry)) tail.usage ??= entry.uuid
-    } catch {
-      /* torn line */
-    }
-    return !!tail.parent && !!tail.usage
-  })
-  return tail
-}
 
 /** The model and effort chosen in a codex chat. codex records them in its
  *  rollout only with the next turn, so a choice made without a turn would be
@@ -215,11 +198,10 @@ const contextHash = (text: string): string => createHash('sha256').update(text).
  *  their family, not the identifier the chat runs ("Codex based on GPT-6"). */
 export function modelLine(model: string | null | undefined, effort: string | null | undefined): string {
   if (!model) return ''
-  const level = effort
   return [
     '## Model',
-    `This chat runs on the model \`${model}\`${level ? ` with reasoning effort \`${level}\`` : ''}.`,
-    level
+    `This chat runs on the model \`${model}\`${effort ? ` with reasoning effort \`${effort}\`` : ''}.`,
+    effort
       ? 'These are the settings Bridge requested at this point in the conversation. A later Bridge model line updates them for subsequent turns.'
       : 'When asked which model you are, answer with this exact identifier.',
   ].join('\n')
@@ -279,26 +261,7 @@ export function sessionContextFor(
   return { text, record }
 }
 
-/** Whether a codex chat's Bridge transcript holds a user or assistant entry,
- *  i.e. whether codex ever ran a turn (and wrote a rollout) for it. */
-export function transcriptHasTurns(file: string): boolean {
-  let text: string
-  try {
-    text = fs.readFileSync(file, 'utf8')
-  } catch {
-    return false
-  }
-  for (const line of text.split('\n')) {
-    if (!line.trim()) continue
-    try {
-      const type = (JSON.parse(line) as { type?: unknown }).type
-      if (type === 'user' || type === 'assistant') return true
-    } catch {
-      return true // unreadable content: never treat it as an empty chat
-    }
-  }
-  return false
-}
+export { transcriptHasTurns } from './codex-transcript-state'
 
 /** Claude model ids from the shared selector never reach codex. */
 export function codexModel(model: string | null | undefined): string | undefined {
@@ -315,8 +278,7 @@ type CodexCommandRun = (
   submissionId: string | undefined,
 ) => Promise<string | void>
 
-/** What each declared ChatGPT chat command does (CODEX_CHAT_COMMANDS names
- *  them; a returned text is the command's answer in the chat). */
+/** What each command of CODEX_CHAT_COMMANDS does; a returned text is its answer in the chat. */
 const CODEX_COMMAND_RUNS: Readonly<Record<string, CodexCommandRun>> = {
   model: (binding, args) => binding.modelCommand(args),
   compact: (binding) => binding.compactCommand(),
@@ -392,15 +354,12 @@ export async function createCodexSession(
     throw new Error(`ChatGPT is unavailable: ${codexUnavailableReason(error)}`, { cause: error })
   })
   signal?.throwIfAborted()
-  const threadConfig = mergeTables(
-    bridgeMcpThreadConfig({
-      url: `http://127.0.0.1:${bridgeConfig.port}/mcp/${mcpEndpoint.id}`,
-      token: mcpEndpoint.token,
-    }),
-    codexAgentRoles({ bearerHash: config.bearerHash, cwd: config.cwd || '', settingsDir }, (source, error) =>
-      queueConfigurationNotice({ id: sessionId }, source, error),
-    ),
+  const roles = codexAgentRoles(
+    { bearerHash: config.bearerHash, cwd: config.cwd || '', settingsDir },
+    (source, error) => queueConfigurationNotice({ id: sessionId }, source, error),
   )
+  const url = `http://127.0.0.1:${bridgeConfig.port}/mcp/${mcpEndpoint.id}`
+  const threadConfig = mergeTables(bridgeMcpThreadConfig({ url, token: mcpEndpoint.token }), roles.config)
   // A resumed thread continues on the model and effort last chosen in it —
   // unless an engine switch brings the chat back to it on a model and effort
   // picked now (config.segmentStart): that choice wins and is kept.
@@ -466,7 +425,7 @@ export async function createCodexSession(
   let binding!: CodexSessionBinding
   const vpty = new VirtualPty(
     {
-      interrupt: () => void binding.agent.interrupt().catch(() => undefined),
+      interrupt: () => interruptOrLog(() => binding.agent.interrupt()),
       stop: async () => {
         await binding.stop('session destroyed')
         return 0
@@ -528,6 +487,7 @@ export async function createCodexSession(
     ...(config.conversation ? { conversation: config.conversation } : {}),
   }
   await startupStep(signal, 'Syncing Codex hooks', () => refreshCodexToolHooks(session, signal))
+  holdToolLimits(session, roles.limits)
   const releaseEndpoint = holdMcpEndpoint(session)
   let agent!: CodexAgentSession
   let freshThread = false
@@ -760,16 +720,17 @@ export class CodexSessionBinding {
 
   private nav!: CodexNavigation
   /** The current thread's transcript (another one after /clear or /resume). */
-  private transcript: string
-  private readonly projector: CodexTranscriptProjector
-  private lastUsage?: string
+  private journal: CodexJournal
+  private readonly waits: PersonWaits
+  /** Aborted at the end of the chat: refused rows are not retried after it. */
+  private readonly over = new AbortController()
+  private closing: Promise<void> | undefined
   private offEvents: () => void
   private current: CodexAgentSession
   private stream: { id: string; text: string; sentAt: number; timer?: NodeJS.Timeout } | undefined
   private disposed = false
   private stopping = false
-  /** Set while the thread is being resumed on a restarted app-server;
-   *  submissions wait for it instead of failing. */
+  /** Set while the thread resumes on a restarted app-server: submissions wait for it instead of failing. */
   private recovering: Promise<void> | undefined
   // Stall detector: a running turn that emits nothing while no tool runs.
   private turnOpen = false
@@ -791,32 +752,52 @@ export class CodexSessionBinding {
   ) {
     this.current = agent
     this.stallMs = hooks?.stallMs ?? (Number(process.env.BRIDGE_CODEX_STALL_MS) || DEFAULT_STALL_MS)
-    this.transcript = transcriptPath
-    const { parent: last, usage } = transcriptTail(transcriptPath)
-    this.lastUsage = usage
-    this.projector = new CodexTranscriptProjector(cwd || undefined, last)
-    this.bindNavigation()
     this.subagentCwd = cwd || undefined
-    this.subagentTranscripts = new CodexSubagentTranscripts(() => this.transcript, this.subagentCwd)
+    this.waits = new PersonWaits(session)
+    this.journal = this.openJournal(transcriptPath)
+    this.bindNavigation()
+    this.subagentTranscripts = new CodexSubagentTranscripts(
+      () => this.transcriptPath,
+      this.subagentCwd,
+      this.over.signal,
+    )
     this.offEvents = this.follow(agent)
     // Only a thread with history can have spawned subagents before.
-    if (last) this.restoreSubagents(agent)
+    if (this.journal.resumedAt) this.restoreSubagents(agent)
   }
 
   private readonly subagentCwd: string | undefined
+
+  private openJournal(file: string, model?: string | null): CodexJournal {
+    const about = { sessionId: this.session.id, file: path.basename(file) }
+    const hooks: JournalHooks = {
+      over: this.over.signal,
+      refused: (error) => {
+        warnLog('codex transcript append failed', { ...about, error: String(error) })
+        sendActionError(this.session.ws, describeUnsaved(error))
+      },
+      lost: (rows) => warnLog('codex transcript rows lost', { ...about, rows }),
+      complete: (entries) => this.waits.onto(entries),
+      observe: (event, written) => {
+        this.held.steers.observe(event, written)
+        if (event.kind === 'turn.completed') this.held.steers.ended()
+      },
+    }
+    return new CodexJournal(file, this.subagentCwd, hooks, model)
+  }
 
   /** The subagents the thread spawned in earlier runs show as finished agents,
    *  beside the transcript the thread has now (a later /clear keeps them there). */
   private restoreSubagents(agent: CodexAgentSession): void {
     const threadId = agent.conversationId()
     if (!threadId) return
-    const transcript = this.transcript
-    const transcripts = new CodexSubagentTranscripts(() => transcript, this.subagentCwd)
+    const transcript = this.transcriptPath
+    const transcripts = new CodexSubagentTranscripts(() => transcript, this.subagentCwd, this.over.signal)
     void restoreSubagentHistory(agent.host, threadId, transcripts, agent.subagents.ids)
   }
 
   get transcriptPath(): string {
-    return this.transcript
+    return this.journal.file
   }
 
   /** The thread's subagents write their own transcripts beside the thread's. */
@@ -848,9 +829,9 @@ export class CodexSessionBinding {
   /** Navigation state lives beside the thread's transcript. */
   private bindNavigation(): void {
     const session = this.session
-    const projection = new CodexNavigationProjection(session, this.transcript, (parent) => {
-      this.lastUsage = transcriptTail(this.transcript).usage
-      this.projector.resetParent(parent)
+    const journal = this.journal
+    const projection = new CodexNavigationProjection(session, journal.file, (parent) => {
+      journal.rewound(parent)
       const threadId = this.agent.conversationId()
       if (threadId)
         writeCodexChoice(session.settingsDir, threadId, {
@@ -858,8 +839,8 @@ export class CodexSessionBinding {
           context: undefined,
         })
     })
-    this.nav = new CodexNavigation(new NavigationStore(`${this.transcript}.navigation-state`), () => this.agent, {
-      busy: () => this.turnOpen || this.agent.running || this.delivering > 0 || !!this.recovering,
+    this.nav = new CodexNavigation(new NavigationStore(`${journal.file}.navigation-state`), () => this.agent, {
+      busy: () => this.turnOpen || this.agent.running || this.delivering > 0 || !!this.recovering || journal.behind,
       hold: () => projection.hold(),
       prepare: (turnId) => projection.prepare(turnId),
       apply: () => projection.apply(),
@@ -868,7 +849,7 @@ export class CodexSessionBinding {
 
   /** A model change: the next turn's entries carry the new model. */
   modelChanged(model: string): void {
-    this.projector.setModel(model)
+    this.journal.setModel(model)
   }
 
   /** The thread's live agent (replaced after an app-server restart). */
@@ -878,11 +859,20 @@ export class CodexSessionBinding {
 
   dispose(): void {
     this.disposed = true
+    endCompaction(this.session)
     this.heldSubmissions?.close()
+    this.waits.dispose()
     this.withdrawPlan()
     clearTimeout(this.stream?.timer)
     this.disarmStall()
     this.offEvents()
+    void this.closeJournals()
+  }
+
+  /** Rows still waiting for a picture or the disk get a last chance; after it
+   *  nothing is retried, so the files of a deleted chat do not come back. */
+  private closeJournals(): Promise<void> {
+    return (this.closing ??= this.journal.settled(JOURNAL_CLOSE_MS).then(() => this.over.abort()))
   }
 
   /** Ends the thread for good (session teardown). */
@@ -890,6 +880,7 @@ export class CodexSessionBinding {
     this.stopping = true
     await this.recovering?.catch(() => undefined)
     await this.current.stop(reason)
+    await this.closeJournals()
   }
 
   // ── App-server restart ─────────────────────────────────────────────────
@@ -909,7 +900,7 @@ export class CodexSessionBinding {
     this.flushStream()
     this.activity(false)
     this.appendSystem('The ChatGPT app-server stopped. Restarting it and resuming this conversation…', 'warning')
-    lifecycleLog('codex_recover_start', { sessionId: this.session.id, threadId, code })
+    lifecycleLog('codex_recover_start', { sessionId: this.session.id, conversationId: threadId, exitCode: code })
     let resumed = false
     this.recovering = (async () => {
       try {
@@ -925,12 +916,12 @@ export class CodexSessionBinding {
           'Resumed the conversation on a restarted ChatGPT app-server. A reply that was in progress was cut off; send the message again if it is missing.',
           'warning',
         )
-        lifecycleLog('codex_recover_done', { sessionId: this.session.id, threadId })
+        lifecycleLog('codex_recover_done', { sessionId: this.session.id, conversationId: threadId })
         resumed = true
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error)
         this.appendSystem(`ChatGPT could not be restarted: ${reason}`, 'error')
-        lifecycleLog('codex_recover_failed', { sessionId: this.session.id, threadId, reason })
+        lifecycleLog('codex_recover_failed', { sessionId: this.session.id, conversationId: threadId, error })
         // Let the transcript watcher deliver the reason before the session ends.
         await new Promise((resolve) => setTimeout(resolve, DEAD_NOTICE_GRACE_MS))
         this.markDead(code)
@@ -954,7 +945,8 @@ export class CodexSessionBinding {
     const threadId = old.conversationId()
     if (!threadId || !old.hostRetired || this.turnOpen || old.running) return undefined
     const oldHost = old.host
-    lifecycleLog('codex_move_start', { sessionId: this.session.id, threadId, reason: old.hostRetired })
+    const ids = { sessionId: this.session.id, conversationId: threadId }
+    lifecycleLog('codex_move_start', { ...ids, reason: old.hostRetired })
     this.recovering = (async () => {
       try {
         this.offEvents()
@@ -966,7 +958,7 @@ export class CodexSessionBinding {
         } catch (error) {
           if (!oldHost.alive) throw error
           next = await this.hooks!.reopen(threadId, old.model, oldHost)
-          lifecycleLog('codex_move_deferred', { sessionId: this.session.id, threadId, reason: String(error) })
+          lifecycleLog('codex_move_deferred', { ...ids, error })
         }
         if (this.stopping || this.disposed) {
           await next.stop('session destroyed')
@@ -976,12 +968,12 @@ export class CodexSessionBinding {
         this.offEvents = this.follow(next)
         if (next.host !== oldHost) {
           this.appendSystem("Continued this conversation on the server's current ChatGPT sign-in.", 'warning')
-          lifecycleLog('codex_move_done', { sessionId: this.session.id, threadId })
+          lifecycleLog('codex_move_done', ids)
         }
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error)
         this.appendSystem(`ChatGPT could not continue on the server's current sign-in: ${reason}`, 'error')
-        lifecycleLog('codex_move_failed', { sessionId: this.session.id, threadId, reason })
+        lifecycleLog('codex_move_failed', { ...ids, error })
         await new Promise((resolve) => setTimeout(resolve, DEAD_NOTICE_GRACE_MS))
         this.markDead(null)
       } finally {
@@ -996,9 +988,14 @@ export class CodexSessionBinding {
   // stays, the native conversation changes. The thread left keeps its rollout
   // and transcript (it can be resumed); the view follows the new transcript.
 
+  private refuseWhileBusy(): void {
+    if (this.turnOpen || this.current.running) throw new Error('Wait for the current reply to finish, or press Stop.')
+    if (this.journal.behind) throw new Error('The server cannot save this chat now. Try again when it can.')
+  }
+
   private async replaceThread(resumeThreadId: string | undefined): Promise<void> {
     if (!this.hooks?.open) throw new Error('This chat cannot open another conversation.')
-    if (this.turnOpen || this.current.running) throw new Error('Wait for the current reply to finish, or press Stop.')
+    this.refuseWhileBusy()
     const old = this.current
     const next = await this.hooks.open(resumeThreadId, old.model)
     const threadId = next.conversationId()
@@ -1013,17 +1010,14 @@ export class CodexSessionBinding {
     this.offEvents = this.follow(next)
     this.context = null
     // Every thread of the chat is projected into the same directory.
-    const transcript = path.join(path.dirname(this.transcript), `${threadId}.jsonl`)
+    const transcript = path.join(path.dirname(this.transcriptPath), `${threadId}.jsonl`)
     try {
       fs.mkdirSync(path.dirname(transcript), { recursive: true })
       fs.appendFileSync(transcript, '', { mode: 0o600 })
     } catch (error) {
       warnLog('codex transcript not created', { sessionId: this.session.id, error: String(error) })
     }
-    this.transcript = transcript
-    const tail = transcriptTail(transcript)
-    this.lastUsage = tail.usage
-    this.projector.resetParent(tail.parent)
+    this.journal = this.openJournal(transcript, next.model ?? this.session.model)
     this.bindNavigation()
     if (resumeThreadId) this.restoreSubagents(next)
     this.session.model = next.model ?? this.session.model
@@ -1036,9 +1030,9 @@ export class CodexSessionBinding {
     )
     lifecycleLog('codex_thread_replaced', {
       sessionId: this.session.id,
-      from: old.conversationId() ?? undefined,
-      to: threadId,
-      resumed: Boolean(resumeThreadId),
+      previousConversationId: old.conversationId() ?? undefined,
+      conversationId: threadId,
+      resumeRequested: Boolean(resumeThreadId),
     })
     void runObservedLifecycle(this.session, { event: 'SessionStart', source: resumeThreadId ? 'resume' : 'clear' })
     this.pushPlanLimits()
@@ -1047,11 +1041,11 @@ export class CodexSessionBinding {
   /** The threads this chat started (Bridge keeps a choice record for each),
    *  newest first, with the first prompt of each, except the current one. */
   savedThreads(): Array<{ id: string; prompt: string; at: number }> {
-    const dir = path.dirname(this.transcript)
+    const dir = path.dirname(this.transcriptPath)
     const current = this.agent.conversationId()
     let names: string[]
     try {
-      names = fs.readdirSync(dir).filter((name) => name.endsWith('.jsonl'))
+      names = fs.readdirSync(dir).filter((name) => transcriptIdOf(name))
     } catch {
       return []
     }
@@ -1152,7 +1146,7 @@ export class CodexSessionBinding {
 
   private send(item: HeldSubmission): void {
     this.delivering++
-    void this.deliver(item.text, item.id || undefined, item.userText, item.accepted)
+    void this.deliver(item)
       .catch((refused: SteerRefused) => this.held.requeue(item, refused.message))
       .finally(() => {
         this.delivering--
@@ -1165,9 +1159,8 @@ export class CodexSessionBinding {
     return this.held.action(id, action)
   }
 
-  /** Escape: the messages that still wait go back to their senders. */
-  returnQueue(): string[] {
-    return this.held.returnAll()
+  get queue(): CodexHeldSubmissions {
+    return this.held
   }
 
   showStatus(text: string, submissionId?: string): void {
@@ -1190,7 +1183,7 @@ export class CodexSessionBinding {
 
   /** A turn that ended while no client was attached must not stay `working`. */
   replay(): void {
-    this.activity(this.turnOpen)
+    this.activity(this.turnOpen || this.agent.running)
     this.pushPlanLimits()
     const offer = this.navigation.current()
     if (offer)
@@ -1233,12 +1226,9 @@ export class CodexSessionBinding {
   }
 
   /** Receipts carry `userText`: the client's identity of this submission. */
-  private async deliver(
-    text: string,
-    submissionId: string | undefined,
-    userText: string,
-    accepted?: () => void,
-  ): Promise<void> {
+  private async deliver(item: HeldSubmission): Promise<void> {
+    const { text, userText, accepted } = item
+    const submissionId = item.id || undefined
     let command: ReturnType<typeof codexChatCommand> = null
     try {
       if (this.navigation.blocked) throw new Error('History navigation is unconfirmed. Open /rewind before sending.')
@@ -1275,14 +1265,19 @@ export class CodexSessionBinding {
         )
         return
       }
-      const prompt = hooks?.context.length ? withLeadingContextBlock(text, hooks.context.join('\n\n')) : text
+      const prompt = hooks?.context.length ? withLeadingContextBlock(text, promptHookContext(hooks.context)) : text
       const input = original?.attachments.length
         ? this.uploads.prompt(prompt, original, workspaceAttachments(this.session))
         : prompt
       const answer = command
         ? await command.run(this, command.args, submissionId)
         : await this.agent.send(input, submissionId, () => this.turnContext())
+      // The RPC can confirm an in-progress turn before turn/started.
+      // Publish that state before the read receipt clears the pending send.
+      // A turn completed before the RPC returned is already idle.
+      if (!this.disposed && !this.turnOpen && this.agent.running) this.activity(true)
       accepted?.()
+      if (this.held.steers.waits(item)) return
       this.receipt(userText, submissionId, 'read', undefined, typeof answer === 'string' ? answer : undefined)
     } catch (error) {
       // codex said no to the steer: not delivered, it waits for the next turn (send).
@@ -1347,7 +1342,12 @@ export class CodexSessionBinding {
   async compactCommand(): Promise<void> {
     // PreCompact before Bridge asks for it, as Claude runs it before /compact.
     void runObservedLifecycle(this.session, { event: 'PreCompact', trigger: 'manual' })
-    await this.agent.compact()
+    const owner = {}
+    try {
+      await this.agent.compact(() => beginCompaction(this.session, owner, 0))
+    } finally {
+      endCompaction(this.session, owner)
+    }
   }
 
   async renameCommand(text: string): Promise<void> {
@@ -1358,7 +1358,7 @@ export class CodexSessionBinding {
     publishSessionTitle(this.session, targetTitle, 'custom')
     const threadId = this.agent.conversationId() ?? this.session.id
     const at = Date.now()
-    this.inOrder(() => this.write({ kind: 'session.title', threadId, at, title: targetTitle, source: 'custom' }))
+    this.journal.add({ kind: 'session.title', threadId, at, title: targetTitle, source: 'custom' })
   }
 
   /** The chat's thread and folder on its app-server (app-server-commands.ts). */
@@ -1372,9 +1372,9 @@ export class CodexSessionBinding {
     const threadId = this.agent.conversationId()
     // codex has nothing saved to copy before the thread's first turn.
     if (!threadId || !this.agent.hasTurns) return 'This chat has no ChatGPT conversation yet: send a message first.'
-    if (this.turnOpen || this.current.running) throw new Error('Wait for the current reply to finish, or press Stop.')
+    this.refuseWhileBusy()
     const { thread } = await this.agent.host.rpc.request<{ thread: { id: string } }>('thread/fork', { threadId })
-    copyThreadTranscript(this.transcript, threadId, thread.id)
+    await copyThreadTranscript(this.transcriptPath, threadId, thread.id)
     copyChoiceRecord((id) => choiceFile(this.session.settingsDir, id), threadId, thread.id)
     await this.replaceThread(thread.id)
     return `Branched: this chat now continues on a copy of the conversation. /resume ${threadId} returns to the original.`
@@ -1493,7 +1493,9 @@ export class CodexSessionBinding {
     this.images.observe(this.session, raw)
     this.hooks?.console?.(this.console.render(this.explain(raw)))
     if (raw.kind === 'session.exited') {
+      endCompaction(this.session)
       this.trackStall(raw)
+      this.journal.run(() => this.held.steers.ended())
       // Our own stop ends the thread; anything else is the app-server dying.
       if (raw.reason === 'codex app-server exited') this.recover(raw.code)
       return
@@ -1506,6 +1508,7 @@ export class CodexSessionBinding {
         this.heldSubmissions?.refresh()
         break
       case 'turn.completed':
+        endCompaction(this.session)
         this.flushStream()
         this.offerPlan(event.turnId, event.status)
         this.activity(false)
@@ -1552,43 +1555,20 @@ export class CodexSessionBinding {
       // codex compacting on its own (auto); the chat's /compact ran its
       // PreCompact when it was asked for (compactCommand).
       case 'context.compacting':
-        if (event.trigger !== 'manual')
+        if (event.trigger !== 'manual') {
+          beginCompaction(this.session, this, 0)
           void runObservedLifecycle(this.session, { event: 'PreCompact', trigger: 'auto' })
+        }
         break
       case 'context.compaction':
+        endCompaction(this.session)
         void runObservedLifecycle(this.session, {
           event: 'PostCompact',
           trigger: event.trigger ?? 'auto',
         })
         break
     }
-    this.inOrder(() =>
-      hasRemoteImages(event) ? inlineRemoteImages(event).then((ready) => this.write(ready)) : this.write(event),
-    )
-  }
-
-  private readonly submissionRows = new CodexSubmissionRows()
-
-  private write(event: AgentEvent): void {
-    const entries = this.projector.project(event)
-    // A report and its context snapshot are projected together. Remember
-    // only a successful write so a failed append can be retried.
-    const usage = event.kind === 'usage' ? entries[0]?.uuid : undefined
-    if (usage && usage === this.lastUsage) return
-    const written = entries.length > 0 && this.append(entries)
-    if (written && usage) this.lastUsage = usage
-    const match = this.submissionRows.observe(event, written)
-    if (match) recordSubmissionRow(this.session, match.id, match.uuid)
-  }
-
-  // Journal writes wait behind a remote picture the server is fetching
-  // (codex/codex-media.ts): the journal keeps the order of the events.
-  private readonly journalOrder = new InOrder((error) =>
-    warnLog('codex transcript write failed', { sessionId: this.session.id, error: String(error) }),
-  )
-
-  private inOrder(step: () => void | Promise<void>): void {
-    this.journalOrder.run(step)
+    this.journal.add(event)
   }
 
   /** The dashboard Errors card counts codex failures beside Claude's. */
@@ -1628,35 +1608,16 @@ export class CodexSessionBinding {
     return describeCodexErrorOnHost(text, this.agent.hostRetired)
   }
 
-  private append(entries: CodexTranscriptEntry[]): boolean {
-    try {
-      fs.mkdirSync(path.dirname(this.transcriptPath), { recursive: true })
-      fs.appendFileSync(this.transcriptPath, entries.map((e) => JSON.stringify(e) + '\n').join(''), { mode: 0o600 })
-      noteAppended(this.transcriptPath)
-      return true
-    } catch (error) {
-      warnLog('codex transcript append failed', { sessionId: this.session.id, error: String(error) })
-      return false
-    }
-  }
-
   appendSystem(text: string, level: 'info' | 'warning' | 'error'): void {
     this.hooks?.console?.(this.console.notice(level, text))
     const threadId = this.agent.conversationId()
     if (!threadId) return
     const at = Date.now()
-    this.inOrder(() => this.write({ kind: 'notice', threadId, at, level, message: text }))
+    this.journal.add({ kind: 'notice', threadId, at, level, message: text })
   }
 
   appendSwitchMarker(marker: import('../conversation/switch-record').SwitchMarkerEntry): void {
-    this.inOrder(() => this.writeSwitchMarker(marker))
-  }
-
-  private writeSwitchMarker(marker: import('../conversation/switch-record').SwitchMarkerEntry): void {
-    const parent = lastUuidIn(this.transcriptPath)
-    const entry = { ...marker, parentUuid: parent } as unknown as CodexTranscriptEntry
-    this.append([entry])
-    this.projector.resetParent(marker.uuid)
+    this.journal.addSwitchMarker(marker)
   }
 
   private activity(working: boolean): void {

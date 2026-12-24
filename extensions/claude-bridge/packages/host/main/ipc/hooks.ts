@@ -2,7 +2,7 @@
 // bridge's `/api/hooks/*` endpoints (read-only views) plus host-side
 // settings.json mutations (install template, toggle, delete).
 
-import { BridgeHttp, bridgeHttpBase, type HttpAnswer, type RouteArgs } from '@kamin/bridge-client/transport/http'
+import { BridgeHttp, bridgeHttpBase, type HttpAnswer, type RouteArgs } from '@kamin/bridge-client/http'
 import type { HttpRouteName } from '@kamin/bridge-contracts/http-routes'
 import { ipcMain, type IpcMainInvokeEvent } from '@kaminide/host-compat'
 import { editHook, type HookDraft } from './hook-edit'
@@ -10,11 +10,13 @@ import os from 'os'
 import path from 'path'
 import { readJsonObject, writeJsonAtomic } from '../json-settings'
 import { bridgeStatePath } from '../bridge-state'
-import { getHookApprovalReviewMarker, listPendingHookApprovals } from './plugins/handlers-install'
+import { announceHookReview, getHookApprovalReviewMarker, hookApprovalOf, listPendingHookApprovals, requestProjectHookApproval, reviewedHashes, trackHookUpload, type SeenReview } from '../sync/hook-approvals'
 import { readEffectivePluginManifestSync } from '../plugin-helpers'
+import { installedPluginsFile } from '../plugins/installed'
 import { findPluginManifest } from '../plugins/manifest-file'
 import { forceSync, type ForceSyncContext as HooksIpcContext } from '../sync/force-sync'
 import { homeSyncSettings } from '../sync/home-sync'
+import { watchOpenedProjects } from '../sync/project-hooks'
 import { refreshComponents } from '../sync/sync-client'
 
 export type { HooksIpcContext }
@@ -67,8 +69,7 @@ function readHooksAtPath(filePath: string): Record<string, MinimalMatcher[]> | n
 
 function loadEnabledPluginsHost(): Array<{ pluginId: string; installPath: string }> {
   try {
-    const installedFile = path.join(os.homedir(), '.claude', 'plugins', 'installed_plugins.json')
-    const parsed = readJsonObject(installedFile)
+    const parsed = readJsonObject(installedPluginsFile())
     let enabledMap: Record<string, boolean> = {}
     try {
       enabledMap = readJsonObject(USER_SETTINGS).enabledPlugins ?? {}
@@ -148,8 +149,10 @@ function mergeHooksOnHost(cwd?: string): { hooks: FlatHook[] } {
 
   // 2. project
   if (cwd) {
-    const projectHooks = readHooksAtPath(path.join(cwd, '.claude', 'settings.json'))
-    if (projectHooks) pushAll(projectHooks, { kind: 'project', projectPath: cwd })
+    for (const file of ['settings.json', 'settings.local.json']) {
+      const projectHooks = readHooksAtPath(path.join(cwd, '.claude', file))
+      if (projectHooks) pushAll(projectHooks, { kind: 'project', projectPath: cwd })
+    }
   }
 
   // 3. plugins
@@ -201,22 +204,16 @@ export function registerHooksIPC(ctx: HooksIpcContext): void {
 
   // ── Library templates (static catalog from bridge). ──
   ipcMain.handle('hooks:get-library', async () => {
-    try {
-      const r = await bridgeCall(ctx, 'hooks.library')
-      return r.ok ? r.data : { templates: [] }
-    } catch {
-      return { templates: [] }
-    }
+    const r = await bridgeCall(ctx, 'hooks.library')
+    if (!r.ok) throw new Error('Could not load hook library data')
+    return r.data
   })
 
   // ── Audit log — recent executions ──
   ipcMain.handle('hooks:get-log', async (_e: IpcMainInvokeEvent, limit: number = 200) => {
-    try {
-      const r = await bridgeCall(ctx, 'hooks.log', { query: { limit } })
-      return r.ok ? r.data : { entries: [] }
-    } catch {
-      return { entries: [] }
-    }
+    const r = await bridgeCall(ctx, 'hooks.log', { query: { limit } })
+    if (!r.ok) throw new Error('Could not load hook log data')
+    return r.data
   })
 
   ipcMain.handle('hooks:clear-log', async () => {
@@ -231,12 +228,9 @@ export function registerHooksIPC(ctx: HooksIpcContext): void {
 
   // ── Currently active in a session (registry). ──
   ipcMain.handle('hooks:active', async (_e, sessionId: string) => {
-    try {
-      const r = await bridgeCall(ctx, 'hooks.active', { params: { sessionId } })
-      return r.ok ? r.data : { hooks: [] }
-    } catch {
-      return { hooks: [] }
-    }
+    const r = await bridgeCall(ctx, 'hooks.active', { params: { sessionId } })
+    if (!r.ok) throw new Error('Could not load hook active data')
+    return r.data
   })
 
   // ── Install a Library template into user settings.json ──
@@ -328,31 +322,34 @@ export function registerHooksIPC(ctx: HooksIpcContext): void {
     }
   })
 
-  // ── Plugin hook approval store. ──
-  ipcMain.handle('hooks:list-pending-plugin-approvals', async () => listPendingHookApprovals())
+  // ── Plugin and project hook approval store. ──
+  watchOpenedProjects(owner => { void requestProjectHookApproval(owner) })
+  // Without an owner: every review that waits. With one: that review, also an answered one.
+  ipcMain.handle('hooks:list-pending-plugin-approvals', (_e, owner?: string) =>
+    owner ? hookApprovalOf(owner) : listPendingHookApprovals())
 
   ipcMain.handle('hooks:get-plugin-approval', async (_e, pluginId: string) => {
     try {
       const hashes = readJsonObject(bridgeStatePath('plugin-hook-approvals.json'))[pluginId]
       if (Array.isArray(hashes)) return { approved: true, hashes }
-      return { approved: false, hashes: [] }
-    } catch {
-      return { approved: false, hashes: [] }
-    }
+    } catch { /* unreadable: not approved */ }
+    return { approved: false, hashes: [] }
   })
 
-  ipcMain.handle('hooks:set-plugin-approval', async (_e, pluginId: string, hashes: string[]) => {
+  ipcMain.handle('hooks:set-plugin-approval', async (_e, pluginId: string, hashes: string[], seen?: SeenReview) => {
     try {
       const approvalsFile = bridgeStatePath('plugin-hook-approvals.json')
-      const reviewMarker = await getHookApprovalReviewMarker(pluginId)
+      const reviewMarker = await getHookApprovalReviewMarker(pluginId, seen)
       const parsed = readJsonObject(approvalsFile)
-      parsed[pluginId] = [...new Set([...hashes, ...(reviewMarker ? [reviewMarker] : [])])]
+      parsed[pluginId] = reviewedHashes(pluginId, parsed[pluginId], [...hashes, ...(reviewMarker ? [reviewMarker] : [])], seen)
       writeJsonAtomic(approvalsFile, parsed)
+      announceHookReview(pluginId)
       // A previous upload can predate the review. Refresh both user and project snapshots.
       const cfg = ctx.configStore.get()
       if (!cfg?.serverUrl || !cfg.token) return { ok: true }
-      const result = await forceSync(ctx)
+      const result = await trackHookUpload(forceSync(ctx))
       if (!result.ok) return { ok: false, error: 'Saved locally. ' + result.error }
+      announceHookReview(pluginId) // the server's compatibility report has them now
       const { enabled, off } = homeSyncSettings()
       return { ok: true, restartRequired: enabled && !off.includes('plugins') }
     } catch (err) {

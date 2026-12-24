@@ -39,16 +39,12 @@ pub(super) fn accept(queue: &mut Queue, address: &Address, size: usize, notice: 
     }
     queue.waiting.retain(|(key, _, _)| key != address);
     // A notice reserves a small, separate control slot.
-    if notice
-        && !queue.entries.contains_key(address)
-        && queue
+    !notice
+        || queue.entries.contains_key(address)
+        || queue
             .entries
             .values()
             .map(|entry| entry.jobs.iter().filter(|job| job.notice).count())
             .sum::<usize>()
-            >= MAX_ACTIVE
-    {
-        return false;
-    }
-    true
+            < MAX_ACTIVE
 }

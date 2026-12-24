@@ -1,4 +1,4 @@
-import { agentReplayFloor } from '@kamin/bridge-client/session/agent-retention'
+import { agentReplayFloor } from '@kamin/bridge-client/transcript'
 import { signal } from '@preact/signals'
 import { AGENT_RETENTION, boundAgentTranscript, boundAgentSlots } from './agent-retention'
 import { jsonlEntriesByTab } from './jsonl'

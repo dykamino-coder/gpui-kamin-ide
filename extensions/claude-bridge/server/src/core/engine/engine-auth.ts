@@ -15,7 +15,7 @@ import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import type { CodexRuntime } from '../codex/codex-runtime'
 import { eventBus } from '../events/bus'
 import { claudeInvocation } from '../pty/dev-cli'
-import { debugLog } from '../logging'
+import { debugLog, warnLog } from '../logging'
 import { AGENT_ENGINES, engineDisplayName } from './engines'
 import { engineEnabled } from './engine-enablement'
 import { observationTime } from './observation'
@@ -212,7 +212,7 @@ export function claudeAuth(): ClaudeAuthMonitor {
               await captureUsage(true)
               eventBus.emit('claude:account-updated', { engine: 'claude', loggedIn })
             })
-            .catch(() => undefined)
+            .catch((error) => warnLog('Reading usage after sign-in failed', { err: String(error) }))
       },
     })
     const monitor = shared

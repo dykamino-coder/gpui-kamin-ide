@@ -6,6 +6,7 @@ import { Field } from '../../ui/Field'
 import { Button } from '../../ui/Button'
 import { showToast } from '../../../signals/toasts'
 import { HookTestRunner } from './HookTestRunner'
+import { notShown } from './hook-fields'
 
 import { HookEventSupport } from './HookEventSupport'
 import { CLI_HOOK_EVENTS, BRIDGE_HOOK_EVENTS, hookSupportRow, isHookEvent } from '@kamin/bridge-contracts/hook-events'
@@ -17,7 +18,6 @@ const eventOptions = [
 
 // The capability table's cells for the event: the editor shows what the table says.
 const eventSupport = (event: string) => <HookEventSupport cells={isHookEvent(event) ? hookSupportRow(event) : null} />
-
 
 interface Props {
   initial?: { event: string; matcher?: string; handler: any; index?: { matcherIdx: number; handlerIdx: number } }
@@ -36,7 +36,7 @@ export function HookEditor({ initial, onSave, onCancel }: Props): JSX.Element {
   const [url, setUrl] = useState<string>(initial?.handler?.url ?? '')
   const [shell, setShell] = useState<string>(initial?.handler?.shell ?? 'bash')
   const [host, setHost] = useState<string>(initial?.handler?.host ?? 'auto')
-  const [timeout, setTimeoutSec] = useState<string>(String(initial?.handler?.timeout ?? 30))
+  const [timeout, setTimeoutSec] = useState<string>(String(initial ? initial.handler?.timeout ?? '' : 30))
   const [ifCond, setIfCond] = useState<string>(initial?.handler?.if ?? '')
   const [execForm, setExecForm] = useState<boolean>(Array.isArray(initial?.handler?.args))
   const [argsText, setArgsText] = useState<string>((initial?.handler?.args ?? []).join('\n'))
@@ -49,13 +49,13 @@ export function HookEditor({ initial, onSave, onCancel }: Props): JSX.Element {
   const [showTestRunner, setShowTestRunner] = useState(false)
 
   function buildHandler(): any {
-    const t = Number(timeout) || 30
-    const h: any = { type, timeout: t }
+    const h: any = { ...notShown(initial?.handler, type), type }
+    if (Number(timeout) > 0) h.timeout = Number(timeout)
     if (ifCond) h.if = ifCond
     if (type === 'command') {
       h.command = command
-      h.shell = shell
-      h.host = host
+      if (shell !== 'bash' || !initial || initial.handler?.shell) h.shell = shell
+      if (host !== 'auto' || !initial || initial.handler?.host) h.host = host
       if (execForm) h.args = argsText === initial?.handler?.args?.join('\n') ? initial.handler.args : argsText ? argsText.split('\n') : []
       if (asyncHook || asyncRewake) h.async = true
       if (asyncRewake) h.asyncRewake = true
@@ -249,7 +249,7 @@ export function HookEditor({ initial, onSave, onCancel }: Props): JSX.Element {
 
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:var(--space-3);margin-bottom:var(--space-3)">
           <Field label="Timeout (sec)">
-            <input style={fieldStyle} type="number" min="1" max="600" value={timeout} onInput={(e: any) => setTimeoutSec(e.target.value)} />
+            <input style={fieldStyle} type="number" min="1" max="600" placeholder="default" value={timeout} onInput={(e: any) => setTimeoutSec(e.target.value)} />
           </Field>
           <Field label="If condition" hint={<>permission rule, optional — e.g. <code>Bash(git *)</code></>}>
             <input style={fieldStyle} value={ifCond} onInput={(e: any) => setIfCond(e.target.value)} placeholder="Bash(git *)" />

@@ -5,6 +5,7 @@
 // (effort-note.ts) and a respawn restored the old one (INC-2026-0099). The
 // engine's driver records it as a change the user already typed.
 
+import { warnLog } from '../logging'
 import type { ServerMessage } from '@kamin/bridge-contracts/mcp-protocol'
 import type { PtySession } from '../types/pty'
 import { isSafeModelId, typedEffort } from './live-switch'
@@ -44,7 +45,7 @@ export function applyTypedEffort(session: PtySession, text: string, notify: (msg
       effort: session.effort,
       inPlace: true,
     })
-  })().catch(() => undefined)
+  })().catch((error) => warnLog('Applying a typed effort failed', { sessionId: session.id, err: String(error) }))
 }
 
 /** `/model <name>` typed as a chat message: the model it names, else null.
@@ -75,5 +76,5 @@ export function applyTypedModel(session: PtySession, text: string, notify: (msg:
     if (conversationId) (await import('./model-selection')).rememberModelSelection(conversationId, model)
     await (await import('./model-switch-record')).recordInPlaceModelSwitch(session, before, model)
     notify({ type: 'session:model-changed', sessionId: session.id, model, effort: session.effort, inPlace: true })
-  })().catch(() => undefined)
+  })().catch((error) => warnLog('Applying a typed model failed', { sessionId: session.id, err: String(error) }))
 }

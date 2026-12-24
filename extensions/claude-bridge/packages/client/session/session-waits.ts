@@ -51,6 +51,9 @@ export interface AnswerEvents {
  *  a wait that ended first. */
 export function untilAnswer(id: string, events: AnswerEvents, life: Lifetime, options: WaitOptions): Promise<AssistantReply> {
   return wait('answer', life, options, ASK_WAIT_MS, (resolve, fail) => {
+    // Claude may create the initial transcript only after it takes the first
+    // prompt. Its answer then arrives inside the file's initial replay.
+    const fresh = !events.conversationId()
     let taken = false
     let answer: AssistantReply | null = null
     // Replies of a turn that started after the send, held until the receipt.
@@ -74,7 +77,7 @@ export function untilAnswer(id: string, events: AnswerEvents, life: Lifetime, op
       }
     })
     const offReply = events.replies.onReply((reply) => {
-      if (!reply.final || reply.replayed) return
+      if (!reply.final || (reply.replayed && !(fresh && started && taken && reply.conversationId))) return
       if (!taken) {
         if (started && (reply.text || !early?.text)) early = reply
         return
@@ -83,8 +86,7 @@ export function untilAnswer(id: string, events: AnswerEvents, life: Lifetime, op
       finish()
     })
     const offTurn = events.replies.onTurn((turn) => {
-      // A turn starting before the receipt is the one that takes this message.
-      if (!taken && turn.working) {
+      if (turn.working) {
         started = true
         early = null
       }

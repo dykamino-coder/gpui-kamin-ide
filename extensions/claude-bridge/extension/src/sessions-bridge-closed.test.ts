@@ -64,7 +64,7 @@ it('a background alias cannot take a chat, and selecting it reveals the existing
   expect(f.priv.kaminToTab.has(session.id)).toBe(false)
 
   f.priv.onActive(session, true)
-  expect(f.tm.attachDormant).toHaveBeenCalledWith('tab-1')
+  expect(f.tm.attachDormant).toHaveBeenCalledWith('tab-1', true)
   expect(f.tm.switchTab).toHaveBeenCalledWith('tab-1')
   expect(f.priv.tabToKamin.get('tab-1')).toBe(session.id)
   expect(f.priv.kaminToTab.has(other.id)).toBe(false)
@@ -84,5 +84,7 @@ describe('closed tabs stay closed', () => {
     expect(f.tm.resumeSession).toHaveBeenCalledTimes(1)
     f.priv.onActive(session, true) // the user opens that session
     expect(f.tm.resumeSession).toHaveBeenCalledTimes(2)
+    // It is shown, not started.
+    expect(f.tm.resumeSession).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ toRead: true }))
   })
 })

@@ -1,7 +1,8 @@
 import { FOLDER_EXT } from '../../lib/attach-folder'
 import { VerifiedUpload } from '../common/VerifiedUpload'
-import { isUploadedImage } from '../../lib/upload-reference'
+import { isUploadedImage } from '@kamin/bridge-client/composer'
 import { ChatImage } from '../common/ChatImage'
+import { attachmentLabel } from '@kamin/bridge-contracts/workspace-draft'
 import type { JSX } from 'preact'
 import type { FileAttachment } from '../../signals/ui'
 import { AttachmentRemoveButton } from './AttachmentRemoveButton'
@@ -24,18 +25,19 @@ interface AttachmentItemProps {
 }
 
 export function AttachmentItem({ attachment, onRemove }: AttachmentItemProps): JSX.Element {
-
+  // Its name, never its path on this machine.
+  const label = attachmentLabel(attachment)
   return (
-    <div class="attachment-item" data-tooltip={attachment.path}>
+    <div class="attachment-item" data-tooltip={label}>
       {attachment.dataUri ? (
-        <ChatImage src={attachment.dataUri} alt={attachment.name} />
+        <ChatImage src={attachment.dataUri} alt={label} />
       ) : isUploadedImage(attachment.path) ? (
-        <VerifiedUpload key={attachment.path} file={attachment.path} alt={attachment.name} />
+        <VerifiedUpload key={attachment.path} file={attachment.path} alt={label} />
       ) : (
         <div class="attachment-label">
           <i class={`fas ${EXT_ICONS[attachment.ext] || 'fa-file'}`} />
           <span>
-            {attachment.name}
+            {label}
           </span>
         </div>
       )}

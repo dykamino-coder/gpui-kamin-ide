@@ -2,12 +2,20 @@ import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { JSX } from 'preact'
 import { queueLabels } from './queue-labels'
 import { rememberUserText, userTextExpanded } from './user-bubble-state'
-import { measureUserLines } from './user-text-lines'
+import { measureUserLines, USER_TEXT_PREVIEW_CHARS } from './user-text-lines'
 
-/** Characters a user message row draws until asked for the rest. A pasted
- *  4.8 MB message drawn whole blocked the page for about a second at every
- *  render; long tool output is folded the same way (BashToolRender). */
-export const USER_TEXT_PREVIEW_CHARS = 16_000
+// Off-screen rows do not receive a measured size until Chromium lays them
+// out. Explicit line breaks can establish the fold before the first paint.
+function initiallyFolded(text: string): boolean {
+  if (text.length > USER_TEXT_PREVIEW_CHARS) return true
+  let start = 0
+  for (let i = 0; i < 20; i++) {
+    const end = text.indexOf('\n', start)
+    if (end < 0) return false
+    start = end + 1
+  }
+  return start < text.length
+}
 
 /** The text of a user message, bounded: the start of a long one, and a button
  *  that draws all of it. Copy / Save (MessageActions) always take the whole. */
@@ -19,16 +27,29 @@ export function BoundedUserText({ text, stateKey = '' }: { text: string; stateKe
   useLayoutEffect(() => {
     setExpanded(userTextExpanded(key))
     let cancel = () => {}
-    const measure = () => {
+    const measure = (box?: DOMRectReadOnly) => {
       cancel()
-      if (ref.current) cancel = measureUserLines(ref.current, text, (lines, height) => setMeasurement({ lines, height }))
+      if (!ref.current) return
+      cancel = measureUserLines(ref.current, text, (lines, height) => {
+        setMeasurement(previous => {
+          if (lines <= 20 && text.length <= USER_TEXT_PREVIEW_CHARS) return undefined
+          return previous?.lines === lines && previous.height === height ? previous : { lines, height }
+        })
+      }, box)
     }
-    measure()
-    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure)
-    if (ref.current) observer?.observe(ref.current)
-    return () => { cancel(); observer?.disconnect() }
+    // ResizeObserver delivers the initial size before paint. Reading every new
+    // row in the commit hook would force layout of the entire history window.
+    if (typeof ResizeObserver === 'undefined') {
+      measure()
+      return () => cancel()
+    }
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry?.contentRect.width) measure(entry.contentRect)
+    })
+    if (ref.current) observer.observe(ref.current)
+    return () => { cancel(); observer.disconnect() }
   }, [text, key])
-  const long = measurement ? measurement.lines > 20 : text.length > USER_TEXT_PREVIEW_CHARS
+  const long = measurement ? measurement.lines > 20 : initiallyFolded(text)
   const folded = long && !expanded
   const labels = queueLabels()
   return <div class="user-text" data-folded={folded ? 'true' : undefined}>

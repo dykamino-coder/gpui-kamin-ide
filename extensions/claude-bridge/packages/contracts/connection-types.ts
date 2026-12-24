@@ -49,7 +49,7 @@ export interface AgentPreferencesPayload {
   error?: string
 }
 
-export type { ConnectionConfig } from '@kamin/bridge-client/session/tab-types'
+export type { ConnectionConfig } from '@kamin/bridge-client/protocol'
 
 export interface ConnectionState {
   status: 'disconnected' | 'connecting' | 'connected' | 'error'

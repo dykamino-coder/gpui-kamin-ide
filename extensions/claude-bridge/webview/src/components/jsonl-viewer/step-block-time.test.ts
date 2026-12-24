@@ -57,7 +57,7 @@ describe('worked time belongs to each block', () => {
       { type: 'user', uuid: 'result', timestamp: at(86407), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'read', content: 'ok' }] } }, answer(86410),
     ]
     const model = getRenderModel(`block-time-${engine}`, input, [], 0, 1)
-    const shown = displayRows(model, input, undefined, true, false, turnBoundaryContext(null))
+    const shown = displayRows(model, input, undefined, false, turnBoundaryContext(null))
     const folded = shown.rows.find(isTurnSteps)!
     expect(folded._turnSteps.startMs).toBe(86_400_000)
     expect(workedMs(folded._turnSteps, 90_000_000)).toBe(10_000)

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { KaminBridgeApi, TabInfo } from '@kamin/bridge-contracts/types'
 import type { JsonlEntryData } from '../types/jsonl'
 import { sendMessageToTab } from '../lib/send-message'
+import { tabActivity } from './ui'
 import { tabPromptReady } from './connection'
 import { activeTabId, tabs } from './tabs'
 import { jsonlEntriesByTab } from './jsonl'
@@ -29,6 +30,7 @@ afterEach(() => {
   activeTabId.value = null
   tabs.value = []
   tabPromptReady.value = new Map()
+  tabActivity.value = new Map()
   jsonlEntriesByTab.value = new Map()
 })
 
@@ -111,6 +113,23 @@ it('keeps a read receipt final when a stale queue snapshot follows it', () => {
   receiveSubmission(tab, { id, state: 'queued', snapshot: true, cancelable: true })
   expect(submissions.value.get(tab)![0]).toMatchObject({ state: 'read', uuid: 'stored', cancelable: false })
   expect(rows(answer)).toEqual(['old', 'stored', 'reply'])
+})
+
+it('restores prompt readiness after a hook blocks the last optimistic send', () => {
+  const first = sendMessageToTab(api, tab, '/verify deny')
+  const second = sendMessageToTab(api, tab, '/verify deny again')
+  const refuse = (id: string) => receiveSubmission(tab, { id, state: 'cancelled', rejected: true })
+  refuse(first)
+  expect(tabPromptReady.value.get(tab)).toBe(false)
+  refuse(second)
+  expect(tabPromptReady.value.get(tab)).toBe(true)
+})
+
+it('does not restore an older idle state over a newer activity signal', () => {
+  const id = send()
+  tabActivity.value = new Map([[tab, { isWorking: true, rawTitle: 'Working' }]])
+  receiveSubmission(tab, { id, state: 'cancelled', rejected: true })
+  expect(tabPromptReady.value.get(tab)).toBe(false)
 })
 
 it('keeps the local message when raw history contains an identical subagent prompt', () => {

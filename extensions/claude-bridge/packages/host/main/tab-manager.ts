@@ -2,11 +2,10 @@ import path from 'path'
 import { randomUUID } from 'crypto'
 import type { BrowserWindow } from '@kaminide/host-compat'
 import { ConnectionManager } from './ws/kaminide-tab'
-import { TabHooks } from '@kamin/bridge-client/host/tab-hooks'
-import { closeSessionEndTransports } from '@kamin/bridge-client/host'
+import { TabHooks, closeSessionEndTransports, type TabCreation } from '@kamin/bridge-client/host'
 import { closeOwnedNotices, tabNoticeOwner } from './notifications/owned-notices'
 import { syncUserData, syncProjectData } from './sync/sync-client'
-import { uniqueQuestionOwner } from '@kamin/bridge-client/session/question-ledger'
+import { uniqueQuestionOwner } from '@kamin/bridge-client/transcript'
 import { rememberResume, matchesResume } from './resume-identity'
 import { hostGeneration } from './host-generation'
 import { sessionSettings } from '@kamin/bridge-contracts/session-settings'
@@ -26,20 +25,6 @@ export interface Tab {
   sessionTitle?: string // auto-generated topic from CLI ("Fix auth bug")
   conversationId?: string // CLI conversation UUID (for resume)
   settingsDir?: string // server-side settings directory path
-}
-
-/** Trusted host restoration metadata; never accepted directly from renderer IPC. */
-interface TabCreationOptions {
-  background?: boolean
-  workspacePermission?: unknown
-  permissionSelection?: unknown
-  restored?: Pick<Tab, 'id' | 'label' | 'createdAt' | 'effort'>
-  /** Caller-minted tab id: the caller knows the id before the host replies, so
-   *  a reply that is lost or late can never leave it targeting another tab. */
-  id?: string
-  /** Restored tab: shows its local history but attaches no CLI until the user
-   *  acts in it (types, sends, reconnects). Switching to it is not an act. */
-  dormant?: boolean
 }
 
 export class TabManager {
@@ -100,7 +85,7 @@ export class TabManager {
     return label
   }
 
-  /** Invoked when a tab's cwd becomes active (tab created with cwd). */
+  /** Invoked for every tab created with a cwd. */
   onProjectOpened: ((cwd: string) => void) | null = null
   /** Invoked when a tab with a cwd is closed and no other tab references that cwd. */
   onProjectClosed: ((cwd: string) => void) | null = null
@@ -115,9 +100,13 @@ export class TabManager {
 
   constructor(window: BrowserWindow) {
     this.window = window
+    this.hooks.onNotRunning = (tabId) => {
+      if (this.tabs.has(tabId)) this.dormant.add(tabId)
+      this.notifyTabListChanged()
+    }
   }
 
-  private openTab(config: ConnectionConfig, opts: TabCreationOptions, tabId: string,
+  private openTab(config: ConnectionConfig, opts: TabCreation, tabId: string,
     resume?: { conversationId: string; sessionLabel?: string }): Tab {
     const folderName = config.cwd ? path.basename(config.cwd) : 'default'
 
@@ -140,7 +129,10 @@ export class TabManager {
       effort: opts.restored?.effort ?? config.effort,
     }
 
-    if (resume) rememberResume(tab, resume.conversationId)
+    if (resume) {
+      rememberResume(tab, resume.conversationId)
+      connection.openToRead = !!opts.toRead
+    }
     this.registerTab(tab, opts)
     emitPageEvent(this.window.webContents, 'tab:created', this.getTabInfo(tab))
     if (!opts.background) this.emitSwitched(tabId)
@@ -157,7 +149,7 @@ export class TabManager {
     return tab
   }
 
-  private registerTab(tab: Tab, opts: TabCreationOptions): void {
+  private registerTab(tab: Tab, opts: TabCreation): void {
     this.tabs.set(tab.id, tab)
     if (opts.dormant) this.dormant.add(tab.id)
     if (!opts.background && !opts.dormant) this.pendingConnect.add(tab.id)
@@ -185,7 +177,7 @@ export class TabManager {
    * Create a new tab with its own ConnectionManager.
    * Automatically connects and becomes the active tab.
    */
-  createTab(config: ConnectionConfig, opts: TabCreationOptions = {}): string {
+  createTab(config: ConnectionConfig, opts: TabCreation = {}): string {
     const tabId = opts.restored?.id ?? opts.id ?? randomUUID()
     // Idempotent by id: a retried create must not open a second tab. An id that
     // names a different live tab is the caller's error, never a silent no-op.
@@ -197,11 +189,7 @@ export class TabManager {
     }
     const tab = this.openTab(config, opts, tabId)
 
-    // Emit project-opened only when this cwd becomes newly referenced.
-    if (config.cwd) {
-      const otherRefs = [...this.tabs.values()].filter((t) => t.id !== tabId && t.config.cwd === config.cwd).length
-      if (otherRefs === 0) this.onProjectOpened?.(config.cwd)
-    }
+    if (config.cwd) this.onProjectOpened?.(config.cwd)
 
     // Sync user & project data to bridge before connecting (fire-and-forget).
     // Guard: the sync takes seconds — if the tab was closed meanwhile (user
@@ -248,9 +236,6 @@ export class TabManager {
     tab.connection.reconnect()
   }
 
-  /**
-   * Close a tab and disconnect its session.
-   */
   /** Close every open tab. Used when the user swaps tokens — the in-memory
    *  tabs belong to the old token's server-side sessions and can't be reused. */
   closeAllTabs(): void {
@@ -285,7 +270,6 @@ export class TabManager {
     closeOwnedNotices(tabNoticeOwner(tabId))
     const closedCwd = tab.config.cwd
     this.tabs.delete(tabId)
-    if (!this.tabs.size) this.hooks.lastTree = null
     // If we closed the active tab, switch to another or null
     if (this.activeTabId === tabId) {
       const remaining = Array.from(this.tabs.keys())
@@ -461,15 +445,15 @@ export class TabManager {
   }
 
   /** A dormant tab attaches to its conversation without a user act (restored
-   *  unconfirmed messages need the server's list); a live one is left alone. */
-  attachDormant(tabId: string): void {
-    this.wake(tabId)
-  }
+   *  unconfirmed messages need the server's list); a live one is left alone.
+   *  `toRead`: the user only opened it, so no engine starts for it. */
+  attachDormant(tabId: string, toRead = false): void { this.wake(tabId, toRead) }
 
   /** First user act in a dormant tab: attach it to its conversation. */
-  private wake(tabId: string): boolean {
+  private wake(tabId: string, toRead = false): boolean {
     const tab = this.tabs.get(tabId)
     if (!tab || !this.dormant.delete(tabId)) return false
+    tab.connection.openToRead = toRead
     tab.connection.setRendererMuted(tabId !== this.activeTabId)
     this.pendingConnect.add(tabId)
     this.connectAfterSync(tab)
@@ -480,7 +464,7 @@ export class TabManager {
   submissionAction(
     tabId: string,
     id: string,
-    action: 'cancel' | 'push' | 'interrupt' | 'steer' | 'close-dialog' | 'dismiss',
+    action: import('@kamin/bridge-submissions').SubmissionAction,
     dialogEpoch?: string,
   ): void {
     this.tabs.get(tabId)?.connection.submissionAction(id, action, dialogEpoch)
@@ -491,11 +475,6 @@ export class TabManager {
    */
   resize(tabId: string, cols: number, rows: number): void {
     this.tabs.get(tabId)?.connection.resize(cols, rows)
-  }
-
-  /** `view` has drawn the tab's console up to `mark` (null: it stopped drawing it). */
-  terminalDrawn(tabId: string, view: unknown, mark: unknown): void {
-    this.tabs.get(tabId)?.connection.terminalDrawn(view, mark)
   }
 
   /** `view` draws no console any more (gone, hidden or refusing delivery). */
@@ -574,7 +553,7 @@ export class TabManager {
       conversationId: string
       sessionLabel?: string
     },
-    opts: TabCreationOptions = {},
+    opts: TabCreation = {},
   ): string {
     const tabId = opts.restored?.id ?? opts.id ?? randomUUID()
     const existing = this.tabs.get(tabId)
@@ -623,28 +602,12 @@ export class TabManager {
     }
     this.tabs.clear()
     this.activeTabId = null
-    this.hooks.lastTree = null
     closeSessionEndTransports()
   }
 
   /** Number of open tabs. */
   get size(): number {
     return this.tabs.size
-  }
-
-  /**
-   * Get mapping from server sessionId → tab info.
-   * Used to enrich session tree with tab metadata (label, folderName).
-   */
-  getSessionTabMap(): Map<string, TabInfo> {
-    const map = new Map<string, TabInfo>()
-    for (const tab of this.tabs.values()) {
-      const sessionId = tab.connection.getSessionId()
-      if (sessionId) {
-        map.set(sessionId, this.getTabInfo(tab))
-      }
-    }
-    return map
   }
 
   /** Get the first active connection (for sending commands to server) */
@@ -710,9 +673,7 @@ export class TabManager {
     this.notifyTabListChanged()
   }
 
-  getTabSessionTitle(tabId: string): string | undefined {
-    return this.tabs.get(tabId)?.sessionTitle
-  }
+  getTabSessionTitle(tabId: string): string | undefined { return this.tabs.get(tabId)?.sessionTitle }
 
   getTab(tabId: string): Tab | undefined {
     return this.tabs.get(tabId)

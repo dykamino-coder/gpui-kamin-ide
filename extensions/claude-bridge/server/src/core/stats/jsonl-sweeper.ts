@@ -34,6 +34,7 @@ import { isTranscriptRecord } from '../../shared/jsonl-record'
 //    one transaction surfaces at COMMIT — the same fatal path.
 
 import { createHash } from 'crypto'
+import type { DuckDBValue } from '@duckdb/node-api'
 import fs from 'fs'
 import fsp from 'fs/promises'
 import path from 'path'
@@ -58,9 +59,10 @@ import { EngineCostProjection, type CostState } from '@kamin/bridge-contracts/en
 import { legacyServiceUsage } from '@kamin/bridge-contracts/legacy-usage'
 import { rescanCodexTranscriptsOnce } from './codex-rescan'
 import { sweepCache, type JsonlFileInfo } from './sweep-cache'
-import { projectsDir } from '../conversation/native-paths'
+import { projectsDir, transcriptIdOf } from '../conversation/native-paths'
 import { registeredTimers } from '../utils/registered-timers'
 import { isIdeCachedTitle } from '../pty/session-title'
+import { fillPastModelsOnce, fillSessionModels } from './model-estimates'
 
 const { clearInterval, setInterval, setTimeout } = registeredTimers('core.stats.jsonl-sweeper')
 const PROJECTS_DIR = projectsDir()
@@ -136,25 +138,6 @@ const SQL_UPSERT_OFFSET = `
     projection_version = excluded.projection_version,
     projection_state = excluded.projection_state,
     offset_anchor = excluded.offset_anchor
-`
-
-// Backfill model for user rows from the next assistant in the same session.
-const SQL_FILL_USER_MODELS = `
-  UPDATE jsonl_events AS target
-  SET model = next.model
-  FROM (
-    SELECT uuid, first_value(
-      CASE WHEN type = 'assistant' AND model != '<synthetic>' THEN model END
-      IGNORE NULLS
-    ) OVER (
-      ORDER BY timestamp, type = 'assistant', uuid
-      ROWS BETWEEN CURRENT ROW AND UNBOUNDED FOLLOWING
-    ) AS model
-    FROM jsonl_events
-    WHERE session_id = ? AND type IN ('user', 'assistant')
-  ) AS next
-  WHERE target.uuid = next.uuid AND target.type = 'user'
-    AND (target.model IS NULL OR target.model = '') AND next.model IS NOT NULL
 `
 
 const SQL_LOOKUP_TOKEN = `
@@ -241,7 +224,7 @@ async function* listJsonlFiles(): AsyncGenerator<JsonlFileInfo> {
       continue
     }
     for (const e of entries) {
-      if (e.isFile() && e.name.endsWith('.jsonl')) {
+      if (e.isFile() && transcriptIdOf(e.name)) {
         yield { path: path.join(slugDir, e.name), isSubagent: false, parentSessionId: null }
       } else if (e.isDirectory()) {
         // Subagent JSONLs live under <slug>/<convId>/subagents/*.jsonl —
@@ -325,15 +308,15 @@ async function processOneFileUnguarded(info: JsonlFileInfo, maxBytes: number): P
   const attributionVersion = `${roster.version}:${sessionTokenRevision()}`
   // File age is irrelevant. Only a source or attribution change needs another read.
   if (cached?.signature === signature && cached.attributionVersion === attributionVersion) return { inserted: 0 }
-  const write = (sql: string, args: unknown[]) => withStatsWrite(() => db.run(sql, args as any[]))
+  const write = (sql: string, args: DuckDBValue[]) => withStatsWrite(() => db.run(sql, args))
   // Statements that rewrite accounting columns (model, attribution, subagent)
   // mark the session dirty in the same transaction, and only when a row
   // actually changed — the steady-state no-op UPDATE must not queue a refresh.
-  const rewrite = (sql: string, args: unknown[]) =>
+  const rewrite = (sql: string, args: DuckDBValue[]) =>
     withStatsWrite(async () => {
       await db.run('BEGIN')
       try {
-        const res = await db.run(sql, args as any[])
+        const res = await db.run(sql, args)
         if (Number(res.rowsChanged) > 0) {
           const dirty = markDirtySql([path.basename(filePath, '.jsonl')])
           await db.run(dirty.sql, dirty.params)
@@ -446,7 +429,7 @@ async function processOneFileUnguarded(info: JsonlFileInfo, maxBytes: number): P
   // also keeps Sessions cardinality clean.
   if (slugInfo && !info.isSubagent) {
     if (!tokenRow) {
-      // Commit the session, owner roster and rollup invalidation together.
+      // Commits the session, owner roster and rollup invalidation together.
       await writeSessionToken(db, sessionId, async () => {
         await db.run(SQL_ENSURE_SESSION_TOKEN, [
           sessionId,
@@ -454,8 +437,6 @@ async function processOneFileUnguarded(info: JsonlFileInfo, maxBytes: number): P
           slugInfo.userName,
           new Date().toISOString(),
         ])
-        const dirty = markDirtySql([sessionId])
-        if (dirty.params.length) await db.run(dirty.sql, dirty.params)
       })
     } else if (!tokenRow.token_id || tokenRow.token_id.length === 0) {
       // Heal the legacy '' rows that the old backfill produced.
@@ -498,7 +479,7 @@ async function processOneFileUnguarded(info: JsonlFileInfo, maxBytes: number): P
   // INSERT … ON CONFLICT DO NOTHING so the 500-row buffer is one unit.
   // (Appender API would be faster but bypasses ON CONFLICT — see header
   // comment for tradeoff. Idempotency wins for the incremental path.)
-  async function insertMany(buffered: unknown[][], upTo: number): Promise<void> {
+  async function insertMany(buffered: DuckDBValue[][], upTo: number): Promise<void> {
     const rows = dedupeByUuid(buffered)
     const stale = phantoms
     phantoms = []
@@ -519,14 +500,14 @@ async function processOneFileUnguarded(info: JsonlFileInfo, maxBytes: number): P
         // minutes per large transcript, stalling every other writer.
         for (let i = 0; i < rows.length; i += INSERT_CHUNK_ROWS) {
           const chunk = rows.slice(i, i + INSERT_CHUNK_ROWS)
-          await db.run(insertEventsSql(chunk.length), chunk.flat() as any[])
+          await db.run(insertEventsSql(chunk.length), chunk.flat())
         }
         for (let i = 0; i < costs.length; i += INSERT_CHUNK_ROWS) {
           const chunk = costs.slice(i, i + INSERT_CHUNK_ROWS)
-          await db.run(insertEngineCostsSql(chunk.length), chunk.flat() as any[])
+          await db.run(insertEngineCostsSql(chunk.length), chunk.flat())
         }
-        if (usageGroups.length) await db.run(insertUsageGroupsSql(usageGroups.length), usageGroups.flat() as any[])
-        if (groups.length) await db.run(insertCostGroupsSql(groups.length), groups.flat() as any[])
+        if (usageGroups.length) await db.run(insertUsageGroupsSql(usageGroups.length), usageGroups.flat())
+        if (groups.length) await db.run(insertCostGroupsSql(groups.length), groups.flat())
         if (services.length)
           await db.run(
             `UPDATE jsonl_events SET type = 'service' WHERE session_id = ? AND uuid IN (${services.map(() => '?').join(',')})`,
@@ -592,11 +573,11 @@ async function processOneFileUnguarded(info: JsonlFileInfo, maxBytes: number): P
   let metaTitleChanged = false
 
   let inserted = 0
-  let buffer: unknown[][] = []
+  let buffer: DuckDBValue[][] = []
   // An engine's own cost lines (engine-costs.ts), committed with the rows.
-  let costBuffer: unknown[][] = []
-  const groupBuffer: unknown[][] = []
-  const usageGroupBuffer: unknown[][] = []
+  let costBuffer: DuckDBValue[][] = []
+  const groupBuffer: DuckDBValue[][] = []
+  const usageGroupBuffer: DuckDBValue[][] = []
   const legacyServices: string[] = []
   // Uuids of the records Bridge wrote into this Claude transcript.
   const bridgeRecords = new Set<string>()
@@ -739,9 +720,7 @@ async function processOneFileUnguarded(info: JsonlFileInfo, maxBytes: number): P
       const isToolResult = Array.isArray(c) && c.some((b: any) => b?.type === 'tool_result')
       if (isToolResult) {
         // Tool result — keep as 'tool_result' so we can count tool work.
-        const toolUseId = Array.isArray(c)
-          ? (c.find((b: any) => b?.type === 'tool_result') as any)?.tool_use_id
-          : undefined
+        const toolUseId = Array.isArray(c) ? c.find((b: any) => b?.type === 'tool_result')?.tool_use_id : undefined
         buffer.push([uuid, sessionId, tsStr, 'tool_result', null, 0, 0, 0, 0, null, toolUseId ?? null, 0, engine])
         continue
       }
@@ -840,9 +819,9 @@ async function processOneFileUnguarded(info: JsonlFileInfo, maxBytes: number): P
   // Backfill once the current snapshot is caught up, rather than repeating
   // the next-assistant lookup over the growing session after every slice.
   try {
-    if (consumed >= size) await rewrite(SQL_FILL_USER_MODELS, [sessionId])
+    if (consumed >= size) await fillSessionModels(rewrite, sessionId, info.parentSessionId)
   } catch (err) {
-    warnLog('fillUserModels failed', { sessionId, error: String(err) })
+    warnLog('fillSessionModels failed', { sessionId, error: String(err) })
   }
 
   // Re-apply token + subagent flag in case the live onConversationId
@@ -890,6 +869,9 @@ export async function sweepAll(): Promise<{ files: number; inserted: number }> {
         warnLog('codex transcript rescan failed', { error: String(err) })
         return [] as string[]
       },
+    )
+    await fillPastModelsOnce(await getDb()).catch((err) =>
+      warnLog('past model estimates failed', { error: String(err) }),
     )
     // A reset file is unchanged on disk but must be read again from byte 0.
     for (const file of reset) sweepCache.forget(file)

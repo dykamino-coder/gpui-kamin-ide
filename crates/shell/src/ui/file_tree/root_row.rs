@@ -1,7 +1,7 @@
 //! Строка корня дерева файлов: имя воркспейса, раскрытие, меню.
 
 use crate::colors::rgba;
-use crate::ui::file_tree::drag::DraggedFile;
+use crate::ui::file_tree::drag::drop_target;
 use crate::ui::file_tree::model::{TreeState, deco_color, same_path};
 use crate::ui::icon::{CHEVRON_DOWN, CHEVRON_RIGHT, codicon};
 use gpui::prelude::*;
@@ -56,7 +56,8 @@ pub(crate) fn root_row(
             .gap(px(6.0))
             .pl(px(8.0))
             .pr(px(m::SPACE_2))
-            .h(px(22.0))
+            .w_full()
+            .h(px(crate::ui::file_tree::rows::ROW_H))
             // Корень в оригинале — обычный `.row`: `white-space: nowrap` +
             // `overflow: hidden`
             .whitespace_nowrap()
@@ -192,11 +193,7 @@ pub(crate) fn root_row(
             }));
         // `.dropTarget` корня: в оригинале его получает ЛЮБАЯ папка, включая
         // depth 0 (`FileTreeView.tsx:175`)
-        let row = row.drag_over::<DraggedFile>(move |st, _, _, _| {
-            let mut fill = accent;
-            fill.a = 0.22;
-            st.bg(fill).border_color(accent)
-        });
+        let row = drop_target(row, root, accent);
         // `.flash` у корня: он такой же `FolderNode`, Locate по нему тоже
         // подсвечивает строку
         let row = match &tree.flash {

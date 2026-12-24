@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { WorkspaceDraftClient } from './workspace-draft-client'
+import { WorkspaceDraftClient } from '@kamin/bridge-client/composer'
 import type { WorkspaceDraftReply, WorkspaceDraftState } from '@kamin/bridge-contracts/workspace-draft'
 
 const value = (text: string) => ({ text, attachments: [] })
@@ -133,4 +133,37 @@ it('checking one draft does not reload all tabs', async () => {
   await tick()
   client.refresh('a')
   expect(reads).toHaveLength(3)
+})
+
+it('saves what was typed while the connection was away when nobody else wrote the draft', async () => {
+  const { client, reads, writes } = fixture()
+  reads[0].resolve(state(3, 'before'))
+  await tick()
+  client.disconnected()
+  client.save('a', value('before and offline'))
+  client.disconnected()
+  expect(client.status('a')).toBe('unsaved')
+  client.refresh()
+  reads[1].resolve(state(3, 'before'))
+  await tick()
+  expect(client.status('a')).toBe('saving')
+  writes.at(-1)!.resolve({ accepted: true, state: state(4, 'before and offline') })
+  await tick()
+  expect(client.status('a')).toBe('saved')
+})
+
+it('keeps an unanswered conflict across a lost connection', async () => {
+  const { client, reads, writes } = fixture()
+  reads[0].resolve(state(0, ''))
+  await tick()
+  client.save('a', value('local'))
+  writes[0].resolve({ accepted: false, state: state(1, 'other page') })
+  await tick()
+  expect(client.status('a')).toBe('conflict')
+  client.disconnected()
+  client.refresh()
+  reads[1].resolve(state(1, 'other page'))
+  await tick()
+  expect(client.status('a')).toBe('conflict')
+  expect(writes).toHaveLength(1)
 })

@@ -4,12 +4,12 @@
 // the same projected shape.
 
 import type { ContentBlock, JsonlEntryData } from '../../types/jsonl'
+import { isReaderTool } from './reader-tools'
 import { isToolResultEntry, prettyToolName } from './utils'
 import { conversationRecordKind } from '@kamin/bridge-contracts/conversation-records'
+import { recordTime as timeOf } from '@kamin/bridge-client/transcript'
 import { turnEndNotice } from '@kamin/bridge-contracts/turn-end-notice'
-
-/** Tools whose rows hold something the reader answers or must see. */
-const READER_TOOLS = new Set(['AskUserQuestion', 'ExitPlanMode', 'ShowWidget'])
+import type { WorkPauses } from './turn-work-pauses'
 
 export function blocks(entry: JsonlEntryData): ContentBlock[] {
   const content = entry.message?.content
@@ -23,7 +23,10 @@ export function members(entry: JsonlEntryData): JsonlEntryData[] {
 
 /** Original stamps survive assembly of several records of one API message. */
 export function timedMembers(entry: JsonlEntryData): JsonlEntryData[] {
-  return members(entry).flatMap(row => row.__assistantParts ?? [row])
+  if (entry.type !== 'tool_group' || !Array.isArray(entry._groupEntries)) return entry.__assistantParts ?? [entry]
+  const group = entry._groupEntries
+  if (!group.some(row => row.__assistantParts)) return group
+  return group.flatMap(row => row.__assistantParts ?? [row])
 }
 
 export function toolUses(entry: JsonlEntryData): ContentBlock[] {
@@ -38,20 +41,29 @@ export function isPromptRow(entry: JsonlEntryData): boolean {
 
 /** A row that stays in view: it is not a step even inside a turn. */
 export function staysOut(entry: JsonlEntryData): boolean {
-  if (entry.__streaming !== undefined) return true
   const kind = conversationRecordKind(entry)
+  if (entry.__streaming !== undefined && kind !== 'thought' && kind !== 'tool') return true
   if (kind === 'human' || kind === 'assistant' || kind === 'action') return true
   // An engine error that ended the turn is its last word (contracts turn-end-notice.ts).
   if (turnEndNotice(entry)) return true
+  // The end of a compaction: what the person waited for, with its saving.
+  if (entry.type === 'system' && entry.subtype === 'compact_boundary') return true
+  // Bridge's word on a hook that broke: a call it stopped looks broken itself.
+  if (entry.type === 'system' && entry.level === 'warning' && !entry.subtype) return true
   // A model may verify the generated picture with another tool before answering.
   if (entry.type === 'assistant' && blocks(entry).some(b => b.type === 'image' || b.type === 'attachment')) return true
-  return toolUses(entry).some((b) => READER_TOOLS.has(prettyToolName(b.name ?? '')))
+  return toolUses(entry).some(isReaderTool)
 }
 
 /** A row that is one of the turn's steps (work between prompt and answer). */
 export function isStep(entry: JsonlEntryData): boolean {
-  if (staysOut(entry)) return false
-  return true
+  return !staysOut(entry)
+}
+
+/** What the fold counts as a system event (service-counts.ts), whatever record
+ *  type the engine stored it in: the same classifier decides both. */
+export function isSystemRow(entry: JsonlEntryData): boolean {
+  return entry.type !== 'tool_group' && conversationRecordKind(entry) === 'system'
 }
 
 /** A row of the model's thinking only: no text for the reader, no tool call. */
@@ -59,11 +71,6 @@ export function isThinkingOnly(entry: JsonlEntryData): boolean {
   if (entry.type !== 'assistant') return false
   const kinds = blocks(entry).map((b) => b.type)
   return kinds.includes('thinking') && !kinds.some((kind) => kind === 'text' || kind === 'tool_use')
-}
-
-export function timeOf(entry: JsonlEntryData): number | undefined {
-  const value = Date.parse(String(entry.timestamp ?? ''))
-  return Number.isFinite(value) ? value : undefined
 }
 
 /** The agent's own work: its messages, tool results and an error that ended
@@ -91,13 +98,25 @@ export function latestTime(rows: readonly JsonlEntryData[]): number | undefined 
 const WAITING_TOOLS = new Set(['AskUserQuestion', 'ExitPlanMode'])
 
 /** How long a Bridge tool waited for the person's permission before it ran:
- *  its MCP result's `_meta`, which the CLI keeps on the result row. */
+ *  its MCP result's `_meta`, which the CLI keeps on the result row. The other
+ *  engines keep no such mark: their rows carry the waits (`userWaits`). */
 const PERMISSION_WAIT = 'bridge/userWaitMs'
 
 function permissionWait(row: JsonlEntryData): number | undefined {
   const meta = (row as { mcpMeta?: { _meta?: Record<string, unknown> } }).mcpMeta?._meta
   const ms = meta?.[PERMISSION_WAIT]
   return typeof ms === 'number' && Number.isFinite(ms) && ms > 0 ? ms : undefined
+}
+
+/** When a tool call was answered, and how long it had waited for a permission. */
+export interface ToolAnswer { at?: number; permission?: number }
+
+/** The answers a record carries, by the id of their call. */
+export function toolAnswers(row: JsonlEntryData, into: Map<string, ToolAnswer>): void {
+  for (const block of blocks(row)) {
+    if (block.type === 'tool_result' && block.tool_use_id)
+      into.set(block.tool_use_id, { at: timeOf(row), permission: permissionWait(row) })
+  }
 }
 
 /** Total length of the intervals, overlaps counted once. */
@@ -115,24 +134,29 @@ function covered(spans: Array<[number, number]>): number {
 /** The turn's waits on the person: closed ones summed (a question or a plan
  *  open until answered, a permission a tool waited for; overlaps once), and
  *  the start of one still open. */
-export function userWait(rows: readonly JsonlEntryData[], pauses: ReadonlyArray<readonly [number, number]> = []): (from?: number, to?: number) => { waitMs?: number; waitingSince?: number } {
+export function turnTiming(rows: readonly JsonlEntryData[], pauses: WorkPauses) {
+  let cursor: number | undefined
+  let end: number | undefined
   const calls = new Map<string, { at?: number; waiting: boolean }>()
-  const results = new Map<string, { at?: number; permission?: number }>()
+  const spans: Array<[number, number]> = pauses.spans.map(([from, to]) => [from, to])
   for (const row of rows) {
     for (const member of timedMembers(row)) {
+      const at = timeOf(member)
+      for (const [from, to] of member.userWaits ?? []) spans.push([from, to])
+      if (at !== undefined && agentRow(member)) {
+        if (cursor === undefined || at < cursor) cursor = at
+        if (end === undefined || at > end) end = at
+      }
       for (const block of blocks(member)) {
         if (block.type === 'tool_use' && block.id)
-          calls.set(block.id, { at: timeOf(member), waiting: WAITING_TOOLS.has(prettyToolName(block.name ?? '')) })
-        else if (block.type === 'tool_result' && block.tool_use_id)
-          results.set(block.tool_use_id, { at: timeOf(member), permission: permissionWait(member) })
+          calls.set(block.id, { at, waiting: WAITING_TOOLS.has(prettyToolName(block.name ?? '')) })
       }
     }
   }
-  const spans: Array<[number, number]> = pauses.map(([from, to]) => [from, to])
   let waitingSince: number | undefined
   for (const [id, call] of calls) {
     if (call.at === undefined) continue
-    const result = results.get(id)
+    const result = pauses.answers.get(id)
     if (!result) {
       if (call.waiting) waitingSince = Math.min(waitingSince ?? call.at, call.at)
       continue
@@ -142,44 +166,26 @@ export function userWait(rows: readonly JsonlEntryData[], pauses: ReadonlyArray<
     if (call.waiting) spans.push([call.at, result.at])
     else if (result.permission) spans.push([call.at, Math.min(result.at, call.at + result.permission)])
   }
-  return (from = -Infinity, to = Infinity) => {
-    const waitMs = covered(spans.map(([a, b]): [number, number] => [Math.max(a, from), Math.min(b, to)]).filter(([a, b]) => b > a))
-    const open = waitingSince !== undefined && waitingSince <= to ? Math.max(from, waitingSince) : undefined
+  // A running block (`live`) counts to the first wait still open: one the rows
+  // show, or a card asked after the last row (`asked`). Closed waits after
+  // that moment are outside of what it counts.
+  const waits = (from = -Infinity, to = Infinity, live = false, asked?: number) => {
+    const row = waitingSince !== undefined && waitingSince <= to ? waitingSince : Infinity
+    const since = live ? Math.min(row, asked ?? Infinity) : row
+    const open = since < Infinity ? Math.max(from, since) : undefined
+    const end = live ? open ?? Infinity : to
+    const waitMs = covered(spans.map(([a, b]): [number, number] => [Math.max(a, from), Math.min(b, end)]).filter(([a, b]) => b > a))
     return { ...(waitMs ? { waitMs } : {}), ...(open !== undefined ? { waitingSince: open } : {}) }
   }
+  return { cursor, end, waits }
 }
 
-export function earliestTime(rows: readonly JsonlEntryData[]): number | undefined {
-  let earliest: number | undefined
-  for (const row of rows) {
-    for (const member of timedMembers(row)) {
-      if (!agentRow(member)) continue
-      const at = timeOf(member)
-      if (at !== undefined && (earliest === undefined || at < earliest)) earliest = at
-    }
-  }
-  return earliest
-}
-
-function target(input: unknown): string {
-  if (!input || typeof input !== 'object') return ''
-  const value = input as Record<string, unknown>
-  for (const key of ['file_path', 'path', 'command', 'pattern', 'url', 'description', 'query', 'prompt']) {
-    const text = value[key]
-    if (typeof text === 'string' && text.trim()) return text.trim().split('\n')[0]!
-  }
-  return ''
-}
-
-/** "Read src/a.ts" for the latest tool call; "thinking" or "writing" otherwise. */
+/** The collapsed status names the tool. Arguments stay in expanded details. */
 export function stepLabel(rows: readonly JsonlEntryData[]): string {
   for (let i = rows.length - 1; i >= 0; i--) {
     const uses = toolUses(rows[i]!)
     const last = uses[uses.length - 1]
-    if (last) {
-      const where = target(last.input)
-      return where ? `${prettyToolName(last.name ?? 'tool')} ${where}` : prettyToolName(last.name ?? 'tool')
-    }
+    if (last) return prettyToolName(last.name ?? 'tool')
     const kinds = blocks(rows[i]!).map((b) => b.type)
     if (kinds.includes('text')) return 'writing'
     if (kinds.includes('thinking')) return 'thinking'

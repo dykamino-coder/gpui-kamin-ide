@@ -58,8 +58,8 @@ export const WORKTREE_CONTRACT =
   "not implemented: Bridge's EnterWorktree tool creates the worktree on the client (hooks see it as PreToolUse and PostToolUse). Claude Code lets this hook create the worktree and return its path; running it after Bridge's own creation would create a second one"
 export const WORKTREE_REMOVE =
   'follows WorktreeCreate: only a worktree made by a WorktreeCreate hook is removed through this event'
-export const OBSERVED_EXPANSION =
-  "run when Bridge expands the command, without waiting: block and additionalContext are not applied; Bridge's own prompt commands, MCP prompts and the engine's own commands are not reported"
+export const EXPANSION_LIMIT =
+  'applies to typed user commands only, excluding Bridge prompt commands, MCP prompts and engine commands'
 export const ELICITATION_FIELDS = 'mcp_server_name, message, mode (form or url), url, elicitation_id, requested_schema'
 export const ELICITATION_DECIDES =
   'accept, decline or cancel answers before the card, which is then not shown and runs no ElicitationResult; exit 2 or decision:block declines'
@@ -78,7 +78,7 @@ export const DISPLAY_SOURCE =
 export const DISPLAY_FIELDS =
   'message_id (the journal record), index (0), final (true), delta (the whole text), turn_id (the journal record of the prompt that opened the turn, when this server run delivered it)'
 export const DISPLAY_LIMIT =
-  'one call per message after it is complete, as Claude Code runs without a terminal, not per batch of streamed lines; displayContent is not applied: the record has left for the page when the hook runs and the page renders the stored record; a message that completes while no page is connected is reported only if the live tail delivers it once a page is back, and not when the page receives it as history; subagent messages are not reported; the default timeout is 600 s as for every hook Bridge runs, not 10 s'
+  'one call per message after it is complete, as Claude Code runs without a terminal, not per batch of streamed lines; the first successful displayContent in declaration order updates the connected view only (up to 262144 UTF-16 units); the original can appear first and is retained for replay; a message that completes while no page is connected is reported only if the live tail delivers it once a page is back, and not when the page receives it as history; subagent messages are not reported; the default timeout is 600 s as for every hook Bridge runs, not 10 s'
 export const TASK_SOURCE = 'TodoWrite approved through the Bridge gateway, with a stable taskId'
 export const PERMISSION_LIMIT =
   'updatedInput and updatedPermissions are refused; calls allowed or denied by a rule skip the event'

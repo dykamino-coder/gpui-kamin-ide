@@ -14,6 +14,7 @@ mod browser_load;
 mod browser_size;
 mod browsers;
 mod lifecycle;
+mod links;
 pub use lifecycle::ensure_html_view;
 pub(crate) use lifecycle::reap_hidden;
 mod runtime;
@@ -53,13 +54,19 @@ mod frames;
 mod gpu_mode;
 mod gpu_texture;
 mod handoff;
+pub(crate) mod ime;
 mod input;
 mod key_codes;
+mod keyboard;
 #[cfg(feature = "probe")]
 pub(crate) use input::{
     click as probe_mouse_click, modifiers as probe_mouse_modifiers, mouse_move as probe_mouse_move,
     wheel as probe_mouse_wheel,
 };
+pub(crate) use key_codes::char_vk;
+pub(crate) use keyboard::probe_key;
+#[cfg(feature = "probe")]
+pub(crate) use keyboard::probe_key_code;
 mod keyed_access;
 mod keyed_mutex;
 mod motion_css;
@@ -67,10 +74,13 @@ mod occlusion;
 mod open_shared;
 mod outbox;
 mod page_frame;
+mod pointer;
+mod pointer_state;
 mod popup;
 mod process;
 mod profile_gate;
 mod profile_probe;
+mod pull;
 mod pump;
 mod relaunch;
 mod render_handler;
@@ -111,33 +121,12 @@ pub(crate) fn repaint_requested() {
     wake_pump();
 }
 
-/// Разбудить насос, НЕ заказывая перерисовку.
-///
-/// Тик насоса делает две разные работы: показывает пришедший кадр и рассылает
-/// отложенные `__kaminPull()`. Второе нужно и тогда, когда рисовать нечего:
-/// статичная страница кадров не шлёт, а сообщения расширения ей приходят.
-/// Поэтому доставка будит насос этим вызовом, а не `repaint_requested()` —
-/// иначе каждая пачка сообщений заказывала бы лишний кадр окна.
+/// Разбудить насос, НЕ заказывая перерисовку: такт анимации, готовый кадр
+/// страницы, отложенная уборка текстур.
 pub(crate) fn wake_pump() {
     if let Some(tx) = WAKE.get() {
         let _ = tx.try_send(());
     }
-}
-
-/// Пометить вью непрочитанным и разбудить насос.
-///
-/// Единая точка: любой путь, ставящий вью в `PULL_PENDING`, обязан будить
-/// насос тем же каналом. Иначе `flush_pending_pulls()` выполнится лишь на
-/// следующем тике от чужого кадра — а его может не быть вовсе, и страница
-/// не заберёт ни события, ни ответы на invoke, пока пользователь не
-/// шевельнёт мышью.
-pub(crate) fn mark_pull_pending(id: &str) {
-    diag_why::tick("wake/pull-pending");
-    diag_outbox::marked(id);
-    if let Ok(mut set) = PULL_PENDING.lock() {
-        set.insert(id.to_string());
-    }
-    wake_pump();
 }
 
 /// Сигнал «пришёл кадр» для задачи перерисовки.
@@ -146,65 +135,9 @@ static WAKE: std::sync::OnceLock<smol::channel::Sender<()>> = std::sync::OnceLoc
 /// Отдать каналу пробуждения отправителя (зовётся один раз при старте).
 pub use pump::{attach_window, start_pump};
 
-/// Стендовая клавиша в вью (probe `webkey`): нажатие и отпускание разом.
-pub(crate) fn probe_key(id: &str, key: &str, ch: Option<&str>, ctrl: bool, shift: bool, alt: bool) {
-    let keystroke = gpui::Keystroke {
-        modifiers: gpui::Modifiers {
-            control: ctrl,
-            alt,
-            shift,
-            platform: false,
-            function: false,
-        },
-        key: key.to_string(),
-        key_char: ch.map(|s| s.to_string()),
-    };
-    input::key(id, &keystroke, false);
-    input::key(id, &keystroke, true);
-}
-
-/// Прямая доставка VK в CEF для debug-приёмки раскладок без OS-фокуса.
-/// Не меняет раскладку и не использует глобальный SendInput.
-#[cfg(feature = "probe")]
-pub(crate) fn probe_key_code(
-    id: &str,
-    code: i32,
-    ch: Option<&str>,
-    ctrl: bool,
-    shift: bool,
-    alt: bool,
-) {
-    use cef::{ImplBrowserHost, KeyEvent, KeyEventType};
-    let flags = input::modifiers(
-        &gpui::Modifiers {
-            control: ctrl,
-            shift,
-            alt,
-            ..Default::default()
-        },
-        None,
-    );
-    let character = ch.and_then(|s| s.encode_utf16().next()).unwrap_or(0);
-    input::on_browser(id, move |host| {
-        for type_ in [KeyEventType::RAWKEYDOWN, KeyEventType::KEYUP] {
-            let event = KeyEvent {
-                size: std::mem::size_of::<cef::sys::_cef_key_event_t>(),
-                type_,
-                modifiers: flags,
-                windows_key_code: code,
-                native_key_code: 0,
-                is_system_key: 0,
-                character,
-                unmodified_character: character,
-                focus_on_editable_field: 0,
-            };
-            host.send_key_event(Some(&event));
-        }
-    });
-}
-
 /// Стендовый фокус клавиатуры в вью (probe `webfocus`).
 pub(crate) fn probe_focus(id: &str) {
+    focus::assume_foreground();
     focus::focus_view(id);
 }
 
@@ -282,7 +215,7 @@ mod document_revision_tests;
 /// (`web/outbox.rs` объясняет, почему не одним куском).
 pub(crate) fn forget_messages(view_id: &str) {
     outbox::forget(view_id);
-    PULL_PENDING.lock().unwrap().remove(view_id);
+    pull::came(view_id);
 }
 
 pub fn deliver(view_id: &str, owner: &str, document: &str, json: String) {
@@ -293,31 +226,8 @@ pub fn deliver(view_id: &str, owner: &str, document: &str, json: String) {
     }
     // Страница заберёт ВСЁ накопленное для себя: пачки идут быстрее, чем она
     // успевает приходить, и нумеровать их незачем.
-    //
-    // КОАЛЕСИНГ: раньше `execute_script` шёл на КАЖДУЮ пачку — на реплей-
-    // шторме это сотни eval'ов в секунду, каждый провоцирует у страницы
-    // перевёрстку и новый кадр (на RDP это прямой источник фризов). Ставим
-    // флаг «есть непрочитанное» и дёргаем pull ОДИН раз за тик насоса.
-    mark_pull_pending(id);
-}
-
-/// Вью с непрочитанным outbox — pull для них шлётся раз за тик (`pump`).
-static PULL_PENDING: std::sync::LazyLock<std::sync::Mutex<std::collections::HashSet<String>>> =
-    std::sync::LazyLock::new(|| std::sync::Mutex::new(std::collections::HashSet::new()));
-
-/// Разослать отложенные `__kaminPull()` — один вызов на вью за тик.
-pub(crate) fn flush_pending_pulls() {
-    let ids: Vec<String> = match PULL_PENDING.lock() {
-        Ok(mut set) => set.drain().collect(),
-        Err(_) => return,
-    };
-    for id in ids {
-        if browsers::exists(&id) {
-            diag_why::tick("pull/dispatched");
-            diag_outbox::dispatched(&id);
-            browsers::execute_script(&id, "window.__kaminPull()");
-        }
-    }
+    diag_outbox::marked(id);
+    pull::request(id);
 }
 
 /// Шаг назад по истории вью.
@@ -374,17 +284,8 @@ pub fn open(id: &str, url: &str, width: i32, height: i32, scale: f32) {
     browsers::open(id, url, width, height, scale);
 }
 
-#[cfg(test)]
-#[path = "pump_wake_tests.rs"]
-mod pump_wake_tests;
-
-/// Готовность подтверждается текущим документом и первым кадром, а не HTML.
-pub(crate) fn ready(id: &str) -> bool {
-    browsers::ready(id)
-}
-pub(crate) fn failed(id: &str) -> bool {
-    browsers::exhausted(id)
-}
+pub(crate) use browsers::panel_load;
+pub(crate) use runtime::PanelLoad;
 pub(crate) fn document_ready(id: &str, incarnation: u64, document: u64) -> bool {
     let accepted = browsers::document_ready(id, incarnation, document);
     if accepted {
@@ -396,9 +297,9 @@ pub(crate) fn dispose(id: &str) {
     browsers::dispose(id);
 }
 
-pub(crate) use browsers::dispose_owner;
 #[cfg(test)]
 pub(crate) use visibility::notify_view_state;
+pub(crate) use {browsers::dispose_owner, handoff::dispose_then};
 
 /// Завершение обратного RPC относится только к тому же владельцу и документу.
 pub(crate) use browser_actions::reverse_complete;

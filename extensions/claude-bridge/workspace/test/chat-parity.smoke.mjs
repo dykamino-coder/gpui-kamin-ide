@@ -235,12 +235,18 @@ test('IDE chat and browser share assistant surfaces, gutters and telemetry-spann
     metrics.toolHover = await toolBackground(true)
     assert.notEqual(metrics.toolHover, resting)
     measurements.push({ name, metrics })
-    // Expansion must still expose each original call and result.
-    await page.locator('.tool-group-header').click()
-    await page.locator('.tool-group-header[aria-expanded="true"]').waitFor()
+    // Opening the steps reveals their calls. The very first click must
+    // collapse the group, and a second click restores every original result.
+    assert.equal(await header.getAttribute('aria-expanded'), 'true')
+    await header.click()
+    await page.locator('.tool-group-header[aria-expanded="false"]').waitFor({ timeout: 3000 })
+    assert.equal(await page.locator('.tool-group-body').count(), 0)
+    await header.click()
+    await page.locator('.tool-group-header[aria-expanded="true"]').waitFor({ timeout: 3000 })
     assert.deepEqual(await page.locator('.tool-group-body .tool-name').allTextContents(), ['ToolSearch', 'Bash', 'Read'])
     assert.equal(await page.locator('.tool-group-body .tool-result-inline').count(), 3)
-    await page.locator('.tool-group-header').first().click()
+    await header.click()
+    await page.locator('.tool-group-header[aria-expanded="false"]').waitFor({ timeout: 3000 })
     await toolBackground(false)
     assert.equal(await page.locator('[data-workspace-draft="unsaved"], [data-workspace-draft="conflict"]').count(), 0)
     if (process.env.BRIDGEWEB_ACC_CONTAINER) {
@@ -250,7 +256,7 @@ test('IDE chat and browser share assistant surfaces, gutters and telemetry-spann
   }
   await ide.getByRole('button', { name: 'Attach files or folder' }).click()
   await ide.getByRole('menuitem', { name: 'Folder', exact: true }).click()
-  await ide.locator('.attachment-item[data-tooltip="C:\\\\Projects\\\\Native folder"] .fa-folder').waitFor({ timeout: 3000 })
+  await ide.locator('.attachment-item[data-tooltip="Native folder"] .fa-folder').waitFor({ timeout: 3000 })
   const folder = await mkdtemp(join(tmpdir(), 'composer-drop-'))
   t.after(() => rm(folder, { recursive: true, force: true }))
   const file = join(folder, 'drop proof.txt'), bytes = Buffer.from('drag proof\0✓')

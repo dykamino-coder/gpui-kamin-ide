@@ -1,7 +1,10 @@
 //! Реестр экземпляров CEF. Вызовы CEF всегда вне блокировки автомата.
+mod recovery;
+
 pub(crate) use super::browser_size::{nudge, resize, resize_pending, scale_of, wanted_size};
-use super::runtime::{Phase, Runtime};
+use super::runtime::Runtime;
 use cef::*;
+pub(super) use recovery::{Failure, failed, watchdog};
 use std::sync::{LazyLock, Mutex};
 use std::time::Instant;
 static RUNTIME: LazyLock<Mutex<Runtime<Browser>>> =
@@ -72,21 +75,8 @@ pub(super) fn accelerated(id: &str) -> bool {
         .get(id)
         .is_some_and(|e| e.accelerated)
 }
-pub(super) fn exhausted(id: &str) -> bool {
-    RUNTIME
-        .lock()
-        .unwrap()
-        .entries
-        .get(id)
-        .is_some_and(|e| e.phase == Phase::Failed)
-}
-pub(super) fn ready(id: &str) -> bool {
-    RUNTIME
-        .lock()
-        .unwrap()
-        .entries
-        .get(id)
-        .is_some_and(|e| e.phase == Phase::Ready)
+pub(crate) fn panel_load(id: &str) -> super::PanelLoad {
+    RUNTIME.lock().unwrap().panel_load(id)
 }
 pub(super) fn proof(id: &str, token: u64, js: bool, frame: bool) {
     RUNTIME
@@ -100,43 +90,6 @@ pub(super) fn changed(id: &str) -> bool {
         .lock()
         .unwrap()
         .changed(id, revision, Instant::now())
-}
-pub(super) fn failed(id: &str, token: u64) {
-    let browser = {
-        let mut r = RUNTIME.lock().unwrap();
-        if !r.current(id, token) {
-            return;
-        }
-        let browser = r.failure(id, token, Instant::now());
-        forget_rendering(id);
-        browser
-    };
-    close_handle(browser);
-    super::repaint_requested();
-}
-pub(super) fn watchdog() {
-    super::handoff::watchdog();
-    let overdue = RUNTIME.lock().unwrap().overdue(Instant::now());
-    for (id, token) in overdue {
-        failed(&id, token);
-    }
-    if RUNTIME
-        .lock()
-        .unwrap()
-        .entries
-        .values()
-        .any(|e| e.phase == Phase::Retry && e.retry_due(Instant::now()))
-    {
-        super::repaint_requested();
-    }
-    for id in ids() {
-        if accelerated(&id)
-            && super::blank_probe::is_blank(&id)
-            && let Some(token) = token(&id)
-        {
-            failed(&id, token);
-        }
-    }
 }
 pub(crate) use super::browser_actions::{
     execute_script, go_back, go_forward, navigate, open_devtools, reload,
@@ -226,7 +179,7 @@ pub(crate) fn open(id: &str, url: &str, width: i32, height: i32, scale: f32) {
     );
     if ok != 1 {
         eprintln!("[cef] заказ браузера вью {id} отклонён");
-        failed(id, incarnation);
+        failed(id, incarnation, Failure::Creation);
     }
 }
 
@@ -274,6 +227,8 @@ fn forget_rendering(id: &str) {
     super::frames::forget_view(id);
     super::popup::forget_view(id);
     super::cursors::forget_view(id);
+    super::ime::forget_view(id);
+    super::pointer::forget(id);
     super::blank_probe::forget_view(id);
 }
 fn forget_instance(id: &str) {
@@ -312,10 +267,9 @@ fn close_now(id: &str) {
     close_handle(browser);
 }
 pub(crate) fn dispose(id: &str) {
-    let id = id.to_string();
-    super::handoff::before(&id.clone(), move || dispose_now(&id));
+    super::handoff::dispose_then(id, || {});
 }
-fn dispose_now(id: &str) {
+pub(super) fn dispose_now(id: &str) {
     crate::host::webview_page::closing(id);
     let browser = {
         let mut r = RUNTIME.lock().unwrap();

@@ -1,6 +1,6 @@
 import type { JsonlEntryData } from '../types/jsonl'
 import { contentWithThinkingDuration } from '../components/jsonl-viewer/thinking-duration'
-import * as parts from '@kamin/bridge-client/session/assistant-parts'
+import * as parts from '@kamin/bridge-client/transcript'
 
 // A CLI message is persisted as one UUID-bearing row per content block. The
 // client library joins them (the same assembler answers BridgeSession.ask());

@@ -1,5 +1,7 @@
+import { githubReleaseBase } from '@kamin/bridge-contracts/download-mirror'
+import { DownloadMirrors } from './DownloadMirrors'
 import { useEffect } from 'preact/hooks'
-import { signal } from '@preact/signals'
+import { useSignal } from '@preact/signals'
 import { api } from '../../services/api-client'
 import type { ProxySettings } from '../../services/api-client'
 import { Card } from '../shared'
@@ -8,112 +10,99 @@ import type { ServerConfig } from '../../types'
 import styles from './CompactConfig.module.css'
 import { CaCertificateField } from './CaCertificateField'
 import { copiedUrl, copyUrl } from './copy-url'
-
-const config = signal<ServerConfig | null>(null)
-
-// Editable settings form state
-const settingsForm = signal<ProxySettings | null>(null)
-const savedSettings = signal<ProxySettings | null>(null) // snapshot from server
-const saving = signal(false)
-const saved = signal(false)
+import { changedSettings, hasConflict, networkChanged } from './settings-edit'
 
 export function CompactConfig() {
+  const config = useSignal<ServerConfig | null>(null)
+  const settingsForm = useSignal<ProxySettings | null>(null)
+  const savedSettings = useSignal<ProxySettings | null>(null)
+  const saving = useSignal(false)
+  const saved = useSignal(false)
+  const error = useSignal('')
+  const restart = useSignal(false)
+
   useEffect(() => {
-    api
-      .getConfig()
-      .then((c) => {
-        config.value = c
+    Promise.all([api.getConfig(), api.getProxySettings()])
+      .then(([server, settings]) => {
+        config.value = server
+        settingsForm.value = savedSettings.value = settings
       })
-      .catch(() => {})
-    api
-      .getProxySettings()
-      .then((ps) => {
-        settingsForm.value = ps
-        savedSettings.value = { ...ps }
+      .catch(() => {
+        error.value = 'Could not load settings. Reload this page to try again.'
       })
-      .catch(() => {})
   }, [])
 
   const c = config.value
   const form = settingsForm.value
-  if (!c) return null
+  if (!c)
+    return error.value ? (
+      <p role="alert" class={styles.certError}>
+        {error.value}
+      </p>
+    ) : null
 
   const host = typeof window !== 'undefined' ? window.location.host : `${c.host}:${c.port}`
-  const proto = typeof window !== 'undefined' ? window.location.protocol : 'http:'
 
+  const changed = form && savedSettings.value ? changedSettings(savedSettings.value, form) : {}
   function updateForm(patch: Partial<ProxySettings>) {
     if (!settingsForm.value) return
+    saved.value = false
     settingsForm.value = { ...settingsForm.value, ...patch }
   }
 
-  function isDirty(key: keyof ProxySettings): boolean {
-    if (!form || !savedSettings.value) return false
-    return form[key] !== savedSettings.value[key]
-  }
-
   function fieldClass(base: string, key: keyof ProxySettings): string {
-    return isDirty(key) ? `${base} ${styles.dirty}` : base
+    return key in changed ? `${base} ${styles.dirty}` : base
   }
 
-  async function handleReset() {
+  async function save(reset = false) {
+    const base = savedSettings.value
+    if (!form || !base || saving.value) return
+    if (!reset && 'githubReleasesMirror' in changed) {
+      try {
+        changed.githubReleasesMirror = githubReleaseBase(changed.githubReleasesMirror)
+      } catch (e) {
+        saved.value = false
+        error.value = (e as Error).message
+        return
+      }
+    }
     saving.value = true
+    saved.value = false
+    error.value = ''
     try {
-      const result = await api.resetProxySettings()
-      settingsForm.value = result
-      savedSettings.value = { ...result }
+      const current = await api.getProxySettings()
+      if (hasConflict(base, current, reset ? null : changed)) {
+        error.value = 'Settings changed in another session. Reload this page and review the new values before saving.'
+        return
+      }
+      const result = reset ? await api.resetProxySettings() : await api.updateProxySettings(changed)
+      if (networkChanged(current, result)) restart.value = true
+      settingsForm.value = savedSettings.value = result
+      saved.value = true
       api
         .getConfig()
-        .then((c) => {
-          config.value = c
+        .then((value) => {
+          config.value = value
         })
         .catch(() => {})
       api
         .getStatus()
-        .then((s) => {
-          serverStatus.value = s as any
+        .then((value) => {
+          serverStatus.value = value
         })
         .catch(() => {})
-      saved.value = true
-      setTimeout(() => {
-        saved.value = false
-      }, 2000)
-    } catch {}
-    saving.value = false
-  }
-
-  async function handleSave() {
-    if (!settingsForm.value) return
-    saving.value = true
-    try {
-      const result = await api.updateProxySettings(settingsForm.value)
-      settingsForm.value = result
-      savedSettings.value = { ...result }
-      // Refresh config & status displays
-      api
-        .getConfig()
-        .then((c) => {
-          config.value = c
-        })
-        .catch(() => {})
-      api
-        .getStatus()
-        .then((s) => {
-          serverStatus.value = s as any
-        })
-        .catch(() => {})
-      saved.value = true
-      setTimeout(() => {
-        saved.value = false
-      }, 2000)
-    } catch {}
-    saving.value = false
+    } catch {
+      error.value = reset
+        ? 'Could not confirm the reset. Reload and check the current settings.'
+        : 'Could not confirm the save. Check your connection and reload to verify the settings.'
+    } finally {
+      saving.value = false
+    }
   }
 
   return (
     <div class={styles.grid}>
-      {/* Left column — Server + Base URLs */}
       <div class={styles.leftCol}>
-        {/* Server Info — read-only */}
         <Card className={styles.section}>
           <h4 class={styles.sectionTitle}>
             <i class="fa-solid fa-gear" /> Server
@@ -131,92 +120,109 @@ export function CompactConfig() {
         </Card>
       </div>
 
-      {/* Right column — Editable Settings */}
       {form && (
         <Card className={styles.section}>
           <h4 class={styles.sectionTitle}>
             <i class="fa-solid fa-sliders" /> Settings
           </h4>
-          <div class={styles.settingsGrid}>
-            <div class={styles.settingsField}>
-              <label class={styles.settingsLabel}>Log Level</label>
-              <select
-                class={fieldClass(styles.settingsSelect, 'logLevel')}
-                value={form.logLevel}
-                onChange={(e) => updateForm({ logLevel: (e.target as HTMLSelectElement).value })}
-              >
-                <option value="error">error</option>
-                <option value="warn">warn</option>
-                <option value="info">info</option>
-                <option value="debug">debug</option>
-                <option value="verbose">verbose</option>
-              </select>
+          <fieldset class={styles.editable} disabled={saving.value}>
+            <div class={styles.settingsGrid}>
+              <div class={styles.settingsField}>
+                <label class={styles.settingsLabel}>Log Level</label>
+                <select
+                  class={fieldClass(styles.settingsSelect, 'logLevel')}
+                  value={form.logLevel}
+                  onChange={(e) => updateForm({ logLevel: (e.target as HTMLSelectElement).value })}
+                >
+                  <option value="error">error</option>
+                  <option value="warn">warn</option>
+                  <option value="info">info</option>
+                  <option value="debug">debug</option>
+                  <option value="verbose">verbose</option>
+                </select>
+              </div>
+              <div class={styles.settingsField}>
+                <label class={styles.settingsLabel}>DB Max Requests</label>
+                <input
+                  class={fieldClass(styles.settingsInput, 'maxRequests')}
+                  type="number"
+                  min="100"
+                  step="100"
+                  value={form.maxRequests}
+                  onInput={(e) => updateForm({ maxRequests: parseInt((e.target as HTMLInputElement).value) || 1000 })}
+                />
+              </div>
             </div>
-            <div class={styles.settingsField}>
-              <label class={styles.settingsLabel}>DB Max Requests</label>
-              <input
-                class={fieldClass(styles.settingsInput, 'maxRequests')}
-                type="number"
-                min="100"
-                step="100"
-                value={form.maxRequests}
-                onInput={(e) => updateForm({ maxRequests: parseInt((e.target as HTMLInputElement).value) || 1000 })}
-              />
-            </div>
-          </div>
 
-          {/* Network / Proxy */}
-          <h4 class={`${styles.sectionTitle} ${styles.subTitle}`}>
-            <i class="fa-solid fa-shield-halved" /> Network / Proxy
-          </h4>
-          <div class={styles.proxyForm}>
-            <div class={styles.proxyField}>
-              <label class={styles.proxyLabel}>HTTP Proxy</label>
-              <input
-                class={fieldClass(styles.proxyInput, 'httpProxy')}
-                type="text"
-                placeholder="http://proxy:8080"
-                value={form.httpProxy || ''}
-                onInput={(e) => updateForm({ httpProxy: (e.target as HTMLInputElement).value || null })}
-              />
-            </div>
-            <div class={styles.proxyField}>
-              <label class={styles.proxyLabel}>HTTPS Proxy</label>
-              <input
-                class={fieldClass(styles.proxyInput, 'httpsProxy')}
-                type="text"
-                placeholder="http://proxy:8080"
-                value={form.httpsProxy || ''}
-                onInput={(e) => updateForm({ httpsProxy: (e.target as HTMLInputElement).value || null })}
-              />
-            </div>
-            <div class={styles.proxyField}>
-              <label class={styles.proxyLabel}>NO_PROXY</label>
-              <input
-                class={fieldClass(styles.proxyInput, 'noProxy')}
-                type="text"
-                placeholder="127.0.0.1,localhost,::1"
-                value={form.noProxy || ''}
-                onInput={(e) => updateForm({ noProxy: (e.target as HTMLInputElement).value || null })}
-              />
-            </div>
-            <CaCertificateField
-              caCert={form.caCert}
-              onStored={(result) => {
-                settingsForm.value = { ...settingsForm.value!, ...result }
-                savedSettings.value = { ...settingsForm.value! }
-                saved.value = true
-                setTimeout(() => {
+            {/* Network / Proxy */}
+            <h4 class={`${styles.sectionTitle} ${styles.subTitle}`}>
+              <i class="fa-solid fa-shield-halved" /> Network / Proxy
+            </h4>
+            <div class={styles.proxyForm}>
+              <div class={styles.proxyField}>
+                <label class={styles.proxyLabel}>HTTP Proxy</label>
+                <input
+                  class={fieldClass(styles.proxyInput, 'httpProxy')}
+                  type="text"
+                  placeholder="http://proxy:8080"
+                  value={form.httpProxy || ''}
+                  onInput={(e) => updateForm({ httpProxy: (e.target as HTMLInputElement).value || null })}
+                />
+              </div>
+              <div class={styles.proxyField}>
+                <label class={styles.proxyLabel}>HTTPS Proxy</label>
+                <input
+                  class={fieldClass(styles.proxyInput, 'httpsProxy')}
+                  type="text"
+                  placeholder="http://proxy:8080"
+                  value={form.httpsProxy || ''}
+                  onInput={(e) => updateForm({ httpsProxy: (e.target as HTMLInputElement).value || null })}
+                />
+              </div>
+              <div class={styles.proxyField}>
+                <label class={styles.proxyLabel}>NO_PROXY</label>
+                <input
+                  class={fieldClass(styles.proxyInput, 'noProxy')}
+                  type="text"
+                  placeholder="127.0.0.1,localhost,::1"
+                  value={form.noProxy || ''}
+                  onInput={(e) => updateForm({ noProxy: (e.target as HTMLInputElement).value || null })}
+                />
+              </div>
+              <CaCertificateField
+                caCert={form.caCert}
+                onStored={(result) => {
+                  const caCert = result.caCert
+                  settingsForm.value = { ...settingsForm.value!, caCert }
+                  savedSettings.value = { ...savedSettings.value!, caCert }
+                  restart.value = true
                   saved.value = false
-                }, 2000)
-              }}
-              onClear={() => updateForm({ caCert: null })}
+                }}
+                onClear={() => updateForm({ caCert: null })}
+              />
+            </div>
+            <DownloadMirrors
+              value={form.githubReleasesMirror}
+              dirty={'githubReleasesMirror' in changed}
+              onChange={(githubReleasesMirror) => updateForm({ githubReleasesMirror })}
             />
-          </div>
-
-          {/* Save button */}
+          </fieldset>
+          <p role="status" class={restart.value ? styles.restartNotice : styles.proxyHint}>
+            {restart.value ? 'Network settings saved. ' : ''}
+            Running sessions can keep their previous proxy. Restart Bridge to apply proxy changes to everyone. This
+            interrupts active sessions.
+          </p>
+          {error.value && (
+            <p class={styles.certError} role="alert">
+              {error.value}
+            </p>
+          )}
           <div class={styles.proxyActions}>
-            <button class={styles.proxySaveBtn} disabled={saving.value} onClick={handleSave}>
+            <button
+              class={styles.proxySaveBtn}
+              disabled={saving.value || !Object.keys(changed).length}
+              onClick={() => save()}
+            >
               {saving.value ? (
                 <>
                   <i class="fa-solid fa-spinner fa-spin" /> Saving...
@@ -231,8 +237,7 @@ export function CompactConfig() {
                 </>
               )}
             </button>
-            <span class={styles.proxyHint}>Changes apply to new requests immediately</span>
-            <button class={styles.resetBtn} disabled={saving.value} onClick={handleReset}>
+            <button class={styles.resetBtn} disabled={saving.value} onClick={() => save(true)}>
               <i class="fa-solid fa-rotate-left" /> Reset to Defaults
             </button>
           </div>

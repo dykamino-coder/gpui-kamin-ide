@@ -295,3 +295,6 @@ fn a_host_without_the_batch_method_gets_the_same_frames_one_per_request() {
 
 #[path = "webview_inbound_admission_tests.rs"]
 mod admission_tests;
+
+#[path = "webview_inbound_wake_tests.rs"]
+mod wake_tests;

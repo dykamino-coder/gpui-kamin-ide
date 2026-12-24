@@ -1,5 +1,5 @@
 import type { JSX } from 'preact'
-import { CardTabBar } from '../../right-panel/CardTabBar'
+import { SectionTabs } from '../shared/SectionTabs'
 import styles from './PluginsTabs.module.css'
 
 type Tab = 'active' | 'anthropic' | 'personal'
@@ -14,7 +14,7 @@ interface Props {
 export function PluginsTabs({ activeTab, onTabChange, searchValue, onSearchChange }: Props): JSX.Element {
   return (
     <div class={styles.tabs}>
-      <CardTabBar
+      <SectionTabs label="Plugin views"
         tabs={[
           { id: 'active', label: 'Active', icon: 'fa-plug' },
           { id: 'anthropic', label: 'By Anthropic', icon: 'fa-star' },
@@ -28,7 +28,8 @@ export function PluginsTabs({ activeTab, onTabChange, searchValue, onSearchChang
         <input
           type="text"
           class={styles.search}
-          placeholder="Search"
+          placeholder="Search plugins…"
+          aria-label="Search plugins"
           value={searchValue}
           onInput={(e) => onSearchChange((e.target as HTMLInputElement).value)}
         />

@@ -1,37 +1,7 @@
 // Transcript frames of a tab: entries, status, pages, agents, downloads and live streams.
 import { historyPage, historyStatus } from '../session/history.js'
-import { cacheReorderIfNeeded } from '../session/jsonl-cache-order.js'
 import type { ReadyHandlerCtx, ServerFrame } from './server-frame-types.js'
 import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
-
-
-const JSONL_CACHE_MAX = 20_000
-/** Trim in blocks so the cost is amortised: once the cap is reached EVERY
- *  arriving batch would otherwise re-trim. */
-const JSONL_CACHE_SLACK = 1_000
-
-/** Drop the oldest entries BY FILE ORDER (`_ord`), not by arrival order.
- *
- *  This used to be `splice(0, over)` — drop from the front — which was correct
- *  only while arrival order matched file order. The replay now sends the CURRENT
- *  dialog first (newest turns first, so the chat paints where the user is
- *  looking), which puts the freshest entries at the FRONT: dropping from there
- *  would evict exactly the conversation in view, and the next renderer reload
- *  would replay old history with today's turns missing. */
-export function trimJsonlCache(cached: { _ord?: number; _pos?: number }[]): void {
-  const over = cached.length - JSONL_CACHE_MAX
-  if (over < JSONL_CACHE_SLACK) return
-  const order = cacheReorderIfNeeded(cached)
-  if (!order) {
-    cached.splice(0, over)
-    return
-  }
-  const drop = new Uint8Array(cached.length)
-  for (let i = 0; i < over; i++) drop[order[i]!] = 1
-  let kept = 0
-  for (let i = 0; i < cached.length; i++) if (!drop[i]) cached[kept++] = cached[i]!
-  cached.length = kept
-}
 
 /** Handles a transcript or live-stream frame; false when the frame is not one. */
 export function transcriptFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean {
@@ -75,17 +45,19 @@ export function transcriptFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean
       break
     }
 
+    case 'jsonl:display': {
+      // Screen only. Never append this to the journal, replay cache or the live model stream.
+      const { messageId, displayContent } = msg as { messageId?: unknown; displayContent?: unknown }
+      if (typeof messageId === 'string' && messageId && typeof displayContent === 'string' && !ctx.isRendererMuted?.())
+        emitPageEvent(ctx.window.webContents, 'jsonl-display', ctx.tabId, messageId, displayContent)
+      break
+    }
+
     case 'jsonl:entries': {
       const entries = (msg as any).entries as any[]
-      // Cache entries for replay after renderer reload. Capped — long
-      // sessions accumulate tens of thousands of records; without a ceiling
-      // the main process holds them all in RAM forever and each renderer
-      // reload replays the full backlog over IPC. 20000 covers the longest
-      // realistic single-session conversation while keeping the cache
-      // <50MB on assistant-heavy streams.
+      // Cached for a renderer reload, within the limits of chat-history-memory.ts.
       ctx.pushJsonlCache(entries, (msg as any).replay === true)
       ctx.streams?.reconcile(entries)
-      trimJsonlCache(ctx.getCachedJsonl())
       ctx.batcher.queueMain(entries)
       break
     }

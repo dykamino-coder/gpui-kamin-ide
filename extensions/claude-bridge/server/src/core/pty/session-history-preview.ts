@@ -9,6 +9,7 @@
 import type WS from 'ws'
 import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import { JsonlWatcher } from './jsonl-watcher'
+import type { TranscriptReader } from './transcript-reader'
 import { sendToClient, socketWritable, trySendToClient } from './session-io'
 import { transcriptFrames } from './session-jsonl-wiring'
 import type { SessionConfig } from '../types/pty'
@@ -18,6 +19,8 @@ type History = NonNullable<SessionConfig['history']>
 export interface HistoryPreview {
   /** Settles when the history page is out (or there is none); never rejects. */
   done: Promise<void>
+  /** Reads further pages of the shown transcript, also after `stop`. */
+  reader?: TranscriptReader
   /** The history the session's watcher continues from, once `done`. */
   continuation(): History | undefined
   stop(): void
@@ -29,8 +32,11 @@ export function previewHistory(options: {
   sessionId: string
   engine: AgentEngineId | undefined
   conversation: boolean
+  settingsDir?: string
   transcript: string | null
   history: History | undefined
+  /** No session's watcher follows soon: send the segment index too. */
+  index?: boolean
 }): HistoryPreview {
   const { ws, sessionId, transcript } = options
   let settle!: () => void
@@ -39,7 +45,7 @@ export function previewHistory(options: {
     settle()
     return { done, continuation: () => undefined, stop: () => {} }
   }
-  const frames = transcriptFrames(options.engine, options.conversation, sessionId)
+  const frames = transcriptFrames(options.engine, options.conversation, sessionId, options.settingsDir)
   let finished = false
   const finish = () => {
     if (finished) return
@@ -54,7 +60,9 @@ export function previewHistory(options: {
     (status) => {
       if (finished) return
       sendToClient(ws, { type: 'jsonl:status', ...status })
-      if (status.replayComplete) finish()
+      // An empty transcript (no fileHead) has no index to wait for.
+      if (status.segmentIndex || (status.replayComplete && !(options.index && status.fileHead))) finish()
+      else if (status.replayComplete) settle()
     },
     undefined,
     undefined,
@@ -68,6 +76,7 @@ export function previewHistory(options: {
   watcher.start(transcript)
   return {
     done,
+    reader: watcher,
     continuation: () => continueFrom(watcher.historyEnd()),
     stop: finish,
   }

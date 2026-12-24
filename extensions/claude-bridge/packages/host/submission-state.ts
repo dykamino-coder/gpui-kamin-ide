@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import type { SubmissionUpdate } from '@kamin/bridge-submissions'
-import { MAX_CLAIM_ROWS, MAX_CLAIM_TABS } from '@kamin/bridge-client/session/transcript-claims'
+import { MAX_CLAIM_ROWS, MAX_CLAIM_TABS } from '@kamin/bridge-client/transcript'
 import { workspaceScope } from './workspace-credentials.js'
 
 export interface DurableSubmission {

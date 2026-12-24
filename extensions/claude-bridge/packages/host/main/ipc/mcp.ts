@@ -5,6 +5,7 @@ import { listMcpRegistry } from '../mcp/registry'
 import { canonicalResource } from '../mcp/oauth-resource'
 
 export interface McpIpcContext {
+  config: () => { serverUrl?: string; token?: string } | null | undefined
   getMcpServerManager: () => McpServerManager | null
   openUrlInBrowser: (url: string) => Promise<void>
 }
@@ -31,7 +32,17 @@ export function registerMcpIPC(ctx: McpIpcContext): void {
     if (!manager) return null
     if (config.type === 'stdio' && config.command === 'kamin:github-mcp-server') {
       const { installGitHubMcp } = await import('../mcp/github-preset')
-      const command = await installGitHubMcp()
+      const { readGitHubMirror } = await import('../mcp/download-mirrors')
+      const { serverUrl, token } = ctx.config() ?? {}
+      const checkConnection = () => {
+        const current = ctx.config()
+        if (serverUrl !== current?.serverUrl || token !== current?.token)
+          throw new Error('Bridge connection changed. Please retry.')
+      }
+      const mirror = await readGitHubMirror(serverUrl, token)
+      checkConnection()
+      const command = await installGitHubMcp(config.env, mirror)
+      checkConnection()
       if (manager !== mgr()) throw new Error('Connector manager restarted. Please retry.')
       return manager.addInstalledPreset({ ...config, command })
     }
