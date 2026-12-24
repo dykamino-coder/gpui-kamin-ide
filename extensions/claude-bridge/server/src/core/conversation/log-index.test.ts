@@ -73,6 +73,9 @@ describe('index of a unified log', () => {
     const native = path.join(dir, 'native', 'n.jsonl')
     fs.mkdirSync(path.dirname(native))
     fs.writeFileSync(native, lines([row('r1'), row('a', ''), row('b', '')]))
+    // Every look at the clock finds the turn used up, on a machine of any speed.
+    let clock = 0
+    const now = vi.spyOn(performance, 'now').mockImplementation(() => (clock += 100))
     const log = UnifiedLog.of(file)
     const pump = new SegmentPump({ dir: path.dirname(native), log, from: { file: native, pos: 0 }, since: 0 })
     expect([log.ready, log.ready]).toEqual([false, false])
@@ -86,6 +89,7 @@ describe('index of a unified log', () => {
       await new Promise((resolve) => setImmediate(resolve))
     }
     expect(turns).toBeGreaterThan(1)
+    now.mockRestore()
     await vi.waitFor(() => expect(uuids().slice(-3)).toEqual([marker.uuid, 'a', 'b']))
     pump.stop()
     expect(uuids()).toHaveLength(LONG + 3)
