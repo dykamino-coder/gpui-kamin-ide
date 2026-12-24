@@ -40,6 +40,7 @@ import {
 } from './handoff'
 import { registeredTimers } from '../utils/registered-timers'
 import { copyBoundedSync } from '../utils/bounded-copy'
+import { LongWork } from '../utils/long-work'
 
 const { clearTimeout, setTimeout } = registeredTimers('core.engine.transcript-digest')
 export const DIGEST_SUFFIX = '.idx'
@@ -134,7 +135,6 @@ const timers = new Map<string, NodeJS.Timeout>()
 
 export const sidecarOf = (file: string) => file + DIGEST_SUFFIX
 const hashOf = (b: Buffer) => createHash('sha1').update(b).digest('hex').slice(0, 20)
-const yieldLoop = () => new Promise<void>((resolve) => setImmediate(resolve))
 
 function fresh(file: string, budget: number): Digest {
   return {
@@ -182,13 +182,10 @@ async function readSidecar(file: string): Promise<{ recs: Array<Rec | Raw>; ends
   const recs: Array<Rec | Raw> = []
   const ends: number[] = []
   let pos = 0
-  let yieldAt = READ_CHUNK
+  const work = new LongWork()
   for (let nl = buf.indexOf(10); nl !== -1; nl = buf.indexOf(10, pos)) {
-    // A long conversation's sidecar is megabytes: parse it in slices.
-    if (pos >= yieldAt) {
-      yieldAt += READ_CHUNK
-      await yieldLoop()
-    }
+    // A long conversation's sidecar is megabytes.
+    if (work.over()) await work.pause()
     if (buf.subarray(pos, pos + CHECKPOINT_PREFIX.length).equals(CHECKPOINT_PREFIX)) {
       recs.push({ k: 'zraw', raw: buf.subarray(pos, nl) })
       ends.push(nl + 1)
@@ -349,6 +346,7 @@ function feed(d: Digest, raw: Buffer, start: number, out: Rec[]): void {
  *  appending records (a checkpoint every CHECKPOINT_BYTES). */
 async function catchUp(d: Digest, fh: fsp.FileHandle, size: number): Promise<void> {
   const buf = Buffer.allocUnsafe(READ_CHUNK)
+  const work = new LongWork()
   let carry: Buffer[] = []
   let carryStart = d.end
   let pos = d.end
@@ -381,10 +379,10 @@ async function catchUp(d: Digest, fh: fsp.FileHandle, size: number): Promise<voi
       carry = []
       from = nl + 1
       carryStart = pos + from
+      if (work.over()) await work.pause()
     }
     if (from < bytesRead) carry.push(Buffer.from(buf.subarray(from, bytesRead)))
     pos += bytesRead
-    await yieldLoop()
   }
   await flush()
 }
