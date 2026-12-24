@@ -74,10 +74,10 @@ impl RootView {
                             sticky: false,
                         }));
                 } else if self.update_progress.is_none()
-                    && let Some((_, url)) = self.update_available.clone()
+                    && let Some(info) = self.update_available.clone()
                 {
                     self.update_progress = Some((0, None));
-                    crate::updater::install(url, self.tx.clone());
+                    crate::updater::install(info, self.tx.clone());
                 }
             }
             ShellEvent::Cz(CzEvent::UpdateProgress(done, total)) => {
@@ -106,6 +106,7 @@ impl RootView {
                 crate::theme_sync::set_contrib_syntax(None);
                 let _ = std::fs::remove_file(crate::theme_sync::theme_cache_path());
                 self.contrib_theme_id = None;
+                self.contrib_theme_asked = None;
                 self.theme_choice = choice;
                 self.theme = match choice {
                     "light" => kamin_theme::ThemeKind::Light,
@@ -122,25 +123,10 @@ impl RootView {
                 }));
             }
             ShellEvent::Cz(CzEvent::SetContributedTheme(id, path, dark_ui)) => {
-                let base = if dark_ui {
-                    kamin_theme::ThemeKind::Dark
-                } else {
-                    kamin_theme::ThemeKind::Light
-                };
-                if crate::theme_sync::apply_contributed(&path, dark_ui, cx) {
-                    self.theme = base;
-                    self.rebake_welcome_glow();
-                    crate::ui::webview_theme::push_live();
-                    // Persist как kamin.contributedThemeId оригинала; dark_ui
-                    // нужен буту из кэша (kind до чтения самой темы)
-                    crate::layout_store::save_patch(serde_json::json!({
-                        "contributedThemeId": &id,
-                        "contributedThemeDarkUi": dark_ui,
-                    }));
-                    self.contrib_theme_id = Some(id);
-                } else {
-                    self.push_syslog("error", "theme", &format!("failed to load {path}"));
-                }
+                self.request_contributed_theme(id, path, dark_ui);
+            }
+            ShellEvent::Cz(CzEvent::ThemeRead(id, dark_ui, theme)) => {
+                self.apply_read_theme(id, dark_ui, theme, cx);
             }
             ShellEvent::RunCommand(id) => {
                 self.palette_open = false;

@@ -176,6 +176,15 @@ export function needsLinearRegex(pattern: string): boolean {
   return false
 }
 
+/** Longest line, in characters, that `pattern` may be tested on here. A backtracking
+ * engine starts at every character and splits the line between the open repetitions:
+ * `a.*b.*c` takes seconds on 4096 characters. ripgrep is linear on any line. */
+export function longestTestedLine(pattern: string): number {
+  const bare = pattern.replace(/\\./gu, 'x').replace(/\[[^\]]*\]/gu, 'x')
+  const open = bare.match(/[*+]|\{\d+,\}|\{\d*,?\d{3,}\}/gu)?.length ?? 0
+  return [Infinity, 16384, 1024][open] ?? 256
+}
+
 /** A RegExp testing one line (without its `\n`), or null outside the subset. */
 export function lineMatcher(pattern: string, caseInsensitive: boolean): RegExp | null {
   const src = translateRustRegex(pattern)

@@ -1,6 +1,7 @@
 import { useEffect } from 'preact/hooks'
 import type { Terminal } from '@xterm/xterm'
 import type { FitAddon } from '@xterm/addon-fit'
+import { consoleWhole } from '../signals/terminal-cold'
 import { useBridge } from './useBridge'
 
 interface UseTerminalResizeArgs {
@@ -56,17 +57,16 @@ export function useTerminalResize({
       }
     }, 5000)
 
-    // Redraw nudges. A resumed / attached session does NOT replay raw PTY output
-    // (only JSONL replays), so a freshly-mounted terminal stays blank until the
-    // CLI next paints — e.g. opening the Bridge Console on an idle session, or a
-    // pinned console surviving a reconnect. Jiggle the PTY size (cols-1 → cols)
+    // Redraw nudges for a server that cannot give a page the console it lacks
+    // (no `consoleReplay`): a freshly-mounted terminal stays blank there until the
+    // CLI next paints. Jiggle the PTY size (cols-1 → cols)
     // to force a SIGWINCH; the CLI repaints its CURRENT screen into our terminal.
     // Same-size resizes are a server-side no-op, so the size must actually change.
     // A few spaced attempts so at least one lands AFTER the session connects
     // (the terminal often mounts while the tab is still "connecting").
     const nudge = (): void => {
       const terminal = terminalRef.current
-      if (!terminal || !isVisible() || terminal.cols <= 2) return
+      if (consoleWhole(tabId) || !terminal || !isVisible() || terminal.cols <= 2) return
       const { cols, rows } = terminal
       bridge.resize(tabId, cols - 1, rows)
       setTimeout(() => bridge.resize(tabId, cols, rows), 150)

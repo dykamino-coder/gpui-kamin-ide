@@ -81,7 +81,7 @@ impl RootView {
                     .into_any_element(),
             );
         };
-        let grid_el = crate::state::term_grid::term_grid(t, p, cx);
+        let grid_el = crate::state::term_grid::term_grid(self, t, p, cx);
         let panel_w = crate::probe::registry::bounds_of("terminal")
             .map(|[_, _, w, _]| w)
             .unwrap_or(280.0);
@@ -106,39 +106,7 @@ impl RootView {
                         .id("terminal-body")
                         .track_focus(&self.terminal_focus)
                         .key_context("Terminal")
-                        .on_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, _, cx| {
-                            let Some(term) = this.term.terminals.get_mut(this.term.term_active)
-                            else {
-                                return;
-                            };
-                            // Ctrl+C с выделением — копия+сброс, НЕ SIGINT (xterm)
-                            if ev.keystroke.modifiers.control
-                                && ev.keystroke.key == "c"
-                                && !ev.keystroke.modifiers.shift
-                                && term.has_selection()
-                            {
-                                if let Some(text) = term.selection_text() {
-                                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
-                                }
-                                term.selection_clear();
-                                cx.stop_propagation();
-                                cx.notify();
-                                return;
-                            }
-                            // Ctrl+V — вставка клипборда (мультистрока: CRLF → CR)
-                            if ev.keystroke.modifiers.control && ev.keystroke.key == "v" {
-                                if let Some(text) = cx.read_from_clipboard().and_then(|i| i.text())
-                                {
-                                    term.write(text.replace("\r\n", "\r").as_bytes());
-                                }
-                                cx.stop_propagation();
-                            } else if let Some(bytes) = crate::term::keystroke_bytes(&ev.keystroke)
-                            {
-                                term.write(&bytes);
-                                cx.stop_propagation();
-                            }
-                            cx.notify();
-                        }))
+                        .on_key_down(cx.listener(Self::term_key_down))
                         // Внутренний drag из дерева → путь в PTY
                         .on_drop(cx.listener(
                             |this, f: &crate::ui::file_list::DraggedFile, _, cx| {
@@ -160,7 +128,7 @@ impl RootView {
                                         })
                                         .collect::<Vec<_>>()
                                         .join(" ");
-                                    term.write(line.as_bytes());
+                                    term.paste(&line);
                                     cx.notify();
                                 }
                             },
@@ -181,7 +149,7 @@ impl RootView {
                                     })
                                     .collect::<Vec<_>>()
                                     .join(" ");
-                                term.write(joined.as_bytes());
+                                term.paste(&joined);
                                 cx.notify();
                             }
                         }))
@@ -199,8 +167,8 @@ impl RootView {
                         // за правый край панели
                         .bg(rgba(p.bg_mantle))
                         .rounded(px(m::RADIUS_MD))
-                        .font_family("JetBrains Mono")
-                        .text_size(px(13.0))
+                        .font_family(crate::ui::term_canvas::FONT)
+                        .text_size(px(crate::ui::term_canvas::FONT_SIZE))
                         .line_height(px(TERM_CELL_H))
                         .text_color(rgba(p.editor_fg))
                         .child(toolbar)
@@ -220,7 +188,10 @@ impl RootView {
                                 .pl(px(14.0))
                                 .flex()
                                 .flex_col()
-                                .child(grid_el),
+                                .child(grid_el)
+                                .when_some(t.exit, |el, code| {
+                                    el.child(crate::ui::term_exit::term_exit(code, p, &self.tx))
+                                }),
                         ),
                 )
                 .into_any_element(),

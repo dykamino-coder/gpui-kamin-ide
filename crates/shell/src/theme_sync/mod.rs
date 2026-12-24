@@ -57,29 +57,30 @@ pub fn apply_cached_contributed(cx: &mut App) -> bool {
     let dark_ui = crate::layout_store::load_raw_key("contributedThemeDarkUi")
         .and_then(|v| v.as_bool())
         .unwrap_or(true);
-    let path = theme_cache_path();
-    if !path.exists() {
+    let cached = std::fs::read_to_string(theme_cache_path()).ok();
+    let Some(theme) = cached.and_then(|text| serde_json::from_str(&text).ok()) else {
+        return false;
+    };
+    apply_contributed(&theme, dark_ui, cx);
+    true
+}
+
+/// Запомнить тему для следующего старта. false — в кэше уже она.
+pub fn cache_contributed(theme: &serde_json::Value) -> bool {
+    let (cache, text) = (theme_cache_path(), theme.to_string());
+    if std::fs::read_to_string(&cache).is_ok_and(|old| old == text) {
         return false;
     }
-    apply_contributed(&path.to_string_lossy(), dark_ui, cx)
+    if let Err(error) = crate::atomic_file::replace(&cache, text.as_bytes()) {
+        eprintln!("[theme] cache {}: {error}", cache.display());
+    }
+    true
 }
 
 /// Contributed VS Code-тема: JSON colors → Palette через полный resolve-порт.
-/// Возвращает false если файл не прочитался.
-pub fn apply_contributed(path: &str, dark_ui: bool, cx: &mut App) -> bool {
-    let Ok(text) = std::fs::read_to_string(path) else {
-        return false;
-    };
-    let Ok(v) = serde_json::from_str::<serde_json::Value>(&crate::jsonc::to_json(&text)) else {
-        return false;
-    };
-    // Кэшируем только разобранную тему: битый JSON не заменяет рабочий кэш.
-    let cache = theme_cache_path();
-    if cache != std::path::Path::new(path)
-        && let Err(error) = crate::atomic_file::replace(&cache, text.as_bytes())
-    {
-        eprintln!("[theme] cache {}: {error}", cache.display());
-    }
+/// Файл читает и собирает хост (`kamin:theme:read`): `include`, комментарии,
+/// `.tmTheme` и старый формат `settings` разбираются там, в одном месте.
+pub fn apply_contributed(v: &serde_json::Value, dark_ui: bool, cx: &mut App) {
     let colors = v.get("colors").cloned().unwrap_or_default();
     let base = if dark_ui {
         ThemeKind::Dark
@@ -98,7 +99,6 @@ pub fn apply_contributed(path: &str, dark_ui: bool, cx: &mut App) -> bool {
     }));
     // tokenColors → подсветка gpui-редактора (#71); apply() ниже вольёт
     // оверлей в highlight-тему.
-    set_contrib_syntax(token_colors_to_syntax(&v));
+    set_contrib_syntax(token_colors_to_syntax(v));
     apply(base, cx);
-    true
 }

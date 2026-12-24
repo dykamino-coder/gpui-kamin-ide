@@ -4,16 +4,16 @@
 //! элемента и отдаём CEF как есть — вью мы тоже завели в логическом размере,
 //! физический растр Chromium делает сам.
 
-use super::key_codes::{char_vk, windows_key_code};
 use cef::{ImplBrowser, ImplBrowserHost, MouseButtonType, MouseEvent};
 
 /// Модификаторы CEF (`cef_event_flags_t`), нужные для кликов и колеса.
-const FLAG_SHIFT: u32 = 1 << 1;
+pub(super) const FLAG_SHIFT: u32 = 1 << 1;
 const FLAG_CTRL: u32 = 1 << 2;
 const FLAG_ALT: u32 = 1 << 3;
 const FLAG_LEFT_DOWN: u32 = 1 << 4;
 const FLAG_MIDDLE_DOWN: u32 = 1 << 5;
 const FLAG_RIGHT_DOWN: u32 = 1 << 6;
+pub(super) const FLAG_ALT_GR: u32 = 1 << 12;
 
 /// Пересчёт модификаторов gpui → CEF.
 pub(crate) fn modifiers(m: &gpui::Modifiers, held: Option<gpui::MouseButton>) -> u32 {
@@ -68,18 +68,25 @@ pub(crate) fn on_browser(id: &str, f: impl FnOnce(&cef::BrowserHost) + Send + 's
         return;
     };
     let id = id.to_string();
-    run_on_cef(move || {
-        if let Some(browser) = super::browsers::handle_current(&id, token)
-            && let Some(host) = browser.host()
-        {
-            f(&host);
-        }
-    });
+    run_on_cef(move || with_host(&id, token, f));
+}
+
+/// То же, но уже на потоке CEF.
+pub(super) fn with_host(id: &str, token: u64, f: impl FnOnce(&cef::BrowserHost)) {
+    if let Some(browser) = super::browsers::handle_current(id, token)
+        && let Some(host) = browser.host()
+    {
+        f(&host);
+    }
 }
 
 /// Выполнить произвольную работу на UI-потоке CEF (методы Browser/BrowserHost
 /// живут только там).
 pub(crate) fn run_on_cef(f: impl FnOnce() + Send + 'static) {
+    run_on_cef_after(std::time::Duration::ZERO, f);
+}
+
+pub(super) fn run_on_cef_after(wait: std::time::Duration, f: impl FnOnce() + Send + 'static) {
     use cef::{ImplTask, Task, ThreadId, WrapTask, rc::*};
 
     #[cfg(test)]
@@ -105,10 +112,12 @@ pub(crate) fn run_on_cef(f: impl FnOnce() + Send + 'static) {
     }
 
     let mut task = HostTask::new(std::sync::Arc::new(job));
-    cef::post_task(
-        ThreadId::from(cef::sys::cef_thread_id_t::TID_UI),
-        Some(&mut task),
-    );
+    let thread = ThreadId::from(cef::sys::cef_thread_id_t::TID_UI);
+    if wait.is_zero() {
+        cef::post_task(thread, Some(&mut task));
+    } else {
+        cef::post_delayed_task(thread, Some(&mut task), wait.as_millis() as i64);
+    }
 }
 
 /// Клик: `up = false` — нажатие, `true` — отпускание.
@@ -133,30 +142,9 @@ pub(crate) fn click(
     });
 }
 
-/// Движение мыши; `leave = true` — курсор ушёл с вью.
-///
-/// Частота ограничена: gpui шлёт движение сотнями в секунду, а каждое
-/// отправление — задача в поток CEF. Без ограничения приложение залипало,
-/// стоило навести курсор на страницу (поймано на живом прогоне).
+/// Одно движение мыши, как есть (стенд). Живую мышь ведёт `web/pointer.rs`.
+#[cfg(feature = "probe")]
 pub(crate) fn mouse_move(id: &str, x: f32, y: f32, mods: u32, leave: bool) {
-    use std::sync::atomic::{AtomicI64, Ordering};
-    static LAST_AT: AtomicI64 = AtomicI64::new(0);
-    static LAST_POS: AtomicI64 = AtomicI64::new(0);
-    if !leave {
-        let pos = ((x.round() as i64) << 32) | (y.round() as i64 & 0xffff_ffff);
-        if LAST_POS.swap(pos, Ordering::Relaxed) == pos {
-            return;
-        }
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_millis() as i64)
-            .unwrap_or(0);
-        // Не чаще ~60 раз в секунду: странице этого хватает с запасом.
-        if now - LAST_AT.load(Ordering::Relaxed) < 16 {
-            return;
-        }
-        LAST_AT.store(now, Ordering::Relaxed);
-    }
     let event = MouseEvent {
         x: x.round() as i32,
         y: y.round() as i32,
@@ -179,67 +167,6 @@ pub(crate) fn wheel(id: &str, x: f32, y: f32, dx: f32, dy: f32, mods: u32) {
     on_browser(id, move |host| {
         host.send_mouse_wheel_event(Some(&event), dx, dy);
     });
-}
-
-/// Клавиша в страницу.
-///
-/// Каждой клавише — ПОЛНАЯ пара RAWKEYDOWN/KEYUP с кодом Windows: страницы
-/// слушают keydown (xterm.js в консоли Bridge живёт только им), а Ctrl+C/V/X/A
-/// внутри Chromium срабатывают тоже по keydown с кодом буквы. Печатные символы
-/// вдобавок доставляются текстом: ASCII — событием CHAR (keypress/input),
-/// остальное — IME-композицией, потому что CEF выводит код клавиши CHAR из
-/// самого символа и для «Л» получает Escape (`typed.rs`). С зажатым Ctrl/Alt
-/// текст не шлём: символа там нет, есть сочетание.
-pub(crate) fn key(id: &str, keystroke: &gpui::Keystroke, up: bool) {
-    use cef::sys::cef_key_event_type_t as T;
-    use cef::{KeyEvent, KeyEventType};
-
-    let mods = modifiers(&keystroke.modifiers, None);
-    let vk = windows_key_code(&keystroke.key)
-        .or_else(|| keystroke.key_char.as_deref().and_then(char_vk))
-        .or_else(|| char_vk(&keystroke.key));
-    if let Some(vk) = vk {
-        let event = KeyEvent {
-            size: std::mem::size_of::<cef::sys::_cef_key_event_t>(),
-            type_: KeyEventType::from(if up {
-                T::KEYEVENT_KEYUP
-            } else {
-                T::KEYEVENT_RAWKEYDOWN
-            }),
-            modifiers: mods,
-            windows_key_code: vk,
-            native_key_code: 0,
-            is_system_key: 0,
-            character: 0,
-            unmodified_character: 0,
-            focus_on_editable_field: 0,
-        };
-        on_browser(id, move |host| host.send_key_event(Some(&event)));
-    }
-    // Печатный символ: только на нажатии и без Ctrl/Alt. Пробел — «именованная»
-    // клавиша gpui (key="space", key_char=None): без явной ветки CHAR не
-    // отправлялся вовсе, и страница не получала keypress/input — «спейс не
-    // доходит» в чат (жалоба юзера, обе машины).
-    let typed_char = keystroke
-        .key_char
-        .as_ref()
-        .and_then(|c| c.chars().next())
-        .or_else(|| (keystroke.key == "space").then_some(' '))
-        // Enter/Tab — именованные клавиши без key_char, а textarea вставляет
-        // \n и \t только на CHAR-событии: без него Shift+Enter не давал новую
-        // строку, Tab не доходил (тот же класс, что «спейс не доходит»).
-        // preventDefault на keydown в странице подавляет вставку от CHAR —
-        // обычный Enter-отправка в чате не ломается.
-        .or_else(|| (keystroke.key == "enter").then_some('\r'))
-        .or_else(|| (keystroke.key == "tab").then_some('\t'));
-    if !up
-        && !keystroke.modifiers.control
-        && !keystroke.modifiers.alt
-        && let Some(ch) = typed_char
-        && (!ch.is_control() || ch == '\r' || ch == '\t')
-    {
-        super::typed::send(id, ch, mods);
-    }
 }
 
 /// Фокус клавиатуры у вью.
