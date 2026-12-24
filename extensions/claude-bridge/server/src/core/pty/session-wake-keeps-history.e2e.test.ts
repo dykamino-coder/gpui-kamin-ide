@@ -3,10 +3,10 @@
 // has no copy on disk and showed an empty chat after its next page load.
 import './session-switch-fixture.test-support'
 import { endTestSessions } from '../../../test-support/end-sessions'
+import { idles } from '../../../test-support/idle-chat'
 import { Client, text } from '../../../test-support/session-client'
 import { afterEach, expect, it, vi } from 'vitest'
 import { getSession } from './session-core'
-import { sessionPolicyChanged } from './session-policy'
 import { createChat, port, say } from './session-codex-fixture.test-support'
 
 afterEach(() => vi.unstubAllEnvs())
@@ -50,9 +50,7 @@ it.each(['claude', 'codex', 'antigravity'])(
     await client.entry((e) => e.type === 'assistant', 30_000)
     // Idle by the clock only once the answer is here: a short limit instead let
     // a loaded machine put the chat to sleep before it had read the answer.
-    getSession(sessionId)!.lastActivityAt = new Date(Date.now() - 20 * 60_000)
-    sessionPolicyChanged(sessionId)
-    await asleep(client)
+    await idles(getSession(sessionId)!, 20, () => client.frames.some((f) => f.hibernation === 'asleep'))
     await wakes(client)
     await endTestSessions()
     client.close()

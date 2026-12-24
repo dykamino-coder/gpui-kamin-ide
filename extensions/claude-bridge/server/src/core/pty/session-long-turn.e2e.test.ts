@@ -3,11 +3,11 @@
 // ended, before the answer was read (INC-2026-0203).
 import './session-switch-fixture.test-support'
 import { endTestSessions } from '../../../test-support/end-sessions'
+import { idles, quietFor } from '../../../test-support/idle-chat'
 import { Client, text } from '../../../test-support/session-client'
 import { afterEach, expect, it, vi } from 'vitest'
 import { getSession } from './session-core'
 import { createChat, port, say } from './session-codex-fixture.test-support'
-import { sessionPolicyChanged } from './session-policy'
 import { sessionWork } from './session-work'
 import { startSessionReaper, stopSessionReaper } from './session-reaper'
 import type { PtySession } from '../types/pty'
@@ -29,8 +29,7 @@ afterEach(() => {
 })
 
 const engines = ['claude', 'codex', 'antigravity']
-const quietFor = (session: PtySession, minutes: number) =>
-  (session.lastActivityAt = new Date(Date.now() - minutes * 60_000))
+const asleep = (client: Client) => () => client.frames.some((f) => f.hibernation === 'asleep')
 
 /** A chat whose turns last `minutes` with nothing written meanwhile. */
 async function chatWithLongTurns(engine: string, minutes: number): Promise<{ client: Client; session: PtySession }> {
@@ -57,9 +56,7 @@ it.each(engines)(
     expect(text(await client.entry((e) => e.type === 'assistant', 30_000))).not.toBe('')
     expect(session.hibernating).toBeFalsy()
 
-    quietFor(session, 20)
-    sessionPolicyChanged(session.id)
-    await client.next((f) => f.type === 'session:activity' && f.hibernation === 'asleep', 30_000)
+    await idles(session, 20, asleep(client))
     await endTestSessions()
     client.close()
   },
@@ -78,9 +75,7 @@ it.each(engines)(
     expect(session.teardown).toBeUndefined()
     expect(getSession(session.id)).toBe(session)
 
-    quietFor(session, 40)
-    sessionPolicyChanged(session.id)
-    await client.next((f) => f.type === 'session:exit', 30_000)
+    await idles(session, 40, () => client.frames.some((f) => f.type === 'session:exit'))
     await endTestSessions()
     client.close()
   },
@@ -114,9 +109,7 @@ it('a ChatGPT chat falls asleep after /status, which starts no turn', async () =
   await say(client, '/status', 'status')
   const session = getSession(sessionId)!
   await vi.waitFor(() => expect(sessionWork(session)).toBeNull(), 30_000)
-  quietFor(session, 20)
-  sessionPolicyChanged(session.id)
-  await client.next((f) => f.type === 'session:activity' && f.hibernation === 'asleep', 30_000)
+  await idles(session, 20, asleep(client))
   await endTestSessions()
   client.close()
 }, 90_000)
