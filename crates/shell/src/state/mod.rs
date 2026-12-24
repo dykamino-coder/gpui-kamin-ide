@@ -55,6 +55,7 @@ mod reveal_slot;
 pub(crate) mod session_select;
 pub(crate) mod session_stash;
 pub mod splitters;
+pub mod term_find;
 pub mod term_grid;
 mod term_input;
 mod term_mouse;
