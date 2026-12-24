@@ -7,10 +7,14 @@ const { clearTimeout, setTimeout } = registeredTimers('core.pty.compaction-progr
 
 // Terminal delivery and Codex RPC do not necessarily cross the HTTP stream
 // scanner. Reuse its content-free marker, never a persisted assistant row.
+/** A lost CLI hook must not suppress all future activity on this tab. A long
+ *  chat compacts for minutes, and the indicator must outlast that. */
+const LOST_HOOK_MS = 15 * 60_000
+
 interface Progress {
   owner: object
   id: string
-  timer: NodeJS.Timeout
+  timer?: NodeJS.Timeout
 }
 const active = new WeakMap<PtySession, Progress>()
 
@@ -34,14 +38,13 @@ function publish(session: PtySession, id: string, running: boolean): void {
   }
 }
 
-export function beginCompaction(session: PtySession, owner: object): void {
+/** `limitMs` 0: the engine always tells the end (codex's turn), however late. */
+export function beginCompaction(session: PtySession, owner: object, limitMs = LOST_HOOK_MS): void {
   if (active.get(session)?.owner === owner) return
   endCompaction(session)
   const id = 'compact:' + randomUUID()
-  // A lost CLI hook must not suppress all future activity on this tab. A long
-  // chat compacts for minutes, and the indicator must outlast that.
-  const timer = setTimeout(() => endCompaction(session, owner), 15 * 60_000)
-  timer.unref?.()
+  const timer = limitMs ? setTimeout(() => endCompaction(session, owner), limitMs) : undefined
+  timer?.unref?.()
   active.set(session, { owner, id, timer })
   publish(session, id, true)
 }

@@ -1344,7 +1344,7 @@ export class CodexSessionBinding {
     void runObservedLifecycle(this.session, { event: 'PreCompact', trigger: 'manual' })
     const owner = {}
     try {
-      await this.agent.compact(() => beginCompaction(this.session, owner))
+      await this.agent.compact(() => beginCompaction(this.session, owner, 0))
     } finally {
       endCompaction(this.session, owner)
     }
@@ -1556,7 +1556,7 @@ export class CodexSessionBinding {
       // PreCompact when it was asked for (compactCommand).
       case 'context.compacting':
         if (event.trigger !== 'manual') {
-          beginCompaction(this.session, this)
+          beginCompaction(this.session, this, 0)
           void runObservedLifecycle(this.session, { event: 'PreCompact', trigger: 'auto' })
         }
         break
