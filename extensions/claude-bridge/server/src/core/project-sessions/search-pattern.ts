@@ -1,70 +1,9 @@
 import { isAscii } from 'node:buffer'
 import { ArgError } from './args'
 
-const MAX_PATTERN = 256
-const SNIPPETS_PER_ENTRY = 3
-const MAX_COUNTED = 1000
-
-function snippet(text: string, at: number, len: number, context: number): string {
-  const from = Math.max(0, at - context)
-  const to = Math.min(text.length, at + len + context)
-  return (from > 0 ? '…' : '') + text.slice(from, to).replace(/\s+/g, ' ') + (to < text.length ? '…' : '')
-}
-
-export function findSnippets(re: RegExp, text: string, context: number) {
-  re.lastIndex = 0
-  const snippets: string[] = []
-  let count = 0
-  for (let m = re.exec(text); m && count < MAX_COUNTED; m = re.exec(text)) {
-    count++
-    if (snippets.length < SNIPPETS_PER_ENTRY) snippets.push(snippet(text, m.index, m[0].length, context))
-    if (m[0].length === 0) re.lastIndex++
-  }
-  return { count, snippets }
-}
-
-/**
- * Patterns run on the shared server's event loop, so constructs with
- * catastrophic backtracking are refused instead of timed out: backreferences
- * and any quantified group that itself contains a quantifier or alternation.
- */
 export function compileSearch(query: string, isRegex: boolean, caseSensitive: boolean): RegExp {
   const flags = caseSensitive ? 'g' : 'gi'
   if (!isRegex) return new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), flags)
-  if (query.length > MAX_PATTERN) throw new ArgError(`regex longer than ${MAX_PATTERN} chars`)
-  if (/\\[1-9]|\\k</.test(query)) throw new ArgError('regex backreferences are not supported')
-  const stack: Array<{ risky: boolean }> = []
-  let lastClosedRisky = false
-  for (let i = 0; i < query.length; i++) {
-    const ch = query[i]!
-    if (ch === '\\') {
-      i++
-      lastClosedRisky = false
-      continue
-    }
-    if (ch === '[') {
-      const close = query.indexOf(']', i + 1)
-      i = close === -1 ? query.length : close
-      lastClosedRisky = false
-      continue
-    }
-    const quant = ch === '*' || ch === '+' || ch === '{' || ch === '?'
-    if (quant && lastClosedRisky && ch !== '?') {
-      throw new ArgError(
-        'regex with a repeated group that itself repeats or alternates is not supported (backtracking risk)',
-      )
-    }
-    if (ch === '(') stack.push({ risky: false })
-    else if (ch === ')') {
-      const g = stack.pop()
-      lastClosedRisky = !!g?.risky
-      if (g?.risky && stack.length > 0) stack[stack.length - 1]!.risky = true
-      continue
-    } else if ((ch === '*' || ch === '+' || ch === '{' || ch === '|') && stack.length > 0) {
-      stack[stack.length - 1]!.risky = true
-    }
-    lastClosedRisky = false
-  }
   try {
     return new RegExp(query, flags)
   } catch (e) {
