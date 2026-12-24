@@ -36,7 +36,7 @@ async function prepare({ root, home }) {
   await git(root, 'init', '-b', 'main', parent)
   await put(path.join(parent, '.gitignore'), 'plugins/\n')
   await put(path.join(parent, '.claude-plugin/marketplace.json'), {
-    name: 'fixture', plugins: [{ name: 'sample', source: './plugins/sample' }],
+    name: 'fixture', plugins: [{ name: 'sample', source: { source: 'url', url: remote } }],
   })
   await commit(parent)
   await git(root, 'clone', parent, market)

@@ -10,9 +10,7 @@ import { setMarketplaceAutoUpdate } from '../marketplace/autoupdate'
 /** Get main window reference lazily — caller passes a getter because
  *  mainWindow may be recreated (e.g. after macOS dock re-open). */
 export function registerMarketplaceIPC(getMainWindow: () => BrowserWindow | null, reloadPlugins: () => Promise<void>): () => void {
-  ipcMain.handle('plugins:list-marketplaces', () => {
-    try { return listMarketplaces() } catch { return [] }
-  })
+  ipcMain.handle('plugins:list-marketplaces', () => listMarketplaces())
 
   ipcMain.handle('plugins:add-marketplace', (
     _event: IpcMainInvokeEvent,

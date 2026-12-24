@@ -55,7 +55,7 @@
   {"id":"event:plugin-hooks:awaiting-approval","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-events.ts":1,"packages/host/main/ipc/plugins/handlers-install.ts":1}},
   {"id":"event:plugin-hooks:reviewed","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-events.ts":1,"packages/host/main/ipc/plugins/handlers-install.ts":1}},
   {"id":"event:plugins:compatibility-changed","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-events.ts":1,"packages/host/main/ipc/plugins/compatibility.ts":1}},
-  {"id":"event:plugins:browse-progress","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-events.ts":1,"packages/host/main/ipc/plugins/handlers-browse.ts":4}},
+  {"id":"event:plugins:browse-progress","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-events.ts":1,"packages/host/main/ipc/plugins/handlers-browse.ts":1}},
   {"id":"event:pty-exit","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/client/host/session-frames.ts":1,"packages/contracts/page-events.ts":1}},
   {"id":"event:pty-missed","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-events.ts":1,"packages/host/catch-up.ts":1}},
   {"id":"event:pty-output","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/client/host/session-tab.ts":1,"packages/contracts/page-events.ts":1}},
