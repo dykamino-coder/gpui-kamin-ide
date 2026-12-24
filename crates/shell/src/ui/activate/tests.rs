@@ -1,4 +1,4 @@
-//! Настоящие события GPUI: локальная активация перед Root и состояния кнопок.
+//! Настоящие события GPUI: Root пропускает Enter к кнопке, и состояния кнопок.
 use super::*;
 use crate::actions::PressEnter;
 use crate::ui::{dialog_controls::*, focus_ring::*};
@@ -11,7 +11,7 @@ use std::{cell::Cell, rc::Rc};
 struct Buttons {
     disabled: bool,
     calls: Rc<Cell<usize>>,
-    fallback: Rc<Cell<usize>>,
+    root: Rc<Cell<usize>>,
 }
 
 impl Render for Buttons {
@@ -19,11 +19,14 @@ impl Render for Buttons {
         begin_frame(window, cx);
         let p = kamin_theme::ThemeKind::Dark.palette();
         let calls = self.calls.clone();
-        let fallback = self.fallback.clone();
+        let root = self.root.clone();
         div()
             .size_full()
             .key_context("Root")
-            .on_action(move |_: &PressEnter, _, _| fallback.set(fallback.get() + 1))
+            .on_action(move |_: &PressEnter, _, cx| {
+                root.set(root.get() + 1);
+                cx.propagate();
+            })
             .child(
                 div()
                     .debug_selector(|| "button".to_string())
@@ -52,16 +55,16 @@ fn fixture(
 ) -> (Rc<Cell<usize>>, Rc<Cell<usize>>, &mut VisualTestContext) {
     cx.update(crate::startup::configure);
     let calls = Rc::new(Cell::new(0));
-    let fallback = Rc::new(Cell::new(0));
+    let root = Rc::new(Cell::new(0));
     let (_, visual) = cx.add_window_view(|_, _| Buttons {
         disabled,
         calls: calls.clone(),
-        fallback: fallback.clone(),
+        root: root.clone(),
     });
     for _ in 0..3 {
         draw(visual);
     }
-    (calls, fallback, visual)
+    (calls, root, visual)
 }
 
 fn key(cx: &mut VisualTestContext, key: &str) {
@@ -70,16 +73,16 @@ fn key(cx: &mut VisualTestContext, key: &str) {
 }
 
 #[gpui::test]
-fn focused_button_activates_once_before_the_root_enter_action(cx: &mut TestAppContext) {
+fn focused_button_activates_once_with_the_key_root_passed_on(cx: &mut TestAppContext) {
     let _scope = test_scope::isolate(cx);
-    let (calls, fallback, cx) = fixture(cx, false);
+    let (calls, root, cx) = fixture(cx, false);
     cx.update(|window, cx| {
         focus_id("tested-button", window, cx);
     });
     for (index, key_name) in ["enter", "space"].into_iter().enumerate() {
         key(cx, key_name);
         assert_eq!(calls.get(), index + 1, "{key_name}");
-        assert_eq!(fallback.get(), 0, "focused control must consume Enter");
+        assert_eq!(root.get(), 1, "Root sees Enter first, and only Enter");
     }
     for key_name in ["ctrl-space", "shift-space", "alt-space"] {
         key(cx, key_name);

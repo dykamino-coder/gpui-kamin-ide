@@ -1,29 +1,20 @@
-//! Единая активация кнопок: Enter обрабатывается до корневого action,
-//! Space не повторяется при удержании; drag-aware строки сохраняют on_click.
+//! Единое нажатие кнопки мышью, Enter или Space без повтора удерживаемой клавиши.
+//! Enter приходит сюда после Root: пока открыт оверлей, он принадлежит ему.
 
-use crate::actions::PressEnter;
 use gpui::{App, StatefulInteractiveElement, Window};
 use std::rc::Rc;
 
 pub(crate) trait Activate: StatefulInteractiveElement + Sized {
     /// Клавиатура отдельно от мыши для элементов с drag-моделью.
     fn on_keyboard_activate(self, callback: impl Fn(&mut Window, &mut App) + 'static) -> Self {
-        let callback = Rc::new(callback);
-        self.on_action({
-            let callback = callback.clone();
-            move |_: &PressEnter, window, cx| {
+        self.on_key_down(move |event, window, cx| {
+            if matches!(event.keystroke.key.as_str(), "enter" | "space")
+                && !event.keystroke.modifiers.modified()
+            {
                 cx.stop_propagation();
-                callback(window, cx);
-            }
-        })
-        .on_key_down({
-            move |event, window, cx| {
-                if event.keystroke.key == "space" && !event.keystroke.modifiers.modified() {
-                    cx.stop_propagation();
-                    window.prevent_default();
-                    if !event.is_held {
-                        callback(window, cx);
-                    }
+                window.prevent_default();
+                if !event.is_held {
+                    callback(window, cx);
                 }
             }
         })

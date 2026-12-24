@@ -140,6 +140,7 @@ impl RootView {
             },
             tool_picker: None,
             file_panel_menu: None,
+            popovers: Default::default(),
             layout_popover: false,
             appearance_popover: false,
             tool_drag: None,

@@ -22,13 +22,9 @@ impl RootView {
                 }
             }
             ShellEvent::ToggleTabsOverflow(x, y) => {
-                self.close_popovers_except("tabs");
                 // (0,0) = принудительное закрытие (клик по пункту)
-                self.tabs_overflow_open = if self.tabs_overflow_open.is_some() {
-                    None
-                } else {
-                    Some((x, y))
-                };
+                let open = self.toggles_open("tabs_overflow");
+                self.tabs_overflow_open = open.then_some((x, y));
             }
             ShellEvent::ActivityClicked(id) => {
                 // Клик по тулу уводит из настроек (оригинал)

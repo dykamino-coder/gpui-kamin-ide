@@ -26,9 +26,7 @@ impl Render for Fixture {
             .w(px(500.))
             .h(px(400.))
             .key_context("Root")
-            .on_action(|_: &crate::actions::PressEnter, _, _| {
-                panic!("focused toast action must consume Enter before Root");
-            })
+            .on_action(|_: &crate::actions::PressEnter, _, cx| cx.propagate())
             .child(card::toast_card(
                 &item,
                 Some(&self.timer),

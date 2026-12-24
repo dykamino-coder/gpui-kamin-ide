@@ -1,28 +1,24 @@
 //! Реальные меню и настройки: локальная активация, Tab и disabled.
-use crate::actions::PressEnter;
 use crate::host_link::ShellEvent;
 use crate::ui::{focus_ring::*, panel_placeholder::SlotIcon};
 use gpui::{Context, Keystroke, Render, TestAppContext, VisualTestContext, prelude::*};
 use smol::channel::Sender;
-use std::{cell::Cell, rc::Rc};
 
 struct Menus {
     tx: Sender<ShellEvent>,
-    fallback: Rc<Cell<usize>>,
 }
 
 impl Render for Menus {
     fn render(&mut self, window: &mut gpui::Window, cx: &mut Context<Self>) -> impl IntoElement {
         begin_frame(window, cx);
         let p = kamin_theme::ThemeKind::Dark.palette();
-        let fallback = self.fallback.clone();
         let event = || ShellEvent::WebMenuCmd("fixture".into(), 7);
         let mut root = gpui::div()
             .size_full()
             .flex()
             .flex_col()
             .key_context("Root")
-            .on_action(move |_: &PressEnter, _, _| fallback.set(fallback.get() + 1));
+            .on_action(|_: &crate::actions::PressEnter, _, cx| cx.propagate());
         for disabled in [false, true] {
             let id = if disabled {
                 "layout-disabled"
@@ -105,11 +101,7 @@ fn menu_families_consume_enter_and_space_and_skip_disabled_controls(cx: &mut Tes
     let _scope = test_scope::isolate(cx);
     cx.update(crate::startup::configure);
     let (tx, rx) = smol::channel::unbounded();
-    let fallback = Rc::new(Cell::new(0));
-    let (_, cx) = cx.add_window_view(|_, _| Menus {
-        tx,
-        fallback: fallback.clone(),
-    });
+    let (_, cx) = cx.add_window_view(|_, _| Menus { tx });
     for _ in 0..3 {
         draw(cx);
     }
@@ -153,7 +145,6 @@ fn menu_families_consume_enter_and_space_and_skip_disabled_controls(cx: &mut Tes
             draw(cx);
             assert!(rx.try_recv().is_ok(), "{id}: {key} must activate");
             assert!(rx.try_recv().is_err(), "{id}: {key} activated twice");
-            assert_eq!(fallback.get(), 0, "{id}: root Enter must not run");
         }
     }
     let bounds = cx.debug_bounds("web-ctx-1").unwrap();

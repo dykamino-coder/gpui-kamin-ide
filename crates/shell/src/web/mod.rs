@@ -175,7 +175,6 @@ pub(crate) fn execute_menu_command(id: &str, cmd: i32) {
 }
 
 pub(crate) use focus::blur_if_outside;
-#[cfg(test)]
 pub(crate) use occlusion::covered as covered_by_overlay;
 pub(crate) use occlusion::{begin_frame as begin_overlay_frame, cover as cover_overlay};
 
