@@ -27,6 +27,8 @@ export interface PermissionRequest {
   toolName: string
   input: Record<string, unknown>
   category: ToolCategory
+  /** When the card was shown (ms). */
+  askedAt?: number
 }
 
 // Elicitation (interactive prompt from Claude)
@@ -38,27 +40,14 @@ export interface ElicitationRequest {
   /** A tool waits for the person's permission: its input, and whether the
    *  engine offers to allow it for the rest of the session (Always). */
   permission?: { input: Record<string, unknown>; always: boolean; reason?: string }
+  /** When the server asked (ms); absent from an older one. */
+  askedAt?: number
 }
 
 export interface ElicitationResponse {
   requestId: string
   action: 'accept' | 'deny' | 'dismiss'
   content?: Record<string, unknown>
-}
-
-// Session tree node
-export interface TreeNode {
-  id: string
-  type: 'session' | 'agent' | 'team' | 'teammate'
-  label: string
-  status: 'active' | 'idle' | 'busy' | 'done' | 'error' | 'exited'
-  model?: string
-  children: TreeNode[]
-  parentId?: string
-  folderName?: string
-  cwd?: string
-  /** Auto-generated session topic from CLI (e.g. "Fix auth bug") */
-  sessionTitle?: string
 }
 
 // Saved session for resume

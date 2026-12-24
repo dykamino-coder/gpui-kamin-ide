@@ -81,6 +81,7 @@ pub mod quick_open;
 pub mod quick_pick;
 pub mod radial_bg;
 pub mod right_column;
+pub(crate) mod row_reveal;
 pub mod scrim;
 pub mod session_tabs;
 pub mod sessions;

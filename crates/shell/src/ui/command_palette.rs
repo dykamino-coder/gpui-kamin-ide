@@ -1,9 +1,10 @@
 //! Палитра команд (CommandPalette 1:1): скрим overlay-modal, панель по центру
 //! сверху (top 84, w640, max-h 60vh, bg-mantle). Строка ввода (search + Input +
 //! Esc kbd), список команд (title + category-префикс + id моно справа), футер
-//! «N commands · Enter to run». Первый ряд подсвечен; Enter запускает первый.
+//! «N commands · Enter to run». Enter runs the active row: the first one until
+//! the arrows or the mouse move it.
 
-pub use crate::ui::palette_filter::{CommandItem, filter_gated, palette_gate};
+pub use crate::ui::palette_filter::{CommandItem, palette_gate};
 use crate::ui::palette_row::command_row;
 use crate::ui::picker_frame::{self, Style};
 
@@ -21,8 +22,12 @@ use crate::host_link::ShellEvent;
 use crate::ui::icon::{SEARCH, codicon};
 
 /// Рендер палитры. `input` — Entity<InputState> (создаётся в root.rs).
+// Компонент дизайн-системы: аргументы — его пропсы.
+#[allow(clippy::too_many_arguments)]
 pub fn command_palette(
     filtered: &[CommandItem],
+    active: usize,
+    reveal: &crate::ui::row_reveal::RowReveal,
     // Текст запроса — для empty-состояния с кавычками
     query: &str,
     input: &Entity<InputState>,
@@ -33,7 +38,7 @@ pub fn command_palette(
 ) -> AnyElement {
     let tx_close = tx.clone();
     let accept = filtered
-        .first()
+        .get(active)
         .map(|c| ShellEvent::RunCommand(c.id.clone()))
         .into_iter()
         .collect();
@@ -45,7 +50,7 @@ pub fn command_palette(
         .flex_col()
         .gap(px(1.0))
         .p(px(m::SPACE_1))
-        .overflow_y_scrollbar();
+        .overflow_y_scrollbar_with(&reveal.scroll);
     if filtered.is_empty() {
         list = list.child(
             div()
@@ -59,7 +64,7 @@ pub fn command_palette(
         );
     } else {
         for (i, c) in filtered.iter().take(MAX_ROWS).enumerate() {
-            list = list.child(command_row(c, i == 0, tx, p));
+            list = list.child(command_row(c, i, i == active, reveal, tx, p));
         }
     }
 
@@ -156,7 +161,8 @@ pub fn command_palette(
 
 #[cfg(test)]
 mod gate_tests {
-    use super::{CommandItem, filter_gated, palette_gate};
+    use super::{CommandItem, palette_gate};
+    use crate::ui::palette_filter::filter_gated;
 
     fn cmd(id: &str) -> CommandItem {
         CommandItem {

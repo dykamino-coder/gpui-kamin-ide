@@ -9,7 +9,7 @@ import { SHELL_DEFAULT_MS, SHELL_MAX_MS } from '@kamin/bridge-contracts/shell-li
 import { engineNetworkEnvironment } from '../network/environment'
 import { BASH_HOME_ENV } from '../hooks/hook-environment'
 import { injectProxyEnv } from '../config/settings'
-import { config, DEFAULT_SESSION_MODEL } from '../config'
+import { DEFAULT_SESSION_MODEL } from '../config'
 import type { SessionConfig } from '../types/pty'
 import { BRIDGE_ONLY_MCP_TOOLS, NATIVE_REPLACED_TOOL_NAMES } from '@kamin/bridge-contracts/mcp-tools'
 import { buildSystemPrompt } from './system-prompt'
@@ -62,7 +62,7 @@ export function buildInteractiveEnv(): Record<string, string> {
 }
 
 /** Флаги Claude остаются в его фабрике окружения. */
-export function buildSessionEnv(sessionId: string, userName: string): Record<string, string> {
+export function buildSessionEnv(): Record<string, string> {
   const env = buildInteractiveEnv()
   engineNetworkEnvironment('claude', env)
 
@@ -98,9 +98,8 @@ export function buildSessionEnv(sessionId: string, userName: string): Record<str
   //
   // NONESSENTIAL_TRAFFIC → "essential-traffic" mode: kills the per-session
   //   version-check, MCP-registry/directory fetch, Grove settings, Claude
-  //   Projects, DesignSync, asset fetch and error-reporting (Sentry). It sits on
-  //   a SEPARATE branch from telemetry and does NOT touch OTEL export,
-  //   streaming, resume, MCP tool routing, or the terminal title.
+  //   Projects, DesignSync, asset fetch and error-reporting (Sentry). It does
+  //   NOT touch streaming, resume, MCP tool routing, or the terminal title.
   //   2.1.312–2.1.318 needed the account feature flags for MCP Tasks, so the
   //   trim was dropped; since 2.1.319 terminal MCP Tasks work without fetching
   //   flags, so it is back.
@@ -111,6 +110,9 @@ export function buildSessionEnv(sessionId: string, userName: string): Record<str
   // Bridge's tasks back into blocking calls.
   delete env.CLAUDE_CODE_DISABLE_MCP_TASK_BACKGROUND
   delete env.CLAUDE_CODE_DISABLE_MCP_TASKS
+  // Usage and cost come from the transcripts, so no CLI exports telemetry. An
+  // inherited switch must not send a chat's tool details to another collector.
+  delete env.CLAUDE_CODE_ENABLE_TELEMETRY
   // Memory subsystem: we already run with auto-memory off, so kill its two
   // background costs too — the 60-min periodic resync timer and the startup
   // multi-store bulk inflate.
@@ -173,21 +175,6 @@ export function buildSessionEnv(sessionId: string, userName: string): Record<str
   // directly. 200k keeps us under MAX_GREP_BYTES (10 MB) which is our own
   // hard ceiling, while letting realistic grep results pass through cleanly.
   env.MAX_MCP_OUTPUT_TOKENS = '200000'
-
-  // OpenTelemetry — send metrics to our OTLP receiver
-  env.CLAUDE_CODE_ENABLE_TELEMETRY = '1'
-  env.OTEL_METRICS_EXPORTER = 'otlp'
-  env.OTEL_LOGS_EXPORTER = 'otlp'
-  env.OTEL_EXPORTER_OTLP_PROTOCOL = 'http/json'
-  env.OTEL_EXPORTER_OTLP_ENDPOINT = `http://127.0.0.1:${config.port}/otel`
-  // Export every 30s (was 10s/5s). At N concurrent sessions each CLI POSTs OTLP
-  // metrics+logs to /otel on this cadence and the server parses + writes them to
-  // DuckDB; 30s cuts that per-session CPU/net/DB load ~3-6× — dashboard stats
-  // just refresh a bit less often (correctness unchanged).
-  env.OTEL_METRIC_EXPORT_INTERVAL = '30000'
-  env.OTEL_LOGS_EXPORT_INTERVAL = '30000'
-  env.OTEL_LOG_TOOL_DETAILS = '1'
-  env.OTEL_RESOURCE_ATTRIBUTES = `user.name=${userName},session.custom_id=${sessionId}`
 
   return env
 }

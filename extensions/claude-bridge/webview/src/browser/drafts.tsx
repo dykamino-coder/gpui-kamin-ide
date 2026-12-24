@@ -9,8 +9,8 @@ import { activeTabId } from '../signals/tabs'
 import { clearLegacyDraft, readLegacyDraft } from '../lib/legacy-drafts'
 
 const revision = signal(0)
-/** What a tab's draft could not keep (a returned or earlier draft's
- *  attachment that failed the draft check), until dismissed. */
+/** What happened to a tab's draft: why a message came back, or an attachment it
+ *  could not keep. Until dismissed, or until the input is sent or emptied. */
 const notices = signal<ReadonlyMap<string, string>>(new Map())
 function setNotice(id: string, text: string | undefined): void {
   const next = new Map(notices.peek())
@@ -55,7 +55,10 @@ export function connectDrafts(): void {
     const unwatch = client.watch(id, apply)
     migrateLegacy(id)
     return unwatch
-  }, save: (id, value) => client.save(id, value),
+  }, save: (id, value) => {
+    if (!value.text && !value.attachments.length) setNotice(id, undefined)
+    client.save(id, value)
+  },
     edit: (id, change) => { void client.edit(id, change) },
     restore: (id, value) => client.restore(id, value),
     ready(id) { revision.value; return ['saved', 'saving'].includes(client.status(id)) } })

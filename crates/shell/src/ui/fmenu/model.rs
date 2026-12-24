@@ -5,6 +5,8 @@
 pub struct FileMenu {
     pub path: String,
     pub is_dir: bool,
+    /// The folder of the project: no Cut, Rename or Delete.
+    pub is_root: bool,
     pub x: f32,
     pub y: f32,
     pub open_in: bool,

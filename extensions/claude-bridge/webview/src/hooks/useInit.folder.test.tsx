@@ -23,7 +23,6 @@ function bridge() {
     listTabs: vi.fn(async () => [{ id: 'a', label: 'A', status: 'connected', createdAt: '2026-12-01' }]),
     restoreTabsState: vi.fn(async () => []),
     getActiveTab: vi.fn(async () => 'a'),
-    requestTreeUpdate: vi.fn(),
     requestJsonlReplay: vi.fn(),
     showNotification: vi.fn(),
     onWorkspaceFolderChanged: vi.fn((callback: (epoch: number) => void) => {
@@ -76,7 +75,6 @@ it('a folder switch repeats the cold-start reads without a global skills scan', 
   expect(reads('getActiveTab')).toBe(before.active + 1)
   expect(reads('requestJsonlReplay')).toBe(before.replay + 1)
   expect(f.api.listSkills).not.toHaveBeenCalled()
-  expect(f.api.requestTreeUpdate).not.toHaveBeenCalled()
   expect(loaderShown).toBe(false)
   expect(activeTabId.value).toBe('a')
 })
@@ -95,7 +93,6 @@ it.each(['console', 'plan', 'todos', 'agents', 'toolsUsage'] as const)('loads on
   await flush()
   expect(activeTabId.value).toBe('a')
   expect(f.api.listSkills).not.toHaveBeenCalled()
-  expect(f.api.requestTreeUpdate).not.toHaveBeenCalled()
   expect(f.api.requestJsonlReplay.mock.calls).toEqual(section === 'console' ? [] : [['a'], ['a']])
 })
 

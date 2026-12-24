@@ -13,7 +13,7 @@ import {
   repairAntigravityJournal,
 } from './antigravity-journal'
 import { warnLog as warnLogImport } from '../logging'
-import { wire } from '../native-format-map/protobuf'
+import { wire } from '../../../test-support/native-format-map/protobuf'
 
 vi.mock('../logging', async (original) => ({
   ...(await original<typeof import('../logging')>()),

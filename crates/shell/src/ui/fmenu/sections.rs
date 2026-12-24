@@ -90,15 +90,17 @@ pub(crate) fn builtin_items(
     } else {
         vec![path.to_string()]
     };
-    rest = rest
-        .child(item("fm-cut", FA_CUT, "Cut", false, p, {
+    if !menu.is_root {
+        rest = rest.child(item("fm-cut", FA_CUT, "Cut", false, p, {
             let tx = tx.clone();
             let paths = clip_paths.clone();
             move || {
                 let _ = tx.try_send(ShellEvent::Ed(EdEvent::FsCut(paths.clone())));
                 let _ = tx.try_send(ShellEvent::Ed(EdEvent::CloseFileMenu));
             }
-        }))
+        }));
+    }
+    rest = rest
         .child(item("fm-copy", FA_COPY, "Copy", false, p, {
             let tx = tx.clone();
             let paths = clip_paths;
@@ -117,8 +119,9 @@ pub(crate) fn builtin_items(
         .child(divider(p));
 
     // ── Modify
-    let name = base_name(path);
-    rest = rest
+    if !menu.is_root {
+        let name = base_name(path);
+        rest = rest
             .child(item("fm-rename", FA_PEN, "Rename…", false, p, {
                 let tx = tx.clone();
                 let path = path.to_string();
@@ -205,6 +208,7 @@ pub(crate) fn builtin_items(
                 }
             })
             .child(divider(p));
+    }
 
     // ── Copy path
     rest = rest

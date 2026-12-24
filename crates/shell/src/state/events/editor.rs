@@ -144,7 +144,7 @@ impl RootView {
             ShellEvent::ToggleQuickOpen => {
                 self.sov.quickopen_open = !self.sov.quickopen_open;
                 if self.sov.quickopen_open {
-                    host_link::request_find_file(self.tx.clone(), String::new());
+                    host_link::request_find_file(self.tx.clone(), String::new(), self.sov.qo_gen);
                 } else {
                     self.sov.quickopen_input = None;
                     self.sov.quickopen_sub = None;
@@ -157,7 +157,9 @@ impl RootView {
                 self.sov.quickopen_sub = None;
                 self.sov.quickopen_results.clear();
             }
-            ShellEvent::QuickOpenResults(hits) => self.sov.quickopen_results = hits,
+            ShellEvent::QuickOpenResults(g, hits) if self.sov.qo_gen == g => {
+                self.sov.quickopen_results = hits;
+            }
             ShellEvent::Ed(EdEvent::EditorFind) => self.probe_editor_find = true,
             ShellEvent::Ed(EdEvent::FsDelete(path)) => {
                 let tx = self.tx.clone();

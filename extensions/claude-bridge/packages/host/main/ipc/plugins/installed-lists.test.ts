@@ -73,3 +73,26 @@ describe.each([
     expect(loadPluginOptions(ID)).toEqual({})
   })
 })
+
+it.each([
+  ['plugins:browse-marketplace', 'shop'],
+  ['plugins:list-installed', undefined],
+])('%s lets other work run between plugins and reads the marketplace file once', async (channel, argument) => {
+  const names = Array.from({ length: 5 }, (_, index) => `p${index}`)
+  const market = path.join(home, '.claude/plugins/marketplaces/shop')
+  const file = path.join(market, '.claude-plugin/marketplace.json')
+  put(path.join(home, '.claude/plugins/known_marketplaces.json'), { shop: { installLocation: market } })
+  put(file, { name: 'shop', plugins: names.map(name => ({ name, source: './plugins/' + name, lspServers: { ts: {} } })) })
+  for (const name of names) put(path.join(market, 'plugins', name, '.claude-plugin/plugin.json'), { name })
+  registry({ version: 2, plugins: Object.fromEntries(names.map(name =>
+    [`${name}@shop`, [{ installPath: path.join(market, 'plugins', name) }]])) })
+  const read = vi.spyOn(fs, 'readFileSync')
+  let done = false, turns = 0
+  const count = () => { if (!done) { turns++; setImmediate(count) } }
+  setImmediate(count)
+  const rows = await call(channel, argument)
+  done = true
+  expect(rows.map((row: any) => [row.name, row.counts.lspServers])).toEqual(names.map(name => [name, 1]))
+  expect(read.mock.calls.filter(([name]) => name === file)).toHaveLength(1)
+  expect(turns).toBeGreaterThanOrEqual(channel.includes('browse') ? 1 : names.length)
+})

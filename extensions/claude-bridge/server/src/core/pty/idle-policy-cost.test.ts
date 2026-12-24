@@ -115,7 +115,7 @@ describe('idle policy operation budget', () => {
         shared: values.sessionPolicySharedListeners,
       }
     }
-    const awake = { handles: 1, pressure: 1, sessions: 1, observers: 1, shared: 5 }
+    const awake = { handles: 1, pressure: 1, sessions: 1, observers: 1, shared: 4 }
     const asleep = { handles: 1, pressure: 1, sessions: 0, observers: 0, shared: 0 }
     for (let cycle = 0; cycle < 20; cycle++) {
       vi.advanceTimersByTime(1)

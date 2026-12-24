@@ -54,8 +54,7 @@ impl RootView {
             | ShellEvent::Ed(EdEvent::OpenFileMenu { .. })
             | ShellEvent::Ed(EdEvent::CloseFileMenu)
             | ShellEvent::Ed(EdEvent::FileOpenFailed { .. }) => self.apply_tree_listing(event, cx),
-            ShellEvent::Tree(TreeEvent::ShowMoreDir { .. })
-            | ShellEvent::Tree(TreeEvent::DecoSet { .. })
+            ShellEvent::Tree(TreeEvent::DecoSet { .. })
             | ShellEvent::Tree(TreeEvent::DecoInvalidate { .. })
             | ShellEvent::Cz(CzEvent::IndexStatus { .. })
             | ShellEvent::Tree(TreeEvent::SelectTreeNode { .. })

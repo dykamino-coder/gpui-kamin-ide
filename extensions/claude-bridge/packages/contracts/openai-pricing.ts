@@ -8,8 +8,7 @@
 // never a guess and never a Claude rate.
 //
 // Source: https://developers.openai.com/api/docs/pricing (standard tier,
-// per 1M tokens), read 2026-11-12; GPT-6.2 rows read 2026-11-18,
-// GPT-6.3 Astra read 2026-12-12. Long-context rates apply to the whole
+// per 1M tokens), read 2026-12-24. Long-context rates apply to the whole
 // request once its input exceeds 272K tokens; the page lists the long cache
 // write rate only for some models, so the long tier doubles the short one
 // (the page's rule for input and cache prices). Cache write uses the 30-minute
@@ -18,7 +17,7 @@
 // ============================================================================
 
 export const OPENAI_PRICES_SOURCE = 'https://developers.openai.com/api/docs/pricing'
-export const OPENAI_PRICES_AS_OF = '2026-12-12'
+export const OPENAI_PRICES_AS_OF = '2026-12-24'
 export const OPENAI_LONG_CONTEXT_TOKENS = 272_000
 
 export interface OpenAiRate {
@@ -56,7 +55,7 @@ const RATES: Record<string, OpenAiRate> = {
   'gpt-6.1-terra': rate(1, 0.05, 1.25, 5, [2, 0.1, 7.5]),
   'gpt-6-luna': rate(0.1, 0.01, 0.125, 0.5, [0.2, 0.02, 0.75]),
   'gpt-6-sol': rate(2, 0.2, 2.5, 10, [4, 0.4, 15]),
-  'gpt-5.6-sol': rate(4, 0.4, 5, 20, [8, 0.8, 30]),
+  'gpt-5.6-sol': rate(5, 0.5, 6.25, 30, [10, 1, 45]),
   'gpt-5.6-terra': rate(2, 0.2, 2.5, 12, [4, 0.4, 18]),
   'gpt-5.6-luna': rate(0.2, 0.02, 0.25, 1.2, [0.4, 0.04, 1.8]),
   'gpt-5.5': rate(5, 0.5, null, 30, [10, 1, 45]),

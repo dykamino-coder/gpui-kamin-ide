@@ -5,6 +5,7 @@ import { ipcMain, type IpcMainInvokeEvent } from '@kaminide/host-compat'
 import { publishPlugin, type PluginInstall, type PluginPublication } from '../../plugins/publish'
 import { enabledDependants, assertCanEnablePlugins, resolveDependencyClosure } from '../../plugins/dependencies'
 import { requestHookApproval } from '../../sync/hook-approvals'
+import { filesToInstall } from '../../plugins/declared-files'
 import { changePlugins, type PluginRegistry } from '../../plugins/registry'
 
 async function requestDependencyHookApprovals(data: PluginRegistry, dependencyIds: readonly string[]): Promise<void> {
@@ -31,7 +32,7 @@ export async function installPluginCache(input: Omit<PluginInstall, 'update'>) {
 
 export function registerInstallHandlers(reloadMcp: () => Promise<void>): void {
   ipcMain.handle('plugins:install', async (_event: IpcMainInvokeEvent, pluginName: string, marketplace: string, pluginPath: string) => {
-    const { key, cacheDir, version } = await installPluginCache({ name: pluginName, marketplace, source: pluginPath })
+    const { key, cacheDir, version } = await installPluginCache({ name: pluginName, marketplace, ...await filesToInstall(pluginName, marketplace, pluginPath) })
     // Pick up plugin-declared MCP servers immediately without restart.
     await reloadMcp()
     // Fire bridge-emit event so user-registered hooks can react to the install.

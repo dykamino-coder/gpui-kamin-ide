@@ -169,7 +169,7 @@ impl RootView {
             update_progress: None,
             qp_input: None,
             qp_sub: None,
-            contrib_keys: std::collections::HashMap::new(),
+            contrib_keys: Default::default(),
             update_available: None,
             main_viewport: (1400.0, 900.0),
             pending_view_resolve: false,

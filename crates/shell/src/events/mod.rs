@@ -205,7 +205,8 @@ pub enum ShellEvent {
     /// Закрыть Quick Open.
     CloseQuickOpen,
     /// Результаты нечёткого поиска файла.
-    QuickOpenResults(Vec<crate::ui::quick_open::FileHit>),
+    /// With the generation of the query: an answer to an earlier one is dropped.
+    QuickOpenResults(u64, Vec<crate::ui::quick_open::FileHit>),
     /// Тоггл Find in Files (Ctrl+Shift+F).
     ToggleFindInFiles,
     /// Закрыть Find in Files.
@@ -217,7 +218,7 @@ pub enum ShellEvent {
     /// Закрыть Go to Symbol.
     CloseWorkspaceSymbols,
     /// Результаты поиска символов.
-    WorkspaceSymbolsResults(Vec<crate::ui::workspace_symbols::SymbolHit>),
+    WorkspaceSymbolsResults(u64, Vec<crate::ui::workspace_symbols::SymbolHit>),
     /// Записать текст в инпут ОТКРЫТОГО оверлея (`fif`/`qo`/`ws`/`palette`/`qp`).
     /// Нужно парити-гейту: probe физически не доставляет клавиши в gpui
     /// (WM_CHAR окном не разбирается), а без запроса списки пусты и строки

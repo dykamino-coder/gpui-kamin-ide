@@ -12,7 +12,8 @@ pub struct OutputChannel {
     pub key: String,
     pub extension_id: String,
     pub name: String,
-    pub buffer: String,
+    /// Shared with the copy button of the drawn frame.
+    pub buffer: std::sync::Arc<String>,
 }
 
 #[derive(Default)]
@@ -43,7 +44,7 @@ impl OutputChannels {
                 key: k.clone(),
                 extension_id: extension_id.to_string(),
                 name: channel.to_string(),
-                buffer: String::new(),
+                buffer: Default::default(),
             });
         }
         if op == "show" {
@@ -58,18 +59,23 @@ impl OutputChannels {
         };
         match op {
             "append" => {
-                c.buffer.push_str(text.unwrap_or(""));
-                c.buffer = tail(&c.buffer);
+                let buffer = std::sync::Arc::make_mut(&mut c.buffer);
+                buffer.push_str(text.unwrap_or(""));
+                trim(buffer);
             }
-            "replace" => c.buffer = tail(text.unwrap_or("")),
-            _ => c.buffer.clear(), // clear
+            "replace" => {
+                let mut buffer = text.unwrap_or("").to_string();
+                trim(&mut buffer);
+                c.buffer = buffer.into();
+            }
+            _ => c.buffer = Default::default(), // clear
         }
         false
     }
 
     pub fn clear(&mut self, key: &str) {
         if let Some(c) = self.channels.iter_mut().find(|c| c.key == key) {
-            c.buffer.clear();
+            c.buffer = Default::default();
         }
     }
 
@@ -80,16 +86,15 @@ impl OutputChannels {
 }
 
 /// Кап буфера: byte-safe трим до хвоста (по границе символа).
-fn tail(buf: &str) -> String {
-    if buf.len() <= MAX_CHANNEL_BYTES {
-        return buf.to_string();
+fn trim(buffer: &mut String) {
+    if buffer.len() <= MAX_CHANNEL_BYTES {
+        return;
     }
-    let cut = buf.len() - TRIM_TARGET_BYTES;
-    let mut i = cut;
-    while i < buf.len() && !buf.is_char_boundary(i) {
-        i += 1;
+    let mut cut = buffer.len() - TRIM_TARGET_BYTES;
+    while !buffer.is_char_boundary(cut) {
+        cut += 1;
     }
-    buf[i..].to_string()
+    buffer.drain(..cut);
 }
 
 /// Запись system-лога (system-log.ts): level + источник + сообщение + время.
@@ -111,7 +116,7 @@ mod tests {
         o.apply("ext.a", "Log", "append", Some("hello\n"));
         assert_eq!(o.channels.len(), 1);
         assert_eq!(o.active.as_deref(), Some("ext.a::Log"));
-        assert_eq!(o.active_channel().unwrap().buffer, "hello\n");
+        assert_eq!(o.active_channel().unwrap().buffer.as_str(), "hello\n");
     }
 
     #[test]
