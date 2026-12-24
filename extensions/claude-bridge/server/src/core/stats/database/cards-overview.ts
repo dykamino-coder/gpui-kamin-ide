@@ -195,7 +195,7 @@ export async function cardsOverview(db: DuckDBConnection, q: CardsRequest): Prom
         FROM (SELECT b, ${local('b')} AS lt FROM (SELECT DISTINCT bucket AS b FROM ${rollupSource(q.engine)} WHERE ${window('bucket')}))
       ),
       r AS MATERIALIZED (
-        SELECT x.u, x.sid, x.model, t.d, t.h, t.in_win, x.user_msgs, x.assistant_msgs, ${TOKEN_SUM} AS tk
+        SELECT x.u, x.sid, x.live, x.model, t.d, t.h, t.in_win, x.user_msgs, x.assistant_msgs, ${TOKEN_SUM} AS tk
         FROM ${rollupSource(q.engine)} x JOIN tzm t ON t.bucket = x.bucket
         WHERE x.u IS NOT NULL AND ${window('x.bucket')} ${own('x.u')}
       ),
@@ -203,13 +203,13 @@ export async function cardsOverview(db: DuckDBConnection, q: CardsRequest): Prom
       -- every distinct-session count into COUNT(*) and the all-users count into
       -- the sum over users: no DISTINCT inside the grouping sets.
       ud AS MATERIALIZED (
-        SELECT u, sid, d, SUM(user_msgs) AS um, SUM(assistant_msgs) AS am, SUM(tk) AS t, bool_or(in_win) AS w
+        SELECT u, sid, d, SUM(user_msgs) AS um, SUM(assistant_msgs) AS am, SUM(tk) AS t, bool_or(in_win) AS w, bool_or(live) AS live
         FROM r GROUP BY u, sid, d
       ),
-      us AS (SELECT u, sid, SUM(um) AS um, SUM(am) AS am FROM ud GROUP BY u, sid),
+      us AS (SELECT u, sid, SUM(um) AS um, SUM(am) AS am, bool_or(live) AS live FROM ud GROUP BY u, sid),
       sl AS (SELECT u, ctx FROM ${live} WHERE TRUE ${own('u')})
-      SELECT 'c' AS k, ${cols({ ss: 'COUNT(*)', um: 'SUM(um)', am: 'SUM(am)' })} FROM us ${by('')}
-      UNION ALL SELECT 'd', ${cols({ d: 'd', um: 'SUM(um)', am: 'SUM(am)', t: 'SUM(t)', ss: 'COUNT(*)', w: 'bool_or(w)' })}
+      SELECT 'c' AS k, ${cols({ ss: 'COUNT(*) FILTER (WHERE live)', um: 'SUM(um)', am: 'SUM(am)' })} FROM us ${by('')}
+      UNION ALL SELECT 'd', ${cols({ d: 'd', um: 'SUM(um)', am: 'SUM(am)', t: 'SUM(t)', ss: 'COUNT(*) FILTER (WHERE live)', w: 'bool_or(w)' })}
         FROM ud ${by('d')}
       ${tail}`
     params = [lp, lp, ...subjects(2)]
