@@ -17,12 +17,22 @@ impl RootView {
         {
             return false;
         }
-        let sel: Vec<String> = self.tree(cx).selected.iter().cloned().collect();
+        let k = ev.keystroke.key.as_str();
+        let ctrl = ev.keystroke.modifiers.control;
+        // The folder of the project itself is not deleted, moved or renamed from here.
+        let changes = matches!((k, ctrl), ("delete" | "f2", false) | ("x", true));
+        let is_root = |path: &String| {
+            let root = self.workspace.as_deref();
+            root.is_some_and(|root| crate::ui::file_list::same_path(root, path))
+        };
+        let selected = self.tree(cx).selected.iter();
+        let sel: Vec<String> = selected
+            .filter(|path| !(changes && is_root(path)))
+            .cloned()
+            .collect();
         let Some(first) = sel.first().cloned() else {
             return false;
         };
-        let k = ev.keystroke.key.as_str();
-        let ctrl = ev.keystroke.modifiers.control;
         let is_dir = self.tree(cx).is_dir(&first);
         match (k, ctrl) {
             ("delete", false) => {
