@@ -64224,7 +64224,7 @@ function registerSkillsAgentsIPC(ctx) {
   ipcMain.handle("skills:list", async (_event, tabId) => {
     if (tabId !== void 0) {
       const tab = ctx.getTabManager()?.getTab(tabId);
-      if (!tab) throw new Error("Conversation is no longer available.");
+      if (!tab) return [];
       return scanSkills(tab.config.cwd ?? null);
     }
     const cwd = ctx.getUserCwd();
