@@ -1,0 +1,189 @@
+// Deleting a saved conversation from the caller's own token namespace.
+import fs from 'fs'
+import path from 'path'
+import { debugLog, warnLog } from '../logging'
+import { deleteConversationFiles } from '../conversation/conversation'
+import { slugDirOf } from '../conversation/native-paths'
+import { forgetAttachments } from '../conversation/submission-attachments'
+import { forgetDigest } from '../engine/transcript-digest'
+import { registeredTimers } from '../utils/registered-timers'
+import { holdDeletion } from './conversation-gate'
+import { layoutOf, removeSessionDirectory } from './conversation-removal'
+import { purgePromptHistory, removeNativeTraces } from './conversation-traces'
+import { ConversationDeletionError } from './deletion-error'
+import { forgetEffortSelection } from './effort-selection'
+import { engineDrivers } from './engine-drivers'
+import { forgetModelSelection } from './model-selection'
+import { forgetModelSwitchNotes } from './model-switch-note'
+import { sessions } from './session-registry'
+import { SESSIONS_BASE, sanitizeDirName } from './session-settings'
+import { dropArchivedTranscript, readArchiveMeta } from './transcript-archive'
+
+const { setTimeout } = registeredTimers('core.pty.conversation-delete')
+
+/** Delete only data resolved inside the authenticated caller's token namespace. */
+export async function deleteSessionByConversationId(
+  conversationId: string,
+  user: string,
+  tokenId: string,
+): Promise<void> {
+  function refuse(): never {
+    warnLog('Session data deletion refused: conversation not owned by caller', { conversationId, user })
+    throw new ConversationDeletionError('not-found', 'Conversation not found in caller token namespace')
+  }
+  // Token IDs come from randomUUID(). A fixed-length ID makes the project
+  // separator unambiguous; accepting a shortened ID could match another token.
+  if (
+    !tokenId ||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(tokenId) ||
+    !/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(conversationId)
+  )
+    refuse()
+  const basePath = path.resolve(SESSIONS_BASE)
+  const isPlainDirectory = (dir: string): boolean => {
+    try {
+      const stat = fs.lstatSync(dir)
+      return stat.isDirectory() && !stat.isSymbolicLink()
+    } catch {
+      return false
+    }
+  }
+  if (!isPlainDirectory(basePath)) refuse()
+  const tokenPaths = fs.readdirSync(basePath, { withFileTypes: true }).flatMap((entry) => {
+    if (!entry.isDirectory()) return []
+    if (entry.name !== tokenId) {
+      if (!entry.name.startsWith(`${tokenId}-`)) return []
+      const suffix = entry.name.slice(tokenId.length + 1)
+      // Match only outputs of sanitizeDirName, including an underscore cut at
+      // the 80-character limit. The sentinel prevents trimming that underscore.
+      const canonical = sanitizeDirName(suffix.length === 80 ? `${suffix}x` : suffix)
+      if (suffix.length > 80 || canonical !== suffix) return []
+    }
+    const tokenPath = path.join(basePath, entry.name)
+    return isPlainDirectory(tokenPath) ? [tokenPath] : []
+  })
+  const meta = readArchiveMeta(conversationId)
+  let target: { settingsDir: string; jsonlPath: string } | undefined
+  // Root names may be inspected, but only caller-owned directories are entered.
+  for (const tokenPath of tokenPaths) {
+    for (const entry of fs.readdirSync(tokenPath, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue
+      const settingsDir = path.join(tokenPath, entry.name)
+      if (!isPlainDirectory(settingsDir)) continue
+      // The CLI's own folder: a long path is cut and hashed (native-paths).
+      const projectDir = slugDirOf(settingsDir)
+      const slug = path.basename(projectDir)
+      const jsonlPath = path.join(projectDir, `${conversationId}.jsonl`)
+      // The server-written archive slug preserves legitimate deletion after CLI
+      // expiry. An absent namespace or conflicting archive ownership fails closed.
+      if (meta && meta.slug !== slug) continue
+      // A deletion that failed part-way left its mark: the repeat finishes it.
+      const marked = fs.existsSync(path.join(settingsDir, deletionMark(conversationId)))
+      if (meta?.slug === slug || marked || (isPlainDirectory(projectDir) && fs.existsSync(jsonlPath))) {
+        target = { settingsDir, jsonlPath }
+        break
+      }
+    }
+    if (target) break
+  }
+  if (!target) refuse()
+  await waitForEndingSessions(tokenId, conversationId)
+  debugLog('Deleting session data', { conversationId, settingsDir: target.settingsDir, user })
+  // A multi-engine conversation: every segment's directory, native transcript
+  // and archive go too (only directories under this token's session root).
+  const tokenRoots = tokenPaths.map((p) => path.resolve(p))
+  const owned = (dir: string) => tokenRoots.some((root) => isWithin(root, dir))
+  // What an engine keeps of these native conversations outside the session
+  // directories, while each directory still holds the driver's own record.
+  const layout = layoutOf(target.settingsDir, conversationId)
+  const natives = [
+    { dir: target.settingsDir, id: conversationId },
+    ...(layout?.segments ?? []).flatMap((segment) =>
+      segment.nativeId ? [{ dir: segment.settingsDir, id: segment.nativeId }] : [],
+    ),
+  ].filter(({ dir }) => owned(dir))
+  // From here until the files are gone no session may open this conversation
+  // (createSession checks the mark), and one being opened stops the deletion.
+  const ids = new Set([conversationId, ...natives.map(({ id }) => id)])
+  const release = holdDeletion(tokenId, ids)
+  if (!release)
+    throw new ConversationDeletionError('active', 'This conversation is being opened or deleted; try again shortly.')
+  try {
+    // Every step can be repeated, and what lets a repeat find the
+    // conversation goes last: the session directory with its deletion mark
+    // (written first), the manifest naming the segments, the transcript and
+    // the archive. A deletion that fails at any step leaves the conversation
+    // findable, and its repeat removes the rest.
+    const mark = path.join(target.settingsDir, deletionMark(conversationId))
+    fs.writeFileSync(mark, '')
+    // Engines first: a driver acts only while its own record is still in the session directory.
+    for (const driver of engineDrivers()) for (const { dir, id } of natives) await driver.forgetNative?.(dir, id)
+    await purgePromptHistory(ids)
+    // Repair backups, subagent transcripts, the CLI's session-env and team.
+    for (const { dir, id } of natives) await removeNativeTraces(dir, id)
+    // Selections and notices are kept by the logical id or by a native one.
+    for (const id of ids) forgetModelSelection(id)
+    for (const id of ids) forgetEffortSelection(id)
+    forgetModelSwitchNotes(ids)
+    forgetAttachments(
+      engineDrivers().map(({ id }) => id),
+      ids,
+    )
+    for (const driver of engineDrivers()) driver.forgetConversation?.(tokenId, conversationId)
+    // Segments, unified log and, last of them, the manifest.
+    if (layout) deleteConversationFiles(target.settingsDir, (dir) => owned(dir) && isPlainDirectory(path.resolve(dir)))
+    // Do not follow a project-directory link even when an archive identified ownership.
+    const projectDir = path.dirname(target.jsonlPath)
+    if (isPlainDirectory(projectDir)) {
+      fs.rmSync(target.jsonlPath, { force: true })
+      forgetDigest(target.jsonlPath)
+      if (fs.readdirSync(projectDir).length === 0) fs.rmdirSync(projectDir)
+    }
+    dropArchivedTranscript(conversationId)
+    removeSessionDirectory(target.settingsDir, mark, ids, sessions.values())
+  } finally {
+    release()
+  }
+}
+
+/** Marks a session directory whose conversation is being deleted. */
+function deletionMark(conversationId: string): string {
+  return `.bridge-deleting-${conversationId}`
+}
+
+/** Case-insensitive where the file system is (path.relative on Windows). */
+function isWithin(root: string, dir: string): boolean {
+  const relative = path.relative(root, path.resolve(dir))
+  return relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative)
+}
+
+/** How long a deletion waits for the chat's own session to end: the client
+ *  ends it right before deleting, and the CLI flushes its transcript on exit. */
+export const ENDING_SESSION_WAIT_MS = 20_000
+/** An open chat whose end was asked for over its socket may not have been
+ *  seen yet when the deletion request arrives on another connection. */
+export const END_REQUEST_GRACE_MS = 3_000
+
+async function waitForEndingSessions(tokenId: string, conversationId: string): Promise<void> {
+  const matching = () =>
+    [...sessions.values()].filter(
+      (session) =>
+        session.tokenId === tokenId &&
+        (session.cliConversationId === conversationId ||
+          session.conversationAliases?.includes(conversationId) ||
+          session.conversation?.id === conversationId),
+    )
+  const started = Date.now()
+  for (;;) {
+    const live = matching()
+    if (live.length === 0) return
+    const elapsed = Date.now() - started
+    const ending = live.every((session) => session.teardown)
+    if (elapsed >= ENDING_SESSION_WAIT_MS || (!ending && elapsed >= END_REQUEST_GRACE_MS))
+      throw new ConversationDeletionError(
+        'active',
+        'This conversation is open in a chat; close the chat and try again.',
+      )
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  }
+}

@@ -568,11 +568,6 @@
       "count": 1
     }
   },
-  "src/core/pty/session-core.ts": {
-    "no-empty": {
-      "count": 1
-    }
-  },
   "src/core/pty/session-folder-lifecycle.test.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 1
