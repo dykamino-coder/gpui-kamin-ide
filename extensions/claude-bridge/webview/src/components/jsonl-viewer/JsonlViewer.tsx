@@ -15,10 +15,8 @@ import {
   getJsonlGeneration,
   getJsonlStructureVersion,
   prependJsonlEntries,
-  trimTabToWindow,
   archivedRange,
   STORE_WINDOW,
-  STORE_SLACK,
   SCROLL_UP_MAX,
 } from '../../signals/jsonl'
 import { boundTabId, shownTabId } from '../../signals/session-binding'
@@ -30,6 +28,7 @@ import { CompactionProgress } from './CompactionProgress'
 import { useBridge } from '../../hooks/useBridge'
 import { prepareChatWindow, type ChatRowCache } from './prepare-chat-window'
 import { useChatScrollPin, NEAR_TOP_PX } from './useChatScrollPin'
+import { useRestingTail } from './useRestingTail'
 import { anchorWindowCap, rowKey } from './scroll-anchor'
 import { tabScrollMemory } from '../../signals/scroll-memory'
 import { viewportUnfilled, olderPageIsStale, olderPageOutcome } from './fill-viewport'
@@ -250,21 +249,11 @@ export function JsonlViewer(): JSX.Element {
     return unsub
   }, [])
 
-  // Cap the resident store. Only at the bottom, so the trimmed (oldest) rows are
-  // far above the viewport; slack keeps it from trimming — and re-running the
-  // render model — on every single live append. Scroll-up brings the older pages
-  // back from disk, so reachedStart is cleared: there is history above again.
-  const atBottomForTrim = chatAtBottom.value
+  // Back at the bottom the cold pages go; useRestingTail bounds the live store.
+  const atBottom = chatAtBottom.value
   useEffect(() => {
-    if (!currentTabId || !atBottomForTrim) return
-    setDeep(null)
-    if (currentEntries.length > STORE_WINDOW + STORE_SLACK) {
-      if (trimTabToWindow(currentTabId, STORE_WINDOW)) {
-        reachedStartRef.current = false
-        pageCursorRef.current = null
-      }
-    }
-  }, [currentTabId, atBottomForTrim, currentEntries.length])
+    if (currentTabId && atBottom) setDeep(null)
+  }, [currentTabId, atBottom])
 
   // An archived view of the first segment has an EMPTY start timestamp, so
   // 'archived or not' is part of the key, not implied by it.
@@ -277,6 +266,14 @@ export function JsonlViewer(): JSX.Element {
     '|' +
     ((currentTabId && activeSegmentTsByTab.value.get(currentTabId)) || '')
   const { containerRef, reader } = useChatScrollPin(currentTabId ?? undefined, currentEntries, onNearTop, shownSegment)
+  useRestingTail({
+    tab: currentTabId, atBottom, held: currentEntries.length, drawn: renderCap, delay: CAP_SHRINK_DELAY_MS, container: containerRef,
+    busy: () => olderLoadingRef.current || loadingMoreRef.current,
+    onRest: () => {
+      reachedStartRef.current = false
+      pageCursorRef.current = null
+    },
+  })
   // The page's own timeline of this render: build + commit, markdown, layout.
   useLayoutEffect(() => {
     renderCommitted(renderStart, drawnRowsRef.current)
@@ -284,7 +281,6 @@ export function JsonlViewer(): JSX.Element {
   })
 
   // Keep auto-filled rows on tall screens to avoid a grow/shrink loop.
-  const atBottom = chatAtBottom.value
   useEffect(() => {
     if (
       !shouldShrinkWindow({
