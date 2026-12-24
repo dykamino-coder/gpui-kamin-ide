@@ -152,5 +152,7 @@ export function chatRows(opts: {
   const top = viewport.top(win.start)
   if (top) out.unshift(<div key="pad-top" aria-hidden="true" data-window-start={win.start} style={{ height: top }} />)
   if (viewport.bottom) out.push(<div key="pad-bottom" aria-hidden="true" data-window-end={viewport.end} style={{ height: viewport.bottom }} />)
-  return { out, hidden: win.start, drawn: prepared.length }
+  // Rows the leading spacer stands for are not hidden: a larger cap would not add them.
+  const hidden = Math.min(win.start, Math.max(0, displayedEntries.length - timeline.cap))
+  return { out, hidden, drawn: prepared.length }
 }

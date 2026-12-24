@@ -2,7 +2,7 @@ import { signal } from '@preact/signals'
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { rememberScroll, tabScrollMemory } from '../../signals/scroll-memory'
 import type { JsonlEntryData } from '../../types/jsonl'
-import { captureAnchor, restoreAnchor, rowKey, type ScrollAnchor, type ScrollReader } from './scroll-anchor'
+import { captureAnchor, drawnRow, restoreAnchor, rowKey, type RowEl, type ScrollAnchor, type ScrollReader } from './scroll-anchor'
 
 export const readingSegment = signal<{ tab: string; toTs: string } | null>(null)
 const ESTIMATE = 80
@@ -50,6 +50,7 @@ export function useHistoryWindow(
   }, [scope, needsWindow])
   const [cursor, setCursor] = useState<{ scope: string; key: string | null; index: number } | null>(null)
   const anchor = useRef<ScrollAnchor | null>(null)
+  const anchorRow = useRef<WeakRef<RowEl> | null>(null)
   const landing = useRef(false)
   const saved = tabScrollMemory.get(tab)
   const key = (cursor?.scope === scope && cursor.key) || saved?.anchor?.key
@@ -88,6 +89,7 @@ export function useHistoryWindow(
       }
       const hit = sample && sample.anchor.offset < host.clientHeight ? sample : null
       anchor.current = hit?.anchor ?? null
+      anchorRow.current = hit && new WeakRef(hit.row)
       if (hit?.historyEnd != null && readingSegment.peek()?.toTs !== hit.historyEnd)
         readingSegment.value = { tab, toTs: hit.historyEnd }
       // Detached archive pages have their own window. Their rows have no
@@ -147,18 +149,23 @@ export function useHistoryWindow(
       return
     }
     const place = anchor.current ?? saved?.anchor
-    if (!place || !restoreAnchor(host, el, place)) return recoverTop()
+    const row = place && drawnRow(el, place.key)
+    if (!place || !row) return recoverTop()
+    // While the row being read stays in the page the browser holds it, and keeps
+    // a wheel step going. At zero, or for a row drawn anew, it does not.
+    const held = anchorRow.current?.deref() === row && host.scrollTop > 1
+    if (!held) restoreAnchor(host, el, place)
     // Off-screen rows first use intrinsic heights. Re-anchor after Chromium
     // measures the newly visible rows, unless the reader has moved again.
     let frame = 0
     const settle = () => {
-      restoreAnchor(host, el, place)
+      restoreAnchor(host, el, anchor.current ?? place)
     }
     const cancel = () => cancelAnimationFrame(frame)
     const input = ['wheel', 'pointerdown', 'touchmove', 'keydown']
     for (const name of input) host.addEventListener(name, cancel, { passive: true })
     frame = requestAnimationFrame(() => {
-      settle()
+      if (!held) settle()
       frame = requestAnimationFrame(settle)
     })
     return () => {

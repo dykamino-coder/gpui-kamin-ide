@@ -43,7 +43,7 @@ for (const kind of ['short', 'answer', 'folded']) test(`a wheel step up moves th
   }
   const server = await serveShippedPage()
   t.after(() => new Promise(resolve => server.close(resolve)))
-  const browser = await chromium.launch({ headless: true })
+  const browser = await chromium.launch({ headless: true, args: ['--enable-smooth-scrolling'] }) // as in the client
   t.after(() => browser.close())
   const page = await browser.newPage({ viewport: { width: 900, height: 800 } })
   await page.addInitScript(({ replies, records, size }) => {
@@ -82,11 +82,19 @@ for (const kind of ['short', 'answer', 'folded']) test(`a wheel step up moves th
       return host.scrollTop
     }, WHEEL)
     await page.mouse.wheel(0, -WHEEL)
-    await page.waitForTimeout(kind === 'folded' ? 500 : 250) // its rows come while the wheel rests
+    await page.waitForTimeout(500) // a step takes up to 300 ms, and the rows come while the wheel rests
     const moves = await page.evaluate(() => window.lines.map(({ line, top }) => (line.isConnected ? line.getBoundingClientRect().top - top : null)))
     const off = moves.filter(moved => moved === null || Math.abs(moved - Math.min(WHEEL, room)) > 2)
     if (off.length || !moves.length) wrong.push({ step, room: Math.round(room), moved: off.map(px => px && Math.round(px)) })
   }
+  // Any write of the position ends a wheel step that is under way.
+  const written = await panel.evaluate(host => new Promise(done => {
+    const own = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop')
+    let writes = 0
+    Object.defineProperty(host, 'scrollTop', { configurable: true, get: () => own.get.call(host), set: top => { writes++; own.set.call(host, top) } })
+    setTimeout(() => { delete host.scrollTop; done(writes) }, 500)
+  }))
+  assert.equal(written, 0, 'the chat at rest writes no scroll position')
   assert.ok(await page.evaluate(() => window.pagesRead) >= 2, 'the way up goes through pages read from disk')
   assert.deepEqual(wrong, [], `the text moved by something else on ${wrong.length} of ${STEPS} steps`)
 })

@@ -69,7 +69,7 @@ it('returning to a long chat puts the row the reader was on back in place, not t
   host.scrollTop = 1230; harness.scroll()
   const anchor = { key: 'row-12', offset: -30 }
   expect(container.querySelectorAll).toHaveBeenCalledTimes(1)
-  expect(read).toHaveBeenCalledWith({ anchor, index: 12, historyEnd: 'end' }, false)
+  expect(read).toHaveBeenCalledWith(expect.objectContaining({ anchor, index: 12, historyEnd: 'end' }), false)
   // An index is local to a render, so only the stable key and offset can survive replay.
   expect(tabScrollMemory.get('a')).toEqual({ scrollTop: 1230, atBottom: false, anchor })
   render('b')

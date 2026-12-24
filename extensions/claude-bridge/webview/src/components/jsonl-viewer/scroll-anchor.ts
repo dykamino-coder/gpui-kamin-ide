@@ -16,6 +16,7 @@ export interface ScrollAnchor {
 /** Only anchor is persisted. The other fields describe this DOM projection. */
 export interface ScrollSample {
   anchor: ScrollAnchor
+  row: RowEl
   index: number | null
   historyEnd: string | null
 }
@@ -34,7 +35,7 @@ export function rowKey(entry: unknown): string | null {
 }
 
 type Box = { top: number; bottom: number }
-type RowEl = { getAttribute(name: string): string | null; getBoundingClientRect(): Box }
+export type RowEl = { getAttribute(name: string): string | null; getBoundingClientRect(): Box }
 type Host = { getBoundingClientRect(): Box }
 type Rows = { querySelectorAll(selector: string): ArrayLike<RowEl> }
 
@@ -62,21 +63,26 @@ export function captureAnchor(host: Host, container: Rows): ScrollSample | null 
   const index = row.getAttribute('data-history-index')
   return {
     anchor: { key, offset: row.getBoundingClientRect().top - top },
+    row,
     index: index === null ? null : Number(index),
     historyEnd: row.getAttribute('data-history-end'),
   }
 }
 
-/** Put the anchored row back at its offset. False when the row is not drawn. */
-export function restoreAnchor(host: Host & { scrollTop: number }, container: Rows, anchor: ScrollAnchor): boolean {
+export function drawnRow(container: Rows, key: string): RowEl | null {
   const rows = container.querySelectorAll(`[${ROW_KEY_ATTR}]`)
-  for (let i = 0; i < rows.length; i++) {
-    const row = rows[i]!
-    if (row.getAttribute(ROW_KEY_ATTR) !== anchor.key) continue
-    host.scrollTop += row.getBoundingClientRect().top - host.getBoundingClientRect().top - anchor.offset
-    return true
-  }
-  return false
+  for (let i = 0; i < rows.length; i++) if (rows[i]!.getAttribute(ROW_KEY_ATTR) === key) return rows[i]!
+  return null
+}
+
+/** Put the anchored row back at its offset. False when the row is not drawn.
+ *  Any write, even of the same number, ends a wheel step that is under way. */
+export function restoreAnchor(host: Host & { scrollTop: number }, container: Rows, anchor: ScrollAnchor): boolean {
+  const row = drawnRow(container, anchor.key)
+  if (!row) return false
+  const off = row.getBoundingClientRect().top - host.getBoundingClientRect().top - anchor.offset
+  if (Math.abs(off) >= 1) host.scrollTop += off
+  return true
 }
 
 /** Where the store holds a drawn row; -1 when it does not. A drawn row may stand

@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { h, render } from 'preact'
 import { useRef } from 'preact/hooks'
 import { act } from 'preact/test-utils'
 import { mountedRows, useHistoryWindow, windowEnd } from './history-window'
+import { captureAnchor, type ScrollReader } from './scroll-anchor'
 
 it('bounds work on normal screens and scales the window on tall displays', () => {
   expect([0, 720, 1000, 2160, 5000].map(mountedRows)).toEqual([48, 48, 48, 81, 112])
@@ -47,5 +48,46 @@ it('lands on actual rows at zero when a rebuilt viewport has no surviving anchor
     expect(host.querySelector('[data-window-start]')).not.toBeNull()
   } finally {
     act(() => render(null, host))
+  }
+})
+
+it('writes the scroll position after older rows only when the row being read was drawn anew', () => {
+  const host = document.createElement('div')
+  host.className = 'chat-panel'
+  let top = 500
+  const write = vi.fn((value: number) => { top = value })
+  Object.defineProperty(host, 'scrollTop', { get: () => top, set: write })
+  const frames: FrameRequestCallback[] = []
+  vi.stubGlobal('requestAnimationFrame', (run: FrameRequestCallback) => frames.push(run))
+  const reader = { current: null as ScrollReader | null }
+  let list!: HTMLDivElement
+  let y = 40
+  function Window({ older, redraw }: { older: number; redraw?: boolean }) {
+    const ref = useRef<HTMLDivElement>(null)
+    const rows = Array.from({ length: 20 + older }, (_, i) => ({ type: 'user' as const, uuid: 'r' + (i - older) }))
+    useHistoryWindow(ref, reader, 'test-held', 'live', rows, rows.length, false)
+    return h('div', { ref: (el: HTMLElement | null) => { ref.current = el as HTMLDivElement | null; if (el) list = el as HTMLDivElement } }, h('div', {
+      key: redraw ? 'b' : 'a', 'data-row-key': 'r0',
+      ref: (el: Element | null) => { if (el) el.getBoundingClientRect = () => ({ top: y, bottom: y + 90 }) as DOMRect },
+    }))
+  }
+  try {
+    act(() => render(h(Window, { older: 0 }), host))
+    Object.defineProperty(host, 'clientHeight', { value: 600 })
+    reader.current!(captureAnchor(host, list), false)
+    y = 140
+    act(() => render(h(Window, { older: 5 }), host))
+    // The same row: the browser's anchoring moves it, and a wheel step goes on.
+    expect(write).not.toHaveBeenCalled()
+    y = 40
+    frames.splice(0).forEach((run) => { run(0) })
+    frames.splice(0).forEach((run) => { run(0) })
+    expect(write).not.toHaveBeenCalled()
+    y = 140
+    act(() => render(h(Window, { older: 10, redraw: true }), host))
+    expect(write).toHaveBeenCalledExactlyOnceWith(600)
+  } finally {
+    act(() => render(null, host))
+    vi.unstubAllGlobals()
   }
 })
