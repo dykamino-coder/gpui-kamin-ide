@@ -14,7 +14,8 @@ import {
   type OAuthServerMetadata,
 } from './oauth-flow'
 import { canonicalResource } from './oauth-resource'
-import { loadTokens, saveTokens, deleteTokens, type StoredTokens } from './oauth-store'
+import { resolveEnvVars } from './discovery'
+import { loadTokens, migrateLegacyStore, saveTokens, deleteTokens, type StoredTokens } from './oauth-store'
 import type { McpServerState } from './transports/context'
 
 export interface TokenCtx {
@@ -167,5 +168,33 @@ async function doRefreshTokens(state: McpServerState | undefined): Promise<boole
   } catch (err) {
     console.error(`[MCP OAuth] Refresh failed for "${state.config.name}":`, err instanceof Error ? err.message : err)
     return false
+  }
+}
+
+/** The headers of a request: the configured ones with their ${ENV_VAR}s, and
+ *  the sign-in, refreshed first when it is about to expire. */
+export async function httpHeadersFor(id: string, state: McpServerState): Promise<Record<string, string>> {
+  const headers = Object.fromEntries(Object.entries(state.config.headers ?? {}).map(([name, value]) => [name, resolveEnvVars(value)]))
+  const { oauth, url } = state.config
+  const tokens = oauth && url ? loadTokens(url) : null
+  if (!url || !tokens) return headers
+  if (tokens.expires_at && tokens.expires_at < Date.now() + 60_000 && tokens.refresh_token) await tryRefreshTokens(id, state)
+  headers['Authorization'] = `Bearer ${(loadTokens(url) ?? tokens).access_token}`
+  return headers
+}
+
+/** One-shot move of the sign-ins from Bridge's own encrypted store into
+ *  `~/.claude/.credentials.json`. The old store names servers by an id of one
+ *  run, so an entry finds its server by the address of the sign-in. */
+export function migrateLegacyTokens(servers: Iterable<McpServerState>): void {
+  try {
+    const states = [...servers]
+    const moved = migrateLegacyStore(({ authServerUrl }) => {
+      const state = authServerUrl ? states.find(({ config }) => config.oauth?.authServerUrl === authServerUrl && config.url) : undefined
+      return state ? { serverName: state.config.name, serverUrl: state.config.url!, authServerUrl } : null
+    })
+    if (moved > 0) console.log(`[MCP OAuth] Migrated ${moved} token(s) from legacy store → ~/.claude/.credentials.json`)
+  } catch (err) {
+    console.error('[MCP OAuth] Legacy token migration failed:', err)
   }
 }

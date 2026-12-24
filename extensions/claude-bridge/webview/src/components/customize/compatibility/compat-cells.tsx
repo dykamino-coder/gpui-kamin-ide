@@ -64,6 +64,7 @@ export function McpCell({ server }: { server: ExternalMcpServerInfo }): JSX.Elem
       <i class={state.icon} style="margin-right:4px" />{state.label}
       {(server.onDemand || server.status === 'connected') && <span style={muted}> · {server.tools?.length ?? 0} tools</span>}
       {reason && <div style="color:var(--text-secondary);margin-top:2px">{reason}</div>}
+      {server.warning && <div style="color:var(--accent-yellow);margin-top:2px">{server.warning}</div>}
     </span>
   )
 }

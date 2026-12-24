@@ -47,6 +47,30 @@ export function acceptSent(
   return accepted
 }
 
+/** Files a page's send before it is handled. False when it must not go on: the
+ *  same message again, one refused with its text given back, or a second answer
+ *  to a question. */
+export function fileSend(
+  submissions: NativeSubmissions,
+  drafts: NativeDrafts | undefined,
+  hasChat: (tabId: string) => boolean,
+  channel: string,
+  args: unknown[],
+): boolean {
+  // A message for a chat this host does not have can be neither filed nor
+  // delivered: it is refused with its text back in the input, never dropped.
+  if (channel === 'pty-submit-text' && (typeof args[0] !== 'string' || !hasChat(args[0]))) {
+    submissions.refuseForMissingChat(args)
+    return false
+  }
+  try {
+    return acceptSent(submissions, drafts, channel, args)
+  } catch (error) {
+    console.warn('[bridge] message refused before delivery:', error instanceof Error ? error.message : error)
+    return false
+  }
+}
+
 /** A chat bound to its tab gets back its ledger, and the ledger settles the
  *  drafts its accepted messages were sent from. */
 export function bindSentDrafts(

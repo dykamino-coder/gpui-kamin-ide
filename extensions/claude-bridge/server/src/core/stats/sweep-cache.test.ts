@@ -15,7 +15,10 @@ vi.mock('../conversation/native-paths', async (original) => ({
   projectsDir: () => '.',
 }))
 vi.mock('./codex-rescan', () => ({ rescanCodexTranscriptsOnce: async () => [] }))
-vi.mock('./database/rollup', () => ({ scheduleRollupDrain: () => undefined, markDirtySql: () => ({}) }))
+vi.mock('./database/rollup', () => ({
+  scheduleRollupDrain: () => undefined,
+  markDirtySql: () => ({ sql: '', params: [] }),
+}))
 vi.mock('./database/lifecycle', () => ({
   getDb: async () => ({
     run: async () => ({ rowsChanged: 0 }),

@@ -1,10 +1,10 @@
-import { warnLog } from '../../logging'
 // ============================================================================
 // Database CRUD — insert, update, delete, query operations
 // ============================================================================
 
 import type { RequestLogEntry } from '../types'
 import { getDb } from './lifecycle'
+import { transaction } from './transaction'
 import { withStatsWrite } from './write-lock'
 
 // ---------------------------------------------------------------------------
@@ -132,14 +132,9 @@ export async function clearAll(): Promise<void> {
           .getRowObjects()
           .map((row) => String((row as Record<string, unknown>).table_name)),
       )
-      await d.run('BEGIN')
-      try {
+      await transaction(d, 'clear all history', async () => {
         for (const table of HISTORY_TABLES) if (present.has(table)) await d.run(`DELETE FROM ${table}`)
-        await d.run('COMMIT')
-      } catch (err) {
-        await d.run('ROLLBACK').catch((error) => warnLog('[stats] clear-all rollback failed', { error: String(error) }))
-        throw err
-      }
+      })
     },
     { label: 'clear all history' },
   )

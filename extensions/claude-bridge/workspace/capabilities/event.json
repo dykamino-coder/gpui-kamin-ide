@@ -65,7 +65,7 @@
   {"id":"event:engine-switch-progress","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/client/host/session-frames.ts":1,"packages/contracts/page-events.ts":1}},
   {"id":"event:session-restarted","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/client/host/session-frames.ts":6,"packages/contracts/page-events.ts":1}},
   {"id":"event:session:activity","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/client/host/info-frames.ts":1,"packages/contracts/page-events.ts":1,"packages/host/presentation.ts":1}},
-  {"id":"event:session:submission","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/client/host/info-frames.ts":1,"packages/client/host/session-tab.ts":1,"packages/contracts/page-events.ts":1,"packages/host/bridge-host.ts":1,"packages/host/presentation.ts":5}},
+  {"id":"event:session:submission","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/client/host/info-frames.ts":1,"packages/client/host/session-tab.ts":1,"packages/contracts/page-events.ts":1,"packages/host/bridge-host.ts":1,"packages/host/message-ledgers.ts":1,"packages/host/presentation.ts":5}},
   {"id":"event:session:cost","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/client/host/chat-history-store.ts":1,"packages/client/host/info-frames.ts":1,"packages/contracts/page-events.ts":1,"packages/host/presentation.ts":1}},
   {"id":"event:session:title","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/client/host/info-frames.ts":1,"packages/contracts/page-events.ts":1,"packages/host/presentation.ts":1}},
   {"id":"event:session:usage","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/client/host/chat-history-store.ts":1,"packages/client/host/info-frames.ts":1,"packages/contracts/page-events.ts":1,"packages/host/presentation.ts":1}},
@@ -91,6 +91,6 @@
   {"id":"event:workspace:terminal-removed","status":"supported-in-browser-host","provider":"terminal","requires":["host-terminal"],"sources":{"workspace/src/terminals.ts":1}},
   {"id":"event:workspace:terminal-state","status":"supported-in-browser-host","provider":"terminal","requires":["host-terminal"],"sources":{"workspace/src/terminals.ts":1}},
   {"id":"event:workspace:shell:state","status":"supported-in-browser-host","provider":"shell","sources":{"webview/src/browser/shell/state.ts":1,"workspace/src/shell-state.ts":2}},
-  {"id":"event:workspace:draft:notice","status":"supported-in-browser-host","provider":"drafts","sources":{"packages/client/composer/workspace.ts":1,"packages/host/bridge-host.ts":1}},
-  {"id":"event:workspace:draft:state","status":"supported-in-browser-host","provider":"drafts","sources":{"packages/client/composer/workspace.ts":1,"packages/host/bridge-host.ts":1}}
+  {"id":"event:workspace:draft:notice","status":"supported-in-browser-host","provider":"drafts","sources":{"packages/client/composer/workspace.ts":1,"packages/host/message-ledgers.ts":1}},
+  {"id":"event:workspace:draft:state","status":"supported-in-browser-host","provider":"drafts","sources":{"packages/client/composer/workspace.ts":1,"packages/host/message-ledgers.ts":1}}
 ]

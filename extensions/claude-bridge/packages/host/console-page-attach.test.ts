@@ -14,61 +14,27 @@ const ipc = vi.hoisted(() => {
 })
 vi.mock('vscode', () => ({ window: { showWarningMessage: vi.fn() } }))
 vi.mock('@kaminide/host-compat', () => ({ ipcMain: ipc }))
-vi.mock('./main/tab-manager', () => ({}))
-vi.mock('./main/config/store', () => ({}))
-vi.mock('./main/ipc/sessions', () => ({}))
-vi.mock('./main/ipc/config', () => ({}))
-vi.mock('./main/ipc/tabs', () => ({}))
-vi.mock('./main/ipc/skills-agents', () => ({}))
-vi.mock('./main/ipc/hooks', () => ({}))
-vi.mock('./main/ipc/logs', () => ({}))
-vi.mock('./main/ipc/mcp', () => ({}))
-vi.mock('./main/ipc/plugins', () => ({}))
-vi.mock('./main/ipc/marketplaces', () => ({}))
-vi.mock('./main/ipc/monitors', () => ({}))
-vi.mock('./main/plugin-monitors', () => ({}))
-vi.mock('./main/plugin-lsp', () => ({}))
-vi.mock('./main/sync/sync-client', () => ({}))
-vi.mock('./main/error-log', () => ({}))
-vi.mock('./main/notifications/toast-window', () => ({ closeOwnedNotices: vi.fn(), tabConditionOwner: () => 'owner' }))
-vi.mock('./main/mcp/permission-manager', () => ({ PermissionManager: class {} }))
-vi.mock('./main/mcp/manager', () => ({}))
-vi.mock('./main/mcp/executor', () => ({ executeTool: vi.fn() }))
-vi.mock('./main/hooks/emit-bridge-event', () => ({}))
-vi.mock('./core-ipc', () => ({}))
-vi.mock('./main/ipc/sync', () => ({}))
-vi.mock('./incident-diagnostics', () => ({ recordConversationIdentity: vi.fn() }))
 
-import { BridgeHost } from './bridge-host'
+import { pageHostOf, settle } from './bridge-host.test-support'
 import { catchUp } from './catch-up'
-import { DeferredReplies } from './deferred-replies'
-import { FolderChanges } from './folder-change'
-import { ResyncTracker } from './resync-tracker'
 import { registerConsoleIpc } from './main/ipc/console'
 import { ConnectionManager } from './main/ws/kaminide-tab'
 
-const settle = async () => { for (let i = 0; i < 8; i++) await new Promise(resolve => setImmediate(resolve)) }
 const chats: ConnectionManager[] = []
 afterEach(() => { for (const chat of chats.splice(0)) chat.disconnect({ endSession: true }) })
 
 /** A chat whose server keeps its console, and the host its pages attach to. */
 function setup(protocol: object = { consoleReplay: 1 }) {
-  const bridge = Object.assign(Object.create(BridgeHost.prototype), {
-    webviews: new Set(), webviewRoles: new Map(), disposed: false, sink: {}, folderChanges: new FolderChanges(),
-    invokeDiagnostics: { attach() {}, detach() {}, setHidden() {} },
-    resync: new ResyncTracker(), deferredReplies: new DeferredReplies(),
-  }) as BridgeHost
+  const { host: bridge, attach } = pageHostOf({ tabs: {
+    forgetTerminalView: (view: unknown) => chat.terminalDrawn(view, null),
+    getConnection: (id: string) => id === 'tab' ? chat : undefined,
+    tabListSnapshot: () => ({ tabs: [{ id: 'tab' }], revision: 1 }),
+  } })
   const chat = new ConnectionManager({ serverUrl: 'ws://synthetic', token: 'synthetic' } as never, {
     isDestroyed: () => false,
     webContents: { send: (channel: string, ...args: unknown[]) => bridge.broadcast(channel, ...args) },
   } as never, 'tab')
   chats.push(chat)
-  Object.assign(bridge, { tabManager: {
-    forgetTerminalView: (view: unknown) => chat.terminalDrawn(view, null),
-    getConnection: (id: string) => id === 'tab' ? chat : undefined,
-    tabListSnapshot: () => ({ tabs: [{ id: 'tab' }], revision: 1 }),
-    activeSwitch: () => ({ tabId: 'tab', seq: 1, generation: 'g' }),
-  } })
   registerConsoleIpc(() => bridge.getTabManager())
 
   const internal = chat as any
@@ -98,23 +64,18 @@ function setup(protocol: object = { consoleReplay: 1 }) {
 
   /** One document of the Console panel: it asks for the console as it mounts it. */
   const page = () => {
-    let listener: ((msg: unknown) => void) | undefined
     const shown = { text: '', frames: 0, whole: false }
-    const say = (channel: string, ...args: unknown[]) => listener?.({ kind: 'send', channel, args })
-    const view = {
-      onDidReceiveMessage: (fn: (msg: unknown) => void) => { listener = fn; return { dispose() {} } },
-      postMessage: async (frame: { channel?: string; args: any[] }) => {
-        if (frame.channel === 'pty-missed') { say('pty-attach', 'tab'); return true }
-        if (frame.channel !== 'pty-output') return true
-        const [, data, , screen] = frame.args
-        shown.frames++
-        shown.text = screen ? data : shown.text + data
-        shown.whole ||= !!screen
-        return true
-      },
-    }
-    bridge.attach(view as never, 'tools', { console: true, untilReady: true })
-    return { shown, view, mount: () => say('pty-attach', 'tab') }
+    const { view, say } = attach('tools', { console: true, untilReady: true }, async (frame: { channel?: string; args: any[] }) => {
+      if (frame.channel === 'pty-missed') { send('pty-attach', 'tab'); return true }
+      if (frame.channel !== 'pty-output') return true
+      const [, data, , screen] = frame.args
+      shown.frames++
+      shown.text = screen ? data : shown.text + data
+      shown.whole ||= !!screen
+      return true
+    })
+    const send = (channel: string, ...args: unknown[]) => { void say({ kind: 'send', channel, args }) }
+    return { shown, view, send, mount: () => send('pty-attach', 'tab') }
   }
   return { bridge, chat, server, page }
 }
@@ -145,10 +106,10 @@ it('output around the answer is drawn once: what came before it is in it, what c
 })
 
 it('live output that reached the page before the answer is replaced by it, not drawn twice', async () => {
-  const { bridge, server, page } = setup()
+  const { server, page } = setup()
   server.print('one ')
   const console = page()
-  ;(bridge as any).onMessage({ kind: 'send', channel: 'pty-drawn', args: ['tab', 0] }, console.view)
+  console.send('pty-drawn', 'tab', 0)
   server.print('two ')
   console.mount()
   server.answers.shift()!()
