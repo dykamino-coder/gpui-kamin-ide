@@ -56984,7 +56984,7 @@ var TabPermissions = class {
       this.permissionChoice = { workspace: DEFAULT_WORKSPACE_PERMISSION, engine: DEFAULT_WORKSPACE_PERMISSION, origin: "default" };
       this.permissionResetNotice = effectiveBeforeReset !== DEFAULT_WORKSPACE_PERMISSION;
     }
-    this.followsEngine = resumed && !this.permissionChoice && restoredPermission === void 0;
+    this.followsEngine = resumed && !this.permissionChoice && (restoredPermission === void 0 || restoredPermission === DEFAULT_WORKSPACE_PERMISSION);
     if (!this.permissionChoice && restoredPermission === void 0 && !resumed)
       this.permissionChoice = { workspace: DEFAULT_WORKSPACE_PERMISSION, engine: DEFAULT_WORKSPACE_PERMISSION, origin: "default" };
     if (this.permissionChoice) this.permissionMode = this.permissionChoice.workspace;
@@ -56995,7 +56995,9 @@ var TabPermissions = class {
   permissionResetNotice = false;
   restoredWorkspacePermission = false;
   /** An existing chat whose permission this client does not know: its engine's
-   *  reported mode is the chat's, never the default of a new chat. */
+   *  reported mode is the chat's, never the default of a new chat. Older clients
+   *  filed that default for every chat, without a choice beside it: it says
+   *  nothing about the chat. A stricter filed value is kept. */
   followsEngine = false;
   appliedPermissionChoice;
   permissionRetryReason;

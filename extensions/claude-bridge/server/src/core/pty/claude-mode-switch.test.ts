@@ -24,6 +24,8 @@ import { noteLaunchedClaudeMode } from './claude-permissions'
 import { approvedMode } from './plan-approval'
 import { buildClaudeArgs } from './session-env'
 import { nativePermissionModes } from './native-permission-modes'
+import { changePermissionMode } from './permission-mode-change'
+import { signalPrompt } from './prompt-wait'
 import { infoLog } from '../logging'
 
 const RULE = '─'.repeat(100)
@@ -171,5 +173,43 @@ describe('Claude permission mode in the running CLI', () => {
     cli.pty.write('\x1b[Z')
     await vi.waitFor(() => expect(h.sent.at(-1)).toMatchObject({ selected: 'auto' }))
     expect(session.launchConfig).toEqual({})
+  })
+
+  // Live on 6.3.274: Manual picked, /clear typed at once. The chat stayed
+  // "Bypass · Manual pending" and its next message ran a command unasked.
+  it('offers a refused pick again once the chat is idle, a few times at most', async () => {
+    const { session, cli } = await chat(['--dangerously-skip-permissions'], WITH_BYPASS)
+    Object.assign(session, {
+      state: 'running',
+      lastActivityAt: new Date(0),
+      childSessions: [],
+      pendingElicitations: new Map(),
+    })
+    const host = { isCurrent: () => true, restart: vi.fn(async () => undefined) }
+    h.idle = false
+    await changePermissionMode(session, 'default', host)
+    expect(h.sent.at(-1)).toMatchObject({ selected: 'bypassPermissions', reason: expect.any(String) })
+    const refusals = h.sent.length
+    signalPrompt(session) // a prompt with something still on its way
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    expect(h.sent).toHaveLength(refusals)
+    h.idle = true
+    signalPrompt(session)
+    await vi.waitFor(() => expect(h.sent).toHaveLength(refusals + 1))
+    expect(h.sent.at(-1).reason).toBeUndefined()
+    // The chat sends its pick again, and it is applied in place.
+    await changePermissionMode(session, 'default', host)
+    expect(cli.mode()).toBe('default')
+    expect(host.restart).not.toHaveBeenCalled()
+
+    const offers = async () => {
+      h.sent.length = 0
+      for (let i = 0; i < 6; i++) {
+        await changePermissionMode(session, 'dontAsk', host)
+        await new Promise((resolve) => setTimeout(resolve, 1))
+      }
+      return h.sent.filter((m) => !m.reason).length
+    }
+    expect(await offers()).toBe(3)
   })
 })
