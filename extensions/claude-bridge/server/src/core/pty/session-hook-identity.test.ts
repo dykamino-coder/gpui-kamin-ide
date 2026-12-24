@@ -106,14 +106,11 @@ afterEach(() => {
 })
 
 function launchHooks(call: (typeof h.spawn.mock.calls)[number]) {
-  const args = call[1]
-  const at = args.indexOf('--settings')
-  // До исправления CLI читает перезаписанный файл только после spawn.
-  const settings =
-    at < 0
-      ? JSON.parse(fs.readFileSync(path.join(h.root, 'conversation', '.claude', 'settings.json'), 'utf8'))
-      : JSON.parse(fs.readFileSync(args[at + 1]!, 'utf8'))
-  return settings.hooks as Record<string, Array<{ hooks: Array<{ args: string[]; url?: string }> }>>
+  const flags = call[1][call[1].indexOf('--settings') + 1]!
+  const chat = path.join(h.root, 'conversation', '.claude', 'settings.json')
+  // Свои хуки Bridge процесс получает с запуском, хуки клиента читает из общего файла папки, когда бы его ни переписали.
+  const [own, client] = [flags, chat].map((file) => JSON.parse(fs.readFileSync(file, 'utf8')).hooks)
+  return { ...client, ...own } as Record<string, Array<{ hooks: Array<{ args: string[]; url?: string }> }>>
 }
 
 it('preserves the startup CLI home when settings override HOME for hook children', async () => {
@@ -168,14 +165,16 @@ it('keeps overlapping resumes bound to their own session across shared settings 
   await first
   expect(h.spawn).toHaveBeenCalledTimes(2)
   for (const call of h.spawn.mock.calls) {
-    const other = h.spawn.mock.calls.find((candidate) => candidate !== call)!
     for (const event of ['PreToolUse', 'PostToolUse']) {
       expect(await hookStatus(call, event)).toBe(200)
-      expect(await hookStatus(call, event, 'wrong-credential')).toBe(401)
-      expect(await hookStatus(call, event, other[2].env.CLAUDE_BRIDGE_HOOK_TOKEN)).toBe(401)
+      expect(await hookStatus(call, event, 'wrong-credential')).toBe(404)
     }
     expect(JSON.stringify(launchHooks(call))).not.toContain(call[2].env.CLAUDE_BRIDGE_HOOK_TOKEN)
   }
+  // Each credential reached its own session: the same hook ran once in each of them, per event.
+  const { dispatchHook } = await import('../hooks/dispatcher')
+  const ran = vi.mocked(dispatchHook).mock.calls.map(([session]) => session)
+  expect(ran).toEqual([...core.sessions.keys()].flatMap((id) => [id, id]))
 })
 
 it('keeps a running CLI bound to its hooks after a later resume rewrites persisted settings', async () => {
@@ -191,7 +190,7 @@ it('keeps a running CLI bound to its hooks after a later resume rewrites persist
   await core.createSession(socket, 'synthetic', 'owner', { ...config, resumeConversationId: sibling })
   expect(await hookStatus(firstLaunch, 'PreToolUse')).toBe(200)
   const project = JSON.parse(fs.readFileSync(projectFile, 'utf8'))
-  expect(project).not.toHaveProperty('hooks')
+  expect(JSON.stringify(project.hooks)).not.toContain('stale-relay')
   expect(project.permissions.deny).toContain('Grep')
   expect(project.statusLine).toEqual({ type: 'command', command: 'true' })
 })
@@ -255,7 +254,7 @@ it('passes large native hook declarations through a file instead of an oversized
   )
   await core.createSession(socket, 'synthetic', 'owner', { resumeConversationId: conversation, bearerHash: 'owner' })
   const call = h.spawn.mock.calls[0]!
-  const file = call[1][call[1].indexOf('--settings') + 1]!
+  const file = path.join(h.root, 'conversation', '.claude', 'settings.json')
   expect(fs.statSync(file).size).toBeGreaterThan(150_000)
   expect(call[1].every((arg) => arg.length < 4096)).toBe(true)
 })

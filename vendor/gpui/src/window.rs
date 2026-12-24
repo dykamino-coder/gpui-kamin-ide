@@ -1594,6 +1594,8 @@ pub struct Window {
     focus_listeners: SubscriberSet<(), AnyWindowFocusListener>,
     pub(crate) focus_lost_listeners: SubscriberSet<(), AnyObserver>,
     focus_lost_path: SmallVec<[FocusId; 8]>,
+    /// KaminIDE patch: takes the keys while the focused element is not drawn.
+    focus_fallback: Option<FocusId>,
     default_prevented: bool,
     mouse_position: Point<Pixels>,
     mouse_hit_test: HitTest,
@@ -2575,6 +2577,7 @@ impl Window {
             focus_listeners: SubscriberSet::new(),
             focus_lost_listeners: SubscriberSet::new(),
             focus_lost_path: SmallVec::new(),
+            focus_fallback: None,
             default_prevented: true,
             mouse_position,
             mouse_hit_test: HitTest::default(),
@@ -2854,6 +2857,13 @@ impl Window {
         self.clear_pending_keystrokes(cx);
 
         self.refresh();
+    }
+
+    /// KaminIDE patch: the element that takes the keys while the focused one is
+    /// not drawn, as `<body>` does in a page. The focus itself stays: a row that
+    /// scrolled out of a list has it again when it is drawn.
+    pub fn set_focus_fallback(&mut self, handle: &FocusHandle) {
+        self.focus_fallback = Some(handle.id);
     }
 
     /// Remove focus from all elements within this context's window.
@@ -8715,8 +8725,11 @@ impl Window {
     }
 
     fn focus_node_id_in_rendered_frame(&self, focus_id: Option<FocusId>) -> DispatchNodeId {
-        focus_id
-            .and_then(|focus_id| {
+        // KaminIDE patch: the fallback before the bare root (`focus_fallback`).
+        [focus_id, self.focus_fallback]
+            .into_iter()
+            .flatten()
+            .find_map(|focus_id| {
                 self.rendered_frame
                     .dispatch_tree
                     .focusable_node_id(focus_id)

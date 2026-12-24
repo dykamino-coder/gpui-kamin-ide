@@ -42,18 +42,31 @@ function track(waiting: Waiting, e: JsonlEntry): void {
 }
 
 /**
- * The prefix of `items` made of whole turns: it ends where no tool call is
- * waiting for its result. A turn still running is left for later; a call that
- * was cut stops nothing past the switch or the reply that came after it.
+ * Lets rows through in whole turns: up to where no tool call is waiting for
+ * its result. A turn still running is held back; a call that was cut stops
+ * nothing past the switch or the reply that came after it.
  */
+export class WholeTurns {
+  private readonly waiting: Waiting = new Map()
+  private held: LogItem[] = []
+
+  /** Rows of a turn that is not over. */
+  get running(): boolean {
+    return this.held.length > 0
+  }
+
+  /** The rows `item` completes, in order. */
+  push(item: LogItem): LogItem[] {
+    closeCut(this.waiting, item.entry)
+    const before = this.waiting.size === 0 ? this.held.splice(0) : []
+    track(this.waiting, item.entry)
+    this.held.push(item)
+    return this.waiting.size === 0 ? [...before, ...this.held.splice(0)] : before
+  }
+}
+
+/** The prefix of `items` made of whole turns. */
 export function wholeTurns(items: readonly LogItem[]): LogItem[] {
-  const waiting: Waiting = new Map()
-  let end = 0
-  items.forEach((item, i) => {
-    closeCut(waiting, item.entry)
-    if (waiting.size === 0) end = i
-    track(waiting, item.entry)
-    if (waiting.size === 0) end = i + 1
-  })
-  return items.slice(0, end)
+  const turns = new WholeTurns()
+  return items.flatMap((item) => turns.push(item))
 }

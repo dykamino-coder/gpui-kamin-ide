@@ -126,10 +126,9 @@ describe('Claude CLI model selection', () => {
 })
 
 describe('Claude effort line', () => {
-  it('points the model at the note a live /effort adds to the next message (effort-note.ts)', () => {
+  it('names the level the chat was started with', () => {
     const line = claudeEffortLine('high')
     expect(line).toContain('started with reasoning effort `high`')
-    expect(line).toContain('Bridge note in a user message')
   })
 })
 

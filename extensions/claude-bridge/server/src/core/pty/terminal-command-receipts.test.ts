@@ -279,7 +279,7 @@ describe('terminal command receipts', () => {
       expect(hasPendingTerminalCommand(s)).toBe(false)
       trackTerminalCommand(s, 'full', '/compact', 2)
       // Readiness may precede the asynchronous SessionStart hook on success.
-      terminalCommandPromptReady(s)
+      terminalCommandPromptReady(s, 'idle', () => false)
       expect(settleTerminalCommand(s, 'compact', A)).toBe(true)
       expect(sent).toEqual([
         expect.objectContaining({ id: 'empty', rejected: true }),
@@ -296,8 +296,8 @@ describe('terminal command receipts', () => {
       const s = session()
       driverSettles(s)
       trackTerminalCommand(s, 'picker', '/resume old chat', 1)
-      terminalCommandPromptReady(s)
-      terminalCommandPromptReady(s)
+      terminalCommandPromptReady(s, 'idle', () => false)
+      terminalCommandPromptReady(s, 'idle', () => false)
       expect(sent).toEqual([])
       vi.advanceTimersByTime(REPORT_GRACE_MS)
       expect(hasPendingTerminalCommand(s)).toBe(false)
@@ -312,7 +312,7 @@ describe('terminal command receipts', () => {
     try {
       const s = session()
       trackTerminalCommand(s, 'clear', '/clear', 1)
-      terminalCommandPromptReady(s)
+      terminalCommandPromptReady(s, 'idle', () => false)
       vi.advanceTimersByTime(REPORT_GRACE_MS - 1)
       expect(settleTerminalCommand(s, 'clear', B)).toBe(true)
       vi.advanceTimersByTime(REPORT_GRACE_MS)
@@ -321,6 +321,34 @@ describe('terminal command receipts', () => {
       vi.useRealTimers()
     }
   })
+
+  it.each(['idle', 'done', 'error'] as const)(
+    'a /compact the CLI ended as %s without a report frees the chat',
+    (state) => {
+      vi.useFakeTimers()
+      try {
+        const s = session()
+        driverSettles(s)
+        let working = false
+        const report = (state: 'working' | 'idle' | 'done' | 'error') => {
+          working = state === 'working'
+          terminalCommandPromptReady(s, state, () => working)
+        }
+        trackTerminalCommand(s, 'compact', '/compact', 1)
+        // The end of the turn before it, then a compaction longer than the grace.
+        report('done')
+        report('working')
+        vi.advanceTimersByTime(10 * REPORT_GRACE_MS)
+        expect(hasPendingTerminalCommand(s)).toBe(true)
+        report(state)
+        vi.advanceTimersByTime(REPORT_GRACE_MS)
+        expect(hasPendingTerminalCommand(s)).toBe(false)
+        expect(sent).toEqual([expect.objectContaining({ id: 'compact', rejected: true })])
+      } finally {
+        vi.useRealTimers()
+      }
+    },
+  )
 
   it('never applies an event to a delivery sent after that event', () => {
     const s = session()

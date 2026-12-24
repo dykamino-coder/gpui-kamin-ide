@@ -8,6 +8,7 @@ import crypto from 'crypto'
 import fs from 'fs'
 import fsp from 'fs/promises'
 import path from 'path'
+import { readRange } from '../pty/jsonl-lines'
 import { debugLog, warnLog } from '../logging'
 import type { SyncUserData, SyncProjectData } from '../types/pty'
 import { getAllSessions } from '../pty/session-core'
@@ -610,8 +611,7 @@ export function createSyncRoutes(): Hono {
       if (stat.isDirectory()) return c.json({ error: 'Is a directory' }, 400)
       const CAP = 512 * 1024 // 512 KB cap for viewer
       const truncated = stat.size > CAP
-      const buf = fs.readFileSync(real)
-      const content = buf.subarray(0, CAP).toString('utf-8')
+      const content = (await readRange(real, 0, Math.min(stat.size, CAP))).toString('utf-8')
       return c.json({
         path: abs,
         size: stat.size,

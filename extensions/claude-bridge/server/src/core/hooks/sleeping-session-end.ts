@@ -71,7 +71,7 @@ export function captureSleepingSessionEnd(session: PtySession, getWs: () => WS |
     if (settled) return Promise.resolve()
     settled = true
 
-    const matched = hooks.filter((h) => matcherAccepts(h.matcher, reason))
+    const matched = hooks.filter((h) => !h.retired && matcherAccepts(h.matcher, reason))
     if (!matched.length) return Promise.resolve()
 
     const mine = new Set<RegisteredHook>(matched)

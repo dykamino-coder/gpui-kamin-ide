@@ -109,6 +109,7 @@ export function makeLoader(registry: Registry, webviews = new Webviews(() => { /
     showSaveDialog: () => Promise.resolve(null),
     openExternal: () => Promise.resolve(true),
     readClipboard: () => Promise.resolve(""),
+    readClipboardFiles: () => Promise.resolve([]),
     emitOutputEvent: () => { /* no-op */ },
     writeClipboard: () => { /* no-op */ },
     workspaceHost: stubWorkspaceHost(),

@@ -1,6 +1,7 @@
 import type { JSX } from 'preact'
-import { useEffect, useMemo, useRef } from 'preact/hooks'
+import { useMemo, useRef } from 'preact/hooks'
 import styles from './ConfirmModal.module.css'
+import { useDialogFocus } from '../../lib/dialog-focus'
 import { escapePriority, useEscapeLayer } from '../../lib/escape-router'
 
 /** Strip script/event-handler XSS vectors from HTML while keeping safe markup */
@@ -37,13 +38,7 @@ export function ConfirmModal({
   const dialog = useRef<HTMLDivElement>(null)
   useEscapeLayer(isOpen, escapePriority.dialog, onCancel, () => dialog.current)
 
-  useEffect(() => {
-    const previous = document.activeElement
-    if (isOpen && confirmBtnRef.current) {
-      confirmBtnRef.current.focus()
-    }
-    if (isOpen) return () => { if (previous instanceof HTMLElement && previous.isConnected) previous.focus() }
-  }, [isOpen])
+  useDialogFocus(isOpen, dialog, confirmBtnRef)
 
   const safeBodyHtml = useMemo(() => sanitizeHtml(bodyHtml), [bodyHtml])
 

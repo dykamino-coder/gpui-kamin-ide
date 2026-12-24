@@ -96,6 +96,7 @@
   {"id":"invoke:plugins:update-marketplace","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-channels.ts":1,"packages/host/main/ipc/marketplaces.ts":1}},
   {"id":"invoke:pty:spawn","status":"supported-in-browser-host","provider":"terminal","requires":["host-terminal"],"sources":{"packages/contracts/page-channels.ts":1,"workspace/src/terminals.ts":1}},
   {"id":"invoke:read-clipboard","status":"supported-in-browser-host","provider":"environment","sources":{"packages/contracts/page-channels.ts":1,"packages/host/core-ipc.ts":1}},
+  {"id":"invoke:read-clipboard-files","status":"explicitly-not-applicable-with-reason","reason":"A browser page has no paths of copied files. It uploads their contents.","evidence":"extension/src/index.ts","sources":{"extension/src/index.ts":1,"packages/contracts/page-channels.ts":1}},
   {"id":"invoke:save-clipboard-image","status":"supported-in-browser-host","provider":"environment","sources":{"packages/contracts/page-channels.ts":1,"packages/host/core-ipc.ts":1,"workspace/src/browser-environment.ts":1}},
   {"id":"invoke:save-dropped-file","status":"supported-in-browser-host","provider":"environment","sources":{"packages/contracts/page-channels.ts":1,"packages/host/core-ipc.ts":1}},
   {"id":"invoke:save-text-as","status":"supported-in-browser-host","provider":"environment","sources":{"packages/host/core-ipc.ts":1,"webview/src/bridge-shim.ts":2}},

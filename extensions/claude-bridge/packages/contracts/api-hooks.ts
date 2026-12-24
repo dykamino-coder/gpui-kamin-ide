@@ -97,7 +97,8 @@ export interface HooksApi {
     pluginId: string,
     hashes: string[],
     seen?: { hooks?: string[]; approved: string[] },
-  ): Promise<{ ok: boolean; error?: string; restartRequired?: boolean }>
+    // live: the server has the decision, and open chats take it without a restart
+  ): Promise<{ ok: boolean; error?: string; live?: boolean }>
   onPluginHooksAwaitingApproval(
     cb: (data: {
       pluginId: string

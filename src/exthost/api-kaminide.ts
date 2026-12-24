@@ -8,7 +8,7 @@ import type { SessionsApi } from "./api/sessions.js"
 
 /** `kaminide.version` — the API contract version, bumped when the surface in
  *  kaminide.d.ts changes (minor = additive; extensions feature-detect on it). */
-const KAMINIDE_API_VERSION = "2.2.0"
+const KAMINIDE_API_VERSION = "2.3.0"
 
 /** Lifetime of a `shell.showMessage` toast. VS Code keeps every notification
  *  with buttons until the user decides, and `vscode.window.show*Message` keeps
@@ -50,6 +50,7 @@ export interface KaminideWindowApi {
   showTransientMessage(message: string, options?: TransientMessageOptions, ...items: string[]): Promise<string | undefined>
   showOwnedMessage(message: string, options: OwnedMessageOptions, ...items: string[]): Promise<string | undefined>
   closeMessages(owner: string): void
+  readClipboardFiles(): Promise<string[]>
 }
 
 export interface KaminideApi {
@@ -83,6 +84,7 @@ export function createKaminideApi(
   showMessage: ShowMessageHook,
   closeMessages: CloseMessagesHook,
   extensionId: string,
+  readClipboardFiles: () => Promise<string[]>,
 ): KaminideApi {
   const titlesOf = (items: unknown[]): string[] => items.filter((it): it is string => typeof it === "string")
   const window: KaminideWindowApi = {
@@ -99,6 +101,7 @@ export function createKaminideApi(
       const path = shellOwner(extensionId, owner)
       if (path) closeMessages(path)
     },
+    readClipboardFiles,
   }
   return { version: KAMINIDE_API_VERSION, sessions, window }
 }

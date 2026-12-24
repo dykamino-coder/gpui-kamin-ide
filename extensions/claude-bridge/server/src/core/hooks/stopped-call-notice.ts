@@ -12,7 +12,7 @@ import type { HookExecutionResult, HookHandler, RegisteredHook } from './types'
 const SCRIPT = /[^\\/\s"']+\.(?:[cm]?[jt]s|py|sh|ps1|rb|pl|cmd|bat|exe)(?=["'\s]|$)/i
 
 /** The script a hook runs. Its arguments stay out of the chat: they can hold a secret. */
-function hookName(handler: HookHandler): string {
+export function hookName(handler: HookHandler): string {
   const label = commandLabel(handler)
   const program = label.split(/\s+/).find((word) => word && !/^\w+=/.test(word))
   const name = SCRIPT.exec(label)?.[0] ?? program?.replace(/["']/g, '').split(/[\\/]/).pop()
@@ -20,7 +20,7 @@ function hookName(handler: HookHandler): string {
 }
 
 /** How a hook that gave no decision ended; undefined when nothing is broken (the chat is closing). */
-function brokenHow(result: Pick<HookExecutionResult, 'outcome' | 'exitCode' | 'receipt'> & { stderr?: string }) {
+export function brokenHow(result: Pick<HookExecutionResult, 'outcome' | 'exitCode' | 'receipt'> & { stderr?: string }) {
   if (result.outcome === 'cancelled') return undefined
   if (result.receipt === 'unacknowledged') return 'gave no answer because the client is not connected'
   if (result.outcome === 'timeout') return 'timed out'

@@ -9,12 +9,12 @@ import { confirmConversation } from './main/resume-identity'
 import { rememberPermission, savedChat } from './main/config/saved-chat'
 import { humanWindow } from './human-window'
 import fs from "fs"
-import path from "path"
 import { folderReceiver } from './folder-receiver'
 import { randomUUID } from 'node:crypto'
 import { clipboardImageName } from '@kamin/bridge-contracts/attachment-formats'
-import { imageMime, imageExtensions, imageRoot, readCommittedUpload, uploadImage } from './upload-image'
-import { saveAttachment, saveAttachmentBytes, savePickedFile } from './attachments'
+import { imageMime, imageExtensions, imageRoot, uploadImage } from './upload-image'
+import { saveAttachment } from './attachments'
+import { pickedAttachments, type PickedAttachment } from './picked-attachments'
 import { transcribeAudio } from './transcription'
 import type { IpcMainInvokeEvent } from "@kaminide/host-compat"
 import { ipcMain } from "@kaminide/host-compat"
@@ -77,28 +77,12 @@ export function registerCoreIpc(context: vscode.ExtensionContext, configStore: P
   const storage = context.globalStorageUri.fsPath
   const receiveFolder = folderReceiver(storage)
   ipcMain.handle('attachment:folder', (_e, request) => receiveFolder(request))
-  const pickAttachments = async (imagesOnly: boolean): Promise<Array<{ path: string; name: string; ext: string; base64: string; mimeType: string; isImage: boolean }>> => {
+  const pickAttachments = async (imagesOnly: boolean): Promise<PickedAttachment[]> => {
     const picked = await humanWindow.showOpenDialog({
       canSelectFiles: true, canSelectFolders: false, canSelectMany: true,
       ...(imagesOnly ? { filters: { Images: imageExtensions } } : {}),
     })
-    if (!picked) return []
-    const out = []
-    for (const uri of picked) {
-      const p = uri.fsPath
-      const ext = path.extname(p).replace(/^\./, "").toLowerCase()
-      const isImage = imageExtensions.includes(ext)
-      // Browser picks already have a committed payload. Native picks need a snapshot.
-      const uploaded = await readCommittedUpload(p, storage, vscode.workspace.workspaceFolders?.[0]?.uri.fsPath)
-      const bytes = uploaded ?? (isImage ? await fs.promises.readFile(p) : null)
-      const saved = uploaded ? p : bytes
-        ? await saveAttachmentBytes(bytes, path.basename(p), imageRoot(storage, p), randomUUID())
-        : await savePickedFile(p)
-      const base64 = isImage && bytes ? bytes.toString('base64') : ''
-      const mimeType = isImage ? imageMime(p) ?? 'application/octet-stream' : ''
-      out.push({ path: saved, name: path.basename(p), ext, base64, mimeType, isImage })
-    }
-    return out
+    return picked ? pickedAttachments(picked.map(uri => uri.fsPath), storage, vscode.workspace.workspaceFolders?.[0]?.uri.fsPath) : []
   }
   ipcMain.handle("open-file-dialog", () => pickAttachments(false))
   ipcMain.handle("open-image-dialog", () => pickAttachments(true))

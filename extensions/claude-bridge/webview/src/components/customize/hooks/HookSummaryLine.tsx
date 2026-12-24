@@ -1,10 +1,10 @@
 import type { JSX } from 'preact'
-import { handlerSummary, handlerTypeLabel, splitSummary, type ApprovalHandler } from './hook-approval-display'
+import { handlerSummary, handlerTypeLabel, notRunByBridge, splitSummary, type ApprovalHandler } from './hook-approval-display'
 
 /** What a hook runs, on one line. In a narrow panel the folders before the script
  *  give way; the script and its arguments stay, on more lines when they are long.
  *  A prompt or an address has no such part and is cut at its end. */
-export function HookSummaryLine({ handler }: { handler: ApprovalHandler }): JSX.Element {
+function Summary({ handler }: { handler: ApprovalHandler }): JSX.Element {
   const summary = handlerSummary(handler)
   const [head, tail] = handlerTypeLabel(handler) === 'command' ? splitSummary(summary) : [summary, '']
   return (
@@ -24,5 +24,16 @@ export function HookSummaryLine({ handler }: { handler: ApprovalHandler }): JSX.
         </span>
       )}
     </div>
+  )
+}
+
+/** The summary, and the truth about a hook Bridge has no way to run. */
+export function HookSummaryLine({ handler, event }: { handler: ApprovalHandler; event: string }): JSX.Element {
+  const notRun = notRunByBridge(handler, event)
+  return (
+    <>
+      <Summary handler={handler} />
+      {notRun && <div data-not-run style="margin-top:2px;font-size:var(--fs-xs);color:var(--accent-orange)">{notRun}</div>}
+    </>
   )
 }

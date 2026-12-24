@@ -10,7 +10,6 @@ export function SupportCell({ support }: { support: EngineSupport | undefined })
   return support.runs ? (
     <span style="color:var(--accent-green);font-size:var(--fs-xs)" data-state="runs">
       <i class="fas fa-check" style="margin-right:4px" />Runs
-      {support.newChatsOnly && <div style={muted}>Applies to new chats</div>}
     </span>
   ) : (
     <span style="color:var(--accent-red);font-size:var(--fs-xs)" data-state="not-run" title={support.reason}>

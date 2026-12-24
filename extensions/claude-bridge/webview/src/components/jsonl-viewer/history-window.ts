@@ -63,7 +63,10 @@ export function useHistoryWindow(
         : cursor?.scope === scope
           ? cursor.index
           : -1
-  const end = windowEnd(rows.length, cap, index, limit)
+  const total = rows.length
+  const end = windowEnd(total, cap, index, limit)
+  // The effects below outlive the render that made them. They read the rows
+  // here: a closure over `rows` would keep a list the chat has let go of.
   const latest = useRef({ rows, cap, end, limit })
   latest.current = { rows, cap, end, limit }
 
@@ -126,11 +129,11 @@ export function useHistoryWindow(
     // there. Reposition only the live window, never an older archive page.
     const recoverTop = () => {
       if (host.scrollTop > 1 || !el.firstElementChild?.hasAttribute('data-window-start')) return
-      const first = Math.max(0, rows.length - cap)
-      if (end <= windowEnd(rows.length, cap, first, limit)) return
+      const first = Math.max(0, total - cap)
+      if (end <= windowEnd(total, cap, first, limit)) return
       landing.current = true
       anchor.current = null
-      setCursor({ scope, key: rowKey(rows[first]), index: first })
+      setCursor({ scope, key: rowKey(latest.current.rows[first]), index: first })
     }
     // A jump into a spacer can leave scrollTop unchanged at zero after
     // mounting. There is no second scroll event to record the real row.
@@ -162,12 +165,12 @@ export function useHistoryWindow(
       cancel()
       for (const name of input) host.removeEventListener(name, cancel)
     }
-  }, [end, scope, cap, limit, atBottom, rows.length])
+  }, [end, scope, cap, limit, atBottom, total])
 
   return {
     end,
     limit: Math.min(cap, limit),
-    top: (start: number) => Math.max(0, start - Math.max(0, rows.length - cap)) * ESTIMATE,
-    bottom: (rows.length - end) * ESTIMATE,
+    top: (start: number) => Math.max(0, start - Math.max(0, total - cap)) * ESTIMATE,
+    bottom: (total - end) * ESTIMATE,
   }
 }

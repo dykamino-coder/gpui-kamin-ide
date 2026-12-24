@@ -41,6 +41,12 @@ div:has(> .jsonl-entry.assistant-message),
   padding-left: 0;
   gap: 2px;
 }
+.assistant-message .assistant-local-title {
+  margin-right: 6px;
+}
+.assistant-message > .assistant-terminal {
+  align-self: flex-start;
+}
 .assistant-message .entry-role-label:empty {
   display: none;
 }

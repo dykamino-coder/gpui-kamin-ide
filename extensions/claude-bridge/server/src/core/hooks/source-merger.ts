@@ -1,5 +1,5 @@
 // Merge settings and plugin hooks from the server and the authenticated client.
-// Bridge-side merge order matches CLI's: user → project → plugins. Later
+// Each side's merge order matches CLI's: user → project → plugins. Later
 // matchers append after earlier ones (same as CLI). Result is a combined
 // HookSettings ready to pass through proxy-rewriter.
 
@@ -147,22 +147,23 @@ function claudeHooksDisabled(settings: string[]) {
   return [path.join(os.homedir(), '.claude', 'settings.json'), ...settings].some(hooksDisabled)
 }
 
-export function syncedClaudePlugins(settings: string[], file: string): MergedHooks {
+/** The hooks a Claude chat takes from its client: the person's settings, the project's, the plugins'. */
+export function mergeClaudeClientHooks(userCwd: string | undefined, settings: string[], plugins?: string): MergedHooks {
   const hooks: HookSettings = {}
   const sourceByMatcher = new Map<HookMatcher, HookSource>()
-  if (!claudeHooksDisabled(settings)) appendClientPlugins(hooks, sourceByMatcher, file)
+  if (!claudeHooksDisabled(settings)) {
+    appendClientSettings(hooks, sourceByMatcher, userCwd, settings)
+    appendClientPlugins(hooks, sourceByMatcher, plugins)
+  }
   return { hooks, sourceByMatcher }
 }
 
-export function mergeAllHooks(
-  userCwd?: string,
-  syncedSettingsFiles?: string[],
-  syncedPluginsFile?: string,
-): MergedHooks {
+/** The hooks on the server's own disk; `syncedSettingsFiles` can only turn them off. */
+export function mergeServerHooks(userCwd?: string, syncedSettingsFiles: string[] = []): MergedHooks {
   const merged: HookSettings = {}
   const sourceByMatcher = new Map<HookMatcher, HookSource>()
 
-  if (claudeHooksDisabled(syncedSettingsFiles ?? [])) return { hooks: merged, sourceByMatcher }
+  if (claudeHooksDisabled(syncedSettingsFiles)) return { hooks: merged, sourceByMatcher }
 
   // ── 1. user-global ─────────────────────────────────────────
   const userHooks = readJsonHooks(path.join(os.homedir(), '.claude', 'settings.json'))
@@ -172,8 +173,6 @@ export function mergeAllHooks(
       if (Array.isArray(matchers)) for (const m of matchers) sourceByMatcher.set(m, { kind: 'user' })
     }
   }
-
-  appendClientSettings(merged, sourceByMatcher, userCwd, syncedSettingsFiles)
 
   // ── 2. project (<cwd>/.claude/settings.json, settings.local.json) ──
   if (userCwd) {
@@ -204,8 +203,6 @@ export function mergeAllHooks(
         }
     }
   }
-
-  appendClientPlugins(merged, sourceByMatcher, syncedPluginsFile)
 
   return { hooks: merged, sourceByMatcher }
 }

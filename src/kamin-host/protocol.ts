@@ -58,6 +58,8 @@ export const SHELL_SHOW_OPEN_DIALOG = "shell.showOpenDialog"
 export const SHELL_SHOW_SAVE_DIALOG = "shell.showSaveDialog"
 export const SHELL_OPEN_EXTERNAL = "shell.openExternal"
 export const SHELL_READ_CLIPBOARD = "shell.readClipboard"
+/** The paths of the files and folders on the OS clipboard. */
+export const SHELL_READ_CLIPBOARD_FILES = "shell.readClipboardFiles"
 
 /** Methods the kamin-host exposes to the shell. */
 export const HOST_SNAPSHOT = "host.snapshot"

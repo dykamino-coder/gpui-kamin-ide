@@ -5,18 +5,12 @@ const closeIdleDialog = vi.fn<() => boolean>()
 const busy = vi.fn()
 const returnQueue = vi.fn()
 const interruptToolCalls = vi.fn()
-const armSwitchConfirm = vi.fn()
 
 vi.mock('./session-cli-control', () => ({
   sessionCliControl: (s: { cli?: boolean }) =>
     s.cli ? { interrupt: cliInterrupt, closeIdleDialog, busy, returnQueue } : undefined,
 }))
 vi.mock('./mcp-foreground-calls', () => ({ interruptSessionToolCalls: interruptToolCalls }))
-vi.mock('./live-switch', () => ({
-  armSwitchConfirm,
-  isEffortLevel: (v: unknown) => ['low', 'medium', 'high', 'xhigh', 'max'].includes(v as string),
-}))
-vi.mock('./effort-note', () => ({ noteEffortChanged: vi.fn() }))
 
 const { interruptClaudeTurn, changeClaudeSettings } = await import('./claude-turn')
 
@@ -106,14 +100,5 @@ describe('changeClaudeSettings', () => {
       effort: 'low',
     })
     expect(write).not.toHaveBeenCalled()
-  })
-
-  it("keeps the user's own typed /effort as the CLI applied it", async () => {
-    const write = vi.fn(() => true)
-    const session = live()
-    expect(await changeClaudeSettings(session, { effort: 'low', typed: true }, write)).toEqual({ kind: 'applied' })
-    expect(write).not.toHaveBeenCalled()
-    expect(session.effort).toBe('low')
-    expect(armSwitchConfirm).toHaveBeenCalledWith(session, 'effort', 'low')
   })
 })

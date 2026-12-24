@@ -31,7 +31,7 @@ describe('engine switch inside one chat', () => {
     // ChatGPT → Claude: the Claude CLI is told its effort (it names its id itself).
     await switchTo(client, 'claude', 'claude-sonnet-5-5')
     expect(await told('reasoning effort', 'm3')).toContain(
-      'This chat was started with reasoning effort `high`. A later `/effort` command, or a Bridge note in a user message that names a new reasoning effort, sets the current level.',
+      'This chat was started with reasoning effort `high`. A later `/effort` command sets the current level.',
     )
     // Claude → ChatGPT: the joining engine keeps the chat's effort. It
     // continues its own thread, which was told the earlier model: the line

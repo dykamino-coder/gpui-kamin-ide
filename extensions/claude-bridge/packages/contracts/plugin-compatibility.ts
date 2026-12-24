@@ -11,8 +11,6 @@ import type { ExternalMcpServerInfo } from './types.js'
 export interface EngineSupport {
   runs: boolean
   reason?: string
-  /** A hook the engine reads only when a chat starts: approving or changing it reaches new chats. */
-  newChatsOnly?: boolean
 }
 
 export interface PluginHookCompatibility {
