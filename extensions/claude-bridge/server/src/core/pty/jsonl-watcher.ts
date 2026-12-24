@@ -29,7 +29,7 @@ import { SubagentJsonlWatcher } from './subagent-jsonl-watcher'
 import { NewerTranscript } from './newer-transcript'
 import { compactionScanner, type CompactionSub } from './compaction-scanner'
 import { fingerprintTranscript } from './jsonl-fingerprint'
-import { holdsPrefix, lastRecord, onlyTouched, type ShownRecord } from './transcript-touch'
+import { holdsPrefix, lastRecord, onlyTouched, type HistoryEnd, type ShownRecord } from './transcript-touch'
 import { readHistoryPage } from './jsonl-page'
 import { CHECKPOINT_BYTES, type PagedIndexCache } from './paged-index-cache'
 import { SegmentIndexBuilder, type SegmentIndex } from './segment-index-builder'
@@ -270,8 +270,9 @@ export class JsonlWatcher {
 
   /** Where the delivered paged history ends, the tail included: a later watcher of the same
    *  file continues from here (history preview, a wake). Null before the first page is done. */
-  historyEnd(): { head: string; pos: number } | null {
-    return this.pagedEnd && { head: this.pagedEnd.head, pos: Math.max(this.pagedEnd.pos, this.lastOffset) }
+  historyEnd(): HistoryEnd | null {
+    const { pagedEnd, lastOffset, lastShown } = this
+    return pagedEnd && { ...lastShown, head: pagedEnd.head, pos: Math.max(pagedEnd.pos, lastOffset) }
   }
   private pagedEnd: { head: string; pos: number } | null = null
   private lastShown: ShownRecord | undefined
@@ -1451,7 +1452,7 @@ export class JsonlWatcher {
           (this.fileIdentity && stat.identity !== this.fileIdentity) ||
           (this.fileStamp?.size === stat.size &&
             this.fileStamp.mtime !== stat.mtimeMs &&
-            !(await onlyTouched(filePath, stat, this.historyEnd(), this.lastShown)))
+            !(await onlyTouched(filePath, stat, this.historyEnd())))
         ) {
           if (live()) this.replayRewrittenFile(filePath)
           return
