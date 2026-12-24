@@ -132,6 +132,9 @@ describe('Claude permission mode in place, against the recorded CLI', () => {
   // editor. Taking it away, the CLI does not write the row that is blank in both
   // (between the editor and the mode line). The server waited for that row for
   // good: 8 s later the pick ended in a restart and a sent message came back.
+  // The recording is anonymised: visible paths, the session id and the plan name
+  // are replaced by text of the same length, and each base64 msg= of the CLI's
+  // OSC 7501 status by one neutral text. The mode does not depend on them.
   it('changes the mode after a permission dialog covered the editor', async () => {
     const { session, cli } = await chat(hookDialog as Recording, BYPASS.args)
     expect(cli.screen.current).toMatchObject({ kind: 'composer', complete: true })
