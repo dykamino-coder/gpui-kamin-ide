@@ -267,7 +267,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
       port: this.permissions.host.port, permissions: this.permissions,
       state: () => this.state, conversationId: () => this.conversationId, identityHeld: () => !!this.identityHold,
       disposed: () => this.disposed, rendererMuted: () => this.rendererMuted, socket: () => this.ws,
-      todos: () => this.todos, sendRaw: msg => this.sendRaw(msg), currentTree: () => this.tabHooks.currentTree(),
+      todos: () => this.todos, sendRaw: msg => this.sendRaw(msg),
       replayHandoff: () => this.desk.handoff.replay(),
     })
     this.commands = ports.commands(
@@ -479,7 +479,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
     if (this.ws !== sock || sock.readyState !== OPEN) return
     this.sessionHost = host
     const basePrompt = this.tabHooks.getBasePrompt?.(this.config.cwd) ?? ''
-    const shared = hostStartFields(basePrompt, this.tabHooks.getExternalToolSchemas?.() ?? [], host)
+    const shared = hostStartFields(basePrompt, this.tabHooks.getExternalToolSchemas?.(this.config.cwd) ?? [], host)
     this.identity.starting()
     const policyFields = { ...this.permissions.startFields(), ...this.tabEngine.startFields() }
     const { token, cwd } = this.config
@@ -758,6 +758,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
   } { return this.history.getViewSnapshot(maxRecords) }
   replayJsonlToRenderer(opts: { mirrorPainted?: boolean; to?: (channel: string, ...args: unknown[]) => void } = {}): void { return this.history.replayJsonlToRenderer(opts) }
   toolUsageEntries(toolName: string, max = 60): unknown[] { return this.history.toolUsageEntries(toolName, max) }
+  async toolUsageHistory(toolName: string, max = 60): Promise<unknown[]> { return this.history.toolUsageHistory(toolName, max) }
   resendUsage(to?: (channel: string, ...args: unknown[]) => void): void { return this.history.resendUsage(to) }
 
   /** Answer a question this session asked ('unknown' otherwise); an answer the
@@ -773,7 +774,6 @@ export class SessionTab<S extends TabSocket = TabSocket> {
   changeModel(model: string, picked?: AgentEngine, shownTurn?: unknown): void { return this.tabEngine.changeModel(model, picked, shownTurn) }
   updateBasePrompt(): void { return this.tabEngine.updateBasePrompt() }
   getEngine(): AgentEngine { return this.tabEngine.getEngine() }
-
   hasConsole(): boolean { return this.tabEngine.hasConsole() }
   requestCodexModels(): void { return this.tabEngine.requestCodexModels() }
   requestEngineModels(engine: AgentEngine, preferences = false, hold = false): boolean { return this.tabEngine.requestEngineModels(engine, preferences, hold) }
@@ -920,10 +920,6 @@ export class SessionTab<S extends TabSocket = TabSocket> {
         notifyAgentPreferences: (engine) => this.tabHooks.onAgentPreferences?.(this.tabId, engine),
         noteEngines: (engines) => {
           if (engines.length) this.tabHooks.engines = engines
-        },
-        notifyTreeUpdate: (tree) => {
-          this.tabHooks.lastTree = tree
-          emitPageEvent(this.window.webContents, 'tree-update', this.tabHooks.currentTree())
         },
         trackActivityForIdle: (rawTitle, isWorking, hookDriven) =>
           this.idleTracker.track(rawTitle, isWorking, hookDriven),

@@ -355,17 +355,6 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
     return deleteConversationWithTabs(ctx.configStore.get(), conversationId, tm())
   })
 
-  // ─── Session Tree (re-send cached tree on renderer request) ───────────────
-  // БЕЗ реплея JSONL: канал зовётся из useInit КАЖДОЙ страницы (включая все
-  // customize-настройки) и реплей ВСЕХ табов здесь давал ~150 чанков × все
-  // вью — «каждая страница настроек грузится 10 секунд» + гигабайты
-  // транзиентных строк в хосте. Реплей живёт на своём канале
-  // jsonl:request-replay, который зовут только панели, которым он нужен.
-  ipcMain.on('tree:request', (event) => {
-    const tree = tm()?.hooks.currentTree()
-    if (tree) emitPageEvent(event.sender, 'tree-update', tree)
-  })
-
   // ─── JSONL Replay (after renderer reload) ────────────────
   // A `tabId` targets ONE session. The renderer drops background tabs' entries
   // to keep the shared WebView2 renderer under its memory ceiling and refills
@@ -451,7 +440,7 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
   // только plan/todo-срез, полные записи живут в кэше хоста).
   ipcMain.handle('toolusage:entries', (_event: IpcMainInvokeEvent, tabId: string, toolName: string) => {
     const conn = tm()?.getConnection(tabId)
-    return conn && typeof toolName === 'string' ? conn.toolUsageEntries(toolName) : []
+    return conn && typeof toolName === 'string' ? conn.toolUsageHistory(toolName) : []
   })
 
   // ─── JSONL Download ─────────────────────────────────────

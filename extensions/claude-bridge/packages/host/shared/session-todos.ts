@@ -82,6 +82,11 @@ export class SessionTodos {
     this.dirty = true
   }
 
+  /** The list read so far stands until a later write replaces it. */
+  settle(): void {
+    if (this.history) this.mirror = this.json
+  }
+
   historyChanged(reset = false): void {
     if (reset) this.mirror = undefined
     this.dirty = true

@@ -234,6 +234,7 @@ pub fn request_status(tx: Sender<ShellEvent>) {
                         .collect()
                 })
                 .unwrap_or_default();
+            let _ = tx.try_send(crate::host::requests_search::palette_gate(&snap));
             let _ = tx.try_send(ShellEvent::Cz(CzEvent::KeybindingsList(keys)));
         }
         let _ = tx.try_send(ShellEvent::Cz(CzEvent::StatusCounts(counts)));

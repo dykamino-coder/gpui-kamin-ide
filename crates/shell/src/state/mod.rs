@@ -4,11 +4,13 @@
 //! `splitters` — драг раскладки, `contributed` — вью расширений,
 //! `tools` — тело активного тула слота.
 
+mod browser_address;
 pub mod canvas_layers;
 pub(crate) mod chat_switch_retry;
 pub mod chrome;
 pub mod columns;
 pub mod consts;
+pub mod contrib_theme;
 pub mod drag;
 pub mod drop_hints;
 mod editor_close;
@@ -54,6 +56,7 @@ mod reveal_slot;
 pub(crate) mod session_select;
 pub(crate) mod session_stash;
 pub mod splitters;
+pub mod term_find;
 pub mod term_grid;
 mod term_input;
 mod term_mouse;

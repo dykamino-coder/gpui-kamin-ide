@@ -54,8 +54,7 @@ impl RootView {
             | ShellEvent::Ed(EdEvent::OpenFileMenu { .. })
             | ShellEvent::Ed(EdEvent::CloseFileMenu)
             | ShellEvent::Ed(EdEvent::FileOpenFailed { .. }) => self.apply_tree_listing(event, cx),
-            ShellEvent::Tree(TreeEvent::ShowMoreDir { .. })
-            | ShellEvent::Tree(TreeEvent::DecoSet { .. })
+            ShellEvent::Tree(TreeEvent::DecoSet { .. })
             | ShellEvent::Tree(TreeEvent::DecoInvalidate { .. })
             | ShellEvent::Cz(CzEvent::IndexStatus { .. })
             | ShellEvent::Tree(TreeEvent::SelectTreeNode { .. })
@@ -77,6 +76,7 @@ impl RootView {
             | ShellEvent::Tree(TreeEvent::TreeDrop { .. })
             | ShellEvent::Tree(TreeEvent::TreeCheckbox { .. })
             | ShellEvent::Ed(EdEvent::SetFileMode { .. })
+            | ShellEvent::Ed(EdEvent::PageAddress { .. })
             | ShellEvent::Ed(EdEvent::OpenFile { .. })
             | ShellEvent::Ed(EdEvent::OpenFileAt { .. })
             | ShellEvent::Ed(EdEvent::OpenTextLocation { .. })
@@ -204,6 +204,7 @@ impl RootView {
             | ShellEvent::Cz(CzEvent::GracefulQuit { .. })
             | ShellEvent::SetThemeChoice { .. }
             | ShellEvent::Cz(CzEvent::SetContributedTheme { .. })
+            | ShellEvent::Cz(CzEvent::ThemeRead { .. })
             | ShellEvent::RunCommand { .. }
             | ShellEvent::Cz(CzEvent::CheckForUpdates) => self.apply_extensions_updates(event, cx),
             ShellEvent::Term(TermEvent::TermWakeup)

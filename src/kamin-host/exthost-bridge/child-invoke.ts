@@ -68,7 +68,8 @@ export function buildInvokeTable(host: ExtHost, revive: (arg: unknown) => unknow
     treeHandleDrop: (viewId, target) => host.treeHandleDrop(s(viewId), target as string | null),
     treeGetMeta: (viewId) => host.treeGetMeta(s(viewId)),
     // ── decorations / status bar / diagnostics ──
-    fileDecoration: (fsPath) => host.fileDecoration(s(fsPath)),
+    // Many paths in one round trip: a folder of the tree asks for all its files.
+    fileDecorations: (fsPaths) => Promise.all((fsPaths as string[]).map((path) => host.fileDecoration(path).catch(() => null))),
     statusBarSnapshot: () => host.statusBarSnapshot(),
     diagnosticsSnapshot: () => host.diagnosticsSnapshot(),
     // ── renderer Monaco doc/editor sync (B5/B5b) — fed straight to the

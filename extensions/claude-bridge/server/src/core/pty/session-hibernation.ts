@@ -13,7 +13,7 @@
 // tab stayed open. The awake bound (maxAwake) counts CLI processes only.
 import fs from 'node:fs'
 import os from 'node:os'
-import { debugLog, infoLog, warnLog } from '../logging'
+import { warnLog } from '../logging'
 import { runningShellCount } from './commands'
 import { mcpTasks } from './mcp-tasks'
 import { hasInflightMcpCall } from './session-mcp-call'
@@ -146,7 +146,6 @@ export interface HibernationHandle {
   hibernate(): boolean
 }
 const handles = new Set<HibernationHandle>()
-let lastBlockedPicture = ''
 let stopPressure: (() => void) | undefined
 runtimeCounter('hibernationHandles', () => handles.size)
 runtimeCounter('hibernationPressureListeners', () => Number(!!stopPressure))
@@ -188,20 +187,14 @@ interface Candidate {
   handle: HibernationHandle
   session: PtySession
 }
-function candidates(now: number, minIdleMs: number, deps: BlockerDeps, blocked?: Map<string, number>): Candidate[] {
+/** The chats that may sleep now, least recently used first. */
+function candidates(now: number, minIdleMs: number): Candidate[] {
   const out: Candidate[] = []
   for (const handle of handles) {
     const id = handle.awakeSessionId()
     const session = id ? sessions.get(id) : undefined
-    if (!session) continue
-    const blocker = hibernationBlocker(session, now, minIdleMs, deps)
-    if (blocker) {
-      if (blocker !== 'recent') blocked?.set(blocker, (blocked.get(blocker) ?? 0) + 1)
-      continue
-    }
-    out.push({ handle, session })
+    if (session && !hibernationBlocker(session, now, minIdleMs)) out.push({ handle, session })
   }
-  // Least recently used first.
   return out.sort((a, b) => a.session.lastActivityAt.getTime() - b.session.lastActivityAt.getTime())
 }
 function sleep(candidate: Candidate): boolean {
@@ -211,31 +204,6 @@ function sleep(candidate: Candidate): boolean {
     warnLog('Hibernation failed', { sessionId: candidate.session.id, error: String(err) })
     return false
   }
-}
-/** One sweep: idle chats past the threshold sleep; then, if more CLIs run
- *  than allowed, the least recently used idle ones follow. */
-export function sweepIdleSessions(
-  now = Date.now(),
-  config = hibernationConfig(),
-  deps: BlockerDeps = defaultDeps,
-): number {
-  if (config.idleMs <= 0) return 0
-  let slept = 0
-  const blocked = new Map<string, number>()
-  for (const candidate of candidates(now, config.idleMs, deps, blocked)) if (sleep(candidate)) slept++
-  // Idle chats kept awake by live work, logged when the picture changes: the
-  // answer to "why does this chat not sleep" without a debug build.
-  const picture = [...blocked]
-    .sort()
-    .map(([k, n]) => `${k}=${n}`)
-    .join(' ')
-  if (picture !== lastBlockedPicture) {
-    lastBlockedPicture = picture
-    if (picture) infoLog('Hibernation: idle chats kept awake', { blockers: picture })
-  }
-  if (config.maxAwake > 0) slept += evict(awakeClaudeCount() - config.maxAwake, now, config, deps)
-  if (slept) debugLog('Hibernation sweep', { slept, awake: awakeClaudeCount() })
-  return slept
 }
 /** A chat whose driver runs no CLI process: its input goes to a thread
  *  binding (agentInput), as a ChatGPT chat's does. */
@@ -247,25 +215,18 @@ function awakeClaudeCount(): number {
   return n
 }
 
-function evict(excess: number, now: number, config: HibernationConfig, deps: BlockerDeps): number {
-  let slept = 0
-  if (excess <= 0) return 0
-  for (const candidate of candidates(now, config.evictIdleMs, deps)) {
-    if (slept >= excess) break
-    // The bound counts CLI processes; a ChatGPT chat holds none.
-    if (runsNoCli(candidate.session)) continue
-    if (sleep(candidate)) slept++
-  }
-  return slept
-}
-
 /** Before a wake or a new chat: keep the number of running CLIs within
  *  maxAwake by putting the least recently used idle chat to sleep. Never
  *  refuses — if nothing may sleep, the bound is exceeded rather than a user
  *  being turned away. */
 export function makeRoomForOneMore(now = Date.now(), config = hibernationConfig()): void {
   if (config.idleMs <= 0 || config.maxAwake <= 0) return
-  evict(awakeClaudeCount() + 1 - config.maxAwake, now, config, defaultDeps)
+  let excess = awakeClaudeCount() + 1 - config.maxAwake
+  if (excess <= 0) return
+  for (const candidate of candidates(now, config.evictIdleMs)) {
+    // The bound counts CLI processes; a ChatGPT chat holds none.
+    if (!runsNoCli(candidate.session) && sleep(candidate) && --excess <= 0) return
+  }
 }
 
 // ── Wake pool ────────────────────────────────────────────────────────────────

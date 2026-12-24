@@ -31,7 +31,7 @@ it.each(['chat', 'console', 'plan', 'todos', 'agents', 'toolsUsage'] as const)(
       },
     }) as KaminBridgeApi
     useBridgeListeners(bridge, { current: new Map() }, { value: false }, panel)
-    expect(subscriptions.has('onBoundaries')).toBe(panel === 'chat' || panel === 'agents')
+    expect(subscriptions.has('onBoundaries')).toBe(panel !== 'console' && panel !== 'toolsUsage')
     expect(subscriptions.has('onSegmentPage')).toBe(panel === 'chat')
     expect(!!receive).toBe(panel !== 'console')
     const rows = [{ type: 'assistant', uuid: 'entry', message: {

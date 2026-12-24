@@ -2,6 +2,8 @@
 // Изменение сессии и её вклад в roster коммитятся одной транзакцией.
 import type { DuckDBConnection } from '@duckdb/node-api'
 import { withStatsWrite } from './write-lock'
+import { markOwnerDirty } from './usage-owner'
+import { scheduleRollupDrain } from './rollup'
 import { warnLog } from '../../logging'
 
 interface SessionOwner {
@@ -98,6 +100,7 @@ export async function writeSessionToken(
       const changedOwners = new Set<string>()
       let committedRows: SessionOwner[] = []
       if (before?.user_name !== after?.user_name || before?.created_at !== after?.created_at) {
+        await markOwnerDirty(db, sessionId)
         if (before) changedOwners.add(before.user_name)
         if (after) changedOwners.add(after.user_name)
         if (before) {
@@ -141,6 +144,7 @@ export async function writeSessionToken(
       }
       await db.run('COMMIT')
       tokenRevision++
+      if (changedOwners.size) scheduleRollupDrain()
       for (const user of changedOwners) owners.delete(user)
       for (const row of committedRows) owners.set(row.user_name, row)
     } catch (error) {

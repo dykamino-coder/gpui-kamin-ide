@@ -75,6 +75,7 @@ pub enum ModalAction {
     /// Записать текущую раскладку поверх сохранённой.
     OverwritePreset(String),
     /// Удалить НЕСКОЛЬКО путей (мультиселект дерева) — все в корзину.
+    UninstallExtension(String),
     DeleteFsMany {
         paths: Vec<String>,
     },

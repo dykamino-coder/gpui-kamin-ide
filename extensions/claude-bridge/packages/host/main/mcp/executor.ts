@@ -9,10 +9,14 @@ import { errorResult } from './tool-result'
 import { trackToolCall } from './elicitation-callers'
 
 // External MCP server manager (set by main process after creation)
-let externalManager: Pick<McpServerManager, 'hasExternalTool' | 'callTool' | 'readCatalogResource' | 'getCatalogPrompt'> | null = null
+let externalManager: Pick<McpServerManager, 'externalServerOf' | 'callTool' | 'readCatalogResource' | 'getCatalogPrompt'> | null = null
 
-export function setExternalMcpManager(manager: typeof externalManager): void {
+/** The folder of a chat, which decides what connectors the chat sees. */
+let folderOf: (tabId: string) => string | undefined = () => undefined
+
+export function setExternalMcpManager(manager: typeof externalManager, chatFolder: typeof folderOf = () => undefined): void {
   externalManager = manager
+  folderOf = chatFolder
 }
 
 /**
@@ -30,17 +34,18 @@ export async function executeTool(
 ): Promise<McpResult> {
   try {
     context?.signal?.throwIfAborted()
+    const folder = context?.tabId ? folderOf(context.tabId) : undefined
     if (toolName === '__bridge_mcp_resource_read') {
       if (!externalManager || typeof input.uri !== 'string')
         throw new Error('External MCP resource bridge is unavailable')
       const templateServerId = typeof input.serverId === 'string' ? input.serverId : undefined
-      return (await externalManager.readCatalogResource(input.uri, templateServerId, context?.signal)) as McpResult
+      return (await externalManager.readCatalogResource(input.uri, templateServerId, context?.signal, folder)) as McpResult
     }
     if (toolName === '__bridge_mcp_prompt_get') {
       if (!externalManager || typeof input.name !== 'string') throw new Error('External MCP prompt bridge is unavailable')
       return (await externalManager.getCatalogPrompt(
         input.name,
-        input.arguments as Record<string, unknown> | undefined, context?.signal,
+        input.arguments as Record<string, unknown> | undefined, context?.signal, folder,
       )) as McpResult
     }
     // 1. Check built-in tool registry
@@ -55,10 +60,11 @@ export async function executeTool(
     // 2. Check external MCP servers
     // The chat's call is recorded while it runs: a question its server asks
     // meanwhile is that chat's (elicitation-callers.ts).
-    if (externalManager?.hasExternalTool(toolName)) {
-      const end = trackToolCall(toolName, context?.tabId)
+    const serverId = externalManager?.externalServerOf(toolName, folder)
+    if (externalManager && serverId) {
+      const end = trackToolCall(serverId, context?.tabId)
       try {
-        return await externalManager.callTool(toolName, input, context?.signal, context?.onProgress)
+        return await externalManager.callTool(toolName, input, context?.signal, context?.onProgress, folder)
       } finally {
         end()
       }

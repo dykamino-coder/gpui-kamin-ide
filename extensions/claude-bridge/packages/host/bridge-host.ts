@@ -50,7 +50,6 @@ import { pluginLspManager, setPluginLspProjectResolver } from "./main/plugin-lsp
 import { resetSyncTimers, syncUserData } from "./main/sync/sync-client"
 import { cancelTabQuestions, disposeUiTools, setupUiTools, planApprovalFor } from "./main/mcp/tools/ui-tools"
 import { setToastRouteHandler } from "./main/notifications/toast-window"
-import { setPermissionStorageDir } from "./main/mcp/permission-manager"
 import { McpServerManager } from "./main/mcp/manager"
 import { probeHostDeclaration, HostToolCatalog, type HostTraits } from "./main/mcp/host-declaration"
 import { setExternalMcpManager } from "./main/mcp/executor"
@@ -234,7 +233,6 @@ export class BridgeHost {
       ipcMain.on("diag:renderer-sample", (_event, sample: unknown) => listener(sample))
     })
 
-    setPermissionStorageDir(context.globalStorageUri.fsPath)
     this.configStore = new ConfigStore(context.globalStorageUri.fsPath, opts.persistConnectionToken)
     opts.prepareConfig?.(this.configStore)
     this.tabManager = new TabManager(this.sink)
@@ -266,7 +264,10 @@ export class BridgeHost {
     // PTY session as "external tool schemas" and dispatched back through the
     // executor when Claude calls them.
     this.mcpManager = new McpServerManager(this.sink)
-    setExternalMcpManager(this.mcpManager)
+    const chatFolder = (tabId: string) => this.tabManager.getTab(tabId)?.config.cwd
+    setExternalMcpManager(this.mcpManager, chatFolder)
+    this.tabManager.onProjectOpened = cwd => this.mcpManager.addProjectRoot(cwd)
+    this.tabManager.onProjectClosed = cwd => this.mcpManager.removeProjectRoot(cwd)
     setHookEmitConfigStore(this.configStore)
     this.mcpStartup = mcpStartup(async () => {
       if (process.env.KAMIN_DISABLE_EXTERNAL_MCP !== '1') await this.mcpManager.initAll()
@@ -379,13 +380,13 @@ export class BridgeHost {
     registerCoreIpc(context, this.configStore, this.tabManager)
 
     // Feed external MCP tool schemas into every session at create/auth, and re-register on all authenticated connections when the server set changes.
-    const buildPayload = () => this.mcpManager.getExternalToolSchemas().map(s => ({
+    const buildPayload = (cwd?: string) => this.mcpManager.getExternalToolSchemas(cwd).map(s => ({
       name: s.name, description: s.description, inputSchema: s.inputSchema,
     }))
-    const startReports = () => this.mcpManager.getServers().flatMap(s => (s.enabled && s.start ? [s.start] : []))
-    const sendMcpCatalog = (connection: ConnectionManager): void => {
-      const catalog = this.mcpManager.getExternalContentCatalog()
-      connection.sendRaw({ type: "mcp:register-external-content", ...catalog })
+    // Always, with no tools too: the server tells "no servers" from "a server failed" by `servers` (start-report.ts).
+    const sendMcpCatalog = (connection: ConnectionManager, cwd?: string): void => {
+      connection.sendRaw({ type: "mcp:register-external-tools", tools: buildPayload(cwd), servers: this.mcpManager.getStartReports(cwd) })
+      connection.sendRaw({ type: "mcp:register-external-content", ...this.mcpManager.getExternalContentCatalog(cwd) })
     }
     this.tabManager.hooks.getExternalToolSchemas = buildPayload
     // Declare what this host can execute (registered tools minus the ones with
@@ -404,28 +405,24 @@ export class BridgeHost {
     this.tabManager.hooks.onAuthenticated = (connection) => {
       if (this.disposed) return
       prevOnAuth?.(connection)
+      let cwd: string | undefined
       for (const info of this.tabManager.listTabs()) {
         if (this.tabManager.getConnection(info.id) !== connection) continue
         const tab = this.tabManager.getTab(info.id)
         if (tab) {
+          cwd = tab.config.cwd
           pluginLspManager.activateTab(tab.id)
           void stopMonitorsForTab(tab.id)
           startTabMonitors(tab)
         }
         break
       }
-      // Always, with no tools too: the server tells "no servers" from "a server failed" by `servers` (start-report.ts).
-      connection.sendRaw({ type: "mcp:register-external-tools", tools: buildPayload(), servers: startReports() })
-      sendMcpCatalog(connection)
+      sendMcpCatalog(connection, cwd)
     }
     this.mcpManager.onToolsChanged = () => {
-      const tools = buildPayload()
       for (const tab of this.tabManager.listTabs()) {
         const conn = this.tabManager.getConnection(tab.id)
-        if (conn && conn.getExtendedState().status === "authenticated") {
-          conn.sendRaw({ type: "mcp:register-external-tools", tools, servers: startReports() })
-          sendMcpCatalog(conn)
-        }
+        if (conn?.getExtendedState().status === "authenticated") sendMcpCatalog(conn, chatFolder(tab.id))
       }
     }
 

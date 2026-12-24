@@ -28,6 +28,7 @@ pub fn quick_pick(
     // иначе рамка `bg-surface 70 %` (CSS:42,48) — у нас была всегда accent
     input_focused: bool,
     filter: &str,
+    reveal: &crate::ui::row_reveal::RowReveal,
     vw: f32,
     vh: f32,
     tx: &Sender<ShellEvent>,
@@ -43,13 +44,24 @@ pub fn quick_pick(
         // Cancel/OK остаётся под ним. Своего `max-height` у `.list` нет
         // (CSS:50-59), потолок один — у панели
         .min_h(px(0.))
-        .overflow_y_scrollbar()
+        .overflow_y_scrollbar_with(&reveal.scroll)
         .gap(px(1.0));
     // Один источник правды с Enter: те же индексы, что вернёт `enter_pick`
     let visible = st.filtered(filter);
+    let active = st.active_item(filter);
     let mut shown = 0usize;
     for (pos, i) in visible.iter().copied().enumerate() {
-        list = crate::ui::qp_row::qp_row(list, st, pos, i, &mut shown, req_id, tx, p);
+        list = crate::ui::qp_row::qp_row(
+            list,
+            st,
+            pos,
+            i,
+            (active == Some(i)).then_some(reveal),
+            &mut shown,
+            req_id,
+            tx,
+            p,
+        );
     }
 
     // `filtered.length === 0` (`QuickPickModal.tsx:91`): сепараторы входят в

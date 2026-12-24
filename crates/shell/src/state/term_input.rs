@@ -12,6 +12,7 @@ use crate::term::keys;
 enum Shortcut {
     Copy,
     Paste,
+    Find,
     /// Листание истории.
     Scroll(ScrollBy),
 }
@@ -46,6 +47,7 @@ fn shortcut(ks: &gpui::Keystroke, has_selection: bool, mode: TermMode) -> Option
         // Без выделения Ctrl+C — прерывание программы.
         'c' if m.shift || has_selection => Some(Shortcut::Copy),
         'v' => Some(Shortcut::Paste),
+        'f' if !m.shift => Some(Shortcut::Find),
         _ => None,
     }
 }
@@ -73,8 +75,8 @@ impl RootView {
             cx.stop_propagation();
             return;
         }
-        // Мёртвая клавиша: букву соберёт система (`term_text_input`).
-        if ev.prefer_character_input && !m.control && !m.alt {
+        // Текст таких клавиш придёт в `term_text_input`.
+        if crate::dead_key::left_to_system(ev) {
             return;
         }
         let Some(term) = self.active_terminal() else {
@@ -102,6 +104,7 @@ impl RootView {
                     term.paste(&text);
                 }
             }
+            Some(Shortcut::Find) => self.term_find_open(window, cx),
             Some(Shortcut::Scroll(by)) => term.scroll(match by {
                 ScrollBy::PageUp => Scroll::PageUp,
                 ScrollBy::PageDown => Scroll::PageDown,

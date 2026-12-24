@@ -1,7 +1,10 @@
+// Where a marketplace plugin's files come from. Every kind the catalogue format
+// has is named here: files inside the marketplace, a Git repository or one
+// folder of it. A kind Bridge cannot fetch is an error, never another folder.
 import path from 'path'
 import fs from 'fs'
-import os from 'os'
 import { publishCheckout } from '../marketplace/checkout'
+import { readKnownMarketplaces } from '../marketplace/known-store'
 import { redactUrl, redactUrlsInText } from '../marketplace/url-auth'
 import { runGit } from '../lib/git-async'
 
@@ -10,13 +13,91 @@ import { runGit } from '../lib/git-async'
  *  plugin card without leaking credentials. */
 export interface ResolveResult {
   dir: string | null
-  /** Non-null when dir is null and we have a meaningful reason (clone failed,
-   *  source unsupported, etc). UI shows this on an error card. */
+  /** The commit the files are from (Git sources). */
+  revision?: string
   error?: string
-  /** Remote URL that was being cloned (redacted) — shown in the error card so
-   *  the user knows which repo failed. */
+  /** Remote URL (redacted), so the user knows which repository failed. */
   url?: string
   ref?: string
+}
+
+interface GitSource { kind: 'git'; url: string; ref?: string; sha?: string; subdir?: string }
+export type PluginSource = { kind: 'local'; dir: string } | GitSource | { kind: 'unavailable'; error: string }
+
+const FETCH_TIMEOUT_MS = 120_000
+const text = (value: unknown): string => typeof value === 'string' ? value.trim() : ''
+const validName = (name: unknown): name is string =>
+  typeof name === 'string' && !!name && !/[\\/:]/.test(name) && !/^[. ]+$/.test(name)
+
+/** `folder` inside `root`, or null when it leads outside. */
+function inside(root: string, folder: string): string | null {
+  const dir = path.resolve(root, folder)
+  const relative = path.relative(root, dir)
+  return path.isAbsolute(relative) || relative === '..' || relative.startsWith('..' + path.sep) ? null : dir
+}
+
+/** The plugins a marketplace file lists, the first of each name, with a bare
+ *  folder name completed by `metadata.pluginRoot`. */
+export function marketplaceEntries(file: any): any[] {
+  const root = text(file?.metadata?.pluginRoot)
+  const seen = new Set<string>()
+  const entries: any[] = []
+  for (const row of Array.isArray(file?.plugins) ? file.plugins : []) {
+    if (typeof row?.name !== 'string' || seen.has(row.name)) continue
+    seen.add(row.name)
+    const bare = root && typeof row.source === 'string' && /^[^./\\][^/\\]*$/.test(row.source)
+    entries.push(bare ? { ...row, source: './' + path.posix.join(root, row.source) } : row)
+  }
+  return entries
+}
+
+function gitSource(src: any): PluginSource {
+  const shorthand = src.source === 'github' ? text(src.repo) : text(src.url)
+  const url = /^[\w.-]+\/[\w.-]+$/.test(shorthand) && src.source !== 'url' ? `https://github.com/${shorthand}.git` : shorthand
+  if (!url || url.startsWith('-')) return { kind: 'unavailable', error: 'The marketplace names no repository for this plugin' }
+  const revision = text(src.revision) || text(src.commit)
+  let ref = text(src.ref) || revision
+  let sha = text(src.sha)
+  const commit = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i
+  // The catalogue approved exactly this commit. An unreadable pin is refused:
+  // the newest version is not what was approved.
+  if (src.sha !== undefined && !commit.test(sha)) return { kind: 'unavailable', error: 'The marketplace pins this plugin to an invalid commit' }
+  if (!sha && commit.test(ref)) { sha = ref; ref = '' }
+  if (ref.startsWith('-')) return { kind: 'unavailable', error: 'Invalid plugin branch or tag' }
+  const subdir = path.posix.normalize(text(src.path).replaceAll('\\', '/')).replace(/^\/+|\/+$/g, '') || '.'
+  if (subdir.startsWith('-') || subdir.includes(':') || subdir.split('/').includes('..')) {
+    return { kind: 'unavailable', error: 'Invalid plugin folder' }
+  }
+  if (src.source === 'git-subdir' && subdir === '.') return { kind: 'unavailable', error: 'The marketplace names no folder for this plugin' }
+  return { kind: 'git', url, ...(ref ? { ref } : {}), ...(sha ? { sha: sha.toLowerCase() } : {}), ...(subdir === '.' ? {} : { subdir }) }
+}
+
+export function pluginSource(entry: any, baseDir: string): PluginSource {
+  const src = entry?.source
+  if (typeof src === 'string') {
+    const dir = inside(baseDir, src)
+    return dir && fs.existsSync(dir) ? { kind: 'local', dir }
+      : { kind: 'unavailable', error: `Source path "${src}" not found inside marketplace` }
+  }
+  if (src === undefined) return { kind: 'local', dir: baseDir }
+  if (!src || typeof src !== 'object') return { kind: 'unavailable', error: 'The marketplace gives this plugin no readable source' }
+  if (src.source === 'directory' && typeof src.path === 'string') {
+    const dir = path.resolve(baseDir, src.path)
+    return fs.existsSync(dir) ? { kind: 'local', dir } : { kind: 'unavailable', error: `Directory ${src.path} does not exist` }
+  }
+  if (['url', 'git', 'github', 'git-subdir'].includes(src.source)) return gitSource(src)
+  return { kind: 'unavailable', error: `Bridge cannot download plugins of the source type "${text(src.source) || 'unknown'}"` }
+}
+
+const checkoutDir = (baseDir: string, name: string) => path.join(baseDir, 'plugins', name)
+
+/** The plugin's files if they are already on this machine. Never downloads. */
+export function presentPluginDir(entry: any, baseDir: string): string | null {
+  const source = pluginSource(entry, baseDir)
+  if (source.kind === 'local') return source.dir
+  if (source.kind !== 'git' || !validName(entry.name)) return null
+  const dir = path.join(checkoutDir(baseDir, entry.name), source.subdir ?? '')
+  return fs.existsSync(dir) ? dir : null
 }
 
 /** When a marketplace clone uses HTTP-Basic creds (oauth2 token in URL),
@@ -26,13 +107,7 @@ export function propagateMarketplaceAuth(pluginUrl: string, marketplaceName: str
   try {
     const plug = new URL(pluginUrl)
     if (plug.protocol !== 'http:' && plug.protocol !== 'https:') return pluginUrl
-    const knownFile = path.join(os.homedir(), '.claude', 'plugins', 'known_marketplaces.json')
-    if (!fs.existsSync(knownFile)) return pluginUrl
-    const known = JSON.parse(fs.readFileSync(knownFile, 'utf-8'))
-    const entry = known[marketplaceName]
-    const mktUrl: string = entry?.source?.url || ''
-    if (!mktUrl) return pluginUrl
-    const mkt = new URL(mktUrl)
+    const mkt = new URL((readKnownMarketplaces()[marketplaceName] as any)?.source?.url || '')
     if (mkt.host !== plug.host) return pluginUrl
     if (!mkt.username && !mkt.password) return pluginUrl
     if (plug.username || plug.password) return pluginUrl // don't clobber explicit creds
@@ -42,86 +117,68 @@ export function propagateMarketplaceAuth(pluginUrl: string, marketplaceName: str
   } catch { return pluginUrl }
 }
 
-const cloning = new Map<string, Promise<void>>()
+const head = async (dir: string): Promise<string> =>
+  (await runGit(['rev-parse', 'HEAD'], { cwd: dir, timeoutMs: 10_000 })).stdout.trim()
 
-/** Resolve a plugin's local directory. Handles three marketplace.json `source`
- *  shapes: legacy string path, `{source:'directory',path}`, and
- *  `{source:'url'|'git', url, ref?}` (lazy shallow-clone). Returns
- *  { dir, error?, url? }. Async because git invocations yield back to the
- *  event loop between chunks — execFileSync stalled the main process message
- *  pump for 10s+ per clone and flagged the window "Not Responding" on Win. */
-export async function resolvePluginSource(p: any, marketplaceName: string, baseDir: string): Promise<ResolveResult> {
-  // Legacy: `source` is a relative string path inside the marketplace repo.
-  if (typeof p?.source === 'string') {
-    const abs = path.resolve(baseDir, p.source)
-    return fs.existsSync(abs) ? { dir: abs } : { dir: null, error: `Source path "${p.source}" not found inside marketplace` }
+/** Brings `dir` to the declared commit, or to the newest one of the declared
+ *  branch. Only the plugin's own folder of a shared repository is downloaded. */
+async function checkOut(dir: string, source: GitSource, url: string): Promise<void> {
+  const git = (...args: string[]) => runGit(args, { cwd: dir, timeoutMs: FETCH_TIMEOUT_MS })
+  if (fs.existsSync(path.join(dir, '.git'))) await git('remote', 'set-url', 'origin', url)
+  else {
+    await git('init', '--quiet')
+    await git('config', 'core.longpaths', 'true') // Windows: the cache folder already takes half of 260 characters
+    await git('remote', 'add', 'origin', url)
   }
-  const src = p?.source
-  if (!src || typeof src !== 'object') return fs.existsSync(baseDir) ? { dir: baseDir } : { dir: null, error: 'Plugin has no source field' }
-
-  // Directory source — absolute local path.
-  if (src.source === 'directory' && typeof src.path === 'string') {
-    const dir = path.resolve(baseDir, src.path)
-    return fs.existsSync(dir) ? { dir } : { dir: null, error: `Directory ${src.path} does not exist` }
+  const partial = source.subdir ? ['--filter=blob:none'] : []
+  if (source.subdir) await git('sparse-checkout', 'set', '--cone', source.subdir)
+  const branch = source.ref ?? 'HEAD'
+  try {
+    await git('fetch', '--depth=1', ...partial, 'origin', source.sha ?? branch)
+  } catch (error) {
+    // A server may refuse to hand out a commit by its id. Its branch has it.
+    if (!source.sha) throw error
+    await git('fetch', ...partial, 'origin', branch)
   }
+  await git('checkout', '--quiet', '--detach', source.sha ?? 'FETCH_HEAD')
+}
 
-  // Git/URL source — shallow clone into `<baseDir>/plugins/<name>/` once.
-  // Accepted forms: { source: 'url' | 'git' | 'github', url?|repo?, ref?|revision?|commit? }
-  const isGitSource = src.source === 'url' || src.source === 'git' || src.source === 'github'
-  const rawUrlSeed: string = src.source === 'github' && typeof src.repo === 'string'
-    ? `https://github.com/${src.repo}.git`
-    : (typeof src.url === 'string' ? src.url : '')
-  if (isGitSource && rawUrlSeed) {
-    const pluginName = p.name
-    if (typeof pluginName !== 'string' || !pluginName || /[\\/:]/.test(pluginName) || /^[. ]+$/.test(pluginName)) {
-      return { dir: null, error: 'Invalid plugin name' }
-    }
-    const targetDir = path.join(baseDir, 'plugins', pluginName)
-    // Already cloned sub-repo — reuse.
-    if (fs.existsSync(path.join(targetDir, '.git'))) return { dir: targetDir }
-    // Legacy inline plugin already shipped inside the marketplace repo at
-    // the same path. Don't try to clone over it.
-    if (fs.existsSync(targetDir)) return { dir: targetDir }
-    const refRaw: string = (typeof src.ref === 'string' ? src.ref
-      : typeof src.revision === 'string' ? src.revision
-      : typeof src.commit === 'string' ? src.commit
-      : '').trim()
-    const ref: string | undefined = refRaw || undefined
-    const isSha = !!ref && /^[0-9a-f]{7,40}$/i.test(ref)
-    const authedUrl = propagateMarketplaceAuth(rawUrlSeed, marketplaceName)
-    const TIMEOUT = 120_000
-    const populate = async (temporary: string) => {
-      if (ref && !isSha) {
-        // Branch / tag — shallow clone of that ref directly.
-        await runGit(['clone', '--depth=1', '--branch', ref, '--', authedUrl, temporary], { timeoutMs: TIMEOUT })
-      } else if (isSha) {
-        // Specific commit — --branch doesn't accept SHAs. Two-step: clone
-        // shallow default branch, then fetch + checkout the SHA. Requires
-        // server-side `uploadpack.allowReachableSHA1InWant` (enabled on GitHub
-        // and modern GitLab).
-        await runGit(['clone', '--no-checkout', '--filter=blob:none', '--', authedUrl, temporary], { timeoutMs: TIMEOUT })
-        await runGit(['fetch', '--depth=1', 'origin', ref!], { cwd: temporary, timeoutMs: TIMEOUT })
-        await runGit(['checkout', 'FETCH_HEAD'], { cwd: temporary, timeoutMs: TIMEOUT })
-      } else {
-        // No ref — clone default branch (HEAD).
-        await runGit(['clone', '--depth=1', '--', authedUrl, temporary], { timeoutMs: TIMEOUT })
-      }
-    }
-    try {
-      let pending = cloning.get(targetDir)
-      if (!pending) {
-        pending = publishCheckout(targetDir, populate).finally(() => cloning.delete(targetDir))
-        cloning.set(targetDir, pending)
-      }
-      await pending
-      return { dir: targetDir }
-    } catch (err: any) {
-      const stderrRaw = typeof err?.stderr === 'string' ? err.stderr : ''
-      const redactedErr = redactUrlsInText(stderrRaw || (err instanceof Error ? err.message : String(err))).slice(0, 300)
-      console.error(`[plugins] clone failed for ${pluginName} <${redactUrl(rawUrlSeed)}> ref=${ref || 'HEAD'}:`, redactedErr)
-      return { dir: null, error: redactedErr, url: redactUrl(rawUrlSeed), ref: ref }
-    }
+const running = new Map<string, Promise<string>>()
+
+/** One download per folder at a time; a second caller gets the first's result. */
+function checkedOut(dir: string, source: GitSource, url: string): Promise<string> {
+  const active = running.get(dir)
+  if (active) return active
+  const work = (async () => {
+    if (!fs.existsSync(dir)) await publishCheckout(dir, temporary => checkOut(temporary, source, url))
+    else if (!source.sha || await head(dir) !== source.sha) await checkOut(dir, source, url)
+    const revision = await head(dir)
+    if (source.sha && revision !== source.sha) throw new Error('The downloaded commit is not the one the marketplace pins')
+    return revision
+  })().finally(() => running.delete(dir))
+  running.set(dir, work)
+  return work
+}
+
+/** The plugin's files, downloaded or brought up to date when they come from Git. */
+export async function resolvePluginSource(entry: any, marketplaceName: string, baseDir: string): Promise<ResolveResult> {
+  const source = pluginSource(entry, baseDir)
+  if (source.kind === 'local') return { dir: source.dir }
+  if (source.kind === 'unavailable') return { dir: null, error: source.error }
+  if (!validName(entry.name)) return { dir: null, error: 'Invalid plugin name' }
+  const root = checkoutDir(baseDir, entry.name)
+  // Files the marketplace ships itself under the same name.
+  if (fs.existsSync(root) && !fs.existsSync(path.join(root, '.git'))) return { dir: root }
+  try {
+    const revision = await checkedOut(root, source, propagateMarketplaceAuth(source.url, marketplaceName))
+    const dir = path.join(root, source.subdir ?? '')
+    if (!fs.existsSync(dir)) throw new Error(`The repository has no folder ${source.subdir}`)
+    return { dir, revision }
+  } catch (err: any) {
+    const stderrRaw = typeof err?.stderr === 'string' ? err.stderr : ''
+    const error = redactUrlsInText(stderrRaw || (err instanceof Error ? err.message : String(err))).slice(0, 500)
+    const url = redactUrl(source.url)
+    console.error(`[plugins] download failed for ${entry.name} <${url}> ref=${source.sha ?? source.ref ?? 'HEAD'}:`, error)
+    return { dir: null, error, url, ref: source.sha ?? source.ref }
   }
-
-  return fs.existsSync(baseDir) ? { dir: baseDir } : { dir: null, error: 'Unsupported source shape' }
 }

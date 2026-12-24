@@ -182,9 +182,6 @@ export async function handleSessionResume(ctx: SocketContext, msg: SocketMessage
         })
       }
 
-      // Send initial tree to this client
-      ctx.broadcastTree(resolved.tokenId)
-
       // Fire BridgeReconnect bridge-emit event — the client just
       // re-attached to (or first-attached to) this resumed session.
       void import('../hooks/bridge-emitter')

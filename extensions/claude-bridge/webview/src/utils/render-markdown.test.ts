@@ -51,11 +51,9 @@ describe('renderMarkdown — lists', () => {
 
   it('separates consecutive numbered blocks that carry nested bullets', () => {
     const out = html('1. First:\n   - a\n\n2. Second:\n   - b')
-    // Each numbered line is its own paragraph, each nested list its own <ul>.
-    expect(out.match(/<ul>/g)).toHaveLength(2)
-    expect(out).toMatch(/<p>1\. First:<\/p>/)
-    expect(out).toMatch(/<p>2\. Second:<\/p>/)
-    expect(out).not.toMatch(/<br\s*\/?>\s*<ul>/i)
+    expect(out).toBe('<ol><li><p>First:</p><ul><li>a</li></ul></li><li><p>Second:</p><ul><li>b</li></ul></li></ol>')
+    // Prose between the items does not restart the numbers.
+    expect(html('1. one\n\ntext\n\n2. two')).toContain('<ol start="2"><li>two</li></ol>')
   })
 
   it('closes the list before the following paragraph', () => {

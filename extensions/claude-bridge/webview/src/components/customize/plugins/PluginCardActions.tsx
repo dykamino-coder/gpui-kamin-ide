@@ -20,8 +20,7 @@ interface Props {
 
 export function PluginCardActions({ name, marketplace, isCached, installPath, isRemoteSource = false, enabled, onRefresh }: Props): JSX.Element {
   const bridge = useBridge()
-  const [cacheLabel, setCacheLabel] = useState<string | null>(null)
-  const [cacheDisabled, setCacheDisabled] = useState(false)
+  const [updating, setUpdating] = useState(false)
   const [hasUserConfig, setHasUserConfig] = useState(false)
   const [showOptions, setShowOptions] = useState(false)
   const [toggling, setToggling] = useState(false)
@@ -43,8 +42,7 @@ export function PluginCardActions({ name, marketplace, isCached, installPath, is
   }, [pluginId, isCached])
 
   async function handleCache(): Promise<void> {
-    setCacheLabel('<i class="fas fa-spinner fa-spin"></i>')
-    setCacheDisabled(true)
+    setUpdating(true)
     try {
       if (isRemoteSource) {
         // Remote git plugin — pull sub-clone first, then refresh cache in
@@ -55,14 +53,10 @@ export function PluginCardActions({ name, marketplace, isCached, installPath, is
         await bridge.syncPluginCache(name, marketplace)
       }
       onRefresh()
-      setCacheLabel(null)
-    } catch {
-      setCacheLabel('<i class="fas fa-times"></i> Failed')
-      setTimeout(() => setCacheLabel(null), 2000)
+    } catch (err) {
+      showToast({ type: 'error', title: `${name} was not updated`, message: err instanceof Error ? err.message : String(err) })
     } finally {
-      // Always re-enable — the old code only reset in catch, so a successful
-      // (or null-resolving) call left the button disabled forever.
-      setCacheDisabled(false)
+      setUpdating(false)
     }
   }
 
@@ -109,8 +103,8 @@ export function PluginCardActions({ name, marketplace, isCached, installPath, is
         <button class={styles.btn} onClick={handleToggle} disabled={toggling} title="Restart the session after changing plugin state">
           <i class={`fas ${enabled ? 'fa-toggle-on' : 'fa-toggle-off'}`} /> {enabled ? 'Enabled' : 'Disabled'}
         </button>
-        <button class={`${styles.btn} ${styles.cacheBtn}`} onClick={handleCache} disabled={cacheDisabled}>
-          {isCached ? <><i class="fas fa-sync-alt" /> Update</> : <><i class="fas fa-download" /> Cache</>}
+        <button class={`${styles.btn} ${styles.cacheBtn}`} onClick={handleCache} disabled={updating}>
+          {updating ? <><i class="fas fa-spinner fa-spin" /> Updating…</> : isCached ? <><i class="fas fa-sync-alt" /> Update</> : <><i class="fas fa-download" /> Cache</>}
         </button>
         {hasUserConfig && (
           <button class={styles.btn} onClick={() => setShowOptions(true)} title="Configure plugin options">

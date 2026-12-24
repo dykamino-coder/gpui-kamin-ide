@@ -55,7 +55,6 @@ export interface HandlerCtx {
    *  order): the mirror must not take it, or its cursor jumps to the end of the
    *  file and the gap not yet sent is filtered as a "duplicate" forever. */
   pushJsonlCache: (entries: any[], replay?: boolean) => void
-  getCachedJsonl: () => any[]
   streams: LiveStreamCache
   pushSubagentCache: (key: string, agentName: string, agentId: string | undefined, entries: any[]) => void
   setCachedJsonlStatus: (status: any) => void
@@ -100,7 +99,6 @@ export interface HandlerCtx {
   notifyAgentPreferences?: (engine: any) => void
   /** The server's registry of engines (agent:preferences `engines`). */
   noteEngines?: (engines: readonly any[]) => void
-  notifyTreeUpdate: (tree: any[]) => void
   trackActivityForIdle: (rawTitle: string | undefined, isWorking: boolean, hookDriven: boolean) => void
   /** The replay closed: end the idle tracker's settle window (C17). */
   noteReplayCompleteForIdle: () => void

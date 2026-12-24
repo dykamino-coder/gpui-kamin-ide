@@ -60,6 +60,7 @@ export function infoFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean {
         requestId, toolName, message,
         requestedSchema: (msg as any).requestedSchema,
         ...((msg as any).permission ? { permission: (msg as any).permission } : {}),
+        ...(typeof (msg as any).askedAt === 'number' ? { askedAt: (msg as any).askedAt } : {}),
       })
       break
     }
@@ -125,10 +126,6 @@ export function infoFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean {
       }
       break
     }
-
-    case 'session:tree-update':
-      ctx.notifyTreeUpdate((msg as any).tree)
-      break
 
     case 'session:submission':
       emitPageEvent(ctx.window.webContents, 'session:submission', ctx.tabId, msg as unknown as SubmissionUpdate)

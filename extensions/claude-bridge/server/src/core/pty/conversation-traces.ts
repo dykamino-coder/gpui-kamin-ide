@@ -12,6 +12,7 @@ import fsp from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { slugDirOf } from '../conversation/native-paths'
+import { UnifiedLog } from '../conversation/unified-log'
 import { warnLog } from '../logging'
 import { withHistoryLock } from './history-lock'
 
@@ -35,10 +36,15 @@ async function isPlainDirectory(dir: string): Promise<boolean> {
  *  except the transcript `<id>.jsonl`. A link is removed as a link: nothing
  *  it points to is entered. */
 export async function removeNativeTraces(settingsDir: string, nativeId: string): Promise<void> {
+  await removeTracesIn(slugDirOf(settingsDir), nativeId)
+}
+
+/** The same by the folder of the transcript, when no session directory leads to it. */
+export async function removeTracesIn(slugDir: string, nativeId: string): Promise<void> {
   if (!NATIVE_ID.test(nativeId)) return
-  const slugDir = slugDirOf(settingsDir)
   if (await isPlainDirectory(slugDir)) {
     const transcript = `${nativeId}.jsonl`
+    UnifiedLog.invalidate(path.join(slugDir, transcript)) // closes its index
     for (const name of await fsp.readdir(slugDir)) {
       if (name !== nativeId && !name.startsWith(`${transcript}.`)) continue
       const file = path.join(slugDir, name)

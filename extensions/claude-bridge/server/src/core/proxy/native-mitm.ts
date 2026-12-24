@@ -37,6 +37,7 @@ import { createOutboundDispatcher } from './outbound-tls'
 import type { Dispatcher, RequestInit as UndiciRequestInit } from 'undici'
 import { getOrCreateBridgeCA } from './ca-store'
 import { CompactionRequestScanner, compactionMarker, isCompactionRequestBody } from './compaction-request'
+import type { CompactionWindow } from './compaction-window'
 import { EntrySynthesizer, type SynthAssistantEntry } from './entry-synthesizer'
 import { mintLeafCert } from './leaf-cert'
 import { MAX_SSE_EVENT_LENGTH, SseStreamParser } from './sse-parser'
@@ -77,6 +78,8 @@ export interface NativeMitmOptions {
   /** Session-level model the user picked (for side-quest detection by
    *  model-family comparison). */
   mainModel?: string
+  /** What the CLI's module reports about its compactions; absent without it. */
+  compaction?: () => CompactionWindow | undefined
   /** Учёт не зависит от видимости side-calls и версии UI-протокола. */
   onUsage?: (entry: SynthAssistantEntry) => void
   onEntryUpdate: (entry: SynthAssistantEntry, isSideQuest: boolean) => void
@@ -650,26 +653,19 @@ async function handleRequest(
   // the main chat (and can route it to that agent). No body parsing.
   const hdr = req.headers['x-claude-code-agent-id']
   let subagentId = Array.isArray(hdr) ? hdr[0] : hdr
-  // Фолбэк-дискриминатор субагента: заголовок x-claude-code-agent-id несёт
-  // НЕ каждый Task-tool субагент (только часть). Тогда его ход шёл в основной
-  // чат как main (isSidechain=false), т.к. response-эвристика ловит лишь Haiku.
-  // metadata.user_id.parent_session_id есть у КАЖДОГО субагентского запроса
-  // (его нет у главного) — используем как id, если заголовка нет.
+  // Not every subagent request carries that header; metadata.user_id has a
+  // parent_session_id on all of them and never on the main agent's.
   if (!subagentId && bufferedBody) {
     try {
       const j = JSON.parse(bufferedBody.toString('utf8')) as { metadata?: { user_id?: unknown } }
       const meta = typeof j.metadata?.user_id === 'string' ? JSON.parse(j.metadata.user_id) : j.metadata?.user_id
-      // Наличие parent_session_id = это субагент (у главного его нет). Значение
-      // указывает на главного, поэтому id субагента строим от НЕГО + модели
-      // запроса недостаточно — берём сам psid как ключ ветки (все ходы одного
-      // субагента делят parent, но панель группирует по нему же, что ок).
       const psid = (meta as { parent_session_id?: string } | undefined)?.parent_session_id
       if (psid) subagentId = `psid:${psid}`
     } catch {
       /* не JSON — не субагент */
     }
   }
-  const compacting = isCompaction()
+  const compacting = isCompaction() || !!opts.compaction?.()?.covers(subagentId)
   const synth = new EntrySynthesizer({
     ptySessionId: opts.ptySessionId,
     cliConversationId: opts.cliConversationId,
@@ -681,6 +677,9 @@ async function handleRequest(
           // contentless marker that opens and closes the "Compacting" state.
           onUpdate: (entry) => {
             if (!entry.__streaming) opts.onUsage?.(entry)
+            // A side quest of the CLI meanwhile is no answer to the compaction.
+            if (!entry.__streaming && entry.message.stop_reason && !!entry.isSidechain === !!subagentId)
+              opts.compaction?.()?.answered(subagentId)
             opts.onEntryUpdate(compactionMarker(entry), !!entry.isSidechain)
           },
           ...(opts.onSnapshot ? { onSnapshot: (entry) => opts.onSnapshot!(compactionMarker(entry)) } : {}),

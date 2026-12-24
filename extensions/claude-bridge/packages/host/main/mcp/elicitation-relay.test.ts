@@ -41,7 +41,7 @@ function server() {
   return { ask, cancel, reply, dialogs }
 }
 
-const call = (tabId: string) => { const end = trackToolCall('lookup', tabId); ends.push(end); return end }
+const call = (tabId: string) => { const end = trackToolCall('s', tabId); ends.push(end); return end }
 const settled = () => new Promise(resolve => setTimeout(resolve, 0))
 
 it("relays the question of the one calling chat in the shared wire shape and replies the server's answer", async () => {

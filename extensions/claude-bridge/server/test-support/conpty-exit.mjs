@@ -13,7 +13,11 @@ const [, script, mode, role] = process.argv
 // would end with its parent's job object): PowerShell starts it and exits.
 const leaveDescendant =
   "$p = Start-Process -NoNewWindow -PassThru ping -ArgumentList '-n','30','127.0.0.1'; 'ready ' + $p.Id"
-if (role === 'shell') {
+if (role === 'shell' && mode === 'early') {
+  // Stopped at a random point of its start. A child of its own could be caught
+  // half created: Windows then keeps it suspended for good, with no parent.
+  setTimeout(() => {}, 8000)
+} else if (role === 'shell') {
   const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 8000)'], { stdio: 'inherit', windowsHide: true })
   child.once('spawn', () => console.log('ready', child.pid))
 } else {

@@ -13,7 +13,7 @@ import { BRIDGE_PROMPT_ID_PREFIX, isBridgeRecord } from '@kamin/bridge-contracts
 import { recentConsoleMessages } from '../codex/console-history'
 import { buildHandoff } from '../engine/handoff'
 import { digestOf, resetDigestsForTests } from '../engine/transcript-digest'
-import { wire } from '../native-format-map/protobuf'
+import { wire } from '../../../test-support/native-format-map/protobuf'
 import { classify } from '../project-sessions/render'
 import { antigravityContinuation, antigravityDatabase } from '../pty/antigravity-journal'
 import { readHeldNotices } from '../pty/claude-held-notices'

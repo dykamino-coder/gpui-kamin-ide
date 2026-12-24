@@ -46,7 +46,6 @@ export const EVENT = {
   onQuestionUndelivered: 'question-undelivered',
   // The open folder changed under a window-scoped page (it was kept, not reloaded).
   onWorkspaceFolderChanged: 'workspace:folder-changed',
-  onTreeUpdate: 'tree-update',
   onAgentSpawned: 'agent-spawned',
   onMcpLoading: 'mcp:loading',
   onMcpReady: 'mcp:ready',

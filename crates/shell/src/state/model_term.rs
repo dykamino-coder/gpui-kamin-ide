@@ -27,6 +27,8 @@ pub struct TerminalState {
     pub wheel_rest: f32,
     /// Идёт mouse-выделение в терминале (drag от mouse-down).
     pub term_selecting: bool,
+    /// Открытая полоса поиска.
+    pub find: Option<crate::state::term_find::TermFind>,
     /// Окно видимых табов терминала: индекс первого (overflow-шевроны).
     /// Горизонтальный скролл полосы табов терминала (`overflow-x: auto`).
     pub term_tab_scroll: gpui::ScrollHandle,

@@ -22,8 +22,11 @@ pub fn web_view(id: impl Into<String>, radius: f32) -> impl IntoElement {
             }
         },
         {
-            let id = id.clone();
-            move |bounds: Bounds<Pixels>, hitbox, window, _cx| {
+            let (id, fh) = (id.clone(), fh.clone());
+            move |bounds: Bounds<Pixels>, hitbox, window, cx| {
+                if let Some(fh) = &fh {
+                    super::ime::register(&id, fh, bounds, window, cx);
+                }
                 super::element_paint::paint(&id, radius, bounds, window);
                 super::pointer::track(id, hitbox, window);
             }
@@ -65,6 +68,10 @@ pub fn web_view(id: impl Into<String>, radius: f32) -> impl IntoElement {
                 }
                 let ks = &ev.keystroke;
                 if ks.modifiers.control && ks.modifiers.shift && ks.key == "p" {
+                    return;
+                }
+                if crate::dead_key::left_to_system(ev) {
+                    super::keyboard::code(id, ks, false);
                     return;
                 }
                 super::keyboard::key(id, ks, false);

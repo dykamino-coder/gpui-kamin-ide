@@ -10,7 +10,7 @@ it('advertises only executable capabilities and returns structured failures for 
   const declaration = await probeHostDeclaration(getRegisteredTools(), USER_MACHINE_TRAITS, { which: async () => null })
   expect(declaration.tools.filter(name => stubs.includes(name))).toEqual([])
   toolRegistry.set('SyntheticFailure', async () => { throw new Error('synthetic built-in reason') })
-  setExternalMcpManager({ hasExternalTool: name => name === 'external', callTool: async () => { throw new Error('synthetic external reason') },
+  setExternalMcpManager({ externalServerOf: name => name === 'external' ? 'server' : undefined, callTool: async () => { throw new Error('synthetic external reason') },
     readCatalogResource: async () => { throw new Error('resource reason') }, getCatalogPrompt: async () => { throw new Error('prompt reason') } })
   for (const name of [...stubs, 'SyntheticFailure', 'external', '__bridge_mcp_resource_read', '__bridge_mcp_prompt_get']) {
     const result = await executeTool(name, { uri: 'synthetic', name: 'synthetic' })

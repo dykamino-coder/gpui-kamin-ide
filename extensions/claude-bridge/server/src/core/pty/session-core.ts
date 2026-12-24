@@ -23,19 +23,15 @@ export { hardKillSignal } from './session-stop'
 import { forgetDigest } from '../engine/transcript-digest'
 import { slugDirOf } from '../conversation/native-paths'
 import { purgePromptHistory, removeNativeTraces } from './conversation-traces'
+import { layoutOf, removeSessionDirectory } from './conversation-removal'
+import { forgetAttachments } from '../conversation/submission-attachments'
 import { forgetModelSwitchNotes } from './model-switch-note'
 import { ConversationDeletionError } from './deletion-error'
 import { lifecycleLog, type DestroyReason } from '../logging/lifecycle'
 import { engineDriver, engineDrivers } from './engine-drivers'
 import { preparationWorkspaceAttachments, withWorkspaceAttachments } from './conversation-media'
 import { EngineResumeUnsupportedError } from './engine-driver'
-import {
-  activeSegment,
-  loadManifest,
-  manifestLayout,
-  saveManifest,
-  type ConversationManifest,
-} from '../conversation/manifest'
+import { activeSegment, loadManifest, saveManifest, type ConversationManifest } from '../conversation/manifest'
 import { nativeSerialized, type NativeDeliveryTimings } from '../conversation/continuation'
 import {
   commitSwitch,
@@ -999,7 +995,7 @@ export async function switchSessionEngine(
       old.segmentPump?.flush()
       let transcript: { file: string; nativeEnd: number } | undefined
       if (!interrupt && stopped.entries.length && known) {
-        UnifiedLog.of(unifiedLogPath(known)).append(stopped.entries)
+        ;(await UnifiedLog.ready(unifiedLogPath(known))).append(stopped.entries)
       } else if (!interrupt && stopped.entries.length && native) {
         // The leaving CLI still writes its native file: stage missing text until the switch commits.
         stagedDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-switch-'))
@@ -1007,7 +1003,7 @@ export async function switchSessionEngine(
         if (fs.existsSync(native)) fs.copyFileSync(native, file)
         else fs.writeFileSync(file, '')
         const nativeEnd = fs.statSync(file).size
-        new UnifiedLog(file).append(stopped.entries)
+        ;(await UnifiedLog.ready(file)).append(stopped.entries)
         transcript = { file, nativeEnd }
       }
       return transcript
@@ -1029,7 +1025,7 @@ export async function switchSessionEngine(
     })
   } finally {
     identity.finish(null)
-    if (stagedDir) fs.rmSync(stagedDir, { recursive: true, force: true })
+    if (stagedDir) UnifiedLog.removeDirectory(stagedDir)
     releaseSync()
     if (!retiring.has(old)) {
       // Abandoned before the leaving engine stopped: it keeps the chat and its declarations.
@@ -1669,9 +1665,10 @@ export async function deleteSessionByConversationId(
   const owned = (dir: string) => tokenRoots.some((root) => isWithin(root, dir))
   // What an engine keeps of these native conversations outside the session
   // directories, while each directory still holds the driver's own record.
+  const layout = layoutOf(target.settingsDir, conversationId)
   const natives = [
     { dir: target.settingsDir, id: conversationId },
-    ...(manifestLayout(target.settingsDir)?.segments ?? []).flatMap((segment) =>
+    ...(layout?.segments ?? []).flatMap((segment) =>
       segment.nativeId ? [{ dir: segment.settingsDir, id: segment.nativeId }] : [],
     ),
   ].filter(({ dir }) => owned(dir))
@@ -1699,9 +1696,13 @@ export async function deleteSessionByConversationId(
     for (const id of ids) forgetModelSelection(id)
     for (const id of ids) forgetEffortSelection(id)
     forgetModelSwitchNotes(ids)
+    forgetAttachments(
+      engineDrivers().map(({ id }) => id),
+      ids,
+    )
     for (const driver of engineDrivers()) driver.forgetConversation?.(tokenId, conversationId)
     // Segments, unified log and, last of them, the manifest.
-    deleteConversationFiles(target.settingsDir, (dir) => owned(dir) && isPlainDirectory(path.resolve(dir)))
+    if (layout) deleteConversationFiles(target.settingsDir, (dir) => owned(dir) && isPlainDirectory(path.resolve(dir)))
     // Do not follow a project-directory link even when an archive identified ownership.
     const projectDir = path.dirname(target.jsonlPath)
     if (isPlainDirectory(projectDir)) {
@@ -1710,12 +1711,7 @@ export async function deleteSessionByConversationId(
       if (fs.readdirSync(projectDir).length === 0) fs.rmdirSync(projectDir)
     }
     dropArchivedTranscript(conversationId)
-    for (const entry of fs.readdirSync(target.settingsDir)) {
-      const file = path.join(target.settingsDir, entry)
-      if (file !== mark) fs.rmSync(file, { recursive: true, force: true })
-    }
-    fs.rmSync(mark, { force: true })
-    fs.rmdirSync(target.settingsDir)
+    removeSessionDirectory(target.settingsDir, mark, ids, sessions.values())
   } finally {
     for (const key of keys) deletingConversations.delete(key)
   }

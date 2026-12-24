@@ -164,7 +164,7 @@ impl RootView {
                 self.pending_focus_step = Some(forward);
                 cx.notify();
             }
-            ShellEvent::OverlayMove(delta) => self.move_overlay_active(delta),
+            ShellEvent::OverlayMove(delta) => self.move_overlay_active(delta, cx),
             ShellEvent::ToggleLayoutPopover => {
                 self.close_popovers_except("layout");
                 self.layout_popover = !self.layout_popover;
@@ -178,6 +178,7 @@ impl RootView {
             ShellEvent::OverlayRowHover(kind, idx) => match kind {
                 "qo" => self.sov.qo_active = idx,
                 "fif" => self.sov.fif_active = idx,
+                "palette" => self.sov.palette_active = idx,
                 _ => self.sov.ws_active = idx,
             },
             ShellEvent::SetOverlayQuery(which, text) => {
@@ -204,7 +205,9 @@ impl RootView {
                 self.sov.ws_open = false;
                 self.close_ws();
             }
-            ShellEvent::WorkspaceSymbolsResults(hits) => self.sov.ws_results = hits,
+            ShellEvent::WorkspaceSymbolsResults(g, hits) if self.sov.ws_gen == g => {
+                self.sov.ws_results = hits;
+            }
             // Сюда диспетчер чужого не пришлёт
             _ => {}
         }

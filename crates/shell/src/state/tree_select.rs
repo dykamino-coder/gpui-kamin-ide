@@ -198,6 +198,11 @@ impl RootView {
                     let _ = tx.try_send(ShellEvent::Ed(EdEvent::FsDelete(path)));
                 }
             }
+            ModalAction::UninstallExtension(id) => {
+                let _ = tx.try_send(ShellEvent::Cz(crate::events::CzEvent::UninstallExtension(
+                    id,
+                )));
+            }
             ModalAction::DeleteFsMany { paths } => {
                 for path in paths {
                     let _ = tx.try_send(ShellEvent::Ed(EdEvent::FsDelete(path)));

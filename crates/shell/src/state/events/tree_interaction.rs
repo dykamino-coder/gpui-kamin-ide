@@ -146,6 +146,7 @@ impl RootView {
                     ],
                 );
             }
+            ShellEvent::Ed(EdEvent::PageAddress(url)) => self.page_address.changed(url),
             ShellEvent::Ed(EdEvent::SetFileMode(mode)) => {
                 self.layout.file_panel_mode = mode.to_string();
                 crate::layout_store::save_patch(serde_json::json!({ "filePanelMode": mode }));
