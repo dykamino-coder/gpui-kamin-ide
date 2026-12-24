@@ -18,6 +18,14 @@ export function sessionPolicyChanged(sessionId: string): void {
   if (members) for (const listener of members) listener()
 }
 
+/** A turn began or ended, or the CLI reported in. Idle time counts from here:
+ *  counted from the message, a long turn left the chat past its idle time, so it
+ *  was stopped as the turn ended, before its last records were read. */
+export function sessionWasUsed(session: PtySession): void {
+  session.lastActivityAt = new Date()
+  sessionPolicyChanged(session.id)
+}
+
 function changed(event: BridgeEvent): void {
   const data = event.data as { sessionId?: string; parentSessionId?: string }
   if (data?.sessionId) sessionPolicyChanged(data.sessionId)

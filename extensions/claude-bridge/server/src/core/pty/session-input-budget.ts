@@ -3,6 +3,7 @@
 // switch, and keys typed while a message is being pasted. Input is accepted only after it has
 // reserved its place; beyond the budget the sender gets the reason back.
 import type { PtySession } from '../types/pty'
+import { sessionPolicyChanged } from './session-policy'
 
 export const INPUT_BUDGET = { messages: 64, bytes: 4 * 1024 * 1024 }
 
@@ -12,7 +13,16 @@ export class SessionInputBudget {
   private messages = new Map<string, number>()
   private bytes = 0
 
-  constructor(private readonly limits = INPUT_BUDGET) {}
+  /** `emptied`: the last held message left. */
+  constructor(
+    private readonly limits = INPUT_BUDGET,
+    private readonly emptied?: () => void,
+  ) {}
+
+  /** A message is still on its way to the CLI. */
+  holdsMessage(): boolean {
+    return this.messages.size > 0
+  }
 
   /** Reserves a message's place once per id. Returns the refusal reason when
    *  there is none; a repeated id is already counted. */
@@ -34,6 +44,7 @@ export class SessionInputBudget {
     if (size === undefined) return
     this.messages.delete(id)
     this.bytes -= size
+    if (!this.messages.size) this.emptied?.()
   }
 
   /** Bytes without an id (typed keys); the returned release frees them once. */
@@ -62,7 +73,11 @@ const budgets = new WeakMap<object, SessionInputBudget>()
 /** The budget of a session, or of a sleeping chat whose input waits for its wake. */
 export function inputBudget(owner: PtySession | object): SessionInputBudget {
   let budget = budgets.get(owner)
-  if (!budget) budgets.set(owner, (budget = new SessionInputBudget()))
+  if (!budget) {
+    // Idle policies wait while a message is held; nothing else may follow it.
+    const emptied = 'id' in owner ? () => sessionPolicyChanged(owner.id) : undefined
+    budgets.set(owner, (budget = new SessionInputBudget(INPUT_BUDGET, emptied)))
+  }
   return budget
 }
 

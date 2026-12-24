@@ -8,7 +8,7 @@ import { debugLog, warnLog } from '../logging'
 import { destroySession } from './session-core'
 import { mcpTasks } from './mcp-tasks'
 import { hasInflightMcpCall } from './session-mcp-call'
-import { sessionCliControl } from './session-cli-control'
+import { sessionWork } from './session-work'
 import type { PtySession, SessionAgentInput } from '../types/pty'
 import { followSessionPolicies, sessionDeadline } from './session-policy'
 
@@ -87,7 +87,7 @@ export function decideReap(
 
   // A model turn outlives its individual tools. Use the driver's turn boundary,
   // including queued submissions, rather than treating the gaps as idle time.
-  const work = session.agentInput?.liveWork?.() ?? sessionCliControl(session as PtySession)?.liveWork()
+  const work = sessionWork(session as PtySession)
   if (work === 'turn' || work === 'submission') return null
 
   // A pending MCP call means the session is actively running a tool

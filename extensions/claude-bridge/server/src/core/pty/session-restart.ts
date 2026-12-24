@@ -62,6 +62,10 @@ export async function restartWithSettings(
   const session = sessions.get(sessionId)
   if (!session) throw new Error('Session not found')
   const driver = engineDriver(engineOrLegacy(session.engine))
+  // The first turn may have ended before its transcript was found. Without this
+  // search the chat would start afresh and lose that turn.
+  if (!session.cliConversationId) await session.jsonlWatcher?.poke?.()
+  if (sessions.get(sessionId) !== session) throw new Error('Session not found')
   const id = session.cliConversationId
   if (id && (session.conversation || driver.hasNativeConversation?.(session.settingsDir, id) !== false))
     return restartResumed(sessionId, settings, ws, userName, tokenId)

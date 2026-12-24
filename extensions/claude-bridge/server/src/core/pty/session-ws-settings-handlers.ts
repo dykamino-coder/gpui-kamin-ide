@@ -14,7 +14,7 @@ import { applyBasePromptUpdate } from './instruction-note'
 import { isSafeModelId } from './live-switch'
 import { rememberModelSelection } from './model-selection'
 import { recordInPlaceModelSwitch } from './model-switch-record'
-import { sessionCliControl } from './session-cli-control'
+import { sessionWork } from './session-work'
 import { sendActionError } from './session-error'
 import { getSession, restartWithSettings, writeInput } from './session-manager'
 import { RestartFailedError } from './session-restart-error'
@@ -86,7 +86,7 @@ export async function handleSessionChangeEffort(
     // The client left while the driver decided: nobody waits for a restart.
     if (ctx.socketGone || ctx.ws.readyState !== WS.OPEN) return
     // A restart ends the CLI process: never in the middle of a turn.
-    const work = session.agentInput?.liveWork?.() ?? sessionCliControl(session)?.liveWork()
+    const work = sessionWork(session)
     if (work === 'turn') {
       refuse('The model and effort can change when this turn ends.')
       return
