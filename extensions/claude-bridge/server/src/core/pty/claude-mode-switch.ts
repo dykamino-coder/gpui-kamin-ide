@@ -97,17 +97,20 @@ export async function changeClaudeModeInPlace(session: PtySession, mode: ClaudeM
 }
 
 /** A message sent right after a pick runs in the picked mode: it waits for the
- *  steps instead of starting a turn between them. */
-function holdMessages(session: PtySession): () => void {
+ *  steps instead of starting a turn between them. When they fail, the CLI may
+ *  stand in a mode nobody picked, so the message goes back to its sender. */
+function holdMessages(session: PtySession): (failed?: Error) => void {
   if (deliveryGates.has(session)) return () => undefined
-  let open = () => {}
-  const gate = new Promise<void>((resolve) => (open = resolve))
-  deliveryGates.set(session, gate)
-  return () => {
-    if (deliveryGates.get(session) === gate) deliveryGates.delete(session)
-    open()
+  const { promise, resolve, reject } = Promise.withResolvers<void>()
+  promise.catch(() => undefined) // nobody may be waiting
+  deliveryGates.set(session, promise)
+  return (failed) => {
+    if (deliveryGates.get(session) === promise) deliveryGates.delete(session)
+    if (failed) reject(failed)
+    else resolve()
   }
 }
+const NOT_CONFIRMED = 'Not sent: Claude did not confirm the permission mode you picked. Send the message again.'
 
 /** Changes the running CLI's mode; false when its screen did not confirm it. */
 async function switchClaudeModeInPlace(session: PtySession, mode: string): Promise<boolean> {
@@ -116,8 +119,10 @@ async function switchClaudeModeInPlace(session: PtySession, mode: string): Promi
   switching.add(session)
   const from = control.current
   const release = holdMessages(session)
+  let failed: Error | undefined = new Error(NOT_CONFIRMED)
   try {
     await control.change(mode, AbortSignal.timeout(8_000), CYCLE_PRESSES)
+    failed = undefined
     return true
   } catch (error) {
     // The one restart that follows is the fallback; its cause stays in the log.
@@ -129,7 +134,7 @@ async function switchClaudeModeInPlace(session: PtySession, mode: string): Promi
     return false
   } finally {
     switching.delete(session)
-    release()
+    release(failed)
     if (control.current) noteClaudeScreenMode(session, control.current)
   }
 }
