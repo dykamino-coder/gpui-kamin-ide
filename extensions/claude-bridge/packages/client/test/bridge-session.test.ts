@@ -1,7 +1,7 @@
 // The public session API end to end against a scripted server: connect, start,
 // send, receipt, reconnect with resume, held messages, close.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { BridgeSession, CLOSED_WARNING, RECONNECTING_REFUSAL, RECONNECT_FIRST_MS, type SubmissionUpdate } from '../host.js'
+import { BridgeSession, CLOSED_WARNING, MAX_RESUME_FAILURES_BEFORE_FRESH, RECONNECTING_REFUSAL, RECONNECT_FIRST_MS, type SubmissionUpdate } from '../host.js'
 import { fakeSockets } from './fake-socket.js'
 
 beforeEach(() => vi.useFakeTimers())
@@ -268,5 +268,22 @@ it('a session the server never confirms is torn down and retried', async () => {
   expect(net.sockets[0]!.closed).toEqual({ code: 1006 })
   await vi.advanceTimersByTimeAsync(1000)
   expect(net.sockets).toHaveLength(2)
+  chat.close()
+})
+
+it('takes a message the ending session returns, also when that exit is the one that parks the chat', () => {
+  const { chat, net, receipts } = session({ conversationId: 'A' })
+  chat.connect()
+  net.latest().open()
+  for (let i = 0; i < MAX_RESUME_FAILURES_BEFORE_FRESH; i++) {
+    net.latest().frame({ type: 'session:created', sessionId: `s${i}` })
+    // The server's order: what the engine did not take, then the exit.
+    net.latest().frame({ type: 'session:submission', sessionId: `s${i}`, id: `m${i}`, text: 'unsent', state: 'cancelled', rejected: true })
+    net.latest().frame({ type: 'session:exit', sessionId: `s${i}`, code: 1 })
+  }
+  expect(chat.state.status).toBe('error')
+  expect(receipts.map((row) => [row.id, row.state, row.rejected, row.text])).toEqual(
+    Array.from({ length: MAX_RESUME_FAILURES_BEFORE_FRESH }, (_, i) => [`m${i}`, 'cancelled', true, 'unsent']),
+  )
   chat.close()
 })

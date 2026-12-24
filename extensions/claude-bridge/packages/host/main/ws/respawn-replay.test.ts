@@ -30,7 +30,7 @@ it('catches up a muted stream once without replaying unchanged history', () => {
   } finally { manager.dispose() }
 })
 
-it.each([false, true])('keeps the visible dialog across raw cache eviction, newest first %s', newestFirst => {
+it.each([false, true])('lets bookkeeping records go before the visible dialog, newest first %s', newestFirst => {
   const { manager, internal } = child()
   const rows = [
     { type: 'user', _pos: 10, uuid: 'question' },
@@ -45,7 +45,7 @@ it.each([false, true])('keeps the visible dialog across raw cache eviction, newe
     if (!newestFirst) push(noise)
     push(noise.slice(0, 1100))
     expect(manager.getViewSnapshot().entries).toEqual(rows)
-    expect(internal.history.cachedJsonlEntries[0]._pos).toBe(1030)
+    expect(internal.history.cachedJsonlEntries.filter((row: { type: string }) => row.type !== 'api-request')).toEqual(rows)
     expect(internal.history.cachedJsonlEntries).toHaveLength(20000)
     push(rows)
     push([{ type: 'user', uuid: 'live' }])

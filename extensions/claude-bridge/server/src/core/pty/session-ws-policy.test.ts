@@ -36,6 +36,7 @@ const expected = {
   'session:create': 'release',
   'session:delete-data': 'pass',
   'session:drawn': 'ignore',
+  'session:console-request': 'ignore',
   'session:end': 'release',
   'session:input': 'wake',
   'session:interrupt': 'ignore',

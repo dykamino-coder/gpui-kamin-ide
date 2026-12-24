@@ -7,10 +7,23 @@ import {
   setTerminalDocumentHidden,
   setTerminalDrawnReporter,
 } from '../../signals/terminal-registry'
-import { consolesHosted, holdColdOutput, restartColdOutput } from '../../signals/terminal-cold'
+import {
+  askConsole, consolesHosted, holdColdOutput, noteConsolesMissed, noteConsoleWhole, restartColdOutput, setConsoleAsker,
+} from '../../signals/terminal-cold'
+import { terminalSnapshots } from '../../signals/terminal-snapshots'
 import { isClosedTab } from '../../signals/tab-connection-reconcile'
 import { hookDrivenTabs, type Activity } from './activity'
 import type { ListenerPage } from './page'
+
+/** Console output of these chats (absent: of any chat) did not reach this page:
+ *  the consoles it draws now are asked for, the others when they are shown. */
+export function consolesMissed(tabIds?: string[]): void {
+  noteConsolesMissed(tabIds)
+  for (const tabId of tabIds ?? terminalRegistry.keys()) if (terminalRegistry.has(tabId)) askConsole(tabId)
+}
+
+/** RIS: the terminal starts over. */
+const RESET = '\x1bc'
 
 /** Console output, its end and its reset. */
 export function listenToTerminal({ bridge, promptDebounceTimers }: ListenerPage, { cancelPrompt, forgetActivitySource }: Activity): () => void {
@@ -26,19 +39,31 @@ export function listenToTerminal({ bridge, promptDebounceTimers }: ListenerPage,
 
   page?.addEventListener('visibilitychange', onVisibility)
 
+  // A console mounted here asks for what its chat printed before: this page may
+  // have started after it, or missed some of it.
+  setConsoleAsker(tabId => bridge.attachConsole?.(tabId))
+  const unsubMissed = bridge.onOutputMissed?.(consolesMissed)
+
   // Batch PTY writes while ensuring hidden documents also advance the parser.
-  const unsubOutput = bridge.onOutput((tabId: string, data: string, mark?: number) => {
+  const unsubOutput = bridge.onOutput((tabId: string, data: string, mark?: number, screen?: boolean) => {
     if (isClosedTab(tabId)) return
     const entry = terminalRegistry.get(tabId)
+    if (screen) {
+      // The whole console: what this view holds of it is in there.
+      terminalSnapshots.reset(tabId)
+      if (!entry && consolesHosted()) restartColdOutput(tabId)
+      if (entry || consolesHosted()) noteConsoleWhole(tabId)
+    }
     if (entry) {
-      if (entry.needsClear) {
-        // A new PTY owns both buffers and input modes; discard the previous
-        // parser state too (including a split sequence from the old process).
-        entry.terminal.reset()
+      const clear = screen || entry.needsClear
+      if (clear) {
         entry.needsClear = false
         cancelTerminalOutput(entry)
       }
-      queueTerminalOutput(tabId, entry, data, typeof mark === 'number' ? mark : undefined)
+      // A new PTY, or the whole console again, owns both buffers and input modes.
+      // The reset goes through the parser, behind a write xterm still holds, and
+      // ends a split sequence of the old output.
+      queueTerminalOutput(tabId, entry, clear ? RESET + data : data, typeof mark === 'number' ? mark : undefined)
     } else if (consolesHosted()) {
       // No live terminal for this tab here: its output waits for the console.
       holdColdOutput(tabId, data, typeof mark === 'number' ? mark : undefined)
@@ -95,6 +120,8 @@ export function listenToTerminal({ bridge, promptDebounceTimers }: ListenerPage,
   return () => {
     page?.removeEventListener('visibilitychange', onVisibility)
     setTerminalDrawnReporter(null)
+    setConsoleAsker(null)
+    unsubMissed?.()
     unsubOutput()
     unsubExit()
     unsubConsoleReset()
