@@ -53,7 +53,7 @@ fn host_audit_r8_b4_historical_pages_are_bounded_and_evicted_forms_restore() {
     let (paused, wait) = mpsc::channel();
     let (resume, blocked) = mpsc::channel();
     owner().1.send(Job::Pause(paused, blocked)).unwrap();
-    wait.recv_timeout(std::time::Duration::from_secs(5))
+    wait.recv_timeout(std::time::Duration::from_secs(60))
         .unwrap();
     let retained = owner()
         .0

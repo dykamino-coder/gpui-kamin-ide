@@ -21,6 +21,10 @@
   color: var(--accent-green);
 }
 
+.project {
+  color: var(--accent-primary);
+}
+
 .auto {
   color: var(--text-muted);
 }
