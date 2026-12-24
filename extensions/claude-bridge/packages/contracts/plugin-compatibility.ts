@@ -11,7 +11,6 @@ import type { ExternalMcpServerInfo } from './types.js'
 export interface EngineSupport {
   runs: boolean
   reason?: string
-
 }
 
 export interface PluginHookCompatibility {

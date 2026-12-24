@@ -7,6 +7,8 @@ import { keepTabInside } from './keep-tab-inside'
 import { useBridge } from '../../../hooks/useBridge'
 import styles from './PluginHookApprovalModal.module.css'
 import { withSaveTimeout } from './save-timeout'
+import { useDialogFocus } from '../../../lib/dialog-focus'
+import { escapePriority, useEscapeLayer } from '../../../lib/escape-router'
 import { showToast } from '../../../signals/toasts'
 import {
   approvalSelectionKey,
@@ -65,23 +67,10 @@ export function PluginHookApprovalModal({ requestedOnly = false }: { requestedOn
     })
   }, [pendingApprovalKey])
 
-  useLayoutEffect(() => {
-    if (!open) return
-    // One focus session spans the entire queue. Switching its head must not
-    // restore/re-capture a button in the preceding dialog as the return target.
-    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    const keepFocusInDialog = () => {
-      const dialog = dialogRef.current
-      if (dialog && !dialog.contains(document.activeElement)) dialog.focus()
-    }
-    // Startup composer autofocus can run after this dialog opens. Keep the
-    // aria-modal focus boundary intact for programmatic focus as well as Tab.
-    document.addEventListener('focusin', keepFocusInDialog)
-    return () => {
-      document.removeEventListener('focusin', keepFocusInDialog)
-      if (previousFocus?.isConnected) previousFocus.focus()
-    }
-  }, [open])
+  // One focus session spans the entire queue. Switching its head must not
+  // restore/re-capture a button in the preceding dialog as the return target.
+  useDialogFocus(open, dialogRef)
+  useEscapeLayer(open, escapePriority.dialog, notNow, () => dialogRef.current)
 
   useLayoutEffect(() => {
     if (pendingApprovalKey) dialogRef.current?.focus()
@@ -123,11 +112,7 @@ export function PluginHookApprovalModal({ requestedOnly = false }: { requestedOn
   }
 
   function handleDialogKeyDown(event: KeyboardEvent): void {
-    if (event.key === 'Escape') {
-      event.preventDefault()
-      event.stopPropagation()
-      notNow()
-    } else if (dialogRef.current) keepTabInside(event, dialogRef.current)
+    if (dialogRef.current) keepTabInside(event, dialogRef.current)
   }
 
   const count = pending.hooks.length
