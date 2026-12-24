@@ -25,7 +25,7 @@ export interface ConnectionsHost {
   /** The context of the transports, built anew for every use. */
   ctx(): TransportContext
   rpcRequest(id: string, method: string, params: Record<string, unknown>): Promise<unknown>
-  publish(): void
+  offerTools(): void
 }
 
 export class Connections {
@@ -179,7 +179,7 @@ export class Connections {
       console.error(`[MCP] Failed to connect to "${state.config.name}":`, text, ...(cause === undefined ? [] : [cause]))
     }
     ctx.notifyChanged()
-    this.host.publish()
+    this.host.offerTools()
   }
 }
 

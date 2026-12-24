@@ -67763,7 +67763,7 @@ var CatalogPublication = class {
     }, wait2);
   };
   /** Offers the catalog now (a connect, a switch, a list the connector changed). */
-  publish = () => {
+  offerNow = () => {
     const offer = this.disposed ? null : this.source.offer();
     if (!offer) return;
     this.offered = this.source.catalogKey();
@@ -67774,7 +67774,7 @@ var CatalogPublication = class {
    *  the CLI during the very call that starts it; the end of the connect
    *  publishes what has gathered. */
   offerChanged() {
-    if (!this.source.connecting() && this.source.catalogKey() !== this.offered) this.publish();
+    if (!this.source.connecting() && this.source.catalogKey() !== this.offered) this.offerNow();
   }
   dispose() {
     this.disposed = true;
@@ -70390,7 +70390,7 @@ var Connections = class {
       console.error(`[MCP] Failed to connect to "${state.config.name}":`, text6, ...cause === void 0 ? [] : [cause]);
     }
     ctx.notifyChanged();
-    this.host.publish();
+    this.host.offerTools();
   }
 };
 function openTransport(ctx, id, state, signal) {
@@ -71137,7 +71137,7 @@ var McpServerManager = class {
     servers: this.servers,
     ctx: () => this.ctx(),
     rpcRequest: (id, method, params) => this.rpcRequest(id, method, params),
-    publish: this.publication.publish
+    offerTools: this.publication.offerNow
   });
   scan = new ConnectorScan({
     servers: this.servers,
@@ -71182,7 +71182,7 @@ var McpServerManager = class {
     };
   }
   publishing() {
-    return this.onToolsChanged ? this.publication.publish : null;
+    return this.onToolsChanged ? this.publication.offerNow : null;
   }
   showServers() {
     if (this.window.isDestroyed()) return false;
@@ -71353,7 +71353,7 @@ var McpServerManager = class {
       }
     }
     this.publication.notifyChanged();
-    this.publication.publish();
+    this.publication.offerNow();
   }
   /** Update an existing server's editable config (name / type / url / headers /
    *  command / args / env / oauth). Preserves identity + source metadata,
@@ -71407,7 +71407,7 @@ var McpServerManager = class {
       this.connections.disconnect(id);
     }
     this.publication.notifyChanged();
-    this.publication.publish();
+    this.publication.offerNow();
   }
   /** Test connection to a server. Clears the previous log so the user gets
    *  a clean trace of THIS attempt (otherwise repeated Tests accumulate and

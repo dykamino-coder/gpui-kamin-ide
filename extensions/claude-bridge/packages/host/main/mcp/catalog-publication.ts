@@ -39,7 +39,7 @@ export class CatalogPublication {
   }
 
   /** Offers the catalog now (a connect, a switch, a list the connector changed). */
-  readonly publish = (): void => {
+  readonly offerNow = (): void => {
     const offer = this.disposed ? null : this.source.offer()
     if (!offer) return
     this.offered = this.source.catalogKey()
@@ -51,7 +51,7 @@ export class CatalogPublication {
    *  the CLI during the very call that starts it; the end of the connect
    *  publishes what has gathered. */
   private offerChanged(): void {
-    if (!this.source.connecting() && this.source.catalogKey() !== this.offered) this.publish()
+    if (!this.source.connecting() && this.source.catalogKey() !== this.offered) this.offerNow()
   }
 
   dispose(): void {

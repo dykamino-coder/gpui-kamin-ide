@@ -69,7 +69,7 @@ export class McpServerManager {
     servers: this.servers,
     ctx: () => this.ctx(),
     rpcRequest: (id, method, params) => this.rpcRequest(id, method, params),
-    publish: this.publication.publish,
+    offerTools: this.publication.offerNow,
   })
   private readonly scan = new ConnectorScan({
     servers: this.servers, views: this.views, consent: this.consent, switchedOff: this.switchedOff,
@@ -115,7 +115,7 @@ export class McpServerManager {
   }
 
   private publishing(): (() => void) | null {
-    return this.onToolsChanged ? this.publication.publish : null
+    return this.onToolsChanged ? this.publication.offerNow : null
   }
 
   private showServers(): boolean {
@@ -325,7 +325,7 @@ export class McpServerManager {
     this.publication.notifyChanged()
     // Explicit removal must reach live tabs even while another connector is
     // connecting. It has no process/exit callback when served from lazy cache.
-    this.publication.publish()
+    this.publication.offerNow()
   }
 
   /** Update an existing server's editable config (name / type / url / headers /
@@ -394,7 +394,7 @@ export class McpServerManager {
       this.connections.disconnect(id)
     }
     this.publication.notifyChanged()
-    this.publication.publish()
+    this.publication.offerNow()
   }
 
   /** Test connection to a server. Clears the previous log so the user gets
