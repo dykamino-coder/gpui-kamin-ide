@@ -117,7 +117,11 @@ function incompatibility(
   if (clientRelay) {
     if (handler.type !== 'command' && !askedByCli)
       return `${handler.type} handlers require an unavailable native executor; use a synchronous client command`
-    if (handler.type === 'command' && (handler.async || handler.asyncRewake) && !(mode === 'native' && profiles[engine].nativeAsync))
+    if (
+      handler.type === 'command' &&
+      (handler.async || handler.asyncRewake) &&
+      !(mode === 'native' && profiles[engine].nativeAsync)
+    )
       return 'this relay supports synchronous commands only'
     if (handler.type === 'command' && handler.host && handler.host !== 'auto' && handler.host !== 'local')
       return 'synced commands must execute on the authenticated client'
