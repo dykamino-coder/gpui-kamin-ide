@@ -55,6 +55,8 @@ export interface McpServerState {
   httpSessionId?: string
   httpSessionHeaders?: Record<string, string>
   error?: string
+  /** What of its lists could not be read while it stays connected (catalog-refresh.ts). */
+  warning?: string
   /** How far the current start got (start-report.ts); `lastStderr` is a process's last stderr line. */
   start?: { stage: 'spawn' | 'initialize' | 'tools' | 'ready'; failed?: string; lastStderr?: string }
   // stdio

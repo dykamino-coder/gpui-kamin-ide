@@ -358,8 +358,9 @@ describe('jsonl sweeper — streamed, bounded, durable', { timeout: 120_000 }, (
     const p = transcript('s4', userText('s4', 'one') + userText('s4', 'two'))
     await sweeper.sweepOneByPath(p)
     const db = await lc.getDb()
+    const { SQL_APPLY_TOKEN_AND_SUBAGENT } = await import('./sweep-attribution')
     const apply = (token: string | null, user: string | null) =>
-      db.run(sweeper.SQL_APPLY_TOKEN_AND_SUBAGENT, [token, user, 0, null, 's4'])
+      db.run(SQL_APPLY_TOKEN_AND_SUBAGENT, [token, user, 0, null, 's4'])
     // Unknown token/user (NULL or empty): nothing to change, nothing selected.
     expect((await apply(null, null)).rowsChanged).toBe(0)
     expect((await apply('', '')).rowsChanged).toBe(0)

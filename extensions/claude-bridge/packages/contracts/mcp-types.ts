@@ -132,6 +132,8 @@ export interface ExternalMcpServerInfo extends ExternalMcpServerConfig {
   resourceTemplates?: McpResourceTemplateInfo[]
   prompts?: McpPromptInfo[]
   error?: string
+  /** What of its lists could not be read; the server is connected and its tools work. */
+  warning?: string
   /** The MCP revision this server answered in initialize. */
   protocolVersion?: string
   /** The server answered a revision this client does not speak (mcp-revisions.ts). */

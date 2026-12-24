@@ -1,9 +1,8 @@
 // Только числовой usage: ни prompts, ни tool inputs в ledger не записываются.
 import type { SynthAssistantEntry } from '../proxy/entry-synthesizer'
 import { getDb } from './database/lifecycle'
-import { withStatsWrite } from './database/write-lock'
+import { writeTransaction } from './database/transaction'
 import { markProxyDirtySql, scheduleRollupDrain } from './database/rollup'
-import { warnLog } from '../logging'
 
 type UsageEntry = Pick<SynthAssistantEntry, 'timestamp' | 'isSidechain'> & {
   message: Pick<SynthAssistantEntry['message'], 'id' | 'model' | 'usage'>
@@ -61,20 +60,13 @@ export async function recordProxyUsage(
   const count = (n: number | undefined): number => (Number.isSafeInteger(n) && n! > 0 ? n! : 0)
   const written = count(usage.cache_creation_input_tokens)
   const db = await getDb()
-  await withStatsWrite(async () => {
-    await db.run('BEGIN')
-    try {
-      await upsert()
-      // The row feeds the rollup of its own session and of the JSONL twin
-      // that shares the message id (LEFT JOIN in the accounting view), each
-      // from the earliest row of that message on.
-      const dirty = markProxyDirtySql(entry.message.id)
-      await db.run(dirty.sql, dirty.params)
-      await db.run('COMMIT')
-    } catch (err) {
-      await db.run('ROLLBACK').catch((error) => warnLog('proxy usage rollback failed', { error: String(error) }))
-      throw err
-    }
+  await writeTransaction(db, 'proxy usage', async () => {
+    await upsert()
+    // The row feeds the rollup of its own session and of the JSONL twin
+    // that shares the message id (LEFT JOIN in the accounting view), each
+    // from the earliest row of that message on.
+    const dirty = markProxyDirtySql(entry.message.id)
+    await db.run(dirty.sql, dirty.params)
   })
   scheduleRollupDrain()
 

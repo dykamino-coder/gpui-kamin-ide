@@ -23,9 +23,10 @@ export const PEER_PREFIX = 'Another Claude session sent a message'
 /** Envelope tags that carry a message written by someone other than the user. */
 const PEER_TAGS = ['<teammate-message', '<cross-session-message', '<agent-message']
 /** Other text the Claude CLI delivers under the user role: its own list of
- *  openers nobody typed (CLI 2.1.354). Their names are ordinary words, so only
- *  a text that is the envelope and nothing else counts. */
-const SERVICE = /^(?:\[[^\]\n]{1,80}\][ \t]*)?<(wake|relay|system-note|channel)(?=[\s>])[^>]*>[\s\S]*<\/\1>$/
+ *  openers nobody typed (server/test-support/native-format-map/data/markers.json).
+ *  Their names are ordinary words, so only a text that is the envelope and
+ *  nothing else counts. */
+const SERVICE = /^(?:\[[^\]\n]{1,80}\][ \t]*)?<(wake|relay|system-note|channel|thread|tick|mcp-resource-update|mcp-polling-update)(?=[\s>])[^>]*>[\s\S]*<\/\1>$/
 /** What the Bridge itself submits for a plugin's monitor (host/bridge-host.ts);
  *  the Claude CLI wraps it as pasted text. */
 const MONITOR = /^(?:<pasted_content id="[^"]*">\s*)?<plugin-monitor-notification>/

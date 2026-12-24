@@ -13,6 +13,7 @@ import { sseEvents } from './sse-events'
 import { awaitMcpReply, endMcpStream, mcpRequestDeadline, withProgressToken } from './request-deadline'
 import { acceptInitialize, initializeRequest } from './handshake'
 import { mcpFrames } from '../server-frames'
+import { McpRpcError } from './rpc-error'
 
 export async function connectSseLegacy(ctx: TransportContext, id: string): Promise<void> {
   const state = ctx.servers.get(id)!
@@ -95,7 +96,7 @@ async function sseReaderLoop(
         continue
       }
       const pending = state.pendingRequests.get(msg.id)
-      if (msg.error) pending?.reject(new Error(msg.error.message))
+      if (msg.error) pending?.reject(new McpRpcError(msg.error))
       else if ('result' in msg) pending?.resolve(msg.result)
     }
   }

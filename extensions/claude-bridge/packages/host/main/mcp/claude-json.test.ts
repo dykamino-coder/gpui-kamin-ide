@@ -21,6 +21,7 @@ vi.mock('./transports/http', () => ({
 
 import { mergeClaudeJsonEntry, mutateClaudeJson, saveEntry } from './claude-json'
 import { McpServerManager } from './manager'
+import { deleteTokens } from './oauth-store'
 
 const file = () => path.join(profile.root, '.claude.json')
 const read = () => JSON.parse(fs.readFileSync(file(), 'utf8')) as { mcpServers: Record<string, Record<string, unknown>>; [key: string]: unknown }
@@ -105,7 +106,7 @@ it('keeps the connection of an unchanged connector on a re-scan and replaces a c
   const before = byName(made, 'local')
   const other = byName(made, 'other')
   expect(before.status).toBe('connected')
-  const disconnect = vi.spyOn(made as unknown as { disconnectServer(id: string): void }, 'disconnectServer')
+  const disconnect = vi.spyOn(made['connections'], 'disconnect')
   write({ mcpServers: { local, other: { command: 'moved' } } })
   await made.initAll()
   expect(disconnect.mock.calls.map(([id]) => id)).toEqual([other.id])
@@ -126,4 +127,28 @@ it('keeps the parts of a sign-in that Bridge does not use', () => {
   expect(mergeClaudeJsonEntry({ type: 'http', url: config.url, oauth }, { ...config, oauth: { clientId: 'b', authServerUrl: oauth.authServerUrl } }))
     .toMatchObject({ oauth: { ...oauth, clientId: 'b' } })
   expect(mergeClaudeJsonEntry({ type: 'http', url: config.url, oauth }, config)).not.toHaveProperty('oauth')
+})
+
+it('says that a folder scan failed, and scans again for the next chat', async () => {
+  write({ mcpServers: { local } })
+  const made = manager()
+  await made.initAll()
+  const reported = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const settled = vi.spyOn(made['file'], 'settled').mockRejectedValueOnce(new Error('disk is gone'))
+  made.addProjectRoot(profile.root)
+  await vi.waitFor(() => expect(reported).toHaveBeenCalledWith(expect.stringContaining('open folder failed'), expect.any(Error)))
+  made.addProjectRoot(profile.root)
+  await vi.waitFor(() => expect(settled).toHaveBeenCalledTimes(2))
+  expect(byName(made, 'local')).toBeDefined()
+})
+
+it('says that the sign-in of a removed connector stayed on disk', async () => {
+  write({ mcpServers: { linear } })
+  const made = manager()
+  await made.initAll()
+  const reported = vi.spyOn(console, 'error').mockImplementation(() => {})
+  vi.mocked(deleteTokens).mockImplementationOnce(() => { throw new Error('locked') })
+  made.removeServer(byName(made, 'linear').id)
+  expect(reported).toHaveBeenCalledWith(expect.stringContaining('"linear"'), expect.any(Error))
+  expect(made.getServers()).toEqual([])
 })

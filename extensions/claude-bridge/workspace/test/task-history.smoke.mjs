@@ -59,7 +59,7 @@ test('plan and todos follow rapid edits and refusals across desktop and compact 
 test('two chat windows agree on tasks and selected tool history', { timeout: 35000 }, async t => {
   const evidence = fixtureEvidence('task-history', {
     list: { ids: ['api:commandAction', 'send:commands:action', 'api:onCommandsSnapshot', 'event:commands:snapshot',
-      'forward:packages/host/bridge-host.ts#channel'],
+      'forward:packages/host/page-host.ts#channel'],
       assertion: 'Both views receive only current-session tasks, and clearing completed tasks keeps the running one.' },
     output: { ids: ['api:onCommandOutput', 'event:commands:output'],
       assertion: 'The requested remote command output reaches both windows tagged with the originating tab and command.' },
