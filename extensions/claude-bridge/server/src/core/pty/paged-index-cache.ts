@@ -18,6 +18,8 @@ const unpack = promisify(inflate)
 const MAX_JSON = 12 * 1024 * 1024
 const MAX_BLOB = 3 * 1024 * 1024
 const MAX_REFS = 2048
+/** Every change of up to 500 tasks, a call and its answer each. */
+const MAX_TASK_REFS = 8192
 export const CHECKPOINT_BYTES = 8 * 1024 * 1024
 type Span = [number, number]
 type Stamp = { size: number; key: string }
@@ -27,6 +29,7 @@ type Snapshot = {
   digest: string
   titles: Partial<Record<'custom' | 'ai' | 'prompt', Span>>
   agents: Span[]
+  tasks: ReturnType<SegmentIndexBuilder['taskCheckpoint']>
   segments: ReturnType<SegmentIndexBuilder['checkpoint']>
   counters: ReturnType<typeof checkpointJsonlStats>
   publisher: ReturnType<ConversationCostPublisher['checkpoint']>
@@ -86,6 +89,7 @@ export class PagedIndexCache {
         end < CHECKPOINT_BYTES ||
         end > before.size ||
         saved.agents.length > MAX_REFS ||
+        saved.tasks.spans.length > MAX_TASK_REFS ||
         saved.publisher.end > end
       )
         return
@@ -121,29 +125,35 @@ export class PagedIndexCache {
       }
       const titleSpan = saved.titles.custom ?? saved.titles.ai ?? saved.titles.prompt
       let title: JsonlEntry | undefined
-      if (titleSpan || saved.agents.length) {
+      if (titleSpan || saved.agents.length || saved.tasks.spans.length) {
         // Keep one descriptor for sparse reads. Bound both the batch size and
         // total bytes, and feed lifecycle events in their original order.
         const fd = await open(file, 'r')
         try {
-          let i = 0
-          while (i < saved.agents.length) {
-            const first = i
-            let bytes = 0
-            while (i < saved.agents.length && i - first < 8) {
-              const [start, end] = saved.agents[i]!
-              if (i !== first && bytes + end - start > 512 * 1024) break
-              bytes += end - start
-              i++
+          const replay = async (spans: Span[], add: (entry: JsonlEntry, span: Span) => void) => {
+            for (let i = 0; i < spans.length;) {
+              const first = i
+              let bytes = 0
+              while (i < spans.length && i - first < 8) {
+                const [start, end] = spans[i]!
+                if (i !== first && bytes + end - start > 512 * 1024) break
+                bytes += end - start
+                i++
+              }
+              const batch = spans.slice(first, i)
+              const entries = await Promise.all(batch.map((span) => read(fd, span)))
+              for (const [at, entry] of entries.entries()) add(entry, batch[at]!)
             }
-            const entries = await Promise.all(saved.agents.slice(first, i).map((span) => read(fd, span)))
-            for (const entry of entries) builder.replayAgent(entry)
           }
+          await replay(saved.agents, (entry) => builder.replayAgent(entry))
+          const calls = new Set(saved.tasks.calls)
+          await replay(saved.tasks.spans, (entry, span) => builder.replayTask(entry, span, calls))
           if (titleSpan) title = await read(fd, titleSpan)
         } finally {
           await fd.close()
         }
       }
+      builder.tasksReplayed(saved.tasks.end)
       if ((await stamp(file)).key !== before.key || !live() || !this.store.valid()) {
         this.active = false
         return
@@ -180,12 +190,15 @@ export class PagedIndexCache {
       !this.store.valid()
     )
       return
+    const tasks = builder.taskCheckpoint()
+    if (tasks.spans.length > MAX_TASK_REFS) return
     const snapshot: Snapshot = {
       version: this.version,
       stamp: this.before,
       digest: this.digest.digest('hex'),
       titles: this.titles,
       agents: this.agents,
+      tasks,
       segments: builder.checkpoint(),
       counters: checkpointJsonlStats(this.session),
       publisher: this.publisher.checkpoint(),

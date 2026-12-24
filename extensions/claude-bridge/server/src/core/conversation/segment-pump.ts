@@ -10,11 +10,10 @@
 //
 // A copy runs when the directory reports a change (pump-trigger.ts); nothing
 // runs while nothing changes, apart from one slow asynchronous safety check.
-// The directory is listed only when its entries changed (its mtime) or on a
-// reconciliation. A line still being written is scanned once; later copies
-// read only the bytes appended since.
-// A failing copy (EIO, a log write error) stays inside this pump: it is
-// reported once, retried with growing delay, and reported again on recovery.
+// The directory is listed only when its mtime changed or on a reconciliation.
+// A line still being written is scanned once, later copies read what was added.
+// A failing copy (EIO, a log write error) stays inside this pump: reported
+// once, retried with growing delay, and reported again on recovery.
 //
 // A pass copies at most `passBytes` of source, so one session far
 // behind cannot hold the shared event loop; stop() still drains everything.
@@ -32,7 +31,7 @@ import { anchorHolds, anchorOf, relocate, type LineAnchor } from './pump-anchor'
 import { pendingWork, successors } from './pump-listing'
 import { PumpTrigger } from './pump-trigger'
 
-/** The next pass after one that ran out of budget: the loop serves others first. */
+/** The next pass after one that did not finish: the loop serves others first. */
 const CONTINUE_MS = 10
 /** A directory listing at least this often, whatever its mtime says. */
 const RESCAN_MS = 5_000
@@ -170,6 +169,7 @@ export class SegmentPump {
     const now = this.now()
     if (this.fault && now < this.fault.nextAt) return this.fault.nextAt - now
     try {
+      if (!this.options.log.ready) return CONTINUE_MS // the rows wait in the native transcript
       const drained = this.flush(this.options.passBytes ?? PASS_BYTES)
       if (this.fault) {
         infoLog('Conversation copy recovered', {

@@ -758,6 +758,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
   } { return this.history.getViewSnapshot(maxRecords) }
   replayJsonlToRenderer(opts: { mirrorPainted?: boolean; to?: (channel: string, ...args: unknown[]) => void } = {}): void { return this.history.replayJsonlToRenderer(opts) }
   toolUsageEntries(toolName: string, max = 60): unknown[] { return this.history.toolUsageEntries(toolName, max) }
+  async toolUsageHistory(toolName: string, max = 60): Promise<unknown[]> { return this.history.toolUsageHistory(toolName, max) }
   resendUsage(to?: (channel: string, ...args: unknown[]) => void): void { return this.history.resendUsage(to) }
 
   /** Answer a question this session asked ('unknown' otherwise); an answer the
@@ -773,7 +774,6 @@ export class SessionTab<S extends TabSocket = TabSocket> {
   changeModel(model: string, picked?: AgentEngine, shownTurn?: unknown): void { return this.tabEngine.changeModel(model, picked, shownTurn) }
   updateBasePrompt(): void { return this.tabEngine.updateBasePrompt() }
   getEngine(): AgentEngine { return this.tabEngine.getEngine() }
-
   hasConsole(): boolean { return this.tabEngine.hasConsole() }
   requestCodexModels(): void { return this.tabEngine.requestCodexModels() }
   requestEngineModels(engine: AgentEngine, preferences = false, hold = false): boolean { return this.tabEngine.requestEngineModels(engine, preferences, hold) }
