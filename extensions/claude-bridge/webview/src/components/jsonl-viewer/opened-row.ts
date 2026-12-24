@@ -11,7 +11,8 @@ export function watchOpenedRow(host: HTMLElement) {
     const head = (event.target as Element | null)?.closest?.('summary, [aria-expanded]')
     opened = head ? { head, at: performance.now() } : null
   }
-  host.addEventListener('click', onClick)
+  // On the way down: the row's own button stops the event.
+  host.addEventListener('click', onClick, true)
   return {
     /** Going to the end of the chat would hide the first line of the row just opened. */
     leavesView(): boolean {
@@ -20,6 +21,6 @@ export function watchOpenedRow(host: HTMLElement) {
       const way = host.scrollHeight - host.scrollTop - host.clientHeight
       return way > opened.head.getBoundingClientRect().top - host.getBoundingClientRect().top
     },
-    detach(): void { host.removeEventListener('click', onClick) },
+    detach(): void { host.removeEventListener('click', onClick, true) },
   }
 }

@@ -12,6 +12,7 @@ function chat(tag: string) {
   const size = { scrollHeight: 1084, clientHeight: 683, scrollTop: 401 }
   for (const [name, value] of Object.entries(size)) Object.defineProperty(host, name, { value, writable: true })
   head.getBoundingClientRect = () => ({ top: 110 }) as DOMRect
+  head.addEventListener('click', (event) => { event.stopPropagation() })
   let now = 0
   vi.spyOn(performance, 'now').mockImplementation(() => now)
   return { host, head, row: watchOpenedRow(host), grow: (px: number, ms = 400) => {

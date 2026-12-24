@@ -24,6 +24,14 @@ type Props = { tab: string; before: number; range?: HistoryRange }
 /** Space of a page not read yet: enough for the observer to see it come near. */
 const UNREAD_PX = 1
 
+/** A page not drawn yet keeps its height. Its rows may stand at its end, as far as
+ *  the reader below will see them. They are not absolutely positioned: a change of
+ *  that anywhere in the chat stops scroll anchoring for the frame. */
+const reserved = ({ height, above }: Page) => ({
+  height, contain: 'strict', overflowAnchor: 'none', display: 'flex', flexDirection: 'column',
+  justifyContent: above ? 'flex-end' : 'flex-start',
+})
+
 /** The page starts above what the reader sees: its rows end where the reader's begin. */
 function isAbove(page: Element | null, host: HTMLElement): boolean {
   return !!page && page.getBoundingClientRect().top <= host.getBoundingClientRect().top + 1
@@ -158,7 +166,7 @@ export function ArchivePages({ tab, before, range }: Props) {
           data-cursor={page.before}
           data-loaded={page.entries ? 'yes' : undefined}
           data-failed={page.failed ? 'yes' : undefined}
-          style={page.ready || page.failed ? undefined : { height: page.height, position: 'relative', contain: 'strict', overflowAnchor: 'none' }}
+          style={page.ready || page.failed ? undefined : reserved(page)}
         >
           {page.entries ? (
             <ArchiveContent entries={page.entries} tab={tab} cursor={page.before} ready={!!page.ready} above={!!page.above} onDrawn={drawn} />
