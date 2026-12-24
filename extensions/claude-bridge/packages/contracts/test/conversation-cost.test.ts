@@ -52,6 +52,44 @@ describe('ConversationCost', () => {
     expect(totals.engineCosts[0]!.usd).toBeCloseTo(0.5 + one)
   })
 
+  describe('usage without a model', () => {
+    const { model: _model, ...bare } = codex('s1', 1000)
+    const unnamed: CostEntry = { ...bare, usageKind: 'service' }
+    const twice = 2 * fold([codex('u1', 1000)]).engineCosts[0]!.usd
+
+    it.each([
+      ['before', [codex('u1', 1000), unnamed]],
+      ['after', [unnamed, codex('u1', 1000)]],
+    ])('is priced as the answer %s it, marked an estimate', (_name, entries) => {
+      const [share] = fold(entries).engineCosts
+      expect(share).toMatchObject({ engine: 'codex', unpricedTokens: 0, modelEstimated: true })
+      expect(share!.usd).toBeCloseTo(twice, 12)
+    })
+
+    it('stays tokens while no answer named a model, and leaves with an engine report', () => {
+      expect(fold([unnamed]).engineCosts).toEqual([{ engine: 'codex', usd: 0, unpricedTokens: 1100 }])
+      const [share] = fold([unnamed, report('r1', 0.5), codex('u1', 1000)]).engineCosts
+      expect(share).toMatchObject({ unpricedTokens: 0 })
+      expect(share!.modelEstimated).toBeUndefined()
+      expect(share!.usd).toBeCloseTo(0.5 + twice / 2, 12)
+    })
+
+    it('survives a checkpoint', () => {
+      const cost = new ConversationCost(pricing)
+      cost.accept(unnamed)
+      const resumed = ConversationCost.resume(pricing, JSON.parse(JSON.stringify(cost.checkpoint())))
+      resumed.accept(codex('u1', 1000))
+      expect(resumed.totals()).toEqual(fold([unnamed, codex('u1', 1000)]))
+    })
+
+    it('marks Claude’s share too', () => {
+      const line = claude('m2', 'b', 50)
+      const totals = fold([claude('m1', 'a', 50), { ...line, message: { ...line.message, model: undefined } }])
+      expect(totals.modelEstimated).toBe(true)
+      expect(totals.cost).toBeCloseTo(2 * fold([claude('m1', 'a', 50)]).cost, 12)
+    })
+  })
+
   it('keeps the tokens of a model without a price as tokens', () => {
     expect(fold([codex('u1', 1000, 'mystery')]).engineCosts).toEqual([{ engine: 'mystery', usd: 0, unpricedTokens: 1100 }])
   })

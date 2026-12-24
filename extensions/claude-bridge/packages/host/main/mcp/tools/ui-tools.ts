@@ -126,7 +126,7 @@ function askInTab(
     pendingQuestions.set(requestId, entry)
     signal?.addEventListener('abort', stop, { once: true })
     try {
-      emitPageEvent(mainWindow!.webContents, 'ask-user-question', tabId, { requestId, ...card })
+      emitPageEvent(mainWindow!.webContents, 'ask-user-question', tabId, { requestId, ...card, askedAt: Date.now() })
     } catch (error) {
       reject(error)
       stop()

@@ -9613,10 +9613,8 @@ var init_http_routes = __esm({
       "dashboard.stats": get("/api/dashboard/stats"),
       "dashboard.stats.timeseries": get("/api/dashboard/stats/timeseries"),
       "dashboard.stats.users": get("/api/dashboard/stats/users-overview"),
-      "dashboard.requests": get("/api/dashboard/requests"),
       "dashboard.requests.clear": { method: "DELETE", path: "/api/dashboard/requests" },
       "dashboard.requests.delete": { method: "DELETE", path: "/api/dashboard/requests/filter" },
-      "dashboard.request": get("/api/dashboard/requests/:id"),
       "dashboard.user-chat": get("/api/dashboard/user-chat/:user"),
       "dashboard.users": get("/api/dashboard/users"),
       "dashboard.user.requests": get("/api/dashboard/users/:user/requests"),
@@ -10582,13 +10580,13 @@ function sweepOutputDirectory(directory = outputDirectory(), now = Date.now(), c
     } catch {
     }
   }
-  let total = kept2.reduce((sum, entry) => sum + entry.size, 0);
+  let total2 = kept2.reduce((sum, entry) => sum + entry.size, 0);
   kept2.sort((a, b) => a.mtime - b.mtime);
   for (const entry of kept2) {
-    if (total <= capBytes) break;
+    if (total2 <= capBytes) break;
     try {
       import_node_fs17.default.unlinkSync(entry.file);
-      total -= entry.size;
+      total2 -= entry.size;
       removed++;
     } catch {
     }
@@ -12287,7 +12285,7 @@ async function collectPluginModuleTree(pluginRoot, manifest, report = () => {
   const declared2 = await declaredModules(pluginRoot, manifest);
   if (declared2.length === 0) return void 0;
   const files2 = {};
-  let total = 0;
+  let total2 = 0;
   let count = 0;
   let refusal = "";
   async function walk2(dir) {
@@ -12313,8 +12311,8 @@ async function collectPluginModuleTree(pluginRoot, manifest, report = () => {
         refusal = `${rel} is larger than ${MAX_FILE_BYTES} bytes`;
         return;
       }
-      total += stat2.size;
-      if (++count > MAX_TREE_FILES || total > MAX_TREE_BYTES) {
+      total2 += stat2.size;
+      if (++count > MAX_TREE_FILES || total2 > MAX_TREE_BYTES) {
         refusal = `the plugin tree exceeds ${MAX_TREE_FILES} files or ${MAX_TREE_BYTES} bytes`;
         return;
       }
@@ -14973,9 +14971,9 @@ async function readLineWindow(filePath, offset, limit, countAll, signal, expecte
       if (!bytesRead) {
         verify(await file.stat());
         if (index >= offset && lines.length < limit) window8.add(used ? carry.toString(codec, 0, used) : "");
-        const total = index + 1;
-        if (start) rememberStreamPage(filePath, stat2, { start, next: next ?? start, encoding, total });
-        return { lines, more: !!lines.length && offset + lines.length < total, total: () => total };
+        const total2 = index + 1;
+        if (start) rememberStreamPage(filePath, stat2, { start, next: next ?? start, encoding, total: total2 });
+        return { lines, more: !!lines.length && offset + lines.length < total2, total: () => total2 };
       }
       if (index < offset) {
         const [position3, skipped] = skipLines(bytes, pos, offset - index, width);
@@ -22668,7 +22666,7 @@ async function* scanBatches(file, size, literal, signal, turn) {
   let carry = 0;
   const decoder2 = new import_node_string_decoder4.StringDecoder("utf8");
   let pending6 = "";
-  let total = 0;
+  let total2 = 0;
   let eof = false;
   while (!eof) {
     let length = carry;
@@ -22682,12 +22680,12 @@ async function* scanBatches(file, size, literal, signal, turn) {
       const { bytesRead } = await file.read(buffer, length, buffer.length - length, null);
       length += bytesRead;
       eof = bytesRead === 0;
-    } while (!eof && total === 0 && length < sniff);
-    if (!literal && total === 0 && !eof && turn) await turn;
+    } while (!eof && total2 === 0 && length < sniff);
+    if (!literal && total2 === 0 && !eof && turn) await turn;
     signal?.throwIfAborted();
-    if (total === 0 && buffer.subarray(0, Math.min(sniff, length)).includes(0)) return;
-    total += length - carry;
-    if (total > MAX_READ_BYTES) throw new Error("File grew past the fallback read limit");
+    if (total2 === 0 && buffer.subarray(0, Math.min(sniff, length)).includes(0)) return;
+    total2 += length - carry;
+    if (total2 > MAX_READ_BYTES) throw new Error("File grew past the fallback read limit");
     if (needle) {
       const block = buffer.subarray(0, length);
       const at2 = block.indexOf(needle);
@@ -41268,7 +41266,7 @@ function askInTab(tabId, card, signal) {
     pendingQuestions.set(requestId, entry);
     signal?.addEventListener("abort", stop, { once: true });
     try {
-      emitPageEvent(mainWindow2.webContents, "ask-user-question", tabId, { requestId, ...card });
+      emitPageEvent(mainWindow2.webContents, "ask-user-question", tabId, { requestId, ...card, askedAt: Date.now() });
     } catch (error) {
       reject(error);
       stop();
@@ -42894,20 +42892,20 @@ function trackToolCall(serverId, tabId) {
   if (!tabId) return () => {
   };
   const call = { tabId, serverId };
-  calls.add(call);
+  calls2.add(call);
   return () => {
-    if (!calls.delete(call)) return;
+    if (!calls2.delete(call)) return;
     for (const watch of [...watchers]) watch();
   };
 }
 function callerOf(serverId) {
   const tabs = /* @__PURE__ */ new Set();
-  for (const call of calls) if (call.serverId === serverId) tabs.add(call.tabId);
+  for (const call of calls2) if (call.serverId === serverId) tabs.add(call.tabId);
   if (tabs.size !== 1) return void 0;
   const tabId = tabs.values().next().value;
   const controller = new AbortController();
   const watch = () => {
-    for (const call of calls) if (call.tabId === tabId && call.serverId === serverId) return;
+    for (const call of calls2) if (call.tabId === tabId && call.serverId === serverId) return;
     release();
     controller.abort(new Error("the tool call ended"));
   };
@@ -42917,11 +42915,11 @@ function callerOf(serverId) {
   watchers.add(watch);
   return { tabId, ended: controller.signal, release };
 }
-var calls, watchers;
+var calls2, watchers;
 var init_elicitation_callers = __esm({
   "../packages/host/main/mcp/elicitation-callers.ts"() {
     "use strict";
-    calls = /* @__PURE__ */ new Set();
+    calls2 = /* @__PURE__ */ new Set();
     watchers = /* @__PURE__ */ new Set();
   }
 });
@@ -51290,12 +51288,12 @@ function questionKey(channel, tabId, requestId) {
 // ../packages/client/session/transcript-claims.ts
 var MAX_CLAIM_TABS = 500;
 var MAX_CLAIM_ROWS = 1e4;
-function trimClaims(sizes, discard2) {
-  if (sizes.reduce((sum, size) => sum + size, 0) <= MAX_CLAIM_ROWS) return;
-  const order = sizes.map((_, i) => i).sort((a, b) => sizes[a] - sizes[b]);
+function trimClaims(sizes2, discard2) {
+  if (sizes2.reduce((sum, size) => sum + size, 0) <= MAX_CLAIM_ROWS) return;
+  const order = sizes2.map((_, i) => i).sort((a, b) => sizes2[a] - sizes2[b]);
   let remaining = MAX_CLAIM_ROWS;
   for (const [i, index] of order.entries()) {
-    const size = sizes[index];
+    const size = sizes2[index];
     const keep = Math.min(size, Math.floor(remaining / (order.length - i)));
     if (keep < size) discard2(index, size - keep);
     remaining -= keep;
@@ -51361,9 +51359,9 @@ function hasMarker(content) {
   return Array.isArray(content) && content.some((b) => typeof b?.text === "string" && MARKERS.test(b.text));
 }
 function assistant(entry, content, agentsOnly = false) {
-  const calls2 = content.filter((b) => b?.type === "tool_use" && (!agentsOnly || AGENT_TOOLS.has(String(b.name))));
-  if (!calls2.length) return void 0;
-  const slim = calls2.map((b) => {
+  const calls3 = content.filter((b) => b?.type === "tool_use" && (!agentsOnly || AGENT_TOOLS.has(String(b.name))));
+  if (!calls3.length) return void 0;
+  const slim = calls3.map((b) => {
     const tool2 = stripMcpPrefix(String(b.name ?? ""));
     if (!INPUT_TOOLS.has(tool2)) return { ...b, input: {} };
     if ((tool2 === "Agent" || tool2 === "Task") && b.input && typeof b.input === "object") {
@@ -51862,9 +51860,11 @@ var SessionLink = class {
     this.route = null;
     this.socket = socket;
   }
-  /** Stop hearing the owned socket and give it to the caller (it keeps it open). */
+  /** Stop hearing and watching the owned socket; the caller gets it, still open. */
   release() {
     const socket = this.socket;
+    this.liveness.stop();
+    this.clearEstablish();
     this.adopt(null);
     return socket;
   }
@@ -51967,11 +51967,8 @@ var SessionLink = class {
     this.retry.cancel();
   }
   closed(code, reason) {
-    this.liveness.stop();
-    this.clearEstablish();
+    this.release();
     this.retry.clearStability();
-    this.socket = null;
-    this.route = null;
     this.host.closed(code, reason, this.intentional);
   }
 };
@@ -53754,12 +53751,12 @@ var TerminalDrawnRelay = class {
   views = /* @__PURE__ */ new Map();
   reported = 0;
   /** A stamped frame (server count `total` at its end) goes to the views. */
-  sent(total) {
+  sent(total2) {
     const mark = ++this.nextMark;
-    if (this.views.size) this.pending.push(total);
+    if (this.views.size) this.pending.push(total2);
     else {
       this.settled = mark;
-      this.reportProgress(total);
+      this.reportProgress(total2);
     }
     return mark;
   }
@@ -53788,17 +53785,17 @@ var TerminalDrawnRelay = class {
     for (const mark of this.views.values()) if (mark < floor) floor = mark;
     if (floor <= this.settled) return;
     const consumed = this.pending.length - (this.nextMark - floor);
-    const total = this.pending[consumed - 1];
+    const total2 = this.pending[consumed - 1];
     this.settled = floor;
     if (floor === this.nextMark) this.pending.length = 0;
     else if (consumed >= 1024 && consumed * 2 >= this.pending.length)
       this.pending = this.pending.slice(consumed);
-    this.reportProgress(total);
+    this.reportProgress(total2);
   }
-  reportProgress(total) {
-    if (total >= this.reported && total - this.reported < DRAWN_REPORT_STEP) return;
-    this.reported = total;
-    this.report(total);
+  reportProgress(total2) {
+    if (total2 >= this.reported && total2 - this.reported < DRAWN_REPORT_STEP) return;
+    this.reported = total2;
+    this.report(total2);
   }
 };
 
@@ -53806,7 +53803,7 @@ var TerminalDrawnRelay = class {
 var TabConsole = class {
   constructor(port) {
     this.port = port;
-    this.drawnRelay = new TerminalDrawnRelay((total) => port.send({ type: "session:drawn", total }));
+    this.drawnRelay = new TerminalDrawnRelay((total2) => port.send({ type: "session:drawn", total: total2 }));
   }
   port;
   drawnRelay;
@@ -53835,12 +53832,12 @@ var TabConsole = class {
     if (mark === null) this.drawnRelay.forget(view);
     else this.drawnRelay.drawn(view, mark);
   }
-  output(data, total, screen) {
+  output(data, total2, screen) {
     const tabId = this.port.tabId();
     if (screen) {
       for (const to of screen === "asked" ? this.asking.splice(0) : [this.port.toViews]) to(tabId, data, void 0, true);
-    } else if (typeof total === "number" && Number.isSafeInteger(total) && total >= 0) {
-      this.port.toViews(tabId, data, this.drawnRelay.sent(total));
+    } else if (typeof total2 === "number" && Number.isSafeInteger(total2) && total2 >= 0) {
+      this.port.toViews(tabId, data, this.drawnRelay.sent(total2));
     } else this.port.toViews(tabId, data);
   }
 };
@@ -53870,6 +53867,7 @@ function mergeSegmentIndex(prev, index) {
   if (!index || !prev) return index;
   return {
     ...prev.agentRows && { agentRows: prev.agentRows },
+    ...prev.lists && { lists: prev.lists },
     ...prev.childAgents && { childAgents: prev.childAgents },
     ...index
   };
@@ -54248,7 +54246,7 @@ function checkToolPermission(ctx, requestId, toolName, input, permissionHook = f
     ctx.pendingPermissions.set(requestId, respond);
     ctx.commandsChanged?.();
     try {
-      emitPageEvent(ctx.window.webContents, "permission-request", ctx.tabId, { requestId, toolName, input, category });
+      emitPageEvent(ctx.window.webContents, "permission-request", ctx.tabId, { requestId, toolName, input, category, askedAt: Date.now() });
     } catch (error) {
       settle({ allowed: false, reason: `Permission request delivery failed: ${error instanceof Error ? error.message : String(error)}` });
     }
@@ -54998,6 +54996,19 @@ var ChatReplayWindow = class {
     this.order();
     return count > 0 ? this.rows.slice(-count) : [];
   }
+  /** The host let these rows go; the window must not hold them in memory. */
+  forget(dropped) {
+    let kept2 = 0;
+    for (const row of this.rows) {
+      if (!dropped.has(row)) {
+        this.rows[kept2++] = row;
+        continue;
+      }
+      const key2 = keyOf(row);
+      if (key2 !== void 0 && this.index.get(key2) === row) this.index.delete(key2);
+    }
+    this.rows.length = kept2;
+  }
   reset() {
     this.rows.length = 0;
     this.unordered = false;
@@ -55171,8 +55182,8 @@ var SubagentCache = class {
     let last = rows[before - 1];
     let unordered = false;
     const previous = held.bytes;
-    const total = this.limits.totalBytes ?? AGENT_RETENTION.totalBytes;
-    const budget = Math.min(total, this.limits.slotBytes ?? AGENT_RETENTION.slotBytes);
+    const total2 = this.limits.totalBytes ?? AGENT_RETENTION.totalBytes;
+    const budget = Math.min(total2, this.limits.slotBytes ?? AGENT_RETENTION.slotBytes);
     const added = held.index.appendNew(rows, entries2, Infinity, (row) => {
       if (typeof row?._pos === "number" && row._pos < floor) return false;
       const size = byteLength(JSON.stringify(row) ?? "");
@@ -55208,7 +55219,7 @@ var SubagentCache = class {
     this.bytes += held.bytes - previous;
     this.records += held.slot.entries.length - before;
     for (const [oldest, { slot, bytes }] of this.slots) {
-      if (this.slots.size <= this.limits.maxSlots && this.records <= this.limits.maxRecords && this.bytes <= total) break;
+      if (this.slots.size <= this.limits.maxSlots && this.records <= this.limits.maxRecords && this.bytes <= total2) break;
       if (oldest === key2) break;
       this.slots.delete(oldest);
       this.records -= slot.entries.length;
@@ -55487,7 +55498,8 @@ function infoFrame(msg, ctx) {
         toolName,
         message,
         requestedSchema: msg.requestedSchema,
-        ...msg.permission ? { permission: msg.permission } : {}
+        ...msg.permission ? { permission: msg.permission } : {},
+        ...typeof msg.askedAt === "number" ? { askedAt: msg.askedAt } : {}
       });
       break;
     }
@@ -55731,22 +55743,6 @@ function sessionFrame(msg, ctx) {
 
 // ../packages/client/host/transcript-frames.ts
 init_page_events();
-var JSONL_CACHE_MAX = 2e4;
-var JSONL_CACHE_SLACK = 1e3;
-function trimJsonlCache(cached3) {
-  const over = cached3.length - JSONL_CACHE_MAX;
-  if (over < JSONL_CACHE_SLACK) return;
-  const order = cacheReorderIfNeeded(cached3);
-  if (!order) {
-    cached3.splice(0, over);
-    return;
-  }
-  const drop = new Uint8Array(cached3.length);
-  for (let i = 0; i < over; i++) drop[order[i]] = 1;
-  let kept2 = 0;
-  for (let i = 0; i < cached3.length; i++) if (!drop[i]) cached3[kept2++] = cached3[i];
-  cached3.length = kept2;
-}
 function transcriptFrame(msg, ctx) {
   switch (msg.type) {
     case "streaming:entry": {
@@ -55788,7 +55784,6 @@ function transcriptFrame(msg, ctx) {
       const entries2 = msg.entries;
       ctx.pushJsonlCache(entries2, msg.replay === true);
       ctx.streams?.reconcile(entries2);
-      trimJsonlCache(ctx.getCachedJsonl());
       ctx.batcher.queueMain(entries2);
       break;
     }
@@ -55869,6 +55864,34 @@ function transcriptFrame(msg, ctx) {
       return false;
   }
   return true;
+}
+
+// ../packages/client/host/transcript-trim.ts
+var TRANSCRIPT_ROWS = 2e4;
+var TRANSCRIPT_ROWS_SLACK = 1e3;
+function trimJsonlCache(cached3, rows = cached3.length - TRANSCRIPT_ROWS < TRANSCRIPT_ROWS_SLACK ? Infinity : TRANSCRIPT_ROWS, bytes = Infinity, sizeOf2 = () => 0) {
+  const dropped = /* @__PURE__ */ new Set();
+  let held = bytes === Infinity ? 0 : cached3.reduce((sum, row) => sum + sizeOf2(row), 0);
+  const over = () => cached3.length - dropped.size > rows || held > bytes;
+  if (!over()) return dropped;
+  const order = cacheReorderIfNeeded(cached3);
+  const at2 = (i) => cached3[order?.[i] ?? i];
+  let newest = cached3.length - 1;
+  while (newest >= 0 && at2(newest).type !== "assistant" && at2(newest).subtype !== "engine_switch") newest--;
+  if (newest < 0) newest = cached3.length - 1;
+  for (const chatToo of [false, true]) {
+    const end = chatToo ? newest : cached3.length - 1;
+    for (let i = 0; i < end && over(); i++) {
+      const row = at2(i);
+      if (dropped.has(row) || !chatToo && isChatStoredEntry(row)) continue;
+      dropped.add(row);
+      held -= sizeOf2(row);
+    }
+  }
+  let kept2 = 0;
+  for (const row of cached3) if (!dropped.has(row)) cached3[kept2++] = row;
+  cached3.length = kept2;
+  return dropped;
 }
 
 // ../packages/client/host/server-frames.ts
@@ -56198,13 +56221,13 @@ var CommandReporter = class {
 
 // ../packages/client/host/tab-command-events.ts
 function commandSnapshot(pending6, owner2, shells, asked) {
-  const calls2 = [];
+  const calls3 = [];
   for (const [id, call] of pending6) {
     if (call.taskOwner && call.taskOwner !== owner2) continue;
-    calls2.push({ id, output: call.output?.last() ?? "", ...asked.has(id) ? { waiting: true } : {} });
-    if (calls2.length === 128) break;
+    calls3.push({ id, output: call.output?.last() ?? "", ...asked.has(id) ? { waiting: true } : {} });
+    if (calls3.length === 128) break;
   }
-  return { calls: calls2, shells, instance: CLIENT_INSTANCE };
+  return { calls: calls3, shells, instance: CLIENT_INSTANCE };
 }
 function mcpActivity(requestId, call, ending) {
   return {
@@ -56219,6 +56242,7 @@ function mcpActivity(requestId, call, ending) {
 // ../packages/contracts/engine-capabilities.ts
 var CLAUDE = {
   usageLines: "assistant",
+  agentsInOwnCost: false,
   transcript: "native",
   transcriptSuccessors: true,
   switchMarkers: "sidecar",
@@ -56244,6 +56268,7 @@ var CLAUDE = {
 };
 var CODEX = {
   usageLines: "api-usage",
+  agentsInOwnCost: false,
   transcript: "projection",
   transcriptSuccessors: "unverified",
   switchMarkers: "transcript",
@@ -56266,6 +56291,8 @@ var CODEX = {
 };
 var ANTIGRAVITY = {
   usageLines: "api-usage",
+  // The status line names total_usd and subagent_usd, not how they relate.
+  agentsInOwnCost: "unverified",
   transcript: "projection",
   // agy `/clear` starts an independent chat in the same settings directory.
   transcriptSuccessors: false,
@@ -56734,13 +56761,13 @@ var TabEngine = class {
   requestCodexModels() {
     this.host.port.send({ type: "codex:models" });
   }
-  requestEngineModels(engine, preferences = false, hold = false) {
+  requestEngineModels(engine, preferences = false, hold2 = false) {
     const sent = this.host.port.send({
       type: "engine:models",
       engine,
       ...preferences ? { preferences: true } : {}
     });
-    if (!sent && hold) this.heldModelLists.set(engine, preferences || this.heldModelLists.get(engine) === true);
+    if (!sent && hold2) this.heldModelLists.set(engine, preferences || this.heldModelLists.get(engine) === true);
     return sent;
   }
   setDefaultEngine(engine) {
@@ -57529,6 +57556,87 @@ async function loadOlderPage(beforePos, count, range) {
   });
 }
 
+// ../packages/client/host/chat-history-memory.ts
+var MB = 1024 * 1024;
+var TRANSCRIPT_MEMORY = { chat: 16 * MB, total: 64 * MB, tail: 2 * MB };
+var past = (bytes, limit) => bytes > limit + limit / 8;
+var chats = /* @__PURE__ */ new Map();
+var sizes = /* @__PURE__ */ new WeakMap();
+var total = 0;
+function sizeOf(row) {
+  let size = sizes.get(row);
+  if (size === void 0) sizes.set(row, size = byteLength(JSON.stringify(row)));
+  return size;
+}
+function hold(chat, bytes) {
+  total += bytes - (chats.get(chat) ?? 0);
+  if (bytes > 0) chats.set(chat, bytes);
+  else chats.delete(chat);
+}
+var heldTranscript = (chat) => chat ? chats.get(chat) ?? 0 : total;
+function recordsAdded(chat, added) {
+  const bytes = added.reduce((sum, row) => sum + sizeOf(row), heldTranscript(chat));
+  hold(chat, 0);
+  hold(chat, bytes);
+  if (chat.cachedJsonlEntries.length >= TRANSCRIPT_ROWS + TRANSCRIPT_ROWS_SLACK) letGo(chat, TRANSCRIPT_ROWS, Infinity);
+  keepWithinLimits(chat);
+}
+function recordsCleared(chat) {
+  hold(chat, 0);
+  chat.trimmed = false;
+}
+function keepWithinLimits(chat) {
+  const limits = TRANSCRIPT_MEMORY;
+  if (past(heldTranscript(chat), limits.chat)) void shrink(chat, limits.chat);
+  if (!past(total, limits.total)) return;
+  let excess = total - limits.total;
+  const tail3 = Math.min(limits.tail, limits.total / chats.size);
+  for (const [other, bytes] of chats) {
+    if (excess <= 0) break;
+    const target = other.shrinking ?? Math.max(tail3, bytes - excess);
+    if (other.replaying || target >= bytes) continue;
+    excess -= bytes - target;
+    void shrink(other, target);
+  }
+}
+async function shrink(chat, target) {
+  if (chat.replaying || chat.shrinking !== void 0) return;
+  const { cachedJsonlEntries: cache2, mirror, mirrorHead } = chat;
+  chat.shrinking = target;
+  if (mirror && mirrorHead) await mirror.rewriteInOrder(cache2, mirrorHead);
+  chat.shrinking = void 0;
+  if (cache2 === chat.cachedJsonlEntries && !chat.replaying) letGo(chat, Infinity, target);
+}
+function letGo(chat, rows, bytes) {
+  chat.todos.settle?.();
+  const dropped = trimJsonlCache(chat.cachedJsonlEntries, rows, bytes, sizeOf);
+  if (!dropped.size) return;
+  chat.chatWindow.forget(dropped);
+  chat.toolOrder = void 0;
+  chat.trimmed = true;
+  hold(chat, [...dropped].reduce((left, row) => left - sizeOf(row), heldTranscript(chat)));
+}
+var PAGE = 500;
+var calls = (rows) => rows.reduce((n, { type, message }) => n + (type === "assistant" ? message.content.length : 0), 0);
+async function toolUsageHistory(toolName, max = 60) {
+  const cache2 = this.cachedJsonlEntries;
+  let found = this.toolUsageEntries(toolName, max);
+  const { mirror } = this;
+  if (!this.trimmed || !mirror) return found;
+  let before = cache2.reduce((min, { _pos }) => Math.min(min, _pos ?? Infinity), Infinity);
+  let later = cache2;
+  for (let read2 = 0; read2 < TRANSCRIPT_ROWS && before < Infinity && calls(found) < max; read2 += PAGE) {
+    const page = await mirror.readRange(before, PAGE).catch(() => []);
+    if (this.cachedJsonlEntries !== cache2) return this.toolUsageEntries(toolName, max);
+    if (!page.length) break;
+    const answers = later.filter((row) => row.type === "user");
+    found = [...recentToolUsage([...page, ...answers], toolName, max - calls(found), null), ...found];
+    before = page[0]._pos;
+    later = page;
+  }
+  return found;
+}
+
 // ../packages/client/host/chat-history-replay.ts
 init_page_events();
 var REPLAY_FRAME_ENTRIES = 150;
@@ -57772,6 +57880,12 @@ var ChatHistoryStore = class {
   jsonlKeys = new EntryKeyIndex();
   chatWindow = new ChatReplayWindow();
   toolOrder;
+  trimmed = false;
+  // older records left memory
+  replaying = false;
+  // history is arriving; the disk copy gets it at the end
+  shrinking;
+  // the size a trim under way leaves
   cachedJsonlStatus = null;
   lastSegmentIndex = null;
   streams = new LiveStreamCache();
@@ -57828,6 +57942,7 @@ var ChatHistoryStore = class {
     this.todos.historyChanged(true);
     this.toolOrder = void 0;
     this.cachedJsonlEntries = [];
+    recordsCleared(this);
     this.cachedSubagentEntries.clear();
     this.cachedJsonlStatus = null;
     this.streams.clearText();
@@ -57835,6 +57950,9 @@ var ChatHistoryStore = class {
   toolUsageEntries(toolName, max = 60) {
     if (this.toolOrder === void 0) this.toolOrder = cacheReorderIfNeeded(this.cachedJsonlEntries) ?? null;
     return recentToolUsage(this.cachedJsonlEntries, toolName, max, this.toolOrder);
+  }
+  async toolUsageHistory(toolName, max = 60) {
+    return toolUsageHistory.call(this, toolName, max);
   }
   resendUsage(to) {
     try {
@@ -57875,6 +57993,7 @@ var ChatHistoryStore = class {
     }
   }
   pushJsonlCache(entries2, replay) {
+    if (replay) this.replaying = true;
     const added = this.jsonlKeys.appendNew(this.cachedJsonlEntries, entries2);
     if (added.length) {
       this.chatWindow.append(added);
@@ -57883,6 +58002,13 @@ var ChatHistoryStore = class {
     }
     if (!replay && this.mirrorHead)
       void this.mirror?.append(entries2, this.mirrorHead);
+    if (added.length) recordsAdded(this, added);
+  }
+  setStatus(status) {
+    this.cachedJsonlStatus = status;
+    if (!status.replayComplete) return;
+    this.replaying = false;
+    keepWithinLimits(this);
   }
   setSegmentIndex(index) {
     this.lastSegmentIndex = mergeSegmentIndex(this.lastSegmentIndex, index);
@@ -57935,14 +58061,11 @@ function createHandlerCtx(host) {
     appendDownloadChunk: (value2) => history.download.chunk(value2),
     endDownload: (value2) => history.download.end(value2),
     pushJsonlCache: (entries2, replay) => history.pushJsonlCache(entries2, replay),
-    getCachedJsonl: () => history.cachedJsonlEntries,
     streams: history.streams,
     pushSubagentCache: (key2, agentName, agentId, entries2) => {
       history.cachedSubagentEntries.push(key2, agentName, agentId, entries2);
     },
-    setCachedJsonlStatus: (status) => {
-      history.cachedJsonlStatus = status;
-    },
+    setCachedJsonlStatus: (status) => history.setStatus(status),
     setSegmentIndex: (index) => history.setSegmentIndex(index),
     isIntentionallyDisconnected: () => core.isIntentionallyDisconnected(),
     notifyAuthenticated: () => {
@@ -58769,6 +58892,9 @@ var SessionTab = class {
   toolUsageEntries(toolName, max = 60) {
     return this.history.toolUsageEntries(toolName, max);
   }
+  async toolUsageHistory(toolName, max = 60) {
+    return this.history.toolUsageHistory(toolName, max);
+  }
   resendUsage(to) {
     return this.history.resendUsage(to);
   }
@@ -58795,8 +58921,8 @@ var SessionTab = class {
   requestCodexModels() {
     return this.tabEngine.requestCodexModels();
   }
-  requestEngineModels(engine, preferences = false, hold = false) {
-    return this.tabEngine.requestEngineModels(engine, preferences, hold);
+  requestEngineModels(engine, preferences = false, hold2 = false) {
+    return this.tabEngine.requestEngineModels(engine, preferences, hold2);
   }
   setDefaultEngine(engine) {
     return this.tabEngine.setDefaultEngine(engine);
@@ -58928,7 +59054,7 @@ var SessionTab = class {
       },
       events: {
         activity: this.activity,
-        consoleOutput: (data, total, screen) => this.console.output(data, total, screen),
+        consoleOutput: (data, total2, screen) => this.console.output(data, total2, screen),
         setSettingsDir: (d) => {
           this.settingsDir = d;
         },
@@ -59452,6 +59578,24 @@ function sessionHelpCard(info, skills) {
   return sessionHelp(chatCommands(info, skillCommands(skills)));
 }
 
+// ../packages/host/incident-counters.ts
+var MAX_COUNTER = 1e9;
+function boundedCount(value2) {
+  if (typeof value2 !== "number" || !Number.isFinite(value2)) return 0;
+  return Math.min(MAX_COUNTER, Math.max(0, Math.trunc(value2)));
+}
+function safeScroll(raw) {
+  if (!raw || typeof raw !== "object") return {};
+  const r = raw;
+  return { scroll: {
+    steps: boundedCount(r.steps),
+    easedSteps: boundedCount(r.easedSteps),
+    writes: boundedCount(r.writes),
+    upJumps: boundedCount(r.upJumps),
+    maxLagMs: boundedCount(r.maxLagMs)
+  } };
+}
+
 // ../packages/host/incident-diagnostics.ts
 var import_node_crypto6 = require("node:crypto");
 var import_node_fs15 = require("node:fs");
@@ -59617,7 +59761,6 @@ var RollingLogWriter = class {
 // ../packages/host/incident-diagnostics.ts
 var MAX_TRACKED_TABS = 256;
 var MAX_TRACKED_RENDERERS = 16;
-var MAX_COUNTER = 1e9;
 var MIN_SAMPLE_INTERVAL_MS = 1e4;
 var INCIDENT_LOG_MAX_BYTES = 1 * 1024 * 1024;
 var INCIDENT_LOG_BACKUPS = 3;
@@ -59639,10 +59782,6 @@ var IDENTITY_ACTIONS = /* @__PURE__ */ new Set([
 var IDENTITY_REASONS = /* @__PURE__ */ new Set(["none", "restored", "discovered", "confirmed", "changed", "establish", "rapid-exit", "not-found"]);
 function convRef(value2) {
   return typeof value2 === "string" && value2.length > 0 ? conversationRef(value2) : null;
-}
-function boundedCount(value2) {
-  if (typeof value2 !== "number" || !Number.isFinite(value2)) return 0;
-  return Math.min(MAX_COUNTER, Math.max(0, Math.trunc(value2)));
 }
 function boundedHeap(value2) {
   if (typeof value2 !== "number" || !Number.isFinite(value2) || value2 < 0) return null;
@@ -59699,6 +59838,7 @@ function normalizeRendererSample(raw) {
     storeWindow: boundedCount(sample.storeWindow),
     scrollUpMax: boundedCount(sample.scrollUpMax),
     windowState,
+    ...safeScroll(sample.scroll),
     ...debugAgentRetention(sample.agentRetention)
   };
 }
@@ -59866,6 +60006,10 @@ var SessionTodos = class _SessionTodos {
     const snapshot2 = confirmedTodos(rows);
     this.mirror = snapshot2 && serializeTodos(snapshot2);
     this.dirty = true;
+  }
+  /** The list read so far stands until a later write replaces it. */
+  settle() {
+    if (this.history) this.mirror = this.json;
   }
   historyChanged(reset = false) {
     if (reset) this.mirror = void 0;
@@ -61896,7 +62040,7 @@ function registerSessionsIPC(ctx) {
   });
   ipcMain.handle("toolusage:entries", (_event, tabId, toolName) => {
     const conn = tm()?.getConnection(tabId);
-    return conn && typeof toolName === "string" ? conn.toolUsageEntries(toolName) : [];
+    return conn && typeof toolName === "string" ? conn.toolUsageHistory(toolName) : [];
   });
   ipcMain.handle("jsonl:download", async (_event, tabId, agentId) => {
     const conn = tm()?.getConnection(tabId);
@@ -62593,17 +62737,17 @@ function registerDraftsIPC(ctx) {
     if (current2?.key !== key2) current2 = { key: key2, drafts: new WorkspaceDrafts(ctx.storageDir(), ctx.root ?? NATIVE_ROOT, serverUrl, token) };
     return current2.drafts;
   };
-  let chats = { key: (id) => id, live: () => ctx.tabIds() };
-  ipcMain.handle("workspace:draft:get", (_event, id) => drafts().get(chats.key(String(id))));
+  let chats2 = { key: (id) => id, live: () => ctx.tabIds() };
+  ipcMain.handle("workspace:draft:get", (_event, id) => drafts().get(chats2.key(String(id))));
   const inFlight2 = /* @__PURE__ */ new Map();
   ipcMain.handle("workspace:draft:update", (_event, id, revision3, value2) => {
     const tabId = String(id);
-    let result = drafts().update(chats.key(tabId), revision3, value2);
+    let result = drafts().update(chats2.key(tabId), revision3, value2);
     if (result.accepted) ctx.published(tabId, result.state);
     const sent = inFlight2.get(tabId);
     if (result.accepted || sent && sent.until <= Date.now()) inFlight2.delete(tabId);
-    if (result.accepted && sent && sent.until > Date.now() && revision3 === sent.revision && draftDigest(drafts().get(chats.key(tabId)).value) === sent.digest) {
-      const cleared = drafts().update(chats.key(tabId), result.state.revision, { text: "", attachments: [] });
+    if (result.accepted && sent && sent.until > Date.now() && revision3 === sent.revision && draftDigest(drafts().get(chats2.key(tabId)).value) === sent.digest) {
+      const cleared = drafts().update(chats2.key(tabId), result.state.revision, { text: "", attachments: [] });
       if (cleared.accepted) {
         ctx.published(tabId, cleared.state);
         result = cleared;
@@ -62612,10 +62756,10 @@ function registerDraftsIPC(ctx) {
     return result;
   });
   const byTab = {
-    get: (tabId) => drafts().get(chats.key(tabId)),
-    update: (tabId, revision3, value2, batch) => drafts().update(chats.key(tabId), revision3, value2, batch),
+    get: (tabId) => drafts().get(chats2.key(tabId)),
+    update: (tabId, revision3, value2, batch) => drafts().update(chats2.key(tabId), revision3, value2, batch),
     // Tabs of one chat share its draft: a refusal comes back into it once.
-    owner: (tabId) => chats.key(tabId)
+    owner: (tabId) => chats2.key(tabId)
   };
   const refusals = new WorkspaceRefusalRestores(
     byTab,
@@ -62645,23 +62789,23 @@ function registerDraftsIPC(ctx) {
     prune: () => guard("drop the drafts of closed chats", () => {
       const open = new Set(ctx.tabIds());
       for (const [id, sent] of inFlight2) if (!open.has(id) || sent.until <= Date.now()) inFlight2.delete(id);
-      drafts().prune(chats.live());
+      drafts().prune(chats2.live());
     }),
     useChats: (next) => {
-      chats = next;
+      chats2 = next;
     },
     bound: (tabId) => {
       guard("file a draft under its chat", () => {
-        const moved = drafts().move(tabId, chats.key(tabId));
+        const moved = drafts().move(tabId, chats2.key(tabId));
         if (moved) ctx.published(tabId, moved);
       });
       for (const listener of boundListeners) guard("bind a chat", () => listener(tabId));
     },
     observe: (frame) => refusals.observe(frame),
     sent: (tabId, id) => guard("note a sent message", () => refusals.sent(tabId, id)),
-    returned: (tabId) => drafts().returned(chats.key(tabId)),
+    returned: (tabId) => drafts().returned(chats2.key(tabId)),
     returnQueue: (tabId, items, ids) => refusals.returnQueue(tabId, items, ids),
-    chat: (tabId) => chats.key(tabId),
+    chat: (tabId) => chats2.key(tabId),
     onBound: (listener) => {
       boundListeners.push(listener);
     },
@@ -63820,15 +63964,15 @@ var ViewFrames = class {
       return true;
     }
     const kind = stateKind(channel, args[1]);
-    const chats = this.held.get(view);
+    const chats2 = this.held.get(view);
     if (!kind) {
       if (NEUTRAL.has(channel)) return true;
-      const held2 = chats?.get(tabId);
+      const held2 = chats2?.get(tabId);
       if (channel === "session:submission" || channel === "session:activity") held2?.delete("activity");
-      else chats?.delete(tabId);
+      else chats2?.delete(tabId);
       return true;
     }
-    let byChat = chats;
+    let byChat = chats2;
     if (!byChat) this.held.set(view, byChat = /* @__PURE__ */ new Map());
     let held = byChat.get(tabId);
     if (!held) byChat.set(tabId, held = /* @__PURE__ */ new Map());
@@ -64096,7 +64240,7 @@ function registerSkillsAgentsIPC(ctx) {
   ipcMain.handle("skills:list", async (_event, tabId) => {
     if (tabId !== void 0) {
       const tab = ctx.getTabManager()?.getTab(tabId);
-      if (!tab) throw new Error("Conversation is no longer available.");
+      if (!tab) return [];
       return scanSkills(tab.config.cwd ?? null);
     }
     const cwd = ctx.getUserCwd();
@@ -66769,9 +66913,9 @@ function registerBrowseHandlers() {
               seenNames.add(n);
               return true;
             });
-            const total = uniquePlugins.length;
+            const total2 = uniquePlugins.length;
             const progressChannel = "plugins:browse-progress";
-            emitPageEvent(event.sender, progressChannel, { marketplace: marketplaceName, done: 0, total, current: null });
+            emitPageEvent(event.sender, progressChannel, { marketplace: marketplaceName, done: 0, total: total2, current: null });
             const buildPluginRow = async (p, pluginName) => {
               const resolved = await resolvePluginSource(p, marketplaceName, baseDir);
               if (!resolved.dir) {
@@ -66842,26 +66986,26 @@ function registerBrowseHandlers() {
               };
             };
             const CLONE_CONCURRENCY = 6;
-            const rows = new Array(total);
+            const rows = new Array(total2);
             let cursor = 0;
             let done = 0;
             const worker = async () => {
               for (; ; ) {
                 const idx = cursor++;
-                if (idx >= total) return;
+                if (idx >= total2) return;
                 const p = uniquePlugins[idx];
                 const pluginName = p.name || "unknown";
-                emitPageEvent(event.sender, progressChannel, { marketplace: marketplaceName, done, total, current: pluginName });
+                emitPageEvent(event.sender, progressChannel, { marketplace: marketplaceName, done, total: total2, current: pluginName });
                 rows[idx] = await buildPluginRow(p, pluginName);
                 done++;
-                emitPageEvent(event.sender, progressChannel, { marketplace: marketplaceName, done, total, current: pluginName });
+                emitPageEvent(event.sender, progressChannel, { marketplace: marketplaceName, done, total: total2, current: pluginName });
               }
             };
             await Promise.all(
-              Array.from({ length: Math.min(CLONE_CONCURRENCY, total || 1) }, () => worker())
+              Array.from({ length: Math.min(CLONE_CONCURRENCY, total2 || 1) }, () => worker())
             );
             for (const row of rows) if (row) results.push(row);
-            emitPageEvent(event.sender, progressChannel, { marketplace: marketplaceName, done: total, total, current: null });
+            emitPageEvent(event.sender, progressChannel, { marketplace: marketplaceName, done: total2, total: total2, current: null });
             const seen = /* @__PURE__ */ new Set();
             const deduped = results.filter((p) => {
               if (seen.has(p.name)) return false;
@@ -69670,8 +69814,8 @@ function mirroredParams(schema2) {
   };
   const error = walk2(record5(schema2), []);
   if (error) return { error };
-  const total = (JSON.stringify(schema2 ?? null).match(/"x-mcp-header":/g) ?? []).length;
-  return total === params.length ? { params } : { error: "x-mcp-header is on a property not reachable through properties" };
+  const total2 = (JSON.stringify(schema2 ?? null).match(/"x-mcp-header":/g) ?? []).length;
+  return total2 === params.length ? { params } : { error: "x-mcp-header is on a property not reachable through properties" };
 }
 function statelessHeaders(state, body) {
   const method = String(body.method);
@@ -69986,8 +70130,8 @@ async function httpJsonRpcOnce(ctx, id, request2, renewed) {
   const method = String(body.method);
   const deadline2 = fetchDeadline(method);
   const dispatcher = await fetchDispatcher(deadline2);
-  const total = AbortSignal.timeout(mcpRequestDeadline(method).maxMs);
-  const signal = ctx.shutdownSignal ? AbortSignal.any([ctx.shutdownSignal, total]) : total;
+  const total2 = AbortSignal.timeout(mcpRequestDeadline(method).maxMs);
+  const signal = ctx.shutdownSignal ? AbortSignal.any([ctx.shutdownSignal, total2]) : total2;
   let headers = { ...await ctx.buildHttpHeaders(id), ...httpSessionHeaders(state, body) };
   let res = await httpFetch(url, headers, body, signal, dispatcher);
   if (res.status === 401) {

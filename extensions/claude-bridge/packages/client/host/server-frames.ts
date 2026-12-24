@@ -4,7 +4,7 @@ import type { ReadyHandlerCtx, ServerFrame } from './server-frame-types.js'
 import { sessionFrame } from './session-frames.js'
 import { transcriptFrame } from './transcript-frames.js'
 
-export { trimJsonlCache } from './transcript-frames.js'
+export { trimJsonlCache } from './transcript-trim.js'
 
 /** Routes one server frame to the tab; unknown frames are ignored. */
 export function handleServerMessage(msg: ServerFrame, ctx: ReadyHandlerCtx): void {

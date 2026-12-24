@@ -138,6 +138,9 @@ export interface JsonlEntry {
   engine?: string
   conversationId?: string
   usageKind?: 'response' | 'service'
+  /** Bridge, on rows it projects (ChatGPT, Antigravity): the times (ms) the chat
+   *  waited for the person since its previous row. */
+  userWaits?: Array<[from: number, to: number]>
   cwd?: string
   version?: string
   permissionMode?: string

@@ -48,7 +48,8 @@ export async function projectOwner(base: string, tokenId: string): Promise<Proje
   return { owns: (slug) => !!index.get(slug), settingsDir: async (slug) => index.get(slug) ?? null }
 }
 
-async function* settingsDirs(base: string, token: string, includeOthers: boolean) {
+/** The session directories of a token (`includeOthers`: of every token). */
+export async function* settingsDirs(base: string, token: string, includeOthers: boolean) {
   const dirs = await fs.readdir(base, { withFileTypes: true }).catch(() => [])
   for (const dir of dirs) {
     if (!dir.isDirectory()) continue

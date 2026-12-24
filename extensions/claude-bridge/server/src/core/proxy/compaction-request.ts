@@ -1,5 +1,7 @@
 // Tells the CLI's conversation-compaction request (manual /compact and
-// auto-compact alike) from a normal turn, at the request body.
+// auto-compact alike) from a normal turn, at the request body. The CLI's module
+// says it by event (compaction-window.ts); this also serves a CLI without the
+// module.
 //
 // The CLI asks for the summary in one of two ways (both in the 2.1.354 bundle):
 //   - the chat's own request with one more user message at the end, so that the

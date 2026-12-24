@@ -62,6 +62,7 @@ import { sweepCache, type JsonlFileInfo } from './sweep-cache'
 import { projectsDir, transcriptIdOf } from '../conversation/native-paths'
 import { registeredTimers } from '../utils/registered-timers'
 import { isIdeCachedTitle } from '../pty/session-title'
+import { fillPastModelsOnce, fillSessionModels } from './model-estimates'
 
 const { clearInterval, setInterval, setTimeout } = registeredTimers('core.stats.jsonl-sweeper')
 const PROJECTS_DIR = projectsDir()
@@ -137,25 +138,6 @@ const SQL_UPSERT_OFFSET = `
     projection_version = excluded.projection_version,
     projection_state = excluded.projection_state,
     offset_anchor = excluded.offset_anchor
-`
-
-// Backfill model for user rows from the next assistant in the same session.
-const SQL_FILL_USER_MODELS = `
-  UPDATE jsonl_events AS target
-  SET model = next.model
-  FROM (
-    SELECT uuid, first_value(
-      CASE WHEN type = 'assistant' AND model != '<synthetic>' THEN model END
-      IGNORE NULLS
-    ) OVER (
-      ORDER BY timestamp, type = 'assistant', uuid
-      ROWS BETWEEN CURRENT ROW AND UNBOUNDED FOLLOWING
-    ) AS model
-    FROM jsonl_events
-    WHERE session_id = ? AND type IN ('user', 'assistant')
-  ) AS next
-  WHERE target.uuid = next.uuid AND target.type = 'user'
-    AND (target.model IS NULL OR target.model = '') AND next.model IS NOT NULL
 `
 
 const SQL_LOOKUP_TOKEN = `
@@ -447,7 +429,7 @@ async function processOneFileUnguarded(info: JsonlFileInfo, maxBytes: number): P
   // also keeps Sessions cardinality clean.
   if (slugInfo && !info.isSubagent) {
     if (!tokenRow) {
-      // Commit the session, owner roster and rollup invalidation together.
+      // Commits the session, owner roster and rollup invalidation together.
       await writeSessionToken(db, sessionId, async () => {
         await db.run(SQL_ENSURE_SESSION_TOKEN, [
           sessionId,
@@ -455,8 +437,6 @@ async function processOneFileUnguarded(info: JsonlFileInfo, maxBytes: number): P
           slugInfo.userName,
           new Date().toISOString(),
         ])
-        const dirty = markDirtySql([sessionId])
-        if (dirty.params.length) await db.run(dirty.sql, dirty.params)
       })
     } else if (!tokenRow.token_id || tokenRow.token_id.length === 0) {
       // Heal the legacy '' rows that the old backfill produced.
@@ -839,9 +819,9 @@ async function processOneFileUnguarded(info: JsonlFileInfo, maxBytes: number): P
   // Backfill once the current snapshot is caught up, rather than repeating
   // the next-assistant lookup over the growing session after every slice.
   try {
-    if (consumed >= size) await rewrite(SQL_FILL_USER_MODELS, [sessionId])
+    if (consumed >= size) await fillSessionModels(rewrite, sessionId, info.parentSessionId)
   } catch (err) {
-    warnLog('fillUserModels failed', { sessionId, error: String(err) })
+    warnLog('fillSessionModels failed', { sessionId, error: String(err) })
   }
 
   // Re-apply token + subagent flag in case the live onConversationId
@@ -889,6 +869,9 @@ export async function sweepAll(): Promise<{ files: number; inserted: number }> {
         warnLog('codex transcript rescan failed', { error: String(err) })
         return [] as string[]
       },
+    )
+    await fillPastModelsOnce(await getDb()).catch((err) =>
+      warnLog('past model estimates failed', { error: String(err) }),
     )
     // A reset file is unchanged on disk but must be read again from byte 0.
     for (const file of reset) sweepCache.forget(file)
