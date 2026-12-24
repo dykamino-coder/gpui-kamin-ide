@@ -6,6 +6,7 @@
 // the external-MCP-server manager, a later phase).
 import * as vscode from "vscode"
 import { confirmConversation } from './main/resume-identity'
+import { rememberPermission, savedChat } from './main/config/saved-chat'
 import { humanWindow } from './human-window'
 import fs from "fs"
 import path from "path"
@@ -192,10 +193,7 @@ export function wireConnectionCallbacks(tabManager: TabManager, configStore: Con
     // A held tab shows a temporary session: its title must not relabel the
     // stored conversation's history entry (INC-2026-0070).
     if (tab?.conversationId && !tab.connection.isIdentityHeld()) {
-      configStore.addSavedSession({
-        conversationId: tab.conversationId, cwd: tab.config.cwd || "", label: title || tab.label,
-        folderName: tab.folderName, engine: tab.connection.getEngine(), model: tab.model || "", lastActivity: new Date().toISOString(),
-      })
+      configStore.addSavedSession(savedChat(tab, tab.conversationId, title))
     }
   }
 
@@ -210,12 +208,12 @@ export function wireConnectionCallbacks(tabManager: TabManager, configStore: Con
       tabManager.notifyTabListChangedPublic()
       return
     }
-    configStore.addSavedSession({
-      conversationId, cwd: tab.config.cwd || "", label: tab.sessionTitle || tab.label,
-      folderName: tab.folderName, engine: tab.connection.getEngine(), model: tab.model || "", lastActivity: new Date().toISOString(),
-    }, continues)
+    configStore.addSavedSession(savedChat(tab, conversationId), continues)
     tabManager.notifyTabListChangedPublic()
   }
+
+  // The history opens a chat again with the permission it was left with.
+  tabManager.hooks.onWorkspacePermission = (tabId) => rememberPermission(configStore, tabManager.getTab(tabId))
 
   // INC-2026-0070: a fresh conversation the server started while the tab kept
   // its stored identity. Listed in history so it is not lost, but the tab is
@@ -223,10 +221,7 @@ export function wireConnectionCallbacks(tabManager: TabManager, configStore: Con
   tabManager.hooks.onDetachedConversation = (tabId, conversationId) => {
     const tab = tabManager.getTab(tabId)
     if (!tab) return
-    configStore.addSavedSession({
-      conversationId, cwd: tab.config.cwd || "", label: tab.sessionTitle || tab.label,
-      folderName: tab.folderName, engine: tab.connection.getEngine(), model: tab.model || "", lastActivity: new Date().toISOString(),
-    })
+    configStore.addSavedSession(savedChat(tab, conversationId))
   }
 
   tabManager.hooks.onElicitationRequest = (tabId, { requestId, toolName, message }) => {
