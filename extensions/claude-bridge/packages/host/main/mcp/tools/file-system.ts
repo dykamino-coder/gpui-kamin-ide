@@ -64,7 +64,7 @@ export async function readFile(input: Record<string, unknown>, context?: ToolCal
     }
 
     if (ext === '.ipynb') {
-      return notebookRead({ file_path: filePath }, context?.signal)
+      return notebookRead({ file_path: filePath }, context)
     }
 
     const stat = await readStat(filePath)

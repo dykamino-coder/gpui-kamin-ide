@@ -41,8 +41,8 @@ export function localDayKey(d: Date): string {
 export function spendCaption(name: string, s: EngineSpend): string {
   const own = `Reported by ${name}${s.estimated ? ' (estimate)' : ''}`
   if (s.reportedUsd > 0 && s.usd - s.reportedUsd <= 1e-9) return own
-  if (s.reportedUsd > 0) return `${own} + ${s.basis}`
-  return s.basis
+  const table = s.estimatedModelTokens ? `${s.basis}, partly estimated` : s.basis
+  return s.reportedUsd > 0 ? `${own} + ${table}` : table
 }
 
 /** Registry engines to show: those the filter allows that are enabled or spent something. */

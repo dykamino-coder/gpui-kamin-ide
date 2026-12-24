@@ -121,8 +121,9 @@ it('a message handed to the cut turn is sent again only when the user asks', asy
   const { chat, row } = await chatInTurn('codex', '/fake-hang')
   chat.submitText('/fake-note pier', 'waiting')
   await vi.waitFor(() => expect(row('waiting')?.state).toBe('queued'), 20_000)
-  // What an engine that took it reports when its turn is cut.
+  // What an engine that took it reports when its turn is cut (one still waiting would just come back).
   const session = (await core()).getAllSessions()[0]!
+  session.agentInput!.queue!.retire()
   publishSubmission(session, {
     type: 'session:submission',
     sessionId: session.id,

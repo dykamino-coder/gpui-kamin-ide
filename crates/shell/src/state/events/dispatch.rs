@@ -14,7 +14,8 @@ impl RootView {
     /// Применить событие. Возвращает `false`, если состояние ИНТЕРФЕЙСА оно
     /// не меняет и кадр заказывать незачем (`frame_need`).
     pub fn apply(&mut self, event: ShellEvent, cx: &mut Context<Self>) -> bool {
-        let needs_frame = super::frame_need::needs_frame(&event, &self.webviews_alive);
+        let needs_frame =
+            super::frame_need::needs_frame(&event, &self.webviews_alive, self.terminal_shown());
         match &event {
             #[cfg(debug_assertions)]
             ShellEvent::NativeAcceptance { .. } => self.apply_native_acceptance(event, cx),
@@ -53,8 +54,7 @@ impl RootView {
             | ShellEvent::Ed(EdEvent::OpenFileMenu { .. })
             | ShellEvent::Ed(EdEvent::CloseFileMenu)
             | ShellEvent::Ed(EdEvent::FileOpenFailed { .. }) => self.apply_tree_listing(event, cx),
-            ShellEvent::Tree(TreeEvent::ShowMoreDir { .. })
-            | ShellEvent::Tree(TreeEvent::DecoSet { .. })
+            ShellEvent::Tree(TreeEvent::DecoSet { .. })
             | ShellEvent::Tree(TreeEvent::DecoInvalidate { .. })
             | ShellEvent::Cz(CzEvent::IndexStatus { .. })
             | ShellEvent::Tree(TreeEvent::SelectTreeNode { .. })
@@ -76,6 +76,7 @@ impl RootView {
             | ShellEvent::Tree(TreeEvent::TreeDrop { .. })
             | ShellEvent::Tree(TreeEvent::TreeCheckbox { .. })
             | ShellEvent::Ed(EdEvent::SetFileMode { .. })
+            | ShellEvent::Ed(EdEvent::PageAddress { .. })
             | ShellEvent::Ed(EdEvent::OpenFile { .. })
             | ShellEvent::Ed(EdEvent::OpenFileAt { .. })
             | ShellEvent::Ed(EdEvent::OpenTextLocation { .. })
@@ -203,12 +204,16 @@ impl RootView {
             | ShellEvent::Cz(CzEvent::GracefulQuit { .. })
             | ShellEvent::SetThemeChoice { .. }
             | ShellEvent::Cz(CzEvent::SetContributedTheme { .. })
+            | ShellEvent::Cz(CzEvent::ThemeRead { .. })
             | ShellEvent::RunCommand { .. }
             | ShellEvent::Cz(CzEvent::CheckForUpdates) => self.apply_extensions_updates(event, cx),
             ShellEvent::Term(TermEvent::TermWakeup)
             | ShellEvent::Term(TermEvent::TermInput { .. })
             | ShellEvent::Term(TermEvent::TermProfilesChanged)
             | ShellEvent::Term(TermEvent::TermEnsureShell)
+            | ShellEvent::Term(TermEvent::TermExited { .. })
+            | ShellEvent::Term(TermEvent::TermRestart)
+            | ShellEvent::Term(TermEvent::TermClipboard { .. })
             | ShellEvent::Term(TermEvent::TermTabScroll { .. })
             | ShellEvent::Term(TermEvent::TermSetDefaultShell { .. })
             | ShellEvent::Term(TermEvent::TermNew { .. })

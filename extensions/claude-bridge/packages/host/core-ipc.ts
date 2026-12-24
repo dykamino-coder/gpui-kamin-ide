@@ -20,7 +20,6 @@ import { ipcMain } from "@kaminide/host-compat"
 import { workspaceLocation } from "./workspace-location"
 import type { TabManager } from "./main/tab-manager"
 import type { ConfigStore } from "./main/config/store"
-import { enrichTreeWithTabs } from "./main/tree-enrichment"
 import type { HttpRequest as ServerFetchInit } from '@kamin/bridge-client/host'
 import { BridgeHttp } from '@kamin/bridge-client/host'
 import { spawnToast, closeToastsMatching, showTimedNotice } from "./main/notifications/toast-window"
@@ -174,13 +173,10 @@ export function registerCoreIpc(context: vscode.ExtensionContext, configStore: P
   })
 }
 
-/** Slimmed setup-connection-callbacks: tree enrichment, saved-session
+/** Slimmed setup-connection-callbacks: saved-session
  *  persistence, and elicitation/idle toasts. External-MCP-tool registration is
  *  deferred to a later phase. */
 export function wireConnectionCallbacks(tabManager: TabManager, configStore: ConfigStore): void {
-  tabManager.hooks.lastTree = null
-  tabManager.hooks.enrichTree = tree => enrichTreeWithTabs(tree, tabManager)
-
   tabManager.hooks.onSessionInfo = (tabId, effort, model) => {
     tabManager.updateTabSessionInfo(tabId, effort, model)
   }

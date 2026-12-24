@@ -85,7 +85,7 @@ export class TabManager {
     return label
   }
 
-  /** Invoked when a tab's cwd becomes active (tab created with cwd). */
+  /** Invoked for every tab created with a cwd. */
   onProjectOpened: ((cwd: string) => void) | null = null
   /** Invoked when a tab with a cwd is closed and no other tab references that cwd. */
   onProjectClosed: ((cwd: string) => void) | null = null
@@ -189,11 +189,7 @@ export class TabManager {
     }
     const tab = this.openTab(config, opts, tabId)
 
-    // Emit project-opened only when this cwd becomes newly referenced.
-    if (config.cwd) {
-      const otherRefs = [...this.tabs.values()].filter((t) => t.id !== tabId && t.config.cwd === config.cwd).length
-      if (otherRefs === 0) this.onProjectOpened?.(config.cwd)
-    }
+    if (config.cwd) this.onProjectOpened?.(config.cwd)
 
     // Sync user & project data to bridge before connecting (fire-and-forget).
     // Guard: the sync takes seconds — if the tab was closed meanwhile (user
@@ -274,7 +270,6 @@ export class TabManager {
     closeOwnedNotices(tabNoticeOwner(tabId))
     const closedCwd = tab.config.cwd
     this.tabs.delete(tabId)
-    if (!this.tabs.size) this.hooks.lastTree = null
     // If we closed the active tab, switch to another or null
     if (this.activeTabId === tabId) {
       const remaining = Array.from(this.tabs.keys())
@@ -482,11 +477,6 @@ export class TabManager {
     this.tabs.get(tabId)?.connection.resize(cols, rows)
   }
 
-  /** `view` has drawn the tab's console up to `mark` (null: it stopped drawing it). */
-  terminalDrawn(tabId: string, view: unknown, mark: unknown): void {
-    this.tabs.get(tabId)?.connection.terminalDrawn(view, mark)
-  }
-
   /** `view` draws no console any more (gone, hidden or refusing delivery). */
   forgetTerminalView(view: unknown): void {
     for (const tab of this.tabs.values()) tab.connection.terminalDrawn(view, null)
@@ -612,28 +602,12 @@ export class TabManager {
     }
     this.tabs.clear()
     this.activeTabId = null
-    this.hooks.lastTree = null
     closeSessionEndTransports()
   }
 
   /** Number of open tabs. */
   get size(): number {
     return this.tabs.size
-  }
-
-  /**
-   * Get mapping from server sessionId → tab info.
-   * Used to enrich session tree with tab metadata (label, folderName).
-   */
-  getSessionTabMap(): Map<string, TabInfo> {
-    const map = new Map<string, TabInfo>()
-    for (const tab of this.tabs.values()) {
-      const sessionId = tab.connection.getSessionId()
-      if (sessionId) {
-        map.set(sessionId, this.getTabInfo(tab))
-      }
-    }
-    return map
   }
 
   /** Get the first active connection (for sending commands to server) */

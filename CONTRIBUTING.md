@@ -359,7 +359,7 @@ Workflow `.github/workflows/pr-checks.yml` автоматически выпол
 Собрать установщик любой ветки для живой проверки: запустить этот workflow вручную
 на ветке с `installer=true`. Это тестовый artifact; кандидатом выпуска он не
 становится и живую приёмку не заменяет.
-В состав gate входят `root Node checks`, `Bridge server checks`,
+В состав gate входят `root Node checks`, `Bridge server checks`, `Bridge server tests`,
 `Bridge dashboard build`, `Bridge extension checks`, `Bridge webview checks`,
 `Bridge workspace runtime` (Ubuntu и Windows), `Bridge application imports`
 (запрет новых импортов между приложениями Bridge: связи тестов по коду

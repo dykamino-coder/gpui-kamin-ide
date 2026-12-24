@@ -18,7 +18,7 @@ export function receiveMcpFrame<C extends McpCall, O extends McpOutcome, D>(tab:
           calls: [...tab.calls]
             .filter(([, call]) => !call.taskOwner || call.taskOwner === tab.owner)
             .slice(0, 128)
-            .map(([id, call]) => ({ id, output: call.output?.last() ?? '' })),
+            .map(([id, call]) => ({ id, output: call.output?.last() ?? '', ...(tab.permissions.has(id) ? { waiting: true as const } : {}) })),
           shells: port.shells.snapshot(tab.owner),
         },
       })

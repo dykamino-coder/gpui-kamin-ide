@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { handleMcpCall, type McpCallCtx } from './mcp-call-ctx.test-support'
 import { PermissionManager } from '@kamin/bridge-host/main/mcp/permission-manager'
+import { commandSnapshot } from '@kamin/bridge-client/host/tab-command-events'
 
 const execute = vi.hoisted(() => vi.fn())
 vi.mock('@kamin/bridge-host/main/mcp/executor', () => ({ executeTool: execute }))
@@ -49,4 +50,35 @@ it('a call no one was asked about reports no wait', async () => {
   const { ctx, delivered } = context('bypassPermissions')
   await handleMcpCall(ctx, { requestId: 'free', toolName: 'Bash', input: { command: 'echo hi' } })
   expect(delivered[0].result).toEqual(result)
+})
+
+it('the running-commands report names the call as waiting only while its card is open', async () => {
+  let finish = (_: unknown) => {}
+  execute.mockReturnValue(new Promise(resolve => { finish = resolve }))
+  const { ctx, pendingPermissions } = context('default')
+  const reports: unknown[] = []
+  Object.assign(ctx, { commandsChanged: () => queueMicrotask(() =>
+    reports.push(commandSnapshot(ctx.pendingMcpCalls, undefined, [], pendingPermissions).calls)) })
+  const call = handleMcpCall(ctx, { requestId: 'asked', toolName: 'Bash', input: { command: 'echo hi' } })
+  await vi.waitFor(() => expect(reports.at(-1)).toEqual([{ id: 'asked', output: '', waiting: true }]))
+  pendingPermissions.get('asked')!('allow_once')
+  await vi.waitFor(() => expect(execute).toHaveBeenCalled())
+  expect(reports.at(-1)).toEqual([{ id: 'asked', output: '' }])
+  finish({ content: [] })
+  await call
+  expect(reports.at(-1)).toEqual([])
+})
+it('a background task allowed after its first deadline still has its whole time to run', async () => {
+  vi.useFakeTimers({ toFake: ['performance'] })
+  execute.mockResolvedValue({ content: [] })
+  const { ctx, pendingPermissions } = context('default')
+  const taskDeadlineMs = Date.now() + 30 * 60_000
+  const call = handleMcpCall(ctx, { requestId: 'task', toolName: 'Bash', input: { command: 'make' }, taskOwner: 'owner', taskDeadlineMs })
+  await vi.waitFor(() => expect(pendingPermissions.has('task')).toBe(true))
+  vi.advanceTimersByTime(60 * 60_000)
+  pendingPermissions.get('task')!('allow_once')
+  await call
+  const given = execute.mock.calls[0]!.find((arg: any) => arg?.taskDeadlineMs !== undefined).taskDeadlineMs
+  expect(given).toBeGreaterThanOrEqual(taskDeadlineMs + 60 * 60_000)
+  expect(given).toBeLessThan(taskDeadlineMs + 60 * 60_000 + 500)
 })

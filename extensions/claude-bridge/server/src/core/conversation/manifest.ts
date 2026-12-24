@@ -116,6 +116,26 @@ export function manifestPath(dir: string): string {
   return path.join(dir, MANIFEST_FILE)
 }
 
+/** A start would treat the chat as Claude's own and rewrite its shared log. */
+export class UnreadableManifestError extends Error {
+  constructor() {
+    super(
+      "The chat's list of engines (conversation.json) could not be read. The chat was not opened, to keep its history whole.",
+    )
+  }
+}
+
+/** A manifest is there, whether or not it can be read. */
+export function hasManifest(dir: string): boolean {
+  return fs.existsSync(manifestPath(dir))
+}
+
+/** Whether `dir` (a settings directory or its project folder) is that of a chat
+ *  of several engines: Bridge names it after the chat (planSwitch), while any
+ *  other chat's directory is named before its engine chooses the chat's id. */
+export function isConversationDir(dir: string, id: string): boolean {
+  return dir.endsWith(id) || hasManifest(dir)
+}
 /** The manifest's structure, segments' engines not yet read. */
 function readManifestFile(dir: string): ConversationManifest | null {
   try {

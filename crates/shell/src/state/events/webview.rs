@@ -88,7 +88,7 @@ impl RootView {
     /// (`cef_app.h`): веб-панели возвращает только новый процесс. Несохранённые
     /// правки редактора штатный выход не спасает — тогда решает пользователь.
     fn restart_for_web(&mut self, manual: bool, cx: &mut Context<Self>) {
-        let unsaved = self.ed.editor_tabs.iter().any(|t| t.dirty);
+        let unsaved = !self.unsaved_files().is_empty();
         let message = match crate::web::recovery(unsaved, manual) {
             crate::web::Recovery::Wait => None,
             crate::web::Recovery::AskUser if manual => {

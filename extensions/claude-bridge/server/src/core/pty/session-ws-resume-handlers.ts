@@ -18,6 +18,7 @@ import { sendConfigurationError } from './session-error'
 import { INPUT_BUDGET } from './session-input-budget'
 import { mcpTasks } from './mcp-tasks'
 import { findSessionByConversation, followCompactLinks } from './session-manager'
+import { UnreadableManifestError } from '../conversation/manifest'
 import { ConversationAlreadyOwnedError } from './session-conversation-owner'
 import { ResumeNotFoundError } from './session-resume-not-found'
 import { sendAgentPreferences } from './session-ws-agent'
@@ -181,9 +182,6 @@ export async function handleSessionResume(ctx: SocketContext, msg: SocketMessage
         })
       }
 
-      // Send initial tree to this client
-      ctx.broadcastTree(resolved.tokenId)
-
       // Fire BridgeReconnect bridge-emit event — the client just
       // re-attached to (or first-attached to) this resumed session.
       void import('../hooks/bridge-emitter')
@@ -214,8 +212,9 @@ export async function handleSessionResume(ctx: SocketContext, msg: SocketMessage
         sendFrameNow(ctx.ws, { type: 'session:resume-not-found' })
         return
       }
-      if (err instanceof EngineDisabledError) {
-        resumeEnd = 'engine_disabled'
+      // Opening again would end the same way: the client shows why and waits.
+      if (err instanceof EngineDisabledError || err instanceof UnreadableManifestError) {
+        resumeEnd = err instanceof EngineDisabledError ? 'engine_disabled' : 'failed'
         ctx.sendError(ctx.ws, err.message, undefined, undefined, false)
         return
       }

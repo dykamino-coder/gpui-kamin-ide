@@ -11,7 +11,7 @@ import { resendCompaction } from './compaction-progress'
 import { resendConversationCost } from './conversation-cost-publisher'
 import { pendingMcpCalls, resendUndeliveredMcpCalls } from './session-mcp-call'
 import { resendClientElicitationAnswers } from './client-elicitation'
-import { answerAbandonedCalls } from './mcp-call-report'
+import { answerAbandonedCalls, holdForPerson } from './mcp-call-report'
 import { abandonedRunReason } from './mcp-task-cancel'
 
 /** Restore outstanding state after the session has acquired its new socket. */
@@ -35,6 +35,7 @@ export function replayReattachedSession(session: PtySession): void {
       message: pe.message,
       requestedSchema: pe.requestedSchema,
       ...(pe.permission ? { permission: pe.permission } : {}),
+      askedAt: pe.createdAt,
     })
   }
   // What the server still holds: the client closes any other card of this session.
@@ -44,6 +45,7 @@ export function replayReattachedSession(session: PtySession): void {
     elicitations: [...session.pendingElicitations.keys()],
     mcpCalls,
   })
+  holdForPerson(session) // until this client reports its open cards
   resendUndeliveredMcpCalls(session)
   // Which of the delivered calls this client still runs: a relaunched one reports none and names its process.
   if (mcpCalls.length) sendToClient(session.ws, { type: 'commands:request' })
@@ -55,5 +57,5 @@ export function replayReattachedSession(session: PtySession): void {
  *  answered with the reason first, and it ends once those answers reached the CLI. */
 export function endAbandonedSession(session: PtySession, graceMs: number, end: () => void): void {
   void settleAbandonedTasks(session, graceMs)
-  answerAbandonedCalls(session, abandonedRunReason(graceMs), end)
+  answerAbandonedCalls(session, (asked) => abandonedRunReason(graceMs, asked), end)
 }

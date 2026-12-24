@@ -73,7 +73,7 @@ export async function advanceInput($, delivery, state) {
           state.inputEvents.push({
             id,
             state: 'waiting',
-            reason: input.refusal === 'dialog' ? 'dialog' : state.turnId === null ? 'command' : 'turn',
+            reason: observed,
             sequence: delivery.sequence,
           })
           job.waitingAt = now

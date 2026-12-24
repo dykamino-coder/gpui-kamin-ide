@@ -6,6 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { LspDocuments } from './plugin-lsp-documents'
+import { stopPeer } from './lib/stop-peer'
 import { lspCommandExists } from './plugin-lsp-command'
 import { isInside, type PluginLspConfig } from './plugin-lsp-config'
 
@@ -60,7 +61,7 @@ export class LspProcess {
       this.child = null
       this.stopping = true
       this.resetSession()
-      try { child?.kill('SIGTERM') } catch {}
+      if (child) stopPeer(child)
       throw err
     } finally {
       this.startPromise = null
@@ -73,7 +74,7 @@ export class LspProcess {
       throw new Error(`LSP ${this.config.id} uses socket transport, which requires an external socket adapter and is not supported by the Kamin bridge host`)
     }
     if (this.child) {
-      try { this.child.kill('SIGTERM') } catch {}
+      stopPeer(this.child)
       this.child = null
     }
     const dataDir = path.join(os.homedir(), '.claude', 'plugins', 'data', this.config.pluginId.replace(/[^a-zA-Z0-9\-_]/g, '-'))
@@ -171,7 +172,7 @@ export class LspProcess {
       const child = this.child
       this.child = null
       this.requests.failAll(protocolError)
-      try { child?.kill('SIGTERM') } catch {}
+      if (child) stopPeer(child)
     }
   }
 
@@ -218,7 +219,7 @@ export class LspProcess {
     try { if (initialized) await this.requests.send('shutdown', null, this.config.shutdownTimeout) } catch { /* force below */ }
     try { this.notify('exit', null) } catch {}
     this.child = null
-    try { child.kill('SIGTERM') } catch {}
+    stopPeer(child)
     this.requests.failAll(new Error(`LSP ${this.config.id} stopped`))
   }
 }

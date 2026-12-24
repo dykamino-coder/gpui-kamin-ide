@@ -1,13 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import http from 'node:http'
 import fs from 'node:fs'
-import {
-  CLI_MOD_VERSION,
-  CliModTransport,
-  POLL_HOLD_MS,
-  createCliModTransport,
-  resetCliVersionProbes,
-} from './cli-mod-transport'
+import { CLI_MOD_VERSION, CliModTransport, POLL_HOLD_MS } from './cli-mod-transport'
+import { createCliModTransport } from './cli-mod-start'
+import { resetCliVersionProbes } from './cli-version-probe'
 import type { CliHandlerConditions } from '../hooks/cli-handler-conditions'
 const transports: CliModTransport[] = []
 const versionProbe = vi.hoisted(() => vi.fn())

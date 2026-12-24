@@ -7,9 +7,15 @@ import { SOCKET_OPEN } from '../transport/socket.js'
 import type { HistoryRange } from '../session/history-range.js'
 import { cacheReorderIfNeeded } from '../session/jsonl-cache-order.js'
 import { recentToolUsage } from '../session/recent-tool-usage.js'
-export interface HistoryTodos { historyChanged(reset?: boolean): void; restoreMirror(records: any[]): void }
+export interface HistoryTodos {
+  historyChanged(reset?: boolean): void
+  restoreMirror(records: any[]): void
+  /** Older records are about to go: keep what was read from them. */
+  settle?(): void
+}
 export interface HistorySocket { readyState: number; pause(): void; resume(): void }
 import { MIRROR_PAINT_RECORDS, ensureMirror, getMirrorCursor, loadOlderPage, memoryReaches, readMirrorTail, replayFromMirror } from './chat-history-mirror.js'
+import { keepWithinLimits, recordsAdded, recordsCleared, toolUsageHistory } from './chat-history-memory.js'
 import { getViewSnapshot, replayJsonlToRenderer } from './chat-history-replay.js'
 import { ChatReplayWindow, REPLAY_TAIL_MAX } from '../session/chat-replay-window.js'
 import { EntryKeyIndex } from '../session/entry-key-index.js'
@@ -22,7 +28,7 @@ import type { TabPort } from '../session/tab-ports.js'
 import { TranscriptDownload, type DownloadResult } from './transcript-download.js'
 import { TranscriptMirror } from './transcript-mirror.js'
 import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
-import type { SessionUsage, TreeNode } from '@kamin/bridge-contracts/types'
+import type { SessionUsage } from '@kamin/bridge-contracts/types'
 import type { ConversationCostTotals } from '@kamin/bridge-contracts/conversation-cost'
 
 export interface HistoryHost {
@@ -36,7 +42,6 @@ export interface HistoryHost {
   socket(): HistorySocket | null
   todos(): HistoryTodos
   sendRaw(msg: ClientMessage): void
-  currentTree(): TreeNode[] | null
   replayHandoff(): void
 }
 export class ChatHistoryStore {
@@ -59,6 +64,9 @@ export class ChatHistoryStore {
   readonly jsonlKeys = new EntryKeyIndex()
   readonly chatWindow = new ChatReplayWindow()
   toolOrder?: number[] | null | undefined
+  trimmed = false // older records left memory
+  replaying = false // history is arriving; the disk copy gets it at the end
+  shrinking?: number | undefined // the size a trim under way leaves
   cachedJsonlStatus: any = null
   lastSegmentIndex: CachedSegmentIndex | null = null
   readonly streams = new LiveStreamCache()
@@ -121,6 +129,7 @@ export class ChatHistoryStore {
     this.todos.historyChanged(true)
     this.toolOrder = undefined
     this.cachedJsonlEntries = []
+    recordsCleared(this)
     this.cachedSubagentEntries.clear()
     this.cachedJsonlStatus = null
     this.streams.clearText()
@@ -130,6 +139,8 @@ export class ChatHistoryStore {
     if (this.toolOrder === undefined) this.toolOrder = cacheReorderIfNeeded(this.cachedJsonlEntries) ?? null
     return recentToolUsage(this.cachedJsonlEntries, toolName, max, this.toolOrder)
   }
+
+  async toolUsageHistory(toolName: string, max = 60): Promise<unknown[]> { return toolUsageHistory.call(this, toolName, max) }
 
   resendUsage(to?: (channel: string, ...args: unknown[]) => void): void {
     try {
@@ -190,6 +201,7 @@ export class ChatHistoryStore {
   }
 
   pushJsonlCache(entries: any[], replay?: boolean): void {
+    if (replay) this.replaying = true
     const added = this.jsonlKeys.appendNew(this.cachedJsonlEntries, entries)
     if (added.length) {
       this.chatWindow.append(added)
@@ -200,6 +212,14 @@ export class ChatHistoryStore {
     // here would lose earlier rows on restart. replayComplete uses rewriteInOrder.
     if (!replay && this.mirrorHead)
       void this.mirror?.append(entries as { _pos?: number; uuid?: string }[], this.mirrorHead)
+    if (added.length) recordsAdded(this, added)
+  }
+
+  setStatus(status: { replayComplete?: boolean }): void {
+    this.cachedJsonlStatus = status
+    if (!status.replayComplete) return
+    this.replaying = false
+    keepWithinLimits(this)
   }
 
   setSegmentIndex(index: CachedSegmentIndex | null): void {

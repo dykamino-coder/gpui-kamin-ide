@@ -10,6 +10,7 @@ import { readVersion } from '../../../bounded-file'
 import { commitFileChange } from './file-mutation'
 import { errorResult, textResult, type McpResult, MAX_READ_BYTES, isBlockedDevicePath } from './fs-shared'
 import { decodeText } from './text-codec'
+import { renderNotebook, withinLimit, type Notebook, type NotebookCell } from './notebook-render'
 
 async function notebookStat(file: string) {
   const stat = await fsp.stat(file)
@@ -62,26 +63,11 @@ function failure(err: unknown, file: string): McpResult {
   return errorResult(err instanceof SyntaxError ? 'Failed to parse notebook JSON: ' + msg : msg)
 }
 
-interface NotebookCell {
-  cell_type: string
-  source: string | string[]
-  metadata?: Record<string, unknown>
-  outputs?: unknown[]
-  execution_count?: number | null
-  id?: string
-}
-
-interface Notebook {
-  nbformat: number
-  nbformat_minor: number
-  metadata: Record<string, unknown>
-  cells: NotebookCell[]
-}
-
 /**
- * NotebookRead — Read and render a Jupyter notebook's cells with outputs.
+ * NotebookRead — a Jupyter notebook's cells with their outputs, images included.
  */
-export async function notebookRead(input: Record<string, unknown>, signal?: AbortSignal): Promise<McpResult> {
+export async function notebookRead(input: Record<string, unknown>, context?: ToolCallContext): Promise<McpResult> {
+  const signal = context?.signal
   const notebookPath = input.notebook_path as string || input.file_path as string
   if (!notebookPath) return errorResult('notebook_path is required')
 
@@ -89,64 +75,21 @@ export async function notebookRead(input: Record<string, unknown>, signal?: Abor
     signal?.throwIfAborted()
     const stat = await notebookStat(notebookPath)
     signal?.throwIfAborted()
-    const text = await readNotebookCached(notebookPath, stat, async () => {
+    const rendered = await readNotebookCached(notebookPath, stat, async () => {
       // Other callers may still need the same read after this caller cancels.
       const handle = await fsp.open(notebookPath, 'r')
       try {
         const { notebook } = await parseNotebook(handle, stat)
-        return renderNotebook(notebookPath, notebook)
+        return JSON.stringify(renderNotebook(notebookPath, notebook))
       } finally {
         await handle.close()
       }
     })
     signal?.throwIfAborted()
-    return textResult(text)
+    return { content: withinLimit(JSON.parse(rendered) as McpResult['content'], context?.resultByteLimit) }
   } catch (err) {
     return failure(err, notebookPath)
   }
-}
-
-function renderNotebook(notebookPath: string, notebook: Notebook): string {
-  const lines: string[] = []
-  lines.push(`Notebook: ${notebookPath}`)
-  lines.push(`Format: ${notebook.nbformat}.${notebook.nbformat_minor}`)
-  lines.push(`Cells: ${notebook.cells.length}`)
-  lines.push('')
-
-  for (let i = 0; i < notebook.cells.length; i++) {
-    const cell = notebook.cells[i]!
-    const source = Array.isArray(cell.source) ? cell.source.join('') : cell.source
-    const execStr = cell.execution_count != null ? ` [${cell.execution_count}]` : ''
-
-    const id = cell.id ? ' id=' + cell.id : ''
-    lines.push(`--- Cell ${i} (${cell.cell_type})${execStr}${id} ---`)
-    lines.push(source)
-
-    // Render outputs for code cells
-    if (cell.cell_type === 'code' && cell.outputs && Array.isArray(cell.outputs)) {
-      for (const output of cell.outputs) {
-        const out = output as Record<string, unknown>
-        if (out.output_type === 'stream') {
-          const text = Array.isArray(out.text) ? (out.text as string[]).join('') : out.text as string
-          lines.push(`[Output: ${out.name || 'stdout'}]`)
-          lines.push(text)
-        } else if (out.output_type === 'execute_result' || out.output_type === 'display_data') {
-          const data = out.data as Record<string, unknown> | undefined
-          if (data?.['text/plain']) {
-            const text = Array.isArray(data['text/plain']) ? (data['text/plain'] as string[]).join('') : data['text/plain'] as string
-            lines.push('[Output]')
-            lines.push(text)
-          }
-        } else if (out.output_type === 'error') {
-          lines.push(`[Error: ${out.ename}] ${out.evalue}`)
-        }
-      }
-    }
-
-    lines.push('')
-  }
-
-  return lines.join('\n')
 }
 
 export async function notebookEdit(input: Record<string, unknown>, context?: ToolCallContext): Promise<McpResult> {

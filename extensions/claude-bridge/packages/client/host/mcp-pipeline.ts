@@ -153,7 +153,8 @@ export async function handleMcpCall<D extends string>(
       cwd: ctx.workingDirectory?.(),
       signal: controller.signal,
       resultByteLimit: msg.executorId && msg.taskOwner ? DURABLE_RESULT_BYTES : MCP_RESULT_LIMITS.frameBytes,
-      taskDeadlineMs: msg.taskOwner ? msg.taskDeadlineMs : undefined,
+      // The server moves the deadline by the time the card was open; so does this copy of it.
+      taskDeadlineMs: msg.taskOwner && msg.taskDeadlineMs !== undefined ? msg.taskDeadlineMs + Math.round(waitedMs) : undefined,
       shellOwner: ctx.commandOwner?.(),
       serverSkillCatalog: msg.serverSkillCatalog === true,
       onProgress: msg.progress && !msg.taskOwner ? progressReporter(ctx, msg.requestId, call) : undefined,

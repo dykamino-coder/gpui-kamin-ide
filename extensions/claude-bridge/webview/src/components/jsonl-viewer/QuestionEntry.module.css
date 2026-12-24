@@ -1,0 +1,69 @@
+.head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.head:hover {
+  background: var(--bg-surface-hover);
+}
+
+.head:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: -2px;
+}
+
+.mark {
+  flex-shrink: 0;
+  margin-top: 4px;
+  color: var(--accent-purple);
+  font-size: var(--fs-sm);
+}
+
+.text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.question,
+.answer,
+.unanswered {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.answer {
+  color: var(--text-secondary);
+}
+
+.unanswered {
+  color: var(--text-muted);
+}
+
+.arrow {
+  flex-shrink: 0;
+  margin-top: 5px;
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  transition: transform 0.15s;
+}
+
+.head[aria-expanded='true'] .arrow {
+  transform: rotate(90deg);
+}
+
+.body {
+  padding: 4px 10px 8px 30px;
+}

@@ -3,6 +3,7 @@ import type { JsonlEntryData, ContentBlock } from '../../types/jsonl'
 import { stripMcpPrefix } from '../../lib/mcp-tool-name'
 import { assistantBlockDraws } from './entry-draws'
 import { contentWithThinkingDuration } from './thinking-duration'
+import { hasReaderTool } from './reader-tools'
 import { stableBurst, stableCopy, stablePair } from './stable-copies'
 
 /** JsonlEntry's rendering branches; unknown CLI telemetry draws no row. */
@@ -212,11 +213,7 @@ const splitProseFromTools = stableCopy((e): { prose: JsonlEntryData; tools: Json
 })
 
 export function groupConsecutiveToolCalls(entries: JsonlEntryData[]): JsonlEntryData[] {
-  // Wrap a tool burst around even a single tool call so the user always
-  // gets the consistent burst chrome (header + collapsible body) instead
-  // of a bare assistant entry whenever the model fires one tool. Was
-  // previously gated at ≥2 to keep one-shot Read/Bash entries minimal,
-  // but inconsistency hurt UX more than the saved vertical space.
+  // Even a single tool call gets the burst chrome (header + collapsible body).
   const MIN_GROUP = 1
   const out: JsonlEntryData[] = []
   let i = 0
@@ -248,7 +245,9 @@ export function groupConsecutiveToolCalls(entries: JsonlEntryData[]): JsonlEntry
         // Anything that would render a visible bubble (real user message,
         // visible assistant text) ends the burst so it renders standalone.
         if (n.type === 'user' && isToolResultEntry(n)) { groupEntries.push(n); j++; continue }
-        if (isToolOnlyAssistantEntry(n) && !hasWidgetTool(n)) { groupEntries.push(n); j++; continue }
+        // A question or a plan has its own row, so the calls around it fold as steps.
+        if (hasReaderTool(head) || hasReaderTool(n)) break
+        if (isToolOnlyAssistantEntry(n)) { groupEntries.push(n); j++; continue }
         // Bookkeeping rows render nothing, so they must not split a tool burst.
         // Match visibility's fallback for new CLI telemetry (api-request*,
         // tools-used, etc.). Invisible rows cannot form a visual burst boundary.

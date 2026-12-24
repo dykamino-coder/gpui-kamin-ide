@@ -18,6 +18,7 @@ export const EVENT = {
   onLogsCleared: 'logs:cleared',
   onConnectionStateChange: 'connection-state-changed',
   onOutput: 'pty-output',
+  onOutputMissed: 'pty-missed',
   onExit: 'pty-exit',
   onPermissionRequest: 'permission-request',
   onPermissionResolved: 'permission-resolved',
@@ -45,7 +46,6 @@ export const EVENT = {
   onQuestionUndelivered: 'question-undelivered',
   // The open folder changed under a window-scoped page (it was kept, not reloaded).
   onWorkspaceFolderChanged: 'workspace:folder-changed',
-  onTreeUpdate: 'tree-update',
   onAgentSpawned: 'agent-spawned',
   onMcpLoading: 'mcp:loading',
   onMcpReady: 'mcp:ready',

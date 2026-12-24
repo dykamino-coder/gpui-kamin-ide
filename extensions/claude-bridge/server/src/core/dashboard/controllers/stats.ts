@@ -1,23 +1,14 @@
 // ============================================================================
-// Dashboard stats & request log endpoints — powered by OTel telemetry store
+// Dashboard stats & request history endpoints
 // ============================================================================
 
 import type { Context, Hono } from 'hono'
 import fsp from 'node:fs/promises'
 import { issueJsonlDownload, jsonlAttachment, jsonlExportCaller, JsonlExportBusy } from '../jsonl-download'
 import path from 'path'
-import {
-  getTokenUsageSummary,
-  getCostSummary,
-  getMetricsSummary,
-  queryEvents,
-  getEventById,
-  deleteEventById,
-  clearOtelDataForUser,
-} from '../../telemetry/store'
-import { parseDeleteFilter, parseListQuery, toRequestLogEntry } from './request-log'
+import { parseDeleteFilter } from './request-log'
 import { getUserTimeSeries } from '../../stats/database/aggregates'
-import { clearAll, deleteRequestsByFilter } from '../../stats/database/crud'
+import { clearAll, clearTelemetryForUser, deleteRequestsByFilter } from '../../stats/database/crud'
 import { getAllSessions } from '../../pty/session-manager'
 import { apiUserName, denyApiToken, denyForeignUser, denyForeignSubject } from '../authz'
 import { nullableEngineClause, parseEngineFilter } from '../../stats/engine-filter'
@@ -26,7 +17,8 @@ import { clearRevisionCaches, createRevisionCache } from '../../stats/database/r
 import { cardWindow, cardZone, zoneOffset } from '../../stats/database/stats-window'
 import type { CardData } from '../../stats/database/cards-overview'
 import { warnLog } from '../../logging'
-import { forgetDigest } from '../../engine/transcript-digest'
+import { registerSessionDeleteRoute } from './session-delete'
+import { userUsage } from './user-usage'
 
 /** Resolve the owning user_name for a sessionId (session_tokens is the
  *  authoritative owner map). Returns undefined if unknown. */
@@ -76,15 +68,11 @@ async function rollupBuilding() {
 }
 
 export function registerStatsRoutes(api: Hono): void {
-  // GET /api/dashboard/stats -- OTel-based statistics. Admin-only: returns every
+  // GET /api/dashboard/stats -- usage from the stats rollup. Admin-only: returns every
   // user's session cwd (absolute paths) + per-user token/model breakdown.
   api.get('/api/dashboard/stats', async (c) => {
     const denied = denyApiToken(c)
     if (denied) return denied
-    const tokenUsage = await getTokenUsageSummary()
-    const cost = await getCostSummary()
-    const metrics = await getMetricsSummary()
-
     // Build session summary from PTY session manager
     const ptySessions = getAllSessions()
     const sessions = ptySessions.map((s) => ({
@@ -98,97 +86,33 @@ export function registerStatsRoutes(api: Hono): void {
       inputCount: s.inputCount,
     }))
 
-    // Build per-user token maps in the shape the frontend expects
-    const userTokens: Record<string, { input: number; output: number }> = {}
-    const userModelTokens: Record<
-      string,
-      Record<
-        string,
-        {
-          input: number
-          output: number
-          cacheRead: number
-          cacheWrite: number
-        }
-      >
-    > = {}
-
-    for (const [user, entry] of Object.entries(tokenUsage.byUser)) {
-      userTokens[user] = {
-        input: entry.input + entry.cacheRead + entry.cacheCreation,
-        output: entry.output,
-      }
-    }
-
-    // Build per-user per-model tokens from cost summary + token usage
-    for (const [model, entry] of Object.entries(tokenUsage.byModel)) {
-      // Associate model tokens with each user that has usage
-      for (const [user] of Object.entries(tokenUsage.byUser)) {
-        if (!userModelTokens[user]) userModelTokens[user] = {}
-        userModelTokens[user]![model] = {
-          input: entry.input,
-          output: entry.output,
-          cacheRead: entry.cacheRead,
-          cacheWrite: entry.cacheCreation,
-        }
-      }
-    }
-
-    // Build per-user request counts from metrics
-    const userRequests: Record<string, number> = {}
-    for (const [user] of Object.entries(tokenUsage.byUser)) {
-      userRequests[user] = 1 // at least 1 request if they have token usage
-    }
+    const { getDb } = await import('../../stats/database/lifecycle')
+    const { errors, ...usage } = await userUsage(await getDb())
 
     return c.json({
       // Base Stats fields
-      requests: metrics.totalEvents,
-      errors: 0,
+      requests: Object.values(usage.userRequests).reduce((sum, n) => sum + n, 0),
+      errors,
       webSearches: 0,
       startedAt: new Date().toISOString(),
       lastRequestAt: null,
       lastResponse: null,
 
       // ExtendedStats fields
-      userRequests,
-      userTokens,
-      userModelTokens,
+      ...usage,
       requestLog: [],
       lastRequestTimes: {},
 
-      // OTel-specific data
-      tokenUsage,
-      cost,
-      metrics,
       sessions,
     })
   })
 
-  // GET /api/dashboard/requests -- recent OTel events
-  api.get('/api/dashboard/requests', async (c) => {
-    const denied = denyApiToken(c)
-    if (denied) return denied
-    // Смещение и фильтры раньше молча игнорировались, и запрошенная страница
-    // подменялась первой. Непосильный для набора OTel фильтр теперь отвергается
-    // с причиной, а не исполняется наполовину (INC-2026-0016).
-    const parsed = parseListQuery({
-      limit: c.req.query('limit'),
-      offset: c.req.query('offset'),
-      userName: c.req.query('userName'),
-      status: c.req.query('status'),
-      endpoint: c.req.query('endpoint'),
-    })
-    if (!parsed.ok) return c.json({ error: parsed.error }, 400)
-    const events = await queryEvents(parsed.value)
-    return c.json(events.map(toRequestLogEntry))
-  })
-
-  // DELETE /api/dashboard/requests -- clear ALL history (requests + OTel) for
+  // DELETE /api/dashboard/requests -- clear ALL history (requests + stored telemetry) for
   // every user. Admin-only destructive op.
   api.delete('/api/dashboard/requests', async (c) => {
     const denied = denyApiToken(c)
     if (denied) return denied
-    // One transaction over requests + OTel: all cleared or none.
+    // One transaction over every history table: all cleared or none.
     await clearAll()
     return c.json({ ok: true })
   })
@@ -198,7 +122,7 @@ export function registerStatsRoutes(api: Hono): void {
   api.delete('/api/dashboard/requests/filter', async (c) => {
     // Здесь и была потеря данных: фильтр «пользователь + ошибки» сужал только
     // устаревшую таблицу, а затем стирал ВСЕ события и метрики пользователя.
-    // Набор OTel статус отдельным полем не хранит, поэтому такой фильтр
+    // Записи телеметрии статус отдельным полем не хранят, поэтому такой фильтр
     // отвергается — молча проигнорированный фильтр в запросе на УДАЛЕНИЕ и
     // есть потеря данных (INC-2026-0016).
     const parsed = parseDeleteFilter({
@@ -211,36 +135,9 @@ export function registerStatsRoutes(api: Hono): void {
     const denied = denyForeignUser(c, userName)
     if (denied) return denied
     const legacy = await deleteRequestsByFilter({ userName })
-    const otel = await clearOtelDataForUser(userName)
+    const telemetry = await clearTelemetryForUser(userName)
     // Счёт описывает то, что действительно удалено, по каждому набору.
-    return c.json({ ok: true, deleted: legacy + otel.events, events: otel.events, metrics: otel.metrics, legacy })
-  })
-
-  // GET /api/dashboard/requests/:id -- single event detail
-  api.get('/api/dashboard/requests/:id', async (c) => {
-    const denied = denyApiToken(c)
-    if (denied) return denied
-    const idParam = c.req.param('id')
-    const numericId = parseInt(idParam, 10)
-    if (isNaN(numericId)) return c.json({ error: 'Invalid ID' }, 400)
-
-    const event = await getEventById(numericId)
-    if (!event) return c.json({ error: 'Request not found' }, 404)
-
-    return c.json(toRequestLogEntry(event))
-  })
-
-  // DELETE /api/dashboard/requests/:id -- delete a single request
-  api.delete('/api/dashboard/requests/:id', async (c) => {
-    const denied = denyApiToken(c)
-    if (denied) return denied // was unguarded: cross-user row delete
-    // Удаляем из ТОГО ЖЕ набора, который отдаёт подробность выше. Раньше
-    // удаление ходило в устаревшую таблицу `requests`, и один идентификатор
-    // обозначал в двух API разные записи: GET отвечал 200, DELETE — 404.
-    const numericId = parseInt(c.req.param('id'), 10)
-    if (isNaN(numericId)) return c.json({ error: 'Invalid ID' }, 400)
-    const ok = await deleteEventById(numericId)
-    return ok ? c.json({ ok: true }) : c.json({ error: 'Not found' }, 404)
+    return c.json({ ok: true, deleted: legacy + telemetry.events, ...telemetry, legacy })
   })
 
   // GET /api/dashboard/stats/timeseries -- user usage over time
@@ -486,59 +383,7 @@ export function registerStatsRoutes(api: Hono): void {
     return c.json({ url })
   })
 
-  // ── DELETE /api/dashboard/sessions/:sessionId?rmFile=1
-  //    Soft-delete the session (drops it from Stats grid, sessions list,
-  //    and Sessions counter without losing jsonl_events history). With
-  //    `?rmFile=1` also unlinks the underlying JSONL file from disk.
-  api.delete('/api/dashboard/sessions/:sessionId', async (c) => {
-    const sessionId = c.req.param('sessionId')
-    const denied = denyForeignUser(c, await sessionOwner(sessionId))
-    if (denied) return denied
-    const { getDb } = await import('../../stats/database/lifecycle')
-    const fs = await import('fs')
-    const db = await getDb()
-    const rmFile = c.req.query('rmFile') === '1'
-
-    // DuckDB run() doesn't return row counts — count first to detect
-    // whether the soft-delete actually flipped anything.
-    const beforeRow = (
-      await db.runAndReadAll(`SELECT COUNT(*) AS n FROM session_tokens WHERE session_id = ? AND deleted = 0`, [
-        sessionId,
-      ])
-    ).getRowObjects()[0] as { n: bigint | number } | undefined
-    const matched = Number(beforeRow?.n ?? 0)
-    if (matched > 0) {
-      const { writeSessionToken } = await import('../../stats/database/session-owners')
-      // The sweeper may be healing this very row — one writer at a time (write-lock.ts).
-      await writeSessionToken(db, sessionId, () =>
-        db.run(`UPDATE session_tokens SET deleted = 1 WHERE session_id = ?`, [sessionId]),
-      )
-      // The rollup carries the live owner: refresh this session at every level now.
-      const { markRollupSessionsDirty, drainRollup } = await import('../../stats/database/rollup')
-      await markRollupSessionsDirty(db, [sessionId])
-      await drainRollup()
-    }
-
-    let fileRemoved = false
-    if (rmFile) {
-      const row = (
-        await db.runAndReadAll(
-          `SELECT file_path FROM jsonl_offsets WHERE file_path LIKE '%/' || ? || '.jsonl' LIMIT 1`,
-          [sessionId],
-        )
-      ).getRowObjects()[0] as { file_path: string } | undefined
-      if (row?.file_path && fs.existsSync(row.file_path)) {
-        try {
-          fs.unlinkSync(row.file_path)
-          forgetDigest(row.file_path)
-          fileRemoved = true
-        } catch (error) {
-          warnLog('dashboard JSONL removal failed', { error: String(error) })
-        }
-      }
-    }
-    return c.json({ ok: true, softDeleted: matched > 0, fileRemoved })
-  })
+  registerSessionDeleteRoute(api)
 
   // ── GET /api/dashboard/errors/count — total + last 24h count
   api.get('/api/dashboard/errors/count', async (c) => {

@@ -5,8 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createConditionsPlugin } from './cli-mod-plugin'
-import { probeCliVersion } from './cli-version-probe'
-export { probeCliVersion, resetCliVersionProbes, CLI_VERSION_PROBE_TTL_MS } from './cli-version-probe'
+import { CompactionWindow } from '../proxy/compaction-window'
 import type { CliHandlerConditions } from '../hooks/cli-handler-conditions'
 import { CLI_MOD_VERSION } from '../../cli-mod/hooks/version.js'
 import { CLI_MOD_ROUTES, readModuleRequest } from '../../cli-mod/hooks/protocol.js'
@@ -16,14 +15,14 @@ const { clearTimeout, setTimeout } = registeredTimers('core.pty.cli-mod-transpor
 import { promptCommand, settleAcks, type Command, type Pending } from './cli-mod-command'
 export { CLI_MOD_PLUGIN } from './cli-mod-plugin'
 export { CLI_MOD_VERSION }
-/** How long an idle /poll is held open. Below the 3 s lease, so a module that
- * stops polling still expires on time. */
+/** An idle /poll is held for less than the 3 s lease: a module that stops polling expires on time. */
 export const POLL_HOLD_MS = 2000
 /** What the CLI's composer does now; `command`: a local command such as /compact runs without a turn;
  * `compacting`: the turn compacts its conversation first. */
 const INPUT_STATES = ['turn', 'dialog', 'ready', 'command', 'compacting'] as const
 export type InputState = (typeof INPUT_STATES)[number]
 export class CliModTransport {
+  readonly storesPrompts = true
   get holdsWhileBusy(): boolean {
     return !!this.terminalDelivery
   }
@@ -51,6 +50,7 @@ export class CliModTransport {
   onUnavailable: () => void = () => {}
   onUncertain: (submissionId?: string) => void = () => {}
   hookConditions?: CliHandlerConditions
+  readonly compaction = new CompactionWindow()
   constructor(readonly sessionId: string) {
     fs.chmodSync(this.directory, 0o700)
     this.server = http.createServer((req, res) => {
@@ -110,6 +110,7 @@ export class CliModTransport {
             res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(result))
             return
           }
+          if (req.url === '/compaction') this.compaction.report(data.agentId, data.open)
           if (Array.isArray(data.turns)) {
             for (const turn of data.turns.slice(0, 256)) {
               if (turn.turnId === null || (typeof turn.turnId === 'string' && turn.turnId.length < 256)) {
@@ -262,6 +263,7 @@ export class CliModTransport {
     clearTimeout(this.timer)
     this.timer = undefined
     this.turnId = null
+    this.compaction.close()
     this.resetHookConditions()
     // A paused process still owns its input jobs and completed IDs. Only that
     // same instance may recover these commands; replacement retires them.
@@ -277,7 +279,10 @@ export class CliModTransport {
   }
 
   private recordTurn(turnId: string | null): void {
-    if (this.turnId !== null && turnId === null) this.resetHookConditions()
+    if (this.turnId !== null && turnId === null) {
+      this.resetHookConditions()
+      this.compaction.close()
+    }
     this.turnId = turnId
     this.onTurn(turnId)
   }
@@ -384,25 +389,5 @@ export class CliModTransport {
     this.server.close()
     this.server.closeAllConnections()
     cleanupModPaths(this.directory, this.socketPath, this.created)
-  }
-}
-
-export async function createCliModTransport(
-  sessionId: string,
-  cli = { command: 'claude', prefix: [] as string[], env: process.env },
-): Promise<CliModTransport | undefined> {
-  if (process.env.BRIDGE_CLI_MOD === '0' || process.platform !== 'linux') return undefined
-  // Do not load version-specific hooks into an unknown CLI. The handshake also
-  // checks the version in case the executable changes between probe and spawn.
-  let transport: CliModTransport | undefined
-  try {
-    const version = await probeCliVersion(cli)
-    if (version !== `${CLI_MOD_VERSION} (Claude Code)`) return undefined
-    transport = new CliModTransport(sessionId)
-    await transport.listen()
-    return transport
-  } catch {
-    transport?.dispose()
-    return undefined
   }
 }

@@ -5,6 +5,7 @@ import { ipcMain, type IpcMainInvokeEvent } from '@kaminide/host-compat'
 import path from 'path'
 import fs from 'fs'
 import os from 'os'
+import { setImmediate as nextTurn } from 'timers/promises'
 import { countPluginContents, listPluginContents } from './content-scan'
 import { installedPluginRows } from '../../plugins/installed'
 import { findPluginManifest, findMarketplaceFile } from '../../plugins/manifest-file'
@@ -16,7 +17,7 @@ export function registerContentHandlers(): void {
     return listPluginContents(pluginDir)
   })
 
-  ipcMain.handle('plugins:list-installed', () => {
+  ipcMain.handle('plugins:list-installed', async () => {
     const enabledMap = new Map<string, boolean>()
     const ep = readPluginJson(path.join(os.homedir(), '.claude', 'settings.json'))?.enabledPlugins
     if (ep && typeof ep === 'object') {
@@ -28,8 +29,20 @@ export function registerContentHandlers(): void {
       const plugins = installedPluginRows()
       const installedKeys = new Set(Object.keys(plugins))
       const installedBareNames = new Set([...installedKeys].map(k => k.split('@')[0]!))
-      return Object.entries(plugins).map(([key, entries]) => {
-        const [name, marketplace] = key.split('@')
+      // Each marketplace file is read once: it can list hundreds of plugins.
+      const catalogues = new Map<string, any[]>()
+      const declaredEntry = (marketplace: string, name: string): any => {
+        if (!catalogues.has(marketplace)) {
+          const mkt = readPluginJson(findMarketplaceFile(path.join(os.homedir(), '.claude', 'plugins', 'marketplaces', marketplace)))
+          catalogues.set(marketplace, Array.isArray(mkt?.plugins) ? mkt.plugins : [])
+        }
+        return catalogues.get(marketplace)?.find((p: any) => p?.name === name) ?? null
+      }
+      const rows: any[] = []
+      for (const [key, entries] of Object.entries(plugins)) {
+        await nextTurn() // the scan reads the disk at once; chats and tool calls run between plugins
+        const [name = '', marketplace] = key.split('@')
+        const declared = marketplace ? declaredEntry(marketplace, name) : null
         const entry = entries[0]
         let description = ''
         let rawDeps: unknown = null
@@ -37,13 +50,9 @@ export function registerContentHandlers(): void {
           const manifest = readPluginJson(findPluginManifest(entry.installPath)?.file)
           description = manifest?.description || ''
           rawDeps = manifest?.dependencies
-          if (!description && marketplace) {
-            const mkt = readPluginJson(findMarketplaceFile(path.join(os.homedir(), '.claude', 'plugins', 'marketplaces', marketplace)))
-            const found = Array.isArray(mkt?.plugins) ? mkt.plugins.find((p: any) => p?.name === name) : undefined
-            if (found) {
-              description = found.description || ''
-              if (!rawDeps) rawDeps = found.dependencies
-            }
+          if (!description && declared) {
+            description = declared.description || ''
+            if (!rawDeps) rawDeps = declared.dependencies
           }
         }
         const installPath = entry?.installPath || ''
@@ -59,7 +68,7 @@ export function registerContentHandlers(): void {
             if (fs.existsSync(candidate)) { contentDir = candidate; break }
           }
         }
-        const counts = countPluginContents(contentDir, { name, marketplace })
+        const counts = countPluginContents(contentDir, { declared })
 
         const depList: Array<{ name: string; requested: string; installed: boolean; enabled: boolean }> = []
         if (Array.isArray(rawDeps)) {
@@ -80,7 +89,7 @@ export function registerContentHandlers(): void {
           }
         }
 
-        return {
+        rows.push({
           name,
           marketplace: marketplace || '',
           enabled: enabledMap.get(key) !== false,
@@ -92,8 +101,9 @@ export function registerContentHandlers(): void {
           isCached,
           counts,
           dependencies: depList,
-        }
-      })
+        })
+      }
+      return rows
     } catch { return [] }
   })
 }

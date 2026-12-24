@@ -23,6 +23,9 @@ export function rememberOriginal(tabId: string, message: string, draft: Workspac
  *  optimistically so Send becomes Stop without waiting for the server. */
 
 export function sendMessageToTab(bridge: KaminBridgeApi, tabId: string, message: string, steer = false): string {
+  // Taken first: a refused send must not hold the draft and its attachments.
+  const original = originals.get(tabId)
+  originals.delete(tabId)
   // Refused before anything is shown or sent: the composer keeps its text.
   const tooLarge = sendSizeRefusal(tabId, message)
   if (tooLarge) throw new Error(tooLarge)
@@ -30,8 +33,6 @@ export function sendMessageToTab(bridge: KaminBridgeApi, tabId: string, message:
   // local refusal must remove exactly its optimistic row. Native CLI delivery
   // already reports receipts/fallback with this same ID. The id keeps the
   // composer's draft (its own text and attachments) until the outcome is known.
-  const original = originals.get(tabId)
-  originals.delete(tabId)
   const draft = original?.message === message ? original.draft : undefined
   const submissionId = optimisticSubmission(tabId, message, draft)
 

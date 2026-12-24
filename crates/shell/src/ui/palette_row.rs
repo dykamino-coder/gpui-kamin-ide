@@ -10,12 +10,13 @@ use kamin_theme::Palette;
 
 pub(crate) fn command_row(
     c: &CommandItem,
-    first: bool,
+    row_index: usize,
+    active: bool,
+    reveal: &crate::ui::row_reveal::RowReveal,
     tx: &smol::channel::Sender<ShellEvent>,
     p: &Palette,
 ) -> AnyElement {
-    let hover = tint(rgba(p.accent_primary), 0.18);
-    let base = if first {
+    let base = if active {
         tint(rgba(p.accent_primary), 0.12)
     } else {
         gpui::transparent_black().into()
@@ -43,6 +44,8 @@ pub(crate) fn command_row(
     let row_id = format!("cmd-{}", c.id);
     let row = div()
         .id(SharedString::from(row_id.clone()))
+        .relative()
+        .when(active, |row| row.child(reveal.marker()))
         .flex()
         .items_baseline()
         .justify_between()
@@ -54,9 +57,13 @@ pub(crate) fn command_row(
         .bg(base)
         .text_size(px(m::FS_MD))
         .cursor_pointer()
-        // `.list > li:first-child .row` (0,3,1) перебивает `.row:hover`
-        // (0,2,0): у первой строки ховер НЕ поднимает фон до 18 %
-        .when(!first, |r| r.hover(move |s| s.bg(hover)))
+        // One highlight for the mouse and the arrows, as in the other pickers.
+        .on_mouse_move({
+            let tx = tx.clone();
+            move |_, _, _| {
+                let _ = tx.try_send(ShellEvent::OverlayRowHover("palette", row_index));
+            }
+        })
         .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
             cx.stop_propagation();
             let _ = tx.try_send(ShellEvent::RunCommand(id.clone()));

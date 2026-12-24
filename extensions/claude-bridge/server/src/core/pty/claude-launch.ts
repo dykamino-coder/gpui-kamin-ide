@@ -42,7 +42,8 @@ import { claudeStreamingEnabled } from '../network/environment'
 import { claudeUpstreamProxy } from '../network/transport'
 import { getStreamingSettings } from '../proxy/streaming-settings'
 import { withSyncSnapshotLock } from '../sync/lock'
-import { createCliModTransport, CLI_MOD_PLUGIN } from './cli-mod-transport'
+import { CLI_MOD_PLUGIN } from './cli-mod-transport'
+import { createCliModTransport } from './cli-mod-start'
 import { CliHandlerConditions, hasCliHandlerConditions } from '../hooks/cli-handler-conditions'
 import { BASH_HOME_ENV } from '../hooks/hook-environment'
 import { sessionCliControl } from './session-cli-control'
@@ -240,7 +241,7 @@ async function launchClaude(launch: EngineLaunch): Promise<PtySession> {
     signal?.throwIfAborted()
     debugLog('Creating PTY session', { sessionId, userName, cwd: config.cwd })
 
-    const env = { ...buildEnv(sessionId, userName), ...claudeToolSchemaEnv() }
+    const env = { ...buildEnv(), ...claudeToolSchemaEnv() }
     // Hook relay credential travels in the process environment, never in the
     // rewritten hook command — see HOOK_RELAY_TOKEN_ENV.
     env[HOOK_RELAY_TOKEN_ENV] = mcpToken
@@ -288,10 +289,9 @@ async function launchClaude(launch: EngineLaunch): Promise<PtySession> {
               ptySessionId: sessionId,
               onUsage: usageRecorder.record,
               cliConversationId: config.resumeConversationId ?? undefined,
-              // Without the user's chosen model, the side-quest heuristic classifies
-              // every Haiku main-thread turn as a side-quest and filters it out →
-              // Haiku users saw no streaming at all.
+              // Without it the side-quest heuristic hides every Haiku turn of the main thread.
               mainModel: config.model,
+              compaction: () => cliMod?.compaction,
               onStatus: (info) => sendToClient(session.ws, { type: 'streaming:status', sessionId, ...info }),
               // NEW-client incremental path (protocolVersion>=1): a full entry only at
               // structural boundaries + tiny text/thinking appends between them. Sent
@@ -417,7 +417,6 @@ async function launchClaude(launch: EngineLaunch): Promise<PtySession> {
     if (cliMod) args.push('--plugin-dir', cliMod.hookConditions ? cliMod.conditionsPlugin() : CLI_MOD_PLUGIN)
     pty = await spawnInteractivePty(launch, claudeCmd, [...(developmentCli?.prefix ?? []), ...args], env)
     pty.onExit(removeCliSettings)
-    pty.onExit(() => cliMod?.dispose())
 
     const session: PtySession = {
       ...interactiveSession(launch, pty, mcpToken, mcpEndpoint),
@@ -429,6 +428,7 @@ async function launchClaude(launch: EngineLaunch): Promise<PtySession> {
     carryHeldNotices(session, config.resumeConversationId)
 
     const inputScreen = attachClaudeInputControl(session, cliMod)
+    pty.onExit(() => cliMod?.dispose()) // after the queue settled what the CLI never claimed
     noteLaunchedClaudeMode(session, args)
     host.register(session)
     registered = true
