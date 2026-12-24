@@ -69,7 +69,10 @@ impl Render for Sidebar {
                 &HashSet::new(),
                 None,
                 None,
-                &self.scroll,
+                crate::ui::sessions_list::ListView {
+                    scroll: &self.scroll,
+                    height: 220.,
+                },
                 &self.tx,
                 p,
             ))

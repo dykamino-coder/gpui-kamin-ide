@@ -12,7 +12,7 @@ use kamin_theme::Palette;
 impl RootView {
     pub(crate) fn main_column(
         &mut self,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
         p: &'static Palette,
         no_sessions: bool,
@@ -54,7 +54,7 @@ impl RootView {
                 ))
                 .child(div().flex_1().min_h(px(0.)).min_w(px(0.)).child(gap_wrap({
                     let slot = crate::activity::PanelSlot::MainBottom;
-                    let body = self.tool_body(slot, p, cx);
+                    let body = self.tool_body(slot, p, window, cx);
                     crate::ui::glint::glint_surface_wv_holed(
                         p,
                         div()
@@ -89,7 +89,7 @@ impl RootView {
 
     pub(crate) fn chat_content(
         &mut self,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
         p: &'static Palette,
         has_active: bool,
@@ -98,7 +98,7 @@ impl RootView {
         if has_active {
             // Main-слот СО СТРИПОМ («Claude Bridge»-таб + «…»), как оригинал
             let slot = crate::activity::PanelSlot::Main;
-            let body = self.tool_body(slot, p, cx);
+            let body = self.tool_body(slot, p, window, cx);
             crate::ui::glint::glint_surface_wv_holed(
                 p,
                 div()
