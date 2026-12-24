@@ -3,7 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { dispatchHook } from './dispatcher'
-import { clearSession, registerSessionHooks } from './registry'
+import { clearSession, listSession, registerSessionHooks } from './registry'
 import { clearHookNotices, hookNoticeEntries } from './hook-notices'
 import { codexToolCall, HOOK_SYNC_ERROR, registerCodexToolHooks } from './codex-tool-hooks'
 import { hookOffer, noteClientRan } from './call-offer'
@@ -29,10 +29,10 @@ const chat = (id: string, owner: string, cwd: string, protocol?: number) =>
     launchConfig: { codexHookProtocol: protocol },
   }) as PtySession
 let sessions: [PtySession, PtySession, PtySession]
-function write(parts: string[], data: unknown) {
+function write(parts: string[], data: unknown, file = 'settings.json') {
   const folder = path.join(paths.home, ...parts)
   fs.mkdirSync(folder, { recursive: true })
-  fs.writeFileSync(path.join(folder, 'settings.json'), JSON.stringify(data))
+  fs.writeFileSync(path.join(folder, file), JSON.stringify(data))
 }
 function guard(event: string, matcher: string) {
   return { hooks: { [event]: [{ matcher, hooks: [local] }] } }
@@ -81,7 +81,7 @@ describe('workspace tool hook policy', () => {
     write(['owner'], guard('PreToolUse', 'Read'))
     for (const session of sessions) registerCodexToolHooks(session)
     const [a, b, c] = sessions
-    expect(await codexToolCall(a, 'Grep', {})?.before(unasked)).toContain('project commands')
+    expect(await codexToolCall(a, 'Grep', {})?.before(unasked)).toContain('once they are allowed')
     expect(hookNoticeEntries(a.id)).toEqual([
       expect.objectContaining({ content: expect.stringContaining('project commands') }),
     ])
@@ -92,6 +92,16 @@ describe('workspace tool hook policy', () => {
     expect(await codexToolCall(a, 'Read', {})?.before(unasked)).toBeUndefined()
     expect(dispatchHook).toHaveBeenCalledOnce()
     expect(codexToolCall({ ...a, engine: 'claude' }, 'Read', {})).toBeUndefined()
+  })
+
+  it('runs only the project hooks that the person allowed', async () => {
+    const [a, b] = sessions
+    write(['owner', 'a'], guard('PreToolUse', 'Grep'), 'allowed-hooks.json')
+    write(['owner', 'b'], { ...guard('PreToolUse', 'Grep'), allowed: true })
+    for (const session of [a, b]) registerCodexToolHooks(session)
+    const registered = (session: typeof a) => listSession(session.id).map((hook) => hook.blockedReason)
+    expect(registered(a)).toEqual([undefined])
+    expect(registered(b)).toEqual([expect.stringContaining('once they are allowed')])
   })
 
   it('uses the exact project plugin snapshot even when other projects and a legacy user index have the same plugin', async () => {

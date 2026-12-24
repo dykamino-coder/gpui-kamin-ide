@@ -7,6 +7,7 @@
 
 import type { AgentEvent, AgentToolOutput, AgentToolRef } from '@kamin/bridge-contracts/agent-events'
 import { agentActivity } from './agent-activity'
+import type { ItemStarts } from './item-starts'
 import type { ItemNotification, ThreadItem } from './protocol'
 
 type Ev = AgentEvent
@@ -83,7 +84,7 @@ export function toolCompleted(
   input: unknown,
   id: string,
   turnId: string,
-  b: { threadId: string; at: number },
+  b: { threadId: string; at: number; startedAt?: number },
 ): Ev {
   const durationMs = typeof item.durationMs === 'number' ? { durationMs: item.durationMs } : {}
   if (item.type === 'mcpToolCall') {
@@ -142,13 +143,16 @@ export function normalizeItem(
   completed: boolean,
   n: ItemNotification,
   base: { threadId: string; at: number },
-  reasoningStarts: Map<string, number>,
+  starts: ItemStarts,
 ): Ev[] {
   const item = n.item as ThreadItem as Item
   const turnId = n.turnId
   const at = (completed ? n.completedAtMs : n.startedAtMs) ?? base.at
   const b = { threadId: base.threadId || n.threadId, at }
   const id = String(item.id ?? '')
+  if (!completed) starts.started(n, id)
+  const startedAt = completed ? starts.finished(n, id) : undefined
+  const ran = startedAt === undefined ? b : { ...b, startedAt }
   switch (item.type) {
     case 'userMessage': {
       if (!completed) return []
@@ -173,19 +177,7 @@ export function normalizeItem(
         ? [{ ...b, kind: 'message.assistant', id, turnId, text: item.text, plan: true }]
         : []
     case 'reasoning': {
-      if (!completed) {
-        if (id && typeof n.startedAtMs === 'number') {
-          reasoningStarts.set(id, n.startedAtMs)
-          if (reasoningStarts.size > 64) reasoningStarts.delete(reasoningStarts.keys().next().value!)
-        }
-        return []
-      }
-      const startedAt = n.startedAtMs ?? (id ? reasoningStarts.get(id) : undefined)
-      if (id) reasoningStarts.delete(id)
-      const durationMs =
-        typeof startedAt === 'number' && typeof n.completedAtMs === 'number' && n.completedAtMs >= startedAt
-          ? n.completedAtMs - startedAt
-          : undefined
+      if (!completed) return []
       return [
         {
           ...b,
@@ -194,7 +186,7 @@ export function normalizeItem(
           turnId,
           summary: (item.summary as string[] | undefined) ?? [],
           content: (item.content as string[] | undefined) ?? [],
-          ...(durationMs !== undefined ? { durationMs } : {}),
+          ...(startedAt !== undefined ? { durationMs: at - startedAt } : {}),
         },
       ]
     }
@@ -217,7 +209,7 @@ export function normalizeItem(
       const tool = toolRef(item)!
       const input = toolInput(item)
       if (!completed) return [{ ...b, kind: 'tool.started', id, turnId, tool, input }]
-      return [toolCompleted(item, tool, input, id, turnId, b)]
+      return [toolCompleted(item, tool, input, id, turnId, ran)]
     }
     case 'collabAgentToolCall': {
       // A subagent call (spawn, message, wait, close…) is a tool call in the
@@ -239,7 +231,7 @@ export function normalizeItem(
       if (item.tool === 'spawnAgent' && input.agents[0])
         output.push({ type: 'text', text: `agent_id: ${input.agents[0]}` })
       const status = item.status === 'completed' ? 'completed' : 'failed'
-      return [{ ...b, kind: 'tool.completed', id, turnId, tool, input, status, output }]
+      return [{ ...ran, kind: 'tool.completed', id, turnId, tool, input, status, output }]
     }
     case 'subAgentActivity':
       return completed ? [{ ...b, kind: 'notice', turnId, ...agentActivity(item, id) }] : []

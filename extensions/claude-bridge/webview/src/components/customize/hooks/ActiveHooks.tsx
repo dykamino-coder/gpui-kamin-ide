@@ -18,6 +18,7 @@ import { ThreeColumnListFooter } from '../shared/ThreeColumnListFooter'
 import { showToast } from '../../../signals/toasts'
 import { HookDetail } from './HookDetail'
 import type { FlatHook } from './HookDetail'
+import { ProjectHooksReview } from './ProjectHooksReview'
 import { hookKey, filterHooks, groupHooks, HookListRow } from './hooks-list-builder'
 
 interface HookHandler {
@@ -52,10 +53,10 @@ async function customConfirm(title: string, message: string, opts?: { confirmLab
 export function ActiveHooks(): JSX.Element {
   const tab = tabs.value.find(row => row.id === activeTabId.value)
   const sessionId = tab?.status === 'connected' ? tab.sessionId : undefined
-  return <SessionHooks key={sessionId ?? ''} sessionId={sessionId} />
+  return <SessionHooks key={sessionId ?? ''} sessionId={sessionId} folder={tab?.cwd} />
 }
 
-function SessionHooks({ sessionId }: { sessionId?: string }): JSX.Element {
+function SessionHooks({ sessionId, folder }: { sessionId?: string; folder?: string }): JSX.Element {
   const generation = useRef(0)
   const bridge = useBridge()
   const [flatHooks, setFlatHooks] = useState<FlatHook[]>([])
@@ -139,6 +140,7 @@ function SessionHooks({ sessionId }: { sessionId?: string }): JSX.Element {
           />
         }
       >
+        {folder && <ProjectHooksReview folder={folder} />}
         {loading && <div style="padding:var(--space-3);color:var(--text-muted);font-size:var(--fs-sm)">Loading…</div>}
         {!loading && loadError && (
           <PanelError message="Could not load hooks." onRetry={() => { setLoading(true); void refresh() }} />

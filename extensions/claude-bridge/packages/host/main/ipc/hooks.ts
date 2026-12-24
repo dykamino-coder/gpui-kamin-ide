@@ -10,12 +10,13 @@ import os from 'os'
 import path from 'path'
 import { readJsonObject, writeJsonAtomic } from '../json-settings'
 import { bridgeStatePath } from '../bridge-state'
-import { announceHookReview, getHookApprovalReviewMarker, listPendingHookApprovals, reviewedHashes, trackHookUpload, type SeenReview } from './plugins/handlers-install'
+import { announceHookReview, getHookApprovalReviewMarker, hookApprovalOf, listPendingHookApprovals, requestProjectHookApproval, reviewedHashes, trackHookUpload, type SeenReview } from '../sync/hook-approvals'
 import { readEffectivePluginManifestSync } from '../plugin-helpers'
 import { installedPluginsFile } from '../plugins/installed'
 import { findPluginManifest } from '../plugins/manifest-file'
 import { forceSync, type ForceSyncContext as HooksIpcContext } from '../sync/force-sync'
 import { homeSyncSettings } from '../sync/home-sync'
+import { watchOpenedProjects } from '../sync/project-hooks'
 import { refreshComponents } from '../sync/sync-client'
 
 export type { HooksIpcContext }
@@ -148,8 +149,10 @@ function mergeHooksOnHost(cwd?: string): { hooks: FlatHook[] } {
 
   // 2. project
   if (cwd) {
-    const projectHooks = readHooksAtPath(path.join(cwd, '.claude', 'settings.json'))
-    if (projectHooks) pushAll(projectHooks, { kind: 'project', projectPath: cwd })
+    for (const file of ['settings.json', 'settings.local.json']) {
+      const projectHooks = readHooksAtPath(path.join(cwd, '.claude', file))
+      if (projectHooks) pushAll(projectHooks, { kind: 'project', projectPath: cwd })
+    }
   }
 
   // 3. plugins
@@ -319,8 +322,11 @@ export function registerHooksIPC(ctx: HooksIpcContext): void {
     }
   })
 
-  // ── Plugin hook approval store. ──
-  ipcMain.handle('hooks:list-pending-plugin-approvals', () => listPendingHookApprovals())
+  // ── Plugin and project hook approval store. ──
+  watchOpenedProjects(owner => { void requestProjectHookApproval(owner) })
+  // Without an owner: every review that waits. With one: that review, also an answered one.
+  ipcMain.handle('hooks:list-pending-plugin-approvals', (_e, owner?: string) =>
+    owner ? hookApprovalOf(owner) : listPendingHookApprovals())
 
   ipcMain.handle('hooks:get-plugin-approval', async (_e, pluginId: string) => {
     try {

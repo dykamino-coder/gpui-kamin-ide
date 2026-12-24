@@ -8,6 +8,7 @@ import os from 'os'
 import { publishSync, syncTarget, type SyncResult } from './sync-publication'
 import type { SyncUserData, SyncProjectData } from '../../shared/sync-types'
 import { buildPluginSnapshots, scopedToolHookPlugins } from './plugin-snapshot'
+import { publishedProjectHooks, withoutHooks } from './project-hooks'
 import { orderedFiles, walkComponentTree } from './component-walk'
 import { attachSkillResources, componentText } from './component-resources'
 import { createResourceBudget, type ResourceBudget } from '@kamin/bridge-contracts/component-limits'
@@ -106,6 +107,19 @@ async function safeReadFile(filePath: string): Promise<string | undefined> {
   }
 }
 
+/** What the server applies from a person's own project settings. The file also
+ *  holds private `env` values and permission answers: they stay on this machine. */
+async function localSettings(file: string): Promise<string | undefined> {
+  const text = (await safeReadFile(file))?.replace(/^\uFEFF/, '')
+  if (!text?.trim()) return undefined
+  try {
+    const { disableAllHooks, statusLine } = JSON.parse(text)
+    return JSON.stringify({ disableAllHooks, statusLine })
+  } catch {
+    return undefined
+  }
+}
+
 async function userData(budget: ResourceBudget): Promise<SyncUserData> {
   const claudeDir = path.join(os.homedir(), '.claude')
   const componentSources: Record<string, string> = {}
@@ -148,6 +162,8 @@ async function projectData(projectPath: string, budget: ResourceBudget): Promise
     agents,
     commands,
     settings,
+    local,
+    allowedHooks,
     claudeMd,
     dotClaudeMd,
     claudeJson,
@@ -161,6 +177,8 @@ async function projectData(projectPath: string, budget: ResourceBudget): Promise
     readEntrypointMd(path.join(dotClaudeDir, 'agents'), 'agents'),
     readEntrypointMd(path.join(dotClaudeDir, 'commands'), 'commands', componentSources),
     safeReadFile(path.join(dotClaudeDir, 'settings.json')),
+    localSettings(path.join(dotClaudeDir, 'settings.local.json')),
+    publishedProjectHooks(projectPath),
     safeReadFile(path.join(projectPath, 'CLAUDE.md')),
     safeReadFile(path.join(dotClaudeDir, 'CLAUDE.md')),
     safeReadFile(path.join(projectPath, '.claude.json')),
@@ -175,7 +193,9 @@ async function projectData(projectPath: string, budget: ResourceBudget): Promise
     rules,
     agents,
     commands,
-    settings,
+    settings: withoutHooks(settings),
+    localSettings: local,
+    allowedHooks,
     claudeMd,
     dotClaudeMd,
     claudeJson,

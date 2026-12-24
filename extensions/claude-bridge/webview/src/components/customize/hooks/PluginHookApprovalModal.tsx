@@ -2,9 +2,11 @@ import type { JSX } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { CopyDeclaration } from './CopyDeclaration'
 import { HookSummaryLine } from './HookSummaryLine'
-import { useHookApprovalQueue } from './hook-approval-queue'
+import { hookOwner, useHookApprovalQueue, waitingHooks } from './hook-approval-queue'
+import { keepTabInside } from './keep-tab-inside'
 import { useBridge } from '../../../hooks/useBridge'
 import styles from './PluginHookApprovalModal.module.css'
+import { withSaveTimeout } from './save-timeout'
 import { showToast } from '../../../signals/toasts'
 import {
   approvalSelectionKey,
@@ -24,34 +26,16 @@ interface SelectionState {
 
 const EMPTY_SELECTION = new Set<string>()
 
-/** The webview↔host invoke transport answers by frame id and has no deadline
- *  of its own, so a dropped reply leaves the promise pending forever. Observed
- *  on the Windows approval gate: the host logged `{ok:true}` for
- *  `hooks:set-plugin-approval` while this modal stayed on `Saving…` — and it
- *  is a full-screen overlay, so the wedge also locks the chat behind it. Bound
- *  the wait, surface it, and let the user retry (the write is idempotent). */
-const SAVE_TIMEOUT_MS = 15_000
-
-function withSaveTimeout<T>(pending: Promise<T>): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(
-      () => reject(new Error('Bridge did not answer in 15s. Approvals may not be saved — try again.')),
-      SAVE_TIMEOUT_MS,
-    )
-    void pending.then(resolve, reject).finally(() => { clearTimeout(timer) })
-  })
-}
-
-function showRestartNotice(pluginId: string): void {
+function showRestartNotice(name: string): void {
   showToast({
     type: 'info',
-    title: `${pluginId}: restart required`,
+    title: `${name}: restart required`,
     message: 'Hook approvals are synced. Close and reopen existing chats to apply the new hook set.',
     duration: 12_000,
   })
 }
 
-/** Modal that pops when a freshly installed plugin declares hooks. User
+/** Modal that pops when a freshly installed plugin or an opened project declares hooks. User
  *  must explicitly approve each (or all) before they can fire. Approved
  *  set is stored as sha256 hashes per plugin — re-install of the same
  *  manifest auto-approves; any change re-prompts. Every waiting plugin is
@@ -59,7 +43,7 @@ function showRestartNotice(pluginId: string): void {
  *  when asked by name. */
 export function PluginHookApprovalModal({ requestedOnly = false }: { requestedOnly?: boolean } = {}): JSX.Element | null {
   const bridge = useBridge()
-  const [queue, setQueue, reread, known] = useHookApprovalQueue(requestedOnly)
+  const { queue, setQueue, reread, known, decideLater } = useHookApprovalQueue(requestedOnly)
   const pending = queue[0] ?? null
   const [selection, setSelection] = useState<SelectionState>({ approvalKey: '', hashes: new Set() })
   const [savingId, setSavingId] = useState<string | null>(null)
@@ -114,12 +98,12 @@ export function PluginHookApprovalModal({ requestedOnly = false }: { requestedOn
     try {
       const result = await withSaveTimeout(bridge.hooksSetPluginApproval(pluginId, hashes, { hooks: hooks.map(h => h.hash), approved: approvedHashes }))
       if (!result?.ok) throw new Error(result?.error || failure)
-      if (result.restartRequired) showRestartNotice(pluginId)
+      if (result.restartRequired) showRestartNotice(owner.name)
       setQueue(current => current.filter(item => item.pluginId !== pluginId))
       saved()
     } catch (err) {
       saved() // not after the recovery read below: it may take a second timeout
-      showToast({ type: 'error', title: pluginId, message: err instanceof Error ? err.message : String(err) })
+      showToast({ type: 'error', title: owner.name, message: err instanceof Error ? err.message : String(err) })
       // The host may have written the store even though we never saw the reply.
       // Re-read the pending set so a save that did land still closes the modal
       // instead of asking the user to redo a decision the bridge already has.
@@ -132,32 +116,23 @@ export function PluginHookApprovalModal({ requestedOnly = false }: { requestedOn
   const approveSelected = (): Promise<void> => save(Array.from(selected), 'Approval could not be saved')
   const rejectAll = (): Promise<void> => save([], 'Rejection could not be saved')
 
+  function notNow(): void {
+    if (!pending || saving) return
+    decideLater(pending)
+    if (requestedOnly || waitingHooks(pending).length === 0) return
+    showToast({ type: 'info', title: owner.name, message: 'Its hooks do not run until you allow them. You will be asked again at the next start.' })
+  }
+
   function handleDialogKeyDown(event: KeyboardEvent): void {
-    if (event.key !== 'Tab' || !dialogRef.current) return
-    const focusable = Array.from(dialogRef.current.querySelectorAll<HTMLElement>(
-      'input:not([disabled]),button:not([disabled]),[href],[tabindex]:not([tabindex="-1"])',
-    )).filter(element => element.offsetParent !== null)
-    if (focusable.length === 0) {
+    if (event.key === 'Escape') {
       event.preventDefault()
-      dialogRef.current.focus()
-      return
-    }
-    const first = focusable[0]
-    const last = focusable[focusable.length - 1]
-    const active = document.activeElement
-    if (active === dialogRef.current || !dialogRef.current.contains(active)) {
-      event.preventDefault()
-      if (event.shiftKey) last.focus(); else first.focus()
-    } else if (event.shiftKey && active === first) {
-      event.preventDefault()
-      last.focus()
-    } else if (!event.shiftKey && active === last) {
-      event.preventDefault()
-      first.focus()
-    }
+      event.stopPropagation()
+      notNow()
+    } else if (dialogRef.current) keepTabInside(event, dialogRef.current)
   }
 
   const count = pending.hooks.length
+  const owner = hookOwner(pending.pluginId)
   const reviewableHashes = pending.hooks.filter(h => isReviewableHandler(h.handler)).map(h => h.hash)
   const allSelected = reviewableHashes.length > 0 && reviewableHashes.every(hash => selected.has(hash))
 
@@ -201,11 +176,14 @@ export function PluginHookApprovalModal({ requestedOnly = false }: { requestedOn
       >
         <div style="padding:var(--hook-approval-pad) var(--hook-approval-pad) var(--space-3)">
           <h2 id="plugin-hook-approval-title" style="margin:0 0 6px;font-size:var(--fs-lg);font-weight:600;color:var(--text-primary);overflow-wrap:anywhere">
-            Allow hooks from {pending.pluginId}?
+            Allow hooks from {owner.project ? 'the project ' : ''}{owner.name}?
           </h2>
           <p id="plugin-hook-approval-description" style="margin:0;color:var(--text-secondary);font-size:var(--fs-sm);line-height:var(--lh-base)">
-            This plugin wants to run {count === 1 ? 'a command' : `${count} commands`} automatically
+            {owner.project
+              ? <>The settings in <code>{owner.folder}</code> want</>
+              : 'This plugin wants'} to run {count === 1 ? 'a command' : `${count} commands`} automatically
             during your chats. Allow only what you trust; nothing runs until you allow it.
+            {owner.project && ' If the project changes a command, you are asked again.'}
           </p>
         </div>
 
@@ -313,6 +291,9 @@ export function PluginHookApprovalModal({ requestedOnly = false }: { requestedOn
             {allSelected ? 'Clear selection' : 'Select all'}
           </button>
           <div data-hook-actions class={styles.actions} style="display:flex;gap:var(--space-2);flex:1 1 auto;justify-content:flex-end;flex-wrap:wrap">
+          <button type="button" onClick={notNow} disabled={saving} style={`${secondaryButton};border-color:transparent;white-space:nowrap`}>
+            Not now
+          </button>
           <button type="button" onClick={rejectAll} disabled={saving} style={`${secondaryButton};white-space:nowrap`}>
             Reject all
           </button>

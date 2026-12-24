@@ -19,9 +19,6 @@ import { codexImageBlock } from './codex-media'
 import { setupNotice } from './setup-notice'
 import { noteRowFields } from '../hooks/turn-end'
 
-/** System entry with one model response's token usage (no content, not drawn). */
-const CODEX_USAGE_SUBTYPE = ENGINE_USAGE_SUBTYPE
-
 /** codex's count of its context window in a token report: the last response's
  *  total tokens (codex-rs TokenUsage::tokens_in_context_window) of
  *  model_context_window. A report with no tokens (codex's own is_zero) says
@@ -46,7 +43,7 @@ export type CodexTranscriptEntry = JsonlEntry & {
   subtype?: string
   level?: 'info' | 'warning' | 'error'
   error?: string // an error row's kind in Claude's vocabulary (noteRowFields)
-  /** CODEX_USAGE_SUBTYPE entries: the model and the response's tokens. */
+  /** ENGINE_USAGE_SUBTYPE entries: the model and the response's tokens. */
   model?: string
   usage?: CodexUsage
   contextWindow?: number
@@ -149,7 +146,9 @@ export class CodexTranscriptProjector {
         const name = toolName(event.tool)
         const failed = event.status !== 'completed'
         return toolCards(event).flatMap(({ id, input, output, asyncAgentId }) => [
-          this.assistant(event, `${id}:tool_use`, [{ type: 'tool_use', id, name, input }]),
+          this.assistant({ ...event, at: event.startedAt ?? event.at }, `${id}:tool_use`, [
+            { type: 'tool_use', id, name, input },
+          ]),
           this.entry(event, `${id}:tool_result`, 'user', {
             role: 'user',
             content: [
@@ -263,7 +262,7 @@ export class CodexTranscriptProjector {
     const parent = this.parent
     const e = this.entry(event, `usage:${event.turnId}:${event.total.totalTokens}`, 'system')
     this.parent = parent
-    e.subtype = CODEX_USAGE_SUBTYPE
+    e.subtype = ENGINE_USAGE_SUBTYPE
     e.model = this.model
     e.usage = {
       input_tokens: Math.max(0, u.inputTokens - cacheRead - cacheWrite),
