@@ -114,18 +114,15 @@ export function canonical(value: unknown): string {
 export function hash(value: string | Uint8Array): string {
   return createHash('sha256').update(value).digest('hex')
 }
+function withoutEvidence<T extends { evidence?: unknown }>(value: T): Omit<T, 'evidence'> {
+  const rest: Omit<T, 'evidence'> & { evidence?: unknown } = { ...value }
+  delete rest.evidence
+  return rest
+}
 /** Sample confirmation is evidence, not a change to a client's declaration. */
 export function structuralDefinition(definition: Definition): Omit<Definition, 'evidence'> {
-  const { evidence: _evidence, fields, ...rest } = definition
-  return {
-    ...rest,
-    fields: Object.fromEntries(
-      Object.entries(fields).map(([name, field]) => {
-        const { evidence: _fieldEvidence, ...structural } = field
-        return [name, structural]
-      }),
-    ),
-  }
+  const fields = Object.entries(definition.fields).map(([name, field]) => [name, withoutEvidence(field)] as const)
+  return { ...withoutEvidence(definition), fields: Object.fromEntries(fields) }
 }
 export function dependencyHash(capture: Capture, root: string): string {
   const reached: Record<string, Omit<Definition, 'evidence'> | string> = {}

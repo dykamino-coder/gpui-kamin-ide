@@ -1,4 +1,4 @@
-import { descriptor } from '../../../test-support/agy-descriptor.js'
+import { descriptor } from '../agy-descriptor.js'
 import { describe, expect, it } from 'vitest'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -9,7 +9,7 @@ import { extractProtobuf, wire } from './protobuf.js'
 import { addCorpus } from './corpus.js'
 import { compare, mappingProblems, markdown } from './compare.js'
 import { identityProblems, main, mappingTemplate } from './cli.js'
-import { ANTIGRAVITY_STEP_TYPES } from '../pty/antigravity-steps.js'
+import { ANTIGRAVITY_STEP_TYPES } from '../../src/core/pty/antigravity-steps.js'
 import {
   dependencyHash,
   decisionHashes,
@@ -71,12 +71,16 @@ function reviewed(snapshot: Snapshot): Mapping {
 }
 describe('native format extraction and acceptance boundaries', () => {
   it('keeps diagnostic data and checks out of the production image build', async () => {
-    const dockerfile = await readFile(new URL('../../../Dockerfile', import.meta.url), 'utf8')
-    const ignore = await readFile(new URL('../../../.dockerignore', import.meta.url), 'utf8')
-    const pkg = JSON.parse(await readFile(new URL('../../../package.json', import.meta.url), 'utf8'))
+    const dockerfile = await readFile(new URL('../../Dockerfile', import.meta.url), 'utf8')
+    const ignore = await readFile(new URL('../../.dockerignore', import.meta.url), 'utf8')
+    const pkg = JSON.parse(await readFile(new URL('../../package.json', import.meta.url), 'utf8'))
     expect(dockerfile).not.toContain('native-format-map')
-    expect(ignore).toMatch(/^data$/m)
     expect(ignore).not.toMatch(/^!.*native-format-map/m)
+    // The runtime stage takes the server's code from these folders only, and this one is not in them.
+    const shipped = [...dockerfile.matchAll(/^COPY --from=builder \S+ (.+) \S+$/gm)].flatMap((m) => m[1]!.split(' '))
+    expect(shipped).toContain('/app/src')
+    expect(shipped.filter((path) => path === '/app' || path.startsWith('/app/test-support'))).toEqual([])
+    expect(import.meta.url).toContain('/server/test-support/native-format-map/')
     expect(pkg.scripts['native-format-map:check']).toContain(' check ')
   })
   it('pins a translation candidate for every current root without claiming acceptance', async () => {

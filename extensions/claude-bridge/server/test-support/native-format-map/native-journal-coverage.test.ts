@@ -31,14 +31,17 @@ import {
   derivedStepPayloadMap,
 } from './writer-audit.test-support.js'
 import { engines, type Engine, type Snapshot } from './model.js'
-import { claudeRecords } from '../pty/claude-journal.js'
-import { codexItems } from '../pty/codex-continuation.js'
-import { antigravityContinuation, antigravityDatabase } from '../pty/antigravity-journal.js'
+import { claudeRecords } from '../../src/core/pty/claude-journal.js'
+import { codexItems } from '../../src/core/pty/codex-continuation.js'
+import { antigravityContinuation, antigravityDatabase } from '../../src/core/pty/antigravity-journal.js'
 
-vi.mock('../conversation/media', async (real) => ({ ...(await real<object>()), nativeMedia: async <T>(i: T) => i }))
+vi.mock('../../src/core/conversation/media', async (real) => ({
+  ...(await real<object>()),
+  nativeMedia: async <T>(i: T) => i,
+}))
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
-const SERVER_ROOT = path.resolve(HERE, '../../..')
+const SERVER_ROOT = path.resolve(HERE, '../..')
 const BRIDGE_ROOT = path.resolve(SERVER_ROOT, '..')
 const SNAPSHOT = JSON.parse(fs.readFileSync(path.join(HERE, 'data/managed-cli.json'), 'utf8')) as Snapshot
 const OVERRIDES = loadDecisionOverrides(path.join(HERE, 'data/decision-overrides.json'))
