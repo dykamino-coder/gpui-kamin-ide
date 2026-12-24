@@ -1,36 +1,48 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { matchesRange, type HistoryRange } from '@kamin/bridge-contracts/history-range'
 import { isChatStoredEntry } from '@kamin/bridge-client/transcript'
 import { useBridge } from '../../hooks/useBridge'
-import { buildToolResultMap } from '../../lib/tool-result-cache'
 import { trimHeavyToolResults } from '../../signals/heavy-tool-result'
 import { foldAssistantEntries } from '../../signals/merge-assistant'
-import { showSystemLines } from '../../signals/turn-steps'
-import { displaySegments } from '../../signals/compact-segments'
 import type { JsonlEntryData } from '../../types/jsonl'
-import { rowKey } from './scroll-anchor'
-import { archiveModel } from './derived-cache'
-import { displayRows } from './display-rows'
-import { JsonlEntry } from './JsonlEntry'
-import { turnBoundaryContext } from './turn-boundary-context'
-import styles from './JsonlViewer.module.css'
+import { ArchiveContent } from './ArchiveContent'
 
-type Page = { before: number; failed?: boolean; height: number; entries?: JsonlEntryData[] }
+type Page = {
+  before: number
+  /** Where the page before this one ends, once this one is read. */
+  older?: number
+  failed?: boolean
+  height: number
+  entries?: JsonlEntryData[]
+  /** The reader is below the page. */
+  above?: boolean
+  /** All rows are drawn, so the page takes their height. */
+  ready?: boolean
+}
 type Props = { tab: string; before: number; range?: HistoryRange }
+
+/** Space of a page not read yet: enough for the observer to see it come near. */
+const UNREAD_PX = 1
+
+/** The page starts above what the reader sees: its rows end where the reader's begin. */
+function isAbove(page: Element | null, host: HTMLElement): boolean {
+  return !!page && page.getBoundingClientRect().top <= host.getBoundingClientRect().top + 1
+}
 
 // Once the signal store reaches its memory ceiling, continue walking disk
 // cursors. Retain measured space and cursors only for distant pages. The live
 // store stays intact, so returning to the running turn needs no replay.
 export function ArchivePages({ tab, before, range }: Props) {
   const bridge = useBridge()
-  const [pages, setPages] = useState<Page[]>(() => [{ before, height: 1 }])
-  const arrival = useRef<{ top: number; height: number } | null>(null)
+  const [pages, setPages] = useState<Page[]>(() => [{ before, height: UNREAD_PX }])
+  const shown = useRef(pages)
+  shown.current = pages
+  const arrival = useRef<{ cursor: number; top: number; height: number } | null>(null)
   const root = useRef<HTMLDivElement>(null)
   const watcher = useRef<IntersectionObserver | null>(null)
   useEffect(() => {
     const el = root.current!
     const host = el.closest<HTMLElement>('.chat-panel')!
-    let frontier: number | undefined = before
     const pending = new Map<number, number>()
     const failed = (cursor: number) => {
       // A synchronous send failure must not let its timer cancel a later retry.
@@ -64,7 +76,7 @@ export function ArchivePages({ tab, before, range }: Props) {
             nearby.delete(cursor)
             if (!node.dataset.loaded) continue
             const height = node.getBoundingClientRect().height
-            setPages((old) => old.map((p) => (p.before === cursor ? { ...p, entries: undefined, height } : p)))
+            setPages((old) => old.map((p) => (p.before === cursor ? { ...p, entries: undefined, ready: false, height } : p)))
           }
         }
       },
@@ -87,20 +99,11 @@ export function ArchivePages({ tab, before, range }: Props) {
       // Offline mirror reads can omit nextPos. Their first raw byte offset
       // is authoritative even if filtering drops the entire page.
       const nextPos = p.nextPos ?? p.records[0]?._pos
-      // Only a new page adds space above the reader. Re-entering a measured
-      // spacer must not push the viewport back out and retrigger its eviction.
-      if (p.beforePos === frontier) {
-        arrival.current ??= { top: host.scrollTop, height: el.getBoundingClientRect().height }
-        frontier = typeof nextPos === 'number' && nextPos > 0 && nextPos < p.beforePos ? nextPos : undefined
-      }
-      setPages((old) => {
-        const updated: Page[] = old.map((page) =>
-          page.before !== p.beforePos ? page : { ...page, entries: records, failed: false },
-        )
-        if (old[0]?.before === p.beforePos && typeof nextPos === 'number' && nextPos > 0 && nextPos < p.beforePos)
-          updated.unshift({ before: nextPos, height: 1 })
-        return updated
-      })
+      const older = typeof nextPos === 'number' && nextPos > 0 && nextPos < p.beforePos ? nextPos : undefined
+      const above = isAbove(el.querySelector(`[data-cursor="${p.beforePos}"]`), host)
+      setPages((old) =>
+        old.map((page) => (page.before !== p.beforePos ? page : { ...page, entries: records, failed: false, older, above })),
+      )
     })
     const retry = (e: MouseEvent) => {
       if (e.target instanceof HTMLButtonElement && e.target.dataset.retry) ask(Number(e.target.dataset.retry))
@@ -114,6 +117,21 @@ export function ArchivePages({ tab, before, range }: Props) {
       unsubscribe()
     }
   }, [tab, before, range?.fromTs, range?.toTs])
+  // A drawn page takes its real height at once. Only a page read for the first time
+  // adds space above the reader, and the view moves by it. Re-entering a measured
+  // spacer must not push the viewport back out and retrigger its eviction.
+  const drawn = useCallback((cursor: number) => {
+    const el = root.current!
+    const host = el.closest<HTMLElement>('.chat-panel')!
+    if (shown.current.find((page) => page.before === cursor)?.height === UNREAD_PX)
+      arrival.current ??= { cursor, top: host.scrollTop, height: el.getBoundingClientRect().height }
+    setPages((old) => {
+      const updated: Page[] = old.map((page) => (page.before === cursor && page.entries ? { ...page, ready: true } : page))
+      const older = old[0]?.before === cursor ? old[0].older : undefined
+      if (older !== undefined) updated.unshift({ before: older, height: UNREAD_PX })
+      return updated
+    })
+  }, [])
   // Only the oldest page can introduce one new cursor. Leave in-flight
   // requests for all the other pages intact.
   useLayoutEffect(() => {
@@ -122,7 +140,7 @@ export function ArchivePages({ tab, before, range }: Props) {
   }, [pages.length])
   useLayoutEffect(() => {
     const previous = arrival.current
-    if (!previous) return
+    if (!previous || !pages.some((page) => page.before === previous.cursor && page.ready)) return
     arrival.current = null
     const el = root.current!
     const host = el.closest<HTMLElement>('.chat-panel')!
@@ -136,10 +154,10 @@ export function ArchivePages({ tab, before, range }: Props) {
           data-cursor={page.before}
           data-loaded={page.entries ? 'yes' : undefined}
           data-failed={page.failed ? 'yes' : undefined}
-          style={page.entries || page.failed ? undefined : { height: page.height }}
+          style={page.ready || page.failed ? undefined : { height: page.height, position: 'relative', contain: 'strict' }}
         >
           {page.entries ? (
-            <ArchiveContent entries={page.entries} tab={tab} />
+            <ArchiveContent entries={page.entries} tab={tab} cursor={page.before} ready={!!page.ready} above={!!page.above} onDrawn={drawn} />
           ) : (
             page.failed && (
               <button type="button" data-retry={page.before}>
@@ -150,34 +168,5 @@ export function ArchivePages({ tab, before, range }: Props) {
         </div>
       ))}
     </div>
-  )
-}
-
-function ArchiveContent({ tab, entries }: { tab: string; entries: JsonlEntryData[] }) {
-  const segments = displaySegments.value
-  const endOf = (timestamp?: string) => {
-    if (!timestamp || !segments.length || segments[0]?.resident) return undefined
-    return segments.find((seg) => !seg.toTs || timestamp < seg.toTs)?.toTs
-  }
-  const inline = showSystemLines.value
-  const { rows, tools } = useMemo(() => {
-    const tools = buildToolResultMap(entries)
-    const model = archiveModel(entries, tools)
-    const { rows } = displayRows(model, entries, undefined, false, { ...turnBoundaryContext(tab), showSystemLines: inline })
-    return { rows, tools }
-  }, [entries, tab, inline])
-  return (
-    <>
-      {rows.map((entry, index) => (
-        <div
-          key={rowKey(entry) ?? index}
-          class={styles.liveEntry}
-          data-history-end={endOf(entry.timestamp)}
-          data-row-key={rowKey(entry) ?? undefined}
-        >
-          <JsonlEntry entry={entry} toolResults={tools} />
-        </div>
-      ))}
-    </>
   )
 }
