@@ -18,7 +18,8 @@ async function rowOf(sql: string, sessionId: string): Promise<Record<string, unk
  *  deletion its owner has: transcripts, archived copy, subagents, attachments
  *  and prompts, for every engine of the chat. A failed deletion leaves the
  *  session listed, so it can be repeated. A client that has just deleted its
- *  chat calls this too and finds nothing left. */
+ *  chat calls this too and finds nothing left. 404: the server has never
+ *  listed such a session and holds no transcript of it. */
 export function registerSessionDeleteRoute(api: Hono): void {
   api.delete('/api/dashboard/sessions/:sessionId', async (c) => {
     const sessionId = c.req.param('sessionId')
@@ -26,13 +27,16 @@ export function registerSessionDeleteRoute(api: Hono): void {
     const user = owner?.user_name ? String(owner.user_name) : undefined
     const denied = denyForeignUser(c, user)
     if (denied) return denied
-    if (c.req.query('rmFile') !== '1')
+    const unknown = () => c.json({ error: 'There is no such chat on the server.', code: 'not-found' }, 404)
+    if (c.req.query('rmFile') !== '1') {
+      if (!owner) return unknown()
       return c.json({
         ok: true,
         softDeleted: (await forgetSessions([sessionId])) > 0,
         fileRemoved: false,
         removed: [sessionId],
       })
+    }
 
     const tokenId = String(owner?.token_id ?? '')
     const { id, ids } = await conversationOf(tokenId, sessionId)
@@ -54,6 +58,8 @@ export function registerSessionDeleteRoute(api: Hono): void {
         return c.json({ error: failure.error, code: failure.code }, failure.status)
       }
     }
-    return c.json({ ok: true, softDeleted: (await forgetSessions(ids, true)) > 0, fileRemoved, removed: ids })
+    const softDeleted = (await forgetSessions(ids, true)) > 0
+    if (!owner && !softDeleted && !fileRemoved) return unknown()
+    return c.json({ ok: true, softDeleted, fileRemoved, removed: ids })
   })
 }
