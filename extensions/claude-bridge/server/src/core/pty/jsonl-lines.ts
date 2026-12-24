@@ -12,12 +12,12 @@
 // Memory is one read chunk plus the line currently being assembled; nothing is
 // accumulated across lines. The caller bounds its own batches.
 //
-// Cooperative scheduling: the reader yields to the event loop (`setImmediate`)
-// after every `yieldEveryBytes` of consumed input, so a caller that parses each
-// line stays within a few milliseconds per slice and HTTP/WS keep being served.
+// The reader is one job of utils/long-work.ts: between two lines it lets the
+// server and the other jobs work, whatever the caller does with a line.
 // ============================================================================
 
 import fsp from 'fs/promises'
+import { LongWork } from '../utils/long-work'
 
 export interface JsonlLine {
   /** Decoded line text without the trailing LF (and without a trailing CR). */
@@ -39,12 +39,9 @@ export interface ReadJsonlLinesOptions {
   chunkBytes?: number
   /** A borrowed buffer valid only during this call. */
   onChunk?: (bytes: Buffer) => void
-  /** Yield to the event loop after this many consumed bytes. */
-  yieldEveryBytes?: number
 }
 
 const DEFAULT_CHUNK = 1024 * 1024
-const DEFAULT_YIELD = 256 * 1024
 
 /** A line spanning reusable read buffers. Copy each fragment once, then join
  * only at the line boundary, even for multi-megabyte image payloads. */
@@ -68,16 +65,12 @@ export class JsonlCarry {
   }
 }
 
-export function yieldToEventLoop(): Promise<void> {
-  return new Promise((resolve) => setImmediate(resolve))
-}
-
 /** Async-iterate complete JSONL lines of `filePath` in the byte range
  *  `[start, end)`. Empty lines are skipped. Throws `AbortError` once `signal`
  *  aborts: no further read, decode or callback happens after that point. */
 export async function* readJsonlLines(filePath: string, opts: ReadJsonlLinesOptions = {}): AsyncGenerator<JsonlLine> {
   const chunkBytes = opts.chunkBytes ?? DEFAULT_CHUNK
-  const yieldEvery = opts.yieldEveryBytes ?? DEFAULT_YIELD
+  const work = new LongWork()
   const signal = opts.signal
   signal?.throwIfAborted()
   const fd = await fsp.open(filePath, 'r')
@@ -87,7 +80,6 @@ export async function* readJsonlLines(filePath: string, opts: ReadJsonlLinesOpti
     // Bytes of the line currently being assembled (from a previous chunk).
     const carry = new JsonlCarry()
     let lineStart = pos
-    let sinceYield = 0
     // Sized to the range: the live tail reads a few hundred bytes per pass,
     // and a fixed 1 MiB buffer per pass (per chat, per write) was pure GC load.
     const buf = Buffer.allocUnsafe(Math.max(1, Math.min(chunkBytes, end - pos)))
@@ -114,13 +106,12 @@ export async function* readJsonlLines(filePath: string, opts: ReadJsonlLinesOpti
           yield { text, start: ls, end: lineEnd, terminated: true }
           signal?.throwIfAborted()
         }
+        if (work.over()) {
+          await work.pause()
+          signal?.throwIfAborted()
+        }
       }
       pos += bytesRead
-      sinceYield += bytesRead
-      if (sinceYield >= yieldEvery) {
-        sinceYield = 0
-        await yieldToEventLoop()
-      }
     }
     if (carry.length) {
       signal?.throwIfAborted()

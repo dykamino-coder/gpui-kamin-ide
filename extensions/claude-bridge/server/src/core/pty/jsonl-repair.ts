@@ -14,7 +14,8 @@ import fsp from 'fs/promises'
 import { claudeImageContext } from './claude-image-context'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { debugLog, warnLog } from '../logging'
-import { readRange, yieldToEventLoop } from './jsonl-lines'
+import { readRange } from './jsonl-lines'
+import { LongWork } from '../utils/long-work'
 import { backUpTail, dropOldTails } from './repair-backups'
 import {
   isBrokenAssistant,
@@ -108,7 +109,7 @@ export async function analyseWindow(buf: Buffer, winStart: number, canGrow = tru
     off = nl + 1
   }
   const lines: Line[] = []
-  let sinceYield = 0
+  const work = new LongWork()
   while (off < buf.length) {
     let nl = buf.indexOf(0x0a, off)
     const end = nl === -1 ? buf.length : nl + 1
@@ -124,13 +125,8 @@ export async function analyseWindow(buf: Buffer, winStart: number, canGrow = tru
       }
       lines.push({ start: winStart + off, end: winStart + end, obj, rewritten: null, drop: false })
     }
-    sinceYield += end - off
     off = end
-    // Parsing a multi-MiB window must not freeze the shared event loop.
-    if (sinceYield >= 256 * 1024) {
-      sinceYield = 0
-      await yieldToEventLoop()
-    }
+    if (work.over()) await work.pause()
   }
   if (lines.length === 0) return null
 
