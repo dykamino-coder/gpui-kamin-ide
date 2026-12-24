@@ -1333,17 +1333,17 @@ var require_visit = __commonJS({
     visit.BREAK = BREAK;
     visit.SKIP = SKIP;
     visit.REMOVE = REMOVE;
-    function visit_(key2, node, visitor, path99) {
-      const ctrl = callVisitor(key2, node, visitor, path99);
+    function visit_(key2, node, visitor, path100) {
+      const ctrl = callVisitor(key2, node, visitor, path100);
       if (identity2.isNode(ctrl) || identity2.isPair(ctrl)) {
-        replaceNode(key2, path99, ctrl);
-        return visit_(key2, ctrl, visitor, path99);
+        replaceNode(key2, path100, ctrl);
+        return visit_(key2, ctrl, visitor, path100);
       }
       if (typeof ctrl !== "symbol") {
         if (identity2.isCollection(node)) {
-          path99 = Object.freeze(path99.concat(node));
+          path100 = Object.freeze(path100.concat(node));
           for (let i = 0; i < node.items.length; ++i) {
-            const ci = visit_(i, node.items[i], visitor, path99);
+            const ci = visit_(i, node.items[i], visitor, path100);
             if (typeof ci === "number")
               i = ci - 1;
             else if (ci === BREAK)
@@ -1354,13 +1354,13 @@ var require_visit = __commonJS({
             }
           }
         } else if (identity2.isPair(node)) {
-          path99 = Object.freeze(path99.concat(node));
-          const ck = visit_("key", node.key, visitor, path99);
+          path100 = Object.freeze(path100.concat(node));
+          const ck = visit_("key", node.key, visitor, path100);
           if (ck === BREAK)
             return BREAK;
           else if (ck === REMOVE)
             node.key = null;
-          const cv = visit_("value", node.value, visitor, path99);
+          const cv = visit_("value", node.value, visitor, path100);
           if (cv === BREAK)
             return BREAK;
           else if (cv === REMOVE)
@@ -1381,17 +1381,17 @@ var require_visit = __commonJS({
     visitAsync.BREAK = BREAK;
     visitAsync.SKIP = SKIP;
     visitAsync.REMOVE = REMOVE;
-    async function visitAsync_(key2, node, visitor, path99) {
-      const ctrl = await callVisitor(key2, node, visitor, path99);
+    async function visitAsync_(key2, node, visitor, path100) {
+      const ctrl = await callVisitor(key2, node, visitor, path100);
       if (identity2.isNode(ctrl) || identity2.isPair(ctrl)) {
-        replaceNode(key2, path99, ctrl);
-        return visitAsync_(key2, ctrl, visitor, path99);
+        replaceNode(key2, path100, ctrl);
+        return visitAsync_(key2, ctrl, visitor, path100);
       }
       if (typeof ctrl !== "symbol") {
         if (identity2.isCollection(node)) {
-          path99 = Object.freeze(path99.concat(node));
+          path100 = Object.freeze(path100.concat(node));
           for (let i = 0; i < node.items.length; ++i) {
-            const ci = await visitAsync_(i, node.items[i], visitor, path99);
+            const ci = await visitAsync_(i, node.items[i], visitor, path100);
             if (typeof ci === "number")
               i = ci - 1;
             else if (ci === BREAK)
@@ -1402,13 +1402,13 @@ var require_visit = __commonJS({
             }
           }
         } else if (identity2.isPair(node)) {
-          path99 = Object.freeze(path99.concat(node));
-          const ck = await visitAsync_("key", node.key, visitor, path99);
+          path100 = Object.freeze(path100.concat(node));
+          const ck = await visitAsync_("key", node.key, visitor, path100);
           if (ck === BREAK)
             return BREAK;
           else if (ck === REMOVE)
             node.key = null;
-          const cv = await visitAsync_("value", node.value, visitor, path99);
+          const cv = await visitAsync_("value", node.value, visitor, path100);
           if (cv === BREAK)
             return BREAK;
           else if (cv === REMOVE)
@@ -1435,23 +1435,23 @@ var require_visit = __commonJS({
       }
       return visitor;
     }
-    function callVisitor(key2, node, visitor, path99) {
+    function callVisitor(key2, node, visitor, path100) {
       if (typeof visitor === "function")
-        return visitor(key2, node, path99);
+        return visitor(key2, node, path100);
       if (identity2.isMap(node))
-        return visitor.Map?.(key2, node, path99);
+        return visitor.Map?.(key2, node, path100);
       if (identity2.isSeq(node))
-        return visitor.Seq?.(key2, node, path99);
+        return visitor.Seq?.(key2, node, path100);
       if (identity2.isPair(node))
-        return visitor.Pair?.(key2, node, path99);
+        return visitor.Pair?.(key2, node, path100);
       if (identity2.isScalar(node))
-        return visitor.Scalar?.(key2, node, path99);
+        return visitor.Scalar?.(key2, node, path100);
       if (identity2.isAlias(node))
-        return visitor.Alias?.(key2, node, path99);
+        return visitor.Alias?.(key2, node, path100);
       return void 0;
     }
-    function replaceNode(key2, path99, node) {
-      const parent = path99[path99.length - 1];
+    function replaceNode(key2, path100, node) {
+      const parent = path100[path100.length - 1];
       if (identity2.isCollection(parent)) {
         parent.items[key2] = node;
       } else if (identity2.isPair(parent)) {
@@ -2063,10 +2063,10 @@ var require_Collection = __commonJS({
     var createNode = require_createNode();
     var identity2 = require_identity();
     var Node = require_Node();
-    function collectionFromPath(schema2, path99, value2) {
+    function collectionFromPath(schema2, path100, value2) {
       let v = value2;
-      for (let i = path99.length - 1; i >= 0; --i) {
-        const k = path99[i];
+      for (let i = path100.length - 1; i >= 0; --i) {
+        const k = path100[i];
         if (typeof k === "number" && Number.isInteger(k) && k >= 0) {
           const a = [];
           a[k] = v;
@@ -2085,7 +2085,7 @@ var require_Collection = __commonJS({
         sourceObjects: /* @__PURE__ */ new Map()
       });
     }
-    var isEmptyPath = (path99) => path99 == null || typeof path99 === "object" && !!path99[Symbol.iterator]().next().done;
+    var isEmptyPath = (path100) => path100 == null || typeof path100 === "object" && !!path100[Symbol.iterator]().next().done;
     var Collection = class extends Node.NodeBase {
       constructor(type, schema2) {
         super(type);
@@ -2115,11 +2115,11 @@ var require_Collection = __commonJS({
        * be a Pair instance or a `{ key, value }` object, which may not have a key
        * that already exists in the map.
        */
-      addIn(path99, value2) {
-        if (isEmptyPath(path99))
+      addIn(path100, value2) {
+        if (isEmptyPath(path100))
           this.add(value2);
         else {
-          const [key2, ...rest] = path99;
+          const [key2, ...rest] = path100;
           const node = this.get(key2, true);
           if (identity2.isCollection(node))
             node.addIn(rest, value2);
@@ -2133,8 +2133,8 @@ var require_Collection = __commonJS({
        * Removes a value from the collection.
        * @returns `true` if the item was found and removed.
        */
-      deleteIn(path99) {
-        const [key2, ...rest] = path99;
+      deleteIn(path100) {
+        const [key2, ...rest] = path100;
         if (rest.length === 0)
           return this.delete(key2);
         const node = this.get(key2, true);
@@ -2148,8 +2148,8 @@ var require_Collection = __commonJS({
        * scalar values from their surrounding node; to disable set `keepScalar` to
        * `true` (collections are always returned intact).
        */
-      getIn(path99, keepScalar) {
-        const [key2, ...rest] = path99;
+      getIn(path100, keepScalar) {
+        const [key2, ...rest] = path100;
         const node = this.get(key2, true);
         if (rest.length === 0)
           return !keepScalar && identity2.isScalar(node) ? node.value : node;
@@ -2167,8 +2167,8 @@ var require_Collection = __commonJS({
       /**
        * Checks if the collection includes a value with the key `key`.
        */
-      hasIn(path99) {
-        const [key2, ...rest] = path99;
+      hasIn(path100) {
+        const [key2, ...rest] = path100;
         if (rest.length === 0)
           return this.has(key2);
         const node = this.get(key2, true);
@@ -2178,8 +2178,8 @@ var require_Collection = __commonJS({
        * Sets a value in this collection. For `!!set`, `value` needs to be a
        * boolean to add/remove the item from the set.
        */
-      setIn(path99, value2) {
-        const [key2, ...rest] = path99;
+      setIn(path100, value2) {
+        const [key2, ...rest] = path100;
         if (rest.length === 0) {
           this.set(key2, value2);
         } else {
@@ -4694,9 +4694,9 @@ var require_Document = __commonJS({
           this.contents.add(value2);
       }
       /** Adds a value to the document. */
-      addIn(path99, value2) {
+      addIn(path100, value2) {
         if (assertCollection(this.contents))
-          this.contents.addIn(path99, value2);
+          this.contents.addIn(path100, value2);
       }
       /**
        * Create a new `Alias` node, ensuring that the target `node` has the required anchor.
@@ -4771,14 +4771,14 @@ var require_Document = __commonJS({
        * Removes a value from the document.
        * @returns `true` if the item was found and removed.
        */
-      deleteIn(path99) {
-        if (Collection.isEmptyPath(path99)) {
+      deleteIn(path100) {
+        if (Collection.isEmptyPath(path100)) {
           if (this.contents == null)
             return false;
           this.contents = null;
           return true;
         }
-        return assertCollection(this.contents) ? this.contents.deleteIn(path99) : false;
+        return assertCollection(this.contents) ? this.contents.deleteIn(path100) : false;
       }
       /**
        * Returns item at `key`, or `undefined` if not found. By default unwraps
@@ -4793,10 +4793,10 @@ var require_Document = __commonJS({
        * scalar values from their surrounding node; to disable set `keepScalar` to
        * `true` (collections are always returned intact).
        */
-      getIn(path99, keepScalar) {
-        if (Collection.isEmptyPath(path99))
+      getIn(path100, keepScalar) {
+        if (Collection.isEmptyPath(path100))
           return !keepScalar && identity2.isScalar(this.contents) ? this.contents.value : this.contents;
-        return identity2.isCollection(this.contents) ? this.contents.getIn(path99, keepScalar) : void 0;
+        return identity2.isCollection(this.contents) ? this.contents.getIn(path100, keepScalar) : void 0;
       }
       /**
        * Checks if the document includes a value with the key `key`.
@@ -4807,10 +4807,10 @@ var require_Document = __commonJS({
       /**
        * Checks if the document includes a value at `path`.
        */
-      hasIn(path99) {
-        if (Collection.isEmptyPath(path99))
+      hasIn(path100) {
+        if (Collection.isEmptyPath(path100))
           return this.contents !== void 0;
-        return identity2.isCollection(this.contents) ? this.contents.hasIn(path99) : false;
+        return identity2.isCollection(this.contents) ? this.contents.hasIn(path100) : false;
       }
       /**
        * Sets a value in this document. For `!!set`, `value` needs to be a
@@ -4827,13 +4827,13 @@ var require_Document = __commonJS({
        * Sets a value in this document. For `!!set`, `value` needs to be a
        * boolean to add/remove the item from the set.
        */
-      setIn(path99, value2) {
-        if (Collection.isEmptyPath(path99)) {
+      setIn(path100, value2) {
+        if (Collection.isEmptyPath(path100)) {
           this.contents = value2;
         } else if (this.contents == null) {
-          this.contents = Collection.collectionFromPath(this.schema, Array.from(path99), value2);
+          this.contents = Collection.collectionFromPath(this.schema, Array.from(path100), value2);
         } else if (assertCollection(this.contents)) {
-          this.contents.setIn(path99, value2);
+          this.contents.setIn(path100, value2);
         }
       }
       /**
@@ -6794,9 +6794,9 @@ var require_cst_visit = __commonJS({
     visit.BREAK = BREAK;
     visit.SKIP = SKIP;
     visit.REMOVE = REMOVE;
-    visit.itemAtPath = (cst, path99) => {
+    visit.itemAtPath = (cst, path100) => {
       let item = cst;
-      for (const [field, index] of path99) {
+      for (const [field, index] of path100) {
         const tok = item?.[field];
         if (tok && "items" in tok) {
           item = tok.items[index];
@@ -6805,23 +6805,23 @@ var require_cst_visit = __commonJS({
       }
       return item;
     };
-    visit.parentCollection = (cst, path99) => {
-      const parent = visit.itemAtPath(cst, path99.slice(0, -1));
-      const field = path99[path99.length - 1][0];
+    visit.parentCollection = (cst, path100) => {
+      const parent = visit.itemAtPath(cst, path100.slice(0, -1));
+      const field = path100[path100.length - 1][0];
       const coll = parent?.[field];
       if (coll && "items" in coll)
         return coll;
       throw new Error("Parent collection not found");
     };
-    function _visit(path99, item, visitor) {
-      let ctrl = visitor(item, path99);
+    function _visit(path100, item, visitor) {
+      let ctrl = visitor(item, path100);
       if (typeof ctrl === "symbol")
         return ctrl;
       for (const field of ["key", "value"]) {
         const token = item[field];
         if (token && "items" in token) {
           for (let i = 0; i < token.items.length; ++i) {
-            const ci = _visit(Object.freeze(path99.concat([[field, i]])), token.items[i], visitor);
+            const ci = _visit(Object.freeze(path100.concat([[field, i]])), token.items[i], visitor);
             if (typeof ci === "number")
               i = ci - 1;
             else if (ci === BREAK)
@@ -6832,10 +6832,10 @@ var require_cst_visit = __commonJS({
             }
           }
           if (typeof ctrl === "function" && field === "key")
-            ctrl = ctrl(item, path99);
+            ctrl = ctrl(item, path100);
         }
       }
-      return typeof ctrl === "function" ? ctrl(item, path99) : ctrl;
+      return typeof ctrl === "function" ? ctrl(item, path100) : ctrl;
     }
     exports2.visit = visit;
   }
@@ -9578,8 +9578,8 @@ var init_http_routes = __esm({
   "../packages/client/transport/http-routes.ts"() {
     "use strict";
     init_workspace_routes();
-    get = (path99) => ({ method: "GET", path: path99 });
-    post = (path99) => ({ method: "POST", path: path99 });
+    get = (path100) => ({ method: "GET", path: path100 });
+    post = (path100) => ({ method: "POST", path: path100 });
     HTTP_ROUTES = {
       // Dashboard sign-in
       "dashboard.session": get("/api/dashboard/auth/session"),
@@ -9751,8 +9751,8 @@ async function responseText(response, maxBytes) {
     });
   }
 }
-function withSyncAuthorization(path99, init, token) {
-  if (!path99.startsWith("/api/sync/") || !token) return init;
+function withSyncAuthorization(path100, init, token) {
+  if (!path100.startsWith("/api/sync/") || !token) return init;
   return { ...init, headers: { ...init?.headers ?? {}, Authorization: `Bearer ${token}` } };
 }
 var TOO_LARGE;
@@ -9915,10 +9915,10 @@ var init_http = __esm({
     BridgeHttp = class extends HttpClient {
       /** The request of a declared route (./http-routes.ts). */
       routeRequest(name, call) {
-        const { method, path: path99 } = routeTarget(name, ...[call.params, call.query]);
+        const { method, path: path100 } = routeTarget(name, ...[call.params, call.query]);
         const body = call.form ?? call.body ?? (call.json === void 0 ? void 0 : JSON.stringify(call.json));
         return {
-          path: path99,
+          path: path100,
           init: {
             method,
             ...body !== void 0 ? { body } : {},
@@ -9929,13 +9929,13 @@ var init_http = __esm({
       }
       /** A declared route read whole, as request() reads one. */
       call(name, ...[call]) {
-        const { path: path99, init } = this.routeRequest(name, call ?? {});
-        return this.request(path99, init, call?.signal, call?.timeoutMs);
+        const { path: path100, init } = this.routeRequest(name, call ?? {});
+        return this.request(path100, init, call?.signal, call?.timeoutMs);
       }
       /** A declared route's response, for a caller that reads its headers or streams its body. */
       callResponse(name, ...[call]) {
-        const { path: path99, init } = this.routeRequest(name, call ?? {});
-        return this.fetchResponse(path99, init, call?.timeoutMs, call?.signal);
+        const { path: path100, init } = this.routeRequest(name, call ?? {});
+        return this.fetchResponse(path100, init, call?.timeoutMs, call?.signal);
       }
       /** A token named `name` (the existing one when the name is taken). Throws an
        *  HttpError: `status` with the server's error text and body, `invalid-answer`
@@ -10027,7 +10027,7 @@ function validTranscript(item) {
   const id = item?.conversationId;
   return typeof id === "string" && /^[a-zA-Z0-9_-]{1,200}$/.test(id) && !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(id) && Number.isSafeInteger(item.size) && item.size >= 0;
 }
-async function* transcriptRanges(state, get2, report) {
+async function* transcriptRanges(state, get2, report2) {
   do {
     const offset = state.bytes;
     const len = offset === 0 ? TRANSCRIPT_RANGE_BYTES : Math.min(TRANSCRIPT_RANGE_BYTES, state.size - offset);
@@ -10053,10 +10053,10 @@ async function* transcriptRanges(state, get2, report) {
     } finally {
       await reader?.cancel();
     }
-    if (state.bytes < state.size) report({ ...state });
+    if (state.bytes < state.size) report2({ ...state });
   } while (state.bytes < state.size);
 }
-async function exportTranscripts(http2, token, sink, report) {
+async function exportTranscripts(http2, token, sink, report2) {
   const headers = { Authorization: "Bearer " + token };
   const listed = await http2.call("dashboard.transcripts", { headers }).catch(() => ({ ok: false, status: 0, data: null }));
   if (!listed.ok) return { success: false, error: "List failed (HTTP " + listed.status + ")" };
@@ -10074,10 +10074,10 @@ async function exportTranscripts(http2, token, sink, report) {
     seen.add(conversationId.toLowerCase());
     const state = { fileIndex, fileTotal: items.length, conversationId, size, bytes: 0 };
     const get2 = (offset, len) => http2.callResponse("dashboard.transcript", { params: { id: conversationId }, query: { offset, len }, headers, timeoutMs: 3e4 });
-    const error = await exportOne(state, transcriptRanges(state, get2, report), sink);
+    const error = await exportOne(state, transcriptRanges(state, get2, report2), sink);
     if (error) errors.push(conversationId + ": " + error);
     else done += 1;
-    report({ ...state, fileIndex: fileIndex + 1 });
+    report2({ ...state, fileIndex: fileIndex + 1 });
   }
   return errors.length ? { success: false, count: done, error: errors.length + "/" + items.length + " failed: " + errors.slice(0, 3).join("; ") } : { success: true, count: done };
 }
@@ -10427,12 +10427,12 @@ function matches(pattern, text6) {
 function schemaMismatch(schema2, value2) {
   return check(schema2, value2, "", schema2, 0);
 }
-function check(schema2, value2, path99, root, depth) {
-  if (schema2 === false) return `${path99 || "/"}: no value is allowed here`;
+function check(schema2, value2, path100, root, depth) {
+  if (schema2 === false) return `${path100 || "/"}: no value is allowed here`;
   if (!object2(schema2) || depth > MAX_DEPTH) return void 0;
-  const at2 = path99 || "/";
+  const at2 = path100 || "/";
   const s = schema2;
-  const nested = (next, item, where = path99) => check(next, item, where, root, depth + 1);
+  const nested = (next, item, where = path100) => check(next, item, where, root, depth + 1);
   if (typeof s.$ref === "string") {
     const failed2 = nested(pointer(root, s.$ref), value2);
     if (failed2) return failed2;
@@ -10463,7 +10463,7 @@ function check(schema2, value2, path99, root, depth) {
     const prefix = Array.isArray(s.prefixItems) ? s.prefixItems : Array.isArray(s.items) ? s.items : [];
     const rest = Array.isArray(s.items) ? s.additionalItems : s.items;
     for (let i = 0; i < value2.length; i++) {
-      const failed2 = nested(i < prefix.length ? prefix[i] : rest, value2[i], `${path99}/${i}`);
+      const failed2 = nested(i < prefix.length ? prefix[i] : rest, value2[i], `${path100}/${i}`);
       if (failed2) return failed2;
     }
     if (s.contains !== void 0) {
@@ -10483,7 +10483,7 @@ function check(schema2, value2, path99, root, depth) {
     const properties = object2(s.properties) ? s.properties : {};
     const patterns = object2(s.patternProperties) ? s.patternProperties : {};
     for (const key2 of keys) {
-      const where = `${path99}/${key2.replace(/~/g, "~0").replace(/\//g, "~1")}`;
+      const where = `${path100}/${key2.replace(/~/g, "~0").replace(/\//g, "~1")}`;
       if (s.propertyNames !== void 0) {
         const failed2 = nested(s.propertyNames, key2, where);
         if (failed2) return failed2;
@@ -12291,7 +12291,7 @@ function encode2(buffer) {
     return { encoding: "base64", content: buffer.toString("base64") };
   }
 }
-async function collectPluginModuleTree(pluginRoot, manifest, report = () => {
+async function collectPluginModuleTree(pluginRoot, manifest, report2 = () => {
 }) {
   const declared2 = await declaredModules(pluginRoot, manifest);
   if (declared2.length === 0) return void 0;
@@ -12332,7 +12332,7 @@ async function collectPluginModuleTree(pluginRoot, manifest, report = () => {
   }
   await walk2(pluginRoot);
   if (refusal) {
-    report(refusal);
+    report2(refusal);
     return void 0;
   }
   const modules = declared2.filter((rel) => files2[rel] !== void 0);
@@ -12566,27 +12566,27 @@ var init_text_codec = __esm({
 });
 
 // ../packages/host/main/utils/file-read-cache.ts
-function streamTail(path99, stat2) {
-  if (tail?.path !== path99) return;
-  const page = lastStreamPage(path99, stat2);
+function streamTail(path100, stat2) {
+  if (tail?.path !== path100) return;
+  const page = lastStreamPage(path100, stat2);
   if (page) return { line: page.next.line, text: tail.text };
   tail = void 0;
 }
-function lastStreamPage(path99, stat2) {
-  const entry = streamPages.get(path99);
+function lastStreamPage(path100, stat2) {
+  const entry = streamPages.get(path100);
   if (!entry) return;
   if (sameRevision(entry.stat, stat2)) return entry.page;
-  streamPages.delete(path99);
+  streamPages.delete(path100);
 }
-function rememberStreamPage(path99, stat2, page, remaining) {
+function rememberStreamPage(path100, stat2, page, remaining) {
   tail = void 0;
   if (remaining?.length) {
     const codec = page.encoding.startsWith("utf16") ? "utf16le" : "utf8";
-    tail = { path: path99, text: remaining.toString(codec, 0, 32 * 1024) };
+    tail = { path: path100, text: remaining.toString(codec, 0, 32 * 1024) };
   }
-  streamPages.delete(path99);
+  streamPages.delete(path100);
   if (streamPages.size >= 64) streamPages.delete(streamPages.keys().next().value);
-  streamPages.set(path99, { stat: stat2, page });
+  streamPages.set(path100, { stat: stat2, page });
 }
 function evictOldest() {
   const oldest = cache.keys().next().value;
@@ -12772,12 +12772,12 @@ async function attachSkillResources(skills, sources, budget, prefix = "skills/")
         }
         const dir = import_node_path20.default.posix.dirname(key2);
         const added = [];
-        for (const [relative, resource] of entries2) {
+        for (const [relative, resource2] of entries2) {
           const target = dir + "/" + relative;
           if (Object.hasOwn(skills, target)) continue;
           added.push(target);
-          skills[target] = resource.text;
-          sources[prefix + target] = resource.source;
+          skills[target] = resource2.text;
+          sources[prefix + target] = resource2.source;
         }
         if (added.length && budget instanceof PublicationBudget) budget.record(skills, added);
       });
@@ -14082,7 +14082,7 @@ function shellFileUse(command, dialect, depth = 0) {
     const expanded = dialect === "bash" ? argumentWords.flatMap(expandBraces) : argumentWords;
     for (const word of expanded) {
       const kind = word.value === words[0]?.value ? "read" : kindOf(word.value);
-      for (const path99 of mentions(word, dialect)) accesses.push({ path: path99, kind });
+      for (const path100 of mentions(word, dialect)) accesses.push({ path: path100, kind });
     }
   }
   return { accesses, directories };
@@ -15206,7 +15206,7 @@ var init_notebook = __esm({
 });
 
 // ../packages/host/main/mcp/tools/read-image.ts
-async function readImage(path99, ext, stat2, context3) {
+async function readImage(path100, ext, stat2, context3) {
   const mimeType = ext === ".jpg" || ext === ".jpeg" ? "image/jpeg" : "image/" + ext.slice(1);
   const block = { type: "image", data: "", mimeType };
   const result = { content: [block] };
@@ -15216,7 +15216,7 @@ async function readImage(path99, ext, stat2, context3) {
   }
   const signal = context3?.signal;
   signal?.throwIfAborted();
-  const file = await import_node_fs24.promises.open(path99, READ_FLAGS);
+  const file = await import_node_fs24.promises.open(path100, READ_FLAGS);
   try {
     const changed2 = () => errorResult("Image changed during Read. Read it again.");
     const current2 = await file.stat();
@@ -15373,10 +15373,10 @@ var init_file_order = __esm({
       limit;
       entries = [];
       heap = false;
-      add(path99, mtime) {
+      add(path100, mtime) {
         const entries2 = this.entries;
         if (!this.limit || entries2.length < this.limit) {
-          entries2.push({ path: path99, mtime });
+          entries2.push({ path: path100, mtime });
           return;
         }
         if (!this.heap) {
@@ -15384,8 +15384,8 @@ var init_file_order = __esm({
           this.heap = true;
         }
         const worst = entries2[0];
-        if (mtime < worst.mtime || mtime === worst.mtime && path99 >= worst.path) return;
-        worst.path = path99;
+        if (mtime < worst.mtime || mtime === worst.mtime && path100 >= worst.path) return;
+        worst.path = path100;
         worst.mtime = mtime;
         this.sift(0);
       }
@@ -16239,9 +16239,9 @@ var require_path = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.convertPosixPathToPattern = exports2.convertWindowsPathToPattern = exports2.convertPathToPattern = exports2.escapePosixPath = exports2.escapeWindowsPath = exports2.escape = exports2.removeLeadingDotSegment = exports2.makeAbsolute = exports2.unixify = void 0;
-    var os39 = require("os");
-    var path99 = require("path");
-    var IS_WINDOWS_PLATFORM = os39.platform() === "win32";
+    var os40 = require("os");
+    var path100 = require("path");
+    var IS_WINDOWS_PLATFORM = os40.platform() === "win32";
     var LEADING_DOT_SEGMENT_CHARACTERS_COUNT = 2;
     var POSIX_UNESCAPED_GLOB_SYMBOLS_RE = /(\\?)([()*?[\]{|}]|^!|[!+@](?=\()|\\(?![!()*+?@[\]{|}]))/g;
     var WINDOWS_UNESCAPED_GLOB_SYMBOLS_RE = /(\\?)([()[\]{}]|^!|[!+@](?=\())/g;
@@ -16252,7 +16252,7 @@ var require_path = __commonJS({
     }
     exports2.unixify = unixify;
     function makeAbsolute(cwd, filepath) {
-      return path99.resolve(cwd, filepath);
+      return path100.resolve(cwd, filepath);
     }
     exports2.makeAbsolute = makeAbsolute;
     function removeLeadingDotSegment(entry) {
@@ -17549,7 +17549,7 @@ var require_braces = __commonJS({
 var require_constants2 = __commonJS({
   "node_modules/picomatch/lib/constants.js"(exports2, module2) {
     "use strict";
-    var path99 = require("path");
+    var path100 = require("path");
     var WIN_SLASH = "\\\\/";
     var WIN_NO_SLASH = `[^${WIN_SLASH}]`;
     var DEFAULT_MAX_EXTGLOB_RECURSION = 0;
@@ -17723,7 +17723,7 @@ var require_constants2 = __commonJS({
       /* | */
       CHAR_ZERO_WIDTH_NOBREAK_SPACE: 65279,
       /* \uFEFF */
-      SEP: path99.sep,
+      SEP: path100.sep,
       /**
        * Create EXTGLOB_CHARS
        */
@@ -17750,7 +17750,7 @@ var require_constants2 = __commonJS({
 var require_utils2 = __commonJS({
   "node_modules/picomatch/lib/utils.js"(exports2) {
     "use strict";
-    var path99 = require("path");
+    var path100 = require("path");
     var win32 = process.platform === "win32";
     var {
       REGEX_BACKSLASH,
@@ -17779,7 +17779,7 @@ var require_utils2 = __commonJS({
       if (options && typeof options.windows === "boolean") {
         return options.windows;
       }
-      return win32 === true || path99.sep === "\\";
+      return win32 === true || path100.sep === "\\";
     };
     exports2.escapeLast = (input, char, lastIdx) => {
       const idx = input.lastIndexOf(char, lastIdx);
@@ -19143,7 +19143,7 @@ var require_parse2 = __commonJS({
 var require_picomatch = __commonJS({
   "node_modules/picomatch/lib/picomatch.js"(exports2, module2) {
     "use strict";
-    var path99 = require("path");
+    var path100 = require("path");
     var scan2 = require_scan();
     var parse2 = require_parse2();
     var utils = require_utils2();
@@ -19228,7 +19228,7 @@ var require_picomatch = __commonJS({
     };
     picomatch.matchBase = (input, glob, options, posix = utils.isWindows(options)) => {
       const regex = glob instanceof RegExp ? glob : picomatch.makeRe(glob, options);
-      return regex.test(path99.basename(input));
+      return regex.test(path100.basename(input));
     };
     picomatch.isMatch = (str, patterns, options) => picomatch(patterns, options)(str);
     picomatch.parse = (pattern, options) => {
@@ -19455,7 +19455,7 @@ var require_pattern = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.isAbsolute = exports2.partitionAbsoluteAndRelative = exports2.removeDuplicateSlashes = exports2.matchAny = exports2.convertPatternsToRe = exports2.makeRe = exports2.getPatternParts = exports2.expandBraceExpansion = exports2.expandPatternsWithBraceExpansion = exports2.isAffectDepthOfReadingPattern = exports2.endsWithSlashGlobStar = exports2.hasGlobStar = exports2.getBaseDirectory = exports2.isPatternRelatedToParentDirectory = exports2.getPatternsOutsideCurrentDirectory = exports2.getPatternsInsideCurrentDirectory = exports2.getPositivePatterns = exports2.getNegativePatterns = exports2.isPositivePattern = exports2.isNegativePattern = exports2.convertToNegativePattern = exports2.convertToPositivePattern = exports2.isDynamicPattern = exports2.isStaticPattern = void 0;
-    var path99 = require("path");
+    var path100 = require("path");
     var globParent = require_glob_parent();
     var micromatch2 = require_micromatch();
     var GLOBSTAR = "**";
@@ -19550,7 +19550,7 @@ var require_pattern = __commonJS({
     }
     exports2.endsWithSlashGlobStar = endsWithSlashGlobStar;
     function isAffectDepthOfReadingPattern(pattern) {
-      const basename = path99.basename(pattern);
+      const basename = path100.basename(pattern);
       return endsWithSlashGlobStar(pattern) || isStaticPattern(basename);
     }
     exports2.isAffectDepthOfReadingPattern = isAffectDepthOfReadingPattern;
@@ -19608,7 +19608,7 @@ var require_pattern = __commonJS({
     }
     exports2.partitionAbsoluteAndRelative = partitionAbsoluteAndRelative;
     function isAbsolute2(pattern) {
-      return path99.isAbsolute(pattern);
+      return path100.isAbsolute(pattern);
     }
     exports2.isAbsolute = isAbsolute2;
   }
@@ -19785,8 +19785,8 @@ var require_utils3 = __commonJS({
     exports2.errno = errno;
     var fs89 = require_fs();
     exports2.fs = fs89;
-    var path99 = require_path();
-    exports2.path = path99;
+    var path100 = require_path();
+    exports2.path = path100;
     var pattern = require_pattern();
     exports2.pattern = pattern;
     var stream = require_stream();
@@ -19898,8 +19898,8 @@ var require_async = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.read = void 0;
-    function read2(path99, settings3, callback) {
-      settings3.fs.lstat(path99, (lstatError, lstat) => {
+    function read2(path100, settings3, callback) {
+      settings3.fs.lstat(path100, (lstatError, lstat) => {
         if (lstatError !== null) {
           callFailureCallback(callback, lstatError);
           return;
@@ -19908,7 +19908,7 @@ var require_async = __commonJS({
           callSuccessCallback(callback, lstat);
           return;
         }
-        settings3.fs.stat(path99, (statError, stat2) => {
+        settings3.fs.stat(path100, (statError, stat2) => {
           if (statError !== null) {
             if (settings3.throwErrorOnBrokenSymbolicLink) {
               callFailureCallback(callback, statError);
@@ -19940,13 +19940,13 @@ var require_sync = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.read = void 0;
-    function read2(path99, settings3) {
-      const lstat = settings3.fs.lstatSync(path99);
+    function read2(path100, settings3) {
+      const lstat = settings3.fs.lstatSync(path100);
       if (!lstat.isSymbolicLink() || !settings3.followSymbolicLink) {
         return lstat;
       }
       try {
-        const stat2 = settings3.fs.statSync(path99);
+        const stat2 = settings3.fs.statSync(path100);
         if (settings3.markSymbolicLink) {
           stat2.isSymbolicLink = () => true;
         }
@@ -20017,17 +20017,17 @@ var require_out = __commonJS({
     var sync = require_sync();
     var settings_1 = require_settings();
     exports2.Settings = settings_1.default;
-    function stat2(path99, optionsOrSettingsOrCallback, callback) {
+    function stat2(path100, optionsOrSettingsOrCallback, callback) {
       if (typeof optionsOrSettingsOrCallback === "function") {
-        async.read(path99, getSettings(), optionsOrSettingsOrCallback);
+        async.read(path100, getSettings(), optionsOrSettingsOrCallback);
         return;
       }
-      async.read(path99, getSettings(optionsOrSettingsOrCallback), callback);
+      async.read(path100, getSettings(optionsOrSettingsOrCallback), callback);
     }
     exports2.stat = stat2;
-    function statSync2(path99, optionsOrSettings) {
+    function statSync2(path100, optionsOrSettings) {
       const settings3 = getSettings(optionsOrSettings);
-      return sync.read(path99, settings3);
+      return sync.read(path100, settings3);
     }
     exports2.statSync = statSync2;
     function getSettings(settingsOrOptions = {}) {
@@ -20243,16 +20243,16 @@ var require_async2 = __commonJS({
           return;
         }
         const tasks = names2.map((name) => {
-          const path99 = common.joinPathSegments(directory, name, settings3.pathSegmentSeparator);
+          const path100 = common.joinPathSegments(directory, name, settings3.pathSegmentSeparator);
           return (done) => {
-            fsStat.stat(path99, settings3.fsStatSettings, (error, stats) => {
+            fsStat.stat(path100, settings3.fsStatSettings, (error, stats) => {
               if (error !== null) {
                 done(error);
                 return;
               }
               const entry = {
                 name,
-                path: path99,
+                path: path100,
                 dirent: utils.fs.createDirentFromStats(name, stats)
               };
               if (settings3.stats) {
@@ -20370,7 +20370,7 @@ var require_settings2 = __commonJS({
   "node_modules/@nodelib/fs.scandir/out/settings.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
-    var path99 = require("path");
+    var path100 = require("path");
     var fsStat = require_out();
     var fs89 = require_fs4();
     var Settings = class {
@@ -20378,7 +20378,7 @@ var require_settings2 = __commonJS({
         this._options = _options;
         this.followSymbolicLinks = this._getValue(this._options.followSymbolicLinks, false);
         this.fs = fs89.createFileSystemAdapter(this._options.fs);
-        this.pathSegmentSeparator = this._getValue(this._options.pathSegmentSeparator, path99.sep);
+        this.pathSegmentSeparator = this._getValue(this._options.pathSegmentSeparator, path100.sep);
         this.stats = this._getValue(this._options.stats, false);
         this.throwErrorOnBrokenSymbolicLink = this._getValue(this._options.throwErrorOnBrokenSymbolicLink, true);
         this.fsStatSettings = new fsStat.Settings({
@@ -20405,17 +20405,17 @@ var require_out2 = __commonJS({
     var sync = require_sync2();
     var settings_1 = require_settings2();
     exports2.Settings = settings_1.default;
-    function scandir(path99, optionsOrSettingsOrCallback, callback) {
+    function scandir(path100, optionsOrSettingsOrCallback, callback) {
       if (typeof optionsOrSettingsOrCallback === "function") {
-        async.read(path99, getSettings(), optionsOrSettingsOrCallback);
+        async.read(path100, getSettings(), optionsOrSettingsOrCallback);
         return;
       }
-      async.read(path99, getSettings(optionsOrSettingsOrCallback), callback);
+      async.read(path100, getSettings(optionsOrSettingsOrCallback), callback);
     }
     exports2.scandir = scandir;
-    function scandirSync(path99, optionsOrSettings) {
+    function scandirSync(path100, optionsOrSettings) {
       const settings3 = getSettings(optionsOrSettings);
-      return sync.read(path99, settings3);
+      return sync.read(path100, settings3);
     }
     exports2.scandirSync = scandirSync;
     function getSettings(settingsOrOptions = {}) {
@@ -21062,7 +21062,7 @@ var require_settings3 = __commonJS({
   "node_modules/@nodelib/fs.walk/out/settings.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
-    var path99 = require("path");
+    var path100 = require("path");
     var fsScandir = require_out2();
     var Settings = class {
       constructor(_options = {}) {
@@ -21072,7 +21072,7 @@ var require_settings3 = __commonJS({
         this.deepFilter = this._getValue(this._options.deepFilter, null);
         this.entryFilter = this._getValue(this._options.entryFilter, null);
         this.errorFilter = this._getValue(this._options.errorFilter, null);
-        this.pathSegmentSeparator = this._getValue(this._options.pathSegmentSeparator, path99.sep);
+        this.pathSegmentSeparator = this._getValue(this._options.pathSegmentSeparator, path100.sep);
         this.fsScandirSettings = new fsScandir.Settings({
           followSymbolicLinks: this._options.followSymbolicLinks,
           fs: this._options.fs,
@@ -21134,7 +21134,7 @@ var require_reader2 = __commonJS({
   "node_modules/fast-glob/out/readers/reader.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
-    var path99 = require("path");
+    var path100 = require("path");
     var fsStat = require_out();
     var utils = require_utils3();
     var Reader = class {
@@ -21147,7 +21147,7 @@ var require_reader2 = __commonJS({
         });
       }
       _getFullEntryPath(filepath) {
-        return path99.resolve(this._settings.cwd, filepath);
+        return path100.resolve(this._settings.cwd, filepath);
       }
       _makeEntry(stats, pattern) {
         const entry = {
@@ -21563,7 +21563,7 @@ var require_provider = __commonJS({
   "node_modules/fast-glob/out/providers/provider.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
-    var path99 = require("path");
+    var path100 = require("path");
     var deep_1 = require_deep();
     var entry_1 = require_entry();
     var error_1 = require_error();
@@ -21577,7 +21577,7 @@ var require_provider = __commonJS({
         this.entryTransformer = new entry_2.default(this._settings);
       }
       _getRootDirectory(task) {
-        return path99.resolve(this._settings.cwd, task.base);
+        return path100.resolve(this._settings.cwd, task.base);
       }
       _getReaderOptions(task) {
         const basePath = task.base === "." ? "" : task.base;
@@ -21759,8 +21759,8 @@ var require_settings4 = __commonJS({
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.DEFAULT_FILE_SYSTEM_ADAPTER = void 0;
     var fs89 = require("fs");
-    var os39 = require("os");
-    var CPU_COUNT = Math.max(os39.cpus().length, 1);
+    var os40 = require("os");
+    var CPU_COUNT = Math.max(os40.cpus().length, 1);
     exports2.DEFAULT_FILE_SYSTEM_ADAPTER = {
       lstat: fs89.lstat,
       lstatSync: fs89.lstatSync,
@@ -28513,32 +28513,32 @@ var require_URL = __commonJS({
           else
             return basepath.substring(0, lastslash + 1) + refpath;
         }
-        function remove_dot_segments(path99) {
-          if (!path99) return path99;
+        function remove_dot_segments(path100) {
+          if (!path100) return path100;
           var output = "";
-          while (path99.length > 0) {
-            if (path99 === "." || path99 === "..") {
-              path99 = "";
+          while (path100.length > 0) {
+            if (path100 === "." || path100 === "..") {
+              path100 = "";
               break;
             }
-            var twochars = path99.substring(0, 2);
-            var threechars = path99.substring(0, 3);
-            var fourchars = path99.substring(0, 4);
+            var twochars = path100.substring(0, 2);
+            var threechars = path100.substring(0, 3);
+            var fourchars = path100.substring(0, 4);
             if (threechars === "../") {
-              path99 = path99.substring(3);
+              path100 = path100.substring(3);
             } else if (twochars === "./") {
-              path99 = path99.substring(2);
+              path100 = path100.substring(2);
             } else if (threechars === "/./") {
-              path99 = "/" + path99.substring(3);
-            } else if (twochars === "/." && path99.length === 2) {
-              path99 = "/";
-            } else if (fourchars === "/../" || threechars === "/.." && path99.length === 3) {
-              path99 = "/" + path99.substring(4);
+              path100 = "/" + path100.substring(3);
+            } else if (twochars === "/." && path100.length === 2) {
+              path100 = "/";
+            } else if (fourchars === "/../" || threechars === "/.." && path100.length === 3) {
+              path100 = "/" + path100.substring(4);
               output = output.replace(/\/?[^\/]*$/, "");
             } else {
-              var segment3 = path99.match(/(\/?([^\/]*))/)[0];
+              var segment3 = path100.match(/(\/?([^\/]*))/)[0];
               output += segment3;
-              path99 = path99.substring(segment3.length);
+              path100 = path100.substring(segment3.length);
             }
           }
           return output;
@@ -30962,10 +30962,10 @@ var require_Document2 = __commonJS({
       // This method allows dom.js to receive event notifications
       // from the renderer.
       // XXX: I should probably move this to the window object
-      _dispatchRendererEvent: { value: function(targetNid, type, details) {
+      _dispatchRendererEvent: { value: function(targetNid, type, details2) {
         var target = this._nodes[targetNid];
         if (!target) return;
-        target._dispatchEvent(new Event(type, details), true);
+        target._dispatchEvent(new Event(type, details2), true);
       } },
       nodeName: { value: "#document" },
       nodeValue: {
@@ -41112,7 +41112,7 @@ async function fetchGuarded(start, headers, signal) {
 async function webFetch(input, context3) {
   const url = input.url;
   if (typeof url !== "string" || !url) return errorResult("url is required");
-  const prompt = input.prompt || "Extract the main content from this page";
+  const prompt2 = input.prompt || "Extract the main content from this page";
   const allowHttp = input.allow_http === true;
   try {
     let parsedUrl;
@@ -41164,7 +41164,7 @@ async function webFetch(input, context3) {
     }
     return textResult(
       `URL: ${parsedUrl.toString()}
-Prompt: ${prompt}
+Prompt: ${prompt2}
 
 --- Content ---
 ${content}`
@@ -47041,7 +47041,7 @@ function collectHookResult(proc, payload, start, timeoutMs) {
       });
     }, timeoutMs);
     let drain2;
-    const report = (code, signal) => {
+    const report2 = (code, signal) => {
       if (settled) return;
       clearTimeout3(killer);
       clearTimeout3(drain2);
@@ -47069,9 +47069,9 @@ function collectHookResult(proc, payload, start, timeoutMs) {
       if (settled) return;
       clearTimeout3(killer);
       exitCode = code;
-      drain2 = setTimeout3(() => report(code, signal), HOOK_OUTPUT_DRAIN_MS);
+      drain2 = setTimeout3(() => report2(code, signal), HOOK_OUTPUT_DRAIN_MS);
     });
-    proc.once("close", (code, signal) => report(code ?? exitCode, signal));
+    proc.once("close", (code, signal) => report2(code ?? exitCode, signal));
     proc.once("error", (err) => {
       if (settled) return;
       clearTimeout3(killer);
@@ -47300,14 +47300,14 @@ function canonicalResource(serverUrl) {
 function metadataCandidates(issuerOrMetadataUrl) {
   if (/\.well-known\/(oauth-authorization-server|openid-configuration)/.test(issuerOrMetadataUrl)) return [issuerOrMetadataUrl];
   const issuer = new URL(issuerOrMetadataUrl);
-  const path99 = issuer.pathname.replace(/\/$/, "");
-  if (!path99) return [`${issuer.origin}/.well-known/oauth-authorization-server`, `${issuer.origin}/.well-known/openid-configuration`];
+  const path100 = issuer.pathname.replace(/\/$/, "");
+  if (!path100) return [`${issuer.origin}/.well-known/oauth-authorization-server`, `${issuer.origin}/.well-known/openid-configuration`];
   return [
-    `${issuer.origin}/.well-known/oauth-authorization-server${path99}`,
-    `${issuer.origin}/.well-known/openid-configuration${path99}`,
-    `${issuer.origin}${path99}/.well-known/openid-configuration`,
+    `${issuer.origin}/.well-known/oauth-authorization-server${path100}`,
+    `${issuer.origin}/.well-known/openid-configuration${path100}`,
+    `${issuer.origin}${path100}/.well-known/openid-configuration`,
     // Not in the specification's list; what this client used before, kept for servers that relied on it.
-    `${issuer.origin}${path99}/.well-known/oauth-authorization-server`
+    `${issuer.origin}${path100}/.well-known/oauth-authorization-server`
   ];
 }
 var init_oauth_resource = __esm({
@@ -47383,8 +47383,8 @@ async function fetchArchive(arch, proxy, mirror) {
   const asset = releases[arch];
   const agent = downloadAgent(proxy);
   const signal = AbortSignal.timeout(9e4);
-  const path99 = "github/github-mcp-server/releases/download/v" + githubVersion + "/" + asset.file;
-  let url = new URL(path99, mirror ?? "https://github.com/");
+  const path100 = "github/github-mcp-server/releases/download/v" + githubVersion + "/" + asset.file;
+  let url = new URL(path100, mirror ?? "https://github.com/");
   try {
     for (let hop = 0; hop < 4; hop++) {
       const res = await request(url, agent, signal).catch((error) => {
@@ -47740,13 +47740,13 @@ async function registerOAuthClient(registrationEndpoint, metadata, fetchImpl = f
   }
   throw new Error(`DCR failed at ${registrationEndpoint}: HTTP ${lastStatus} \u2014 ${lastError.slice(0, 500)}`);
 }
-async function refreshAccessToken(tokenEndpoint, clientId, refreshToken, clientSecret, fetchImpl = fetch, resource) {
+async function refreshAccessToken(tokenEndpoint, clientId, refreshToken, clientSecret, fetchImpl = fetch, resource2) {
   const tokens = await exchangeCodeForTokens(tokenEndpoint, {
     grant_type: "refresh_token",
     refresh_token: refreshToken,
     client_id: clientId,
     ...clientSecret ? { client_secret: clientSecret } : {},
-    ...resource ? { resource } : {}
+    ...resource2 ? { resource: resource2 } : {}
   }, fetchImpl);
   if (!tokens.refresh_token) tokens.refresh_token = refreshToken;
   return tokens;
@@ -50730,9 +50730,9 @@ function matchSubmissionQueue(items, entries2, consumed) {
     let command;
     let repeated;
     if (entry.type === "attachment") {
-      const prompt = mainPromptText(entry);
-      if (prompt === void 0) continue;
-      text6 = normalizePrompt(prompt);
+      const prompt2 = mainPromptText(entry);
+      if (prompt2 === void 0) continue;
+      text6 = normalizePrompt(prompt2);
     } else if (entry.type === "system" && isMainTranscriptRow(entry) && typeof entry.content === "string" && /<command-name>/i.test(entry.content)) {
       text6 = normalizePrompt(entry.content);
       command = recordedCommand(entry.content);
@@ -51842,12 +51842,12 @@ var ReconnectSchedule = class {
   stability = null;
   /** Plan the next attempt, tell `announce` (before the timer starts) and run
    *  `due` when it is due. Null, and nothing changes, while one is pending. */
-  schedule(due, announce) {
+  schedule(due, announce2) {
     if (this.timer) return null;
     const delay = reconnectDelay(this.attempt, this.random);
     this.attempt++;
     const plan = { delay, attempt: this.attempt, at: Date.now() + delay };
-    announce?.(plan);
+    announce2?.(plan);
     this.timer = setTimeout(() => {
       this.timer = null;
       due();
@@ -52513,9 +52513,9 @@ var ConversationIdentity = class {
   }
   /** The session did not establish `failures` times in a row. True when the
    *  host should offer the choice now. */
-  establishTimedOut(failures2) {
-    this.log("establish-timeout", { count: failures2 });
-    return !!this.id && failures2 >= MAX_RESUME_FAILURES_BEFORE_FRESH;
+  establishTimedOut(failures3) {
+    this.log("establish-timeout", { count: failures3 });
+    return !!this.id && failures3 >= MAX_RESUME_FAILURES_BEFORE_FRESH;
   }
   /** True the first time in a resume episode: show the choice once. */
   offer(reason) {
@@ -52726,8 +52726,8 @@ var CoreBase = class {
         this.automatic = true;
       },
       // Failures while RESUMING keep the stored id and only offer a fresh conversation.
-      establishTimedOut: (failures2) => {
-        if (this.identity.establishTimedOut(failures2)) this.offer("establish");
+      establishTimedOut: (failures3) => {
+        if (this.identity.establishTimedOut(failures3)) this.offer("establish");
       },
       tick: () => host.tick?.()
     };
@@ -53864,8 +53864,8 @@ var SessionIdleTracker = class {
 // ../packages/client/host/terminal-drawn-relay.ts
 var DRAWN_REPORT_STEP = 32 * 1024;
 var TerminalDrawnRelay = class {
-  constructor(report) {
-    this.report = report;
+  constructor(report2) {
+    this.report = report2;
   }
   report;
   nextMark = 0;
@@ -56354,11 +56354,11 @@ var CommandReporter = class {
       this.session = session;
       this.populated = false;
     }
-    const report = this.snapshot();
-    const populated = !!(report.calls.length || report.shells.length);
+    const report2 = this.snapshot();
+    const populated = !!(report2.calls.length || report2.shells.length);
     if (!force && !populated && !this.populated) return;
     this.populated = populated;
-    this.send(report);
+    this.send(report2);
   }
 };
 
@@ -56774,21 +56774,21 @@ function draftOf(value2) {
       unrestored.push(attachmentLabel(item));
       continue;
     }
-    const { path: path99, name, ext, dataUri } = item;
-    if (paths2.has(path99)) continue;
-    paths2.add(path99);
-    kept2.push({ path: path99, name, ext, ...dataUri === void 0 ? {} : { dataUri } });
+    const { path: path100, name, ext, dataUri } = item;
+    if (paths2.has(path100)) continue;
+    paths2.add(path100);
+    kept2.push({ path: path100, name, ext, ...dataUri === void 0 ? {} : { dataUri } });
   }
   return { draft: { text: text6, attachments: kept2 }, unrestored };
 }
 function validAttachment(item) {
-  const { path: path99, name, ext, dataUri } = item && typeof item === "object" ? item : {};
-  return typeof path99 === "string" && !!path99 && typeof name === "string" && typeof ext === "string" && (dataUri === void 0 || hasImageDataPrefix(dataUri));
+  const { path: path100, name, ext, dataUri } = item && typeof item === "object" ? item : {};
+  return typeof path100 === "string" && !!path100 && typeof name === "string" && typeof ext === "string" && (dataUri === void 0 || hasImageDataPrefix(dataUri));
 }
 function attachmentLabel(item) {
-  const { name, path: path99 } = item && typeof item === "object" ? item : {};
+  const { name, path: path100 } = item && typeof item === "object" ? item : {};
   if (typeof name === "string" && name) return name;
-  if (typeof path99 === "string" && path99) return path99.split(/[\\/]/).pop() || path99;
+  if (typeof path100 === "string" && path100) return path100.split(/[\\/]/).pop() || path100;
   return "an attachment";
 }
 function unrestoredNotice(unrestored) {
@@ -58813,7 +58813,7 @@ var SessionTab = class {
   commandReporter = new CommandReporter(
     () => !this.disposed && this.state.status === "authenticated" ? this.state.sessionId : void 0,
     () => commandSnapshot(this.pendingMcpCalls, this.mcpTaskOwner, this.ports.shells.snapshot(this.tabId, this.mcpTaskOwner), this.pendingPermissions),
-    (report) => this.send({ type: "commands:report", report })
+    (report2) => this.send({ type: "commands:report", report: report2 })
   );
   /** What TabMcpCalls needs from this tab: the socket, the executor journal, the tools and the activity view. */
   mcpPort() {
@@ -59733,32 +59733,32 @@ var import_node_path15 = require("node:path");
 
 // ../packages/host/rolling-log.ts
 var import_node_fs14 = require("node:fs");
-function removeIfPresent(path99) {
+function removeIfPresent(path100) {
   try {
-    if ((0, import_node_fs14.existsSync)(path99)) (0, import_node_fs14.unlinkSync)(path99);
+    if ((0, import_node_fs14.existsSync)(path100)) (0, import_node_fs14.unlinkSync)(path100);
   } catch {
   }
 }
-function rotateLogFiles(path99, backups) {
+function rotateLogFiles(path100, backups) {
   if (backups <= 0) {
-    removeIfPresent(path99);
-    return !(0, import_node_fs14.existsSync)(path99);
+    removeIfPresent(path100);
+    return !(0, import_node_fs14.existsSync)(path100);
   }
-  removeIfPresent(`${path99}.${String(backups)}`);
+  removeIfPresent(`${path100}.${String(backups)}`);
   for (let i = backups - 1; i >= 1; i -= 1) {
-    const from = `${path99}.${String(i)}`;
+    const from = `${path100}.${String(i)}`;
     if (!(0, import_node_fs14.existsSync)(from)) continue;
-    const to = `${path99}.${String(i + 1)}`;
+    const to = `${path100}.${String(i + 1)}`;
     removeIfPresent(to);
     try {
       (0, import_node_fs14.renameSync)(from, to);
     } catch {
     }
   }
-  if ((0, import_node_fs14.existsSync)(path99)) {
-    removeIfPresent(`${path99}.1`);
+  if ((0, import_node_fs14.existsSync)(path100)) {
+    removeIfPresent(`${path100}.1`);
     try {
-      (0, import_node_fs14.renameSync)(path99, `${path99}.1`);
+      (0, import_node_fs14.renameSync)(path100, `${path100}.1`);
     } catch {
       return false;
     }
@@ -59766,8 +59766,8 @@ function rotateLogFiles(path99, backups) {
   return true;
 }
 var RollingLogWriter = class {
-  constructor(path99, options) {
-    this.path = path99;
+  constructor(path100, options) {
+    this.path = path100;
     this.options = options;
     if (!Number.isSafeInteger(options.maxBytes) || options.maxBytes <= 0) {
       throw new Error("rolling log maxBytes must be a positive safe integer");
@@ -59775,8 +59775,8 @@ var RollingLogWriter = class {
     if (!Number.isSafeInteger(options.backups) || options.backups < 0) {
       throw new Error("rolling log backups must be a non-negative safe integer");
     }
-    if (options.rotateOnOpen && (0, import_node_fs14.existsSync)(path99) && (0, import_node_fs14.statSync)(path99).size > 0) {
-      rotateLogFiles(path99, options.backups);
+    if (options.rotateOnOpen && (0, import_node_fs14.existsSync)(path100) && (0, import_node_fs14.statSync)(path100).size > 0) {
+      rotateLogFiles(path100, options.backups);
     }
     this.open();
   }
@@ -60861,13 +60861,13 @@ function hostGeneration() {
 }
 
 // ../packages/contracts/session-settings.ts
-function sessionSettings(current2, report) {
-  const engine = report.engine ?? current2.engine;
+function sessionSettings(current2, report2) {
+  const engine = report2.engine ?? current2.engine;
   const changed2 = engine !== (current2.engine ?? LEGACY_ENGINE) && engine !== void 0;
   return {
     engine,
-    model: report.model ?? (changed2 ? void 0 : current2.model),
-    effort: report.effort ?? (changed2 ? void 0 : current2.effort)
+    model: report2.model ?? (changed2 ? void 0 : current2.model),
+    effort: report2.effort ?? (changed2 ? void 0 : current2.effort)
   };
 }
 
@@ -61627,7 +61627,7 @@ var import_fs9 = __toESM(require("fs"), 1);
 // ../packages/host/main/export-transcripts.ts
 var import_node_path49 = __toESM(require("node:path"), 1);
 var import_promises26 = require("node:stream/promises");
-async function exportTranscripts2(serverUrl, token, dir, report) {
+async function exportTranscripts2(serverUrl, token, dir, report2) {
   const base = serverUrl.replace(/^ws(s?):\/\//i, "http$1://").replace(/\/+$/, "");
   const http2 = new BridgeHttp(base, token, { pinned: true, maxBytes: 8 * 1024 * 1024 });
   const result = await exportTranscripts(http2, token, async (state, ranges) => {
@@ -61638,7 +61638,7 @@ async function exportTranscripts2(serverUrl, token, dir, report) {
     } catch (error) {
       return file.finish(state.size, error instanceof Error ? error.message : String(error));
     }
-  }, report);
+  }, report2);
   return result.count === void 0 ? result : { ...result, dir };
 }
 
@@ -62631,12 +62631,12 @@ var WorkspaceDrafts = class {
 // ../packages/host/refusal-restores.ts
 var WorkspaceRefusalRestores = class {
   /** `claim` takes the draft the tab's connection kept for this refusal. */
-  constructor(drafts, claim, announce, notice = () => {
+  constructor(drafts, claim, announce2, notice = () => {
   }, kept2, returning = () => {
   }) {
     this.drafts = drafts;
     this.claim = claim;
-    this.announce = announce;
+    this.announce = announce2;
     this.notice = notice;
     this.kept = kept2;
     this.returning = returning;
@@ -63128,7 +63128,7 @@ var NEVER_SENT_WARNING = "Not sent: the workspace stopped before this message re
 function sentDraft(value2) {
   const checked = draftOf(value2);
   if (!checked) return void 0;
-  return { text: checked.draft.text, attachments: checked.draft.attachments.map(({ path: path99, name, ext }) => ({ path: path99, name, ext })) };
+  return { text: checked.draft.text, attachments: checked.draft.attachments.map(({ path: path100, name, ext }) => ({ path: path100, name, ext })) };
 }
 var WorkspacePresentation = class {
   constructor(publish2, entries2 = () => [], storage, limits = DEFAULT_WINDOW_LIMITS, returned) {
@@ -67420,8 +67420,8 @@ var CompatibilityReports = class {
       headers: { Authorization: `Bearer ${server.token}` }
     });
     if (!answer.ok) return failed(answer.status === 0 ? explainServerError(base, answer.error) : answer.error || `The server answered ${answer.status}.`);
-    const report = answer.data;
-    return report && Array.isArray(report.plugins) ? { report, waiting: waiting4, error: null } : failed("The server did not answer with a compatibility report. It may be older than this client.");
+    const report2 = answer.data;
+    return report2 && Array.isArray(report2.plugins) ? { report: report2, waiting: waiting4, error: null } : failed("The server did not answer with a compatibility report. It may be older than this client.");
   }
 };
 
@@ -67861,204 +67861,62 @@ init_plugin_lsp();
 init_ui_tools();
 init_toast_window();
 
-// ../packages/host/main/mcp/content-catalog.ts
-var import_node_crypto24 = require("node:crypto");
-function toolScopePart(value2) {
-  return value2.trim().replace(/[^a-zA-Z0-9_-]/g, "_") || "server";
-}
-function contentScope(config) {
-  return config.sourceType === "plugin" && config.pluginName ? `plugin_${toolScopePart(config.pluginName)}_${toolScopePart(config.pluginServerName ?? config.name)}` : toolScopePart(config.name);
-}
-function exposedToolName(state, raw, shared2) {
-  const name = primaryToolName(state, raw);
-  if (!shared2?.has(name) && !/^connector_.*_[a-f0-9]{10}__/.test(name)) return name;
-  const scope = contentScope(state.config).replace(/_+/g, "_").slice(0, 16);
-  const key2 = (0, import_node_crypto24.createHash)("sha256").update(state.config.name).digest("hex").slice(0, 10);
-  return `connector_${scope}_${key2}__${name}`;
-}
-function primaryToolName(state, raw) {
-  const { config } = state;
-  return config.sourceType === "plugin" && config.pluginName ? contentScope(config) + "__" + raw : raw;
-}
-function resourceUri(serverId, raw) {
-  return `bridge-mcp://resource/${encodeURIComponent(serverId)}/${Buffer.from(raw).toString("base64url")}`;
-}
-function contentCatalog(servers) {
-  const resources = [];
-  const resourceTemplates = [];
-  const prompts = [];
-  for (const [serverId, state] of servers) {
-    if (state.status !== "connected") continue;
-    const scope = contentScope(state.config);
-    for (const resource of state.resources) {
-      resources.push({
-        uri: resourceUri(serverId, resource.uri),
-        name: `${scope}: ${resource.name}`,
-        description: resource.description,
-        mimeType: resource.mimeType,
-        serverId,
-        rawUri: resource.uri
-      });
-    }
-    for (const template of state.resourceTemplates) {
-      resourceTemplates.push({
-        // Keep the upstream URI template intact so the MCP client can expand
-        // RFC 6570 expressions. Reads carry serverId back through the bridge,
-        // avoiding any need to reverse or re-encode the expansion.
-        uriTemplate: template.uriTemplate,
-        name: `${scope}: ${template.name}`,
-        description: template.description,
-        mimeType: template.mimeType,
-        serverId,
-        rawUriTemplate: template.uriTemplate
-      });
-    }
-    for (const prompt of state.prompts) {
-      prompts.push({
-        name: `${scope}__${prompt.name}`,
-        description: prompt.description,
-        arguments: prompt.arguments,
-        serverId,
-        rawName: prompt.name
-      });
-    }
-  }
-  return { resources, resourceTemplates, prompts };
-}
-function publishedResource(servers, uri) {
-  const prefix = "bridge-mcp://resource/";
-  if (!uri.startsWith(prefix)) return;
-  const at2 = uri.indexOf("/", prefix.length);
-  if (at2 < 0) return;
-  let serverId;
-  try {
-    serverId = decodeURIComponent(uri.slice(prefix.length, at2));
-  } catch {
-    return;
-  }
-  const state = servers.get(serverId);
-  if (state?.status !== "connected") return;
-  const rawUri = Buffer.from(uri.slice(at2 + 1), "base64url").toString();
-  if (resourceUri(serverId, rawUri) !== uri || !state.resources.some((item) => item.uri === rawUri)) return;
-  return { serverId, rawUri };
-}
-function publishedPrompt(servers, name) {
-  for (const [serverId, state] of servers) {
-    if (state.status !== "connected") continue;
-    const prefix = contentScope(state.config) + "__";
-    if (!name.startsWith(prefix)) continue;
-    const rawName = name.slice(prefix.length);
-    if (state.prompts.some((item) => item.name === rawName)) return { serverId, rawName };
-  }
-}
-
-// ../packages/host/main/mcp/start-report.ts
-var REASON_CHARS = 300;
-function beginStart(state) {
-  const stdio = state.config.type === "stdio" || !state.config.type;
-  state.start = { stage: stdio ? "spawn" : "initialize" };
-}
-function reachStage(state, stage) {
-  state.start = { stage };
-}
-function failStart(state, error) {
-  const message = error instanceof Error ? error.message : String(error);
-  const detail = state.permanentFailure ?? state.start?.lastStderr;
-  const reason = detail && !message.includes(detail) ? `${message}: ${detail}` : message;
-  state.start = { ...state.start, stage: state.start?.stage ?? "spawn", failed: reason.slice(0, REASON_CHARS) };
-}
-function startReport(state, cachedTools) {
-  const start = state.start;
-  const pluginId = state.config.pluginId;
-  return {
-    id: state.config.id,
-    name: state.config.name,
-    ...pluginId ? { pluginId } : {},
-    stage: start?.stage ?? "spawn",
-    ok: !start || !start.failed && (start.stage !== "ready" || state.status === "connected"),
-    ...start?.failed ? { reason: start.failed } : {},
-    tools: start ? state.tools.length : cachedTools ?? 0
-  };
-}
-
 // ../packages/host/main/mcp/manager.ts
 var import_crypto11 = require("crypto");
-var import_path35 = __toESM(require("path"), 1);
-var import_os21 = __toESM(require("os"), 1);
+var import_os22 = __toESM(require("os"), 1);
+var import_path36 = __toESM(require("path"), 1);
+init_page_events();
 
-// ../packages/host/main/mcp/state-persistence.ts
-var import_path31 = __toESM(require("path"), 1);
-var import_fs29 = __toESM(require("fs"), 1);
-init_bridge_state();
-var McpLegacyStore = class {
-  constructor(file) {
-    this.file = file;
-    try {
-      this.data = JSON.parse(import_fs29.default.readFileSync(this.file, "utf8"));
-      if (!Array.isArray(this.data.mcpServers)) this.data.mcpServers = [];
-    } catch {
-      this.data = { mcpServers: [] };
-    }
+// ../packages/host/main/mcp/catalog-publication.ts
+var NOTIFY_MIN_INTERVAL_MS = 200;
+var CatalogPublication = class {
+  constructor(source) {
+    this.source = source;
   }
-  file;
-  data;
-  get(key2) {
-    return this.data[key2];
+  source;
+  timer = null;
+  lastAt = 0;
+  disposed = false;
+  /** The catalog the chats were given last. */
+  offered = "";
+  /** Something about the connectors changed. */
+  notifyChanged = () => {
+    if (this.disposed || this.timer) return;
+    const wait2 = Math.max(0, NOTIFY_MIN_INTERVAL_MS - (Date.now() - this.lastAt));
+    this.timer = setTimeout(() => {
+      this.timer = null;
+      this.lastAt = Date.now();
+      if (this.source.showServers()) this.offerChanged();
+    }, wait2);
+  };
+  /** Offers the catalog now (a connect, a switch, a list the connector changed). */
+  offerNow = () => {
+    const offer = this.disposed ? null : this.source.offer();
+    if (!offer) return;
+    this.offered = this.source.catalogKey();
+    offer();
+  };
+  /** A change without a call of its own: a removed connector, a re-scan, kept
+   *  tools. A catalog in the middle of a connect would take a tool away from
+   *  the CLI during the very call that starts it; the end of the connect
+   *  publishes what has gathered. */
+  offerChanged() {
+    if (!this.source.connecting() && this.source.catalogKey() !== this.offered) this.offerNow();
   }
-  set(key2, value2) {
-    this.data[key2] = value2;
-    try {
-      import_fs29.default.mkdirSync(import_path31.default.dirname(this.file), { recursive: true });
-      const tmp = `${this.file}.tmp`;
-      import_fs29.default.writeFileSync(tmp, JSON.stringify(this.data, null, 2), "utf8");
-      import_fs29.default.renameSync(tmp, this.file);
-    } catch {
-    }
+  dispose() {
+    this.disposed = true;
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
   }
 };
-var _store = null;
-function getMcpStore() {
-  const file = bridgeStatePath("mcp-servers.json");
-  if (_store?.file !== file) _store = new McpLegacyStore(file);
-  return _store;
-}
-function loadToolSchemaCache() {
-  try {
-    const toolSchemaCacheFile = bridgeStatePath("mcp-tool-schemas.json");
-    const parsed = JSON.parse(import_fs29.default.readFileSync(toolSchemaCacheFile, "utf8"));
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-      const valid = /* @__PURE__ */ Object.create(null);
-      for (const [key2, tools] of Object.entries(parsed)) {
-        if (Array.isArray(tools) && tools.length && tools.every(
-          (t) => t && typeof t.name === "string" && t.name.trim() && typeof t.description === "string" && t.inputSchema && typeof t.inputSchema === "object" && !Array.isArray(t.inputSchema)
-        )) valid[key2] = tools;
-      }
-      return valid;
-    }
-  } catch {
-  }
-  return {};
-}
-function saveToolSchemaCache(cache2) {
-  try {
-    const toolSchemaCacheFile = bridgeStatePath("mcp-tool-schemas.json");
-    import_fs29.default.mkdirSync(import_path31.default.dirname(toolSchemaCacheFile), { recursive: true });
-    const tmp = `${toolSchemaCacheFile}.tmp`;
-    import_fs29.default.writeFileSync(tmp, JSON.stringify(cache2, null, 2), "utf8");
-    import_fs29.default.renameSync(tmp, toolSchemaCacheFile);
-  } catch {
-  }
-}
 
-// ../packages/host/main/mcp/claude-json.ts
-var import_fs31 = __toESM(require("fs"), 1);
-var import_os19 = __toESM(require("os"), 1);
-var import_path33 = __toESM(require("path"), 1);
+// ../packages/host/main/mcp/transports/ws.ts
+var import_ws2 = __toESM(require_ws(), 1);
 
 // ../packages/host/main/mcp/discovery.ts
 var import_crypto8 = require("crypto");
-var import_path32 = __toESM(require("path"), 1);
-var import_fs30 = __toESM(require("fs"), 1);
+var import_path31 = __toESM(require("path"), 1);
+var import_fs29 = __toESM(require("fs"), 1);
 var import_os18 = __toESM(require("os"), 1);
 init_plugin_manifest();
 init_manifest_file();
@@ -68073,25 +67931,25 @@ function resolveEnvVars(value2) {
 function expandHome(value2) {
   if (value2 === "~") return import_os18.default.homedir();
   if (value2.startsWith("~/") || value2.startsWith("~\\")) {
-    return import_path32.default.join(import_os18.default.homedir(), value2.slice(2));
+    return import_path31.default.join(import_os18.default.homedir(), value2.slice(2));
   }
   return value2;
 }
 function parseMcpJson(parsed, sourcePath, pluginId) {
   const configs = [];
   const root = parsed.mcpServers ?? parsed;
-  let pluginRoot = import_path32.default.dirname(sourcePath);
-  if (PLUGIN_MANIFEST_CANDIDATES.some((c) => c.path.includes("/") && c.path.split("/")[0] === import_path32.default.basename(pluginRoot))) {
-    pluginRoot = import_path32.default.dirname(pluginRoot);
+  let pluginRoot = import_path31.default.dirname(sourcePath);
+  if (PLUGIN_MANIFEST_CANDIDATES.some((c) => c.path.includes("/") && c.path.split("/")[0] === import_path31.default.basename(pluginRoot))) {
+    pluginRoot = import_path31.default.dirname(pluginRoot);
   }
   const userConfig = pluginId ? loadPluginOptions(pluginId) : null;
-  const pluginDataDir = pluginId ? import_path32.default.join(import_os18.default.homedir(), ".claude", "plugins", "data", pluginId.replace(/[^a-zA-Z0-9\-_]/g, "-")) : null;
+  const pluginDataDir = pluginId ? import_path31.default.join(import_os18.default.homedir(), ".claude", "plugins", "data", pluginId.replace(/[^a-zA-Z0-9\-_]/g, "-")) : null;
   let dataDirEnsured = false;
   const ensureDataDir = () => {
     if (!pluginDataDir) return null;
     if (!dataDirEnsured) {
       try {
-        import_fs30.default.mkdirSync(pluginDataDir, { recursive: true });
+        import_fs29.default.mkdirSync(pluginDataDir, { recursive: true });
       } catch {
       }
       dataDirEnsured = true;
@@ -68151,15 +68009,15 @@ async function loadMarketplaceDescriptionsAsync(pluginsDir) {
   const descriptions = /* @__PURE__ */ new Map();
   let marketplaces;
   try {
-    marketplaces = await import_fs30.default.promises.readdir(pluginsDir);
+    marketplaces = await import_fs29.default.promises.readdir(pluginsDir);
   } catch {
     return descriptions;
   }
   await Promise.allSettled(marketplaces.map(async (marketplace) => {
-    const manifestPath = findMarketplaceFile(import_path32.default.join(pluginsDir, marketplace)) ?? "";
+    const manifestPath = findMarketplaceFile(import_path31.default.join(pluginsDir, marketplace)) ?? "";
     let raw;
     try {
-      raw = await import_fs30.default.promises.readFile(manifestPath, "utf-8");
+      raw = await import_fs29.default.promises.readFile(manifestPath, "utf-8");
     } catch {
       return;
     }
@@ -68180,14 +68038,14 @@ async function discoverPluginConfigs(chosen) {
   const [plugins, marketplaceDescriptions] = await Promise.all([
     // Without a choice, those of every chat; a project's own: ./project-plugins.ts.
     chosen ?? listEnabledInstalledPlugins({}),
-    loadMarketplaceDescriptionsAsync(import_path32.default.join(import_os18.default.homedir(), ".claude", "plugins", "marketplaces"))
+    loadMarketplaceDescriptionsAsync(import_path31.default.join(import_os18.default.homedir(), ".claude", "plugins", "marketplaces"))
   ]);
   const nested = await Promise.all(plugins.map(async ({ name, marketplace, installPath }) => {
     const sources = [];
-    const mcpJson = import_path32.default.join(installPath, ".mcp.json");
-    const mcpRaw = await import_fs30.default.promises.readFile(mcpJson, "utf-8").catch(() => null);
+    const mcpJson = import_path31.default.join(installPath, ".mcp.json");
+    const mcpRaw = await import_fs29.default.promises.readFile(mcpJson, "utf-8").catch(() => null);
     if (mcpRaw !== null) sources.push({ path: mcpJson, raw: mcpRaw });
-    const manifestJson = findPluginManifest(installPath)?.file ?? import_path32.default.join(installPath, ".claude-plugin", "plugin.json");
+    const manifestJson = findPluginManifest(installPath)?.file ?? import_path31.default.join(installPath, ".claude-plugin", "plugin.json");
     const effectiveManifest = await readEffectivePluginManifest(installPath, name, marketplace);
     let manifestDescription;
     try {
@@ -68202,13 +68060,13 @@ async function discoverPluginConfigs(chosen) {
             console.warn(`[MCP] ${name}: .mcpb bundles not supported (${item})`);
             continue;
           }
-          const resolved = import_path32.default.resolve(installPath, item);
-          const relative = import_path32.default.relative(installPath, resolved);
-          if (relative === ".." || relative.startsWith(".." + import_path32.default.sep) || import_path32.default.isAbsolute(relative)) {
+          const resolved = import_path31.default.resolve(installPath, item);
+          const relative = import_path31.default.relative(installPath, resolved);
+          if (relative === ".." || relative.startsWith(".." + import_path31.default.sep) || import_path31.default.isAbsolute(relative)) {
             console.warn(`[MCP] ${name}: refusing config path outside plugin root (${item})`);
             continue;
           }
-          const raw = await import_fs30.default.promises.readFile(resolved, "utf-8").catch(() => null);
+          const raw = await import_fs29.default.promises.readFile(resolved, "utf-8").catch(() => null);
           if (raw !== null) sources.push({ path: resolved, raw });
         } else if (item && typeof item === "object" && !Array.isArray(item)) {
           sources.push({ path: manifestJson, raw: JSON.stringify({ mcpServers: item }) });
@@ -68258,7 +68116,7 @@ function configsFromClaudeJson(mcpServers, sourcePath) {
       autoDiscovered: true,
       sourcePath,
       sourceType: "claude-config",
-      description: `From ${import_path32.default.basename(sourcePath)}`
+      description: `From ${import_path31.default.basename(sourcePath)}`
     };
     if (serverType === "http" || serverType === "sse" || serverType === "ws") {
       config.url = typeof e.url === "string" ? resolveEnvVars(e.url) : e.url;
@@ -68292,12 +68150,12 @@ function configsFromClaudeJson(mcpServers, sourcePath) {
   return collected;
 }
 async function discoverFromClaudeJsonAsync(claudeDir) {
-  const claudeJsonPath2 = import_path32.default.join(claudeDir, ".claude.json");
-  const homeClaudeJson = import_path32.default.join(import_os18.default.homedir(), ".claude.json");
+  const claudeJsonPath2 = import_path31.default.join(claudeDir, ".claude.json");
+  const homeClaudeJson = import_path31.default.join(import_os18.default.homedir(), ".claude.json");
   const collected = [];
   const reads = await Promise.all([claudeJsonPath2, homeClaudeJson].map(async (jsonPath) => {
     try {
-      return { path: jsonPath, raw: await import_fs30.default.promises.readFile(jsonPath, "utf-8") };
+      return { path: jsonPath, raw: await import_fs29.default.promises.readFile(jsonPath, "utf-8") };
     } catch {
       return null;
     }
@@ -68316,419 +68174,13 @@ async function discoverFromClaudeJsonAsync(claudeDir) {
   return collected;
 }
 
-// ../packages/host/main/mcp/claude-json.ts
-var OWNED = ["type", "url", "headers", "command", "args", "env", "oauth"];
-var isEntry = (value2) => !!value2 && typeof value2 === "object" && !Array.isArray(value2);
-var claudeJsonPath = () => import_path33.default.join(import_os19.default.homedir(), ".claude.json");
-function entryType(type) {
-  return type === "sse" || type === "http" || type === "ws" ? type : "stdio";
-}
-function configToClaudeJsonEntry(config) {
-  const entry = { type: config.type };
-  if (config.type === "http" || config.type === "sse" || config.type === "ws") {
-    if (config.url) entry.url = config.url;
-    if (config.headers && Object.keys(config.headers).length > 0) entry.headers = config.headers;
-  } else {
-    if (config.command) entry.command = config.command;
-    if (config.args && config.args.length > 0) entry.args = config.args;
-    if (config.env && Object.keys(config.env).length > 0) entry.env = config.env;
-  }
-  if (config.oauth) entry.oauth = config.oauth;
-  return entry;
-}
-function keepWritten(written, next) {
-  if (typeof written === "string" && typeof next === "string") return resolveEnvVars(written) === next ? written : next;
-  if (Array.isArray(written) && Array.isArray(next)) return next.map((value2, i) => keepWritten(written[i], value2));
-  if (isEntry(written) && isEntry(next))
-    return Object.fromEntries(Object.entries(next).map(([key2, value2]) => [key2, keepWritten(written[key2], value2)]));
-  return next;
-}
-function mergeClaudeJsonEntry(written, config) {
-  const next = configToClaudeJsonEntry(config);
-  if (!isEntry(written)) return next;
-  const merged = { ...written };
-  for (const field of OWNED) {
-    if (next[field] !== void 0) merged[field] = keepWritten(written[field], next[field]);
-    else delete merged[field];
-  }
-  if (entryType(written.type) === config.type) {
-    if (written.type === void 0) delete merged.type;
-    else merged.type = written.type;
-  }
-  if (isEntry(written.oauth) && config.type !== "stdio") {
-    const known = typeof written.oauth.authServerUrl === "string" && typeof written.oauth.clientId === "string";
-    if (isEntry(merged.oauth)) merged.oauth = { ...written.oauth, ...merged.oauth };
-    else if (!known) merged.oauth = written.oauth;
-  }
-  return merged;
-}
-async function mutateClaudeJson(mutate) {
-  const file = claudeJsonPath();
-  let raw;
-  let parsed = {};
-  try {
-    raw = import_fs31.default.readFileSync(file, "utf-8");
-    parsed = JSON.parse(raw);
-  } catch (error) {
-    if (error.code !== "ENOENT") throw new Error("Cannot safely read ~/.claude.json");
-  }
-  if (!isEntry(parsed)) throw new Error("Invalid ~/.claude.json");
-  const servers = parsed.mcpServers ?? {};
-  if (!isEntry(servers)) throw new Error("Invalid mcpServers in ~/.claude.json");
-  const before = JSON.stringify(servers);
-  mutate(servers);
-  if (raw !== void 0 && JSON.stringify(servers) === before) return;
-  parsed.mcpServers = servers;
-  writeFileDurably(raw === void 0 ? file : import_fs31.default.realpathSync(file), JSON.stringify(parsed, null, 2));
-}
-var saveEntry = (config, options) => mutateClaudeJson((servers) => {
-  const oldName = options.oldName ?? config.name;
-  const written = Object.hasOwn(servers, oldName) ? servers[oldName] : void 0;
-  if (written === void 0 && !options.create) return;
-  if (oldName !== config.name) delete servers[oldName];
-  Object.defineProperty(servers, config.name, {
-    value: mergeClaudeJsonEntry(written, config),
-    enumerable: true,
-    configurable: true,
-    writable: true
-  });
-});
-var removeEntry = (name) => mutateClaudeJson((servers) => {
-  delete servers[name];
-});
-
-// ../packages/host/main/mcp/server-state.ts
-function newServerState(config) {
-  return {
-    config,
-    status: "disconnected",
-    tools: [],
-    toolSchemas: /* @__PURE__ */ new Map(),
-    resources: [],
-    resourceTemplates: [],
-    prompts: [],
-    capabilities: {},
-    pendingRequests: /* @__PURE__ */ new Map(),
-    nextRequestId: 1,
-    inputBuffer: "",
-    testLog: []
-  };
-}
-
-// ../packages/host/main/mcp/saved-keys.ts
-init_bridge_state();
-var SavedKeys = class {
-  constructor(file) {
-    this.file = file;
-  }
-  file;
-  keys;
-  list() {
-    if (this.keys) return this.keys;
-    let saved;
-    try {
-      saved = readJsonFile(bridgeStatePath(this.file));
-    } catch (error) {
-      console.error(`[MCP] ${this.file} could not be read:`, error);
-    }
-    this.keys = new Set(Array.isArray(saved) ? saved.filter((key2) => typeof key2 === "string") : []);
-    return this.keys;
-  }
-  has(key2) {
-    return this.list().has(key2);
-  }
-  set(key2, on) {
-    const keys = this.list();
-    if (keys.has(key2) === on) return;
-    if (on) keys.add(key2);
-    else keys.delete(key2);
-    try {
-      writeFileDurably(bridgeStatePath(this.file), JSON.stringify([...keys]));
-    } catch (error) {
-      console.error(`[MCP] ${this.file} could not be saved:`, error);
-    }
-  }
-};
-
-// ../packages/host/main/mcp/switched-off.ts
-var keyOf2 = (config) => JSON.stringify([config.sourceType ?? "claude-config", config.name, ...config.projectRoot ? [config.projectRoot] : []]);
-var SwitchedOff = class {
-  saved = new SavedKeys("mcp-switched-off.json");
-  has(config) {
-    return this.saved.has(keyOf2(config));
-  }
-  set(config, off) {
-    this.saved.set(keyOf2(config), off);
-  }
-};
-
-// ../packages/host/main/mcp/project-consent.ts
-var import_node_path57 = __toESM(require("node:path"), 1);
-init_toast_window();
-var ALLOW = "Allow";
-var REFUSE = "Don't allow";
-var MAX_QUESTION = 700;
-var awaitsConsent = (config) => config.consent?.given === false;
-var ownerOf = (folder) => `mcp-consent:${folder}`;
-var startsWhat = (config) => config.url ?? [config.command, ...config.args ?? []].join(" ");
-var ProjectConsent = class {
-  allowed = new SavedKeys("mcp-project-allowed.json");
-  /** The question last shown for a folder: a closed one is not shown again. */
-  asked = /* @__PURE__ */ new Map();
-  /** The connector as found, with the agreement given earlier in Bridge. */
-  resolve(config) {
-    if (!config.consent || config.consent.given) return config;
-    return { ...config, consent: { ...config.consent, given: this.allowed.has(config.consent.key) } };
-  }
-  allow(config) {
-    if (!config.consent || config.consent.given) return;
-    this.allowed.set(config.consent.key, true);
-    config.consent = { ...config.consent, given: true };
-  }
-  /** Asks about the waiting connectors, once for each folder that declares them. */
-  ask(waiting4, decide) {
-    const byFolder = /* @__PURE__ */ new Map();
-    for (const config of waiting4) {
-      const folder = config.projectRoot ?? "";
-      byFolder.set(folder, [...byFolder.get(folder) ?? [], config]);
-    }
-    for (const folder of [...this.asked.keys()]) if (!byFolder.has(folder)) this.forget(folder);
-    for (const [folder, configs] of byFolder) {
-      const question = configs.map((config) => config.consent?.key).sort().join();
-      if (this.asked.get(folder) === question) continue;
-      if (this.asked.has(folder)) this.forget(folder);
-      this.asked.set(folder, question);
-      const list = configs.map((config) => `${config.name} (${startsWhat(config)})`).join("; ");
-      const project = `The project ${import_node_path57.default.basename(folder) || folder}`;
-      const text6 = `${project} wants to start ${configs.length === 1 ? "an MCP server" : `${configs.length} MCP servers`}: ${list}`;
-      const whole = text6.length <= MAX_QUESTION;
-      const shown = showOwnedNotice(
-        ownerOf(folder),
-        "warning",
-        whole ? text6 : `${project} wants to start ${configs.length} MCP servers. Review them in Customize \u2192 MCP Servers.`,
-        whole ? [ALLOW, REFUSE] : []
-      );
-      void shown.then((choice) => {
-        if (choice !== ALLOW && choice !== REFUSE) return;
-        for (const config of configs) decide(config.id, choice === ALLOW);
-      }, () => {
-      });
-    }
-  }
-  forget(folder) {
-    this.asked.delete(folder);
-    closeOwnedNotices(ownerOf(folder));
-  }
-};
-
-// ../packages/host/main/mcp/project-plugins.ts
-var import_node_path59 = __toESM(require("node:path"), 1);
-init_plugin_helpers();
-
-// ../packages/host/main/mcp/project-scope.ts
-var import_node_crypto25 = require("node:crypto");
-var import_node_fs48 = __toESM(require("node:fs"), 1);
-var import_node_os15 = __toESM(require("node:os"), 1);
-var import_node_path58 = __toESM(require("node:path"), 1);
-var isObject = (value2) => !!value2 && typeof value2 === "object" && !Array.isArray(value2);
-async function readObject(file) {
-  try {
-    const parsed = JSON.parse(await import_node_fs48.default.promises.readFile(file, "utf-8"));
-    return isObject(parsed) ? parsed : void 0;
-  } catch {
-    return void 0;
-  }
-}
-function upwards(folder) {
-  const all = [import_node_path58.default.resolve(folder)];
-  for (; ; ) {
-    const up = import_node_path58.default.dirname(all[all.length - 1]);
-    if (up === all[all.length - 1]) return all;
-    all.push(up);
-  }
-}
-var sameFolder = (folder) => {
-  const full = import_node_path58.default.resolve(folder);
-  return process.platform === "win32" ? full.toLowerCase() : full;
-};
-async function repository(folders) {
-  for (const [at2, folder] of folders.entries()) {
-    const git2 = import_node_path58.default.join(folder, ".git");
-    const found = await import_node_fs48.default.promises.stat(git2).catch(() => null);
-    if (!found) continue;
-    const link = found.isFile() ? await import_node_fs48.default.promises.readFile(git2, "utf-8").catch(() => "") : "";
-    const main = /^gitdir:\s*(.+?)[\\/]\.git[\\/]worktrees[\\/]/m.exec(link)?.[1];
-    return { inside: folders.slice(0, at2 + 1), ...main ? { main: import_node_path58.default.resolve(folder, main) } : {} };
-  }
-  return { inside: folders.slice(0, 1) };
-}
-var names = (settings3, field) => {
-  const list = settings3?.[field];
-  return Array.isArray(list) ? list.filter((name) => typeof name === "string") : [];
-};
-async function projectScope(folder, home, user2) {
-  const folders = upwards(folder);
-  const { inside: inside3, main } = await repository(folders);
-  const projectFolder = inside3[inside3.length - 1];
-  const projects = new Map(Object.entries(isObject(home?.projects) ? home.projects : {}).map(([key2, value2]) => [sameFolder(key2), value2]));
-  const entryOf = (at2) => {
-    const entry = projects.get(sameFolder(at2));
-    return isObject(entry) ? entry : void 0;
-  };
-  const project = entryOf(projectFolder) ?? (main ? entryOf(main) : void 0);
-  const trusted = [...folders, ...main ? [main] : []].some((at2) => entryOf(at2)?.hasTrustDialogAccepted === true);
-  const local = await Promise.all(inside3.map((at2) => readObject(import_node_path58.default.join(at2, ".claude", "settings.local.json"))));
-  const agreed = [user2, project, ...trusted ? local : []];
-  const allowed = new Set(agreed.flatMap((settings3) => names(settings3, "enabledMcpjsonServers")));
-  const everything = agreed.some((settings3) => settings3?.enableAllProjectMcpServers === true);
-  const refused2 = new Set([user2, project, ...local].flatMap((settings3) => names(settings3, "disabledMcpjsonServers")));
-  const found = /* @__PURE__ */ new Map();
-  const own = isObject(project?.mcpServers) ? configsFromClaudeJson(project.mcpServers, import_node_path58.default.join(import_node_os15.default.homedir(), ".claude.json")) : [];
-  for (const config of own) {
-    found.set(config.name, { ...config, sourceType: "project", projectRoot: projectFolder, description: `Yours, for ${import_node_path58.default.basename(projectFolder)}` });
-  }
-  const files2 = await Promise.all(folders.map(async (at2) => ({ at: at2, file: import_node_path58.default.join(at2, ".mcp.json"), parsed: await readObject(import_node_path58.default.join(at2, ".mcp.json")) })));
-  for (const { at: at2, file, parsed } of files2) {
-    if (!parsed) continue;
-    const entries2 = isObject(parsed.mcpServers) ? parsed.mcpServers : parsed;
-    for (const config of parseMcpJson(parsed, file)) {
-      if (found.has(config.name) || refused2.has(config.name)) continue;
-      const key2 = (0, import_node_crypto25.createHash)("sha256").update(JSON.stringify([sameFolder(at2), config.name, entries2[config.name]])).digest("hex");
-      found.set(config.name, {
-        ...config,
-        sourceType: "project",
-        projectRoot: at2,
-        description: `From ${import_node_path58.default.basename(at2) || at2}/.mcp.json`,
-        consent: { key: key2, given: everything || allowed.has(config.name) }
-      });
-    }
-  }
-  return [...found.values()];
-}
-async function discoverProjectScopes(folders) {
-  const absolute = [...folders].filter((folder) => import_node_path58.default.isAbsolute(folder));
-  if (!absolute.length) return /* @__PURE__ */ new Map();
-  const [home, user2] = await Promise.all([
-    readObject(import_node_path58.default.join(import_node_os15.default.homedir(), ".claude.json")),
-    readObject(import_node_path58.default.join(import_node_os15.default.homedir(), ".claude", "settings.json"))
-  ]);
-  return new Map(await Promise.all(absolute.map(async (folder) => [folder, await projectScope(folder, home, user2)])));
-}
-
-// ../packages/host/main/mcp/project-plugins.ts
-var pluginOf = (config) => `${config.pluginName}@${config.marketplace}`;
-async function discoverFolders(folders) {
-  const hidden = /* @__PURE__ */ new Map();
-  const scopes = await discoverProjectScopes(folders);
-  if (!scopes.size) return { scopes, hidden };
-  const common = await listEnabledInstalledPlugins({});
-  const same = (plugins) => {
-    const known = new Set(plugins.map((plugin) => JSON.stringify([plugin.key, import_node_path59.default.resolve(plugin.installPath)])));
-    return (plugin) => known.has(JSON.stringify([plugin.key, import_node_path59.default.resolve(plugin.installPath)]));
-  };
-  await Promise.all([...scopes].map(async ([folder, configs]) => {
-    const plugins = await listEnabledInstalledPlugins({ cwd: folder });
-    const [here, everywhere] = [same(plugins), same(common)];
-    const gone = common.filter((plugin) => !here(plugin));
-    if (gone.length) hidden.set(folder, new Set(gone.map((plugin) => plugin.key)));
-    const own = plugins.filter((plugin) => !everywhere(plugin));
-    if (own.length) configs.push(...(await discoverPluginConfigs(own)).map((config) => ({ ...config, projectRoot: folder })));
-  }));
-  return { scopes, hidden };
-}
-
-// ../packages/host/main/mcp/tool-views.ts
-var serverIdentity = (config) => config.projectRoot ? JSON.stringify([config.name, config.projectRoot, config.sourcePath ?? ""]) : config.name;
-var ToolViews = class {
-  /** `cached`: the tools of a connector that is started by its first call;
-   *  with `toStart`, also of one that is starting now. */
-  constructor(servers, cached3) {
-    this.servers = servers;
-    this.cached = cached3;
-  }
-  servers;
-  cached;
-  /** Identities of the connectors of each open folder whose view is not the common one. */
-  own = /* @__PURE__ */ new Map();
-  hidden = /* @__PURE__ */ new Map();
-  /** Tool names that more than one connector of a view has or had: '' is the common view. */
-  shared = /* @__PURE__ */ new Map([["", /* @__PURE__ */ new Set()]]);
-  setScopes(scopes, hidden) {
-    this.hidden = hidden;
-    this.own = new Map([...scopes].filter(([folder, configs]) => configs.length || hidden.has(folder)).map(([folder, configs]) => [folder, new Set(configs.map(serverIdentity))]));
-  }
-  /** The common view and every folder with its own connectors. */
-  all() {
-    return [void 0, ...this.own.keys()];
-  }
-  visible(folder) {
-    const own = folder === void 0 ? void 0 : this.own.get(folder);
-    const hidden = folder === void 0 ? void 0 : this.hidden.get(folder);
-    const seen = /* @__PURE__ */ new Map();
-    const taken = /* @__PURE__ */ new Set();
-    if (own) for (const [id, state] of this.servers) {
-      if (!state.config.enabled || !own.has(serverIdentity(state.config))) continue;
-      seen.set(id, state);
-      taken.add(state.config.name);
-    }
-    for (const [id, state] of this.servers) {
-      if (!state.config.projectRoot && !taken.has(state.config.name) && !hidden?.has(pluginOf(state.config))) seen.set(id, state);
-    }
-    return seen;
-  }
-  sharedNames(folder) {
-    const view = folder !== void 0 && this.own.has(folder) ? folder : "";
-    let names2 = this.shared.get(view);
-    if (!names2) this.shared.set(view, names2 = new Set(this.shared.get("")));
-    return names2;
-  }
-  /** Full tool schemas of the view, live connectors first. */
-  schemas(folder) {
-    const shared2 = this.sharedNames(folder);
-    const states = [...this.visible(folder).values()];
-    const owners = /* @__PURE__ */ new Map();
-    for (const state of states) {
-      for (const raw of (state.status === "connected" ? state.tools : this.cached(state)?.map((t) => t.name)) ?? []) {
-        const name = primaryToolName(state, raw);
-        if (owners.has(name) && owners.get(name) !== state) shared2.add(name);
-        owners.set(name, state);
-      }
-    }
-    const schemas = /* @__PURE__ */ new Map();
-    const add = (state, tool2) => {
-      const name = exposedToolName(state, tool2.name, shared2);
-      if (!schemas.has(name)) schemas.set(name, {
-        name,
-        description: tool2.description || `Tool from ${state.config.name}`,
-        inputSchema: tool2.inputSchema || { type: "object", properties: {} },
-        serverName: state.config.name
-      });
-    };
-    for (const state of states) if (state.status === "connected") for (const tool2 of state.toolSchemas.values()) add(state, tool2);
-    for (const state of states) for (const tool2 of this.cached(state) ?? []) add(state, tool2);
-    return [...schemas.values()];
-  }
-  /** The connector a tool name of the view belongs to, a live one before one that a call has to start. */
-  owner(toolName, folder) {
-    const shared2 = this.sharedNames(folder);
-    const servers = this.visible(folder);
-    const find = (names2) => {
-      for (const [id, state] of servers) {
-        const raw = names2(state)?.find((name) => exposedToolName(state, name, shared2) === toolName);
-        if (raw !== void 0) return { id, state, raw };
-      }
-    };
-    return find((state) => state.status === "connected" ? state.tools : void 0) ?? find((state) => this.cached(state, true)?.map((tool2) => tool2.name));
-  }
-};
-
 // ../packages/host/main/mcp/oauth-store.ts
-var import_fs32 = __toESM(require("fs"), 1);
-var import_path34 = __toESM(require("path"), 1);
-var import_os20 = __toESM(require("os"), 1);
+var import_fs30 = __toESM(require("fs"), 1);
+var import_path32 = __toESM(require("path"), 1);
+var import_os19 = __toESM(require("os"), 1);
 var import_crypto9 = __toESM(require("crypto"), 1);
 init_host_compat();
-var CREDS_PATH = import_path34.default.join(import_os20.default.homedir(), ".claude", ".credentials.json");
+var CREDS_PATH = import_path32.default.join(import_os19.default.homedir(), ".claude", ".credentials.json");
 var credsToChange = () => readJsonObject(CREDS_PATH);
 function readCreds() {
   try {
@@ -68803,10 +68255,10 @@ function deleteTokens(serverUrl) {
   writeCreds(creds);
 }
 function migrateLegacyStore(resolver) {
-  const legacyPath = import_path34.default.join(app.getPath("userData"), "mcp-oauth-tokens.json");
+  const legacyPath = import_path32.default.join(app.getPath("userData"), "mcp-oauth-tokens.json");
   let raw;
   try {
-    raw = import_fs32.default.readFileSync(legacyPath, "utf-8");
+    raw = import_fs30.default.readFileSync(legacyPath, "utf-8");
   } catch {
     return 0;
   }
@@ -68845,112 +68297,13 @@ function migrateLegacyStore(resolver) {
     moved++;
   }
   try {
-    import_fs32.default.renameSync(legacyPath, legacyPath + ".migrated");
+    import_fs30.default.renameSync(legacyPath, legacyPath + ".migrated");
   } catch {
   }
   return moved;
 }
 
-// ../packages/host/main/mcp/oauth-bridge.ts
-init_oauth_flow();
-init_oauth_resource();
-function buildTokenCtx(state) {
-  if (!state?.config.url) return null;
-  return {
-    serverName: state.config.name,
-    serverUrl: state.config.url,
-    authServerUrl: state.config.oauth?.authServerUrl
-  };
-}
-function setDiscoveredOAuthMetadata(state, asUrl, scopes) {
-  if (!state) return false;
-  state.config.oauth = {
-    authServerUrl: asUrl,
-    clientId: state.config.oauth?.clientId ?? "",
-    ...state.config.oauth?.clientSecret ? { clientSecret: state.config.oauth.clientSecret } : {},
-    ...scopes && scopes.length ? { scope: scopes.join(" ") } : {},
-    ...state.config.oauth?.callbackPort ? { callbackPort: state.config.oauth.callbackPort } : {}
-  };
-  return true;
-}
-function saveOAuthTokensFor(state, tokens) {
-  const ctx = buildTokenCtx(state);
-  if (!ctx) return;
-  saveTokens(ctx, {
-    ...tokens,
-    clientId: tokens.clientId ?? state?.config.oauth?.clientId,
-    clientSecret: tokens.clientSecret ?? state?.config.oauth?.clientSecret
-  });
-}
-function setOAuthClientCredentialsFor(state, clientId, clientSecret) {
-  if (!state?.config.oauth) return false;
-  state.config.oauth = {
-    ...state.config.oauth,
-    clientId,
-    ...clientSecret ? { clientSecret } : {}
-  };
-  return true;
-}
-function clearOAuthTokensFor(state) {
-  const url = state?.config.url;
-  if (url) deleteTokens(url);
-}
-function hasOAuthTokensFor(state) {
-  const url = state?.config.url;
-  return !!url && loadTokens(url) !== null;
-}
-async function getOAuthMetadataFor(state) {
-  if (!state?.config.oauth) return null;
-  try {
-    return await discoverAuthorizationServerMetadata(state.config.oauth.authServerUrl);
-  } catch (err) {
-    console.error("[MCP OAuth] discoverAuthorizationServerMetadata failed:", err instanceof Error ? err.message : err);
-    return null;
-  }
-}
-var inflightRefresh = /* @__PURE__ */ new Map();
-function tryRefreshTokens(id, state) {
-  const existing = inflightRefresh.get(id);
-  if (existing) return existing;
-  const p = doRefreshTokens(state).finally(() => {
-    inflightRefresh.delete(id);
-  });
-  inflightRefresh.set(id, p);
-  return p;
-}
-async function doRefreshTokens(state) {
-  const ctx = buildTokenCtx(state);
-  if (!state?.config.oauth || !ctx) return false;
-  const current2 = loadTokens(ctx.serverUrl);
-  if (!current2?.refresh_token) return false;
-  try {
-    const metadata = await discoverAuthorizationServerMetadata(state.config.oauth.authServerUrl);
-    const refreshed = await refreshAccessToken(
-      metadata.token_endpoint,
-      state.config.oauth.clientId,
-      current2.refresh_token,
-      state.config.oauth.clientSecret,
-      fetch,
-      canonicalResource(state.config.url)
-    );
-    const next = {
-      ...current2,
-      ...refreshed,
-      authServerUrl: state.config.oauth.authServerUrl,
-      lastRefreshAt: Date.now(),
-      clientId: state.config.oauth.clientId,
-      clientSecret: state.config.oauth.clientSecret
-    };
-    saveTokens(ctx, next);
-    return true;
-  } catch (err) {
-    console.error(`[MCP OAuth] Refresh failed for "${state.config.name}":`, err instanceof Error ? err.message : err);
-    return false;
-  }
-}
-
 // ../packages/host/main/mcp/transports/ws.ts
-var import_ws2 = __toESM(require_ws(), 1);
 init_tool_result();
 
 // ../packages/host/main/mcp/pagination.ts
@@ -69140,6 +68493,35 @@ function pickMcpStatelessRevision(server, supported2, offered = MCP_CLIENT_STATE
   };
 }
 
+// ../packages/host/main/mcp/start-report.ts
+var REASON_CHARS = 300;
+function beginStart(state) {
+  const stdio = state.config.type === "stdio" || !state.config.type;
+  state.start = { stage: stdio ? "spawn" : "initialize" };
+}
+function reachStage(state, stage) {
+  state.start = { stage };
+}
+function failStart(state, error) {
+  const message = error instanceof Error ? error.message : String(error);
+  const detail = state.permanentFailure ?? state.start?.lastStderr;
+  const reason = detail && !message.includes(detail) ? `${message}: ${detail}` : message;
+  state.start = { ...state.start, stage: state.start?.stage ?? "spawn", failed: reason.slice(0, REASON_CHARS) };
+}
+function startReport(state, cachedTools) {
+  const start = state.start;
+  const pluginId = state.config.pluginId;
+  return {
+    id: state.config.id,
+    name: state.config.name,
+    ...pluginId ? { pluginId } : {},
+    stage: start?.stage ?? "spawn",
+    ok: !start || !start.failed && (start.stage !== "ready" || state.status === "connected"),
+    ...start?.failed ? { reason: start.failed } : {},
+    tools: start ? state.tools.length : cachedTools ?? 0
+  };
+}
+
 // ../packages/host/main/mcp/transports/handshake.ts
 var MCP_CLIENT_INFO = { name: "open-claude-bridge", version: "4.0.0" };
 var MCP_CLIENT_CAPABILITIES = { elicitation: {} };
@@ -69176,6 +68558,17 @@ function acceptInitialize(ctx, id, transport, result) {
   const server = info?.name ? `server "${info.name}" v${info.version ?? "?"}, ` : "";
   ctx.appendLog(id, "info", `[${transport}] \u2190 initialize ok: ${server}protocol ${accepted.revision} (offered ${MCP_CLIENT_OFFER})`);
 }
+
+// ../packages/host/main/mcp/transports/rpc-error.ts
+var METHOD_NOT_FOUND = -32601;
+var McpRpcError = class extends Error {
+  code;
+  constructor(error) {
+    super(error.message);
+    this.code = error.code;
+  }
+};
+var isUnknownMethod = (error) => error instanceof McpRpcError && error.code === METHOD_NOT_FOUND;
 
 // ../packages/host/main/mcp/transports/ws.ts
 async function connectWs(ctx, id) {
@@ -69290,7 +68683,7 @@ async function wsJsonRpc(ctx, id, body) {
     entry?.reject(err instanceof Error ? err : new Error(String(err)));
   }
   const msg = await reply;
-  if (msg?.error) throw new Error(msg.error.message);
+  if (msg?.error) throw new McpRpcError(msg.error);
   return msg?.result;
 }
 
@@ -69444,6 +68837,77 @@ function elicit(ctx, serverId, state, msg, signal) {
   });
 }
 
+// ../packages/host/main/mcp/catalog-refresh.ts
+var generations = /* @__PURE__ */ new WeakMap();
+var failures2 = /* @__PURE__ */ new WeakMap();
+function begin(state, kind) {
+  const counts = generations.get(state) ?? { tools: 0, resources: 0, prompts: 0 };
+  generations.set(state, counts);
+  const own = ++counts[kind];
+  return () => counts[kind] === own;
+}
+var describe = (failed2) => failed2.size ? `Not read: ${[...failed2].map(([kind, error]) => `${kind} (${error})`).join("; ")}` : void 0;
+var messageOf = (error) => error instanceof Error ? error.message : String(error ?? "unknown error");
+function report(ctx, state, kind, error) {
+  const failed2 = failures2.get(state) ?? /* @__PURE__ */ new Map();
+  failures2.set(state, failed2);
+  if (!error) failed2.delete(kind);
+  else {
+    const message = messageOf(error.reason);
+    failed2.set(kind, message);
+    console.warn(`[MCP ${state.config.name}] ${kind} list refresh failed: ${message}`);
+  }
+  const warning = describe(failed2);
+  if (warning === state.warning) return;
+  state.warning = warning;
+  ctx.notifyChanged();
+}
+async function refreshCatalog(ctx, id, state, kind) {
+  const current2 = begin(state, kind);
+  const list = (method, key2) => collectMcpList((name, params) => ctx.rpcRequest(id, name, params), method, key2).catch((error) => {
+    if (kind !== "tools" && isUnknownMethod(error)) return [];
+    throw error;
+  });
+  const reads = kind !== "resources" ? [list(`${kind}/list`, kind)] : [list("resources/list", "resources"), list("resources/templates/list", "resourceTemplates")];
+  const [main, templates] = await Promise.allSettled(reads);
+  if (!current2() || state.status === "disconnected" || state.status === "error") return false;
+  if (main?.status === "fulfilled") apply(state, kind, main.value);
+  if (templates?.status === "fulfilled") state.resourceTemplates = templates.value.map(template).filter((item) => item.uriTemplate);
+  report(ctx, state, kind, [main, templates].find((read2) => read2?.status === "rejected"));
+  return main?.status === "fulfilled" || templates?.status === "fulfilled";
+}
+async function loadContent(ctx, id, state) {
+  failures2.delete(state);
+  state.warning = void 0;
+  await Promise.all(["resources", "prompts"].filter((kind) => state.capabilities && kind in state.capabilities).map((kind) => refreshCatalog(ctx, id, state, kind)));
+}
+function apply(state, kind, items) {
+  if (kind === "resources") state.resources = items.map(resource).filter((item) => item.uri);
+  else if (kind === "prompts") state.prompts = items.map(prompt).filter((item) => item.name);
+  else {
+    state.tools = items.map((tool2) => tool2.name);
+    state.toolSchemas.clear();
+    for (const tool2 of items) state.toolSchemas.set(tool2.name, tool2);
+  }
+}
+var resource = (item) => ({
+  uri: String(item.uri ?? ""),
+  name: String(item.name ?? item.uri ?? ""),
+  description: item.description,
+  mimeType: item.mimeType
+});
+var template = (item) => ({
+  uriTemplate: String(item.uriTemplate ?? ""),
+  name: String(item.name ?? item.uriTemplate ?? ""),
+  description: item.description,
+  mimeType: item.mimeType
+});
+var prompt = (item) => ({
+  name: String(item.name ?? ""),
+  description: item.description,
+  arguments: Array.isArray(item.arguments) ? item.arguments : void 0
+});
+
 // ../packages/host/main/mcp/server-message-handlers.ts
 init_page_events();
 function handleServerMessage2(ctx, serverId, msg, sendResponse, signal) {
@@ -69485,33 +68949,6 @@ async function handleServerRequest(ctx, serverId, msg, signal) {
   }
   throw new Error(`Unsupported server request: ${method}`);
 }
-var catalogGenerations = /* @__PURE__ */ new WeakMap();
-var catalogFailures = /* @__PURE__ */ new WeakMap();
-function startCatalogRefresh(state, kind) {
-  const generations = catalogGenerations.get(state) ?? { tools: 0, resources: 0, prompts: 0 };
-  catalogGenerations.set(state, generations);
-  const generation3 = ++generations[kind];
-  return () => generations[kind] === generation3;
-}
-function describeCatalogFailures(failures2) {
-  return failures2.size ? `Catalog refresh failed: ${[...failures2].map(([kind, error]) => `${kind}: ${error}`).join("; ")}` : void 0;
-}
-function reportCatalog(ctx, state, kind, error) {
-  const failures2 = catalogFailures.get(state) ?? /* @__PURE__ */ new Map();
-  catalogFailures.set(state, failures2);
-  const before = describeCatalogFailures(failures2);
-  if (error === void 0) failures2.delete(kind);
-  else {
-    const message = error instanceof Error ? error.message : String(error);
-    failures2.set(kind, message);
-    console.warn(`[MCP ${state.config.name}] ${kind} list refresh failed: ${message}`);
-  }
-  const after = describeCatalogFailures(failures2);
-  if (after !== before && (state.error === void 0 || state.error === before)) {
-    state.error = after;
-    ctx.notifyChanged();
-  }
-}
 function handleServerNotification(ctx, serverId, msg) {
   const method = msg.method;
   const state = ctx.servers.get(serverId);
@@ -69534,79 +68971,12 @@ function handleServerNotification(ctx, serverId, msg) {
     }
     return;
   }
-  if (method === "notifications/tools/list_changed") {
-    const current2 = startCatalogRefresh(state, "tools");
-    void collectMcpList(
-      (listMethod, params) => ctx.rpcRequest(serverId, listMethod, params),
-      "tools/list",
-      "tools"
-    ).then((tools) => {
-      if (!current2()) return;
-      state.tools = tools.map((tool2) => tool2.name);
-      state.toolSchemas.clear();
-      for (const tool2 of tools) state.toolSchemas.set(tool2.name, tool2);
-      reportCatalog(ctx, state, "tools");
+  const changed2 = /^notifications\/(tools|resources|prompts)\/list_changed$/.exec(method);
+  if (changed2) {
+    void refreshCatalog(ctx, serverId, state, changed2[1]).then((updated) => {
+      if (!updated) return;
       ctx.notifyChanged();
       ctx.onToolsChanged?.();
-    }, (error) => {
-      if (current2()) reportCatalog(ctx, state, "tools", error);
-    });
-    return;
-  }
-  if (method === "notifications/resources/list_changed") {
-    const request2 = (listMethod, params) => ctx.rpcRequest(serverId, listMethod, params);
-    const current2 = startCatalogRefresh(state, "resources");
-    void Promise.allSettled([
-      collectMcpList(request2, "resources/list", "resources"),
-      collectMcpList(request2, "resources/templates/list", "resourceTemplates")
-    ]).then(([resourcesResult, templatesResult]) => {
-      if (!current2()) return;
-      const failed2 = [resourcesResult, templatesResult].find((result) => result.status === "rejected");
-      reportCatalog(ctx, state, "resources", failed2 ? failed2.reason ?? "unknown error" : void 0);
-      let changed2 = false;
-      if (resourcesResult.status === "fulfilled") {
-        state.resources = resourcesResult.value.map((resource) => ({
-          uri: String(resource.uri ?? ""),
-          name: String(resource.name ?? resource.uri ?? ""),
-          description: resource.description,
-          mimeType: resource.mimeType
-        })).filter((resource) => resource.uri);
-        changed2 = true;
-      }
-      if (templatesResult.status === "fulfilled") {
-        state.resourceTemplates = templatesResult.value.map((template) => ({
-          uriTemplate: String(template.uriTemplate ?? ""),
-          name: String(template.name ?? template.uriTemplate ?? ""),
-          description: template.description,
-          mimeType: template.mimeType
-        })).filter((template) => template.uriTemplate);
-        changed2 = true;
-      }
-      if (changed2) {
-        ctx.notifyChanged();
-        ctx.onToolsChanged?.();
-      }
-    });
-    return;
-  }
-  if (method === "notifications/prompts/list_changed") {
-    const current2 = startCatalogRefresh(state, "prompts");
-    void collectMcpList(
-      (listMethod, params) => ctx.rpcRequest(serverId, listMethod, params),
-      "prompts/list",
-      "prompts"
-    ).then((prompts) => {
-      if (!current2()) return;
-      state.prompts = prompts.map((prompt) => ({
-        name: String(prompt.name ?? ""),
-        description: prompt.description,
-        arguments: Array.isArray(prompt.arguments) ? prompt.arguments : void 0
-      })).filter((prompt) => prompt.name);
-      reportCatalog(ctx, state, "prompts");
-      ctx.notifyChanged();
-      ctx.onToolsChanged?.();
-    }, (error) => {
-      if (current2()) reportCatalog(ctx, state, "prompts", error);
     });
     return;
   }
@@ -69702,7 +69072,7 @@ async function sseReaderLoop(ctx, id, res, owner2, endpoint) {
         continue;
       }
       const pending6 = state.pendingRequests.get(msg.id);
-      if (msg.error) pending6?.reject(new Error(msg.error.message));
+      if (msg.error) pending6?.reject(new McpRpcError(msg.error));
       else if ("result" in msg) pending6?.resolve(msg.result);
     }
   }
@@ -69899,7 +69269,7 @@ function mcpHeaderValue(value2) {
 function mirroredParams(schema2) {
   const params = [];
   const seen = /* @__PURE__ */ new Set();
-  const walk2 = (node, path99) => {
+  const walk2 = (node, path100) => {
     for (const [key2, property] of Object.entries(record5(node?.properties) ?? {})) {
       const prop = record5(property);
       const name = prop?.["x-mcp-header"];
@@ -69908,9 +69278,9 @@ function mirroredParams(schema2) {
         if (seen.has(name.toLowerCase())) return `x-mcp-header "${name}" is repeated`;
         if (!["string", "integer", "boolean"].includes(prop?.type)) return `x-mcp-header "${name}" is on a ${String(prop?.type ?? "untyped")} property`;
         seen.add(name.toLowerCase());
-        params.push([name, [...path99, key2]]);
+        params.push([name, [...path100, key2]]);
       }
-      const nested = walk2(prop, [...path99, key2]);
+      const nested = walk2(prop, [...path100, key2]);
       if (nested) return nested;
     }
     return void 0;
@@ -69927,8 +69297,8 @@ function statelessHeaders(state, body) {
   const name = method === "resources/read" ? params?.uri : method === "tools/call" || method === "prompts/get" ? params?.name : void 0;
   if (typeof name === "string") headers["Mcp-Name"] = mcpHeaderValue(name);
   const mirrored = method === "tools/call" && typeof name === "string" ? mirroredParams(state.toolSchemas.get(name)?.inputSchema) : void 0;
-  for (const [header, path99] of mirrored && "params" in mirrored ? mirrored.params : []) {
-    const value2 = path99.reduce((node, key2) => record5(node)?.[key2], params?.arguments);
+  for (const [header, path100] of mirrored && "params" in mirrored ? mirrored.params : []) {
+    const value2 = path100.reduce((node, key2) => record5(node)?.[key2], params?.arguments);
     if (typeof value2 === "string" || typeof value2 === "boolean" || Number.isSafeInteger(value2)) {
       headers[`Mcp-Param-${header}`] = mcpHeaderValue(String(value2));
     }
@@ -70349,8 +69719,8 @@ init_tool_result();
 init_stop_peer();
 
 // ../packages/host/main/mcp/transports/stdio-launch.ts
-var import_node_fs49 = __toESM(require("node:fs"), 1);
-var import_node_path60 = __toESM(require("node:path"), 1);
+var import_node_fs48 = __toESM(require("node:fs"), 1);
+var import_node_path57 = __toESM(require("node:path"), 1);
 init_script_file();
 function envValue2(env4, name) {
   const key2 = Object.keys(env4).find((key3) => key3.toLowerCase() === name.toLowerCase());
@@ -70358,13 +69728,13 @@ function envValue2(env4, name) {
 }
 function windowsCommand(command, cwd, env4) {
   const directories = /[\\/]/.test(command) ? [""] : [cwd, ...(envValue2(env4, "PATH") ?? "").split(";")];
-  const extensions = import_node_path60.default.win32.extname(command) ? [""] : (envValue2(env4, "PATHEXT") ?? ".COM;.EXE;.BAT;.CMD").split(";");
+  const extensions = import_node_path57.default.win32.extname(command) ? [""] : (envValue2(env4, "PATHEXT") ?? ".COM;.EXE;.BAT;.CMD").split(";");
   for (const directory of directories) {
-    const base = import_node_path60.default.win32.resolve(cwd, directory.replace(/^"(.*)"$/, "$1"), command);
+    const base = import_node_path57.default.win32.resolve(cwd, directory.replace(/^"(.*)"$/, "$1"), command);
     for (const extension of extensions) {
       const file = base + extension;
       try {
-        if (import_node_fs49.default.statSync(file).isFile()) return file;
+        if (import_node_fs48.default.statSync(file).isFile()) return file;
       } catch {
       }
     }
@@ -70625,7 +69995,7 @@ async function stdioJsonRpc(ctx, id, method, params) {
   const state = ctx.servers.get(id);
   if (!state?.process) throw new Error("stdio server not running");
   const msg = await stdioRequest(ctx, state, method, params);
-  if (msg.error) throw new Error(msg.error.message);
+  if (msg.error) throw new McpRpcError(msg.error);
   return msg.result;
 }
 function stdioRequest(ctx, state, method, params) {
@@ -70685,6 +70055,7 @@ function teardownServer(state) {
   state.resources = [];
   state.resourceTemplates = [];
   state.prompts = [];
+  state.warning = void 0;
   state.capabilities = {};
   state.inputBuffer = "";
 }
@@ -70698,11 +70069,1147 @@ async function dispatchRpcRequest(ctx, id, method, params) {
   if (state.config.type === "sse") return sseJsonRpcRequest(ctx, id, body);
   if (state.config.type === "http") {
     const res = await httpJsonRpcAuth(ctx, id, body);
-    if (res.error) throw new Error(res.error.message);
+    if (res.error) throw new McpRpcError(res.error);
     return res.result;
   }
   throw new Error("Unsupported MCP transport");
 }
+
+// ../packages/host/main/mcp/connect-failure.ts
+function details(cause, message) {
+  const found = [];
+  if (cause?.code) found.push(`code=${cause.code}`);
+  if (cause?.errno && cause.errno !== cause?.code) found.push(`errno=${cause.errno}`);
+  if (cause?.hostname) found.push(`host=${cause.hostname}`);
+  if (cause?.syscall) found.push(`syscall=${cause.syscall}`);
+  if (cause?.address) found.push(`addr=${cause.address}`);
+  if (cause?.port) found.push(`port=${cause.port}`);
+  if (cause instanceof Error && cause.message && !message.includes(cause.message)) found.push(`cause="${cause.message}"`);
+  return found;
+}
+function connectFailure(state, error) {
+  const message = error instanceof Error ? error.message : String(error);
+  const { cause, hint } = error ?? {};
+  const extras = details(cause, message);
+  const stderr = state.start?.lastStderr;
+  const text6 = state.error ?? state.permanentFailure ?? (stderr?.startsWith("Missing configuration.") ? stderr : void 0) ?? (extras.length ? `${message} [${extras.join(" \xB7 ")}]` : message);
+  return { message, text: text6, hint, cause };
+}
+
+// ../packages/host/main/mcp/state-persistence.ts
+var import_path33 = __toESM(require("path"), 1);
+var import_fs31 = __toESM(require("fs"), 1);
+init_bridge_state();
+var McpLegacyStore = class {
+  constructor(file) {
+    this.file = file;
+    try {
+      this.data = JSON.parse(import_fs31.default.readFileSync(this.file, "utf8"));
+      if (!Array.isArray(this.data.mcpServers)) this.data.mcpServers = [];
+    } catch {
+      this.data = { mcpServers: [] };
+    }
+  }
+  file;
+  data;
+  get(key2) {
+    return this.data[key2];
+  }
+  set(key2, value2) {
+    this.data[key2] = value2;
+    try {
+      import_fs31.default.mkdirSync(import_path33.default.dirname(this.file), { recursive: true });
+      const tmp = `${this.file}.tmp`;
+      import_fs31.default.writeFileSync(tmp, JSON.stringify(this.data, null, 2), "utf8");
+      import_fs31.default.renameSync(tmp, this.file);
+    } catch {
+    }
+  }
+};
+var _store = null;
+function getMcpStore() {
+  const file = bridgeStatePath("mcp-servers.json");
+  if (_store?.file !== file) _store = new McpLegacyStore(file);
+  return _store;
+}
+function loadToolSchemaCache() {
+  try {
+    const toolSchemaCacheFile = bridgeStatePath("mcp-tool-schemas.json");
+    const parsed = JSON.parse(import_fs31.default.readFileSync(toolSchemaCacheFile, "utf8"));
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      const valid = /* @__PURE__ */ Object.create(null);
+      for (const [key2, tools] of Object.entries(parsed)) {
+        if (Array.isArray(tools) && tools.length && tools.every(
+          (t) => t && typeof t.name === "string" && t.name.trim() && typeof t.description === "string" && t.inputSchema && typeof t.inputSchema === "object" && !Array.isArray(t.inputSchema)
+        )) valid[key2] = tools;
+      }
+      return valid;
+    }
+  } catch (error) {
+    if (error.code !== "ENOENT") console.warn("[MCP] The kept tool schemas are unreadable:", error);
+  }
+  return {};
+}
+function saveToolSchemaCache(cache2) {
+  try {
+    const toolSchemaCacheFile = bridgeStatePath("mcp-tool-schemas.json");
+    import_fs31.default.mkdirSync(import_path33.default.dirname(toolSchemaCacheFile), { recursive: true });
+    const tmp = `${toolSchemaCacheFile}.tmp`;
+    import_fs31.default.writeFileSync(tmp, JSON.stringify(cache2, null, 2), "utf8");
+    import_fs31.default.renameSync(tmp, toolSchemaCacheFile);
+  } catch (error) {
+    console.warn("[MCP] The tool schemas were not kept; their connectors start with the next launch:", error);
+  }
+}
+
+// ../packages/host/main/mcp/lazy-tools.ts
+var LAZY_STDIO_MCP = process.env.KAMIN_EAGER_EXTERNAL_MCP !== "1";
+function isStdio(config) {
+  return config.type !== "http" && config.type !== "sse" && config.type !== "ws";
+}
+function mcpConnectionFingerprint(c) {
+  return JSON.stringify([
+    c.type,
+    c.command ?? null,
+    c.args ?? null,
+    c.url ?? null,
+    c.env ?? null,
+    c.workingDirectory ?? null,
+    c.headers ?? null,
+    ...c.projectRoot ? [c.projectRoot] : []
+  ]);
+}
+var LazyTools = class {
+  kept = loadToolSchemaCache();
+  /** Whether the connector may stay stopped until its first call. */
+  canWait(state) {
+    return LAZY_STDIO_MCP && isStdio(state.config) && state.status !== "connected" && !!this.kept[mcpConnectionFingerprint(state.config)]?.length;
+  }
+  /** The kept tools of a stopped connector that a call would start. */
+  of(state, toStart = false) {
+    if (!LAZY_STDIO_MCP) return null;
+    if (state.permanentFailure || !state.config.enabled || !isStdio(state.config)) return null;
+    if (toStart ? state.status === "connected" || state.status === "error" : state.status !== "disconnected" || state.error) return null;
+    return this.kept[mcpConnectionFingerprint(state.config)] ?? null;
+  }
+  /** A removed connector must not lend its tools to a later one with the same connection. */
+  forget(config) {
+    if (this.drop(mcpConnectionFingerprint(config))) saveToolSchemaCache(this.kept);
+  }
+  /** Keeps the tools of the connectors that run now. */
+  harvest(states) {
+    let dirty = false;
+    for (const state of states) {
+      if (state.status !== "connected" || !isStdio(state.config)) continue;
+      const key2 = mcpConnectionFingerprint(state.config);
+      if (state.toolSchemas.size === 0) {
+        dirty = this.drop(key2) || dirty;
+        continue;
+      }
+      const schemas = [...state.toolSchemas.values()].map((tool2) => ({
+        name: tool2.name,
+        description: tool2.description || `Tool from ${state.config.name}`,
+        inputSchema: tool2.inputSchema || { type: "object", properties: {} }
+      }));
+      if (JSON.stringify(this.kept[key2]) === JSON.stringify(schemas)) continue;
+      this.kept[key2] = schemas;
+      dirty = true;
+    }
+    if (dirty) saveToolSchemaCache(this.kept);
+  }
+  drop(key2) {
+    if (!this.kept[key2]) return false;
+    delete this.kept[key2];
+    return true;
+  }
+};
+
+// ../packages/host/main/mcp/plugin-bootstrap.ts
+var import_promises30 = __toESM(require("node:fs/promises"), 1);
+var import_node_path58 = __toESM(require("node:path"), 1);
+var import_node_crypto24 = require("node:crypto");
+async function incompleteInstall(state) {
+  const c = state.config;
+  if (c.sourceType !== "plugin" || !c.pluginName || !c.marketplace || !c.sourcePath || c.command !== "node" || c.args?.length !== 1 || !c.args[0]) return;
+  const root = import_node_path58.default.resolve(import_node_path58.default.dirname(c.args[0]));
+  if (!import_node_path58.default.isAbsolute(c.args[0]) || !ownedCache(c.pluginName, c.marketplace, root) || !/^cache-[a-f0-9-]{36}$/i.test(import_node_path58.default.basename(root)) || import_node_path58.default.basename(c.args[0]) !== "boot.cjs" || import_node_path58.default.resolve(c.sourcePath) !== import_node_path58.default.join(root, ".mcp.json")) return;
+  const modules = import_node_path58.default.join(root, "node_modules");
+  const failure3 = state.permanentFailure?.replaceAll("\\", "/");
+  const missing2 = failure3?.match(/Cannot find module ['"]([^'"]+)['"]/)?.[1];
+  if (!missing2 || !import_node_path58.default.isAbsolute(missing2)) return;
+  const relative = import_node_path58.default.relative(modules, missing2);
+  if (!relative || relative === ".." || relative.startsWith(".." + import_node_path58.default.sep) || import_node_path58.default.isAbsolute(relative)) return;
+  const regular = async (file) => (await import_promises30.default.lstat(import_node_path58.default.join(root, file)).catch(() => null))?.isFile();
+  if (!await regular("boot.cjs") || !await regular("package-lock.json") || !await regular("package.json") || !await regular("boot-logic.cjs")) return;
+  if (!(await import_promises30.default.lstat(modules).catch(() => null))?.isDirectory()) return;
+  try {
+    await import_promises30.default.lstat(missing2);
+    return;
+  } catch (error) {
+    if (error.code !== "ENOENT") return;
+  }
+  try {
+    await import_promises30.default.lstat(import_node_path58.default.join(modules, ".package-lock.json"));
+    return;
+  } catch (error) {
+    if (error.code !== "ENOENT") return;
+  }
+  return modules;
+}
+async function connectPluginStdio(ctx, id, signal) {
+  const state = ctx.servers.get(id);
+  try {
+    await connectStdio(ctx, id);
+  } catch (error) {
+    if (!state.permanentFailure || signal.aborted || state.process?.exitCode !== 1) throw error;
+    const modules = await incompleteInstall(state);
+    if (!modules || signal.aborted || ctx.servers.get(id) !== state) throw error;
+    const backup = modules + ".incomplete-" + (0, import_node_crypto24.randomUUID)();
+    await import_promises30.default.rename(modules, backup);
+    ctx.appendLog(id, "warn", "[stdio] incomplete dependencies preserved as " + import_node_path58.default.basename(backup));
+    if (signal.aborted || ctx.servers.get(id) !== state) throw error;
+    teardownServer(state);
+    beginStart(state);
+    state.status = "connecting";
+    state.expectedDisconnect = false;
+    state.error = void 0;
+    state.permanentFailure = void 0;
+    ctx.notifyChanged();
+    await connectStdio(ctx, id);
+  }
+}
+
+// ../packages/host/main/mcp/project-consent.ts
+var import_node_path59 = __toESM(require("node:path"), 1);
+init_toast_window();
+
+// ../packages/host/main/mcp/saved-keys.ts
+init_bridge_state();
+var SavedKeys = class {
+  constructor(file) {
+    this.file = file;
+  }
+  file;
+  keys;
+  list() {
+    if (this.keys) return this.keys;
+    let saved;
+    try {
+      saved = readJsonFile(bridgeStatePath(this.file));
+    } catch (error) {
+      console.error(`[MCP] ${this.file} could not be read:`, error);
+    }
+    this.keys = new Set(Array.isArray(saved) ? saved.filter((key2) => typeof key2 === "string") : []);
+    return this.keys;
+  }
+  has(key2) {
+    return this.list().has(key2);
+  }
+  set(key2, on) {
+    const keys = this.list();
+    if (keys.has(key2) === on) return;
+    if (on) keys.add(key2);
+    else keys.delete(key2);
+    try {
+      writeFileDurably(bridgeStatePath(this.file), JSON.stringify([...keys]));
+    } catch (error) {
+      console.error(`[MCP] ${this.file} could not be saved:`, error);
+    }
+  }
+};
+
+// ../packages/host/main/mcp/project-consent.ts
+var ALLOW = "Allow";
+var REFUSE = "Don't allow";
+var MAX_QUESTION = 700;
+var awaitsConsent = (config) => config.consent?.given === false;
+var ownerOf = (folder) => `mcp-consent:${folder}`;
+var startsWhat = (config) => config.url ?? [config.command, ...config.args ?? []].join(" ");
+var ProjectConsent = class {
+  allowed = new SavedKeys("mcp-project-allowed.json");
+  /** The question last shown for a folder: a closed one is not shown again. */
+  asked = /* @__PURE__ */ new Map();
+  /** The connector as found, with the agreement given earlier in Bridge. */
+  resolve(config) {
+    if (!config.consent || config.consent.given) return config;
+    return { ...config, consent: { ...config.consent, given: this.allowed.has(config.consent.key) } };
+  }
+  allow(config) {
+    if (!config.consent || config.consent.given) return;
+    this.allowed.set(config.consent.key, true);
+    config.consent = { ...config.consent, given: true };
+  }
+  /** Asks about the waiting connectors, once for each folder that declares them. */
+  ask(waiting4, decide) {
+    const byFolder = /* @__PURE__ */ new Map();
+    for (const config of waiting4) {
+      const folder = config.projectRoot ?? "";
+      byFolder.set(folder, [...byFolder.get(folder) ?? [], config]);
+    }
+    for (const folder of [...this.asked.keys()]) if (!byFolder.has(folder)) this.forget(folder);
+    for (const [folder, configs] of byFolder) {
+      const question = configs.map((config) => config.consent?.key).sort().join();
+      if (this.asked.get(folder) === question) continue;
+      if (this.asked.has(folder)) this.forget(folder);
+      this.asked.set(folder, question);
+      const list = configs.map((config) => `${config.name} (${startsWhat(config)})`).join("; ");
+      const project = `The project ${import_node_path59.default.basename(folder) || folder}`;
+      const text6 = `${project} wants to start ${configs.length === 1 ? "an MCP server" : `${configs.length} MCP servers`}: ${list}`;
+      const whole = text6.length <= MAX_QUESTION;
+      const shown = showOwnedNotice(
+        ownerOf(folder),
+        "warning",
+        whole ? text6 : `${project} wants to start ${configs.length} MCP servers. Review them in Customize \u2192 MCP Servers.`,
+        whole ? [ALLOW, REFUSE] : []
+      );
+      void shown.then((choice) => {
+        if (choice !== ALLOW && choice !== REFUSE) return;
+        for (const config of configs) decide(config.id, choice === ALLOW);
+      }, () => {
+      });
+    }
+  }
+  forget(folder) {
+    this.asked.delete(folder);
+    closeOwnedNotices(ownerOf(folder));
+  }
+};
+
+// ../packages/host/main/mcp/connections.ts
+var MAX_RECONNECT_ATTEMPTS = 10;
+var MAX_RECONNECT_DELAY_MS = 6e4;
+var STABLE_CONNECTION_MS = 6e4;
+var Connections = class {
+  constructor(host) {
+    this.host = host;
+  }
+  host;
+  disposed = false;
+  /** Connects under way, by server id. */
+  inFlight = /* @__PURE__ */ new Map();
+  /** A second caller gets the connect already under way: of two first calls to
+   *  a stopped connector, the later one used to find none and lose its call. */
+  connect(id) {
+    if (this.disposed) return Promise.resolve();
+    const { servers } = this.host;
+    const running2 = this.inFlight.get(id);
+    if (running2) {
+      if (!running2.cancel.signal.aborted) return running2.done;
+      const requested = servers.get(id);
+      return running2.done.then(() => {
+        if (requested?.config.enabled && servers.get(id) === requested) return this.connect(id);
+      });
+    }
+    const state = servers.get(id);
+    if (!state || state.status === "connected" || awaitsConsent(state.config)) return Promise.resolve();
+    const cancel = new AbortController();
+    const done = this.run(id, state, cancel.signal).finally(() => {
+      this.inFlight.delete(id);
+    });
+    this.inFlight.set(id, { done, cancel });
+    return done;
+  }
+  /** Connects the enabled connectors that `wanted` picks. */
+  async connectEnabled(wanted) {
+    const network = [];
+    const coldStdio = [];
+    for (const [id, state] of this.host.servers) {
+      if (state.permanentFailure || !state.config.enabled || !wanted(state)) continue;
+      if (isStdio(state.config)) coldStdio.push(id);
+      else network.push(this.connect(id));
+    }
+    const pending6 = coldStdio.values();
+    const startStdio = async () => {
+      for (const id of pending6) {
+        if (this.disposed) break;
+        if (this.host.servers.get(id)?.config.enabled) await this.connect(id);
+      }
+    };
+    await Promise.allSettled([...network, startStdio(), startStdio(), startStdio()]);
+  }
+  /** Stops the connector on purpose: its exit starts no reconnect, and the next
+   *  start has a full budget. */
+  disconnect(id) {
+    this.inFlight.get(id)?.cancel.abort();
+    const state = this.host.servers.get(id);
+    if (!state) return;
+    state.expectedDisconnect = true;
+    clearTimeout(state.reconnectTimer);
+    state.reconnectTimer = void 0;
+    state.reconnectAttempts = 0;
+    teardownServer(state);
+  }
+  /** In-flight connects must not come back after it. */
+  dispose() {
+    this.disposed = true;
+    for (const id of this.host.servers.keys()) this.disconnect(id);
+  }
+  /** Starts a connector again after its connection dropped by itself, later and
+   *  later, up to a limit: one that is broken for good must not churn forever. */
+  scheduleReconnect = (id, reason, kind) => {
+    const state = this.host.servers.get(id);
+    if (this.disposed || !state) return;
+    if (state.expectedDisconnect) {
+      state.expectedDisconnect = false;
+      return;
+    }
+    if (!state.config.enabled) return;
+    const { appendLog: appendLog2, notifyChanged } = this.host.ctx();
+    const uptime = state.connectedAt !== void 0 ? Date.now() - state.connectedAt : 0;
+    if (uptime >= STABLE_CONNECTION_MS) state.reconnectAttempts = 0;
+    state.connectedAt = void 0;
+    const attempts = state.reconnectAttempts ?? 0;
+    if (attempts >= MAX_RECONNECT_ATTEMPTS) {
+      appendLog2(id, "error", `[reconnect] giving up after ${MAX_RECONNECT_ATTEMPTS} attempts \u2014 toggle the server off/on to retry`);
+      state.status = "error";
+      state.error = `Auto-reconnect gave up after ${MAX_RECONNECT_ATTEMPTS} attempts. Last reason: ${reason}`;
+      notifyChanged();
+      return;
+    }
+    const delayMs = kind === "stderr-flood" ? MAX_RECONNECT_DELAY_MS : Math.min(2e3 * 2 ** attempts, MAX_RECONNECT_DELAY_MS);
+    const attempt = `attempt ${attempts + 1}/${MAX_RECONNECT_ATTEMPTS}`;
+    state.reconnectAttempts = attempts + 1;
+    appendLog2(id, "warn", `[reconnect] scheduled in ${Math.round(delayMs / 1e3)}s (${attempt}) \u2014 reason: ${reason}`);
+    clearTimeout(state.reconnectTimer);
+    state.reconnectTimer = setTimeout(() => {
+      state.reconnectTimer = void 0;
+      const now = this.host.servers.get(id);
+      if (!now?.config.enabled || now.status === "connected" || now.status === "connecting") return;
+      appendLog2(id, "info", `[reconnect] attempting (${attempt})`);
+      void this.connect(id);
+    }, delayMs);
+  };
+  /** One connect from start to end. It never rejects: the outcome is the server's status. */
+  async run(id, state, signal) {
+    const ctx = this.host.ctx();
+    const over = () => signal.aborted || this.disposed;
+    state.status = "connecting";
+    beginStart(state);
+    state.expectedDisconnect = false;
+    state.error = void 0;
+    state.permanentFailure = void 0;
+    ctx.notifyChanged();
+    logStart(ctx, id, state);
+    try {
+      await openTransport(ctx, id, state, signal);
+      if (over()) return teardownServer(state);
+      state.status = "connected";
+      reachStage(state, "ready");
+      state.connectedAt = Date.now();
+      await announce(state, over);
+      await loadContent({ notifyChanged: ctx.notifyChanged, rpcRequest: this.host.rpcRequest }, id, state);
+      if (over()) return;
+      const found = `${state.tools.length} tools, ${state.resources.length} resources, ${state.resourceTemplates.length} resource templates, ${state.prompts.length} prompts`;
+      ctx.appendLog(id, "info", `[connect] done \u2014 ${found}`);
+      console.log(`[MCP] Connected to "${state.config.name}" \u2014 ${found}`);
+    } catch (error) {
+      if (over()) return teardownServer(state);
+      if (state.process || state.config.type === "ws" || state.config.type === "sse") teardownServer(state);
+      state.status = "error";
+      failStart(state, error);
+      await announce(state, over, error instanceof Error ? error.message : String(error));
+      if (over()) return;
+      const { message, text: text6, hint, cause } = connectFailure(state, error);
+      state.error = text6;
+      if (state.config.type === "http" && !state.reconnectTimer && retryableHttpHandshake(error)) this.scheduleReconnect(id, message);
+      ctx.appendLog(id, "error", `[connect] failed \u2014 ${text6}`);
+      if (hint) ctx.appendLog(id, "warn", `[connect] hint: ${hint}`);
+      console.error(`[MCP] Failed to connect to "${state.config.name}":`, text6, ...cause === void 0 ? [] : [cause]);
+    }
+    ctx.notifyChanged();
+    this.host.offerTools();
+  }
+};
+function openTransport(ctx, id, state, signal) {
+  switch (state.config.type) {
+    case "sse":
+      return connectSseLegacy(ctx, id);
+    case "http":
+      return connectHttp(ctx, id);
+    case "ws":
+      return connectWs(ctx, id);
+    default:
+      return connectPluginStdio(ctx, id, signal);
+  }
+}
+function logStart({ appendLog: appendLog2 }, id, { config }) {
+  appendLog2(id, "info", `[connect] transport=${config.type} name="${config.name}"`);
+  if (config.type === "stdio" || !config.type) {
+    appendLog2(id, "info", `[connect] command: ${config.command} ${(config.args ?? []).join(" ")}`);
+    const env4 = Object.keys(config.env ?? {});
+    if (env4.length) appendLog2(id, "info", `[connect] env keys: ${env4.join(", ")}`);
+    appendLog2(id, "info", `[connect] cwd: ${stdioWorkingDirectory(config)}`);
+  } else if (config.url) appendLog2(id, "info", `[connect] url: ${config.url}`);
+}
+async function announce(state, over, error) {
+  try {
+    const { emitBridgeHookEvent: emitBridgeHookEvent2 } = await Promise.resolve().then(() => (init_emit_bridge_event(), emit_bridge_event_exports));
+    if (over()) return;
+    emitBridgeHookEvent2("ConnectorStatusChanged", { name: state.config.name, status: error === void 0 ? "connected" : "error", ...error === void 0 ? {} : { error } });
+  } catch (failure3) {
+    console.warn(`[MCP] ConnectorStatusChanged hooks of "${state.config.name}" did not run:`, failure3);
+  }
+}
+
+// ../packages/host/main/mcp/claude-json.ts
+var import_fs32 = __toESM(require("fs"), 1);
+var import_os20 = __toESM(require("os"), 1);
+var import_path34 = __toESM(require("path"), 1);
+var OWNED = ["type", "url", "headers", "command", "args", "env", "oauth"];
+var isEntry = (value2) => !!value2 && typeof value2 === "object" && !Array.isArray(value2);
+var claudeJsonPath = () => import_path34.default.join(import_os20.default.homedir(), ".claude.json");
+function entryType(type) {
+  return type === "sse" || type === "http" || type === "ws" ? type : "stdio";
+}
+function configToClaudeJsonEntry(config) {
+  const entry = { type: config.type };
+  if (config.type === "http" || config.type === "sse" || config.type === "ws") {
+    if (config.url) entry.url = config.url;
+    if (config.headers && Object.keys(config.headers).length > 0) entry.headers = config.headers;
+  } else {
+    if (config.command) entry.command = config.command;
+    if (config.args && config.args.length > 0) entry.args = config.args;
+    if (config.env && Object.keys(config.env).length > 0) entry.env = config.env;
+  }
+  if (config.oauth) entry.oauth = config.oauth;
+  return entry;
+}
+function keepWritten(written, next) {
+  if (typeof written === "string" && typeof next === "string") return resolveEnvVars(written) === next ? written : next;
+  if (Array.isArray(written) && Array.isArray(next)) return next.map((value2, i) => keepWritten(written[i], value2));
+  if (isEntry(written) && isEntry(next))
+    return Object.fromEntries(Object.entries(next).map(([key2, value2]) => [key2, keepWritten(written[key2], value2)]));
+  return next;
+}
+function mergeClaudeJsonEntry(written, config) {
+  const next = configToClaudeJsonEntry(config);
+  if (!isEntry(written)) return next;
+  const merged = { ...written };
+  for (const field of OWNED) {
+    if (next[field] !== void 0) merged[field] = keepWritten(written[field], next[field]);
+    else delete merged[field];
+  }
+  if (entryType(written.type) === config.type) {
+    if (written.type === void 0) delete merged.type;
+    else merged.type = written.type;
+  }
+  if (isEntry(written.oauth) && config.type !== "stdio") {
+    const known = typeof written.oauth.authServerUrl === "string" && typeof written.oauth.clientId === "string";
+    if (isEntry(merged.oauth)) merged.oauth = { ...written.oauth, ...merged.oauth };
+    else if (!known) merged.oauth = written.oauth;
+  }
+  return merged;
+}
+async function mutateClaudeJson(mutate) {
+  const file = claudeJsonPath();
+  let raw;
+  let parsed = {};
+  try {
+    raw = import_fs32.default.readFileSync(file, "utf-8");
+    parsed = JSON.parse(raw);
+  } catch (error) {
+    if (error.code !== "ENOENT") throw new Error("Cannot safely read ~/.claude.json");
+  }
+  if (!isEntry(parsed)) throw new Error("Invalid ~/.claude.json");
+  const servers = parsed.mcpServers ?? {};
+  if (!isEntry(servers)) throw new Error("Invalid mcpServers in ~/.claude.json");
+  const before = JSON.stringify(servers);
+  mutate(servers);
+  if (raw !== void 0 && JSON.stringify(servers) === before) return;
+  parsed.mcpServers = servers;
+  writeFileDurably(raw === void 0 ? file : import_fs32.default.realpathSync(file), JSON.stringify(parsed, null, 2));
+}
+var saveEntry = (config, options) => mutateClaudeJson((servers) => {
+  const oldName = options.oldName ?? config.name;
+  const written = Object.hasOwn(servers, oldName) ? servers[oldName] : void 0;
+  if (written === void 0 && !options.create) return;
+  if (oldName !== config.name) delete servers[oldName];
+  Object.defineProperty(servers, config.name, {
+    value: mergeClaudeJsonEntry(written, config),
+    enumerable: true,
+    configurable: true,
+    writable: true
+  });
+});
+var removeEntry = (name) => mutateClaudeJson((servers) => {
+  delete servers[name];
+});
+
+// ../packages/host/main/mcp/connector-file.ts
+var ConnectorFile = class {
+  last = Promise.resolve();
+  constructor() {
+    this.migrateLegacy();
+  }
+  /** Resolves when every write asked for so far is on disk or has failed. */
+  settled() {
+    return this.last;
+  }
+  /** One connector's own entry. A plugin's or a project's is not ours to write. */
+  save(config, options = {}) {
+    if (!config || config.sourceType === "plugin" || config.sourceType === "project") return;
+    this.queue(() => saveEntry(config, { create: options.create ?? false, oldName: options.oldName }));
+  }
+  remove(name) {
+    this.queue(() => removeEntry(name));
+  }
+  /** Writes a new connector; rejects when `refuse` throws for the names already there. */
+  async add(config, refuse) {
+    const write = this.last.then(() => mutateClaudeJson((servers) => {
+      refuse(Object.keys(servers));
+      Object.defineProperty(servers, config.name, {
+        value: configToClaudeJsonEntry({ ...config, id: "" }),
+        enumerable: true,
+        configurable: true,
+        writable: true
+      });
+    }));
+    this.last = write.catch(() => {
+    });
+    await write;
+  }
+  queue(write) {
+    this.last = this.last.then(write).catch((err) => console.error("[MCP] Failed to save ~/.claude.json:", err));
+  }
+  /** Connectors added by hand once lived in a store of Bridge's own. They move
+   *  into ~/.claude.json, which Claude Code reads too, and the store is emptied. */
+  migrateLegacy() {
+    const legacy = (getMcpStore().get("mcpServers") ?? []).filter((c) => !c.autoDiscovered);
+    if (!legacy.length) return;
+    this.last = mutateClaudeJson((servers) => {
+      for (const config of legacy) if (!servers[config.name]) servers[config.name] = configToClaudeJsonEntry(config);
+    }).then(() => {
+      getMcpStore().set("mcpServers", []);
+      console.log(`[MCP] Migrated ${legacy.length} legacy manual server(s) to ~/.claude.json`);
+    }).catch((err) => console.error("[MCP] Migration failed:", err));
+  }
+};
+
+// ../packages/host/main/mcp/connector-scan.ts
+var import_os21 = __toESM(require("os"), 1);
+var import_path35 = __toESM(require("path"), 1);
+
+// ../packages/host/main/mcp/project-plugins.ts
+var import_node_path61 = __toESM(require("node:path"), 1);
+init_plugin_helpers();
+
+// ../packages/host/main/mcp/project-scope.ts
+var import_node_crypto25 = require("node:crypto");
+var import_node_fs49 = __toESM(require("node:fs"), 1);
+var import_node_os15 = __toESM(require("node:os"), 1);
+var import_node_path60 = __toESM(require("node:path"), 1);
+var isObject = (value2) => !!value2 && typeof value2 === "object" && !Array.isArray(value2);
+async function readObject(file) {
+  try {
+    const parsed = JSON.parse(await import_node_fs49.default.promises.readFile(file, "utf-8"));
+    return isObject(parsed) ? parsed : void 0;
+  } catch {
+    return void 0;
+  }
+}
+function upwards(folder) {
+  const all = [import_node_path60.default.resolve(folder)];
+  for (; ; ) {
+    const up = import_node_path60.default.dirname(all[all.length - 1]);
+    if (up === all[all.length - 1]) return all;
+    all.push(up);
+  }
+}
+var sameFolder = (folder) => {
+  const full = import_node_path60.default.resolve(folder);
+  return process.platform === "win32" ? full.toLowerCase() : full;
+};
+async function repository(folders) {
+  for (const [at2, folder] of folders.entries()) {
+    const git2 = import_node_path60.default.join(folder, ".git");
+    const found = await import_node_fs49.default.promises.stat(git2).catch(() => null);
+    if (!found) continue;
+    const link = found.isFile() ? await import_node_fs49.default.promises.readFile(git2, "utf-8").catch(() => "") : "";
+    const main = /^gitdir:\s*(.+?)[\\/]\.git[\\/]worktrees[\\/]/m.exec(link)?.[1];
+    return { inside: folders.slice(0, at2 + 1), ...main ? { main: import_node_path60.default.resolve(folder, main) } : {} };
+  }
+  return { inside: folders.slice(0, 1) };
+}
+var names = (settings3, field) => {
+  const list = settings3?.[field];
+  return Array.isArray(list) ? list.filter((name) => typeof name === "string") : [];
+};
+async function projectScope(folder, home, user2) {
+  const folders = upwards(folder);
+  const { inside: inside3, main } = await repository(folders);
+  const projectFolder = inside3[inside3.length - 1];
+  const projects = new Map(Object.entries(isObject(home?.projects) ? home.projects : {}).map(([key2, value2]) => [sameFolder(key2), value2]));
+  const entryOf = (at2) => {
+    const entry = projects.get(sameFolder(at2));
+    return isObject(entry) ? entry : void 0;
+  };
+  const project = entryOf(projectFolder) ?? (main ? entryOf(main) : void 0);
+  const trusted = [...folders, ...main ? [main] : []].some((at2) => entryOf(at2)?.hasTrustDialogAccepted === true);
+  const local = await Promise.all(inside3.map((at2) => readObject(import_node_path60.default.join(at2, ".claude", "settings.local.json"))));
+  const agreed = [user2, project, ...trusted ? local : []];
+  const allowed = new Set(agreed.flatMap((settings3) => names(settings3, "enabledMcpjsonServers")));
+  const everything = agreed.some((settings3) => settings3?.enableAllProjectMcpServers === true);
+  const refused2 = new Set([user2, project, ...local].flatMap((settings3) => names(settings3, "disabledMcpjsonServers")));
+  const found = /* @__PURE__ */ new Map();
+  const own = isObject(project?.mcpServers) ? configsFromClaudeJson(project.mcpServers, import_node_path60.default.join(import_node_os15.default.homedir(), ".claude.json")) : [];
+  for (const config of own) {
+    found.set(config.name, { ...config, sourceType: "project", projectRoot: projectFolder, description: `Yours, for ${import_node_path60.default.basename(projectFolder)}` });
+  }
+  const files2 = await Promise.all(folders.map(async (at2) => ({ at: at2, file: import_node_path60.default.join(at2, ".mcp.json"), parsed: await readObject(import_node_path60.default.join(at2, ".mcp.json")) })));
+  for (const { at: at2, file, parsed } of files2) {
+    if (!parsed) continue;
+    const entries2 = isObject(parsed.mcpServers) ? parsed.mcpServers : parsed;
+    for (const config of parseMcpJson(parsed, file)) {
+      if (found.has(config.name) || refused2.has(config.name)) continue;
+      const key2 = (0, import_node_crypto25.createHash)("sha256").update(JSON.stringify([sameFolder(at2), config.name, entries2[config.name]])).digest("hex");
+      found.set(config.name, {
+        ...config,
+        sourceType: "project",
+        projectRoot: at2,
+        description: `From ${import_node_path60.default.basename(at2) || at2}/.mcp.json`,
+        consent: { key: key2, given: everything || allowed.has(config.name) }
+      });
+    }
+  }
+  return [...found.values()];
+}
+async function discoverProjectScopes(folders) {
+  const absolute = [...folders].filter((folder) => import_node_path60.default.isAbsolute(folder));
+  if (!absolute.length) return /* @__PURE__ */ new Map();
+  const [home, user2] = await Promise.all([
+    readObject(import_node_path60.default.join(import_node_os15.default.homedir(), ".claude.json")),
+    readObject(import_node_path60.default.join(import_node_os15.default.homedir(), ".claude", "settings.json"))
+  ]);
+  return new Map(await Promise.all(absolute.map(async (folder) => [folder, await projectScope(folder, home, user2)])));
+}
+
+// ../packages/host/main/mcp/project-plugins.ts
+var pluginOf = (config) => `${config.pluginName}@${config.marketplace}`;
+async function discoverFolders(folders) {
+  const hidden = /* @__PURE__ */ new Map();
+  const scopes = await discoverProjectScopes(folders);
+  if (!scopes.size) return { scopes, hidden };
+  const common = await listEnabledInstalledPlugins({});
+  const same = (plugins) => {
+    const known = new Set(plugins.map((plugin) => JSON.stringify([plugin.key, import_node_path61.default.resolve(plugin.installPath)])));
+    return (plugin) => known.has(JSON.stringify([plugin.key, import_node_path61.default.resolve(plugin.installPath)]));
+  };
+  await Promise.all([...scopes].map(async ([folder, configs]) => {
+    const plugins = await listEnabledInstalledPlugins({ cwd: folder });
+    const [here, everywhere] = [same(plugins), same(common)];
+    const gone = common.filter((plugin) => !here(plugin));
+    if (gone.length) hidden.set(folder, new Set(gone.map((plugin) => plugin.key)));
+    const own = plugins.filter((plugin) => !everywhere(plugin));
+    if (own.length) configs.push(...(await discoverPluginConfigs(own)).map((config) => ({ ...config, projectRoot: folder })));
+  }));
+  return { scopes, hidden };
+}
+
+// ../packages/host/main/mcp/server-state.ts
+function newServerState(config) {
+  return {
+    config,
+    status: "disconnected",
+    tools: [],
+    toolSchemas: /* @__PURE__ */ new Map(),
+    resources: [],
+    resourceTemplates: [],
+    prompts: [],
+    capabilities: {},
+    pendingRequests: /* @__PURE__ */ new Map(),
+    nextRequestId: 1,
+    inputBuffer: "",
+    testLog: []
+  };
+}
+
+// ../packages/host/main/mcp/content-catalog.ts
+var import_node_crypto26 = require("node:crypto");
+function toolScopePart(value2) {
+  return value2.trim().replace(/[^a-zA-Z0-9_-]/g, "_") || "server";
+}
+function contentScope(config) {
+  return config.sourceType === "plugin" && config.pluginName ? `plugin_${toolScopePart(config.pluginName)}_${toolScopePart(config.pluginServerName ?? config.name)}` : toolScopePart(config.name);
+}
+function exposedToolName(state, raw, shared2) {
+  const name = primaryToolName(state, raw);
+  if (!shared2?.has(name) && !/^connector_.*_[a-f0-9]{10}__/.test(name)) return name;
+  const scope = contentScope(state.config).replace(/_+/g, "_").slice(0, 16);
+  const key2 = (0, import_node_crypto26.createHash)("sha256").update(state.config.name).digest("hex").slice(0, 10);
+  return `connector_${scope}_${key2}__${name}`;
+}
+function primaryToolName(state, raw) {
+  const { config } = state;
+  return config.sourceType === "plugin" && config.pluginName ? contentScope(config) + "__" + raw : raw;
+}
+function resourceUri(serverId, raw) {
+  return `bridge-mcp://resource/${encodeURIComponent(serverId)}/${Buffer.from(raw).toString("base64url")}`;
+}
+function contentCatalog(servers) {
+  const resources = [];
+  const resourceTemplates = [];
+  const prompts = [];
+  for (const [serverId, state] of servers) {
+    if (state.status !== "connected") continue;
+    const scope = contentScope(state.config);
+    for (const resource2 of state.resources) {
+      resources.push({
+        uri: resourceUri(serverId, resource2.uri),
+        name: `${scope}: ${resource2.name}`,
+        description: resource2.description,
+        mimeType: resource2.mimeType,
+        serverId,
+        rawUri: resource2.uri
+      });
+    }
+    for (const template2 of state.resourceTemplates) {
+      resourceTemplates.push({
+        // Keep the upstream URI template intact so the MCP client can expand
+        // RFC 6570 expressions. Reads carry serverId back through the bridge,
+        // avoiding any need to reverse or re-encode the expansion.
+        uriTemplate: template2.uriTemplate,
+        name: `${scope}: ${template2.name}`,
+        description: template2.description,
+        mimeType: template2.mimeType,
+        serverId,
+        rawUriTemplate: template2.uriTemplate
+      });
+    }
+    for (const prompt2 of state.prompts) {
+      prompts.push({
+        name: `${scope}__${prompt2.name}`,
+        description: prompt2.description,
+        arguments: prompt2.arguments,
+        serverId,
+        rawName: prompt2.name
+      });
+    }
+  }
+  return { resources, resourceTemplates, prompts };
+}
+function publishedResource(servers, uri) {
+  const prefix = "bridge-mcp://resource/";
+  if (!uri.startsWith(prefix)) return;
+  const at2 = uri.indexOf("/", prefix.length);
+  if (at2 < 0) return;
+  let serverId;
+  try {
+    serverId = decodeURIComponent(uri.slice(prefix.length, at2));
+  } catch {
+    return;
+  }
+  const state = servers.get(serverId);
+  if (state?.status !== "connected") return;
+  const rawUri = Buffer.from(uri.slice(at2 + 1), "base64url").toString();
+  if (resourceUri(serverId, rawUri) !== uri || !state.resources.some((item) => item.uri === rawUri)) return;
+  return { serverId, rawUri };
+}
+function publishedPrompt(servers, name) {
+  for (const [serverId, state] of servers) {
+    if (state.status !== "connected") continue;
+    const prefix = contentScope(state.config) + "__";
+    if (!name.startsWith(prefix)) continue;
+    const rawName = name.slice(prefix.length);
+    if (state.prompts.some((item) => item.name === rawName)) return { serverId, rawName };
+  }
+}
+
+// ../packages/host/main/mcp/tool-views.ts
+var serverIdentity = (config) => config.projectRoot ? JSON.stringify([config.name, config.projectRoot, config.sourcePath ?? ""]) : config.name;
+var ToolViews = class {
+  /** `cached`: the tools of a connector that is started by its first call;
+   *  with `toStart`, also of one that is starting now. */
+  constructor(servers, cached3) {
+    this.servers = servers;
+    this.cached = cached3;
+  }
+  servers;
+  cached;
+  /** Identities of the connectors of each open folder whose view is not the common one. */
+  own = /* @__PURE__ */ new Map();
+  hidden = /* @__PURE__ */ new Map();
+  /** Tool names that more than one connector of a view has or had: '' is the common view. */
+  shared = /* @__PURE__ */ new Map([["", /* @__PURE__ */ new Set()]]);
+  setScopes(scopes, hidden) {
+    this.hidden = hidden;
+    this.own = new Map([...scopes].filter(([folder, configs]) => configs.length || hidden.has(folder)).map(([folder, configs]) => [folder, new Set(configs.map(serverIdentity))]));
+  }
+  /** The common view and every folder with its own connectors. */
+  all() {
+    return [void 0, ...this.own.keys()];
+  }
+  visible(folder) {
+    const own = folder === void 0 ? void 0 : this.own.get(folder);
+    const hidden = folder === void 0 ? void 0 : this.hidden.get(folder);
+    const seen = /* @__PURE__ */ new Map();
+    const taken = /* @__PURE__ */ new Set();
+    if (own) for (const [id, state] of this.servers) {
+      if (!state.config.enabled || !own.has(serverIdentity(state.config))) continue;
+      seen.set(id, state);
+      taken.add(state.config.name);
+    }
+    for (const [id, state] of this.servers) {
+      if (!state.config.projectRoot && !taken.has(state.config.name) && !hidden?.has(pluginOf(state.config))) seen.set(id, state);
+    }
+    return seen;
+  }
+  sharedNames(folder) {
+    const view = folder !== void 0 && this.own.has(folder) ? folder : "";
+    let names2 = this.shared.get(view);
+    if (!names2) this.shared.set(view, names2 = new Set(this.shared.get("")));
+    return names2;
+  }
+  /** Full tool schemas of the view, live connectors first. */
+  schemas(folder) {
+    const shared2 = this.sharedNames(folder);
+    const states = [...this.visible(folder).values()];
+    const owners = /* @__PURE__ */ new Map();
+    for (const state of states) {
+      for (const raw of (state.status === "connected" ? state.tools : this.cached(state)?.map((t) => t.name)) ?? []) {
+        const name = primaryToolName(state, raw);
+        if (owners.has(name) && owners.get(name) !== state) shared2.add(name);
+        owners.set(name, state);
+      }
+    }
+    const schemas = /* @__PURE__ */ new Map();
+    const add = (state, tool2) => {
+      const name = exposedToolName(state, tool2.name, shared2);
+      if (!schemas.has(name)) schemas.set(name, {
+        name,
+        description: tool2.description || `Tool from ${state.config.name}`,
+        inputSchema: tool2.inputSchema || { type: "object", properties: {} },
+        serverName: state.config.name
+      });
+    };
+    for (const state of states) if (state.status === "connected") for (const tool2 of state.toolSchemas.values()) add(state, tool2);
+    for (const state of states) for (const tool2 of this.cached(state) ?? []) add(state, tool2);
+    return [...schemas.values()];
+  }
+  /** The connector a tool name of the view belongs to, a live one before one that a call has to start. */
+  owner(toolName, folder) {
+    const shared2 = this.sharedNames(folder);
+    const servers = this.visible(folder);
+    const find = (names2) => {
+      for (const [id, state] of servers) {
+        const raw = names2(state)?.find((name) => exposedToolName(state, name, shared2) === toolName);
+        if (raw !== void 0) return { id, state, raw };
+      }
+    };
+    return find((state) => state.status === "connected" ? state.tools : void 0) ?? find((state) => this.cached(state, true)?.map((tool2) => tool2.name));
+  }
+};
+
+// ../packages/host/main/mcp/connector-scan.ts
+var ConnectorScan = class {
+  constructor(host) {
+    this.host = host;
+  }
+  host;
+  disposed = false;
+  /** Folders of the open chats, whose own connectors are scanned for. */
+  folders = /* @__PURE__ */ new Set();
+  /** One scan at a time: each reads the folders open when it begins. */
+  last = Promise.resolve();
+  /** Until the first scan (`run`) the folders are only noted. */
+  started = false;
+  again = false;
+  /** A chat with this folder opened. An open folder is scanned again too: its
+   *  files may have changed since the last chat. */
+  addFolder(folder) {
+    if (!folder) return;
+    this.folders.add(folder);
+    this.rescan();
+  }
+  /** The folder's last chat closed: its own connectors stop. */
+  removeFolder(folder) {
+    if (this.folders.delete(folder)) this.rescan();
+  }
+  run() {
+    this.started = true;
+    return this.queue(() => this.scan());
+  }
+  dispose() {
+    this.disposed = true;
+  }
+  rescan() {
+    if (!this.started || this.again) return;
+    this.again = true;
+    this.queue(() => {
+      this.again = false;
+      return this.scan();
+    }).then(() => this.host.connect((state) => state.status === "disconnected" && !state.error)).catch((error) => console.error("[MCP] Looking for the connectors of an open folder failed:", error));
+  }
+  queue(scan2) {
+    const next = this.last.then(scan2, scan2);
+    this.last = next.catch(() => {
+    });
+    return next;
+  }
+  async scan() {
+    if (this.disposed) return;
+    const { servers, views, consent, switchedOff, connections } = this.host;
+    await this.host.file.settled();
+    const [plugins, user2, { scopes, hidden }] = await Promise.all([
+      discoverPluginConfigs(),
+      discoverFromClaudeJsonAsync(import_path35.default.join(import_os21.default.homedir(), ".claude")),
+      discoverFolders(this.folders)
+    ]);
+    if (this.disposed) return;
+    const found = /* @__PURE__ */ new Map();
+    for (const entry of [...plugins, ...user2, ...[...scopes.values()].flat()]) {
+      const config = consent.resolve(entry);
+      const identity2 = serverIdentity(config);
+      if (!found.has(identity2)) found.set(identity2, { ...config, enabled: config.enabled && !awaitsConsent(config) && !switchedOff.has(config) });
+    }
+    views.setScopes(scopes, hidden);
+    const previous = new Map([...servers].map(([id, state]) => [serverIdentity(state.config), { id, state }]));
+    for (const [identity2, { id, state }] of previous) {
+      const config = found.get(identity2);
+      if (!config && !state.config.autoDiscovered) continue;
+      if (config && config.enabled === state.config.enabled && mcpConnectionFingerprint(config) === mcpConnectionFingerprint(state.config)) continue;
+      connections.disconnect(id);
+      servers.delete(id);
+    }
+    for (const [identity2, config] of found) {
+      const id = previous.get(identity2)?.id ?? config.id;
+      const state = servers.get(id);
+      if (state) state.config = { ...config, id };
+      else servers.set(id, newServerState({ ...config, id }));
+    }
+    this.host.found();
+  }
+};
+
+// ../packages/host/main/mcp/oauth-bridge.ts
+init_oauth_flow();
+init_oauth_resource();
+function buildTokenCtx(state) {
+  if (!state?.config.url) return null;
+  return {
+    serverName: state.config.name,
+    serverUrl: state.config.url,
+    authServerUrl: state.config.oauth?.authServerUrl
+  };
+}
+function setDiscoveredOAuthMetadata(state, asUrl, scopes) {
+  if (!state) return false;
+  state.config.oauth = {
+    authServerUrl: asUrl,
+    clientId: state.config.oauth?.clientId ?? "",
+    ...state.config.oauth?.clientSecret ? { clientSecret: state.config.oauth.clientSecret } : {},
+    ...scopes && scopes.length ? { scope: scopes.join(" ") } : {},
+    ...state.config.oauth?.callbackPort ? { callbackPort: state.config.oauth.callbackPort } : {}
+  };
+  return true;
+}
+function saveOAuthTokensFor(state, tokens) {
+  const ctx = buildTokenCtx(state);
+  if (!ctx) return;
+  saveTokens(ctx, {
+    ...tokens,
+    clientId: tokens.clientId ?? state?.config.oauth?.clientId,
+    clientSecret: tokens.clientSecret ?? state?.config.oauth?.clientSecret
+  });
+}
+function setOAuthClientCredentialsFor(state, clientId, clientSecret) {
+  if (!state?.config.oauth) return false;
+  state.config.oauth = {
+    ...state.config.oauth,
+    clientId,
+    ...clientSecret ? { clientSecret } : {}
+  };
+  return true;
+}
+function clearOAuthTokensFor(state) {
+  const url = state?.config.url;
+  if (url) deleteTokens(url);
+}
+function hasOAuthTokensFor(state) {
+  const url = state?.config.url;
+  return !!url && loadTokens(url) !== null;
+}
+async function getOAuthMetadataFor(state) {
+  if (!state?.config.oauth) return null;
+  try {
+    return await discoverAuthorizationServerMetadata(state.config.oauth.authServerUrl);
+  } catch (err) {
+    console.error("[MCP OAuth] discoverAuthorizationServerMetadata failed:", err instanceof Error ? err.message : err);
+    return null;
+  }
+}
+var inflightRefresh = /* @__PURE__ */ new Map();
+function tryRefreshTokens(id, state) {
+  const existing = inflightRefresh.get(id);
+  if (existing) return existing;
+  const p = doRefreshTokens(state).finally(() => {
+    inflightRefresh.delete(id);
+  });
+  inflightRefresh.set(id, p);
+  return p;
+}
+async function doRefreshTokens(state) {
+  const ctx = buildTokenCtx(state);
+  if (!state?.config.oauth || !ctx) return false;
+  const current2 = loadTokens(ctx.serverUrl);
+  if (!current2?.refresh_token) return false;
+  try {
+    const metadata = await discoverAuthorizationServerMetadata(state.config.oauth.authServerUrl);
+    const refreshed = await refreshAccessToken(
+      metadata.token_endpoint,
+      state.config.oauth.clientId,
+      current2.refresh_token,
+      state.config.oauth.clientSecret,
+      fetch,
+      canonicalResource(state.config.url)
+    );
+    const next = {
+      ...current2,
+      ...refreshed,
+      authServerUrl: state.config.oauth.authServerUrl,
+      lastRefreshAt: Date.now(),
+      clientId: state.config.oauth.clientId,
+      clientSecret: state.config.oauth.clientSecret
+    };
+    saveTokens(ctx, next);
+    return true;
+  } catch (err) {
+    console.error(`[MCP OAuth] Refresh failed for "${state.config.name}":`, err instanceof Error ? err.message : err);
+    return false;
+  }
+}
+async function httpHeadersFor(id, state) {
+  const headers = Object.fromEntries(Object.entries(state.config.headers ?? {}).map(([name, value2]) => [name, resolveEnvVars(value2)]));
+  const { oauth, url } = state.config;
+  const tokens = oauth && url ? loadTokens(url) : null;
+  if (!url || !tokens) return headers;
+  if (tokens.expires_at && tokens.expires_at < Date.now() + 6e4 && tokens.refresh_token) await tryRefreshTokens(id, state);
+  headers["Authorization"] = `Bearer ${(loadTokens(url) ?? tokens).access_token}`;
+  return headers;
+}
+function migrateLegacyTokens(servers) {
+  try {
+    const states = [...servers];
+    const moved = migrateLegacyStore(({ authServerUrl }) => {
+      const state = authServerUrl ? states.find(({ config }) => config.oauth?.authServerUrl === authServerUrl && config.url) : void 0;
+      return state ? { serverName: state.config.name, serverUrl: state.config.url, authServerUrl } : null;
+    });
+    if (moved > 0) console.log(`[MCP OAuth] Migrated ${moved} token(s) from legacy store \u2192 ~/.claude/.credentials.json`);
+  } catch (err) {
+    console.error("[MCP OAuth] Legacy token migration failed:", err);
+  }
+}
+
+// ../packages/host/main/mcp/switched-off.ts
+var keyOf2 = (config) => JSON.stringify([config.sourceType ?? "claude-config", config.name, ...config.projectRoot ? [config.projectRoot] : []]);
+var SwitchedOff = class {
+  saved = new SavedKeys("mcp-switched-off.json");
+  has(config) {
+    return this.saved.has(keyOf2(config));
+  }
+  set(config, off) {
+    this.saved.set(keyOf2(config), off);
+  }
+};
 
 // ../packages/host/main/mcp/test-log.ts
 init_page_events();
@@ -70729,321 +71236,109 @@ function clearTestLog(window8, state, id) {
   }
 }
 
-// ../packages/host/main/mcp/plugin-bootstrap.ts
-var import_promises30 = __toESM(require("node:fs/promises"), 1);
-var import_node_path61 = __toESM(require("node:path"), 1);
-var import_node_crypto26 = require("node:crypto");
-async function incompleteInstall(state) {
-  const c = state.config;
-  if (c.sourceType !== "plugin" || !c.pluginName || !c.marketplace || !c.sourcePath || c.command !== "node" || c.args?.length !== 1 || !c.args[0]) return;
-  const root = import_node_path61.default.resolve(import_node_path61.default.dirname(c.args[0]));
-  if (!import_node_path61.default.isAbsolute(c.args[0]) || !ownedCache(c.pluginName, c.marketplace, root) || !/^cache-[a-f0-9-]{36}$/i.test(import_node_path61.default.basename(root)) || import_node_path61.default.basename(c.args[0]) !== "boot.cjs" || import_node_path61.default.resolve(c.sourcePath) !== import_node_path61.default.join(root, ".mcp.json")) return;
-  const modules = import_node_path61.default.join(root, "node_modules");
-  const failure3 = state.permanentFailure?.replaceAll("\\", "/");
-  const missing2 = failure3?.match(/Cannot find module ['"]([^'"]+)['"]/)?.[1];
-  if (!missing2 || !import_node_path61.default.isAbsolute(missing2)) return;
-  const relative = import_node_path61.default.relative(modules, missing2);
-  if (!relative || relative === ".." || relative.startsWith(".." + import_node_path61.default.sep) || import_node_path61.default.isAbsolute(relative)) return;
-  const regular = async (file) => (await import_promises30.default.lstat(import_node_path61.default.join(root, file)).catch(() => null))?.isFile();
-  if (!await regular("boot.cjs") || !await regular("package-lock.json") || !await regular("package.json") || !await regular("boot-logic.cjs")) return;
-  if (!(await import_promises30.default.lstat(modules).catch(() => null))?.isDirectory()) return;
-  try {
-    await import_promises30.default.lstat(missing2);
-    return;
-  } catch (error) {
-    if (error.code !== "ENOENT") return;
-  }
-  try {
-    await import_promises30.default.lstat(import_node_path61.default.join(modules, ".package-lock.json"));
-    return;
-  } catch (error) {
-    if (error.code !== "ENOENT") return;
-  }
-  return modules;
-}
-async function connectPluginStdio(ctx, id, signal) {
-  const state = ctx.servers.get(id);
-  try {
-    await connectStdio(ctx, id);
-  } catch (error) {
-    if (!state.permanentFailure || signal.aborted || state.process?.exitCode !== 1) throw error;
-    const modules = await incompleteInstall(state);
-    if (!modules || signal.aborted || ctx.servers.get(id) !== state) throw error;
-    const backup = modules + ".incomplete-" + (0, import_node_crypto26.randomUUID)();
-    await import_promises30.default.rename(modules, backup);
-    ctx.appendLog(id, "warn", "[stdio] incomplete dependencies preserved as " + import_node_path61.default.basename(backup));
-    if (signal.aborted || ctx.servers.get(id) !== state) throw error;
-    teardownServer(state);
-    beginStart(state);
-    state.status = "connecting";
-    state.expectedDisconnect = false;
-    state.error = void 0;
-    state.permanentFailure = void 0;
-    ctx.notifyChanged();
-    await connectStdio(ctx, id);
-  }
-}
-
 // ../packages/host/main/mcp/manager.ts
 init_tool_result();
-init_page_events();
-var MAX_RECONNECT_ATTEMPTS = 10;
-function mcpConnectionFingerprint(c) {
-  return JSON.stringify([
-    c.type,
-    c.command ?? null,
-    c.args ?? null,
-    c.url ?? null,
-    c.env ?? null,
-    c.workingDirectory ?? null,
-    c.headers ?? null,
-    ...c.projectRoot ? [c.projectRoot] : []
-  ]);
-}
-var LAZY_STDIO_MCP = process.env.KAMIN_EAGER_EXTERNAL_MCP !== "1";
-function isStdio(c) {
-  return c.type !== "http" && c.type !== "sse" && c.type !== "ws";
-}
-var McpServerManager = class _McpServerManager {
+var McpServerManager = class {
+  constructor(window8) {
+    this.window = window8;
+  }
+  window;
   disposed = false;
   shutdown = new AbortController();
   /** @internal */
   servers = /* @__PURE__ */ new Map();
-  views = new ToolViews(this.servers, (state, toStart) => this.lazyCachedSchemasFor(state, toStart));
-  /** @internal */
-  window;
-  /** Folders of the open chats, whose own connectors are scanned for. */
-  projectRoots = /* @__PURE__ */ new Set();
   /** Callback invoked whenever the set of connected tools changes */
   onToolsChanged = null;
-  /** Диск-кэш схем тулов stdio-серверов (fingerprint → схемы) для ленивого
-   *  старта — см. LAZY_STDIO_MCP. Обновляется на каждом notifyChanged из
-   *  живых toolSchemas и переживает рестарт IDE. */
-  lazySchemaCache = loadToolSchemaCache();
+  lazy = new LazyTools();
+  views = new ToolViews(this.servers, (state, toStart) => this.lazy.of(state, toStart));
   switchedOff = new SwitchedOff();
   consent = new ProjectConsent();
-  /** Идущие подключения по id сервера — дедуп для connectServer. */
-  connectInFlight = /* @__PURE__ */ new Map();
-  // Coalesce `mcp-servers-changed` broadcasts. 20 call sites fire this, each
-  // sending the FULL server list; startup (N servers connecting) and a broken
-  // server flapping (stdio/ws error → reconnect) otherwise emit a burst that
-  // saturates the renderer main thread (the prod freeze amplifier). A leading +
-  // trailing throttle collapses a storm into ≤1 broadcast per interval; the
-  // trailing fire reads getServers() live so it always ships the latest state.
-  notifyTimer = null;
-  notifyLastAt = 0;
-  static NOTIFY_MIN_INTERVAL_MS = 200;
-  /** Ключ последнего каталога, отданного через onToolsChanged (INC-2026-0042 b).
-   *  Удаление спящего коннектора, повторный discovery и initAll с тёплым кэшем
-   *  меняют экспортируемый каталог без живого процесса и без exit/connect
-   *  callback — раньше сервер оставался со старым снимком до случайной
-   *  регистрации. Сравнение по содержимому (имена, описания, схемы, ресурсы,
-   *  prompts), а не по длине: одинаковое число тулов с новой схемой — тоже
-   *  изменение. */
-  publishedCatalogKey = "";
-  constructor(window8) {
-    this.window = window8;
-    const legacy = (getMcpStore().get("mcpServers") ?? []).filter((c) => !c.autoDiscovered);
-    if (legacy.length > 0) {
-      this.saveChain = mutateClaudeJson((mcpServers) => {
-        for (const c of legacy) {
-          if (!mcpServers[c.name]) {
-            mcpServers[c.name] = configToClaudeJsonEntry(c);
-          }
-        }
-      }).then(() => {
-        getMcpStore().set("mcpServers", []);
-        console.log(`[MCP] Migrated ${legacy.length} legacy manual server(s) to ~/.claude.json`);
-      }).catch((err) => console.error("[MCP] Migration failed:", err));
-    }
-  }
-  /** Build a fresh TransportContext snapshot. We rebuild per call rather than
-   *  caching because `onToolsChanged` may be reassigned by the caller after
-   *  construction. */
+  file = new ConnectorFile();
+  publication = new CatalogPublication({
+    showServers: () => this.showServers(),
+    catalogKey: () => JSON.stringify(this.views.all().map((folder) => [this.getExternalToolSchemas(folder), this.getExternalContentCatalog(folder), this.getStartReports(folder)])),
+    connecting: () => [...this.servers.values()].some((state) => state.status === "connecting"),
+    offer: () => this.onToolsChanged
+  });
+  connections = new Connections({
+    servers: this.servers,
+    ctx: () => this.ctx(),
+    rpcRequest: (id, method, params) => this.rpcRequest(id, method, params),
+    offerTools: this.publication.offerNow
+  });
+  scan = new ConnectorScan({
+    servers: this.servers,
+    views: this.views,
+    consent: this.consent,
+    switchedOff: this.switchedOff,
+    file: this.file,
+    connections: this.connections,
+    found: () => {
+      this.askConsent();
+      this.publication.notifyChanged();
+    },
+    connect: (wanted) => this.connectEnabled(wanted)
+  });
+  /** What the transports may use. Built anew for every use: `onToolsChanged`
+   *  may be set after construction, and a call brings its own signal. */
   ctx(signal) {
-    const self = this;
     return {
       shutdownSignal: signal ? AbortSignal.any([this.shutdown.signal, signal]) : this.shutdown.signal,
       window: this.window,
       servers: this.servers,
-      appendLog: (id, level, msg) => self.appendLog(id, level, msg),
-      notifyChanged: () => self.notifyChanged(),
-      get onToolsChanged() {
-        return self.onToolsChanged ? () => self.publishTools() : null;
+      appendLog: (id, level, msg) => this.appendLog(id, level, msg),
+      notifyChanged: this.publication.notifyChanged,
+      onToolsChanged: this.publishing(),
+      handleServerMessage: (id, msg, sendResponse, ended) => handleServerFrame(this.msgCtx(), id, msg, sendResponse, ended),
+      buildHttpHeaders: (id) => httpHeadersFor(id, this.servers.get(id)),
+      tryRefreshTokens: (id) => tryRefreshTokens(id, this.servers.get(id)),
+      saveConfig: (id) => this.file.save(this.servers.get(id)?.config),
+      setDiscoveredOAuthMetadata: (id, asUrl, scopes) => {
+        if (setDiscoveredOAuthMetadata(this.servers.get(id), asUrl, scopes)) this.signInChanged(id);
       },
-      handleServerMessage: (...args) => self.handleServerMessage(...args),
-      buildHttpHeaders: (id) => self.buildHttpHeaders(id),
-      tryRefreshTokens: (id) => self.tryRefreshTokens(id),
-      saveConfig: (id) => self.saveConfig(id),
-      setDiscoveredOAuthMetadata: (id, asUrl, scopes) => self.setDiscoveredOAuthMetadata(id, asUrl, scopes),
-      onUnexpectedDisconnect: (id, reason, kind) => self.scheduleReconnect(id, reason, kind)
+      onUnexpectedDisconnect: this.connections.scheduleReconnect
     };
   }
-  /** Auto-recovery: schedule a reconnect with exponential backoff after
-   *  an unexpected disconnect (process crash, socket abort). Capped at
-   *  10 attempts (~ < 20 minutes total) so a permanently-broken server
-   *  doesn't churn forever. Manager.disconnectServer cancels the timer
-   *  + clears the attempt counter so toggling "enabled" off-then-on
-   *  starts fresh. */
-  scheduleReconnect(id, reason, kind) {
-    if (this.disposed) return;
-    const state = this.servers.get(id);
-    if (!state) return;
-    if (state.expectedDisconnect) {
-      state.expectedDisconnect = false;
-      return;
-    }
-    if (!state.config.enabled) return;
-    const STABLE_CONNECTION_MS = 6e4;
-    const uptime = state.connectedAt !== void 0 ? Date.now() - state.connectedAt : 0;
-    if (uptime >= STABLE_CONNECTION_MS) state.reconnectAttempts = 0;
-    state.connectedAt = void 0;
-    const attempts = state.reconnectAttempts ?? 0;
-    if (attempts >= MAX_RECONNECT_ATTEMPTS) {
-      this.appendLog(id, "error", `[reconnect] giving up after ${MAX_RECONNECT_ATTEMPTS} attempts \u2014 toggle the server off/on to retry`);
-      state.status = "error";
-      state.error = `Auto-reconnect gave up after ${MAX_RECONNECT_ATTEMPTS} attempts. Last reason: ${reason}`;
-      this.notifyChanged();
-      return;
-    }
-    const maxDelayMs = 6e4;
-    const delayMs = kind === "stderr-flood" ? maxDelayMs : Math.min(2e3 * 2 ** attempts, maxDelayMs);
-    state.reconnectAttempts = attempts + 1;
-    this.appendLog(id, "warn", `[reconnect] scheduled in ${Math.round(delayMs / 1e3)}s (attempt ${attempts + 1}/${MAX_RECONNECT_ATTEMPTS}) \u2014 reason: ${reason}`);
-    if (state.reconnectTimer) clearTimeout(state.reconnectTimer);
-    state.reconnectTimer = setTimeout(() => {
-      state.reconnectTimer = void 0;
-      const cur = this.servers.get(id);
-      if (!cur || !cur.config.enabled || cur.status === "connected" || cur.status === "connecting") return;
-      this.appendLog(id, "info", `[reconnect] attempting (attempt ${attempts + 1}/${MAX_RECONNECT_ATTEMPTS})`);
-      this.connectServer(id).catch(() => {
-      });
-    }, delayMs);
+  msgCtx() {
+    return {
+      servers: this.servers,
+      window: this.window,
+      notifyChanged: this.publication.notifyChanged,
+      onToolsChanged: this.publishing(),
+      rpcRequest: (id, method, params) => this.rpcRequest(id, method, params)
+    };
   }
-  /** Serialises discovery runs so concurrent addProjectRoot/removeProjectRoot
-   *  calls don't trample each other's `projectRoots` snapshot mid-scan. */
-  discoveryQueue = Promise.resolve();
-  enqueueDiscovery(fn) {
-    const next = this.discoveryQueue.then(fn, fn);
-    this.discoveryQueue = next.catch(() => {
-    });
-    return next;
+  publishing() {
+    return this.onToolsChanged ? this.publication.offerNow : null;
   }
-  /** A chat with this folder opened: its own connectors are scanned for, again
-   *  too, since the project's files may have changed since the last chat. */
+  showServers() {
+    if (this.window.isDestroyed()) return false;
+    this.lazy.harvest(this.servers.values());
+    emitPageEvent(this.window.webContents, "mcp-servers-changed", this.getServers());
+    return true;
+  }
+  rpcRequest(id, method, params, signal) {
+    return dispatchRpcRequest(this.ctx(signal), id, method, params);
+  }
+  /** A chat with this folder opened: its own connectors are scanned for. */
   addProjectRoot(cwd) {
-    if (!cwd) return;
-    this.projectRoots.add(cwd);
-    this.rescan();
+    this.scan.addFolder(cwd);
   }
   /** The folder's last chat closed: its own connectors stop. */
   removeProjectRoot(cwd) {
-    if (this.projectRoots.delete(cwd)) this.rescan();
+    this.scan.removeFolder(cwd);
   }
-  /** The first scan is initAll's: until then the folders are only noted. */
-  scanned = false;
-  rescanQueued = false;
-  rescan() {
-    if (!this.scanned || this.rescanQueued) return;
-    this.rescanQueued = true;
-    void this.enqueueDiscovery(() => {
-      this.rescanQueued = false;
-      return this.discoverLocalMcpConfigs();
-    }).then(() => this.connectEnabled((state) => state.status === "disconnected" && !state.error)).catch(() => {
-    });
-  }
-  /** Initialize: discover local MCP configs, then connect all enabled servers */
+  /** Finds the connectors and connects the enabled ones; their failures reach
+   *  their status. Also the way to reload them (a plugin installed, a sync). */
   async initAll() {
     if (this.disposed) return;
-    await this.saveChain;
+    await this.scan.run();
     if (this.disposed) return;
-    this.scanned = true;
-    await this.enqueueDiscovery(() => this.discoverLocalMcpConfigs());
-    if (this.disposed) return;
-    try {
-      const moved = migrateLegacyStore((tokens) => {
-        if (!tokens.authServerUrl) return null;
-        for (const state of this.servers.values()) {
-          if (state.config.oauth?.authServerUrl === tokens.authServerUrl && state.config.url) {
-            return {
-              serverName: state.config.name,
-              serverUrl: state.config.url,
-              authServerUrl: state.config.oauth.authServerUrl
-            };
-          }
-        }
-        return null;
-      });
-      if (moved > 0) console.log(`[MCP OAuth] Migrated ${moved} token(s) from legacy store \u2192 ~/.claude/.credentials.json`);
-    } catch (err) {
-      console.error("[MCP OAuth] Legacy token migration failed:", err);
-    }
+    migrateLegacyTokens(this.servers.values());
     await this.connectEnabled((state) => (state.reconnectAttempts ?? 0) < MAX_RECONNECT_ATTEMPTS);
   }
-  async connectEnabled(wanted) {
-    const network = [];
-    const coldStdio = [];
-    for (const [id, state] of this.servers) {
-      if (!state.permanentFailure && state.config.enabled && wanted(state)) {
-        if (LAZY_STDIO_MCP && isStdio(state.config) && state.status !== "connected" && this.lazySchemaCache[mcpConnectionFingerprint(state.config)]?.length) {
-          continue;
-        }
-        if (isStdio(state.config)) coldStdio.push(id);
-        else network.push(this.connectServer(id));
-      }
-    }
-    const pending6 = coldStdio.values();
-    const startStdio = async () => {
-      for (const id of pending6) {
-        if (this.disposed) break;
-        const state = this.servers.get(id);
-        if (state?.config.enabled && state.status !== "connected") await this.connectServer(id);
-      }
-    };
-    await Promise.allSettled([...network, startStdio(), startStdio(), startStdio()]);
-  }
-  // ─── Auto-discovery ─────────────────────────────────
-  // Discover MCP servers from three sources:
-  // 1. Installed plugins: ~/.claude/plugins/marketplaces/<m>/{external_plugins,plugins/mcp}/<p>/.mcp.json
-  //    (only if plugin is in installed_plugins.json with valid cache)
-  // 2. User's Claude config: ~/.claude.json → mcpServers section
-  // 3. The open chats' folders: ./project-scope.ts, their plugins: ./project-plugins.ts
-  //
-  // All three sources are scanned concurrently with fs.promises to avoid
-  // blocking the main process when the user has many plugins or projects.
-  async discoverLocalMcpConfigs() {
-    if (this.disposed) return;
-    await this.saveChain;
-    const claudeDir = import_path35.default.join(import_os21.default.homedir(), ".claude");
-    const [pluginConfigs, claudeJsonConfigs, { scopes, hidden }] = await Promise.all([
-      discoverPluginConfigs(),
-      discoverFromClaudeJsonAsync(claudeDir),
-      discoverFolders(this.projectRoots)
-    ]);
-    if (this.disposed) return;
-    const found = /* @__PURE__ */ new Map();
-    for (const entry of [...pluginConfigs, ...claudeJsonConfigs, ...[...scopes.values()].flat()]) {
-      const config = this.consent.resolve(entry);
-      const identity2 = serverIdentity(config);
-      if (!found.has(identity2)) found.set(identity2, { ...config, enabled: config.enabled && !awaitsConsent(config) && !this.switchedOff.has(config) });
-    }
-    this.views.setScopes(scopes, hidden);
-    const previous = new Map([...this.servers].map(([id, state]) => [serverIdentity(state.config), { id, state }]));
-    for (const [identity2, { id, state }] of previous) {
-      const config = found.get(identity2);
-      if (!config && !state.config.autoDiscovered) continue;
-      if (config && config.enabled === state.config.enabled && mcpConnectionFingerprint(config) === mcpConnectionFingerprint(state.config)) continue;
-      this.disconnectServer(id);
-      this.servers.delete(id);
-    }
-    for (const [identity2, config] of found) {
-      const id = previous.get(identity2)?.id ?? config.id;
-      const state = this.servers.get(id);
-      if (state) state.config = { ...config, id };
-      else this.servers.set(id, newServerState({ ...config, id }));
-    }
-    this.askConsent();
-    this.notifyChanged();
+  connectEnabled(wanted) {
+    return this.connections.connectEnabled((state) => wanted(state) && !this.lazy.canWait(state));
   }
   askConsent() {
     this.consent.ask([...this.servers.values()].map((state) => state.config).filter((config) => awaitsConsent(config) && !this.switchedOff.has(config)), (id, allow) => {
@@ -71060,7 +71355,7 @@ var McpServerManager = class _McpServerManager {
   }
   /** How far each connector of the view got in starting. */
   getStartReports(folder) {
-    return [...this.views.visible(folder).values()].flatMap((state) => state.config.enabled && startReport(state, this.lazyCachedSchemasFor(state)?.length) || []);
+    return [...this.views.visible(folder).values()].flatMap((state) => state.config.enabled && startReport(state, this.lazy.of(state)?.length) || []);
   }
   /** Flatten external MCP resources/prompts into the bridge's single MCP
    * server namespace while retaining enough routing metadata for read/get. */
@@ -71079,17 +71374,9 @@ var McpServerManager = class _McpServerManager {
     if (!item) throw new Error(`External MCP prompt not found: ${name}`);
     return this.getPromptContent(item.serverId, item.rawName, args, signal);
   }
-  /** Кэш схем для сервера, который сейчас обслуживается ЛЕНИВО (enabled
-   *  stdio, не connected/connecting, кэш по fingerprint есть). */
-  lazyCachedSchemasFor(state, toStart = false) {
-    if (!LAZY_STDIO_MCP) return null;
-    if (state.permanentFailure || !state.config.enabled || !isStdio(state.config)) return null;
-    if (toStart ? state.status === "connected" || state.status === "error" : state.status !== "disconnected" || state.error) return null;
-    return this.lazySchemaCache[mcpConnectionFingerprint(state.config)] ?? null;
-  }
   // ─── Public API ───────────────────────────────────────
   serverTools(s) {
-    const cached3 = this.lazyCachedSchemasFor(s);
+    const cached3 = this.lazy.of(s);
     if (cached3?.length) {
       return {
         onDemand: true,
@@ -71112,9 +71399,10 @@ var McpServerManager = class _McpServerManager {
       resourceTemplates: s.resourceTemplates,
       prompts: s.prompts,
       error: s.error,
+      warning: s.warning,
       protocolVersion: s.protocolVersion,
       revisionRefusal: s.revisionRefusal,
-      start: startReport(s, this.lazyCachedSchemasFor(s)?.length)
+      start: startReport(s, this.lazy.of(s)?.length)
     }));
   }
   /** Get the resources advertised by a connected server. */
@@ -71131,7 +71419,7 @@ var McpServerManager = class _McpServerManager {
   }
   async catalogRequest(id, method, params, signal) {
     if (this.servers.get(id)?.status !== "connected") throw new Error("Server not connected");
-    return dispatchRpcRequest(this.ctx(signal), id, method, params);
+    return this.rpcRequest(id, method, params, signal);
   }
   readResource(id, uri, signal) {
     return this.catalogRequest(id, "resources/read", { uri }, signal);
@@ -71144,45 +71432,32 @@ var McpServerManager = class _McpServerManager {
   async addInstalledPreset(config) {
     const name = config.name.trim();
     const conflict = (other) => other.trim().toLowerCase() === name.toLowerCase();
-    const write = this.saveChain.then(() => mutateClaudeJson((servers) => {
+    await this.file.add({ ...config, name }, (written) => {
       if (this.disposed || !name) throw new Error("Connector unavailable");
-      if (Object.keys(servers).some(conflict) || this.getServers().some((s) => conflict(s.name)))
+      if (written.some(conflict) || this.getServers().some((s) => conflict(s.name)))
         throw new Error("A connector with that name already exists");
-      Object.defineProperty(servers, name, {
-        value: configToClaudeJsonEntry({ ...config, id: "" }),
-        enumerable: true,
-        configurable: true,
-        writable: true
-      });
-    }));
-    this.saveChain = write.catch(() => {
     });
-    await write;
     if (this.disposed) throw new Error("Connector saved. Reopen settings after restart.");
     return this.addServer({ ...config, name }, true);
   }
   /** Add a new external MCP server */
   addServer(config, saved = false) {
     const id = (0, import_crypto11.randomUUID)();
-    const claudeJsonPath2 = import_path35.default.join(import_os21.default.homedir(), ".claude.json");
+    const claudeJsonPath2 = import_path36.default.join(import_os22.default.homedir(), ".claude.json");
     const fullConfig = {
       ...config,
       id,
       autoDiscovered: config.autoDiscovered ?? true,
       sourceType: config.sourceType ?? "claude-config",
       sourcePath: config.sourcePath ?? claudeJsonPath2,
-      description: config.description ?? `From ${import_path35.default.basename(claudeJsonPath2)}`
+      description: config.description ?? `From ${import_path36.default.basename(claudeJsonPath2)}`
     };
     const state = newServerState(fullConfig);
     this.servers.set(id, state);
     this.switchedOff.set(fullConfig, !fullConfig.enabled);
-    if (!saved) this.saveConfig(id, { create: true });
-    if (fullConfig.enabled) {
-      this.connectServer(id).catch((err) => {
-        console.error(`[MCP] Failed to connect "${fullConfig.name}":`, err instanceof Error ? err.message : err);
-      });
-    }
-    this.notifyChanged();
+    if (!saved) this.file.save(fullConfig, { create: true });
+    if (fullConfig.enabled) void this.connections.connect(id);
+    this.publication.notifyChanged();
     return { ...fullConfig, status: state.status, tools: state.tools };
   }
   /** Remove a server */
@@ -71192,23 +71467,20 @@ var McpServerManager = class _McpServerManager {
     const url = state.config.url;
     const name = state.config.name;
     const wasInClaudeJson = !state.config.sourceType || state.config.sourceType === "claude-config";
-    this.disconnectServer(id);
+    this.connections.disconnect(id);
     this.servers.delete(id);
-    const fp = mcpConnectionFingerprint(state.config);
-    if (this.lazySchemaCache[fp]) {
-      delete this.lazySchemaCache[fp];
-      saveToolSchemaCache(this.lazySchemaCache);
-    }
+    this.lazy.forget(state.config);
     this.switchedOff.set(state.config, false);
-    if (wasInClaudeJson) this.queueSave(() => removeEntry(name));
+    if (wasInClaudeJson) this.file.remove(name);
     if (url) {
       try {
         deleteTokens(url);
-      } catch {
+      } catch (error) {
+        console.error(`[MCP OAuth] The sign-in of the removed connector "${name}" stays on disk:`, error);
       }
     }
-    this.notifyChanged();
-    this.publishTools();
+    this.publication.notifyChanged();
+    this.publication.offerNow();
   }
   /** Update an existing server's editable config (name / type / url / headers /
    *  command / args / env / oauth). Preserves identity + source metadata,
@@ -71235,7 +71507,7 @@ var McpServerManager = class _McpServerManager {
       sourcePath: prev.sourcePath,
       autoDiscovered: prev.autoDiscovered
     };
-    this.disconnectServer(id);
+    this.connections.disconnect(id);
     state.config = next;
     state.tools = [];
     state.toolSchemas = /* @__PURE__ */ new Map();
@@ -71243,13 +71515,9 @@ var McpServerManager = class _McpServerManager {
     state.error = void 0;
     this.switchedOff.set(prev, false);
     this.switchedOff.set(next, !next.enabled);
-    this.saveConfig(id, { create: true, oldName });
-    if (next.enabled) {
-      this.connectServer(id).catch((err) => {
-        console.error(`[MCP] reconnect after edit failed for "${next.name}":`, err instanceof Error ? err.message : err);
-      });
-    }
-    this.notifyChanged();
+    this.file.save(next, { create: true, oldName });
+    if (next.enabled) void this.connections.connect(id);
+    this.publication.notifyChanged();
     return { ...next, status: state.status, tools: state.tools };
   }
   /** Toggle server enabled/disabled */
@@ -71261,12 +71529,12 @@ var McpServerManager = class _McpServerManager {
     this.switchedOff.set(state.config, !enabled);
     if (state.config.consent) this.askConsent();
     if (enabled) {
-      await this.connectServer(id);
+      await this.connections.connect(id);
     } else {
-      this.disconnectServer(id);
+      this.connections.disconnect(id);
     }
-    this.notifyChanged();
-    this.publishTools();
+    this.publication.notifyChanged();
+    this.publication.offerNow();
   }
   /** Test connection to a server. Clears the previous log so the user gets
    *  a clean trace of THIS attempt (otherwise repeated Tests accumulate and
@@ -71282,7 +71550,7 @@ var McpServerManager = class _McpServerManager {
         this.appendLog(id, "info", "[test] ping existing connection");
         await this.rpcRequest(id, "ping", {});
       } else {
-        await this.connectServer(id);
+        await this.connections.connect(id);
       }
       const state = this.servers.get(id);
       const ok = state === current2 && state?.status === "connected";
@@ -71309,9 +71577,7 @@ var McpServerManager = class _McpServerManager {
     const found = this.views.owner(toolName, folder);
     if (found && found.state.status !== "connected") {
       console.log(`[MCP] lazy start "${found.state.config.name}" for tool "${toolName}"`);
-      await this.connectServer(found.id).catch((err) => {
-        console.error(`[MCP] lazy connect "${found.state.config.name}" failed:`, err instanceof Error ? err.message : err);
-      });
+      await this.connections.connect(found.id);
     }
     const ctx = this.ctx(signal);
     ctx.onProgress = onProgress;
@@ -71330,262 +71596,20 @@ var McpServerManager = class _McpServerManager {
     });
     return externalToolResult(result, state.toolSchemas.get(raw));
   }
-  /** Disconnect all servers */
-  disconnectAll() {
-    for (const id of this.servers.keys()) {
-      this.disconnectServer(id);
-    }
-  }
   /** Final shutdown. In-flight discovery/connection completion must not respawn. */
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
     this.shutdown.abort();
     this.onToolsChanged = null;
-    if (this.notifyTimer) clearTimeout(this.notifyTimer);
-    this.notifyTimer = null;
-    this.disconnectAll();
+    this.publication.dispose();
+    this.scan.dispose();
+    this.connections.dispose();
   }
-  // ─── Private ────────────────────────────────────────
-  /** Дедуп параллельных подключений: второй await того же сервера получает
-   *  УЖЕ ИДУЩИЙ промис (иначе гонка ленивых callTool: первый ставит
-   *  'connecting', второй не находит сервер и теряет тул-колл). */
-  connectServer(id) {
-    if (this.disposed) return Promise.resolve();
-    const inFlight2 = this.connectInFlight.get(id);
-    if (inFlight2) {
-      if (!inFlight2.cancel.signal.aborted) return inFlight2.done;
-      const requested = this.servers.get(id);
-      return inFlight2.done.then(() => {
-        if (requested?.config.enabled && this.servers.get(id) === requested) return this.connectServer(id);
-      });
-    }
-    if (this.servers.get(id)?.status === "connected") return Promise.resolve();
-    const cancel = new AbortController();
-    const done = this.doConnectServer(id, cancel.signal).finally(() => {
-      this.connectInFlight.delete(id);
-    });
-    this.connectInFlight.set(id, { done, cancel });
-    return done;
-  }
-  async doConnectServer(id, signal) {
-    const state = this.servers.get(id);
-    if (!state || awaitsConsent(state.config)) return;
-    state.status = "connecting";
-    beginStart(state);
-    state.expectedDisconnect = false;
-    state.error = void 0;
-    state.permanentFailure = void 0;
-    this.notifyChanged();
-    this.appendLog(id, "info", `[connect] transport=${state.config.type} name="${state.config.name}"`);
-    if (state.config.type === "stdio" || !state.config.type) {
-      this.appendLog(id, "info", `[connect] command: ${state.config.command} ${(state.config.args ?? []).join(" ")}`);
-      if (state.config.env && Object.keys(state.config.env).length > 0) {
-        this.appendLog(id, "info", `[connect] env keys: ${Object.keys(state.config.env).join(", ")}`);
-      }
-      this.appendLog(id, "info", `[connect] cwd: ${stdioWorkingDirectory(state.config)}`);
-    } else if (state.config.url) {
-      this.appendLog(id, "info", `[connect] url: ${state.config.url}`);
-    }
-    try {
-      const c = this.ctx();
-      if (state.config.type === "sse") {
-        await connectSseLegacy(c, id);
-      } else if (state.config.type === "http") {
-        await connectHttp(c, id);
-      } else if (state.config.type === "ws") {
-        await connectWs(c, id);
-      } else {
-        await connectPluginStdio(c, id, signal);
-      }
-      if (signal.aborted || this.disposed) {
-        teardownServer(state);
-        return;
-      }
-      state.status = "connected";
-      reachStage(state, "ready");
-      state.connectedAt = Date.now();
-      try {
-        const { emitBridgeHookEvent: emitBridgeHookEvent2 } = await Promise.resolve().then(() => (init_emit_bridge_event(), emit_bridge_event_exports));
-        if (signal.aborted || this.disposed) return;
-        emitBridgeHookEvent2("ConnectorStatusChanged", { name: state.config.name, status: "connected" });
-      } catch {
-      }
-      await this.fetchExtraCapabilities(id).catch((err) => {
-        if (this.disposed) return;
-        const m = err instanceof Error ? err.message : String(err);
-        console.warn(`[MCP] Failed to fetch resources/prompts for "${state.config.name}":`, m);
-        this.appendLog(id, "warn", `[connect] resources/prompts fetch failed: ${m}`);
-      });
-      if (signal.aborted || this.disposed) return;
-      this.appendLog(id, "info", `[connect] done \u2014 ${state.tools.length} tools, ${state.resources.length} resources, ${state.resourceTemplates.length} resource templates, ${state.prompts.length} prompts`);
-      console.log(`[MCP] Connected to "${state.config.name}" \u2014 ${state.tools.length} tools, ${state.resources.length} resources, ${state.resourceTemplates.length} resource templates, ${state.prompts.length} prompts`);
-    } catch (err) {
-      if (signal.aborted || this.disposed) {
-        teardownServer(state);
-        return;
-      }
-      if (state.process || state.config.type === "ws" || state.config.type === "sse") teardownServer(state);
-      state.status = "error";
-      failStart(state, err);
-      try {
-        const { emitBridgeHookEvent: emitBridgeHookEvent2 } = await Promise.resolve().then(() => (init_emit_bridge_event(), emit_bridge_event_exports));
-        if (signal.aborted || this.disposed) return;
-        emitBridgeHookEvent2("ConnectorStatusChanged", { name: state.config.name, status: "error", error: err instanceof Error ? err.message : String(err) });
-      } catch {
-      }
-      const baseMsg = err instanceof Error ? err.message : String(err);
-      const cause = err?.cause;
-      const hint = err?.hint ?? null;
-      const extras = [];
-      if (cause?.code) extras.push(`code=${cause.code}`);
-      if (cause?.errno && cause.errno !== cause?.code) extras.push(`errno=${cause.errno}`);
-      if (cause?.hostname) extras.push(`host=${cause.hostname}`);
-      if (cause?.syscall) extras.push(`syscall=${cause.syscall}`);
-      if (cause?.address) extras.push(`addr=${cause.address}`);
-      if (cause?.port) extras.push(`port=${cause.port}`);
-      if (cause instanceof Error && cause.message && !baseMsg.includes(cause.message)) {
-        extras.push(`cause="${cause.message}"`);
-      }
-      const fullMsg = state.error ?? state.permanentFailure ?? (state.start?.lastStderr?.startsWith("Missing configuration.") ? state.start.lastStderr : void 0) ?? (extras.length ? `${baseMsg} [${extras.join(" \xB7 ")}]` : baseMsg);
-      state.error = fullMsg;
-      if (state.config.type === "http" && !state.reconnectTimer && retryableHttpHandshake(err)) {
-        this.scheduleReconnect(id, baseMsg);
-      }
-      this.appendLog(id, "error", `[connect] failed \u2014 ${fullMsg}`);
-      if (hint) this.appendLog(id, "warn", `[connect] hint: ${hint}`);
-      if (cause === void 0) console.error(`[MCP] Failed to connect to "${state.config.name}":`, fullMsg);
-      else console.error(`[MCP] Failed to connect to "${state.config.name}":`, fullMsg, cause);
-    }
-    this.notifyChanged();
-    this.publishTools();
-  }
-  /** Явная рассылка каталога (connect/toggle/transport/list_changed). Запоминает
-   *  отданный ключ, чтобы trailing notifyChanged не дублировал её. */
-  publishTools() {
-    if (this.disposed || !this.onToolsChanged) return;
-    this.publishedCatalogKey = this.catalogKey();
-    this.onToolsChanged();
-  }
-  catalogKey() {
-    return JSON.stringify(this.views.all().map((folder) => [this.getExternalToolSchemas(folder), this.getExternalContentCatalog(folder), this.getStartReports(folder)]));
-  }
-  /** Публикация изменений без собственного callback (remove/discovery/warm
-   *  cache). Пока какой-то сервер в 'connecting', его тулы временно выпадают из
-   *  экспорта (ленивый кэш исключён) — рассылать такой промежуточный каталог
-   *  значит отнять у CLI тул посреди ленивого вызова. Завершение connect само
-   *  вызывает publishTools и доставит накопленные изменения. */
-  publishToolsIfChanged() {
-    for (const state of this.servers.values()) if (state.status === "connecting") return;
-    if (this.catalogKey() !== this.publishedCatalogKey) this.publishTools();
-  }
-  disconnectServer(id) {
-    this.connectInFlight.get(id)?.cancel.abort();
-    const state = this.servers.get(id);
-    if (state) {
-      state.expectedDisconnect = true;
-      if (state.reconnectTimer) {
-        clearTimeout(state.reconnectTimer);
-        state.reconnectTimer = void 0;
-      }
-      state.reconnectAttempts = 0;
-    }
-    teardownServer(state);
-  }
-  /** Issue paginated resource/template/prompt list calls when advertised. */
-  async fetchExtraCapabilities(id) {
-    const state = this.servers.get(id);
-    const caps = state.capabilities;
-    if (caps && typeof caps === "object" && "resources" in caps) {
-      try {
-        const resources = await collectMcpList(
-          (method, params) => this.rpcRequest(id, method, params),
-          "resources/list",
-          "resources"
-        );
-        state.resources = resources.map((resource) => ({
-          uri: String(resource.uri ?? ""),
-          name: String(resource.name ?? resource.uri ?? ""),
-          description: resource.description,
-          mimeType: resource.mimeType
-        })).filter((resource) => resource.uri);
-      } catch {
-      }
-      try {
-        const templates = await collectMcpList(
-          (method, params) => this.rpcRequest(id, method, params),
-          "resources/templates/list",
-          "resourceTemplates"
-        );
-        state.resourceTemplates = templates.map((template) => ({
-          uriTemplate: String(template.uriTemplate ?? ""),
-          name: String(template.name ?? template.uriTemplate ?? ""),
-          description: template.description,
-          mimeType: template.mimeType
-        })).filter((template) => template.uriTemplate);
-      } catch {
-      }
-    }
-    if (caps && typeof caps === "object" && "prompts" in caps) {
-      try {
-        const prompts = await collectMcpList(
-          (method, params) => this.rpcRequest(id, method, params),
-          "prompts/list",
-          "prompts"
-        );
-        state.prompts = prompts.map((prompt) => ({
-          name: String(prompt.name ?? ""),
-          description: prompt.description,
-          arguments: Array.isArray(prompt.arguments) ? prompt.arguments : void 0
-        })).filter((prompt) => prompt.name);
-      } catch {
-      }
-    }
-  }
-  /** Transport-agnostic request dispatcher (delegated to connection-lifecycle). */
-  async rpcRequest(id, method, params) {
-    return dispatchRpcRequest(this.ctx(), id, method, params);
-  }
-  // ─── OAuth & HTTP helpers ───────────────────────────
-  /**
-   * Build the outgoing headers for an HTTP/SSE MCP request. Resolves ${ENV_VAR}
-   * substitution in static headers and, when OAuth is configured, loads stored
-   * tokens (refreshing proactively if expired) and sets Authorization.
-   */
-  async buildHttpHeaders(id) {
-    const state = this.servers.get(id);
-    const out = {};
-    if (state.config.headers) {
-      for (const [k, v] of Object.entries(state.config.headers)) {
-        out[k] = resolveEnvVars(v);
-      }
-    }
-    if (state.config.oauth && state.config.url) {
-      const tokens = loadTokens(state.config.url);
-      if (tokens) {
-        if (tokens.expires_at && tokens.expires_at < Date.now() + 6e4 && tokens.refresh_token) {
-          await this.tryRefreshTokens(id).catch(() => {
-          });
-        }
-        const fresh = (state.config.url ? loadTokens(state.config.url) : null) ?? tokens;
-        out["Authorization"] = `Bearer ${fresh.access_token}`;
-      }
-    }
-    return out;
-  }
-  // ─── OAuth thin delegations — implementation lives in `oauth-bridge.ts`
-  // ───────────────────────────────────────────────────────────────────────
-  /** Persist a discovered OAuth Authorization Server URL. Called from the HTTP
-   *  transport when it sees a 401 with an RFC 9728 challenge. */
-  setDiscoveredOAuthMetadata(id, asUrl, scopes) {
-    if (setDiscoveredOAuthMetadata(this.servers.get(id), asUrl, scopes)) {
-      this.saveConfig(id);
-      this.notifyChanged();
-    }
-  }
-  /** In-flight refresh — coalesces concurrent callers per server id. */
-  async tryRefreshTokens(id) {
-    return tryRefreshTokens(id, this.servers.get(id));
+  // ─── Sign-in: ./oauth-bridge.ts ─────────────────────
+  signInChanged(id) {
+    this.file.save(this.servers.get(id)?.config);
+    this.publication.notifyChanged();
   }
   /** Save freshly acquired tokens (called from the OAuth flow launcher). */
   saveOAuthTokens(id, tokens) {
@@ -71593,10 +71617,7 @@ var McpServerManager = class _McpServerManager {
   }
   /** Merge newly registered OAuth credentials (Dynamic Client Registration). */
   setOAuthClientCredentials(id, clientId, clientSecret) {
-    if (setOAuthClientCredentialsFor(this.servers.get(id), clientId, clientSecret)) {
-      this.saveConfig(id);
-      this.notifyChanged();
-    }
+    if (setOAuthClientCredentialsFor(this.servers.get(id), clientId, clientSecret)) this.signInChanged(id);
   }
   /** Remove stored tokens for a server (logout). */
   clearOAuthTokens(id) {
@@ -71606,98 +71627,18 @@ var McpServerManager = class _McpServerManager {
   hasOAuthTokens(id) {
     return hasOAuthTokensFor(this.servers.get(id));
   }
-  /** Public accessor for the authorization server metadata of a configured server. */
-  async getOAuthMetadata(id) {
+  /** The authorization server metadata of a configured server. */
+  getOAuthMetadata(id) {
     return getOAuthMetadataFor(this.servers.get(id));
   }
-  // ─── Server → client message handling ────────────────
-  //
-  // Messages from the remote MCP server may be:
-  //  - a response to a request we sent (has `id` matching a pending entry)
-  //  - a request from the server (has `id` + `method`) — e.g. elicitation or sampling
-  //  - a notification (has `method`, no `id`) — progress, cancellation, log, etc.
-  /** Build the slim ctx the message handlers need. Rebuilt per-call rather
-   *  than cached because `onToolsChanged` is mutable on the manager. */
-  msgCtx() {
-    return {
-      servers: this.servers,
-      window: this.window,
-      notifyChanged: () => this.notifyChanged(),
-      onToolsChanged: this.onToolsChanged ? () => this.publishTools() : null,
-      rpcRequest: (id, method, params) => this.rpcRequest(id, method, params)
-    };
-  }
-  /** Top-level inbound dispatcher (request / notification / response).
-   *  Implementation lives in `server-message-handlers.ts`. */
-  handleServerMessage(serverId, msg, sendResponse, signal) {
-    handleServerFrame(this.msgCtx(), serverId, msg, sendResponse, signal);
-  }
-  // ─── Persistence ────────────────────────────────────
-  /** Serializes concurrent `.claude.json` writes — losing a write here would
-   *  drop the user's MCP servers on the next startup. */
-  saveChain = Promise.resolve();
-  queueSave(save) {
-    this.saveChain = this.saveChain.then(save).catch((err) => console.error("[MCP] Failed to save ~/.claude.json:", err));
-  }
-  /** Save one connector's own entry. A plugin's or a project's is not ours to write. */
-  saveConfig(id, options = {}) {
-    const config = this.servers.get(id)?.config;
-    if (!config || config.sourceType === "plugin" || config.sourceType === "project") return;
-    this.queueSave(() => saveEntry(config, { create: options.create ?? false, oldName: options.oldName }));
-  }
-  /** Снять схемы живых stdio-серверов в диск-кэш (для ленивого старта). */
-  harvestSchemaCache() {
-    let dirty = false;
-    for (const state of this.servers.values()) {
-      if (state.status !== "connected" || !isStdio(state.config)) continue;
-      const fp = mcpConnectionFingerprint(state.config);
-      if (state.toolSchemas.size === 0) {
-        if (this.lazySchemaCache[fp]) {
-          delete this.lazySchemaCache[fp];
-          dirty = true;
-        }
-        continue;
-      }
-      const schemas = [...state.toolSchemas.values()].map((t) => ({
-        name: t.name,
-        description: t.description || `Tool from ${state.config.name}`,
-        inputSchema: t.inputSchema || { type: "object", properties: {} }
-      }));
-      if (JSON.stringify(this.lazySchemaCache[fp]) !== JSON.stringify(schemas)) {
-        this.lazySchemaCache[fp] = schemas;
-        dirty = true;
-      }
-    }
-    if (dirty) saveToolSchemaCache(this.lazySchemaCache);
-  }
-  notifyChanged() {
-    if (this.disposed || this.window.isDestroyed()) return;
-    if (this.notifyTimer) return;
-    const wait2 = Math.max(0, _McpServerManager.NOTIFY_MIN_INTERVAL_MS - (Date.now() - this.notifyLastAt));
-    this.notifyTimer = setTimeout(() => {
-      this.notifyTimer = null;
-      this.notifyLastAt = Date.now();
-      this.harvestSchemaCache();
-      if (this.window.isDestroyed()) return;
-      emitPageEvent(this.window.webContents, "mcp-servers-changed", this.getServers());
-      this.publishToolsIfChanged();
-    }, wait2);
-  }
-  // ─── Test log ───────────────────────────────────────
-  /** Append a line to the per-server ring buffer AND broadcast it to the
-   *  renderer. The UI's TestLogPane subscribes to `mcp:test-log` for live
-   *  updates; if it mounts mid-connect, `getTestLog` replays the buffer. */
+  // ─── Test log: ./test-log.ts ────────────────────────
   appendLog(id, level, msg) {
     appendLog(this.window, this.servers.get(id), id, level, msg);
   }
-  /** Read the full ring buffer for a server. Used by the UI on mount to
-   *  populate the log pane before any live events arrive. */
+  /** The kept lines, for a page that opens the log in the middle of a connect. */
   getTestLog(id) {
     return getTestLog(this.servers.get(id));
   }
-  /** Wipe the ring buffer for a server — called when the user hits "Clear"
-   *  in the log pane, or implicitly at the start of each new connect so old
-   *  noise doesn't mix with fresh output. */
   clearTestLog(id) {
     clearTestLog(this.window, this.servers.get(id), id);
   }
@@ -71712,7 +71653,7 @@ init_emit_bridge_event();
 var vscode4 = __toESM(require("vscode"), 1);
 init_human_window();
 var import_fs33 = __toESM(require("fs"), 1);
-var import_path36 = __toESM(require("path"), 1);
+var import_path37 = __toESM(require("path"), 1);
 
 // ../packages/host/folder-receiver.ts
 var import_promises31 = __toESM(require("node:fs/promises"), 1);
@@ -72133,14 +72074,14 @@ function registerCoreIpc(context3, configStore, tabs) {
     const out = [];
     for (const uri of picked) {
       const p = uri.fsPath;
-      const ext = import_path36.default.extname(p).replace(/^\./, "").toLowerCase();
+      const ext = import_path37.default.extname(p).replace(/^\./, "").toLowerCase();
       const isImage = imageExtensions.includes(ext);
       const uploaded = await readCommittedUpload(p, storage, vscode4.workspace.workspaceFolders?.[0]?.uri.fsPath);
       const bytes = uploaded ?? (isImage ? await import_fs33.default.promises.readFile(p) : null);
-      const saved = uploaded ? p : bytes ? await saveAttachmentBytes(bytes, import_path36.default.basename(p), imageRoot(storage, p), (0, import_node_crypto30.randomUUID)()) : await savePickedFile(p);
+      const saved = uploaded ? p : bytes ? await saveAttachmentBytes(bytes, import_path37.default.basename(p), imageRoot(storage, p), (0, import_node_crypto30.randomUUID)()) : await savePickedFile(p);
       const base64 = isImage && bytes ? bytes.toString("base64") : "";
       const mimeType = isImage ? imageMime(p) ?? "application/octet-stream" : "";
-      out.push({ path: saved, name: import_path36.default.basename(p), ext, base64, mimeType, isImage });
+      out.push({ path: saved, name: import_path37.default.basename(p), ext, base64, mimeType, isImage });
     }
     return out;
   };
@@ -72182,8 +72123,8 @@ function registerCoreIpc(context3, configStore, tabs) {
   ipcMain.handle("bridge:server-version", async (_e, httpBase) => {
     return new BridgeHttp(httpBase).serverVersion();
   });
-  ipcMain.handle("bridge:server-fetch", async (_e, httpBase, path99, init) => {
-    return new BridgeHttp(httpBase, configStore.get().token).serverFetch(path99, init);
+  ipcMain.handle("bridge:server-fetch", async (_e, httpBase, path100, init) => {
+    return new BridgeHttp(httpBase, configStore.get().token).serverFetch(path100, init);
   });
   ipcMain.handle("save-text-as", async (_e, opts) => {
     try {
@@ -73627,8 +73568,8 @@ var SessionIndicators = class {
 
 // src/display-gap.ts
 var DisplayGap = class {
-  constructor(report) {
-    this.report = report;
+  constructor(report2) {
+    this.report = report2;
   }
   report;
   last = "";
@@ -73747,7 +73688,7 @@ init_session_activation();
 
 // src/native-respawn-state.ts
 var import_fs34 = __toESM(require("fs"), 1);
-var import_path37 = __toESM(require("path"), 1);
+var import_path38 = __toESM(require("path"), 1);
 var import_crypto12 = require("crypto");
 var NativeRespawnState = class {
   constructor(storageDir, tm, config, tabToNative, nativeToTab, nativeActive) {
@@ -73756,7 +73697,7 @@ var NativeRespawnState = class {
     this.tabToNative = tabToNative;
     this.nativeToTab = nativeToTab;
     this.nativeActive = nativeActive;
-    this.file = import_path37.default.join(storageDir, "native-child-tabs.json");
+    this.file = import_path38.default.join(storageDir, "native-child-tabs.json");
   }
   tm;
   config;
@@ -73864,7 +73805,7 @@ var NativeRespawnState = class {
     const data = JSON.stringify(snapshot2);
     if (data === this.lastSaved) return;
     try {
-      import_fs34.default.mkdirSync(import_path37.default.dirname(this.file), { recursive: true });
+      import_fs34.default.mkdirSync(import_path38.default.dirname(this.file), { recursive: true });
       import_fs34.default.writeFileSync(`${this.file}.tmp`, data, "utf8");
       import_fs34.default.renameSync(`${this.file}.tmp`, this.file);
       this.lastSaved = data;
