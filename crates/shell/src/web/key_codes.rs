@@ -1,7 +1,7 @@
 //! Коды клавиатуры: одно преобразование для всех страниц CEF.
 /// Код Windows ПЕЧАТНОЙ клавиши по её символу: латиница и цифры — напрямую,
 /// остальное (кириллица, знаки) спрашиваем у раскладки `VkKeyScanW`.
-pub(super) fn char_vk(text: &str) -> Option<i32> {
+pub(crate) fn char_vk(text: &str) -> Option<i32> {
     let ch = text.chars().next()?;
     if text.chars().count() != 1 || ch.is_control() {
         return None;

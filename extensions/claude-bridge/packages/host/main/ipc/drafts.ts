@@ -190,9 +190,14 @@ export function registerDraftsIPC(ctx: DraftsIpcContext): NativeDrafts {
     },
     sentFrom: (tabId, source) => {
       if (!source.text && !source.attachments.length) return undefined
-      const state = byTab.get(tabId)
-      const digest = draftDigest(source)
-      return state.revision > 0 && draftDigest(state.value) === digest ? { revision: state.revision, digest } : undefined
+      let found: DraftRef | undefined
+      // A draft store that cannot be read never stops the message itself.
+      guard('find the draft of a message', () => {
+        const state = byTab.get(tabId)
+        const digest = draftDigest(source)
+        if (state.revision > 0 && draftDigest(state.value) === digest) found = { revision: state.revision, digest }
+      })
+      return found
     },
     expectSent: (tabId, source) => {
       if (!source.text && !source.attachments.length) return

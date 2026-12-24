@@ -260,6 +260,7 @@ const PROTOCOL = [
   'SessionChangeEffortFrame',
   'SessionChangeModelFrame',
   'SessionConfigReadyFrame',
+  'SessionConsoleRequestFrame',
   'SessionCreateMessage',
   'SessionDrawnFrame',
   'SessionEndFrame',

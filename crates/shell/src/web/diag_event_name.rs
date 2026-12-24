@@ -141,6 +141,7 @@ fn cz_name(event: &CzEvent) -> &'static str {
         CzEvent::PushSysLog(..) => "host/Cz/PushSysLog",
         CzEvent::SelectOutputChannel(..) => "host/Cz/SelectOutputChannel",
         CzEvent::SetContributedTheme(..) => "host/Cz/SetContributedTheme",
+        CzEvent::ThemeRead(..) => "host/Cz/ThemeRead",
         CzEvent::SetCustomizeContribPage(..) => "host/Cz/SetCustomizeContribPage",
         CzEvent::SetCustomizePanel(..) => "host/Cz/SetCustomizePanel",
         CzEvent::SetIconTheme(..) => "host/Cz/SetIconTheme",

@@ -8,6 +8,8 @@ import { act } from 'preact/test-utils'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { TabInfo } from '@kamin/bridge-contracts/types'
 import { activeTabId, tabs } from '../../signals/tabs'
+import { setConsoleAsker } from '../../signals/terminal-cold'
+import { setTabHibernation } from '../../signals/ui'
 import { TerminalContainer } from './TerminalContainer'
 
 vi.mock('../../lib/bridge-transport', () => ({ snd: () => {}, sub: () => () => {} }))
@@ -24,6 +26,7 @@ afterEach(async () => {
   for (const root of roots.splice(0)) { await act(() => render(null, root)); root.remove() }
   activeTabId.value = null
   tabs.value = []
+  setTabHibernation('ours', null)
 })
 
 async function show(tab: Partial<TabInfo>): Promise<HTMLElement> {
@@ -42,6 +45,21 @@ it('a dormant chat says when its console starts and runs no bar', async () => {
   const root = await show({ status: 'disconnected', dormant: true })
   expect(root.textContent).toContain('starts when you send a message')
   expect(running(root)).toBe(false)
+})
+
+it.each(['claude', 'codex', 'antigravity'] as const)('a sleeping %s chat says so instead of connecting for ever', async engine => {
+  setTabHibernation('ours', 'asleep')
+  const root = await show({ status: 'connected', sessionId: 'runtime', engine })
+  expect(root.textContent).toContain('starts when you send a message')
+  expect(running(root)).toBe(false)
+})
+
+it('a console that appears asks for what its chat printed before', async () => {
+  const asked: string[] = []
+  setConsoleAsker(() => {}) // the earlier cases mounted theirs with nobody to ask
+  setConsoleAsker(tabId => asked.push(tabId))
+  try { await show({ status: 'connected', sessionId: 'runtime' }) } finally { setConsoleAsker(null) }
+  expect(asked).toEqual(['ours'])
 })
 
 it('a chat that is not connected runs no bar', async () => {

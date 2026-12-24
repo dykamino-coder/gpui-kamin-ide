@@ -35,6 +35,7 @@ export function skippedComponent(what: string, reason: unknown): void {
 }
 
 // Never expose a partial set when a directory fails or exceeds its limits.
+// The root itself may be a link (an installed skill); links inside it are not followed.
 export async function componentResources(
   root: string,
   entrypoint?: string,
@@ -59,7 +60,6 @@ export async function componentResources(
     }
   }
   try {
-    if ((await fs.promises.lstat(root)).isSymbolicLink()) throw new Error('component root is a symbolic link')
     // A component over the entry limit publishes no resources. Validate
     // the bounded list first, before opening any of its files.
     await walk(root)

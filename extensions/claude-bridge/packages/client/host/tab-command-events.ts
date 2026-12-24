@@ -11,11 +11,12 @@ export function commandSnapshot(
   pending: ReadonlyMap<string, PendingMcpExecution>,
   owner: string | undefined,
   shells: ShellSnapshot[],
+  asked: { has(id: string): boolean },
 ): Extract<ClientMessage, { type: 'commands:report' }>['report'] {
-  const calls: { id: string; output: string }[] = []
+  const calls: { id: string; output: string; waiting?: true }[] = []
   for (const [id, call] of pending) {
     if (call.taskOwner && call.taskOwner !== owner) continue
-    calls.push({ id, output: call.output?.last() ?? '' })
+    calls.push({ id, output: call.output?.last() ?? '', ...(asked.has(id) ? { waiting: true } : {}) })
     if (calls.length === 128) break
   }
   return { calls, shells, instance: CLIENT_INSTANCE }

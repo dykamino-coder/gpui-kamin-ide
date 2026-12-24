@@ -49,6 +49,11 @@ export interface SessionDrawnFrame {
   total: number
 }
 
+/** A page draws this console and lacks what it printed before (answered by a `session:output` with `screen`). */
+export interface SessionConsoleRequestFrame {
+  type: 'session:console-request'
+}
+
 /** Client explicitly ends the session (Disconnect button / tab close). Unlike a
  *  bare socket drop, which only detaches the session for a grace window, this
  *  destroys it; `handoff` passes it to another client first. */
@@ -182,6 +187,7 @@ export type ClientMessage =
   | SessionInterruptFrame
   | SessionResizeFrame
   | SessionDrawnFrame
+  | SessionConsoleRequestFrame
   | SessionConfigReadyFrame
   | SessionChangeEffortFrame
   | SessionChangeModelFrame

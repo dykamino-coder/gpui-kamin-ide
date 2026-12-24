@@ -2,13 +2,14 @@
 
 use crate::events::EdEvent;
 use crate::events::ShellEvent;
+use crate::file_names::file_name_error;
 pub(crate) use crate::ui::fmenu::contrib::contributed_items;
 use crate::ui::fmenu::items::{
     FA_COPY, FA_CUT, FA_LINK, FA_NEW_FILE, FA_NEW_FOLDER, FA_PASTE, FA_PEN, FA_ROUTE, FA_TRASH,
     divider, item, item_owned,
 };
+use crate::ui::fmenu::model::FileMenu;
 use crate::ui::fmenu::model::base_name;
-use crate::ui::fmenu::model::{FileMenu, name_error};
 use crate::ui::modal::{Modal, ModalAction};
 use gpui::SharedString;
 use gpui::prelude::*;
@@ -44,7 +45,7 @@ pub(crate) fn builtin_items(
                         danger: false,
                         prompt: Some(String::new()),
                         placeholder: Some("name".into()),
-                        validate: Some(name_error),
+                        validate: Some(file_name_error),
                         cancel_label: None,
                         action: ModalAction::CreateEntry {
                             dir: dir_nf.clone(),
@@ -70,7 +71,7 @@ pub(crate) fn builtin_items(
                             danger: false,
                             prompt: Some(String::new()),
                             placeholder: Some("name".into()),
-                            validate: Some(name_error),
+                            validate: Some(file_name_error),
                             cancel_label: None,
                             action: ModalAction::CreateEntry {
                                 dir: dir_nd.clone(),
@@ -131,7 +132,7 @@ pub(crate) fn builtin_items(
                         danger: false,
                         prompt: Some(name.clone()),
                         placeholder: None,
-                        validate: Some(name_error),
+                        validate: Some(file_name_error),
                         cancel_label: None,
                         action: ModalAction::RenameFs { path: path.clone() },
                     }));
