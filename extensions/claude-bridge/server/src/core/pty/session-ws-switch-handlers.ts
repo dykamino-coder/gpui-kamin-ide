@@ -95,7 +95,17 @@ export async function handleSessionSwitchEngine(
       ...(engineNotice ? { engineNotice } : {}),
       ...(historyKept ? { historyKept: true as const } : {}),
     })
+    // A turn the leaving engine was in ended with it, and its last word on that was held back.
+    sendToClient(ctx.ws, {
+      type: 'session:activity',
+      sessionId: next.id,
+      hookDriven: true,
+      rawTitle: '',
+      isWorking: false,
+      waiting: false,
+    })
     ctx.publishAttachedState(next)
+    next.agentInput?.replay?.()
     // The leaving CLI's queue, after the client knows the new session
     // and before the gate lets later prompts through (their order).
     for (const item of [...carried.returned, ...carried.moved])
