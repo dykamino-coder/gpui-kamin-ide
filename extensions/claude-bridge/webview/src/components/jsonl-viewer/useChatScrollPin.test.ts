@@ -148,7 +148,7 @@ it('preserves the browser anchor when prepended content has estimated offscreen 
   vi.stubGlobal('requestAnimationFrame', (callback: () => void) => { frames.push(callback); return frames.length })
   for (const effect of harness.effects) effect()
   for (let n = 0; n < 10 && frames.length; n++) frames.shift()!()
-  host.scrollTop = 900; harness.scroll()
+  host.scrollTop = 1200; harness.scroll()
   host.scrollTop = 250; harness.scroll()
   expect(loadOlder).toHaveBeenCalledOnce()
   // Chromium already preserved the visible row. Total scrollHeight also

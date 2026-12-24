@@ -10,6 +10,7 @@ import { chatAtBottom } from '../../signals/ui'
 import { viewportUnfilled } from './fill-viewport'
 import { rememberScroll, tabScrollMemory } from '../../signals/scroll-memory'
 import { captureAnchor, restoreAnchor, type ScrollReader } from './scroll-anchor'
+import { markScroll } from './scroll-rest'
 
 // Distance (px) from the bottom still counted as "at bottom".
 const AT_BOTTOM_PX = 80
@@ -159,6 +160,7 @@ export function useChatScrollPin(
     }
     function onScroll(): void {
       if (!h) return
+      markScroll(h)
       const top = h.scrollTop
       const movedUp = top < prevTopRef.current - 1
       const movedDown = top > prevTopRef.current + 1
@@ -182,7 +184,8 @@ export function useChatScrollPin(
       if (restoringRef.current) return
       // Scrolled near the top → auto-load the next chunk of older messages
       // (replaces the "show earlier" button — plain scrolling is enough).
-      if (movedUp && top < NEAR_TOP_PX) {
+      // Early enough for the rows to arrive and wait for the wheel to rest.
+      if (movedUp && top < Math.max(NEAR_TOP_PX, 2 * h.clientHeight)) {
         onNearTopRef.current?.()
       }
       recordPosition(top)

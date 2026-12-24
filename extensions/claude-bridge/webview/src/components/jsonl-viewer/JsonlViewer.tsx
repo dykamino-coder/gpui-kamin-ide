@@ -30,6 +30,7 @@ import { chatRows, liveActivity } from './chat-rows'
 import { useChatScrollPin, NEAR_TOP_PX } from './useChatScrollPin'
 import { useRestingTail } from './useRestingTail'
 import { useNearRows } from './useNearRows'
+import { insertAtRest } from './scroll-rest'
 import { anchorWindowCap } from './scroll-anchor'
 import { tabScrollMemory } from '../../signals/scroll-memory'
 import { viewportUnfilled, olderPageIsStale, olderPageOutcome } from './fill-viewport'
@@ -96,10 +97,9 @@ export function JsonlViewer(): JSX.Element {
   // Infinite scroll-up: `hiddenCountRef` (set during render) = how many older
   // entries are windowed off; `loadingMoreRef` is a one-shot lock so a burst of
   // scroll events can't double-grow the window before the render commits.
-  // Viewport stability on prepend is left to the browser's native CSS scroll
-  // anchoring (overflow-anchor:auto, on by default) — a manual scrollHeight-delta
-  // fights it AND mis-measures, because newly-mounted off-screen rows report
-  // content-visibility's 80px placeholder height until they scroll into view.
+  // Rows are added above only while the wheel rests (scroll-rest.ts); the browser's
+  // own scroll anchoring then keeps the place. A manual scrollHeight delta would
+  // fight it and mis-measure rows that still have a placeholder height.
   // A burst while unpinned extends the range without a user page request.
   // The next scroll must grow that range, not the old tail size.
   const projectedCap = useRef(INITIAL_RENDER_CAP)
@@ -164,7 +164,7 @@ export function JsonlViewer(): JSX.Element {
       if (hiddenCountRef.current > 0) {
         loadingMoreRef.current = true
         if (fill) fillFloor.current = Math.max(fillFloor.current, drawnRowsRef.current + RENDER_CAP_STEP)
-        setRenderCap((c) => Math.max(c, projectedCap.current) + RENDER_CAP_STEP)
+        insertAtRest(containerRef.current, () => currentTabId === activeTabId.peek() && setRenderCap((c) => Math.max(c, projectedCap.current) + RENDER_CAP_STEP))
         return
       }
       // The whole held window is on screen — pull the PRECEDING page from the disk
@@ -207,7 +207,7 @@ export function JsonlViewer(): JSX.Element {
           nextPos?: number
           unavailable?: boolean
         },
-      ) => {
+      ) => void insertAtRest(containerRef.current, () => {
         if (tabId !== activeTabId.value) return
         const pending = pendingPageRef.current
         if (!pending || pending.tab !== tabId || pending.segment !== archivedRange(tabId)) return
@@ -246,7 +246,7 @@ export function JsonlViewer(): JSX.Element {
         }
         reachedStartRef.current = olderPageOutcome(p, pending.before) === 'start'
         if (!reachedStartRef.current) requestOlderPage({ ...pending, before: p.nextPos! })
-      },
+      }),
     )
     return unsub
   }, [])

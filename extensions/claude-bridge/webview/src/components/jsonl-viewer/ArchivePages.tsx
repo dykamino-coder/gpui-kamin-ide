@@ -6,6 +6,7 @@ import { trimHeavyToolResults } from '../../signals/heavy-tool-result'
 import { foldAssistantEntries } from '../../signals/merge-assistant'
 import type { JsonlEntryData } from '../../types/jsonl'
 import { ArchiveContent } from './ArchiveContent'
+import { insertAtRest } from './scroll-rest'
 
 type Page = {
   before: number
@@ -123,14 +124,18 @@ export function ArchivePages({ tab, before, range }: Props) {
   const drawn = useCallback((cursor: number) => {
     const el = root.current!
     const host = el.closest<HTMLElement>('.chat-panel')!
-    if (shown.current.find((page) => page.before === cursor)?.height === UNREAD_PX)
-      arrival.current ??= { cursor, top: host.scrollTop, height: el.getBoundingClientRect().height }
-    setPages((old) => {
-      const updated: Page[] = old.map((page) => (page.before === cursor && page.entries ? { ...page, ready: true } : page))
-      const older = old[0]?.before === cursor ? old[0].older : undefined
-      if (older !== undefined) updated.unshift({ before: older, height: UNREAD_PX })
-      return updated
-    })
+    const first = shown.current.find((page) => page.before === cursor)?.height === UNREAD_PX
+    const show = () => {
+      if (first) arrival.current ??= { cursor, top: host.scrollTop, height: el.getBoundingClientRect().height }
+      setPages((old) => {
+        const updated: Page[] = old.map((page) => (page.before === cursor && page.entries ? { ...page, ready: true } : page))
+        const older = old[0]?.before === cursor ? old[0].older : undefined
+        if (older !== undefined) updated.unshift({ before: older, height: UNREAD_PX })
+        return updated
+      })
+    }
+    if (first) insertAtRest(host, show)
+    else show()
   }, [])
   // Only the oldest page can introduce one new cursor. Leave in-flight
   // requests for all the other pages intact.
