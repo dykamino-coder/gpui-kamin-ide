@@ -48,7 +48,7 @@ export function useHistoryWindow(
     observer.observe(host)
     return () => observer.disconnect()
   }, [scope, needsWindow])
-  const [cursor, setCursor] = useState<{ scope: string; key: string | null; index: number } | null>(null)
+  const [cursor, setCursor] = useState<{ scope: string; key: string | null; index: number; total: number } | null>(null)
   const anchor = useRef<ScrollAnchor | null>(null)
   const anchorRow = useRef<WeakRef<RowEl> | null>(null)
   const landing = useRef(false)
@@ -65,7 +65,10 @@ export function useHistoryWindow(
           ? cursor.index
           : -1
   const total = rows.length
-  const end = windowEnd(total, cap, index, limit)
+  // The steps of a turn fold under the key of the first of them, and an older page
+  // can bring an earlier one. The row is then as far from the end as it was.
+  const lost = index < 0 && !atBottom && cap > limit && cursor?.scope === scope
+  const end = windowEnd(total, cap, lost ? Math.max(0, cursor.index + total - cursor.total) : index, limit)
   // The effects below outlive the render that made them. They read the rows
   // here: a closure over `rows` would keep a list the chat has let go of.
   const latest = useRef({ rows, cap, end, limit })
@@ -113,7 +116,7 @@ export function useHistoryWindow(
         Math.abs(target - end) >= overscan(limit) / 2 ||
         (target !== end && (target === rows.length || i <= rows.length - cap + overscan(limit)))
       )
-        setCursor({ scope, key: rowKey(rows[i]), index: i })
+        setCursor({ scope, key: rowKey(rows[i]), index: i, total: rows.length })
     }
     return () => {
       reader.current = null
@@ -135,7 +138,7 @@ export function useHistoryWindow(
       if (end <= windowEnd(total, cap, first, limit)) return
       landing.current = true
       anchor.current = null
-      setCursor({ scope, key: rowKey(latest.current.rows[first]), index: first })
+      setCursor({ scope, key: rowKey(latest.current.rows[first]), index: first, total })
     }
     // A jump into a spacer can leave scrollTop unchanged at zero after
     // mounting. There is no second scroll event to record the real row.

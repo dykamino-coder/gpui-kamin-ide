@@ -91,3 +91,29 @@ it('writes the scroll position after older rows only when the row being read was
     vi.unstubAllGlobals()
   }
 })
+
+it('keeps the window around the reader when an older page changes the key of the row being read', () => {
+  const host = document.createElement('div')
+  host.className = 'chat-panel'
+  const reader = { current: null as ScrollReader | null }
+  let end = 0
+  function Window({ rows }: { rows: { type: 'user'; uuid: string }[] }) {
+    const ref = useRef<HTMLDivElement>(null)
+    end = useHistoryWindow(ref, reader, 'test-lost', 'live', rows, rows.length, false).end
+    return h('div', { ref })
+  }
+  const rows = Array.from({ length: 300 }, (_, i) => ({ type: 'user' as const, uuid: 'r' + i }))
+  try {
+    act(() => render(h(Window, { rows }), host))
+    Object.defineProperty(host, 'clientHeight', { value: 600 })
+    const row = { getAttribute: () => 'r0', getBoundingClientRect: () => ({ top: 0, bottom: 30 }) }
+    act(() => { reader.current!({ anchor: { key: 'r0', offset: 0 }, row, index: 0, historyEnd: null }, false) })
+    expect(end).toBe(48)
+    const older = Array.from({ length: 8 }, (_, i) => ({ type: 'user' as const, uuid: 'older' + i }))
+    act(() => render(h(Window, { rows: [...older, { type: 'user', uuid: 'r0-with-earlier-steps' }, ...rows.slice(1)] }), host))
+    expect(end).toBeGreaterThanOrEqual(40)
+    expect(end).toBeLessThan(60)
+  } finally {
+    act(() => render(null, host))
+  }
+})
