@@ -80,7 +80,7 @@ fn fixture(
     let (tx, rx) = smol::channel::unbounded();
     let (keys, visual) = cx.add_window_view(|window, cx| {
         let root = cx.new(|cx| RootView::initial_state(tx, cx));
-        window.focus(&root.read(cx).focus_handle.clone(), cx);
+        crate::state::frame::focus::own_keys(&root.read(cx).focus_handle.clone(), window, cx);
         Keys {
             root,
             webview: false,
@@ -138,6 +138,25 @@ fn escape_closes_a_menu_while_a_page_has_the_keyboard(cx: &mut TestAppContext) {
     assert!(press("escape", cx), "the menu takes Escape from the page");
     root.read_with(cx, |root, _| assert_eq!(root.new_session_menu, None));
     assert!(!press("escape", cx), "without a menu Escape is the page's");
+}
+
+#[gpui::test]
+fn window_keys_work_while_the_focused_element_is_off_screen(cx: &mut TestAppContext) {
+    let _scope = crate::ui::focus_ring::test_scope::isolate(cx);
+    let (_, root, _rx, cx) = fixture(cx);
+    // Скрытая панель: её элемент держит фокус, но в кадре его нет.
+    let hidden = cx.update(|window, cx| {
+        let hidden = cx.focus_handle();
+        window.focus(&hidden, cx);
+        hidden
+    });
+    root.update(cx, |root, _| root.new_session_menu = Some((10., 10.)));
+    draw(cx);
+    assert!(press("escape", cx), "Escape reaches the root");
+    root.read_with(cx, |root, _| assert_eq!(root.new_session_menu, None));
+    cx.update(|window, _| assert!(hidden.is_focused(window), "the focus waits"));
+    assert!(press("tab", cx), "Tab reaches the root");
+    assert_eq!(focused_id().as_deref(), Some(FIRST));
 }
 
 #[gpui::test]
