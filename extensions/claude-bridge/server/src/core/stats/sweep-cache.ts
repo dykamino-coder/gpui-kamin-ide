@@ -2,7 +2,6 @@ export interface JsonlFileInfo {
   path: string
   isSubagent: boolean
   parentSessionId: string | null
-  skipCache?: boolean
 }
 
 interface Signature {
@@ -11,8 +10,11 @@ interface Signature {
   attributionVersion: string
 }
 
+/** What each transcript was when it was last found complete. Without an entry a
+ *  file costs several queries and a write turn, so every transcript has one: a
+ *  limit smaller than the history made each periodic check do that work again
+ *  for all the files beyond it. */
 const unchanged = new Map<string, Signature>()
-const LIMIT = 2048
 
 export const sweepCache = {
   get(path: string) {
@@ -23,21 +25,17 @@ export const sweepCache = {
     unchanged.delete(path)
   },
 
-  remember(info: JsonlFileInfo, entry: Signature) {
-    unchanged.delete(info.path)
-    if (info.skipCache) return
-    unchanged.set(info.path, entry)
-    if (unchanged.size > LIMIT) unchanged.delete(unchanged.keys().next().value!)
+  remember(path: string, entry: Signature) {
+    unchanged.set(path, entry)
   },
 
-  prioritize(stated: Array<{ info: JsonlFileInfo; mtimeMs: number }>) {
+  /** The transcripts in the order to read them. Those that are gone from the
+   *  disk leave the memory too. */
+  queue(stated: Array<{ info: JsonlFileInfo; mtimeMs: number }>): JsonlFileInfo[] {
     stated.sort((a, b) => Number(a.info.isSubagent) - Number(b.info.isSubagent) || b.mtimeMs - a.mtimeMs)
-    // Admitting the entire scan in order would evict every cached signature
-    // on the next pass as soon as the directory has one more file than fits.
-    return stated.map(({ info }, index) => {
-      info.skipCache = index >= LIMIT
-      if (info.skipCache) unchanged.delete(info.path)
-      return info
-    })
+    const files = stated.map(({ info }) => info)
+    const present = new Set(files.map(({ path }) => path))
+    for (const path of unchanged.keys()) if (!present.has(path)) unchanged.delete(path)
+    return files
   },
 }

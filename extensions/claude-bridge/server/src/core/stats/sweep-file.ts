@@ -11,7 +11,7 @@ import { debugLog, warnLog } from '../logging'
 import { readJsonlLines } from '../pty/jsonl-lines'
 import { getDb } from './database/lifecycle'
 import { scheduleRollupDrain } from './database/rollup'
-import { sessionTokenRevision } from './database/session-owners'
+import { ownerRevision } from './database/session-owners'
 import { withStatsWrite } from './database/write-lock'
 import { fillSessionModels } from './model-estimates'
 import { SessionOwnership } from './sweep-attribution'
@@ -50,12 +50,12 @@ async function readNew(info: JsonlFileInfo, maxBytes: number): Promise<SweepResu
   const { signature, size } = file
   const db = await getDb()
   const roster = await readSweepTokenRoster(db)
-  const attributionVersion = `${roster.version}:${sessionTokenRevision()}`
+  const sessionId = path.basename(info.path, '.jsonl')
+  const attributionVersion = `${roster.version}:${ownerRevision(sessionId)}`
   const cached = sweepCache.get(info.path)
   // However old a file is, only a change of it or of the owners needs a read.
   if (cached?.signature === signature && cached.attributionVersion === attributionVersion) return { inserted: 0 }
 
-  const sessionId = path.basename(info.path, '.jsonl')
   const { offset, state, atEnd } = await readCursor(db, file)
   const projection = new EngineCostProjection(state)
   const save = (upTo: number) => saveCursor(db, file, upTo, projection.state)
@@ -66,7 +66,7 @@ async function readNew(info: JsonlFileInfo, maxBytes: number): Promise<SweepResu
   const attribution = ownership.key(owner)
   // A periodic check must not run an update over every unchanged old session.
   if (cached?.signature !== signature || cached.attribution !== attribution) await ownership.apply(owner)
-  const remember = () => sweepCache.remember(info, { signature, attribution, attributionVersion })
+  const remember = () => sweepCache.remember(info.path, { signature, attribution, attributionVersion })
 
   if (offset >= size) {
     if (!atEnd) await withStatsWrite(() => save(size))
