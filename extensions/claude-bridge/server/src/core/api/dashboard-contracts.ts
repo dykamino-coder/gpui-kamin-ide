@@ -237,7 +237,7 @@ export const dashboardContracts: Contract[] = [
     s.ok.extend({ softDeleted: s.bool, fileRemoved: s.bool, removed: z.array(s.str) }),
     {
       query: z.object({ rmFile: z.enum(['0', '1']).optional() }),
-      description: 'Unlists the session, keeps its cost. rmFile=1 deletes the whole chat; 409 while it is open.',
+      description: 'Unlists a session, keeps its cost. rmFile=1 deletes the chat. 404: no such chat; 409: it is open.',
     },
   ),
   d(
