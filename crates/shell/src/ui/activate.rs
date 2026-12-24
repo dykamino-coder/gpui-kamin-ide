@@ -36,6 +36,12 @@ pub(crate) trait Activate: StatefulInteractiveElement + Sized {
 
 impl<E: StatefulInteractiveElement> Activate for E {}
 
+/// Опора меню кнопки: её середина, одна для мыши и клавиатуры.
+pub(crate) fn centre(region: &str) -> (f32, f32) {
+    crate::probe::registry::bounds_of(region)
+        .map_or((0., 0.), |[x, y, w, h]| (x + w / 2., y + h / 2.))
+}
+
 #[cfg(test)]
 mod tests;
 

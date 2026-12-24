@@ -2,6 +2,7 @@
 
 use crate::colors::{rgba, tint};
 use crate::probe::registry::probe_area;
+use crate::ui::activate::Activate;
 use crate::ui::icon::codicon;
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
@@ -131,7 +132,7 @@ pub(crate) fn contrib(it: &ContribItem, p: &Palette) -> AnyElement {
         el = el
             .cursor_pointer()
             .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
-            .on_mouse_down(gpui::MouseButton::Left, move |_, _, _| {
+            .on_press(move |_, _| {
                 let cmd = cmd.clone();
                 crate::host_link::send_rpc("kamin:command:execute", vec![serde_json::json!(cmd)]);
             });

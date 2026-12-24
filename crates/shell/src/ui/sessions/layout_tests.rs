@@ -131,3 +131,31 @@ fn projects_share_a_stable_trailing_column_with_or_without_scrollbar(cx: &mut Te
         }
     }
 }
+
+#[gpui::test]
+fn enter_and_space_open_the_focused_chat_row(cx: &mut TestAppContext) {
+    let _scope = crate::ui::focus_ring::test_scope::isolate(cx);
+    cx.update(crate::startup::configure);
+    let (tx, rx) = smol::channel::unbounded();
+    let (_, cx) = cx.add_window_view(|_, _| Projects {
+        width: 320.,
+        snapshot: snapshot(false),
+        scroll: gpui::ScrollHandle::new(),
+        tx,
+    });
+    draw(cx);
+    for _ in 0..8 {
+        if crate::ui::focus_ring::focused_id().as_deref() == Some("srow:plain") {
+            break;
+        }
+        cx.update(|window, cx| window.focus_next(cx));
+        draw(cx);
+    }
+    for key in ["enter", "space"] {
+        cx.simulate_keystrokes(key);
+        let opened = std::iter::from_fn(|| rx.try_recv().ok()).any(|event| {
+            matches!(event, crate::host_link::ShellEvent::ActivateSession(id) if id == "plain")
+        });
+        assert!(opened, "{key} opens the row that shows the ring");
+    }
+}

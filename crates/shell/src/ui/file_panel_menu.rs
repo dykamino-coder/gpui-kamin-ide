@@ -12,6 +12,7 @@ use smol::channel::Sender;
 use crate::colors::{rgba, tint};
 use crate::events::EdEvent;
 use crate::host_link::ShellEvent;
+use crate::ui::activate::{Activate, centre};
 use crate::ui::tool_picker_items::{CHECK, PICKER_W};
 
 /// Probe region of the "⋯" button: the menu anchors to its rect.
@@ -48,17 +49,14 @@ pub(crate) fn file_panel_dots(open: bool, tx: &Sender<ShellEvent>, p: &Palette) 
         .tooltip(crate::ui::tooltip::tooltip("Panel options"))
         .when(open, |d| d.bg(hover_bg).text_color(fg))
         .hover(move |s| s.bg(hover_bg).text_color(fg))
-        .on_mouse_down(
-            gpui::MouseButton::Left,
-            move |e: &gpui::MouseDownEvent, _, cx| {
-                cx.stop_propagation();
-                let _ = tx.try_send(if open {
-                    ShellEvent::CloseToolPicker
-                } else {
-                    ShellEvent::OpenFilePanelMenu(f32::from(e.position.x), f32::from(e.position.y))
-                });
-            },
-        )
+        .on_press(move |_, _| {
+            let (x, y) = centre(ANCHOR);
+            let _ = tx.try_send(if open {
+                ShellEvent::CloseToolPicker
+            } else {
+                ShellEvent::OpenFilePanelMenu(x, y)
+            });
+        })
         .child(crate::ui::icon::codicon(DOTS, 16.0));
     crate::ui::focus_ring::focusable(btn, "file-panel-dots", m::RADIUS_MD, rgba(p.accent_primary))
         .into_any_element()

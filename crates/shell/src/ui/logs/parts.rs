@@ -1,6 +1,7 @@
 //! Части панели логов: поле фильтра, кнопки, отбор строк.
 
 use crate::colors::rgba;
+use crate::ui::activate::Activate;
 use crate::ui::icon::codicon;
 use gpui::prelude::*;
 use gpui::{AnyElement, Entity, div, px};
@@ -67,7 +68,7 @@ pub fn tool_btn(
         b = b
             .cursor_pointer()
             .hover(move |s| s.bg(hb).text_color(rgba(p.text_primary)))
-            .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| on_click(cx));
+            .on_press(move |_, cx| on_click(cx));
     } else {
         // `.toolBtn[disabled] { opacity: .4; cursor: not-allowed }`
         // (`LogsPanel.module.css:97`) — курсор был обычной стрелкой

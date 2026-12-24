@@ -86,6 +86,7 @@ pub fn configure(cx: &mut gpui::App) {
         ),
         gpui::KeyBinding::new("ctrl-t", actions::ToggleWorkspaceSymbols, shell_keys),
         gpui::KeyBinding::new("escape", actions::CloseOverlay, shell_keys),
+        gpui::KeyBinding::new("escape", actions::CloseOverlay, Some("Overlay")),
         // Enter обрабатывается ЗДЕСЬ, в главном окне: обработчики
         // оверлеев висят на элементах overlay-слоя и не получают
         // клавиатуру — фокус инпута живёт в main.

@@ -2,6 +2,7 @@
 
 use crate::colors::{parse_hex, rgba};
 use crate::host_link::ShellEvent;
+use crate::ui::activate::{Activate, centre};
 use crate::ui::popover::placement::{Side, fit};
 use crate::ui::session_tabs::Tx;
 use gpui::prelude::*;
@@ -171,12 +172,11 @@ pub fn overflow_button(
         .text_color(rgba(p.text_secondary))
         .cursor_pointer()
         .hover(move |s| s.bg(hover_bg).text_color(rgba(p.text_primary)))
-        .on_mouse_down(
-            gpui::MouseButton::Left,
-            move |e: &gpui::MouseDownEvent, _, _| {
-                on_toggle(f32::from(e.position.x), f32::from(e.position.y))
-            },
-        )
+        .on_press(move |_, _| {
+            let (x, y) = centre("tabs-overflow");
+            on_toggle(x, y)
+        })
+        .child(crate::probe::registry::probe_area("tabs-overflow"))
         .child(format!("{}", hidden.len()))
         .child(
             div()

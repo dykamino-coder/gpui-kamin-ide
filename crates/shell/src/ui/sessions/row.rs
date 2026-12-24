@@ -3,6 +3,7 @@
 use crate::colors::tint;
 use crate::colors::{parse_hex, rgba};
 use crate::host_link::{HoverPillSource, ShellEvent};
+use crate::ui::activate::Activate;
 use crate::ui::sessions::actions::label_deduction;
 use crate::ui::sessions::actions::menu_data;
 use crate::ui::sessions::pill::{anchor_probe, pin_btn};
@@ -138,6 +139,12 @@ pub(crate) fn session_row(
     // переключает; двойной клик открывает переименование
     // (`SessionItem.tsx:95-96`)
     let row = row
+        .on_keyboard_activate({
+            let (tx, id) = (tx.clone(), id.clone());
+            move |_, _| {
+                let _ = tx.try_send(ShellEvent::ActivateSession(id.clone()));
+            }
+        })
         .on_mouse_up(gpui::MouseButton::Left, {
             let tx = tx.clone();
             move |ev: &gpui::MouseUpEvent, _, _| {

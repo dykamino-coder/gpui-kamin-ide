@@ -54,6 +54,16 @@ impl RootView {
         self.popovers.dismissed_slot = None;
     }
 
+    /// Контекст клавиш окна: открытому меню Escape принадлежит, даже если фокус
+    /// остался у страницы.
+    pub(crate) fn keys_go_to(&self) -> &'static str {
+        if open_overlays(self).is_empty() {
+            "Root"
+        } else {
+            "Root Overlay"
+        }
+    }
+
     /// Открывать ли меню по его кнопке: нажатие на ней уже закрыло меню само.
     pub(crate) fn toggles_open(&self, name: &str) -> bool {
         !self.popovers.dismissed.contains(&name) && !open_overlays(self).contains(&name)
