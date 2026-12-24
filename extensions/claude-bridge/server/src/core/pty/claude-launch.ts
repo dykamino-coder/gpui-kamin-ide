@@ -83,7 +83,7 @@ export const claudeDriver: EngineDriver = {
     new: 'clear',
     compact: 'compact',
   },
-  terminalCommandPromptFallback: ['resume', 'clear'],
+  terminalCommandPromptFallback: ['resume', 'clear', 'compact'],
   terminalCommandRequiresArgument: ['resume'],
   informationCommands: {
     help: { opensPanel: true, source: 'session-menu' },
