@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { BrowserWindow } from '@kaminide/host-compat'
 
 const profile = vi.hoisted(() => ({ root: '' }))
+vi.mock('vscode', () => ({}))
 vi.mock('../bridge-state', () => ({ bridgeStatePath: (file: string) => path.join(profile.root, 'state', file) }))
 vi.mock('./oauth-store', () => ({ migrateLegacyStore: () => 0, deleteTokens: vi.fn(), loadTokens: () => null }))
 vi.mock('../hooks/emit-bridge-event', () => ({ emitBridgeHookEvent: vi.fn() }))
