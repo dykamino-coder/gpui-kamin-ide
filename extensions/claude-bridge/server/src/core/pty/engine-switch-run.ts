@@ -22,7 +22,7 @@ import { activeSegment, type ConversationManifest } from '../conversation/manife
 import { withWorkspaceAttachments } from './conversation-media'
 import { nativeStoreFree } from './conversation-sync'
 import { engineDriver } from './engine-drivers'
-import { handOverChat, keepPendingDelivery } from './engine-switch-finish'
+import { handOverChat } from './engine-switch-finish'
 import { switchedEffort } from './engine-switch-launch'
 import { SwitchTarget } from './engine-switch-target'
 import type { holdConversationIdentity } from './session-conversation-identity'
@@ -76,7 +76,6 @@ const EXITED = 'The target engine exited before accepting the conversation. The 
 
 export async function runEngineSwitch(step: EngineSwitchStep): Promise<EngineSwitchResult> {
   const { old, known, fromEngine, target: chosen, ws, userName, tokenId, t0 } = step
-  const sessionId = old.id
   const driver = withWorkspaceAttachments(engineDriver(chosen.engine), old)
   const { continuation } = driver
   const plan = await planSwitch({
@@ -197,7 +196,7 @@ export async function runEngineSwitch(step: EngineSwitchStep): Promise<EngineSwi
       publication?.finish(false)
       return target.discard(err)
     }
-    engineNotice = await keepPendingDelivery(sessionId, target, plan, err)
+    engineNotice = await target.keepPending(err)
     publication?.finish(true)
   }
   const { session, committed } = target

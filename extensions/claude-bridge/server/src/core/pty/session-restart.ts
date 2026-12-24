@@ -1,10 +1,11 @@
 // Restarting a session on the same engine with another model or effort.
 import type { WebSocket as WS } from 'ws'
 import type { PtySession } from '../types/pty'
-import { debugLog } from '../logging'
+import { debugLog, warnLog } from '../logging'
 import { activeSegment, loadManifest, saveManifest } from '../conversation/manifest'
 import { engineOrLegacy } from '../engine/engines'
 import { sessionClosing } from '../hooks/session-end'
+import { registeredTimers } from '../utils/registered-timers'
 import { forgetEffortChange } from './effort-note'
 import { rememberEffortSelection } from './effort-selection'
 import { EngineResumeUnsupportedError } from './engine-driver'
@@ -20,10 +21,22 @@ import { retireSessionQueues, type RetiredSubmissions } from './session-exit-que
 import { closeTerminalQueue } from './session-io'
 import { rejectPendingForSession } from './session-mcp-call'
 import { sessions } from './session-registry'
-import { startOrRestore, type RestartSettings } from './session-restore'
+import { RestartFailedError } from './session-restart-error'
 import { finishRetiredSessionHooks } from './session-retire'
 import { killPtyAndWait } from './session-stop'
 import { destroySession } from './session-teardown'
+
+const { setTimeout } = registeredTimers('core.pty.session-restart')
+const RESTORE_ATTEMPTS = 3
+const RESTORE_RETRY_MS = 250
+
+/** The model and effort a restart launches with (an engine driver's
+ *  `changeSettings` outcome); null: the engine's own default. */
+export interface RestartSettings {
+  model: string | null
+  effort: string | null
+  reason?: 'model' | 'effort'
+}
 
 const retiredSubmissions = new WeakMap<PtySession, RetiredSubmissions>()
 
@@ -65,16 +78,12 @@ export async function restartWithSettings(
   session.isRestarting = true
   destroySession(sessionId, settings.model !== session.model ? 'model_restart' : 'effort_restart')
   await sessionClosing(session).done
+  const { permissionMode, claudePermissionMode, claudeBypassBeforePlan } = session.launchConfig ?? {}
   const start = (chosen: RestartSettings) =>
     createSession(ws, userName, tokenId, {
       ...engineSwitchLaunchContext(session.launchConfig),
-      ...(session.launchConfig?.permissionMode ? { permissionMode: session.launchConfig.permissionMode } : {}),
-      ...(session.launchConfig?.claudePermissionMode
-        ? {
-            claudePermissionMode: session.launchConfig.claudePermissionMode,
-            claudeBypassBeforePlan: session.launchConfig.claudeBypassBeforePlan,
-          }
-        : {}),
+      ...(permissionMode ? { permissionMode } : {}),
+      ...(claudePermissionMode ? { claudePermissionMode, claudeBypassBeforePlan } : {}),
       engine: session.engine,
       cwd: session.cwd,
       cols: 120,
@@ -87,30 +96,6 @@ export async function restartWithSettings(
       carryRegistrations: carried,
     })
   return startOrRestore(start, settings, { model: session.model ?? null, effort: session.effort ?? null })
-}
-
-/** Restart a session with a new effort level, resuming its conversation. */
-export async function restartWithEffort(
-  sessionId: string,
-  effort: string,
-  ws: WS,
-  userName: string,
-  tokenId: string,
-): Promise<PtySession> {
-  const model = sessions.get(sessionId)?.model ?? null
-  return restartResumed(sessionId, { model, effort, reason: 'effort' }, ws, userName, tokenId)
-}
-
-/** Restart a session with a new model, resuming its conversation. */
-export async function restartWithModel(
-  sessionId: string,
-  model: string,
-  ws: WS,
-  userName: string,
-  tokenId: string,
-): Promise<PtySession> {
-  const effort = sessions.get(sessionId)?.effort ?? null
-  return restartResumed(sessionId, { model, effort, reason: 'model' }, ws, userName, tokenId)
 }
 
 /**
@@ -126,16 +111,13 @@ async function restartResumed(
 ): Promise<PtySession> {
   const session = sessions.get(sessionId)
   if (!session) throw new Error('Session not found')
-  if (!session.cliConversationId) throw new Error('No conversationId — cannot resume')
   if (engineDriver(engineOrLegacy(session.engine)).resume === 'unsupported')
     throw new EngineResumeUnsupportedError(engineOrLegacy(session.engine))
 
   const conversationId = session.cliConversationId
-  const cwd = session.cwd
-  const oldSettingsDir = session.settingsDir
+  if (!conversationId) throw new Error('No conversationId — cannot resume')
   const { model, effort } = settings
   const modelChanged = !!model && model !== session.model
-
   debugLog('Restarting session with new settings', { sessionId, model, effort, conversationId })
   // Later respawns would otherwise fall back to the older transcript level or model (a wake, a server restart).
   if (effort && effort !== session.effort) rememberEffortSelection(conversationId, effort)
@@ -203,13 +185,13 @@ async function restartResumed(
     createSession(ws, userName, tokenId, {
       ...session.launchConfig,
       engine: session.engine,
-      cwd,
+      cwd: session.cwd,
       cols: 120,
       rows: 40,
       resumeConversationId: conversationId,
       model: chosen.model || undefined,
       effort: chosen.effort || undefined,
-      reuseSettingsDir: oldSettingsDir,
+      reuseSettingsDir: session.settingsDir,
       // A session an engine switch opened carries that switch's one-shot launch
       // (a transcript attached only by the switch commit, the segment it started):
       // a restart has no commit, so without this its transcript never reached the
@@ -236,4 +218,33 @@ async function restartResumed(
     }
   }
   return startOrRestore(start, settings, previous, undo)
+}
+
+/** Start with the new settings, or with the previous ones when that fails. */
+async function startOrRestore(
+  start: (settings: RestartSettings) => Promise<PtySession>,
+  settings: RestartSettings,
+  previous: RestartSettings,
+  undo: () => void = () => {},
+): Promise<PtySession> {
+  try {
+    return await start(settings)
+  } catch (error) {
+    undo()
+    // The old CLI is already gone (one writer per transcript): the chat must
+    // not stay without one. The last working settings are retried, spaced out,
+    // before the failure is reported with no live session.
+    let restored: PtySession | null = null
+    for (let attempt = 0; attempt < RESTORE_ATTEMPTS && !restored; attempt++) {
+      if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, RESTORE_RETRY_MS * attempt))
+      restored = await start(previous).catch((restoreError: unknown) => {
+        warnLog('Restart: restoring the previous settings failed', {
+          attempt: attempt + 1,
+          error: restoreError instanceof Error ? restoreError.message : String(restoreError),
+        })
+        return null
+      })
+    }
+    throw new RestartFailedError(error instanceof Error ? error.message : String(error), restored)
+  }
 }

@@ -4,6 +4,7 @@
 import type { WebSocket as WS } from 'ws'
 import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import type { PtySession, SessionConfig } from '../types/pty'
+import { warnLog } from '../logging'
 import {
   type commitSwitch,
   deliverOpened,
@@ -135,6 +136,35 @@ export class SwitchTarget {
     committed.segments[committed.active] = plan.segment
     publishHistoryBoundary(plan)
     saveManifest(committed)
+  }
+
+  /** The last delivery failed after the conversation moved here. The target
+   *  owns its durable segment: the rest stays pending, and the notice says so;
+   *  it is never replaced with a hidden user turn. */
+  async keepPending(failure: unknown): Promise<string> {
+    const { old, plan } = this.options
+    const sessionId = old.id
+    let notice = `Native continuation is pending; sending is paused: ${String(failure)}`
+    warnLog('Engine switch: final native delivery pending', { sessionId, error: String(failure) })
+    const { committed } = this
+    if (plan && committed) {
+      plan.segment.nativeDelivery ??= { from: plan.segment.syncedTo ?? 0 }
+      try {
+        committed.segments[committed.active] = plan.segment
+        saveManifest(committed)
+      } catch (error) {
+        warnLog('Engine switch: pending delivery could not be persisted', { sessionId, error: String(error) })
+      }
+    }
+    if (!this.registered) {
+      try {
+        await this.reopen()
+      } catch (error) {
+        this.session.state = 'exited'
+        notice += ` Reopening the native session failed: ${String(error)}`
+      }
+    }
+    return notice
   }
 }
 

@@ -5,10 +5,10 @@ import type { PtySession } from '../types/pty'
 import { warnLog } from '../logging'
 import { lifecycleLog } from '../logging/lifecycle'
 import { type commitSwitch, unifiedLogPath } from '../conversation/conversation'
-import { saveManifest, type ConversationManifest } from '../conversation/manifest'
+import type { ConversationManifest } from '../conversation/manifest'
 import { recordCompactLink } from './compact-links'
 import { noteRetiring } from './conversation-sync'
-import type { SwitchPlan, SwitchTarget } from './engine-switch-target'
+import type { SwitchPlan } from './engine-switch-target'
 import { closeToolNotificationStream } from './mcp-tool-notify'
 import { conversationIdentityStamp } from './session-conversation-identity'
 import { retireSessionQueues, type RetiredSubmissions } from './session-exit-queue'
@@ -87,34 +87,4 @@ export function handOverChat(step: Handover): { carried: RetiredSubmissions; his
   noteRetiring(old.settingsDir, stopped)
   void stopped.catch((err) => warnLog('Switched-away engine did not stop cleanly', { sessionId, error: String(err) }))
   return { carried, historyKept: !!kept }
-}
-
-/** The target owns its durable segment: never replace a failed final append with a hidden user turn. */
-export async function keepPendingDelivery(
-  sessionId: string,
-  target: SwitchTarget,
-  plan: SwitchPlan,
-  failure: unknown,
-): Promise<string> {
-  let notice = `Native continuation is pending; sending is paused: ${String(failure)}`
-  warnLog('Engine switch: final native delivery pending', { sessionId, error: String(failure) })
-  const { committed } = target
-  if (plan && committed) {
-    plan.segment.nativeDelivery ??= { from: plan.segment.syncedTo ?? 0 }
-    try {
-      committed.segments[committed.active] = plan.segment
-      saveManifest(committed)
-    } catch (error) {
-      warnLog('Engine switch: pending delivery could not be persisted', { sessionId, error: String(error) })
-    }
-  }
-  if (!target.registered) {
-    try {
-      await target.reopen()
-    } catch (error) {
-      target.session.state = 'exited'
-      notice += ` Reopening the native session failed: ${String(error)}`
-    }
-  }
-  return notice
 }
