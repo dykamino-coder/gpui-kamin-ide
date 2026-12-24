@@ -242,7 +242,8 @@ impl RootView {
             | ShellEvent::MoveToolTo { .. }
             | ShellEvent::UnpinTool { .. }
             | ShellEvent::Ed(EdEvent::TabPress { .. })
-            | ShellEvent::ToolPress { .. } => self.apply_misc(event, cx),
+            | ShellEvent::ToolPress { .. }
+            | ShellEvent::ShowTool { .. } => self.apply_misc(event, cx),
         }
         needs_frame
     }

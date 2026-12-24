@@ -5,6 +5,7 @@ use gpui::prelude::*;
 use gpui::{AnyElement, Context, Window, div, px};
 use kamin_theme::Palette;
 
+use crate::host_link::ShellEvent;
 use crate::root::RootView;
 use crate::ui::sessions_list::sessions_sidebar;
 
@@ -39,6 +40,28 @@ impl RootView {
         // Радиальный фон тоже зависит от акцентов палитры — без перепечки
         // после смены темы висели эллипсы прежней (пеклись только в init).
         self.radial_bg = crate::ui::radial_bg::RadialBg::bake(self.theme.palette());
+    }
+
+    /// Показать тул слота, как клик по его плитке.
+    pub(crate) fn show_tool(&mut self, slot: crate::activity::PanelSlot, id: &str) {
+        // У сайдбара тело читает `sidebar_activity`, и выход из Customize
+        // делает `ActivityClicked` — одного `set_active` мало (плитка
+        // переставала переключать сайдбар).
+        if slot == crate::activity::PanelSlot::Sidebar {
+            let id = crate::activity::static_id(id);
+            let _ = self.tx.try_send(ShellEvent::ActivityClicked(id));
+        } else {
+            // A rail stays on screen while its panel is hidden; choosing a
+            // tool there shows the panel with it.
+            let patch = crate::layout_visibility::activate_from_rail(
+                &mut self.activity,
+                &mut self.layout,
+                slot,
+                id,
+            );
+            self.persist_layout_patch(patch);
+        }
+        self.save_activity();
     }
 
     pub(crate) fn tool_body(

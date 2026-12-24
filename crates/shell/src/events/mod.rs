@@ -99,6 +99,8 @@ pub enum ShellEvent {
     SetThemeChoice(&'static str),
     /// Нажатие на плитку тула (начало возможного dnd): (слот, id, x, y).
     ToolPress(crate::activity::PanelSlot, String, f32, f32),
+    /// Показать тул слота: клик по плитке или вкладке, Enter и пробел на ней.
+    ShowTool(crate::activity::PanelSlot, String),
     /// Зажатая ЛКМ над табом тула (слот, индекс) — цель вставки reorder.
     ToolDragOverTab(crate::activity::PanelSlot, usize),
     /// Layout-пресеты: сохранить текущий (имя из prompt-модалки идёт через
