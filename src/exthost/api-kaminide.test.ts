@@ -11,7 +11,7 @@ const sessions = {} as SessionsApi
 function api(extensionId = "pub.ext") {
   const show = vi.fn<ShowMessageHook>().mockResolvedValue("Open")
   const close = vi.fn<CloseMessagesHook>()
-  return { show, close, k: createKaminideApi(sessions, show, close, extensionId, async () => ["C:\\a.txt"]) }
+  return { show, close, k: createKaminideApi(sessions, show, close, extensionId, () => Promise.resolve(["C:\\a.txt"])) }
 }
 
 describe("kaminide.window.showTransientMessage", () => {
