@@ -1,6 +1,5 @@
 //! Мышь окна: драг сплиттеров, плиток и чипов.
 
-use crate::host_link::ShellEvent;
 use crate::state::drag::move_item;
 use crate::state::model::RootView;
 use gpui::{Context, MouseMoveEvent, MouseUpEvent, Window};
@@ -152,24 +151,7 @@ impl RootView {
                     } else {
                         // Клик без драга = активация плитки
                         // (`activity-dnd.ts:88-100` → `activateActivity`).
-                        // ВАЖНО: у сайдбара тело читает `sidebar_activity`
-                        // и выход из Customize делает `ActivityClicked` —
-                        // одного `set_active` мало (плитка переставала
-                        // переключать сайдбар).
-                        if td.src == crate::activity::PanelSlot::Sidebar {
-                            let id = crate::activity::static_id(&td.id);
-                            let _ = this.tx.try_send(ShellEvent::ActivityClicked(id));
-                        } else {
-                            // A rail stays on screen while its panel is hidden;
-                            // clicking a tool there shows the panel with it.
-                            let patch = crate::layout_visibility::activate_from_rail(
-                                &mut this.activity,
-                                &mut this.layout,
-                                td.src,
-                                &td.id,
-                            );
-                            this.persist_layout_patch(patch);
-                        }
+                        this.show_tool(td.src, &td.id);
                     }
                     this.save_activity();
                 }

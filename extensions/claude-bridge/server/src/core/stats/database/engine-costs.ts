@@ -99,7 +99,7 @@ export async function reportedCosts(
   return raw.map((r) => ({ key: String(r.k), engine: String(r.engine), usd: n(r.usd), estimated: Boolean(r.est) }))
 }
 
-export interface KeyedSpendRow extends SpendRow {
+export interface KeyedSpendRow extends Required<SpendRow> {
   key: string
   /** The engine reported its own cost for this row's session. */
   reported: boolean
@@ -112,13 +112,14 @@ const TOKENS = `SUM(input_tokens) AS input_tokens, SUM(output_tokens) AS output_
 const ESTIMATED = `SUM(CASE WHEN r.model_estimated
   THEN ${context} + COALESCE(r.output_tokens,0) ELSE 0 END) AS estimated_tokens`
 
-function spendRows(raw: Record<string, unknown>[]): KeyedSpendRow[] {
+export function spendRows(raw: Record<string, unknown>[]): KeyedSpendRow[] {
   return raw.map((r) => ({
     key: String(r.k),
     model: String(r.model),
     engine: String(r.engine),
     long_prompt: Boolean(r.long_prompt),
     long_context: Boolean(r.long_context),
+    fast: Boolean(r.fast),
     reported: Boolean(r.reported),
     input_tokens: n(r.input_tokens),
     output_tokens: n(r.output_tokens),
@@ -136,7 +137,7 @@ export async function reportedSessionRows(db: DuckDBConnection, engine: EngineFi
     db,
     `SELECT st.user_name AS k, COALESCE(r.model, '') AS model, r.engine,
        (${context} > 100000) AS long_prompt,
-       (${context} > ${OPENAI_LONG_CONTEXT_TOKENS}) AS long_context,
+       (${context} > ${OPENAI_LONG_CONTEXT_TOKENS}) AS long_context, r.fast,
        TRUE AS reported, ${TOKENS}, ${ESTIMATED}
      FROM jsonl_accounting_events r JOIN ${coveredUsage} p ON p.usage_uuid = r.uuid
      JOIN session_tokens st ON st.session_id = ${usageOwner('r')}
@@ -152,7 +153,7 @@ export async function reportedSessionRows(db: DuckDBConnection, engine: EngineFi
 export async function agentSpendRows(db: DuckDBConnection, chats: readonly string[]): Promise<KeyedSpendRow[]> {
   const raw = await rows(
     db,
-    `SELECT r.session_key AS k, COALESCE(r.model, '') AS model, r.engine, r.long_prompt, r.long_context,
+    `SELECT r.session_key AS k, COALESCE(r.model, '') AS model, r.engine, r.long_prompt, r.long_context, r.fast,
        FALSE AS reported, ${TOKENS}, SUM(estimated_tokens) AS estimated_tokens
      FROM stats_rollup r
      WHERE r.session_id != r.session_key AND COALESCE(r.u, '') != '' AND r.session_key IN (${chats.map(() => '?').join(', ')})
@@ -173,7 +174,7 @@ export async function hourlySpendRows(
   const raw = await rows(
     db,
     `SELECT strftime(time_bucket(INTERVAL '15 minutes', r.bucket), '%Y-%m-%dT%H:%M') AS k, COALESCE(r.model, '') AS model, r.engine,
-       r.long_prompt, r.long_context, FALSE AS reported, ${TOKENS}, SUM(estimated_tokens) AS estimated_tokens
+       r.long_prompt, r.long_context, r.fast, FALSE AS reported, ${TOKENS}, SUM(estimated_tokens) AS estimated_tokens
      FROM ${rollupSource(engine)} r
      WHERE COALESCE(r.u, '') != '' AND r.bucket >= ?::TIMESTAMP
        AND (?::TEXT IS NULL OR r.bucket < ?::TIMESTAMP)
@@ -182,7 +183,7 @@ export async function hourlySpendRows(
      SELECT strftime(time_bucket(INTERVAL '15 minutes', r.timestamp::TIMESTAMP), '%Y-%m-%dT%H:%M') AS k,
        COALESCE(r.model, '') AS model, r.engine,
        (${context} > 100000) AS long_prompt,
-       (${context} > ${OPENAI_LONG_CONTEXT_TOKENS}) AS long_context,
+       (${context} > ${OPENAI_LONG_CONTEXT_TOKENS}) AS long_context, r.fast,
        FALSE AS reported, ${[TOKENS, ESTIMATED].join(', ').replaceAll('SUM(', '-SUM(')}
      FROM jsonl_accounting_events r JOIN ${coveredUsage} p ON p.usage_uuid = r.uuid
      JOIN session_tokens st ON st.session_id = ${usageOwner('r')}

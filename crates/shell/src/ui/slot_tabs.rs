@@ -3,6 +3,8 @@
 use crate::activity::{PanelSlot, lookup_any};
 use crate::colors::{rgba, tint};
 use crate::host_link::ShellEvent;
+use crate::ui::activate::{Activate, centre};
+use crate::ui::focus_ring::FocusRing;
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
 use kamin_metrics as m;
@@ -60,6 +62,12 @@ pub(crate) fn tab(
         // `.tabActive:hover` держит accent 16%
         .when(!active, |t| {
             t.hover(move |s| s.bg(hover_bg).text_color(rgba(p.text_primary)))
+        })
+        .on_keyboard_activate({
+            let (tx, id) = (tx.clone(), id.to_string());
+            move |_, _| {
+                let _ = tx.try_send(ShellEvent::ShowTool(slot, id.clone()));
+            }
         })
         .on_mouse_down(
             gpui::MouseButton::Left,
@@ -143,7 +151,12 @@ pub(crate) fn tab(
     if drag_dim {
         t = t.opacity(0.3);
     }
-    t.into_any_element()
+    t.focus_ring(
+        &format!("st:{}:{id}", slot.as_str()),
+        m::RADIUS_SM,
+        rgba(p.accent_primary),
+    )
+    .into_any_element()
 }
 /// `.dropPlaceholder` стрипа: 36×24, r-sm, 1px dashed accent 70%, фон 14%.
 pub(crate) fn drop_placeholder(p: &Palette) -> AnyElement {
@@ -181,6 +194,13 @@ pub(crate) fn dots(slot: PanelSlot, up: bool, tx: &Sender<ShellEvent>, p: &Palet
         .group("strip-dots-group")
         .hover(move |s| s.bg(hover_bg).text_color(rgba(p.text_primary)))
         .tooltip(crate::ui::tooltip::tooltip("Add or remove items"))
+        .on_keyboard_activate({
+            let tx = tx.clone();
+            move |_, _| {
+                let (x, y) = centre(crate::ui::tool_picker::picker_anchor_id(slot));
+                let _ = tx.try_send(ShellEvent::OpenToolPicker(slot, x, y, up));
+            }
+        })
         .on_mouse_down(
             gpui::MouseButton::Left,
             move |e: &gpui::MouseDownEvent, _, cx| {
@@ -200,6 +220,11 @@ pub(crate) fn dots(slot: PanelSlot, up: bool, tx: &Sender<ShellEvent>, p: &Palet
                     let tp = rgba(p.text_primary);
                     move |st| st.text_color(tp)
                 }),
+        )
+        .focus_ring(
+            &format!("dots:{}", slot.as_str()),
+            m::RADIUS_SM,
+            rgba(p.accent_primary),
         )
         .into_any_element()
 }

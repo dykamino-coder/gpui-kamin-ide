@@ -16,18 +16,21 @@ export const SWEEP_BATCH_ROWS = 500
 const holes = (count: number): string => Array.from({ length: count }, () => '?').join(', ')
 
 // A row already there is rewritten only when it gains data: the 1h share of a
-// cache write, or the engine of a codex line read before engines were recorded.
-// Claude rows keep NULL (= claude), so reading them again writes nothing.
+// cache write, the fast mode, or the engine of a codex line read before engines
+// were recorded. Claude rows keep NULL (= claude, standard speed), so reading
+// them again writes nothing.
 const insertEventsSql = (rows: number): string => `
   INSERT INTO jsonl_events
     (uuid, session_id, timestamp, type, model, input_tokens, output_tokens,
-     cache_read_tokens, cache_write_tokens, tool_name, message_id, cache_write_1h_tokens, engine)
-  VALUES ${Array.from({ length: rows }, () => `(${holes(13)})`).join(', ')}
+     cache_read_tokens, cache_write_tokens, tool_name, message_id, cache_write_1h_tokens, engine, fast)
+  VALUES ${Array.from({ length: rows }, () => `(${holes(14)})`).join(', ')}
   ON CONFLICT (uuid) DO UPDATE SET
     cache_write_1h_tokens = GREATEST(jsonl_events.cache_write_1h_tokens, excluded.cache_write_1h_tokens),
     engine = COALESCE(jsonl_events.engine, excluded.engine),
+    fast = COALESCE(jsonl_events.fast, excluded.fast),
     type = excluded.type
   WHERE excluded.cache_write_1h_tokens > jsonl_events.cache_write_1h_tokens
+    OR (jsonl_events.fast IS NULL AND excluded.fast)
     OR (jsonl_events.engine IS NULL AND excluded.engine = 'codex')
     OR jsonl_events.type IS DISTINCT FROM excluded.type
 `

@@ -16,11 +16,14 @@ interface SessionOwner {
 // Publish this small snapshot only after the owning transaction commits;
 // opening/reopening the database reloads it from the durable owner table.
 let owners = new Map<string, SessionOwner>()
-let tokenRevision = 0
+let loads = 0
+/** How often the row of a session was written since the owners were loaded. */
+const writes = new Map<string, number>()
 
-/** Invalidate transcript attribution only after committed ownership changes. */
-export function sessionTokenRevision(): number {
-  return tokenRevision
+/** Changes after a committed write of this session's owner, and of no other:
+ *  a new chat must not make the sweeper check every transcript again. */
+export function ownerRevision(sessionId: string): string {
+  return `${loads}.${writes.get(sessionId) ?? 0}`
 }
 
 export function readSessionOwners(): readonly SessionOwner[] {
@@ -57,7 +60,8 @@ export async function initSessionOwners(db: DuckDBConnection): Promise<void> {
       r,
     ]),
   )
-  tokenRevision++
+  loads++
+  writes.clear()
 }
 
 interface Owner {
@@ -133,7 +137,7 @@ export async function writeSessionToken(
         )
       }
     })
-    tokenRevision++
+    writes.set(sessionId, (writes.get(sessionId) ?? 0) + 1)
     if (changedOwners.size) scheduleRollupDrain()
     for (const user of changedOwners) owners.delete(user)
     for (const row of committedRows) owners.set(row.user_name, row)

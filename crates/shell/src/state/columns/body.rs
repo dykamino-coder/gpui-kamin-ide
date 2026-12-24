@@ -92,17 +92,6 @@ impl RootView {
                     move || {
                         let _ = tx_gear.try_send(ShellEvent::Cz(CzEvent::ToggleCustomize));
                     },
-                    {
-                        let tx = self.tx.clone();
-                        move |x, y| {
-                            let _ = tx.try_send(ShellEvent::OpenToolPicker(
-                                crate::activity::PanelSlot::Sidebar,
-                                x,
-                                y,
-                                false,
-                            ));
-                        }
-                    },
                 )
             })
             // `AppLayout.tsx:31`: `sidebarShown = sidebarVisible ||

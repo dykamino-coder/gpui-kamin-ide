@@ -408,7 +408,7 @@ it('prices long service usage with the same tariff flags in every cost projectio
   await rollup.drainRollup(async () => db)
   const { userCostRows } = await import('./stats-queries')
   const { hourlySpendRows } = await import('./engine-costs')
-  expect((await userCostRows(db)).find((r) => r.user_name === id)).toMatchObject({
+  expect((await userCostRows(db)).find((r) => r.key === id)).toMatchObject({
     long_prompt: true,
     long_context: true,
     input_tokens: 300_000,
