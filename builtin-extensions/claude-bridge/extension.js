@@ -61682,13 +61682,23 @@ function keepUnreadable(file) {
 }
 
 // ../packages/host/main/tabs-state-store.ts
+var OTHER_TOKENS = 8;
 function hashToken(token) {
   return import_crypto5.default.createHash("sha256").update(token).digest("hex").slice(0, 8);
 }
 function saveTabsState(tabs, token) {
   if (!token) return;
-  const payload = { version: 1, tokenHash: hashToken(token), tabs };
-  writeFileDurably(bridgeStatePath("tabs-state.json"), JSON.stringify(payload, null, 2));
+  const file = bridgeStatePath("tabs-state.json");
+  const own = hashToken(token);
+  let others = [];
+  try {
+    const saved = readJsonFile(file);
+    if (saved?.version === 1 && Array.isArray(saved.tabs))
+      others = [saved, ...Array.isArray(saved.others) ? saved.others : []].filter((list) => list.tokenHash !== own).slice(0, OTHER_TOKENS).map(({ tokenHash: tokenHash2, tabs: tabs2 }) => ({ tokenHash: tokenHash2, tabs: tabs2 }));
+  } catch {
+  }
+  const payload = { version: 1, tokenHash: own, tabs, ...others.length && { others } };
+  writeFileDurably(file, JSON.stringify(payload, null, 2));
 }
 function loadTabsState(token) {
   if (!token) return null;
@@ -61704,8 +61714,9 @@ function loadTabsState(token) {
     console.warn(`[bridge] Saved tabs could not be read${kept2 ? `; kept as ${kept2}` : ""}:`, error instanceof Error ? error.message : error);
     throw error;
   }
-  if (!parsed || parsed.version !== 1 || parsed.tokenHash !== hashToken(token)) return null;
-  return parsed.tabs;
+  if (!parsed || parsed.version !== 1) return null;
+  const own = hashToken(token);
+  return parsed.tokenHash === own ? parsed.tabs : parsed.others?.find((list) => list.tokenHash === own)?.tabs ?? null;
 }
 
 // ../packages/host/main/ipc/console.ts
