@@ -49,13 +49,11 @@ import { HistoryLoadState } from './HistoryLoadState'
 import { clearTabLoad, failTabLoad, OFFLINE_HISTORY_REASON, STALLED_REASON, tabLoadFailures, UNKNOWN_TAB_REASON } from '../../signals/tab-load'
 import styles from './JsonlViewer.module.css'
 
-// Cap how many (visible) entries actually mount as DOM. A large session has
-// thousands of entries; mounting them all in one synchronous render pass froze
-// the shared renderer thread for seconds (content-visibility skips paint, not
-// the vnode/DOM build). The projection grows in chunks on demand. Only a
-// sliding window of that projection is mounted around the reading position.
-// An archive click fixes the upper boundary, but the reader can keep
-// scrolling past its lower boundary into the preceding compact.
+// Only a sliding window around the reading position mounts as DOM: mounting
+// thousands of entries in one pass froze the renderer thread for seconds. The
+// projection grows in chunks on demand. An archive click fixes the upper
+// boundary, but the reader can keep scrolling past its lower boundary into the
+// preceding compact.
 function pageRange(view: ReturnType<typeof archivedRange>) {
   return view ? { fromTs: '', toTs: view.toTs } : undefined
 }
