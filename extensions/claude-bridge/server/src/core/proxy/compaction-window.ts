@@ -7,11 +7,15 @@ const MAIN = ''
 
 export class CompactionWindow {
   private readonly agents = new Set<string>()
+  /** The chat's own compaction began or is over; its agents' are not told. */
+  onMain: (open: boolean) => void = () => {}
 
   report(agentId: unknown, open: unknown): void {
     const agent = typeof agentId === 'string' ? agentId.slice(0, 256) : MAIN
-    if (open === true && this.agents.size < 256) this.agents.add(agent)
-    else this.agents.delete(agent)
+    this.change(() => {
+      if (open === true && this.agents.size < 256) this.agents.add(agent)
+      else this.agents.delete(agent)
+    })
   }
 
   covers(agentId: string | undefined): boolean {
@@ -21,11 +25,17 @@ export class CompactionWindow {
   /** The model answered: what the agent asks next is a turn again, also when
    *  the compaction failed and the CLI reports no end of it. */
   answered(agentId: string | undefined): void {
-    this.agents.delete(agentId ?? MAIN)
+    this.change(() => this.agents.delete(agentId ?? MAIN))
   }
 
   /** The turn is over or the module is gone. */
   close(): void {
-    this.agents.clear()
+    this.change(() => this.agents.clear())
+  }
+
+  private change(apply: () => void): void {
+    const before = this.agents.has(MAIN)
+    apply()
+    if (this.agents.has(MAIN) !== before) this.onMain(!before)
   }
 }
