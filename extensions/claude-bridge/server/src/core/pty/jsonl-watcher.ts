@@ -1558,8 +1558,7 @@ export class JsonlWatcher {
   }
 
   /** An outside signal that the transcript probably changed: a CLI hook reaches the server right
-   *  around its JSONL write. `started`: its SessionStart names the chat it runs now.
-   *  While the transcript is still sought, the result settles once a new search is done. */
+   *  around its JSONL write. `started`: its SessionStart names the chat it runs now. Settles once a new search is done. */
   poke(started?: { session_id?: string; source?: string }): Promise<void> | undefined {
     const chat = this.newer.report(started, this.fixedTranscript ? null : this.filePath)
     if (this.stopped) return
