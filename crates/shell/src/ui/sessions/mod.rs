@@ -2,6 +2,7 @@
 //!
 //! * `actions` — что происходит по клику (активация, создание, меню);
 //! * `row` — строка сессии;
+//! * `rows` — порядок и место строк, выбор видимых;
 //! * `header` — шапка проекта и переключатель неактивных;
 //! * `pill` / `pill_menu` — hover-пилюля действий и её кнопки.
 //!
@@ -16,6 +17,7 @@ pub mod pill;
 pub mod pill_menu;
 pub mod rename_row;
 pub mod row;
+pub(crate) mod rows;
 pub mod status_dot;
 
 #[cfg(test)]

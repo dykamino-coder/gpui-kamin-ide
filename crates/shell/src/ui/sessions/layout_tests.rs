@@ -21,7 +21,10 @@ impl Render for Projects {
             &std::collections::HashSet::from(["fixture".into()]),
             None,
             None,
-            &self.scroll,
+            crate::ui::sessions_list::ListView {
+                scroll: &self.scroll,
+                height: 280.,
+            },
             &self.tx,
             kamin_theme::ThemeKind::Dark.palette(),
         );

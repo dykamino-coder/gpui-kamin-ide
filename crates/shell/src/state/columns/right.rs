@@ -58,7 +58,7 @@ impl RootView {
             } else {
                 self.right_rail_stack(p)
             };
-            let card = self.right_card(PanelSlot::RightTop, p, cx);
+            let card = self.right_card(PanelSlot::RightTop, p, window, cx);
             right_col = right_col.child(
                 div()
                     .map(|d| {
@@ -107,7 +107,7 @@ impl RootView {
             } else {
                 self.right_rail_stack(p)
             };
-            let card = self.right_card(PanelSlot::RightBottom, p, cx);
+            let card = self.right_card(PanelSlot::RightBottom, p, window, cx);
             right_col = right_col.child(
                 div()
                     .flex_1()
@@ -126,6 +126,7 @@ impl RootView {
         &mut self,
         slot: PanelSlot,
         p: &'static Palette,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let (id, title, icon) = match slot {
@@ -140,7 +141,7 @@ impl RootView {
                 crate::ui::panel_placeholder::SlotIcon::RightBottom,
             ),
         };
-        let body = self.tool_body(slot, p, cx);
+        let body = self.tool_body(slot, p, window, cx);
         crate::ui::glint::glint_surface_wv_holed(
             p,
             div()
