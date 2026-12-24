@@ -40,7 +40,7 @@ it('never keeps the server busy longer than one turn, however many jobs run, and
 })
 
 it('lets a job somebody waits for go before the background ones', async () => {
-  let clock = 1000
+  let clock = 1e9 // After every other test's turn.
   vi.spyOn(performance, 'now').mockImplementation(() => clock)
   const ended: string[] = []
   const job = async (name: string, idle: boolean): Promise<void> => {
