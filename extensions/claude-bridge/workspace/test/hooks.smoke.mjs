@@ -41,7 +41,7 @@ test('workspace hooks retain settings, execute locally and report rejected clear
         'api:hooksGetPluginApproval', 'invoke:hooks:get-plugin-approval', 'api:hooksSetPluginApproval', 'invoke:hooks:set-plugin-approval',
         'api:onPluginHooksReviewed', 'event:plugin-hooks:reviewed', 'api:pluginCompatibility', 'invoke:plugins:compatibility',
         'api:onPluginCompatibilityChanged', 'event:plugins:compatibility-changed'],
-      assertion: 'The pending installed plugin leaves the review queue and the kept compatibility report after its exact handler hash is accepted, and the page is told',
+      assertion: 'The pending installed plugin and the opened project leave the review queue after their exact handler hashes are accepted; the kept compatibility report and the page are told about the plugin',
     },
     library: {
       ids: ['api:hooksGetLibrary', 'invoke:hooks:get-library', 'api:hooksInstallTemplate', 'invoke:hooks:install-template',
@@ -117,6 +117,10 @@ test('workspace hooks retain settings, execute locally and report rejected clear
     await page.waitForFunction(() => window.compatibilityChanged > 0)
     assert.deepEqual((await call('pluginCompatibility', { read: 'settled', version: report.version })).state.waiting, [])
     assert.ok((await call('hooksGetPluginApproval', pluginId)).hashes.includes(hash))
+    const [project, ...others] = await call('hooksListPendingPluginApprovals')
+    assert.deepEqual(others, [])
+    assert.equal(project.pluginId, `project:${fixture.root}`)
+    assert.equal((await call('hooksSetPluginApproval', project.pluginId, project.hooks.map(row => row.hash))).ok, true)
     assert.deepEqual(await call('hooksListPendingPluginApprovals'), [])
   })
   await evidence.prove('library', async () => {
