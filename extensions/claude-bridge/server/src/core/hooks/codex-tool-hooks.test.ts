@@ -272,7 +272,7 @@ describe('a hook decision on Codex', () => {
     a!.host = { tools: [], platform: 'linux', place: 'the client host', hookOperations: ['pre-tool', 'post-tool'] }
     write(['owner'], guard('PostToolUse', 'Bash'))
     registerCodexToolHooks(a)
-    const offered = hookOffer(a, 'Bash', { command: 'ls' }).postHooks!
+    const offered = hookOffer(a, 'call', 'Bash', { command: 'ls' }).postHooks!
     expect(offered).toEqual([expect.objectContaining({ required: true, codexToolHook: expect.any(Object) })])
     noteClientRan(a.id, 'Bash', { command: 'ls' }, { ran: [{ hookId: offered[0]!.hookId }] })
     const masked = { content: [{ type: 'text', text: 'masked on the client' }] }

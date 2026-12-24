@@ -1,8 +1,9 @@
 // Claude asks for a tool's permission (in Accept edits or Manual) in its
 // terminal dialog, where a chat user never sees it. Bridge's own
 // PermissionRequest hook hears every such request. Bridge's own tools are
-// decided by the host's gate; any other tool (another MCP server's, a native
-// one Bridge does not replace) goes on a permission card in the chat. The CLI
+// decided by the host's gate, unless a hook asked for the person; any other
+// tool (another MCP server's, a native one Bridge does not replace) goes on a
+// permission card in the chat, with the reason of the hook that asked. The CLI
 // keeps its dialog, so the request can be answered in either place, as the
 // plan card is (claude-plan-approval.ts).
 import type { PtySession } from '../types/pty'
@@ -10,6 +11,8 @@ import type { HookInputPayload } from '../hooks/types'
 import { askInChat } from './chat-elicitation'
 import { answerNativePlanApproval, PLAN_APPROVAL_TOOL } from './claude-plan-approval'
 import { BRIDGE_TOOL_PREFIX } from '../hooks/tool-names'
+import { bareTool } from '../hooks/call-key'
+import { hookAskOn, noteConfirmed } from '../hooks/asked-calls'
 
 const DENIED = 'The user denied this tool call in the chat.'
 
@@ -29,7 +32,7 @@ export function endNativePermissions(session: PtySession, call?: { name: string;
   const same = (input: unknown) => JSON.stringify(input ?? {}) === JSON.stringify(call?.input ?? {})
   for (const request of session.pendingElicitations.values()) {
     if (!request.permission) continue
-    if (call && (request.toolName !== call.name || !same(request.permission.input))) continue
+    if (call && (request.toolName !== bareTool(call.name) || !same(request.permission.input))) continue
     request.reject(new Error('decided without the card'))
   }
 }
@@ -53,15 +56,26 @@ export async function answerNativePermission(
   // Bridge's own tools (the shell, file edits) run in the host behind the
   // chat's permission policy, which asks on its own card when the policy says
   // so (mcp-call-pipeline.ts). The CLI's question would be a second one for
-  // the same call, asked only in the terminal: it is answered here.
-  if (tool.startsWith(BRIDGE_TOOL_PREFIX)) return permissionDecision({ behavior: 'allow', updatedInput: input })
-  // The CLI's own "don't ask again" choice, offered on the card as Always.
-  const suggestions = Array.isArray(payload.permission_suggestions) ? payload.permission_suggestions : []
+  // the same call, asked only in the terminal: it is answered here. A hook's
+  // `ask` is not the policy's question: the policy of a chat in Bypass allows
+  // everything, and there the CLI asks only for what a hook or an `ask` rule
+  // wants confirmed. The person answers that here, and the host is told so.
+  const own = tool.startsWith(BRIDGE_TOOL_PREFIX)
+  const asked = hookAskOn(session, tool, input)
+  if (own && !asked && payload.permission_mode !== 'bypassPermissions')
+    return permissionDecision({ behavior: 'allow', updatedInput: input })
+  // The CLI's own "don't ask again" choice, offered on the card as Always. For
+  // Bridge's tools its rule would not stop the hook from asking again.
+  const suggestions = !own && Array.isArray(payload.permission_suggestions) ? payload.permission_suggestions : []
   let answer
   try {
     answer = await askInChat(
       session,
-      { toolName: tool, message: target(input), permission: { input, always: suggestions.length > 0 } },
+      {
+        toolName: bareTool(tool),
+        message: target(input),
+        permission: { input, always: suggestions.length > 0, ...asked },
+      },
       // The CLI reports its own permission dialog (Notification permission_prompt).
       signal,
     )
@@ -69,6 +83,7 @@ export async function answerNativePermission(
     return undefined
   }
   if (answer.action !== 'accept') return permissionDecision({ behavior: 'deny', message: DENIED })
+  if (own) noteConfirmed(session, tool, input)
   const always = answer.content?.always === true && suggestions.length > 0
   // The tool input goes back unchanged: the CLI drops an allow without it for
   // a tool that needs the person (claude-plan-approval.ts).

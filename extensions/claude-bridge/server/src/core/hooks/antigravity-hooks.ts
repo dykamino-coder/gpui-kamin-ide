@@ -12,7 +12,6 @@ import { hookBlockedReason, hookCapability, selectEngineHooks } from './hook-cap
 import { queueHookNotices, flushHookNotices } from './hook-notices'
 import { peekInstructionUpdate } from '../pty/instruction-note'
 import { antigravityTurnEnd, stopFailureInput, type TurnEndHook } from './turn-end'
-import { observeAntigravitySubagents } from './antigravity-subagent-hooks'
 import { basePayload } from './bridge-hook-run'
 import { noticeStoppedCall } from './stopped-call-notice'
 import { typedPrompt } from './hook-context'
@@ -27,6 +26,9 @@ const policyVersions = new WeakMap<PtySession, number>()
 const pendingPolicies = new WeakMap<PtySession, string>()
 const runningOnce = new WeakMap<object, Promise<HookExecutionResult>>()
 const toolPolicies = new WeakMap<PtySession, Map<string, number>>()
+
+/** Changes whenever the chat's hooks do: an answer the person gave is for the hooks it was asked under. */
+export const antigravityHookPolicy = (session: PtySession) => policyVersions.get(session) ?? 0
 
 /** Publication failures remain closed after the staging generation is released. */
 export function failAntigravityHookPolicy(session: PtySession, error: unknown): void {
@@ -323,33 +325,4 @@ export async function antigravityUserHooks(
   }
   update?.accepted()
   return answer
-}
-
-/** The Bridge tool gate always wins over a user allow; a user deny/ask wins
- * over Bridge's automatic approval. A continuing Stop must not finish a turn. */
-export async function withAntigravityUserHooks(
-  session: PtySession,
-  event: string,
-  payload: Record<string, unknown>,
-  native: (payload: Record<string, unknown>) => object | undefined | Promise<object | undefined>,
-): Promise<object | undefined> {
-  if (event === 'PreToolUse') {
-    const gate = await native(payload)
-    if (record(gate) && gate.decision === 'deny') return gate
-    const user = await antigravityUserHooks(session, event, payload)
-    const answer = { ...gate, ...user }
-    observeAntigravitySubagents(session, event, payload, answer)
-    return answer
-  }
-  if (event === 'Stop') {
-    const user = await antigravityUserHooks(session, event, payload)
-    if (user.decision === 'continue') return user
-    return { ...(await native(payload)), ...user }
-  }
-  const base = await native(payload)
-  const answer = { ...base, ...(await antigravityUserHooks(session, event, payload)) }
-  observeAntigravitySubagents(session, event, payload, answer)
-  // Status stdout is rendered below the native footer; an absent answer must
-  // remain absent rather than printing an empty JSON object into that frame.
-  return Object.keys(answer).length ? answer : undefined
 }

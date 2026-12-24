@@ -24,7 +24,7 @@ import { getAllSessions, isSessionTearingDown } from '../pty/session-core'
 import { isProcessContinuityStop, nativeSessionEnd, observeSessionEndFired } from './session-end'
 import { followReportedChat } from '../pty/leave-conversation'
 import { settleTerminalCommand } from '../pty/terminal-command-receipts'
-import type { HookInputPayload } from './types'
+import { noteHookAsk } from './asked-calls'
 import { warnLog } from '../logging'
 import { readRecentExecutions, clearLog } from './audit-log'
 import { getHook, listSession } from './registry'
@@ -33,7 +33,7 @@ import { emitBridgeEvent } from './bridge-emitter'
 import { applyDeterministicStatus, isBridgeStatusEvent } from './bridge-status-hooks'
 import { runUserStatusLine, USER_STATUSLINE_EVENT } from '../pty/user-statusline'
 import { peekInstructionUpdate } from '../pty/instruction-note'
-import { BRIDGE_HOOK_EVENTS, type BridgeHookEvent } from './types'
+import { BRIDGE_HOOK_EVENTS, type BridgeHookEvent, type HookInputPayload } from './types'
 import { resolveToken, type ResolvedToken } from '../auth/tokens'
 import { ranOnClient } from './client-post-hooks'
 import { BASH_HOME_HEADER } from './hook-environment'
@@ -124,7 +124,7 @@ export function createHooksRoutes(): Hono {
         return c.json({ error: 'Invalid hook payload' }, 400)
       let answer: object | undefined
       try {
-        answer = await session.nativeHooks(requestedEvent, payload as Record<string, unknown>)
+        answer = await session.nativeHooks(requestedEvent, payload as Record<string, unknown>, c.req.raw.signal)
       } catch {
         return c.json({ error: 'Hook rejected' }, 500)
       }
@@ -247,8 +247,8 @@ export function createHooksRoutes(): Hono {
       })
     const result = await (event === 'SessionEnd' ? nativeSessionEnd(session, hookId, run, payload.reason) : run())
     if (event === 'SessionStart') reportMissingStartupFile(session, getHook(sessionId, hookId), result)
+    noteHookAsk(session, hookId, event, payload, result)
     c.header('X-Bridge-Hook-Exit-Code', String(result.exitCode))
-
     if (commandRelay) {
       return c.json({ result }, 200)
     }

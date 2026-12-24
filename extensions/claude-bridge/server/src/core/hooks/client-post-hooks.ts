@@ -25,7 +25,7 @@ import type {
 import { hookBlockedReason, type HookNotice } from './hook-capabilities'
 import { appendExecution } from './audit-log'
 import { getHook } from './registry'
-import { BRIDGE_TOOL_PREFIX } from './tool-names'
+import { callKey } from './call-key'
 
 const POST_EVENTS = new Set(['PostToolUse', 'PostToolUseFailure'])
 
@@ -34,18 +34,6 @@ const POST_EVENTS = new Set(['PostToolUse', 'PostToolUseFailure'])
 // both match the same hooks, so either record serves either call.
 const RAN_TTL_MS = 15 * 60 * 1000
 const ran = new Map<string, { key: string; hookIds: Set<string>; expires: number }[]>()
-
-function canonical(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`
-  if (value && typeof value === 'object')
-    return `{${Object.keys(value)
-      .sort()
-      .map((key) => `${JSON.stringify(key)}:${canonical((value as Record<string, unknown>)[key])}`)
-      .join(',')}}`
-  return JSON.stringify(value) ?? 'null'
-}
-
-const callKey = (tool: string, input: unknown) => `${tool}\0${canonical(input ?? {})}`
 
 // A once hook runs one time per session: on the client or by an engine relay, never both.
 // Held: offered to a client call still in flight. Spent: it ran (or a relay is running it).
@@ -121,7 +109,7 @@ export function noteClientRan(sessionId: string, tool: string, input: unknown, r
 /** Whether the client already ran `hookId` on this call; true once, then the hook is spent. */
 export function takeClientRan(sessionId: string, hookId: string, tool: string, input: unknown): boolean {
   const calls = ran.get(sessionId)
-  const key = callKey(tool.startsWith(BRIDGE_TOOL_PREFIX) ? tool.slice(BRIDGE_TOOL_PREFIX.length) : tool, input)
+  const key = callKey(tool, input)
   const call = calls?.find((entry) => entry.key === key && entry.expires > Date.now() && entry.hookIds.has(hookId))
   const hook = call ? undefined : getHook(sessionId, hookId)
   if (hook?.handler.once && POST_EVENTS.has(hook.event)) {
