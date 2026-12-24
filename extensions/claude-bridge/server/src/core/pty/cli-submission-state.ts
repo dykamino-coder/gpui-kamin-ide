@@ -34,6 +34,9 @@ export interface Submission {
   transportWaitSince?: number
 }
 
+/** The one text for a message the session's end returns. */
+export const SESSION_ENDED = 'Not sent: the session ended before this message was taken.'
+
 export function final(item: Submission): boolean {
   return !!(item.committed || item.rejected || ['read', 'cancelled', 'uncertain'].includes(item.state))
 }

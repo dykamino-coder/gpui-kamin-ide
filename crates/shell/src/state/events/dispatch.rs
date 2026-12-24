@@ -77,6 +77,7 @@ impl RootView {
             | ShellEvent::Tree(TreeEvent::TreeDrop { .. })
             | ShellEvent::Tree(TreeEvent::TreeCheckbox { .. })
             | ShellEvent::Ed(EdEvent::SetFileMode { .. })
+            | ShellEvent::Ed(EdEvent::PageAddress { .. })
             | ShellEvent::Ed(EdEvent::OpenFile { .. })
             | ShellEvent::Ed(EdEvent::OpenFileAt { .. })
             | ShellEvent::Ed(EdEvent::OpenTextLocation { .. })
