@@ -134,17 +134,63 @@ test('invalid and oversized drafts reject before changing accepted memory or dis
   assert.deepEqual(fs.readdirSync(directory), [path.basename(file)], 'no temporary file is left')
 })
 
-test('corrupt matching-scope disk never silently becomes an empty writable store', t => {
+test('a damaged draft is kept aside and reported, and the other chats keep theirs', t => {
   const { store, chat } = fixture(t)
+  const warn = t.mock.method(console, 'warn', () => {})
   const file = chat('first')
   store().update('first', 0, draft)
+  store().update('other', 0, draft)
   const saved = JSON.parse(fs.readFileSync(file, 'utf8'))
   for (const bad of ['{', 'null', JSON.stringify({ ...saved, revision: 0 }), JSON.stringify({ ...saved, text: 2 }),
-    JSON.stringify({ ...saved, id: 'second' }), JSON.stringify({ ...saved, manifest: 'f'.repeat(64) })]) {
+    JSON.stringify({ ...saved, id: 'second' })]) {
     fs.writeFileSync(file, bad)
-    assert.throws(() => store())
-    assert.equal(fs.readFileSync(file, 'utf8'), bad)
+    const reported = warn.mock.callCount()
+    const host = store()
+    assert.equal(warn.mock.callCount(), reported + 1)
+    assert.equal(fs.readFileSync(file + '.damaged', 'utf8'), bad)
+    assertState(host.get('first'), { revision: 0, value: empty })
+    assertState(host.get('other'), { revision: 1, value: draft })
+    assert.equal(host.update('first', 0, draft).accepted, true)
   }
+})
+
+test('a draft whose attachments are lost or damaged keeps its text and can hold them again', t => {
+  const { store, root } = fixture(t)
+  t.mock.method(console, 'warn', () => {})
+  store().update('first', 0, draft)
+  const [scope] = fs.readdirSync(path.join(root, 'workspace-draft-manifests'))
+  const manifest = path.join(root, 'workspace-draft-manifests', scope, store().get('first').manifest + '.json')
+  for (const damage of [() => fs.writeFileSync(manifest, '{'), () => fs.rmSync(manifest)]) {
+    damage()
+    const host = store()
+    const { revision, value } = host.get('first')
+    assert.deepEqual(value, { text: draft.text, attachments: [] })
+    assert.equal(host.update('first', revision, draft).accepted, true)
+    assert.deepEqual(store().get('first').value, draft)
+  }
+})
+
+test('attachments no draft names are removed after a day, and never while a damaged draft may name them', t => {
+  const { store, root, chat } = fixture(t)
+  t.mock.method(console, 'warn', () => {})
+  const host = store()
+  host.update('kept', 0, draft)
+  host.update('sent', 0, { text: '', attachments: [{ path: '/old', name: 'old', ext: '' }] })
+  const old = host.get('sent').manifest + '.json'
+  host.update('sent', 1, empty)
+  const [scope] = fs.readdirSync(path.join(root, 'workspace-draft-manifests'))
+  const directory = path.join(root, 'workspace-draft-manifests', scope)
+  store()
+  assert.ok(fs.existsSync(path.join(directory, old)), 'another window may be about to name it')
+  const before = new Date(Date.now() - 25 * 60 * 60_000)
+  for (const name of fs.readdirSync(directory)) fs.utimesSync(path.join(directory, name), before, before)
+  fs.writeFileSync(chat('broken'), '{')
+  store()
+  assert.ok(fs.existsSync(path.join(directory, old)))
+  fs.rmSync(chat('broken') + '.damaged')
+  assert.deepEqual(store().get('kept').value, draft)
+  assert.equal(fs.existsSync(path.join(directory, old)), false)
+  assert.deepEqual(store().get('kept').value, draft)
 })
 
 test('session and aggregate limits reject without changing accepted drafts', t => {

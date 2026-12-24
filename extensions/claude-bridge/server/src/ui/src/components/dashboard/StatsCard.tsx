@@ -585,15 +585,13 @@ export function TokenSessionsList({ tokenId, onCountChange }: TokenSessionsListP
   }
 
   async function softDelete(sessionId: string) {
-    if (
-      !confirm(
-        'Delete this chat? Its messages, files and archive are removed for good. What it cost stays in the statistics.',
-      )
-    )
-      return
+    const question =
+      'Delete this chat from the server with all its files, for every engine it used? This cannot be undone. What it cost stays in the statistics.'
+    if (!confirm(question)) return
     try {
-      await callJson('dashboard.session.delete', { params: { id: sessionId }, query: { rmFile: 1 } })
-      setSessions((prev) => (prev ? prev.filter((s) => s.sessionId !== sessionId) : prev))
+      const answer = await callJson('dashboard.session.delete', { params: { id: sessionId }, query: { rmFile: 1 } })
+      const { removed } = answer as { removed: string[] }
+      setSessions((prev) => prev?.filter((s) => !removed.includes(s.sessionId)) ?? null)
     } catch (e) {
       alert(`Delete failed: ${e instanceof Error ? e.message : String(e)}`)
     }

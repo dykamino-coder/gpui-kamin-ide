@@ -75,6 +75,45 @@ it('routes split mouse modes through actual output batching and clears them for 
   expect(terminal.buffer.active.getLine(0)?.translateToString(true)).toBe('new PTY')
 })
 
+const line = (row: number) => terminal.buffer.active.getLine(row)?.translateToString(true)
+
+it('the whole console replaces what is drawn, and live output continues it', async () => {
+  await output('one ')
+  // Still inside xterm when the answer comes: it must not be drawn after it.
+  listeners.get('onOutput')!('a', 'two \x1b[3')
+  for (const frame of frames.splice(0)) frame(0)
+  listeners.get('onOutput')!('a', 'one two three', undefined, true)
+  await output(' four')
+  expect(line(0)).toBe('one two three four')
+  expect(line(1)).toBe('')
+})
+
+it('asks for the consoles it draws when output of them did not arrive', async () => {
+  const { consoleWhole, noteConsoleWhole } = await import('../signals/terminal-cold')
+  const asked = () => calls.filter(([name]) => name === 'attachConsole').map(([, args]) => args[0])
+  noteConsoleWhole('not drawn')
+  listeners.get('onOutputMissed')!(['a', 'not drawn'])
+  expect(asked()).toEqual(['a'])
+  expect(consoleWhole('not drawn'), 'asked for when its console is shown').toBe(false)
+})
+
+it('a console mounted before the page listens is asked for once it does; a whole one is not', async () => {
+  const { askConsole } = await import('../signals/terminal-cold')
+  const asked = () => calls.filter(([name]) => name === 'attachConsole').map(([, args]) => args[0])
+  askConsole('a')
+  expect(asked()).toEqual(['a'])
+  await output('')
+  listeners.get('onOutput')!('a', 'text', undefined, true)
+  askConsole('a')
+  expect(asked()).toEqual(['a'])
+  for (const cleanup of effects.splice(0)) cleanup()
+  askConsole('late')
+  const bridge = new Proxy({}, { get: (_, name: string) => name.startsWith('on') ? () => () => {}
+    : (...args: unknown[]) => { calls.push([name, args]); return Promise.resolve(name === 'listTabs' ? [] : null) } }) as KaminBridgeApi
+  useBridgeListeners(bridge, { current: new Map() }, { value: false }, 'chat')
+  expect(asked()).toEqual(['a', 'late'])
+})
+
 it('reports stamped console output to the host once xterm has parsed it', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   listeners.get('onOutput')!('a', 'stamped', 7)

@@ -16,6 +16,7 @@ const fingerprint = (c: ExternalMcpServerConfig) =>
 const cachedTool = { name: 'echo', description: 'cached echo', inputSchema: { type: 'object', properties: {} } }
 
 const hoisted = vi.hoisted(() => ({ cache: {} as Record<string, unknown> }))
+vi.mock('vscode', () => ({}))
 vi.mock('./state-persistence', () => ({
   getMcpStore: () => ({ get: () => [], set: () => {} }),
   loadToolSchemaCache: () => hoisted.cache,
@@ -28,7 +29,6 @@ vi.mock('../hooks/emit-bridge-event', () => ({ emitBridgeHookEvent: vi.fn() }))
 vi.mock('./discovery', () => ({
   discoverPluginConfigs: vi.fn(async () => []),
   discoverFromClaudeJsonAsync: vi.fn(async () => []),
-  discoverProjectConfigs: vi.fn(async () => []),
   resolveEnvVars: (value: unknown) => value,
 }))
 vi.mock('./transports/stdio', () => ({ connectStdio: vi.fn(), stdioWorkingDirectory: () => '/fixture' }))

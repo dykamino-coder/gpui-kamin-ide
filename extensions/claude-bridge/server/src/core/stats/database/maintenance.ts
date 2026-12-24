@@ -15,11 +15,19 @@
 // the only way to reclaim the existing high-water mark.
 
 import fs from 'fs'
-import path from 'path'
-import { getDb, getDbForMaintenance, withExclusiveDb, getDataDir, getDuckDbPath } from './lifecycle'
+import { getDb, getDbForMaintenance, withExclusiveDb, getDuckDbPath } from './lifecycle'
+import {
+  compactionFiles,
+  compareCopy,
+  putOriginalBack,
+  removeHalfCopy,
+  removeQuietly,
+  swapIn,
+} from './compaction-files'
 import { infoLog, warnLog, errorLog } from '../../logging'
 import { pruneRequestsDedupeBackup } from './requests-dedupe'
 import { dbSize, num } from './size'
+import { startStatsFlush } from './flush'
 import { registeredTimers } from '../../utils/registered-timers'
 
 const { clearInterval, setInterval, setTimeout } = registeredTimers('core.stats.database.maintenance')
@@ -75,59 +83,6 @@ async function retentionOn(
 
 // ── Safe in-process compaction (rewrite + atomic swap) ─────────────────────
 
-function paths() {
-  const main = getDuckDbPath()
-  return {
-    main,
-    wal: `${main}.wal`,
-    tmp: path.join(getDataDir(), 'proxy.compacting.duckdb'),
-    next: path.join(getDataDir(), 'proxy.duckdb.next'),
-    old: path.join(getDataDir(), 'proxy.duckdb.old'),
-  }
-}
-
-function rmQuiet(p: string): void {
-  try {
-    fs.rmSync(p, { force: true })
-  } catch (error) {
-    warnLog('stats: temporary file removal failed', { error: String(error) })
-  }
-}
-
-/**
- * Recover from a compaction interrupted by a crash. Called at boot BEFORE the
- * pool opens. Invariant: the original DB is never removed until the rewritten
- * copy passed a sanity check, and the rename sequence is:
- *   1. tmp    → next   (COPY complete + committed)
- *   2. main   → old
- *   3. next   → main
- * so at any crash point the DB is deterministically recoverable.
- */
-export function recoverFromInterruptedCompaction(): void {
-  const p = paths()
-  // A half-written temp (crash during COPY) is always garbage.
-  rmQuiet(p.tmp)
-
-  if (!fs.existsSync(p.main)) {
-    if (fs.existsSync(p.next)) {
-      // Crashed between renames 2 and 3 — the rewritten DB is complete.
-      fs.renameSync(p.next, p.main)
-      rmQuiet(p.old)
-      warnLog('[db-maint] recovered DB from proxy.duckdb.next after interrupted compaction')
-    } else if (fs.existsSync(p.old)) {
-      // Crashed between renames 1(done via next) and 2 with main already gone
-      // but next consumed — fall back to the pre-compaction original.
-      fs.renameSync(p.old, p.main)
-      warnLog('[db-maint] restored DB from proxy.duckdb.old after interrupted compaction')
-    }
-    return
-  }
-  // main present → either no compaction was in flight, or it finished. Clean
-  // up any leftover intermediates from a successful-but-uncleaned run.
-  rmQuiet(p.next)
-  rmQuiet(p.old)
-}
-
 let compacting = false
 
 export interface CompactResult {
@@ -146,7 +101,7 @@ export interface CompactResult {
 export async function compactDatabase(): Promise<CompactResult> {
   if (compacting) return { ok: false, beforeMB: 0, afterMB: 0, error: 'Compaction already running' }
   compacting = true
-  const p = paths()
+  const p = compactionFiles(getDuckDbPath())
   const beforeMB = (() => {
     try {
       return Math.round(fs.statSync(p.main).size / 1048576)
@@ -156,11 +111,6 @@ export async function compactDatabase(): Promise<CompactResult> {
     }
   })()
 
-  // Clean any stale intermediates from a prior aborted attempt.
-  rmQuiet(p.tmp)
-  rmQuiet(p.next)
-  rmQuiet(p.old)
-
   try {
     // Exclusive window: the stats write lock is held (no BEGIN…COMMIT of ours
     // is open), new calls are parked and every in-flight call has finished —
@@ -168,6 +118,7 @@ export async function compactDatabase(): Promise<CompactResult> {
     // writer is exactly what failed in production.
     return await withExclusiveDb(async (conn, closePool) => {
       // 1. Produce the compacted copy (original untouched).
+      removeHalfCopy(p.main)
       await conn.run(`CHECKPOINT`)
       const esc = (s: string) => s.replace(/'/g, "''")
       const cat = (await conn.runAndReadAll(`SELECT current_catalog() AS c`)).getRowObjects()[0] as { c: unknown }
@@ -175,6 +126,7 @@ export async function compactDatabase(): Promise<CompactResult> {
       let detachFailure: { error: unknown } | undefined
       try {
         await conn.run(`COPY FROM DATABASE "${String(cat.c)}" TO clean`)
+        await compareCopy(conn, String(cat.c), 'clean')
       } finally {
         // Unlinking the scratch file does not release DuckDB's attachment.
         // Release it before the failure handler removes the file.
@@ -191,17 +143,14 @@ export async function compactDatabase(): Promise<CompactResult> {
       //    held by other modules resolve to the reopened pool afterwards.
       closePool()
 
-      // 3. Atomic three-step rename (see recover invariant).
-      fs.renameSync(p.tmp, p.next)
-      if (fs.existsSync(p.main)) fs.renameSync(p.main, p.old)
-      rmQuiet(p.wal) // stale WAL belongs to the old file
-      fs.renameSync(p.next, p.main)
-
-      // 4. Reopen + sanity check.
-      const check = await getDbForMaintenance()
-      await check.runAndReadAll(`SELECT COUNT(*) FROM jsonl_events`)
-
-      rmQuiet(p.old)
+      // 3. Swap the files, then reopen: opening reads the new file and puts
+      //    the original back when that fails (compaction-files.ts).
+      swapIn(p.main)
+      await getDbForMaintenance()
+      if (fs.existsSync(p.rejected)) {
+        removeQuietly(p.rejected) // a copy nothing was written to
+        throw new Error('The compacted database did not open; the original is back')
+      }
       const afterMB = (() => {
         try {
           return Math.round(fs.statSync(p.main).size / 1048576)
@@ -217,12 +166,12 @@ export async function compactDatabase(): Promise<CompactResult> {
     errorLog('[db-maint] compaction FAILED — rolling back', { error: String(err) })
     // Roll back: restore the original if the swap didn't complete.
     try {
-      if (!fs.existsSync(p.main) && fs.existsSync(p.old)) fs.renameSync(p.old, p.main)
+      if (!fs.existsSync(p.main)) putOriginalBack(p.main)
     } catch (e) {
       errorLog('[db-maint] rollback rename failed', { error: String(e) })
     }
-    rmQuiet(p.tmp)
-    rmQuiet(p.next)
+    removeHalfCopy(p.main)
+    removeQuietly(p.next)
     // Make sure the pool is usable again.
     try {
       await getDbForMaintenance()
@@ -272,21 +221,6 @@ export async function maintenanceTick(): Promise<void> {
       await runRetention()
     }
 
-    // Hourly CHECKPOINT regardless of deletions. DuckDB only reclaims dead row
-    // versions (from request-log churn) into REUSABLE free blocks on CHECKPOINT;
-    // without a periodic one the previous logic checkpointed only when the daily
-    // retention pass deleted rows, so during a full day of active use the file's
-    // high-water mark climbed unbounded (observed: 8.3 GB before an overnight
-    // idle compaction reclaimed it to ~67 MB). A plain CHECKPOINT is cheap and
-    // caps that growth by letting new versions reuse freed space in-file.
-    try {
-      // Only inside the exclusive window: "Cannot CHECKPOINT: there are other
-      // write transactions active" was this call racing live writers.
-      await withExclusiveDb((db) => db.run(`CHECKPOINT`))
-    } catch (err) {
-      warnLog('[db-maint] periodic checkpoint failed', { error: String(err) })
-    }
-
     // Compaction (shrinks the file below its high-water mark) only when no
     // session is running: it holds the exclusive window for the whole COPY.
     const diag = await dbSize()
@@ -312,6 +246,7 @@ export async function maintenanceTick(): Promise<void> {
 }
 
 export function startDbMaintenance(): void {
+  startStatsFlush()
   if (maintTimer) clearInterval(maintTimer)
   // First tick after a short delay so it doesn't pile onto boot.
   setTimeout(() => {

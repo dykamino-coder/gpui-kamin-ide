@@ -101,29 +101,10 @@ impl RootView {
                 // каждом цикле бут→максимизация дожимал пропорции («лейаут
                 // сбросился/плющит» — жалобы юзера). Диск хранит канонические
                 // значения (end_drag), а бут теперь открывается в прежних
-                // габаритах окна (windowBounds ниже) — рассинхрона нет.
+                // габаритах окна (`window_place`) — рассинхрона нет.
             }
             self.last_viewport_w = viewport_w;
             self.file_w_live = None;
-            // Габариты окна тоже персистим: бут открывался ДЕФОЛТНЫМ
-            // размером, фактор-масштаб выше пересчитывал и ЗАПИСЫВАЛ
-            // урезанные ширины, а краш до максимизации оставлял их на
-            // диске навсегда (корень «лейаут сбросился на дерьмо»).
-            // Рестор в main.rs: бут в прежнем размере → factor 1.
-            let (b, maxed) = match window.window_bounds() {
-                gpui::WindowBounds::Maximized(b) => (b, true),
-                gpui::WindowBounds::Fullscreen(b) => (b, true),
-                gpui::WindowBounds::Windowed(b) => (b, false),
-            };
-            crate::layout_store::save_patch(serde_json::json!({
-                "windowBounds": {
-                    "x": f32::from(b.origin.x),
-                    "y": f32::from(b.origin.y),
-                    "w": f32::from(b.size.width),
-                    "h": f32::from(b.size.height),
-                    "maximized": maxed,
-                }
-            }));
         }
         let file_w = self
             .file_w_live

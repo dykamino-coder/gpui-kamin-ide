@@ -6,6 +6,7 @@ import { isBrowserHost } from '../../../lib/webview-api'
 import { ContainerPathButton } from '../shared/ContainerPathButton'
 import { ConnectorStatusDot } from './ConnectorStatusDot'
 import { ConnectorActions } from './ConnectorActions'
+import { ConnectorConsent } from './ConnectorConsent'
 import { ConnectorToolItem } from './ConnectorToolItem'
 import { TestLogPane } from './TestLogPane'
 import { BUILTIN_TOOLS } from '../../../../shared/builtin-tools'
@@ -52,7 +53,8 @@ export function ConnectorDetail({ server, onRemoved, onEdit }: Props): JSX.Eleme
 
   const sAny = server as any
   const currentStatusDot = statusDot ?? (server.onDemand ? 'onDemand' : server.status)
-  const currentStatusText = statusText ?? (server.onDemand
+  const notAllowed = server.consent?.given === false
+  const currentStatusText = statusText ?? (notAllowed ? 'Not allowed yet' : server.onDemand
     ? 'On demand · Starts automatically when you use a tool' :
     server.status === 'connecting' ? 'testing...' : `${server.status}${server.error ? ` — ${server.error}` : ''}`
   )
@@ -86,6 +88,12 @@ export function ConnectorDetail({ server, onRemoved, onEdit }: Props): JSX.Eleme
             )}
           </div>
         )}
+        {server.projectRoot && (
+          <div class={styles.meta} style="margin-top:6px;">
+            <span class={styles.badge}>Project: {server.projectRoot.split(/[\\/]/).filter(Boolean).at(-1) ?? server.projectRoot}</span>
+            <span>Only chats in this folder see it</span>
+          </div>
+        )}
         {server.autoDiscovered && !sAny.sourceType && (
           <div class={styles.meta} style="margin-top:6px;">
             <span class={`${styles.badge} ${styles.badgeAuto}`}>Auto-discovered</span>
@@ -113,7 +121,7 @@ export function ConnectorDetail({ server, onRemoved, onEdit }: Props): JSX.Eleme
         </div>
       </div>
 
-      <ConnectorActions
+      {notAllowed ? <ConnectorConsent server={server} /> : <ConnectorActions
         serverId={server.id}
         serverName={server.name}
         enabled={server.enabled}
@@ -129,7 +137,7 @@ export function ConnectorDetail({ server, onRemoved, onEdit }: Props): JSX.Eleme
             setStatusText(text)
           }
         }}
-      />
+      />}
 
       {server.tools.length > 0 && (
         <div class={styles.section}>
@@ -143,7 +151,7 @@ export function ConnectorDetail({ server, onRemoved, onEdit }: Props): JSX.Eleme
         </div>
       )}
 
-      <TestLogPane serverId={server.id} />
+      {!notAllowed && <TestLogPane serverId={server.id} />}
     </div>
   )
 }

@@ -1,5 +1,6 @@
 import { shellStatus } from '@kamin/bridge-contracts/commands'
 import { shellTimeoutMs } from '@kamin/bridge-contracts/shell-limits'
+import { filterLines } from './output-filter'
 import { BASH_ID_REQUIRED, backgroundShellId } from './shell-background-id'
 import type { ChildProcess } from 'node:child_process'
 import { OutputTail, shellPreview, type BackgroundOutput } from './shell-output-tail'
@@ -345,14 +346,8 @@ export async function readBackgroundOutput(input: Record<string, unknown>, conte
   const newStderr = stderrPart.fresh
 
   const filter = typeof input.filter === 'string' ? input.filter : null
-  if (filter && newStdout) {
-    try {
-      const re = new RegExp(filter)
-      newStdout = newStdout.split('\n').filter((line) => re.test(line)).join('\n')
-    } catch {
-      /* invalid regex — return unfiltered */
-    }
-  }
+  const filtered = filter && newStdout ? filterLines(newStdout, filter) : undefined
+  if (filtered) newStdout = filtered.text
 
   const parts = [`Status: ${shellStatus(out)}`]
   if (out.pipesOpen) parts.push('\nOutput pipes stayed open after exit. A descendant may still be running.')
@@ -360,6 +355,7 @@ export async function readBackgroundOutput(input: Record<string, unknown>, conte
     `\n[${lost} characters of ${stream} were dropped before this read: only the last ${BG_OUTPUT_CAP} are kept]`
   if (stdoutPart.lost) parts.push(lostNote('stdout', stdoutPart.lost))
   if (stderrPart.lost) parts.push(lostNote('stderr', stderrPart.lost))
+  if (filtered?.note) parts.push(`\n[${filtered.note}]`)
   if (newStdout) parts.push(`\n<stdout>\n${newStdout}\n</stdout>`)
   if (newStderr) parts.push(`\n<stderr>\n${newStderr}\n</stderr>`)
   if (!newStdout && !newStderr) parts.push(out.running || out.pipesOpen ? '\n(no new output yet)' : '\n(no more output)')
