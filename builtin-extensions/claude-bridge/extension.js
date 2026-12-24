@@ -13099,14 +13099,14 @@ async function buildPluginSnapshots(cwd, budget = createResourceBudget(), localS
   const plugins = await listEnabledInstalledPlugins({ cwd });
   const snapshots = await Promise.all(plugins.map((plugin) => snapshotPlugin(plugin).catch((error) => skippedComponent(`plugin ${plugin.key}`, error))));
   await localSkills;
-  const ordered = {};
+  const ordered2 = {};
   for (const snapshot2 of snapshots) {
-    if (!snapshot2?.componentSources || Object.hasOwn(ordered, snapshot2.id)) continue;
+    if (!snapshot2?.componentSources || Object.hasOwn(ordered2, snapshot2.id)) continue;
     await attachSkillResources(snapshot2.skills, snapshot2.componentSources, budget);
     snapshot2.componentSources = orderedFiles(snapshot2.componentSources);
-    ordered[snapshot2.id] = snapshot2;
+    ordered2[snapshot2.id] = snapshot2;
   }
-  return ordered;
+  return ordered2;
   async function snapshotPlugin(plugin) {
     const manifest = await readEffectivePluginManifest(plugin.installPath, plugin.name, plugin.marketplace);
     const options = loadNonSensitiveOptions(plugin.key, manifest);
@@ -13230,6 +13230,12 @@ async function settings(projectPath, file) {
     return {};
   }
 }
+function ordered(value2) {
+  if (Array.isArray(value2)) return value2.map(ordered);
+  if (!value2 || typeof value2 !== "object") return value2;
+  const fields2 = Object.entries(value2).sort(([a], [b]) => a < b ? -1 : 1);
+  return Object.fromEntries(fields2.map(([name, field]) => [name, ordered(field)]));
+}
 async function readProjectHooks(projectPath) {
   const files2 = await Promise.all(FILES.map((file) => settings(projectPath, file)));
   if (files2.some((file) => file.disableAllHooks === true)) return {};
@@ -13239,7 +13245,7 @@ async function readProjectHooks(projectPath) {
     for (const [event, matchers] of Object.entries(hooks)) {
       if (!Array.isArray(matchers)) continue;
       const usable = matchers.filter((matcher) => Array.isArray(matcher?.hooks));
-      if (usable.length) (out[event] ??= []).push(...usable);
+      if (usable.length) (out[event] ??= []).push(...ordered(usable));
     }
   }
   return out;
@@ -22842,13 +22848,13 @@ var grep_fallback_walk_exports = {};
 __export(grep_fallback_walk_exports, {
   walkFallback: () => walkFallback
 });
-function fallbackEntries(searchPath, globs, singleFile, ranked, ordered, signal, onProgress) {
+function fallbackEntries(searchPath, globs, singleFile, ranked, ordered2, signal, onProgress) {
   if (singleFile) return import_node_stream2.Readable.from([searchPath]);
   const include = [];
   const ignore = VCS_DIRECTORIES.map((dir) => `**/${dir}/**`);
   const skippedDirs = /* @__PURE__ */ new Set();
   if (!requestsDependencies(globs)) skippedDirs.add("node_modules");
-  for (const glob of ordered ? [] : globs) {
+  for (const glob of ordered2 ? [] : globs) {
     if (!glob.startsWith("!")) {
       include.push(fastGlobPattern(glob));
       continue;
@@ -22867,7 +22873,7 @@ function fallbackEntries(searchPath, globs, singleFile, ranked, ordered, signal,
     onlyFiles: true,
     fs: searchDirectories(signal, onProgress, (dir) => {
       const relative = import_node_path40.default.relative(searchPath, dir);
-      return relative.split(import_node_path40.default.sep).some((part) => skippedDirs.has(part)) || relative !== "" && ordered !== null && !ordered(import_node_path40.default.normalize(dir), true);
+      return relative.split(import_node_path40.default.sep).some((part) => skippedDirs.has(part)) || relative !== "" && ordered2 !== null && !ordered2(import_node_path40.default.normalize(dir), true);
     }),
     followSymbolicLinks: false,
     suppressErrors: true,
@@ -22907,8 +22913,8 @@ async function walkFallback(regex, searchPath, outputMode, limit, timeoutMs, glo
     signal?.throwIfAborted();
     if (paths2) return { results: paths2, timedOut: expired() };
   }
-  const ordered = singleFile ? null : orderedFilter(globs, searchPath);
-  const stream = fallbackEntries(searchPath, globs, singleFile, !!newest, ordered, search, onProgress);
+  const ordered2 = singleFile ? null : orderedFilter(globs, searchPath);
+  const stream = fallbackEntries(searchPath, globs, singleFile, !!newest, ordered2, search, onProgress);
   const stop = () => {
     stream.destroy();
   };
@@ -22918,7 +22924,7 @@ async function walkFallback(regex, searchPath, outputMode, limit, timeoutMs, glo
       search.throwIfAborted();
       if (!newest && limit > 0 && results.length >= limit) break;
       const file = singleFile ? searchPath : import_node_path40.default.normalize(entry);
-      if (denied?.(file) || ordered && !ordered(file, false)) continue;
+      if (denied?.(file) || ordered2 && !ordered2(file, false)) continue;
       onProgress?.();
       if (newest) {
         if (slice) {
@@ -55258,12 +55264,12 @@ var SubagentCache = class {
     if (!added.length) return;
     let lastNew = rows.length - 1;
     if (unordered) {
-      const ordered = rows.map((row, i) => ({ row, size: held.sizes[i], fresh: i >= before }));
-      ordered.sort((a, b) => compareAgentRows(a.row, b.row));
-      for (let i = 0; i < ordered.length; i++) {
-        if (ordered[i].fresh) lastNew = i;
-        rows[i] = ordered[i].row;
-        held.sizes[i] = ordered[i].size;
+      const ordered2 = rows.map((row, i) => ({ row, size: held.sizes[i], fresh: i >= before }));
+      ordered2.sort((a, b) => compareAgentRows(a.row, b.row));
+      for (let i = 0; i < ordered2.length; i++) {
+        if (ordered2[i].fresh) lastNew = i;
+        rows[i] = ordered2[i].row;
+        held.sizes[i] = ordered2[i].size;
       }
     }
     let drop = 0;
@@ -57507,15 +57513,15 @@ var TranscriptMirror = class extends TranscriptMirrorIO {
       if (r.uuid) byUuid.set(r.uuid, r);
       else noUuid.push(r);
     }
-    const ordered = [...byUuid.values(), ...noUuid].sort(
+    const ordered2 = [...byUuid.values(), ...noUuid].sort(
       (a, b) => (a._pos ?? 0) - (b._pos ?? 0)
     );
-    if (ordered.length === 0 || this.closed || this.state === "failed") return this.queue;
+    if (ordered2.length === 0 || this.closed || this.state === "failed") return this.queue;
     return this.enqueue(async () => {
       if (this.state === "failed") return;
       const existing = await this.readCursor();
       if (existing?.head === head2) {
-        const fresh = contiguous(ordered.filter((r) => r._pos >= Math.max(existing.pos, (existing.lastPos ?? -1) + 1)), existing.pos);
+        const fresh = contiguous(ordered2.filter((r) => r._pos >= Math.max(existing.pos, (existing.lastPos ?? -1) + 1)), existing.pos);
         if (fresh.length === 0) return;
         await this.closeStream();
         await transcriptStorage().appendText(this.file, fresh.map((r) => JSON.stringify(r)).join("\n") + "\n");
@@ -57525,10 +57531,10 @@ var TranscriptMirror = class extends TranscriptMirrorIO {
         return;
       }
       await this.closeStream();
-      const payload = ordered.map((r) => JSON.stringify(r)).join("\n") + "\n";
+      const payload = ordered2.map((r) => JSON.stringify(r)).join("\n") + "\n";
       await transcriptStorage().writeText(this.file, payload);
-      const last = ordered[ordered.length - 1];
-      this.cursor = { head: head2, pos: last._posEnd ?? 0, ...uuidProof(ordered) };
+      const last = ordered2[ordered2.length - 1];
+      this.cursor = { head: head2, pos: last._posEnd ?? 0, ...uuidProof(ordered2) };
       await this.writeSidecar();
     });
   }

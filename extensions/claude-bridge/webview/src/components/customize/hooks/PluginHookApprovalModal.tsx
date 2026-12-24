@@ -2,7 +2,8 @@ import type { JSX } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { CopyDeclaration } from './CopyDeclaration'
 import { HookSummaryLine } from './HookSummaryLine'
-import { hookOwner, useHookApprovalQueue } from './hook-approval-queue'
+import { hookOwner, useHookApprovalQueue, waitingHooks } from './hook-approval-queue'
+import { keepTabInside } from './keep-tab-inside'
 import { useBridge } from '../../../hooks/useBridge'
 import styles from './PluginHookApprovalModal.module.css'
 import { withSaveTimeout } from './save-timeout'
@@ -42,7 +43,7 @@ function showRestartNotice(name: string): void {
  *  when asked by name. */
 export function PluginHookApprovalModal({ requestedOnly = false }: { requestedOnly?: boolean } = {}): JSX.Element | null {
   const bridge = useBridge()
-  const [queue, setQueue, reread, known] = useHookApprovalQueue(requestedOnly)
+  const { queue, setQueue, reread, known, decideLater } = useHookApprovalQueue(requestedOnly)
   const pending = queue[0] ?? null
   const [selection, setSelection] = useState<SelectionState>({ approvalKey: '', hashes: new Set() })
   const [savingId, setSavingId] = useState<string | null>(null)
@@ -115,29 +116,19 @@ export function PluginHookApprovalModal({ requestedOnly = false }: { requestedOn
   const approveSelected = (): Promise<void> => save(Array.from(selected), 'Approval could not be saved')
   const rejectAll = (): Promise<void> => save([], 'Rejection could not be saved')
 
+  function notNow(): void {
+    if (!pending || saving) return
+    decideLater(pending)
+    if (requestedOnly || waitingHooks(pending).length === 0) return
+    showToast({ type: 'info', title: owner.name, message: 'Its hooks do not run until you allow them. You will be asked again at the next start.' })
+  }
+
   function handleDialogKeyDown(event: KeyboardEvent): void {
-    if (event.key !== 'Tab' || !dialogRef.current) return
-    const focusable = Array.from(dialogRef.current.querySelectorAll<HTMLElement>(
-      'input:not([disabled]),button:not([disabled]),[href],[tabindex]:not([tabindex="-1"])',
-    )).filter(element => element.offsetParent !== null)
-    if (focusable.length === 0) {
+    if (event.key === 'Escape') {
       event.preventDefault()
-      dialogRef.current.focus()
-      return
-    }
-    const first = focusable[0]
-    const last = focusable[focusable.length - 1]
-    const active = document.activeElement
-    if (active === dialogRef.current || !dialogRef.current.contains(active)) {
-      event.preventDefault()
-      if (event.shiftKey) last.focus(); else first.focus()
-    } else if (event.shiftKey && active === first) {
-      event.preventDefault()
-      last.focus()
-    } else if (!event.shiftKey && active === last) {
-      event.preventDefault()
-      first.focus()
-    }
+      event.stopPropagation()
+      notNow()
+    } else if (dialogRef.current) keepTabInside(event, dialogRef.current)
   }
 
   const count = pending.hooks.length
@@ -300,6 +291,9 @@ export function PluginHookApprovalModal({ requestedOnly = false }: { requestedOn
             {allSelected ? 'Clear selection' : 'Select all'}
           </button>
           <div data-hook-actions class={styles.actions} style="display:flex;gap:var(--space-2);flex:1 1 auto;justify-content:flex-end;flex-wrap:wrap">
+          <button type="button" onClick={notNow} disabled={saving} style={`${secondaryButton};border-color:transparent;white-space:nowrap`}>
+            Not now
+          </button>
           <button type="button" onClick={rejectAll} disabled={saving} style={`${secondaryButton};white-space:nowrap`}>
             Reject all
           </button>

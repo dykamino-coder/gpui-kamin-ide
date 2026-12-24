@@ -41,6 +41,8 @@ export function waitingHooks(pending: PendingApproval | undefined): PendingAppro
   return (pending?.hooks ?? []).filter(hook => !approved.has(hook.hash))
 }
 
+const hookSet = (item: PendingApproval): string => item.hooks.map(hook => hook.hash).sort().join()
+
 let announced = false
 
 /** When the session starts with the chat not on screen: one notice naming every plugin whose hooks wait. */
@@ -64,6 +66,9 @@ export function useHookApprovalQueue(requestedOnly = false) {
   const arrived = useRef(new Set<string>())
   /** Opened by name: stays although nothing of it waits. */
   const asked = useRef(new Set<string>())
+  /** Put off by the person, until the page starts anew or the hooks are others. */
+  const later = useRef(new Map<string, string>())
+  const putOff = (item: PendingApproval) => later.current.get(item.pluginId) === hookSet(item)
 
   /** Shows what waits on the host now: a review saved elsewhere leaves, one that
    *  changed is shown as it is now, new ones follow. Only the last read counts. */
@@ -78,7 +83,7 @@ export function useHookApprovalQueue(requestedOnly = false) {
         const now = items.find(({ pluginId }) => pluginId === item.pluginId)
         return now ? [now] : arrived.current.has(item.pluginId) || asked.current.has(item.pluginId) ? [item] : []
       })
-      const added = requestedOnly ? [] : items.filter(item => !current.some(({ pluginId }) => pluginId === item.pluginId))
+      const added = requestedOnly ? [] : items.filter(item => !putOff(item) && !current.some(({ pluginId }) => pluginId === item.pluginId))
       return [...kept, ...added]
     })
   })
@@ -89,6 +94,7 @@ export function useHookApprovalQueue(requestedOnly = false) {
     const stops = [bridge.onPluginHooksReviewed((pluginId) => { asked.current.delete(pluginId); refresh() })]
     if (!requestedOnly) {
       stops.push(bridge.onPluginHooksAwaitingApproval((data) => {
+        if (putOff(data)) return
         arrived.current.add(data.pluginId)
         setQueue(current => [...current.filter(item => item.pluginId !== data.pluginId), data])
       }))
@@ -108,5 +114,11 @@ export function useHookApprovalQueue(requestedOnly = false) {
     }).catch(() => { /* the view's Reload shows the current state */ })
   }), [])
 
-  return [queue, setQueue, reread, known] as const
+  function decideLater(item: PendingApproval): void {
+    later.current.set(item.pluginId, hookSet(item))
+    asked.current.delete(item.pluginId)
+    setQueue(current => current.filter(({ pluginId }) => pluginId !== item.pluginId))
+  }
+
+  return { queue, setQueue, reread, known, decideLater }
 }

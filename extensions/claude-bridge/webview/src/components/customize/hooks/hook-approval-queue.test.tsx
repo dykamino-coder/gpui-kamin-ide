@@ -248,3 +248,25 @@ it('names a project by its folder and opens its review again after an answer', a
   await settle()
   expect(title()).toBe('Allow hooks from the project shop?')
 })
+
+it('puts a review off until its hooks are others', async () => {
+  const { PluginHookApprovalModal } = await import('./PluginHookApprovalModal')
+  act(() => { render(<PluginHookApprovalModal />, container) })
+  await settle()
+  await act(async () => { button('Not now').click() })
+  expect(title()).toBe('Allow hooks from t188ok@t188local?')
+  expect(toasts.showToast).toHaveBeenCalledOnce()
+  const dialog = container.querySelector('[role=dialog]')!
+  await act(async () => { dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+  expect(title()).toBeNull()
+  expect(window.kaminBridge.hooksSetPluginApproval).not.toHaveBeenCalled()
+
+  reviewed('another@local')
+  await settle()
+  expect(title()).toBeNull()
+
+  listed[0]!.hooks[0]!.hash = 'changed'
+  reviewed('another@local')
+  await settle()
+  expect(title()).toBe('Allow hooks from t188cx@t188local?')
+})

@@ -52,7 +52,7 @@ export function PluginContentsPreview({ dir }: { dir: string }): JSX.Element | n
                 items={contents.skills}
               />
               <Section
-                icon="fa-user-robot"
+                icon="fa-robot"
                 color="var(--accent-primary)"
                 label="Agents"
                 items={contents.agents}

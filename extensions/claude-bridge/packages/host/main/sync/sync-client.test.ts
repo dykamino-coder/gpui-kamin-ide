@@ -59,7 +59,7 @@ it('publishes project hooks only once they are allowed and keeps private values 
   const project = root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-local-settings-'))
   initBridgeState(project)
   fs.mkdirSync(path.join(project, '.claude'))
-  const hooks = (command: string) => ({ Stop: [{ hooks: [{ type: 'command', command }] }] })
+  const hooks = (command: string) => ({ Stop: [{ hooks: [{ command, type: 'command' }] }] })
   const write = (file: string, data: unknown) => fs.writeFileSync(path.join(project, '.claude', file), `\uFEFF${JSON.stringify(data)}`)
   write('settings.json', { hooks: hooks('shared'), model: 'opus' })
   write('settings.local.json', { hooks: hooks('mine'), statusLine: 1, env: { TOKEN: 'private' }, permissions: { allow: ['Bash'] } })

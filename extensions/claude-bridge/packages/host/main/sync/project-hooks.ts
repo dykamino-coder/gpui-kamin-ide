@@ -28,6 +28,15 @@ async function settings(projectPath: string, file: string): Promise<Record<strin
   }
 }
 
+/** One text per declaration, however its file orders the fields: rewriting the
+ *  file without a change does not ask again. */
+function ordered(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(ordered)
+  if (!value || typeof value !== 'object') return value
+  const fields = Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1))
+  return Object.fromEntries(fields.map(([name, field]) => [name, ordered(field)]))
+}
+
 /** Every hook the project declares; none while either file turns them off. */
 export async function readProjectHooks(projectPath: string): Promise<HookSettings> {
   const files = await Promise.all(FILES.map(file => settings(projectPath, file)))
@@ -38,7 +47,7 @@ export async function readProjectHooks(projectPath: string): Promise<HookSetting
     for (const [event, matchers] of Object.entries(hooks)) {
       if (!Array.isArray(matchers)) continue
       const usable = matchers.filter(matcher => Array.isArray(matcher?.hooks)) // written by hand
-      if (usable.length) (out[event] ??= []).push(...usable)
+      if (usable.length) (out[event] ??= []).push(...(ordered(usable) as typeof usable))
     }
   }
   return out
