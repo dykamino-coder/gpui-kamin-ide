@@ -14,6 +14,8 @@ export interface ListenerPage {
   role: WebviewRole
   /** Whether it shows agents. */
   agentData: boolean
+  /** Whether it shows the lists of the transcript (Todos, Plan). */
+  lists: boolean
   /** Whether it reads the transcript. */
   history: boolean
 }
