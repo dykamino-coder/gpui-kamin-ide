@@ -186,7 +186,7 @@ describe('conversation digest', { timeout: 30_000 }, () => {
     await digestOf(file)
     const copy = path.join(dir, 'unified.jsonl')
     fs.copyFileSync(file, copy)
-    copyDigest(file, copy)
+    await copyDigest(file, copy)
     resetDigestsForTests()
     expect(await handoffFromLog(copy, source)).toEqual(await readHandoff(copy, source))
     expect(digestStats.builds).toBe(0)

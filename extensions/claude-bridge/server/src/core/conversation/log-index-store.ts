@@ -12,6 +12,10 @@ import Database from 'better-sqlite3'
 import { warnLog } from '../logging'
 import { foldRecovered, type AppendedRow, type LineRange, type Recovered } from './log-lines'
 
+// The first connection loads SQLite: when the server starts, not while a chat
+// changes its engine and the others wait.
+new Database(':memory:').close()
+
 export const logIndexPath = (log: string) => `${log}.ids.db`
 
 /** A new layout of the tables gets a new number: older files are rebuilt. */

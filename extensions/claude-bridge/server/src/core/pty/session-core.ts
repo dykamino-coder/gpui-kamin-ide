@@ -47,6 +47,7 @@ import {
   refreshSwitchContext,
   publishHistoryBoundary,
   retryNativeDelivery,
+  stageSwitchLog,
   switchTailHasTurns,
   startSegmentPump,
   unifiedLogPath,
@@ -1212,7 +1213,7 @@ async function switchEngineHeld(step: EngineSwitchStep): Promise<EngineSwitchRes
     // One writer per journal: close the prepared target to append, reopen it after both deliveries.
     const transcript = await step.settle(false)
     if (plan && transcript) plan.from.transcript = transcript
-    const restartTarget = !!plan && continuation?.openWrite === 'restart' && switchTailHasTurns(plan)
+    const restartTarget = !!plan && continuation?.openWrite === 'restart' && (await switchTailHasTurns(plan))
     if (restartTarget) await closeTarget()
     if (plan) await deliverOpened(plan, continuation, engineDriver(target.engine).openedNativeId?.(session) ?? null)
     requireDelivery()
@@ -1222,8 +1223,8 @@ async function switchEngineHeld(step: EngineSwitchStep): Promise<EngineSwitchRes
       )
     // Freeze publication, not generation: a failed late delivery leaves the source's turn intact.
     if (plan) {
-      if (transcript) plan.from.transcript = transcript
       await refreshTarget()
+      await stageSwitchLog(plan)
       await deliverSwitchTail(plan, continuation, engineDriver(target.engine).openedNativeId?.(session) ?? null)
     }
     requireDelivery()
@@ -1263,7 +1264,7 @@ async function switchEngineHeld(step: EngineSwitchStep): Promise<EngineSwitchRes
     sendToClient(ws, { type: 'session:engine-switch-progress', step: 'finishing' })
     if (plan) {
       await refreshTarget()
-      const reopen = continuation?.openWrite === 'restart' && switchTailHasTurns(plan, true)
+      const reopen = continuation?.openWrite === 'restart' && (await switchTailHasTurns(plan, true))
       if (reopen && !targetClosed) await closeTarget()
       await deliverSwitchTail(
         plan,

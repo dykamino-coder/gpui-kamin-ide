@@ -1,12 +1,13 @@
 import 'reflect-metadata'
 import fs from 'node:fs'
+import fsp from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import v8 from 'node:v8'
 import vm from 'node:vm'
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { ContinuationOutcome } from '../conversation/continuation'
+import { serialized, type ContinuationOutcome } from '../conversation/continuation'
 
 const holder = vi.hoisted(() => ({
   dataDir: '',
@@ -122,6 +123,32 @@ const uuids = (call = holder.sync.mock.calls.at(-1)!) =>
     .filter((i) => i.entry.type !== 'system') // the switch marker
     .map((i) => i.entry.uuid)
 
+/** Let the time go by; a sync that starts meanwhile reads real files. */
+async function pass(ref: { id: string }, ms: number) {
+  for (let left = ms; left > 0; left -= 1000) {
+    await vi.advanceTimersByTimeAsync(Math.min(left, 1000))
+    await serialized(ref.id, async () => {})
+  }
+}
+
+/** Bytes of `file` read since. */
+function countReads(file: string) {
+  const open = fsp.open.bind(fsp)
+  const spy = vi.spyOn(fsp, 'open').mockImplementation(async (...args: Parameters<typeof fsp.open>) => {
+    const fd = await open(...args)
+    if (String(args[0]) !== file) return fd
+    const read = fd.read.bind(fd) as (...a: unknown[]) => Promise<{ bytesRead: number }>
+    fd.read = (async (...a: unknown[]) => {
+      const got = await read(...a)
+      counted.bytes += got.bytesRead
+      return got
+    }) as typeof fd.read
+    return fd
+  })
+  const counted = { bytes: 0, restore: () => spy.mockRestore() }
+  return counted
+}
+
 describe('background sync of the other engines', () => {
   async function backgroundCodex() {
     const state = await codexRunning()
@@ -162,22 +189,22 @@ describe('background sync of the other engines', () => {
   it('batches an idle Codex resume for a prompt and its answer without advancing the cursor early', async () => {
     const { ref, log, idle } = await backgroundCodex()
     for (let round = 0; round < 3; round++) {
-      await vi.advanceTimersByTimeAsync(1)
+      await pass(ref, 1)
       collect()
     }
     const before = idle.syncedTo
     log.append([line('ask', 'user', 'question') as never])
     scheduleConversationSync(ref)
-    await vi.advanceTimersByTimeAsync(10_000)
+    await pass(ref, 10_000)
     expect(holder.sync).not.toHaveBeenCalled()
     expect(idle.syncedTo).toBe(before)
     expect(idle.syncDelivery).toBeFalsy()
     log.append([line('reply', 'assistant', 'answer') as never])
     scheduleConversationSync(ref)
-    await vi.advanceTimersByTimeAsync(2_000)
+    await pass(ref, 2_000)
     expect(uuids()).toEqual(['ask', 'reply'])
     expect(loadManifest(ref.dir)!.segments[0]!.syncedTo).toBe(log.size())
-    await vi.advanceTimersByTimeAsync(60_000)
+    await pass(ref, 60_000)
     expect(holder.sync).toHaveBeenCalledOnce()
   })
 
@@ -185,7 +212,7 @@ describe('background sync of the other engines', () => {
     const { ref, log, manifest, idle } = await backgroundCodex()
     log.append([line('ask', 'user', 'question') as never])
     scheduleConversationSync(ref)
-    await vi.advanceTimersByTimeAsync(2_000)
+    await pass(ref, 2_000)
     expect(holder.sync).not.toHaveBeenCalled()
 
     const release = holdConversationSync(ref)
@@ -210,7 +237,7 @@ describe('background sync of the other engines', () => {
     expect(back.segment.syncedTo).toBe(log.size())
     const count = holder.sync.mock.calls.length
     release()
-    await vi.advanceTimersByTimeAsync(60_000)
+    await pass(ref, 60_000)
     const codexCalls = holder.sync.mock.calls.filter(([target]) => (target as { engine: string }).engine === 'codex')
     expect(codexCalls).toHaveLength(count)
     expect(codexCalls.flatMap(uuids)).toEqual(['ask', 'reply'])
@@ -252,7 +279,7 @@ describe('background sync of the other engines', () => {
     manifest.active++
     log.append([line('ask', 'user', 'question') as never])
     scheduleConversationSync(ref)
-    await vi.advanceTimersByTimeAsync(2_000)
+    await pass(ref, 2_000)
     expect(holder.sync).toHaveBeenCalledOnce()
     expect(holder.sync.mock.calls[0]![0]).toMatchObject({ engine: 'claude' })
     expect(other.syncedTo).toBe(log.size())
@@ -267,7 +294,7 @@ describe('background sync of the other engines', () => {
     expect(idle.syncFallback).toBe('native_sync_failed')
     expect(idle.syncDelivery).toBeTruthy()
     scheduleConversationSync(ref)
-    await vi.advanceTimersByTimeAsync(2_000)
+    await pass(ref, 2_000)
     expect(holder.sync).toHaveBeenCalledTimes(2)
     expect(uuids()).toEqual(['ask'])
     expect(idle.syncedTo).toBe(log.size())
@@ -277,13 +304,13 @@ describe('background sync of the other engines', () => {
     const { ref, log } = await backgroundCodex()
     log.append([line('ask', 'user', 'question') as never])
     scheduleConversationSync(ref)
-    await vi.advanceTimersByTimeAsync(2_000)
+    await pass(ref, 2_000)
     expect(holder.sync).not.toHaveBeenCalled()
     if (explicit) await syncConversation(ref)
-    else await vi.advanceTimersByTimeAsync(30_000)
+    else await pass(ref, 30_000)
     expect(uuids()).toEqual(['ask'])
     expect(loadManifest(ref.dir)!.segments[0]!.syncedTo).toBe(log.size())
-    await vi.advanceTimersByTimeAsync(60_000)
+    await pass(ref, 60_000)
     expect(holder.sync).toHaveBeenCalledOnce()
   })
 
@@ -293,32 +320,18 @@ describe('background sync of the other engines', () => {
     log.append([line('large', 'assistant', 'x'.repeat(200_000)) as never])
     const continuation = { budget: { ...holder.budget, capacity: 100_000 } }
     const source = { conversationId: ref.id, engine: 'codex' as const, model: null, target: 'claude' as const }
-    expect(exceedsContext(log.file, segment, source, continuation)).toBe(false)
+    expect(await exceedsContext(log.file, segment, source, continuation)).toBe(false)
     segment.syncedTo = log.size()
     const from = log.size()
     log.append([line('new', 'user', 'y'.repeat(200_000)) as never])
-    const opened = new Set<number>()
-    const open = fs.openSync.bind(fs),
-      read = fs.readSync.bind(fs)
-    let bytes = 0
-    const openSpy = vi.spyOn(fs, 'openSync').mockImplementation((...args: Parameters<typeof fs.openSync>) => {
-      const fd = open(...args)
-      if (String(args[0]) === log.file) opened.add(fd)
-      return fd
-    })
-    const readSpy = vi.spyOn(fs, 'readSync').mockImplementation(((...args: Parameters<typeof fs.readSync>) => {
-      const n = read(...args)
-      if (opened.has(args[0])) bytes += n
-      return n
-    }) as typeof fs.readSync)
+    const reads = countReads(log.file)
     try {
-      expect(exceedsContext(log.file, segment, source, continuation)).toBe(true)
-      expect(bytes).toBe(log.size() - from)
-      expect(exceedsContext(log.file, segment, source, continuation)).toBe(true)
-      expect(bytes).toBe(log.size() - from)
+      expect(await exceedsContext(log.file, segment, source, continuation)).toBe(true)
+      expect(reads.bytes).toBe(log.size() - from)
+      expect(await exceedsContext(log.file, segment, source, continuation)).toBe(true)
+      expect(reads.bytes).toBe(log.size() - from)
     } finally {
-      openSpy.mockRestore()
-      readSpy.mockRestore()
+      reads.restore()
     }
     holder.inputLimit = 120_000
     await syncConversation(ref)
@@ -347,14 +360,14 @@ describe('background sync of the other engines', () => {
     })
     vi.useFakeTimers()
     scheduleConversationSync(ref, 1)
-    await vi.advanceTimersByTimeAsync(1)
+    await pass(ref, 1)
     expect(first.syncedTo).toBe(log.size())
     expect(second.syncedTo).toBeLessThan(log.size())
     unavailable = false
-    await vi.advanceTimersByTimeAsync(10_000)
+    await pass(ref, 10_000)
     expect(second.syncedTo).toBe(log.size())
     const calls = holder.sync.mock.calls.length
-    await vi.advanceTimersByTimeAsync(60_000)
+    await pass(ref, 60_000)
     expect(holder.sync).toHaveBeenCalledTimes(calls)
   })
 
@@ -374,29 +387,14 @@ describe('background sync of the other engines', () => {
         { from: end, to: log.size() },
       ],
     })
-    const opened = new Set<number>()
-    const open = fs.openSync.bind(fs)
-    const read = fs.readSync.bind(fs)
-    let bytes = 0
-    const openSpy = vi.spyOn(fs, 'openSync').mockImplementation((...args: Parameters<typeof fs.openSync>) => {
-      const fd = open(...args)
-      if (String(args[0]) === log.file) opened.add(fd)
-      return fd
-    })
-    const readSpy = vi.spyOn(fs, 'readSync').mockImplementation(((...args: Parameters<typeof fs.readSync>) => {
-      const n = read(...args)
-      // One byte tells whether a saved position is still the start of a row.
-      if (opened.has(args[0]) && n > 1) bytes += n
-      return n
-    }) as typeof fs.readSync)
+    const reads = countReads(log.file)
     try {
       await syncConversation(ref)
-      expect(bytes).toBe(end - middle)
+      expect(reads.bytes).toBe(end - middle)
       expect(uuids()).toEqual(['foreign-late'])
       expect(own.syncedTo).toBe(log.size())
     } finally {
-      openSpy.mockRestore()
-      readSpy.mockRestore()
+      reads.restore()
     }
   })
 

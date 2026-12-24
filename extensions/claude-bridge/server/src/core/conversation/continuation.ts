@@ -17,11 +17,12 @@ import type { ContentBlock, JsonlEntry } from '@kamin/bridge-contracts/jsonl-typ
 import type { ConversationManifest, ConversationSegment } from './manifest'
 import { lineEngine } from '@kamin/bridge-contracts/engine-accounting'
 import type { HandoffSource } from '../engine/handoff'
-import { readLogOutside, UnifiedLog, type LogItem } from './unified-log'
-import { formatSwitchCompact, isSwitchEntry, updateTrackedAgent, type AgentIdentity } from './switch-record'
+import { UnifiedLog, type LogItem } from './unified-log'
+import { logRowsOutside } from './log-rows'
+import { HistoryWindow, type BoundedHistory } from './history-window'
+import { isSwitchEntry } from './switch-record'
 import { MediaUnavailable } from './media'
 import { stripLegacyContexts } from './legacy-context'
-import { engineDescriptor } from '../engine/engines'
 
 import type { ContinuationContext, NativeSession } from './continuation-context'
 export type { ContinuationContext, NativeDeliveryTimings, NativeSession } from './continuation-context'
@@ -162,15 +163,17 @@ export function nativeLogRanges(
     .flatMap((s) => s.ownRanges ?? [])
 }
 
-export function readNativeDelta(
+export async function* nativeDeltaRows(
   file: string,
   from: number,
   to: number,
   manifest: ConversationManifest,
   target: Pick<NativeSession, 'engine' | 'settingsDir'> & { nativeId: string | null; previousNativeIds?: string[] },
-): LogItem[] {
-  const items = readLogOutside(file, from, to, nativeLogRanges(manifest, target))
-  return UnifiedLog.of(file).missingFrom(items, heldBy({ ...target, nativeId: target.nativeId ?? '' }))
+): AsyncGenerator<LogItem> {
+  const log = UnifiedLog.of(file)
+  const own = heldBy({ ...target, nativeId: target.nativeId ?? '' })
+  for await (const row of logRowsOutside(file, from, to, nativeLogRanges(manifest, target)))
+    yield* log.missingFrom([row], own)
 }
 
 /** Retained for reading persisted deliveries from older Bridge versions.
@@ -185,73 +188,6 @@ export interface DeliveryBudget {
   /** Tokens of one entry's content, as the engine counts content it has no
    *  usage for. */
   estimate(content: string | readonly ContentBlock[] | undefined): number
-}
-
-/** Keep a suffix of complete records. A call and its result, including any
- * intervening records, form one indivisible interval. No source model call
- * and no rewrite of the archived conversation is involved. */
-export function boundedHistory(
-  items: readonly LogItem[],
-  source: HandoffSource,
-  budget: DeliveryBudget | undefined,
-): { items: LogItem[]; earlier?: string } {
-  const capacity = budget?.capacity
-  if (capacity === undefined || !budget) return { items: [...items] }
-  const costs = items.map(({ entry }) => (isTurnEntry(entry) ? budget.estimate(entry.message?.content) : 0))
-  let cost = costs.reduce((a, b) => a + b, 0)
-  if (cost <= capacity) return { items: [...items] }
-  const calls = new Map<string, number>()
-  const intervals: Array<[number, number]> = []
-  items.forEach(({ entry }, i) => {
-    if (!isTurnEntry(entry) || !Array.isArray(entry.message?.content)) return
-    for (const block of entry.message.content) {
-      if (block.type === 'tool_use' && block.id) calls.set(block.id, i)
-      if (block.type === 'tool_result') {
-        const start = calls.get(block.tool_use_id)
-        if (start !== undefined) intervals.push([start, i])
-      }
-    }
-  })
-  const edges = new Int32Array(items.length + 2)
-  for (const [from, to] of intervals) {
-    edges[from + 1] = edges[from + 1]! + 1
-    edges[to + 1] = edges[to + 1]! - 1
-  }
-  let omitted = 0
-  let crossing = 0
-  let first: string | undefined
-  let last: string | undefined
-  const omittedSwitches: string[] = []
-  let tracked: AgentIdentity | null = null
-  const total = items.filter(({ entry }) => isTurnEntry(entry)).length
-  const prefix = engineDescriptor(source.target ?? source.engine).mcpToolPrefix
-  for (let cut = 1; cut <= items.length; cut++) {
-    cost -= costs[cut - 1]!
-    const entry = items[cut - 1]!.entry
-    if (isSwitchEntry(entry)) {
-      omittedSwitches.push(formatSwitchCompact(entry, tracked))
-    } else if (isTurnEntry(entry)) {
-      omitted++
-      if (entry.timestamp) {
-        first ??= entry.timestamp
-        last = entry.timestamp
-      }
-    }
-    tracked = updateTrackedAgent(tracked, entry)
-    crossing += edges[cut]!
-    if (crossing) continue
-    const loaded = total - omitted
-    const switchesNote = omittedSwitches.length ? ` Earlier switches: ${omittedSwitches.join('; ')}.` : ''
-    const earlier =
-      `[Bridge history boundary: ${loaded} messages loaded verbatim; ${omitted} earlier messages ` +
-      `(${first ?? 'date unavailable'} — ${last ?? 'date unavailable'}) are not loaded. They remain in conversation ${source.conversationId}. ` +
-      `Read them with ${prefix}project_session_read (session_id: "${source.conversationId}", from_index: 0); ` +
-      `use ${prefix}project_session_outline to locate other ranges.${switchesNote} This is a history boundary, not a user request.]`
-    if (cost + budget.estimate(earlier) <= capacity || cut === items.length) {
-      return { items: items.slice(cut), earlier }
-    }
-  }
-  return { items: [] }
 }
 
 /** Compatibility for an older persisted delivery with separate media IDs. */
@@ -410,29 +346,70 @@ function originalHistory(items: readonly LogItem[], source: HandoffSource): LogI
   )
 }
 
+/** One delivery, put together from the rows of the conversation as they are read. */
+export class DeliveryBuilder {
+  private readonly window: HistoryWindow
+  private readonly own: (entry: JsonlEntry) => boolean
+  private from: number | undefined
+  private to: number | undefined
+
+  constructor(
+    target: Pick<NativeSession, 'engine' | 'nativeId' | 'previousNativeIds'> | null,
+    private readonly source: HandoffSource,
+    budget: DeliveryBudget | undefined,
+  ) {
+    this.window = new HistoryWindow(source, budget)
+    this.own = target ? heldBy(target) : () => false
+  }
+
+  push(item: LogItem): void {
+    this.from ??= item.offset
+    this.to = item.end
+    for (const original of originalHistory([item], this.source))
+      if (!this.own(original.entry)) this.window.push(original)
+  }
+
+  finish(): PreparedDelivery {
+    // Preserve the original record and its role, tool linkage and all images.
+    // Older persisted cuts still use addressMedia on retry below.
+    const delivery = this.window.finish()
+    const to = this.to ?? 0
+    return { from: this.from ?? 0, to, nativeFrom: delivery.items[0]?.offset ?? to, delivery }
+  }
+}
+
+export interface PreparedDelivery {
+  /** The rows it was made from. */
+  from: number
+  to: number
+  nativeFrom: number
+  delivery: BoundedHistory
+}
+
 function deliveryParts(
   target: Pick<NativeSession, 'engine' | 'nativeId' | 'previousNativeIds'> | null,
   items: readonly LogItem[],
   source: HandoffSource,
   budget: DeliveryBudget | undefined,
-): {
-  nativeFrom: number
-  mediaFrom?: number
-  mediaBudget?: number
-  delivery: { items: LogItem[]; earlier?: string }
-} {
-  const context = originalHistory(items, source)
-  const foreign = target ? foreignTo(target, context) : context
-  const delivery = boundedHistory(foreign, source, budget)
-  return {
-    nativeFrom: delivery.items[0]?.offset ?? items.at(-1)?.end ?? 0,
-    // Preserve the original record and its role, tool linkage and all images.
-    // Older persisted cuts still use addressMedia on retry below.
-    delivery,
-  }
+): PreparedDelivery {
+  const builder = new DeliveryBuilder(target, source, budget)
+  for (const item of items) builder.push(item)
+  return builder.finish()
 }
 
 /** Freeze the cut before touching the native store, not after it succeeds. */
+export function freezeDelivery(
+  segment: ConversationSegment,
+  { delivery, from, to, nativeFrom }: PreparedDelivery,
+  persist: () => void,
+): BoundedHistory {
+  // Service rows need no receipt; freezing one would bound later deliveries.
+  if (!hasTurns(delivery.items) && !delivery.earlier) return delivery
+  segment.syncDelivery = { from, to, nativeFrom, ...(delivery.earlier ? { earlier: delivery.earlier } : {}) }
+  persist()
+  return delivery
+}
+
 export function prepareSegmentDelivery(
   segment: ConversationSegment,
   target: Pick<NativeSession, 'engine' | 'nativeId' | 'previousNativeIds'>,
@@ -441,21 +418,7 @@ export function prepareSegmentDelivery(
   budget: DeliveryBudget | undefined,
   persist: () => void,
 ): { items: LogItem[]; earlier?: string } {
-  if (!segment.syncDelivery) {
-    const parts = deliveryParts(target, items, source, budget)
-    const { delivery } = parts
-    // Service rows need no receipt; freezing one would bound later deliveries.
-    if (!hasTurns(delivery.items) && !delivery.earlier) return delivery
-    segment.syncDelivery = {
-      from: items[0]?.offset ?? 0,
-      to: items.at(-1)?.end ?? 0,
-      nativeFrom: parts.nativeFrom,
-      ...(parts.mediaFrom !== undefined ? { mediaFrom: parts.mediaFrom, mediaBudget: parts.mediaBudget } : {}),
-      ...(delivery.earlier ? { earlier: delivery.earlier } : {}),
-    }
-    persist()
-    return delivery
-  }
+  if (!segment.syncDelivery) return freezeDelivery(segment, deliveryParts(target, items, source, budget), persist)
   const cut = segment.syncDelivery
   const foreign = foreignTo(
     target,
