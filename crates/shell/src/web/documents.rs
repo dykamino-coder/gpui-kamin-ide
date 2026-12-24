@@ -29,6 +29,7 @@ pub(super) fn enqueue(id: &str, key: &str, revision: &str, json: String) -> bool
 }
 
 pub(super) fn pull(id: &str, key: &str, incarnation: u64, document: u64) -> Option<String> {
+    super::pull::came(id);
     super::browsers::with_owner(id, key, |current| {
         (current == incarnation && state::accepts_document(key, document)).then(|| {
             super::outbox::take_all(

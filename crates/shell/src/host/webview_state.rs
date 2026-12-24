@@ -40,6 +40,7 @@ pub(crate) fn bind(id: &str, provider: &str) {
             document: DOCUMENTS.fetch_add(1, Ordering::Relaxed),
             ..Snapshot::default()
         };
+        super::webview_inbound::wake(); // a notice of the old document is dropped
     }
 }
 
@@ -55,6 +56,7 @@ pub(crate) fn bind_project(id: &str, provider: &str, project: Value) {
             document: DOCUMENTS.fetch_add(1, Ordering::Relaxed),
             ..Snapshot::default()
         };
+        super::webview_inbound::wake(); // a notice of the old document is dropped
     }
 }
 

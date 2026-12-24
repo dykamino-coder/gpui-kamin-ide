@@ -1,9 +1,17 @@
 //! Общая политика уведомлений: пауза взаимодействия, запас после неё и постоянные ошибки.
 
-use std::sync::{Mutex, atomic::AtomicBool};
+use std::sync::{
+    Arc, Mutex, OnceLock,
+    atomic::{AtomicBool, Ordering},
+};
 use std::time::Instant;
 
+use super::anim_tick::Deadline;
+
 const RESUME_GRACE_MS: u32 = 2000;
+/// How often the bar of the time left moves: two or three pixels at a time.
+/// Every step redraws the window, so twice as often costs twice the CPU.
+pub const PROGRESS_STEP_MS: u32 = 66;
 
 struct Countdown {
     last_ms: u32,
@@ -17,7 +25,13 @@ pub struct ToastTimer {
     life_ms: u32,
     persistent: bool,
     state: Mutex<Countdown>,
+    expiry: OnceLock<Expiry>,
     pub closing: AtomicBool,
+}
+
+struct Expiry {
+    deadline: Deadline,
+    fire: Arc<dyn Fn() + Send + Sync>,
 }
 
 impl Default for ToastTimer {
@@ -38,6 +52,7 @@ impl ToastTimer {
                 hovered: false,
                 focused: false,
             }),
+            expiry: OnceLock::new(),
             closing: AtomicBool::new(false),
         }
     }
@@ -52,7 +67,11 @@ impl ToastTimer {
 
     fn update(&self, now: u32, interaction: Option<(bool, bool)>) -> (u32, bool) {
         let mut state = self.state.lock().unwrap();
+        // UI and deadline calls read the clock before taking this lock.
+        // A delayed call must not rewind it and charge elapsed time twice.
+        let now = now.max(state.last_ms);
         let paused = state.hovered || state.focused;
+        let mut changed = false;
         if !paused && !self.persistent {
             state.remaining_ms = state
                 .remaining_ms
@@ -61,15 +80,80 @@ impl ToastTimer {
         state.last_ms = now;
         if let Some((focus, value)) = interaction {
             if focus {
+                changed = state.focused != value;
                 state.focused = value;
             } else {
+                changed = state.hovered != value;
                 state.hovered = value;
             }
             if paused && !state.hovered && !state.focused {
                 state.remaining_ms = state.remaining_ms.max(RESUME_GRACE_MS);
             }
         }
-        (state.remaining_ms, state.hovered || state.focused)
+        let result = (state.remaining_ms, state.hovered || state.focused);
+        drop(state);
+        if changed {
+            self.schedule();
+        }
+        result
+    }
+
+    /// One deadline per toast, cancelled during interaction. The callback owns
+    /// only a weak timer: removing a card releases its state immediately.
+    pub fn arm(self: &Arc<Self>, fire: impl Fn(Arc<Self>) + Send + Sync + 'static) {
+        self.expiry.get_or_init(|| {
+            let weak = Arc::downgrade(self);
+            Expiry {
+                deadline: Deadline::new(),
+                fire: Arc::new(move || {
+                    if let Some(timer) = weak.upgrade() {
+                        if !timer.closing.load(Ordering::Relaxed) {
+                            let state = timer.update(timer.now_ms(), None);
+                            if state == (0, false) && !timer.persistent {
+                                fire(timer);
+                            } else {
+                                // Different millisecond clock origins can wake
+                                // this deadline just before the countdown ends.
+                                timer.schedule();
+                            }
+                        }
+                    }
+                }),
+            }
+        });
+        self.update(self.now_ms(), None);
+        self.schedule();
+    }
+
+    fn schedule(&self) {
+        // Read current interaction state under the same lock as scheduling:
+        // a callback racing hover/leave must not cancel a newer resumed deadline.
+        let state = self.state.lock().unwrap();
+        if let Some(expiry) = self.expiry.get() {
+            if self.persistent
+                || state.hovered
+                || state.focused
+                || self.closing.load(Ordering::Relaxed)
+            {
+                expiry.deadline.cancel();
+            } else {
+                let fire = expiry.fire.clone();
+                expiry.deadline.after(state.remaining_ms, move || fire());
+            }
+        }
+    }
+
+    pub fn cancel_expiry(&self) {
+        // Serialize cancellation with schedule after the closing flag is set.
+        let _state = self.state.lock().unwrap();
+        if let Some(expiry) = self.expiry.get() {
+            expiry.deadline.cancel();
+        }
+    }
+
+    pub fn running(&self) -> bool {
+        let (remaining, paused) = self.update(self.now_ms(), None);
+        !self.persistent && !paused && remaining > 0 && !self.closing.load(Ordering::Relaxed)
     }
 
     pub fn active_ms(&self) -> u32 {
@@ -92,47 +176,5 @@ impl ToastTimer {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn hover_pauses_and_leave_restores_two_seconds() {
-        let timer = ToastTimer::default();
-        assert_eq!(timer.update(7900, Some((false, true))), (100, true));
-        assert_eq!(timer.update(30000, None), (100, true));
-        assert_eq!(timer.update(30000, Some((false, false))), (2000, false));
-        assert_eq!(timer.update(31999, None), (1, false));
-        assert_eq!(timer.update(32000, None), (0, false));
-    }
-
-    #[test]
-    fn keyboard_focus_and_hover_share_one_pause() {
-        let timer = ToastTimer::default();
-        timer.update(7000, Some((true, true)));
-        timer.update(8000, Some((false, true)));
-        timer.update(9000, Some((false, false)));
-        assert_eq!(timer.update(50000, None), (1000, true));
-        assert_eq!(timer.update(50000, Some((true, false))), (2000, false));
-        assert_eq!(timer.update(52000, None), (0, false));
-    }
-
-    #[test]
-    fn errors_and_explicit_sticky_notifications_never_expire() {
-        for timer in [
-            ToastTimer::new(false, "error", 10),
-            ToastTimer::new(true, "info", 10),
-        ] {
-            assert!(timer.persistent());
-            assert_eq!(timer.update(u32::MAX, None), (10, false));
-            assert!(!timer.expired());
-        }
-    }
-
-    #[test]
-    fn queued_expiration_is_cancelled_by_interaction() {
-        let timer = ToastTimer::new(false, "info", 1);
-        assert_eq!(timer.update(1, None), (0, false));
-        assert_eq!(timer.update(2, Some((false, true))), (0, true));
-        assert_eq!(timer.update(3, Some((false, false))), (2000, false));
-    }
-}
+#[path = "toast_timer_tests.rs"]
+mod tests;
