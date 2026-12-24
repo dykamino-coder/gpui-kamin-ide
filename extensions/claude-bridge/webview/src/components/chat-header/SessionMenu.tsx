@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import { escapePriority, useEscapeLayer } from '../../lib/escape-router'
 import { useBridge } from '../../hooks/useBridge'
 import { isBrowserHost } from '../../lib/webview-api'
+import { copyWithFeedback } from '../../lib/clipboard'
 import { togglePinTab } from '../../lib/tabs-persist'
 import { activeTabId, pinnedTabs } from '../../signals/tabs'
 import { savedSessionsSignal } from '../../signals/saved-sessions'
@@ -110,6 +111,10 @@ export function SessionMenu({ tabId, title, connected, conversationId }: Props) 
         <i class="fas fa-thumbtack" />{pinned ? 'Unpin session' : 'Pin session'}
       </button>
       {connected && <RegenerateTitleButton onClick={() => { close(); bridge.regenerateTitle(tabId) }} />}
+      {conversationId && <button type="button" class="copy-id"
+        onClick={() => void copyWithFeedback(conversationId, 'Copied')}>
+        <i class="far fa-copy" aria-hidden="true" />Copy conversation ID
+      </button>}
       <DownloadJsonlButton menu onDownload={() => bridge.downloadJsonl(tabId)} />
       <DiagnosticButton tabId={tabId} />
       {!browser && <>
