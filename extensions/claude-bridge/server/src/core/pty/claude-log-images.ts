@@ -8,7 +8,8 @@ import fsp from 'node:fs/promises'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { infoLog, warnLog } from '../logging'
 import { claudeContent } from './claude-content'
-import { readJsonlLines, yieldToEventLoop } from './jsonl-lines'
+import { readJsonlLines } from './jsonl-lines'
+import { LongWork } from '../utils/long-work'
 
 /** As JSON.stringify writes it. Inside a string value its quotes are escaped. */
 const DATA_URL = Buffer.from('"url":"data:')
@@ -17,6 +18,7 @@ const CHUNK = 1024 * 1024
 /** Where the first such picture is, reading raw bytes: most logs have none. */
 async function firstDataUrl(file: fsp.FileHandle, size: number): Promise<number> {
   const buf = Buffer.allocUnsafe(Math.min(CHUNK, size))
+  const work = new LongWork()
   for (let pos = 0; pos < size;) {
     const { bytesRead } = await file.read(buf, 0, buf.length, pos)
     const at = buf.subarray(0, bytesRead).indexOf(DATA_URL)
@@ -24,7 +26,7 @@ async function firstDataUrl(file: fsp.FileHandle, size: number): Promise<number>
     if (bytesRead < DATA_URL.length || pos + bytesRead >= size) return -1
     // The marker may straddle two reads.
     pos += bytesRead - DATA_URL.length + 1
-    await yieldToEventLoop()
+    if (work.over()) await work.pause()
   }
   return -1
 }

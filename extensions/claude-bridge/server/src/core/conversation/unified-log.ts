@@ -5,7 +5,6 @@
 // walks one chain back from the newest entry; a segment on its own chain would vanish.
 
 import fs from 'node:fs'
-import { copyBoundedSync } from '../utils/bounded-copy'
 import path from 'node:path'
 import { LogIndex } from './log-index'
 import type { AppendedRow, Recovered } from './log-lines'
@@ -16,12 +15,7 @@ import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import { noteAppended } from '../engine/transcript-digest'
 import * as accounting from '@kamin/bridge-contracts/engine-accounting'
 import { warnLog } from '../logging'
-import {
-  buildSwitchEntry,
-  ENGINE_SWITCH_SUBTYPE,
-  readSingleEngineSwitches,
-  type SingleEngineSwitchRecord,
-} from './switch-record'
+import { buildSwitchEntry, ENGINE_SWITCH_SUBTYPE } from './switch-record'
 
 type Entry = JsonlEntry & { uuid?: string; parentUuid?: string | null; subtype?: string }
 
@@ -529,116 +523,6 @@ export function lineCountBefore(file: string, offset: number): number {
   return count
 }
 
-const COPY_CHUNK = 64 * 1024
-
-/** Read a transcript with any single-engine sidecar switches interleaved at their
- *  exact byte boundaries (offsets stay native-file offsets for cursor math). */
-export function readLogEntriesWithSwitches(
-  file: string,
-  from = 0,
-  to = Infinity,
-  switchesSource: string = file,
-): LogItem[] {
-  const base = readLogEntries(file, from, to)
-  const switches = readSingleEngineSwitches(switchesSource).filter((s) => s.afterByte >= from && s.afterByte <= to)
-  if (switches.length === 0) return base
-  const out: LogItem[] = []
-  let idx = 0
-  for (const item of base) {
-    while (idx < switches.length && switches[idx]!.afterByte <= item.offset) {
-      const sw = switches[idx++]!
-      out.push({ entry: sw.entry, offset: sw.afterByte, end: sw.afterByte })
-    }
-    out.push(item)
-  }
-  while (idx < switches.length) {
-    const sw = switches[idx++]!
-    out.push({ entry: sw.entry, offset: sw.afterByte, end: sw.afterByte })
-  }
-  return out
-}
-
-function copyRange(srcFd: number, dstFd: number, from: number, to: number, buf: Buffer): void {
-  let pos = from
-  while (pos < to) {
-    const len = Math.min(buf.length, to - pos)
-    const n = fs.readSync(srcFd, buf, 0, len, pos)
-    if (n <= 0) throw new Error('Chat transcript shrank while it was copied')
-    let written = 0
-    while (written < n) written += fs.writeSync(dstFd, buf, written, n - written)
-    pos += n
-  }
-}
-
-function writeSeedWithSwitches(file: string, source: string, switches: readonly SingleEngineSwitchRecord[]): number {
-  const srcFd = fs.openSync(source, 'r')
-  try {
-    const dstFd = fs.openSync(file, 'w', 0o600)
-    try {
-      const buf = Buffer.allocUnsafe(COPY_CHUNK)
-      const baseEnd = wholeLinesEndOf(srcFd)
-      let cursor = 0
-      let extra = 0
-      for (const sw of switches) {
-        const cut = Math.max(cursor, Math.min(sw.afterByte, baseEnd))
-        if (cut > cursor) copyRange(srcFd, dstFd, cursor, cut, buf)
-        const line = Buffer.from(`${JSON.stringify(sw.entry)}\n`, 'utf8')
-        let written = 0
-        while (written < line.length) written += fs.writeSync(dstFd, line, written, line.length - written)
-        extra += line.length
-        cursor = cut
-      }
-      if (cursor < baseEnd) copyRange(srcFd, dstFd, cursor, baseEnd, buf)
-      fs.chmodSync(file, 0o600)
-      return extra
-    } finally {
-      fs.closeSync(dstFd)
-    }
-  } finally {
-    fs.closeSync(srcFd)
-  }
-}
-
-/** First segment of a conversation that becomes multi-engine: the log starts
- *  as a byte copy of the chat's transcript so far (plus any single-engine
- *  switch markers recorded in its sidecar). Returns extra bytes inserted. */
-export function seedUnifiedLog(file: string, source: string, switchesSource: string = source): number {
-  fs.mkdirSync(path.dirname(file), { recursive: true })
-  const switches = readSingleEngineSwitches(switchesSource)
-  // Built aside and renamed: a failed copy leaves no log behind, and only a
-  // transcript that does not exist means an empty chat. Any other failure
-  // (unreadable source, full disk) refuses the switch.
-  const staged = `${file}.${process.pid}.seed`
-  try {
-    if (switches.length > 0 && fs.existsSync(source)) {
-      const extra = writeSeedWithSwitches(staged, source, switches)
-      fs.renameSync(staged, file)
-      return extra
-    }
-    try {
-      // A bounded file copy (its CLI may still write it), not a read into memory: hundreds of MB.
-      copyBoundedSync(source, staged)
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT' || fs.existsSync(source)) throw error
-      /* an empty chat has no transcript yet */
-      fs.writeFileSync(staged, '', { mode: 0o600 })
-    }
-    // A torn last line (process killed mid-write) is dropped, not copied.
-    const fd = fs.openSync(staged, 'r+')
-    try {
-      const keep = wholeLinesEndOf(fd)
-      if (keep < fs.fstatSync(fd).size) fs.ftruncateSync(fd, keep)
-    } finally {
-      fs.closeSync(fd)
-    }
-    fs.renameSync(staged, file)
-  } catch (error) {
-    fs.rmSync(staged, { force: true })
-    throw error
-  }
-  return 0
-}
-
 /** Byte where the whole lines of `file` end (a torn last line excluded); 0
  *  when there is no file. A position a reader of the file has reached. */
 export function wholeLinesEnd(file: string, required = false): number {
@@ -654,7 +538,9 @@ export function wholeLinesEnd(file: string, required = false): number {
   }
 }
 
-function wholeLinesEndOf(fd: number, size = fs.fstatSync(fd).size): number {
+/** The same for an open file, or for its first `size` bytes: the start of the
+ *  line that holds byte `size`. */
+export function wholeLinesEndOf(fd: number, size = fs.fstatSync(fd).size): number {
   if (size === 0) return 0
   // A complete journal ends in LF. Only an unfinished record needs a backward scan.
   let buf = Buffer.allocUnsafe(1)

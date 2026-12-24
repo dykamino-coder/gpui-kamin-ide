@@ -1,10 +1,11 @@
 // Native IDE names are persisted in the same transcript records as /rename.
 import fs from 'node:fs'
+import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { resolveToken } from '../auth/tokens'
-import { projectsDir, transcriptPathOf } from '../conversation/native-paths'
+import { transcriptPathOf } from '../conversation/native-paths'
 import { projectOwner } from '../conversation/project-owner'
 import { unifiedLogPath } from '../conversation/conversation'
 import { UnifiedLog } from '../conversation/unified-log'
@@ -12,7 +13,18 @@ import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { findSessionByConversation } from './session-core'
 import { SESSIONS_BASE } from './session-settings'
 import { publishSessionTitle } from './session-io'
-import { sanitizeSessionTitle } from './session-title'
+import { getSessionTitleState, sanitizeSessionTitle } from './session-title'
+import { findSavedTranscript } from '../stats/saved-transcript'
+
+/** Null when the chat was deleted meanwhile. */
+async function openToAppend(file: string): Promise<fsp.FileHandle | null> {
+  try {
+    return await fsp.open(file, fs.constants.O_APPEND | fs.constants.O_WRONLY)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
+    throw error
+  }
+}
 
 export function createConversationTitleRoutes(): Hono {
   const api = new Hono()
@@ -41,6 +53,10 @@ export function createConversationTitleRoutes(): Hono {
     // it; it is answered and dropped, so it can never pin a chat's title.
     if (source === 'saved') return c.json({ ok: true as const })
     const session = findSessionByConversation(owner.tokenId, id)
+    // A client sends the names it keeps each time it starts: a name the chat
+    // already has adds no record to its transcript.
+    const named = session && getSessionTitleState(session)
+    if (named?.source === 'custom' && named.title === title) return c.json({ ok: true as const })
     const record = { type: 'custom-title', customTitle: title, sessionId: id }
     if (session) {
       const file = session.conversation
@@ -54,22 +70,14 @@ export function createConversationTitleRoutes(): Hono {
     }
     // Rename a saved, closed chat without starting its engine. Only owned slugs
     // can be touched; opening without O_CREAT cannot resurrect a deleted chat.
-    const owned = await projectOwner(SESSIONS_BASE, owner.tokenId)
-    const root = projectsDir()
-    const dirs = fs.existsSync(root) ? fs.readdirSync(root, { withFileTypes: true }) : []
-    for (const dir of dirs) {
-      if (!dir.isDirectory() || !owned.owns(dir.name)) continue
-      let fd: number
+    const saved = await findSavedTranscript(id, await projectOwner(SESSIONS_BASE, owner.tokenId))
+    if (saved?.customTitle === title) return c.json({ ok: true as const })
+    const file = saved && (await openToAppend(saved.file))
+    if (file) {
       try {
-        fd = fs.openSync(path.join(root, dir.name, `${id}.jsonl`), fs.constants.O_APPEND | fs.constants.O_WRONLY)
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue
-        throw error
-      }
-      try {
-        fs.writeSync(fd, JSON.stringify(record) + '\n')
+        await file.write(JSON.stringify(record) + '\n')
       } finally {
-        fs.closeSync(fd)
+        await file.close()
       }
       return c.json({ ok: true as const })
     }
