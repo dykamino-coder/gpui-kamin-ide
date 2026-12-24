@@ -35,6 +35,11 @@
 .session-actions button:not(:disabled):hover, .session-actions button:focus-visible { background: var(--bg-surface-hover); }
 .session-actions button[aria-pressed=true] { background: color-mix(in srgb, var(--accent-primary) 12%, transparent); color: var(--accent-primary); }
 .session-actions .delete-session { color: var(--accent-red); }
+/* A row has its own free end: the mark goes there, not over the row above. */
+.session-actions [data-copied]::after {
+  position: static; transform: none; margin-left: auto; padding: 0; border: 0;
+  background: none; box-shadow: none; font-size: var(--fs-xs);
+}
 .session-actions hr { margin: 5px 9px; border: 0; border-top: 1px solid color-mix(in srgb, var(--text-primary) 12%, transparent); }
 .session-actions kbd { white-space: nowrap; margin-left: auto; color: var(--text-muted); font: inherit; font-size: var(--fs-xs); }
 @container (max-width: 255px) {
