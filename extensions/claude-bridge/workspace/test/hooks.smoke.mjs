@@ -99,17 +99,13 @@ test('workspace hooks retain settings, execute locally and report rejected clear
     assert.ok(!requests.includes('/api/hooks/test'))
   })
   await evidence.prove('review', async () => {
-    // The project's hooks join the queue once its first chat has published them.
     const projectId = `project:${fixture.root}`
-    let pending = []
-    for (const until = Date.now() + 6000; Date.now() < until && !pending.some(row => row.pluginId === projectId);)
-      pending = await call('hooksListPendingPluginApprovals')
-    assert.deepEqual(pending.map(row => row.pluginId), [pluginId, projectId])
+    const pending = await call('hooksListPendingPluginApprovals')
     const item = pending.find(row => row.pluginId === pluginId)
     const hash = item.hooks[0].hash
     assert.ok(hash)
-    const report = await call('pluginCompatibility', { read: 'again' })
-    assert.deepEqual(report.state.waiting.map(row => row.pluginId), [pluginId, projectId])
+    const report = await call('pluginCompatibility', { read: 'settled' })
+    assert.deepEqual(report.state.waiting.map(row => row.pluginId), [pluginId])
     assert.deepEqual(await call('pluginCompatibility', { read: 'ready', version: report.version }), { version: report.version, unchanged: true })
     await page.evaluate(() => {
       window.compatibilityChanged = 0
@@ -120,8 +116,12 @@ test('workspace hooks retain settings, execute locally and report rejected clear
     assert.equal((await call('hooksSetPluginApproval', pluginId, [hash])).ok, true)
     await page.waitForFunction(id => window.reviewed.includes(id), pluginId)
     await page.waitForFunction(() => window.compatibilityChanged > 0)
-    const reviewed = await call('pluginCompatibility', { read: 'settled', version: report.version })
-    assert.deepEqual(reviewed.state.waiting.map(row => row.pluginId), [projectId])
+    // The upload of the review publishes the project too: its own hooks join
+    // the queue then, and the kept report follows without being asked again.
+    let waiting = []
+    for (const until = Date.now() + 6000; Date.now() < until && waiting.join() !== projectId;)
+      waiting = (await call('pluginCompatibility', { read: 'settled' })).state.waiting.map(row => row.pluginId)
+    assert.deepEqual(waiting, [projectId])
     assert.ok((await call('hooksGetPluginApproval', pluginId)).hashes.includes(hash))
     const [project, ...others] = await call('hooksListPendingPluginApprovals')
     assert.deepEqual(others, [])

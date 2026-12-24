@@ -119,6 +119,7 @@ export async function requestProjectHookApproval(owner: string): Promise<void> {
   const marker = hookReviewMarker(approval.hooks.map(hook => hook.hash))
   if (askedAbout.get(owner) === marker) return
   askedAbout.set(owner, marker)
+  pluginStateChanged('changed') // the compatibility report names what waits
   announceWaiting(approval)
 }
 
