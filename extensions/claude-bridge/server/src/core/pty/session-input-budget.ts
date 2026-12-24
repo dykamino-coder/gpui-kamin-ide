@@ -3,7 +3,7 @@
 // switch, and keys typed while a message is being pasted. Input is accepted only after it has
 // reserved its place; beyond the budget the sender gets the reason back.
 import type { PtySession } from '../types/pty'
-import { sessionWasUsed } from './session-policy'
+import { sessionWasUsed } from './session-use'
 
 export const INPUT_BUDGET = { messages: 64, bytes: 4 * 1024 * 1024 }
 

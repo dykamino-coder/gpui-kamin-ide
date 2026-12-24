@@ -1,5 +1,5 @@
 import { expect, vi } from 'vitest'
-import { sessionPolicyChanged } from '../src/core/pty/session-policy'
+import { sessionPolicyChanged } from '../src/core/pty/session-use'
 import type { PtySession } from '../src/core/types/pty'
 
 /** The chat has been left alone for `minutes`. */

@@ -1,5 +1,5 @@
 import type { PtySession } from '../types/pty'
-import { sessionWasUsed } from '../pty/session-policy'
+import { sessionWasUsed } from '../pty/session-use'
 import type { HookInputPayload } from './types'
 
 /** A lifecycle hook of the session's CLI arrived. */
