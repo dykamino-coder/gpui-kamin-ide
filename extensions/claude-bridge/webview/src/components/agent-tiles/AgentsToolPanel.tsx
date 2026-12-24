@@ -155,6 +155,7 @@ function TeamGroup({ team, tree, nested, seen }: { team: TeamView; tree: Branch;
 }
 
 function AgentRow({ agent, depth, onClick }: { agent: AgentInfo; depth: number; onClick: () => void }): JSX.Element {
+  const kind = [agent.agentType !== agent.name && agent.agentType, agent.model].filter(Boolean).join(' · ')
   return (
     <button
       type="button"
@@ -165,8 +166,7 @@ function AgentRow({ agent, depth, onClick }: { agent: AgentInfo; depth: number; 
     >
       <span class={`${styles.dot} ${styles[agent.status]}`} aria-hidden="true" />
       <span class={styles.name}>{agent.name}</span>
-      {agent.agentType && agent.agentType !== agent.name && <span class={styles.type}>{agent.agentType}</span>}
-      {agent.model && <span class={styles.type}>{agent.model}</span>}
+      {kind && <span class={styles.type}>{kind}</span>}
       <span class={`${styles.status} ${styles[agent.status]}`}>{STATUS_LABEL[agent.status]}</span>
     </button>
   )
