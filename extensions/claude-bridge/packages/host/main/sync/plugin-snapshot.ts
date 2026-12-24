@@ -168,7 +168,7 @@ async function collectComponentFiles(
   return out
 }
 
-type HookSettings = Record<string, unknown[]>
+export type HookSettings = Record<string, unknown[]>
 
 function mergeHooks(target: HookSettings, source: unknown): void {
   if (!source || typeof source !== 'object' || Array.isArray(source)) return
@@ -225,16 +225,20 @@ export function hashPluginHook(event: string, matcher: string | undefined, handl
   return crypto.createHash('sha256').update(JSON.stringify({ event, matcher, handler })).digest('hex').slice(0, 16)
 }
 
-export function filterApprovedHooks(pluginId: string, hooks: HookSettings): HookSettings {
-  let approved: Set<string> | null = null
+/** Hashes the person's reviews of this owner allowed; undefined: never reviewed. */
+export function approvedHashes(owner: string): string[] | undefined {
   try {
-    const file = bridgeStatePath('plugin-hook-approvals.json')
-    const store = JSON.parse(fs.readFileSync(file, 'utf-8')) as Record<string, string[]>
-    if (Object.prototype.hasOwnProperty.call(store, pluginId)) approved = new Set(store[pluginId] ?? [])
+    const store = JSON.parse(fs.readFileSync(bridgeStatePath('plugin-hook-approvals.json'), 'utf-8'))
+    const hashes = Object.prototype.hasOwnProperty.call(store, owner) ? store[owner] : undefined
+    return Array.isArray(hashes) ? hashes : undefined
   } catch {
-    /* no approval store */
+    return undefined // no approval store
   }
-  if (!approved) return {}
+}
+
+export function filterApprovedHooks(pluginId: string, hooks: HookSettings): HookSettings {
+  const approved = new Set(approvedHashes(pluginId))
+  if (!approved.size) return {}
 
   const out: HookSettings = {}
   for (const [event, rawMatchers] of Object.entries(hooks)) {
@@ -244,7 +248,7 @@ export function filterApprovedHooks(pluginId: string, hooks: HookSettings): Hook
       if (!rawMatcher || typeof rawMatcher !== 'object') continue
       const matcher = rawMatcher as { matcher?: string; hooks?: unknown[] }
       const handlers = (matcher.hooks ?? []).filter((handler) =>
-        approved!.has(hashPluginHook(event, matcher.matcher, handler)),
+        approved.has(hashPluginHook(event, matcher.matcher, handler)),
       )
       if (handlers.length > 0) kept.push({ ...matcher, hooks: handlers })
     }

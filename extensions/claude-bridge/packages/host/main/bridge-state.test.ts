@@ -24,7 +24,7 @@ import { initBridgeState, bridgeStatePath } from './bridge-state'
 import { saveTabsState, loadTabsState, type PersistedTab } from './tabs-state-store'
 import { getMcpStore, loadToolSchemaCache, saveToolSchemaCache } from './mcp/state-persistence'
 import { registerHooksIPC } from './ipc/hooks'
-import { getPendingHookApproval } from './ipc/plugins/handlers-install'
+import { getPendingHookApproval } from './sync/hook-approvals'
 import { buildPluginSnapshots, hashPluginHook } from './sync/plugin-snapshot'
 import { ConfigStore } from './config/store'
 
@@ -118,7 +118,7 @@ describe('INC-2026-0111 profile-owned Bridge state', () => {
   })
 
   it('answers a report only after the review saved before it has reached the server', async () => {
-    const { listPendingHookApprovals, trackHookUpload } = await import('./ipc/plugins/handlers-install')
+    const { listPendingHookApprovals, trackHookUpload } = await import('./sync/hook-approvals')
     initBridgeState(profile('a'))
     for (const finish of ['sent', 'failed']) {
       let end!: () => void

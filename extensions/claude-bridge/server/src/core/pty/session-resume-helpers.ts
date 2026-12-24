@@ -12,6 +12,7 @@ import { SESSIONS_BASE } from './session-paths'
 import { descendsFrom, lastAncestryRow } from './transcript-ancestry'
 import { archiveTranscript, readArchiveMeta, restoreArchivedTranscript } from './transcript-archive'
 import { convertDataUrlImages } from './claude-log-images'
+import { lastAssistantFieldFromJsonlTail } from './transcript-tail'
 import { NO_REPAIR, repairJsonlTail, type JsonlRepairStats } from './jsonl-repair'
 import { transcriptEngine } from './transcript-engine'
 import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
@@ -318,54 +319,6 @@ export function lastEffortEntryForResume(
   conversationId: string,
 ): { effort: string; timestamp: string } | null {
   return lastEffortEntryFromJsonlTail(transcriptPathOf(settingsDir, conversationId))
-}
-
-interface TailEntry {
-  type?: string
-  model?: unknown
-  effort?: unknown
-  timestamp?: unknown
-  engine?: unknown
-  message?: { model?: unknown }
-}
-
-/** Latest assistant row (bounded 8 MiB tail) for which `pick` yields a value. */
-function lastAssistantFieldFromJsonlTail(
-  jsonlPath: string,
-  pick: (entry: TailEntry) => string | null,
-): { value: string; timestamp: string } | null {
-  let fd: number | undefined
-  try {
-    fd = fs.openSync(jsonlPath, 'r')
-    const size = fs.fstatSync(fd).size
-    const maxBytes = 8 * 1024 * 1024
-    const start = Math.max(0, size - maxBytes)
-    const buffer = Buffer.alloc(size - start)
-    let read = 0
-    while (read < buffer.length) {
-      const count = fs.readSync(fd, buffer, read, buffer.length - read, start + read)
-      if (count === 0) break
-      read += count
-    }
-    const text = buffer.subarray(0, read).toString('utf8')
-    const lines = text.slice(start === 0 ? 0 : text.indexOf('\n') + 1).split('\n')
-    for (let i = lines.length - 1; i >= 0; i--) {
-      let entry: TailEntry
-      try {
-        entry = JSON.parse(lines[i]!)
-      } catch {
-        continue
-      }
-      if (entry.type !== 'assistant') continue
-      const value = pick(entry)
-      if (value) return { value, timestamp: typeof entry.timestamp === 'string' ? entry.timestamp : '' }
-    }
-  } catch {
-    /* missing or unreadable transcript: let Claude Code restore it */
-  } finally {
-    if (fd !== undefined) fs.closeSync(fd)
-  }
-  return null
 }
 
 export function lastModelForResume(settingsDir: string, conversationId: string): string | null {

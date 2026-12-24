@@ -118,6 +118,32 @@ describe('JsonlWatcher — explicit resume handoff', () => {
     expect(ids).toEqual([[basename(next, '.jsonl'), 'separate']])
   })
 
+  // Live on 2.1.354: the hook came first, then the file, then one more row in the
+  // chat being left. The old file stayed the newest and the session never moved.
+  it('moves to the chat /clear started when its file appears after the hook and the old one is written last', async () => {
+    const { dir, cleared, w, ids } = setup()
+    w.replayAll()
+    const chat = 'cccccccc-dddd-4eee-8fff-000000000001'
+    const next = join(dir, `${chat}.jsonl`)
+    w.poke({ session_id: chat, source: 'clear' })
+    writeFileSync(next, user('n1', '/clear'))
+    utimesSync(cleared, new Date(Date.now() + 5000), new Date(Date.now() + 5000))
+    const newer = (w as unknown as { newer: { left: Set<string>; awaits: (p: string) => boolean } }).newer
+    const scanner = new CompactionScanner()
+    const off = scanner.subscribe({
+      dir,
+      currentFilePath: cleared,
+      sessionCreatedAt: 0,
+      left: newer.left,
+      awaits: newer.awaits,
+      onNewer: (file) => (w as unknown as { onDiscoveredNewer(f: string): void }).onDiscoveredNewer(file),
+    })
+    await scanner.sweep(dir)
+    off()
+    await expect.poll(() => w.getFilePath()).toBe(next)
+    expect(ids.at(-1)).toEqual([chat, 'separate'])
+  })
+
   it('does not wait for the first row of a chat the CLI said /clear started', async () => {
     const { dir, resumed, ids, w } = setup()
     ;(w as unknown as { filePath: string }).filePath = resumed
@@ -160,5 +186,23 @@ describe('JsonlWatcher — explicit resume handoff', () => {
     } finally {
       unsub()
     }
+  })
+
+  // Live: opening an old chat showed for a second the chat its last /clear had
+  // started. That file is newer, but older than the CLI that now runs.
+  it('stays on the opened chat when a newer one was there before this CLI started', async () => {
+    const { resumed, cleared, ids, w } = setup()
+    ;(w as unknown as { filePath: string }).filePath = resumed
+    const found = (w as unknown as { onDiscoveredNewer(file: string): void }).onDiscoveredNewer.bind(w)
+    w.processStartedAt = () => Date.now() + 60_000
+    found(cleared)
+    await new Promise((resolve) => setTimeout(resolve, 1_300))
+    expect(ids).toEqual([])
+    // A chat this CLI started before its report arrives is still followed.
+    const fresh = join(dirname(cleared), 'cccccccc-8888-4777-8666-555555555555.jsonl')
+    writeFileSync(fresh, user('f1', '/clear'))
+    w.processStartedAt = () => Date.now() - 60_000
+    found(fresh)
+    await expect.poll(() => ids, { timeout: 5000 }).toEqual([['cccccccc-8888-4777-8666-555555555555', 'separate']])
   })
 })

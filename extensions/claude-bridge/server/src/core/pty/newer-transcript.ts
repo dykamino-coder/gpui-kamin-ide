@@ -22,9 +22,14 @@ export class NewerTranscript {
   private reported: string | null = null
   /** The reported chat, when a `/clear` started it. */
   private cleared: string | null = null
+  /** The chat a `/clear` started, reported before its file was there. */
+  private awaited: string | null = null
   /** When the CLI last reported an inline resume (null: never). */
   resumedAt: number | null = null
   private judging = false
+
+  /** `cliStartedAt`: when the session's current CLI process started (ms). */
+  constructor(private readonly cliStartedAt: () => number | undefined = () => undefined) {}
 
   /** A file created before the CLI reported a resume (the `/clear` just before
    *  it, often still undiscovered) is the chat the CLI has left: it must not
@@ -44,16 +49,33 @@ export class NewerTranscript {
     if (typeof chat !== 'string' || !chat) return null
     this.reported = chat
     this.cleared = started?.source === 'clear' ? chat : null
+    this.awaited = null
     for (const file of this.left) if (transcriptIdOf(path.basename(file)) === chat) this.left.delete(file)
     if (!current || started?.source === 'resume' || !transcriptIdOf(`${chat}.jsonl`)) return null
     const file = path.join(path.dirname(current), `${chat}.jsonl`)
-    return file !== current && fs.existsSync(file) ? file : null
+    if (file === current) return null
+    if (fs.existsSync(file)) return file
+    this.awaited = this.cleared && file
+    return null
+  }
+
+  /** Discovery takes the file written last, and the CLI may still write to the
+   *  chat it leaves: the file its report named is taken however old it is. */
+  readonly awaits = (candidate: string): boolean => {
+    if (this.awaited !== candidate) return false
+    this.awaited = null
+    return true
   }
 
   /** Two chats in one folder can be open at once, each with its own CLI: a
-   *  chat this session's CLI did not report belongs to the other one. */
+   *  chat this session's CLI did not report belongs to the other one. Before
+   *  the first report the file's age tells: a CLI cannot have started a chat
+   *  whose file is older than itself. A chat opened from the history used to
+   *  show the one an earlier `/clear` had left beside it, until the report. */
   private foreign(candidate: string): boolean {
-    if (this.reported === null || transcriptIdOf(path.basename(candidate)) === this.reported) return false
+    const started = this.cliStartedAt()
+    if (this.reported === null && (started === undefined || !bornBefore(candidate, started))) return false
+    if (transcriptIdOf(path.basename(candidate)) === this.reported) return false
     this.left.add(candidate)
     return true
   }

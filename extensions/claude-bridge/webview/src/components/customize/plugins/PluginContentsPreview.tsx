@@ -59,7 +59,7 @@ export function PluginContentsPreview({ dir, name, marketplace }: { dir: string;
                 items={contents.skills}
               />
               <Section
-                icon="fa-user-robot"
+                icon="fa-robot"
                 color="var(--accent-primary)"
                 label="Agents"
                 items={contents.agents}

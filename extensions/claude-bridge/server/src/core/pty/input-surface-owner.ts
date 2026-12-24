@@ -127,11 +127,19 @@ export class InputSurfaceOwner {
       return
     }
     this.cancelPanelGone()
+    // A turn ends with its service area alone rewritten. After a frame drawn in
+    // full during the turn (a resize) nothing else is ever painted again, and
+    // the editor stayed "busy" until the next resize.
+    const turnEnded =
+      this.owner === 'busy' &&
+      regions.kind === 'composer' &&
+      regions.footerRows.length > 0 &&
+      regions.footerRows.every((row) => this.painted.has(row))
     if (
       confirmed &&
       this.grammar.editsInPlace &&
       !this.synchronizing &&
-      regions.kind === this.owner &&
+      (regions.kind === this.owner || turnEnded) &&
       (regions.kind === 'composer' || regions.kind === 'busy') &&
       regions.top === confirmed.top &&
       regions.bottom === confirmed.bottom &&
@@ -140,6 +148,7 @@ export class InputSurfaceOwner {
       !this.painted.has(regions.bottom)
     ) {
       // Only an edit inside an unchanged, confirmed frame can update a draft.
+      this.owner = regions.kind
       this.publish({
         kind: regions.kind,
         revision: this.outputRevision,

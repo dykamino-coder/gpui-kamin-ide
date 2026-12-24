@@ -10,7 +10,8 @@ import { nativePermissionModes } from './native-permission-modes'
 import { randomUUID } from 'crypto'
 import fs from 'fs'
 import path from 'path'
-import { forgetClaudeMode, noteLaunchedClaudeMode, restoredClaudeMode, retainClaudeMode } from './claude-permissions'
+import { claudeModeForResume } from './claude-mode-resume'
+import { forgetClaudeMode, noteLaunchedClaudeMode, retainClaudeMode } from './claude-permissions'
 import { createProxyUsageRecorder } from '../stats/proxy-usage'
 import { devCli, waitForDevCliStartup } from './dev-cli'
 import { mcpIdentity } from './mcp-tasks'
@@ -185,12 +186,8 @@ async function launchClaude(launch: EngineLaunch): Promise<PtySession> {
   }
   // Create session directory + settings (overwrites existing on restart)
   if (requestedResumeId || config.resumeConversationId || config.conversation) {
-    config.claudePermissionMode ??= restoredClaudeMode(
-      tokenId,
-      config.conversation?.id ?? requestedResumeId ?? config.resumeConversationId,
-      settingsDir,
-      host.followCompactLinks,
-    )
+    const canonical = host.followCompactLinks
+    config.claudePermissionMode ??= claudeModeForResume(tokenId, config, requestedResumeId, settingsDir, canonical)
   }
   // У каждого CLI свой неизменяемый файл: общий settingsDir может получить другой resume, пока этот
   // процесс ещё читает настройки; файл вместо JSON в argv позволяет передавать большие hooks.

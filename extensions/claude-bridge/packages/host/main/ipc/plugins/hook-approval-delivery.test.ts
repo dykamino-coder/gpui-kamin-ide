@@ -13,7 +13,10 @@ vi.mock('../../plugin-helpers', async importOriginal => ({
 
 import { BrowserWindow, registerShimWindow, unregisterShimWindow } from '@kaminide/host-compat'
 import { initBridgeState } from '../../bridge-state'
-import { announceHookReview, getPendingHookApproval, requestHookApproval } from './handlers-install'
+import {
+  announceHookReview, getPendingHookApproval, hookApprovalOf, listPendingHookApprovals, requestHookApproval, requestProjectHookApproval,
+} from '../../sync/hook-approvals'
+import { publishedProjectHooks, watchOpenedProjects } from '../../sync/project-hooks'
 
 let root: string
 beforeEach(() => {
@@ -62,4 +65,37 @@ it('tells every open page that a review was saved', () => {
   announceHookReview('sample@local')
   for (const send of [customize, chat]) expect(send.mock.calls).toEqual([['plugin-hooks:reviewed', 'sample@local']])
   expect(disposed).not.toHaveBeenCalled()
+})
+it('asks about the hooks of an opened project until they are reviewed, and again when one changes', async () => {
+  const chat = sink()
+  let asked: Promise<void> | undefined
+  watchOpenedProjects((owner) => { asked = requestProjectHookApproval(owner) })
+  const publish = async () => { const text = await publishedProjectHooks(root); await asked; return text }
+  const settings = path.join(root, '.claude', 'settings.json')
+  const store = path.join(root, 'plugin-hook-approvals.json')
+  const declare = (command: string, more = {}) =>
+    fs.writeFileSync(settings, JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command }] }] }, ...more }))
+  fs.mkdirSync(path.dirname(settings))
+  declare('echo one')
+  expect(await publish()).toBeUndefined()
+  expect(await publish()).toBeUndefined() // not asked twice about the same
+  const [pending] = await listPendingHookApprovals()
+  expect(chat.mock.calls).toEqual([['plugin-hooks:awaiting-approval', pending]])
+  expect(pending!.pluginId).toContain('project:')
+
+  fs.writeFileSync(store, JSON.stringify({ [pending!.pluginId]: [pending!.hooks[0]!.hash] }))
+  expect(JSON.parse((await publish())!).hooks.Stop[0].hooks[0].command).toBe('echo one')
+  expect(await listPendingHookApprovals()).toEqual([])
+  expect(await hookApprovalOf(pending!.pluginId)).toHaveLength(1)
+
+  declare('echo two')
+  expect(await publish()).toBeUndefined()
+  expect(chat).toHaveBeenCalledTimes(2)
+  // Written by hand: a wrong entry is left out, the rest still publishes.
+  fs.writeFileSync(settings, JSON.stringify({ hooks: { Stop: [null, 'x', { command: 'echo' }], Start: 1 } }))
+  expect(await publish()).toBeUndefined()
+  expect(await listPendingHookApprovals()).toEqual([])
+  declare('echo two', { disableAllHooks: true })
+  expect(await publish()).toBeUndefined()
+  expect(await listPendingHookApprovals()).toEqual([])
 })

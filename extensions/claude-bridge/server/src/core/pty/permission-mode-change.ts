@@ -14,6 +14,8 @@ export interface PermissionModes {
     reason?: string,
   ): { available: readonly string[]; selected?: string; requested?: string; reason?: string } | undefined
   change(session: PtySession, mode: unknown, host: PermissionModeHost): Promise<SettingsOutcome>
+  /** Tells the chat, which keeps a refused pick, when to send it again. */
+  offerAgain?(session: PtySession, mode: unknown, host: PermissionModeHost): Promise<void>
 }
 export async function changePermissionMode(
   session: PtySession,
@@ -45,6 +47,7 @@ export async function changePermissionMode(
   const outcome = await modes.change(session, mode, host)
   if (outcome.kind === 'refused') {
     publish(outcome.reason)
+    void modes.offerAgain?.(session, mode, host)
     return
   }
   if (outcome.kind === 'restart') await host.restart()

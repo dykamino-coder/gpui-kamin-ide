@@ -21,6 +21,7 @@ import {
 import { modeChangeIdle } from './permission-modes'
 import { claudeScreenMode } from './claude-mode-indicator'
 import { modeRequiresRestart } from './mode-restart'
+import { deliveryGates } from './submission-expansion'
 
 export { claudeScreenMode }
 
@@ -95,14 +96,35 @@ export async function changeClaudeModeInPlace(session: PtySession, mode: ClaudeM
   return true
 }
 
+/** A message sent right after a pick runs in the picked mode: it waits for the
+ *  steps instead of starting a turn between them. When they fail, the CLI may
+ *  stand in a mode nobody picked, so the message goes back to its sender. */
+function holdMessages(session: PtySession): (failed?: Error) => void {
+  if (deliveryGates.has(session)) return () => undefined
+  let resolve = () => {}
+  let reject: (failed: Error) => void = () => {}
+  const promise = new Promise<void>((done, fail) => ([resolve, reject] = [done, fail]))
+  promise.catch(() => undefined) // nobody may be waiting
+  deliveryGates.set(session, promise)
+  return (failed) => {
+    if (deliveryGates.get(session) === promise) deliveryGates.delete(session)
+    if (failed) reject(failed)
+    else resolve()
+  }
+}
+const NOT_CONFIRMED = 'Not sent: Claude did not confirm the permission mode you picked. Send the message again.'
+
 /** Changes the running CLI's mode; false when its screen did not confirm it. */
 async function switchClaudeModeInPlace(session: PtySession, mode: string): Promise<boolean> {
   const control = controls.get(session)
   if (!control) return false
   switching.add(session)
   const from = control.current
+  const release = holdMessages(session)
+  let failed: Error | undefined = new Error(NOT_CONFIRMED)
   try {
     await control.change(mode, AbortSignal.timeout(8_000), CYCLE_PRESSES)
+    failed = undefined
     return true
   } catch (error) {
     // The one restart that follows is the fallback; its cause stays in the log.
@@ -114,6 +136,7 @@ async function switchClaudeModeInPlace(session: PtySession, mode: string): Promi
     return false
   } finally {
     switching.delete(session)
+    release(failed)
     if (control.current) noteClaudeScreenMode(session, control.current)
   }
 }

@@ -377,31 +377,29 @@ export interface SyncPluginFile {
   content: string
 }
 
-export interface SyncUserData {
+/** What a person's home and a project have in common. */
+interface SyncScope {
   componentSources?: Record<string, string>
-  rules?: Record<string, string>
   toolHookPlugins?: Array<{ id: string; sourceRoot: string; hooks: Record<string, unknown[]> }>
   skills: Record<string, string> // relativePath → fileContent
   agents: Record<string, string>
-  commands: Record<string, string> // ~/.claude/commands/*.md — custom slash commands
-  plugins: Record<string, SyncPluginData>
-  settings?: string
-  claudeMd?: string
-  agentsMd?: string // ~/.claude/AGENTS.md (applied only without a user CLAUDE.md)
+  commands: Record<string, string> // .claude/commands/*.md, custom slash commands
+  settings?: string // .claude/settings.json (hooks and configuration)
+  claudeMd?: string // ~/.claude/CLAUDE.md or the project's root one
+  agentsMd?: string // AGENTS.md beside it (used only without a CLAUDE.md)
 }
 
-export interface SyncProjectData {
-  componentSources?: Record<string, string>
-  plugins?: Record<string, SyncPluginData>
-  toolHookPlugins?: Array<{ id: string; sourceRoot: string; hooks: Record<string, unknown[]> }>
-  skills: Record<string, string>
+export interface SyncUserData extends SyncScope {
+  rules?: Record<string, string>
+  plugins: Record<string, SyncPluginData>
+}
+
+export interface SyncProjectData extends SyncScope {
   rules: Record<string, string>
-  agents: Record<string, string>
-  commands: Record<string, string> // .claude/commands/*.md
-  settings?: string // .claude/settings.json (hooks and project config)
-  claudeMd?: string // root CLAUDE.md
+  plugins?: Record<string, SyncPluginData>
+  localSettings?: string // the server's part of .claude/settings.local.json
+  allowedHooks?: string // {hooks} of both files that the person allowed
   dotClaudeMd?: string // .claude/CLAUDE.md
-  agentsMd?: string // root AGENTS.md (CLI fallback when the project has no CLAUDE.md)
   dotAgentsMd?: string // .claude/AGENTS.md
   claudeJson?: string // .claude.json
   projectPath: string // for identification
