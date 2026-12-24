@@ -101,7 +101,7 @@ async function readNew(info: JsonlFileInfo, maxBytes: number): Promise<SweepResu
   }
   // Streamed, never loaded whole: after a restart the unread part can be all of
   // a transcript of hundreds of megabytes.
-  for await (const line of readJsonlLines(info.path, { start: offset, end: size })) {
+  for await (const line of readJsonlLines(info.path, { start: offset, end: size, idle: true })) {
     if (consumed - offset >= maxBytes) break
     if (rows.size >= SWEEP_BATCH_ROWS || line.start - stored >= SWEEP_BATCH_BYTES) await store()
     const parsed = parseLine(line.text)

@@ -4,8 +4,7 @@
 import type { PtySession } from '../types/pty'
 import { sessionCliControl } from './session-cli-control'
 import { interruptSessionToolCalls } from './mcp-foreground-calls'
-import { armSwitchConfirm, isEffortLevel } from './live-switch'
-import { noteEffortChanged } from './effort-note'
+import { isEffortLevel } from './live-switch'
 import type { SettingsChange, SettingsOutcome } from './engine-driver'
 
 export type WriteInput = (sessionId: string, data: string) => boolean
@@ -53,9 +52,9 @@ export function interruptClaudeTurn(
  *  chat belongs to that chat only. Typed into the CLI, `/model <name>` and
  *  `/effort <level>` save the pick as the user's default for new sessions
  *  (`model` / `modelSettings` in user settings; code.claude.com/docs/en/model-config),
- *  so a pick from Bridge restarts the CLI at idle with `--model` / `--effort`,
- *  which apply to that session only. The user's own typed `/effort` is theirs
- *  and is applied as the CLI applied it. */
+ *  so a pick from Bridge, the same commands sent as a chat message included
+ *  (typed-settings.ts), restarts the CLI at idle with `--model` / `--effort`,
+ *  which apply to that session only. */
 export async function changeClaudeSettings(
   session: PtySession,
   change: SettingsChange,
@@ -64,13 +63,6 @@ export async function changeClaudeSettings(
   if ('model' in change) return { kind: 'restart', model: change.model, effort: session.effort }
   const level = change.effort
   if (!isEffortLevel(level)) return { kind: 'refused', reason: `Unsupported effort level: ${level.slice(0, 32)}` }
-  if (!change.typed && level === session.effort) return { kind: 'applied' }
-  if (!change.typed) return { kind: 'restart', model: session.model, effort: level }
-  // Typed: the user's own `/effort` already went to the CLI with the message.
-  // Armed at once: PTY output arrives on a later tick, so the cache-warning
-  // dialog cannot slip past the responder.
-  armSwitchConfirm(session, 'effort', level)
-  session.effort = level
-  noteEffortChanged(session)
-  return { kind: 'applied' }
+  if (level === session.effort) return { kind: 'applied' }
+  return { kind: 'restart', model: session.model, effort: level }
 }

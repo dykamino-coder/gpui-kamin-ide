@@ -158,10 +158,13 @@ describe('a third engine through the driver registry', () => {
   it('keeps an unsupported native session alive when a restart is requested', async () => {
     const session = await core.createSession(socket, 'alice', 'tid-a', { engine: 'fake' as never })
     session.cliConversationId = '0b6f3f3e-1c1a-4c55-9e1b-7a1d2c3b4a59'
-    await expect(core.restartWithModel(session.id, 'another-model', socket, 'alice', 'tid-a')).rejects.toThrow(
-      'cannot resume',
-    )
-    await expect(core.restartWithEffort(session.id, 'high', socket, 'alice', 'tid-a')).rejects.toThrow('cannot resume')
+    session.conversation = { id: session.cliConversationId, dir: session.settingsDir }
+    await expect(
+      core.restartWithSettings(session.id, { model: 'another-model', effort: null }, socket, 'alice', 'tid-a'),
+    ).rejects.toThrow('cannot resume')
+    await expect(
+      core.restartWithSettings(session.id, { model: null, effort: 'high' }, socket, 'alice', 'tid-a'),
+    ).rejects.toThrow('cannot resume')
     expect(h.killed).toHaveLength(0)
     expect(core.sessions.get(session.id)).toBe(session)
   })

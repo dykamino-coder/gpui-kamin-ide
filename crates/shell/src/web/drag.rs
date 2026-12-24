@@ -7,6 +7,10 @@
 //! leave/drop` с `DragData` (пути файлов) и координатами вью. Страница
 //! получает обычные события и `dataTransfer.files`, любая вью одинаково.
 //!
+//! `File` страницы не знает своего пути, поэтому те же пути идут и текстом
+//! (по строке на файл, в том же порядке): чат ссылается на исходный файл или
+//! папку, а не читает и не копирует их.
+//!
 //! Источники: gpui переводит OLE-drag окна во внутренний drag `ExternalPaths`,
 //! а дерево файлов тащит `DraggedFile` — оба приходят сюда одним путём.
 
@@ -92,6 +96,7 @@ pub(super) fn run(steps: Vec<Step>, paths: impl Fn() -> Arc<[String]>, x: f32, y
                             Some(&CefString::from(name.as_str())),
                         );
                     }
+                    data.set_fragment_text(Some(&CefString::from(paths.join("\n").as_str())));
                     host.drag_target_drag_enter(Some(&mut data), Some(&event), copy());
                 });
             }

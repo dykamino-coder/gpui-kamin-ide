@@ -1,3 +1,5 @@
+import { PROMPT_HOOK_EVENTS } from '@kamin/bridge-contracts/hook-events'
+
 export type ApprovalHandler = unknown
 
 const DANGEROUS_PATTERNS: RegExp[] = [
@@ -117,6 +119,17 @@ export function handlerTypeLabel(handler: ApprovalHandler): string {
   if (!handler || typeof handler !== 'object') return 'invalid'
   const type = (handler as Record<string, unknown>).type
   return typeof type === 'string' && type ? type : 'invalid'
+}
+
+/** Bridge runs only commands (server hook-capabilities.ts); a prompt hook is run by
+ *  Claude itself. A check before a tool it cannot run keeps that tool from running. */
+export function notRunByBridge(handler: ApprovalHandler, event: string): string {
+  const type = handlerTypeLabel(handler)
+  if (type === 'command' || !isReviewableHandler(handler)) return ''
+  if (type === 'prompt' && PROMPT_HOOK_EVENTS.has(event))
+    return `Only Claude runs prompt hooks.${event === 'PreToolUse' ? ' If you allow it, the tools it checks are blocked in ChatGPT and Antigravity chats.' : ''}`
+  const name = type === 'mcp_tool' ? 'MCP tool' : type === 'http' ? 'HTTP' : type
+  return `Bridge does not run ${name} hooks.${event === 'PreToolUse' ? ' If you allow it, the tools it checks are blocked.' : ''}`
 }
 
 const EVENT_HINTS: Record<string, string> = {

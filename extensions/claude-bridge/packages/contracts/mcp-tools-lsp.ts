@@ -14,8 +14,9 @@ const LSP_POSITION = {
 export const LSP_TOOLS = [
   // ─── LSP — backed by plugin-provided language servers (client side) ────
   //
-  // These tools are always advertised; when no plugin LSP knows the file's
-  // extension they return an error, and Claude falls back to Grep/Read.
+  // These tools are always advertised; when neither a plugin server nor a
+  // KaminIDE extension serves the file they return an error, and Claude falls
+  // back to Grep/Read. An empty result always comes from a server that looked.
   // Positions are zero-based (LSP convention), NOT one-based like our
   // internal file tools.
   {

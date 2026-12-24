@@ -128,7 +128,7 @@ it('finds a marker that straddles two reads', async () => {
   for (const shift of [1, 6, 12]) {
     const head = old('u1').indexOf('"url":"data:')
     const pad = user('p', '')
-    fs.writeFileSync(file, user('p', 'x'.repeat(1024 * 1024 - pad.length - head - shift)) + old('u1'))
+    fs.writeFileSync(file, user('p', 'x'.repeat(4 * 1024 * 1024 - pad.length - head - shift)) + old('u1'))
     expect(await convertDataUrlImages(file)).toBe(true)
     expect(refused(rows())).toBe(0)
   }

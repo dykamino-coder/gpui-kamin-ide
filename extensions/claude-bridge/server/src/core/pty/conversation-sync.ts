@@ -19,11 +19,12 @@ import {
   isTurnEntry,
   idleNativeSessions,
   nativeSerialized,
-  readNativeDelta,
+  nativeDeltaRows,
   prepareSegmentDelivery,
   serialized,
   syncNative,
 } from '../conversation/continuation'
+import { allRows } from '../conversation/log-rows'
 import { wholeTurns } from '../conversation/whole-turns'
 import { UnifiedLog } from '../conversation/unified-log'
 import { MediaUnavailable } from '../conversation/media'
@@ -135,7 +136,8 @@ export function syncConversation(ref: ConversationRef, allowBatch = false): Prom
       try {
         while (from < snapshotEnd) {
           const to = Math.min(segment.syncDelivery?.to ?? snapshotEnd, snapshotEnd)
-          const all = readNativeDelta(log, segment.syncDelivery?.from ?? from, to, manifest, target)
+          const start = segment.syncDelivery?.from ?? from
+          const all = await allRows(nativeDeltaRows(log, start, to, manifest, target))
           const items = wholeTurns(all)
           const through = items.length === all.length ? to : (items.at(-1)?.end ?? from)
           if (items.length === 0) {

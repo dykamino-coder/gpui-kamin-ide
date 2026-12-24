@@ -136,7 +136,7 @@ it('does not announce a synced review when plugin uploads are disabled', async (
   const { bindHomeSyncStore } = await import('../sync/home-sync')
   bindHomeSyncStore({ section: () => ({ off: ['plugins'] }), setSection: () => {} })
   try {
-    expect(await invoke('set-plugin-approval', 'p@local', ['a'])).toEqual({ ok: true, restartRequired: false })
+    expect(await invoke('set-plugin-approval', 'p@local', ['a'])).toEqual({ ok: true, live: false })
   } finally {
     bindHomeSyncStore(null)
   }

@@ -2,17 +2,18 @@ import { getEventListeners } from 'node:events'
 import path from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
-const providers = vi.hoisted(() => ({ native: vi.fn(), plugin: vi.fn(), execute: vi.fn(), request: vi.fn() }))
+const providers = vi.hoisted(() => ({ native: vi.fn(), plugin: vi.fn(), execute: vi.fn(), request: vi.fn(), registered: vi.fn() }))
 vi.mock('vscode', () => ({
   languages: { getDiagnostics: providers.native },
   Uri: { file: (file: string) => ({ fsPath: file }) },
   Position: class { constructor(public line: number, public character: number) {} },
-  commands: { executeCommand: providers.execute },
+  commands: { executeCommand: (command: string, ...args: unknown[]) =>
+    command === '_kaminide.hasLanguageProvider' ? providers.registered(...args) : providers.execute(command, ...args) },
 }))
 vi.mock('../../plugin-lsp', () => ({ pluginLspManager: { getDiagnostics: providers.plugin, request: providers.request } }))
 import { lspDiagnostics, lspHover, lspDefinition, lspReferences } from './lsp'
 
-beforeEach(() => { providers.native.mockReturnValue([]); providers.plugin.mockResolvedValue([]); providers.request.mockResolvedValue([]); providers.execute.mockResolvedValue([]) })
+beforeEach(() => { providers.native.mockReturnValue([]); providers.plugin.mockResolvedValue([]); providers.request.mockResolvedValue([]); providers.execute.mockResolvedValue([]); providers.registered.mockResolvedValue(true) })
 afterEach(() => { vi.useRealTimers(); vi.clearAllMocks() })
 
 it.each([lspHover, lspDefinition, lspReferences])('%s distinguishes valid empty results, provider failure and timeout', async tool => {
@@ -45,6 +46,48 @@ it.each([lspHover, lspDefinition, lspReferences])('%s distinguishes valid empty 
   expect(timed.isError).toBe(true)
   expect(timed.content[0].text).toMatch(/timed out/i)
   expect(timed.content[0].text).not.toMatch(/no LSP server/i)
+})
+
+it.each([[lspHover, 'hover'], [lspDefinition, 'definition'], [lspReferences, 'references']] as const)('%s reports an unserved file as an error, not as an empty result', async (tool, kind) => {
+  const file = path.resolve('unserved.ts')
+  providers.request.mockResolvedValue(undefined)
+  providers.registered.mockResolvedValue(false)
+  const nobody = await tool({ file })
+  expect(nobody.isError).toBe(true)
+  expect(nobody.content[0].text).toMatch(/No language server provides .*unserved\.ts/)
+  expect(providers.registered).toHaveBeenCalledWith({ fsPath: file }, kind)
+  expect(providers.execute).not.toHaveBeenCalled()
+  // Either side that serves the file and found nothing makes it a real empty answer.
+  for (const [plugin, native] of [[[null], false], [undefined, true]] as const) {
+    providers.request.mockResolvedValue(plugin)
+    providers.registered.mockResolvedValue(native)
+    const empty = await tool({ file })
+    expect(empty.isError).not.toBe(true)
+    expect(empty.content[0].text).toMatch(/^No .* found for /)
+  }
+  // A server that failed is reported as that failure.
+  providers.request.mockRejectedValue(new Error('server did not start'))
+  providers.registered.mockResolvedValue(false)
+  const failed = await tool({ file })
+  expect(failed.isError).toBe(true)
+  expect(failed.content[0].text).toBe('Error: server did not start')
+})
+
+it('says diagnostics are unavailable instead of reporting an unchecked file as clean', async () => {
+  const file = path.resolve('unchecked.ts')
+  providers.plugin.mockResolvedValue(undefined)
+  const unchecked = await lspDiagnostics({ file })
+  expect(unchecked.isError).toBe(true)
+  expect(unchecked.content[0].text).toMatch(/unavailable .* does not mean the file has no errors/)
+  providers.plugin.mockResolvedValue([])
+  const clean = await lspDiagnostics({ file })
+  expect(clean.isError).not.toBe(true)
+  expect(clean.content[0].text).toBe(`No diagnostics for ${file}.`)
+  providers.plugin.mockResolvedValue(undefined)
+  providers.native.mockReturnValue([{ severity: 0, message: 'native finding' }])
+  const native = await lspDiagnostics({ file })
+  expect(native.isError).not.toBe(true)
+  expect(native.content[0].text).toContain('native finding')
 })
 
 it.each([lspHover, lspDefinition, lspReferences])('%s rejects invalid positions before calling a provider', async tool => {

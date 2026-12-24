@@ -3,7 +3,7 @@
 // the original user-supplied handler config so the bridge can route an
 // incoming webhook back to the correct hook implementation.
 
-import { randomUUID } from 'crypto'
+import { createHash, randomUUID } from 'crypto'
 import { forgetModelNotes } from '../pty/model-notes'
 import { runtimeCounter } from '../utils/runtime-counters'
 import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
@@ -61,6 +61,32 @@ export function restoreSessionHooks(sessionId: string, hooks: RegisteredHook[]):
   for (const hook of hooks) bucket.set(hook.id, hook)
 }
 
+/** The same declaration has the same id in every process of a chat; `seen`
+ *  tells repeated ones apart by their order. */
+function declarationId(
+  seen: Map<string, number>,
+  ...declaration: [string, string | undefined, HookSource, HookHandler]
+) {
+  const [event, matcher, source, handler] = declaration
+  const fields = Object.entries(handler).sort(([a], [b]) => a.localeCompare(b))
+  const key = JSON.stringify([event, matcher, source, fields])
+  const nth = seen.get(key) ?? 0
+  seen.set(key, nth + 1)
+  return createHash('sha256').update(`${nth}:${key}`).digest('hex').slice(0, 32)
+}
+
+/** The client's declarations as they are now, in their order. One that stays
+ *  keeps its record (its id, whether a `once` hook ran); one that is gone is
+ *  retired: the CLI may call it until it has read its settings again. */
+export function registerClientHooks(
+  sessionId: string,
+  hooks: HookSettings,
+  sourceFn: HookSource | ((m: HookMatcher) => HookSource),
+): Map<HookHandler, RegisteredHook> {
+  for (const hook of listSession(sessionId)) if (hook.clientHook) hook.retired = true
+  return registerSessionHooks(sessionId, hooks, sourceFn, new Map())
+}
+
 /**
  * Register every hook in a HookSettings JSON. Returns the same object
  * with each handler annotated by `__hookId` for the rewriter to use.
@@ -69,6 +95,7 @@ export function registerSessionHooks(
   sessionId: string,
   hooks: HookSettings,
   sourceFn: HookSource | ((m: HookMatcher) => HookSource),
+  seen?: Map<string, number>,
 ): Map<HookHandler, RegisteredHook> {
   let bucket = bySession.get(sessionId)
   if (!bucket) {
@@ -84,7 +111,7 @@ export function registerSessionHooks(
       if (!m || !Array.isArray(m.hooks)) continue
       const source = resolveSource(m)
       for (const h of m.hooks) {
-        const id = randomUUID()
+        const id = seen ? declarationId(seen, event, m.matcher, source, h) : randomUUID()
         // Plugin commands and commands from the client's own synced settings
         // reference files and binaries on the client host. They are written
         // for plain Claude Code and do not know the bridge-only `host`
@@ -103,7 +130,7 @@ export function registerSessionHooks(
           homeHost && h.type === 'command' && (!explicitHost || explicitHost === 'auto')
             ? homeHost
             : resolveHost(event as HookEvent, h, m.matcher)
-        const reg: RegisteredHook = {
+        const fresh: RegisteredHook = {
           id,
           sessionId,
           event: event as HookEvent,
@@ -112,7 +139,10 @@ export function registerSessionHooks(
           source,
           effectiveHost,
           blockedReason: hookBlockedReason(h),
+          ...(seen && { clientHook: true, retired: undefined, serverCondition: undefined }),
         }
+        const reg = Object.assign(bucket.get(id) ?? fresh, fresh)
+        bucket.delete(id) // the order of the declarations is the order results are checked in
         bucket.set(id, reg)
         annotated.set(h, reg)
       }

@@ -46,7 +46,7 @@ function session(work: 'turn' | 'submission' | null, id = 's1') {
 const replayed = (entries: JsonlEntry[]) =>
   transcriptFrames('claude', false, 's1').entries(entries, true, file).entries as JsonlEntry[]
 
-it('records a turn the restart cut, sends it to the client and shows it on every replay after the last row', () => {
+it('records a turn the restart cut, sends it to the client and shows it on every replay after the last row', async () => {
   const { live, frames } = session('turn')
   const record = interruptedTurn(live)
   expect(record).toBeTypeOf('function')
@@ -55,20 +55,20 @@ it('records a turn the restart cut, sends it to the client and shows it on every
   expect(sent?.entries).toEqual([
     expect.objectContaining({ type: 'system', subtype: TURN_INTERRUPTED, level: 'error', parentUuid: 'a1' }),
   ])
-  const rows = readLogEntriesWithSwitches(file).map((item) => item.entry)
+  const rows = (await readLogEntriesWithSwitches(file)).map((item) => item.entry)
   expect(rows.map((row) => row.uuid)).toEqual(['u1', 'a1'])
   const shown = replayed(rows)
   expect(shown.map((row) => (row as { subtype?: string }).subtype ?? row.uuid)).toEqual(['u1', 'a1', TURN_INTERRUPTED])
   expect(replayed(rows).filter((row) => (row as { subtype?: string }).subtype === TURN_INTERRUPTED)).toHaveLength(1)
 })
 
-it('records nothing for an idle chat or one only sending a message', () => {
+it('records nothing for an idle chat or one only sending a message', async () => {
   for (const work of [null, 'submission'] as const) {
     const { live, frames } = session(work)
     expect(interruptedTurn(live)).toBeUndefined()
     expect(frames).toEqual([])
   }
-  expect(replayed(readLogEntriesWithSwitches(file).map((item) => item.entry))).toHaveLength(2)
+  expect(replayed((await readLogEntriesWithSwitches(file)).map((item) => item.entry))).toHaveLength(2)
 })
 
 it('keeps the client on the turn it saw when the stopped CLI reports idle before the socket closes', () => {

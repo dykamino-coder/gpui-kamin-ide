@@ -43,6 +43,21 @@ describe('hook portability never rejects a chat', () => {
       expect(selected.notices[0]?.reason).toContain('executor')
     },
   )
+  it('leaves a client prompt hook to Claude where Claude runs one, and nowhere else', () => {
+    const prompt: HookHandler = { type: 'prompt', prompt: 'Is it safe?' }
+    const select = (engine: (typeof engines)[number], event: string, handler: HookHandler) =>
+      selectEngineHooks(engine, { [event]: [{ hooks: [handler] }] }, { kind: 'user', client: true })
+    const kept = select('claude', 'PreToolUse', prompt)
+    expect(kept.notices).toEqual([])
+    expect(kept.hooks.PreToolUse?.[0]?.hooks).toEqual([prompt])
+    expect(select('claude', 'SessionStart', prompt).notices).toHaveLength(1)
+    expect(select('claude', 'PreToolUse', { type: 'agent', prompt: 'Is it safe?' }).notices).toHaveLength(1)
+    for (const engine of ['codex', 'antigravity'] as const)
+      expect(select(engine, 'PreToolUse', prompt).notices, engine).toHaveLength(1)
+    const project = { kind: 'project' as const, projectPath: '/workspace', client: true as const }
+    const asked = selectEngineHooks('claude', { Stop: [{ hooks: [prompt] }] }, project)
+    expect(asked.hooks.Stop).toBeUndefined()
+  })
   const cases: [string, HookHandler, boolean][] = [
     ['command', { type: 'command', command: 'echo ok' }, false],
     ['non-command', { type: 'prompt', prompt: 'check' }, false],

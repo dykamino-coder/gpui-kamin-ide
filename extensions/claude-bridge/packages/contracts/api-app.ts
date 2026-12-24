@@ -26,6 +26,8 @@ export interface AppApi {
   writeClipboard(text: string): Promise<void>
   /** OS clipboard read through the existing read-clipboard host channel. */
   readClipboard(): Promise<string>
+  /** Paths of the files and folders on the OS clipboard (KaminIDE only). */
+  readClipboardFiles(): Promise<string[]>
   // ─── App log collector (Customize → Logs) ─────────────
   listLogs(): Promise<import('./bridge-log.js').LogEntry[]>
   clearLogs(): Promise<void>

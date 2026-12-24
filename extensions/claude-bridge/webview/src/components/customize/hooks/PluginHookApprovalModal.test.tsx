@@ -3,6 +3,7 @@ import { render } from 'preact'
 import { act } from 'preact/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { PluginHookApprovalModal } from './PluginHookApprovalModal'
+import { showToast } from '../../../signals/toasts'
 
 vi.mock('../../../signals/toasts', () => ({ showToast: vi.fn() }))
 
@@ -149,4 +150,27 @@ it('lays a hook out for narrow panels: name and Details share a line, the rest s
   // The answers wrap as one group.
   const actions = dialog().querySelector('[data-hook-actions]')!
   expect(Array.from(actions.querySelectorAll('button')).map(b => b.textContent?.trim())).toEqual(['Not now', 'Reject all', 'Allow 0 of 1'])
+})
+
+it('says when allowed hooks start working, once the server has them', async () => {
+  save.mockResolvedValue({ ok: true, live: true })
+  await pending([approval('first')])
+  await act(async () => { container.querySelector<HTMLInputElement>('input')!.click() })
+  const allow = Array.from(container.querySelectorAll('button')).find(button => button.textContent?.startsWith('Allow'))!
+  await act(async () => { allow.click() })
+  await settle()
+  expect(vi.mocked(showToast).mock.lastCall![0]).toMatchObject({
+    title: 'first: hooks allowed', message: expect.stringContaining('within a second'),
+  })
+})
+
+it('says where a prompt hook runs and that an agent hook does not', async () => {
+  const item = approval('kinds')
+  const handler = (type: string) => ({ type, prompt: 'Is it safe?' }) as never
+  item.hooks.push({ ...item.hooks[0]!, hash: 'p', handler: handler('prompt') }, { ...item.hooks[0]!, event: 'Stop', hash: 'a', handler: handler('agent') })
+  await pending([item])
+  expect([...container.querySelectorAll('[data-not-run]')].map(el => el.textContent)).toEqual([
+    'Only Claude runs prompt hooks. If you allow it, the tools it checks are blocked in ChatGPT and Antigravity chats.',
+    'Bridge does not run agent hooks.',
+  ])
 })

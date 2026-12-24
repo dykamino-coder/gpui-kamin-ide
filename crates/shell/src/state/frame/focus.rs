@@ -4,6 +4,13 @@ use crate::state::consts::UI_FONT;
 use crate::state::model::RootView;
 use gpui::{Context, Window, px};
 
+/// Клавиши окна принадлежат корню: он в фокусе на старте и получает их, пока
+/// элемента с фокусом нет на экране (панель скрыли, строка ушла из списка).
+pub(crate) fn own_keys(root: &gpui::FocusHandle, window: &mut Window, cx: &mut gpui::App) {
+    window.focus(root, cx);
+    window.set_focus_fallback(root);
+}
+
 impl RootView {
     pub(crate) fn frame_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(view) = self.pending_keyboard_view.take() {

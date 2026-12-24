@@ -49,6 +49,7 @@ const RESUME_ENDS = [
 ] as const
 export type ResumeEnd = (typeof RESUME_ENDS)[number]
 
+const MODES = ['default', 'acceptEdits', 'plan', 'bypassPermissions', 'auto', 'dontAsk'] as const
 /** Fields that hold one of a few fixed words. */
 const WORDS = {
   reason: [
@@ -95,6 +96,9 @@ const WORDS = {
   continuation: ['resume', 'fresh'],
   delivery: ['native', 'block', 'none'],
   modSkip: ['version', 'probe', 'transport'],
+  modeFrom: MODES,
+  modeSeen: MODES,
+  modeTarget: MODES,
   command: ['model', 'effort', 'mcp', 'other'],
   cause: ['session:change-model', 'session:change-effort', 'agent-switch-model', 'pending-effort', 'mcp-check'],
 } as const

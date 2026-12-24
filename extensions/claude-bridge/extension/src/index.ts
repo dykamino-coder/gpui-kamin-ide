@@ -16,6 +16,7 @@ import { installEditorContext } from "./editor-context"
 import { installMcpStatusBar } from "./mcp-status-bar"
 import { SessionsBridge } from "./sessions-bridge"
 import { installNativeSessionTitles } from "./native-session-titles"
+import type { INVOKE } from '@kamin/bridge-contracts/page-channels'
 import type { SESSION_MENU } from '@kamin/bridge-contracts/session-menu'
 import { ipcMain } from "@kaminide/host-compat"
 import { configureOwnedNotices, configureTransientNotice } from "@kamin/bridge-host/main/notifications/toast-window"
@@ -87,6 +88,9 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(installNativeSessionTitles(host))
   const menuChannel: typeof SESSION_MENU = 'session:menu'
   ipcMain.handle(menuChannel, (_event, tabId: unknown, action: unknown) => sessionsBridge.runSessionMenu(tabId, action))
+  // A page sees only the names of pasted files; the composer links their paths.
+  const clipboardChannel: typeof INVOKE.readClipboardFiles = 'read-clipboard-files'
+  ipcMain.handle(clipboardChannel, async () => await kWindow?.readClipboardFiles?.() ?? [])
   context.subscriptions.push({ dispose: () => { sessionsBridge.dispose(); host.dispose() } })
   // Push the host Monaco editor's active file + selection to the composer's
   // "attach file" toggle (editor-context on send).

@@ -36,7 +36,7 @@ export async function changeAntigravitySettings(
     const models = await loadAntigravityModels().catch(() => null)
     if (!models) return refused('The Antigravity model list is unavailable; try again.')
     // Выбор семейства сохраняет усилие чата, если новое семейство его поддерживает.
-    const model = (session.effort && agyVariant(models, change.model, session.effort)) || change.model
+    const model = (!change.exact && session.effort && agyVariant(models, change.model, session.effort)) || change.model
     return { kind: 'restart', model, effort: agyEffortOf(model)?.level ?? null }
   }
   const level = change.effort
@@ -50,18 +50,15 @@ export async function changeAntigravitySettings(
     variant = agyVariant(models, model, level)
     if (!variant) return refused(`The Antigravity model ${model} does not offer ${level} effort.`)
   }
-  const applied = (): SettingsOutcome => {
-    if (variant) session.model = variant
-    session.effort = level
-    return { kind: 'applied' }
-  }
-  // The user's own `/effort` went to agy with the message: only Bridge follows.
-  if (change.typed) return applied()
   if (variant === model && session.effort === level) return { kind: 'applied' }
   // agy ≥ 1.1.5 switches the variant in place with `/effort <level>`. Typed
   // input during a turn is not known to wait for it, so a change waits too.
   if (inTurn) return refused('Antigravity changes the effort between turns: wait for this turn to end.')
-  if (session.cliConversationId && !session.isRestarting && write(`\x15/effort ${level}\r`)) return applied()
+  if (session.cliConversationId && !session.isRestarting && write(`\x15/effort ${level}\r`)) {
+    if (variant) session.model = variant
+    session.effort = level
+    return { kind: 'applied' }
+  }
   // No conversation yet (agy may still be starting, nothing to lose) or a dead
   // CLI: the level is a launch flag — the variant id. For agy's own default
   // model, the launch resolves the variant before starting the interactive CLI.

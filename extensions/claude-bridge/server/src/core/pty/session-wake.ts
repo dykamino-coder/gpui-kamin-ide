@@ -64,6 +64,12 @@ export function sleepingChat(s: PtySession): SleepingChat {
   }
 }
 
+/** What the woken watcher goes on from. A chat opened to be read shows what its
+ *  opening sent; that is in its launch config once `unstarted` completed it. */
+export function shownHistory(old: SleepingChat): SessionConfig['history'] {
+  return old.unstarted ? old.launchConfig?.history : old.history
+}
+
 /** The running session that goes on with this chat, on any socket. */
 function continuation(old: SleepingChat): PtySession | undefined {
   const launch = old.launchConfig ?? {}

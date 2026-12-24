@@ -231,7 +231,7 @@ export class SessionCliControl {
   nativeStatus(state: ProgramStatus): void {
     if (this.startRefused || (this.modReady && this.turns.leftover(state, this.turnId, this.osc))) return
     if (state !== this.osc) this.dialogRevision++
-    if (state === 'idle' || state === 'done') terminalCommandPromptReady(this.session)
+    terminalCommandPromptReady(this.session, state, () => this.working())
     if (state === 'working') this.turnStarted()
     this.turns.status(state, this.turnId)
     if (state === 'idle' || state === 'done' || state === 'error') this.awaitingPrompt = false
