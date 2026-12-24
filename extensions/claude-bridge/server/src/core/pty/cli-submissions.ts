@@ -678,8 +678,7 @@ export class CliSubmissions {
       wait('The terminal composer has a draft. Clear or send it before delivering this message.')
       return
     }
-    // Pending maintenance waits for idle; user input must not wait behind it
-    // during a long turn. The coordinator still serializes active transactions.
+    // Pending maintenance waits for idle; user input must not wait behind it during a long turn.
     if (input.activeKind || input.queuedSubmissions) {
       wait('Waiting for the current terminal input transaction to finish.')
       return
