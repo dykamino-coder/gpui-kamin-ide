@@ -1,0 +1,116 @@
+// @vitest-environment jsdom
+// An archived page is many screens tall. Drawing it in one task froze the chat
+// for up to half a second, and so did drawing the pages already shown again.
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { render } from 'preact'
+import { act } from 'preact/test-utils'
+
+const bridge = vi.hoisted(() => ({
+  listeners: new Set<(tabId: string, page: unknown) => void>(),
+  loadOlderPage: vi.fn(),
+  onOlderPage(fn: (tabId: string, page: unknown) => void) {
+    bridge.listeners.add(fn)
+    return () => bridge.listeners.delete(fn)
+  },
+}))
+const drawnRows = vi.hoisted(() => [] as string[])
+vi.mock('../../hooks/useBridge', () => ({ useBridge: () => bridge }))
+// As pure as the real one: a row whose entry stays the same is not drawn again.
+vi.mock('./JsonlEntry', async () => {
+  const { memo } = await import('preact/compat')
+  return {
+    JsonlEntry: memo(({ entry }: { entry: { uuid: string } }) => {
+      drawnRows.push(entry.uuid)
+      return <>{entry.uuid}</>
+    }),
+  }
+})
+
+import { getAgentColor } from '../../utils/agent-color'
+import { ArchivePages } from './ArchivePages'
+import { nextPortion } from './drawn-rows'
+
+const TAB = 'tab'
+const ROWS = 200
+const panel = document.createElement('div')
+panel.className = 'chat-panel'
+const root = document.createElement('div')
+panel.append(root)
+let come!: (page: Element) => void
+let frames: FrameRequestCallback[]
+
+const pageAt = (cursor: number) => root.querySelector<HTMLElement>(`[data-cursor="${cursor}"]`)!
+const read = (beforePos: number, nextPos: number) => {
+  come(pageAt(beforePos))
+  const records = Array.from({ length: ROWS }, (_, i) => ({
+    type: 'user', uuid: `${beforePos}-${i}`, _pos: nextPos + i, message: { role: 'user', content: `request ${i}` },
+  }))
+  act(() => { for (const fn of bridge.listeners) fn(TAB, { beforePos, nextPos, records }) })
+}
+const nextFrame = () => act(() => { for (const fn of frames.splice(0)) fn(0) })
+const complete = (cursor: number) => pageAt(cursor).style.height === ''
+const drawAll = (cursor: number) => {
+  let count = 0
+  for (; !complete(cursor) && count < ROWS; count++) nextFrame()
+  return count
+}
+
+beforeEach(() => {
+  frames = []
+  drawnRows.length = 0
+  vi.stubGlobal('requestAnimationFrame', (fn: FrameRequestCallback) => frames.push(fn))
+  vi.stubGlobal('cancelAnimationFrame', () => {})
+  vi.stubGlobal('IntersectionObserver', class {
+    constructor(notify: (events: object[]) => void) {
+      come = (target) => act(() => notify([{ target, isIntersecting: true }]))
+    }
+    observe() {}
+    disconnect() {}
+  })
+  act(() => render(<ArchivePages tab={TAB} before={5000} />, root))
+})
+
+afterEach(() => {
+  act(() => render(null, root))
+  vi.unstubAllGlobals()
+})
+
+it('draws a page over several frames and gives it its height once, with the last row', () => {
+  read(5000, 4000)
+  expect(pageAt(5000).style.height, 'the space of the page is kept until it is complete').toBe('1px')
+  const before = drawnRows.length
+  nextFrame()
+  expect(drawnRows.length - before).toBeLessThanOrEqual(64)
+  expect(drawAll(5000)).toBeGreaterThan(1)
+  expect(drawnRows).toHaveLength(ROWS)
+  expect(pageAt(5000).querySelectorAll('[data-row-key]')).toHaveLength(ROWS)
+  expect(pageAt(4000), 'the page before it can be asked for now').not.toBeNull()
+})
+
+it('starts with the rows next to the reader below the page', () => {
+  read(5000, 4000)
+  expect(drawnRows[0]).toBe(`5000-${ROWS - 8}`)
+  expect(drawnRows).toHaveLength(8)
+})
+
+it('draws no row of the shown pages again when an older page arrives', () => {
+  read(5000, 4000)
+  drawAll(5000)
+  drawnRows.length = 0
+  read(4000, 3000)
+  drawAll(4000)
+  expect(drawnRows.filter((uuid) => uuid.startsWith('5000-'))).toEqual([])
+  expect(drawnRows).toHaveLength(ROWS)
+})
+
+it('sizes the next portion by the time the last one took', () => {
+  expect(nextPortion(8, 32)).toBe(2)
+  expect(nextPortion(8, 1)).toBe(16)
+  expect(nextPortion(1, 500), 'a slow row still moves the page on').toBe(1)
+})
+
+it('names a theme colour without reading computed styles', () => {
+  const read = vi.spyOn(window, 'getComputedStyle')
+  expect(getAgentColor('Session')).toMatch(/^var\(--[a-z0-9-]+, #[0-9a-f]{6}\)$/)
+  expect(read).not.toHaveBeenCalled()
+})
