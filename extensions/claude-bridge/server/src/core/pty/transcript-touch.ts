@@ -15,6 +15,9 @@ export interface ShownRecord {
   lastUuid?: string
 }
 
+/** Where the shown history ends in the file, and the record that proves it. */
+export type HistoryEnd = ShownRecord & { head: string; pos: number }
+
 export function lastRecord(entries: readonly JsonlEntry[]): ShownRecord | undefined {
   for (let i = entries.length - 1; i >= 0; i--) {
     const { uuid, _pos } = entries[i] as Tagged
@@ -43,9 +46,8 @@ export async function holdsPrefix(
 export async function onlyTouched(
   filePath: string,
   stat: { mtimeMs: number; ctimeMs: number },
-  end: { head: string; pos: number } | null,
-  last: ShownRecord | undefined,
+  end: HistoryEnd | null,
 ): Promise<boolean> {
-  if (stat.mtimeMs === stat.ctimeMs || !end || !last?.lastUuid) return false
-  return holdsPrefix(filePath, await fingerprintTranscript(filePath), { ...end, ...last })
+  if (stat.mtimeMs === stat.ctimeMs || !end?.lastUuid) return false
+  return holdsPrefix(filePath, await fingerprintTranscript(filePath), end)
 }
