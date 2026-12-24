@@ -9,6 +9,8 @@ import { join } from 'node:path'
 import { DuckDBInstance, type DuckDBConnection } from '@duckdb/node-api'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { clearTelemetryForUser } from './crud'
+
 /**
  * INC-2026-0016: область удаления обязана описывать то, что действительно
  * удаляется.
@@ -19,7 +21,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
  */
 
 const holder = vi.hoisted(() => ({ conn: null as unknown as DuckDBConnection }))
-vi.mock('../stats/database/lifecycle', () => ({ getDb: () => Promise.resolve(holder.conn) }))
+vi.mock('./lifecycle', () => ({ getDb: () => Promise.resolve(holder.conn) }))
 
 let dir = ''
 
@@ -75,17 +77,9 @@ async function countOf(table: string, user: string): Promise<number> {
   return Number(row?.n ?? 0)
 }
 
-async function store(): Promise<typeof import('./store')> {
-  vi.resetModules()
-  await import('reflect-metadata')
-  return import('./store')
-}
-
 describe('INC-2026-0016: удаление по пользователю не трогает чужие записи', () => {
   it('чужие события и метрики остаются на месте', async () => {
-    const s = await store()
-
-    const removed = await s.clearOtelDataForUser('алиса')
+    const removed = await clearTelemetryForUser('алиса')
 
     expect(removed).toEqual({ events: 2, metrics: 1 })
     expect(await countOf('otel_events', 'алиса')).toBe(0)
@@ -96,40 +90,7 @@ describe('INC-2026-0016: удаление по пользователю не т�
 
   it('счёт снимается ДО удаления и описывает удалённое', async () => {
     // Маршрут обязан сообщить число, а не «ok»; счёт после удаления всегда ноль.
-    const s = await store()
-
-    expect(await s.clearOtelDataForUser('борис')).toEqual({ events: 2, metrics: 1 })
-    expect(await s.clearOtelDataForUser('борис')).toEqual({ events: 0, metrics: 0 })
-  })
-})
-
-describe('INC-2026-0016: страницы и удаление по идентификатору', () => {
-  it('смещение даёт НЕПЕРЕСЕКАЮЩИЕСЯ страницы', async () => {
-    const s = await store()
-
-    const first = await s.queryEvents({ limit: 2, offset: 0 })
-    const second = await s.queryEvents({ limit: 2, offset: 2 })
-
-    expect(first.map((e) => e.id)).toEqual([4, 3])
-    expect(second.map((e) => e.id)).toEqual([2, 1])
-  })
-
-  it('сужение по пользователю отдаёт только его события', async () => {
-    const s = await store()
-
-    const rows = await s.queryEvents({ limit: 10, userName: 'алиса' })
-
-    expect(rows.map((e) => e.userName)).toEqual(['алиса', 'алиса'])
-  })
-
-  it('удаление по идентификатору убирает РОВНО одну запись того же набора', async () => {
-    // Раньше удаление ходило в устаревшую таблицу `requests`: GET отвечал 200,
-    // DELETE — 404, и один идентификатор обозначал разные записи.
-    const s = await store()
-
-    expect(await s.deleteEventById(2)).toBe(true)
-    expect(await s.deleteEventById(2)).toBe(false)
-    expect(await countOf('otel_events', 'алиса')).toBe(1)
-    expect(await countOf('otel_events', 'борис')).toBe(2)
+    expect(await clearTelemetryForUser('борис')).toEqual({ events: 2, metrics: 1 })
+    expect(await clearTelemetryForUser('борис')).toEqual({ events: 0, metrics: 0 })
   })
 })

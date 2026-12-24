@@ -34,6 +34,9 @@ export interface EngineCapabilities {
   /** Where the transcript records billable usage: on the assistant lines of one
    *  API response, or on separate `system/api_usage` lines (engine-accounting.ts). */
   readonly usageLines: 'assistant' | 'api-usage'
+  /** The engine states a conversation's cost itself, and that figure already
+   *  holds its subagents' usage. Unless false, that usage is not added again. */
+  readonly agentsInOwnCost: Fact
   /** The chat transcript is the CLI's own file, or Bridge's projection of it. */
   readonly transcript: 'native' | 'projection'
   /** A newer transcript in the same directory can be this one's continuation. */
@@ -65,6 +68,7 @@ export interface EngineCapabilities {
 
 const CLAUDE: EngineCapabilities = {
   usageLines: 'assistant',
+  agentsInOwnCost: false,
   transcript: 'native',
   transcriptSuccessors: true,
   switchMarkers: 'sidecar',
@@ -91,6 +95,7 @@ const CLAUDE: EngineCapabilities = {
 
 const CODEX: EngineCapabilities = {
   usageLines: 'api-usage',
+  agentsInOwnCost: false,
   transcript: 'projection',
   transcriptSuccessors: 'unverified',
   switchMarkers: 'transcript',
@@ -114,6 +119,8 @@ const CODEX: EngineCapabilities = {
 
 const ANTIGRAVITY: EngineCapabilities = {
   usageLines: 'api-usage',
+  // The status line names total_usd and subagent_usd, not how they relate.
+  agentsInOwnCost: 'unverified',
   transcript: 'projection',
   // agy `/clear` starts an independent chat in the same settings directory.
   transcriptSuccessors: false,

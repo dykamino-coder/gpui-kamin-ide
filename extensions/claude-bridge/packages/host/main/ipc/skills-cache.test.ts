@@ -123,7 +123,10 @@ describe('skills:list cache invalidation', () => {
     fs.writeFileSync(path.join(dir, 'fresh.md'), 'Fresh conversation command')
     expect((await invoke<any[]>('skills:list', 'other-tab')).map(row => row.name)).toEqual(['fresh'])
     expect(await invoke<any[]>('skills:list')).toEqual([])
-    await expect(invoke('skills:list', 'missing-tab')).rejects.toThrow('Conversation')
+    // A page may ask while its chat closes: neither an error toast nor another project's commands.
+    fs.mkdirSync(path.join(project, '.claude', 'commands'), { recursive: true })
+    fs.writeFileSync(path.join(project, '.claude', 'commands', 'settings.md'), 'Command of the settings project')
+    expect(await invoke('skills:list', 'missing-tab')).toEqual([])
   })
 
   it('reports a help discovery failure and retries after it recovers', async () => {

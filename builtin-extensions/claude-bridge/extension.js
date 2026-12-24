@@ -9613,10 +9613,8 @@ var init_http_routes = __esm({
       "dashboard.stats": get("/api/dashboard/stats"),
       "dashboard.stats.timeseries": get("/api/dashboard/stats/timeseries"),
       "dashboard.stats.users": get("/api/dashboard/stats/users-overview"),
-      "dashboard.requests": get("/api/dashboard/requests"),
       "dashboard.requests.clear": { method: "DELETE", path: "/api/dashboard/requests" },
       "dashboard.requests.delete": { method: "DELETE", path: "/api/dashboard/requests/filter" },
-      "dashboard.request": get("/api/dashboard/requests/:id"),
       "dashboard.user-chat": get("/api/dashboard/user-chat/:user"),
       "dashboard.users": get("/api/dashboard/users"),
       "dashboard.user.requests": get("/api/dashboard/users/:user/requests"),
@@ -41268,7 +41266,7 @@ function askInTab(tabId, card, signal) {
     pendingQuestions.set(requestId, entry);
     signal?.addEventListener("abort", stop, { once: true });
     try {
-      emitPageEvent(mainWindow2.webContents, "ask-user-question", tabId, { requestId, ...card });
+      emitPageEvent(mainWindow2.webContents, "ask-user-question", tabId, { requestId, ...card, askedAt: Date.now() });
     } catch (error) {
       reject(error);
       stop();
@@ -51862,9 +51860,11 @@ var SessionLink = class {
     this.route = null;
     this.socket = socket;
   }
-  /** Stop hearing the owned socket and give it to the caller (it keeps it open). */
+  /** Stop hearing and watching the owned socket; the caller gets it, still open. */
   release() {
     const socket = this.socket;
+    this.liveness.stop();
+    this.clearEstablish();
     this.adopt(null);
     return socket;
   }
@@ -51967,11 +51967,8 @@ var SessionLink = class {
     this.retry.cancel();
   }
   closed(code, reason) {
-    this.liveness.stop();
-    this.clearEstablish();
+    this.release();
     this.retry.clearStability();
-    this.socket = null;
-    this.route = null;
     this.host.closed(code, reason, this.intentional);
   }
 };
@@ -54249,7 +54246,7 @@ function checkToolPermission(ctx, requestId, toolName, input, permissionHook = f
     ctx.pendingPermissions.set(requestId, respond);
     ctx.commandsChanged?.();
     try {
-      emitPageEvent(ctx.window.webContents, "permission-request", ctx.tabId, { requestId, toolName, input, category });
+      emitPageEvent(ctx.window.webContents, "permission-request", ctx.tabId, { requestId, toolName, input, category, askedAt: Date.now() });
     } catch (error) {
       settle({ allowed: false, reason: `Permission request delivery failed: ${error instanceof Error ? error.message : String(error)}` });
     }
@@ -55501,7 +55498,8 @@ function infoFrame(msg, ctx) {
         toolName,
         message,
         requestedSchema: msg.requestedSchema,
-        ...msg.permission ? { permission: msg.permission } : {}
+        ...msg.permission ? { permission: msg.permission } : {},
+        ...typeof msg.askedAt === "number" ? { askedAt: msg.askedAt } : {}
       });
       break;
     }
@@ -56244,6 +56242,7 @@ function mcpActivity(requestId, call, ending) {
 // ../packages/contracts/engine-capabilities.ts
 var CLAUDE = {
   usageLines: "assistant",
+  agentsInOwnCost: false,
   transcript: "native",
   transcriptSuccessors: true,
   switchMarkers: "sidecar",
@@ -56269,6 +56268,7 @@ var CLAUDE = {
 };
 var CODEX = {
   usageLines: "api-usage",
+  agentsInOwnCost: false,
   transcript: "projection",
   transcriptSuccessors: "unverified",
   switchMarkers: "transcript",
@@ -56291,6 +56291,8 @@ var CODEX = {
 };
 var ANTIGRAVITY = {
   usageLines: "api-usage",
+  // The status line names total_usd and subagent_usd, not how they relate.
+  agentsInOwnCost: "unverified",
   transcript: "projection",
   // agy `/clear` starts an independent chat in the same settings directory.
   transcriptSuccessors: false,
@@ -59576,6 +59578,24 @@ function sessionHelpCard(info, skills) {
   return sessionHelp(chatCommands(info, skillCommands(skills)));
 }
 
+// ../packages/host/incident-counters.ts
+var MAX_COUNTER = 1e9;
+function boundedCount(value2) {
+  if (typeof value2 !== "number" || !Number.isFinite(value2)) return 0;
+  return Math.min(MAX_COUNTER, Math.max(0, Math.trunc(value2)));
+}
+function safeScroll(raw) {
+  if (!raw || typeof raw !== "object") return {};
+  const r = raw;
+  return { scroll: {
+    steps: boundedCount(r.steps),
+    easedSteps: boundedCount(r.easedSteps),
+    writes: boundedCount(r.writes),
+    upJumps: boundedCount(r.upJumps),
+    maxLagMs: boundedCount(r.maxLagMs)
+  } };
+}
+
 // ../packages/host/incident-diagnostics.ts
 var import_node_crypto6 = require("node:crypto");
 var import_node_fs15 = require("node:fs");
@@ -59741,7 +59761,6 @@ var RollingLogWriter = class {
 // ../packages/host/incident-diagnostics.ts
 var MAX_TRACKED_TABS = 256;
 var MAX_TRACKED_RENDERERS = 16;
-var MAX_COUNTER = 1e9;
 var MIN_SAMPLE_INTERVAL_MS = 1e4;
 var INCIDENT_LOG_MAX_BYTES = 1 * 1024 * 1024;
 var INCIDENT_LOG_BACKUPS = 3;
@@ -59763,10 +59782,6 @@ var IDENTITY_ACTIONS = /* @__PURE__ */ new Set([
 var IDENTITY_REASONS = /* @__PURE__ */ new Set(["none", "restored", "discovered", "confirmed", "changed", "establish", "rapid-exit", "not-found"]);
 function convRef(value2) {
   return typeof value2 === "string" && value2.length > 0 ? conversationRef(value2) : null;
-}
-function boundedCount(value2) {
-  if (typeof value2 !== "number" || !Number.isFinite(value2)) return 0;
-  return Math.min(MAX_COUNTER, Math.max(0, Math.trunc(value2)));
 }
 function boundedHeap(value2) {
   if (typeof value2 !== "number" || !Number.isFinite(value2) || value2 < 0) return null;
@@ -59823,6 +59838,7 @@ function normalizeRendererSample(raw) {
     storeWindow: boundedCount(sample.storeWindow),
     scrollUpMax: boundedCount(sample.scrollUpMax),
     windowState,
+    ...safeScroll(sample.scroll),
     ...debugAgentRetention(sample.agentRetention)
   };
 }
@@ -64224,7 +64240,7 @@ function registerSkillsAgentsIPC(ctx) {
   ipcMain.handle("skills:list", async (_event, tabId) => {
     if (tabId !== void 0) {
       const tab = ctx.getTabManager()?.getTab(tabId);
-      if (!tab) throw new Error("Conversation is no longer available.");
+      if (!tab) return [];
       return scanSkills(tab.config.cwd ?? null);
     }
     const cwd = ctx.getUserCwd();

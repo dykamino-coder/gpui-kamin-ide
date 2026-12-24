@@ -1,5 +1,7 @@
 // Tells the CLI's conversation-compaction request (manual /compact and
-// auto-compact alike) from a normal turn, at the request body.
+// auto-compact alike) from a normal turn, at the request body. It sees only a
+// compaction with a system prompt of its own; the one that keeps the chat's is
+// known from the CLI's module (compaction-window.ts).
 //
 // The CLI sends the summary request with its own system prompt (checked in
 // the 2.1.3xx bundle: `systemPrompt: ["You are a helpful AI assistant tasked

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const h = vi.hoisted(() => ({ sessions: new Map<string, any>(), control: undefined as any }))
 vi.mock('./session-core', () => ({ sessions: h.sessions }))
@@ -17,7 +17,6 @@ import {
   promoteWake,
   registerHibernationHandle,
   SCHEDULED_WAKEUP_MARGIN_MS,
-  sweepIdleSessions,
   wakePoolState,
   type BlockerDeps,
 } from './session-hibernation'
@@ -107,105 +106,126 @@ describe('hibernationBlocker: live work keeps the CLI', () => {
   })
 })
 
-describe('sweep and the awake bound', () => {
-  const handleFor = (id: string, slept: string[]) => ({
-    awakeSessionId: () => (slept.includes(id) ? null : id),
-    hibernate: () => {
-      slept.push(id)
-      h.sessions.get(id).hibernating = true
-      return true
-    },
+const handleFor = (id: string, slept: string[]) => ({
+  awakeSessionId: () => (slept.includes(id) ? null : id),
+  hibernate: () => {
+    slept.push(id)
+    h.sessions.get(id).hibernating = true
+    return true
+  },
+})
+
+describe('the idle deadline of an open chat', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ now: NOW })
+    h.control = { liveWork: () => null }
+  })
+  afterEach(() => {
+    h.control = undefined
+    vi.unstubAllEnvs()
+    vi.useRealTimers()
   })
 
-  it('puts only chats past the idle threshold to sleep', () => {
+  it('puts each chat to sleep once it was idle long enough', () => {
     const slept: string[] = []
-    const offs = ['old', 'fresh'].map((id) => registerHibernationHandle(handleFor(id, slept)))
     h.sessions.set('old', session('old', 20))
     h.sessions.set('fresh', session('fresh', 2))
-    expect(sweepIdleSessions(NOW, config, idle())).toBe(1)
+    const offs = ['old', 'fresh'].map((id) => registerHibernationHandle(handleFor(id, slept)))
+    vi.advanceTimersByTime(1)
     expect(slept).toEqual(['old'])
+    vi.advanceTimersByTime(12 * MIN)
+    expect(slept).toEqual(['old'])
+    vi.advanceTimersByTime(MIN)
+    expect(slept).toEqual(['old', 'fresh'])
     offs.forEach((off) => off())
   })
 
-  it('evicts least recently used idle chats down to maxAwake', () => {
+  it('comes sooner while more CLIs run than allowed, and only until the bound holds', () => {
+    vi.stubEnv('BRIDGE_MAX_AWAKE_SESSIONS', '2')
     const slept: string[] = []
     const ids = ['a', 'b', 'c', 'd']
-    const offs = ids.map((id) => registerHibernationHandle(handleFor(id, slept)))
     ids.forEach((id, i) => h.sessions.set(id, session(id, 5 - i)))
-    // a: 5 min idle, b: 4, c: 3, d: 2 — none past 15 min; bound 2 → a, b sleep.
-    sweepIdleSessions(NOW, { ...config, maxAwake: 2 }, idle())
+    const offs = ids.map((id) => registerHibernationHandle(handleFor(id, slept)))
+    vi.advanceTimersByTime(1)
     expect(slept).toEqual(['a', 'b'])
     offs.forEach((off) => off())
   })
 
-  it('never evicts a ChatGPT chat for the CLI bound', () => {
-    const slept: string[] = []
-    const ids = ['gpt', 'cli1', 'cli2']
-    const offs = ids.map((id) => registerHibernationHandle(handleFor(id, slept)))
-    // gpt is the least recently used, yet it runs no CLI: two CLIs, bound 1.
-    // What the driver gives the session decides, not the engine's name.
-    const binding = { engine: 'codex', agentInput: { liveWork: () => null } }
-    ids.forEach((id, i) => h.sessions.set(id, session(id, 5 - i, id === 'gpt' ? binding : {})))
-    sweepIdleSessions(NOW, { ...config, maxAwake: 1 }, idle())
-    expect(slept).toEqual(['cli1'])
-    offs.forEach((off) => off())
-  })
-
-  it('counts an Antigravity chat as the CLI process it runs and evicts it like a Claude one', () => {
-    const slept: string[] = []
-    const ids = ['agy', 'claude']
-    const offs = ids.map((id) => registerHibernationHandle(handleFor(id, slept)))
-    ids.forEach((id, i) => h.sessions.set(id, session(id, 5 - i, id === 'agy' ? { engine: 'antigravity' } : {})))
-    sweepIdleSessions(NOW, { ...config, maxAwake: 1 }, idle())
-    expect(slept).toEqual(['agy'])
-    offs.forEach((off) => off())
-  })
-
-  it('never evicts a chat that was active within the eviction floor', () => {
-    const slept: string[] = []
-    const off = registerHibernationHandle(handleFor('busy', slept))
-    h.sessions.set('busy', session('busy', 0.5))
-    sweepIdleSessions(NOW, { ...config, maxAwake: 0.5 as any }, idle())
-    expect(slept).toEqual([])
-    off()
-  })
-
-  it('makes room before one more CLI starts', () => {
-    const slept: string[] = []
-    const offs = ['a', 'b'].map((id) => registerHibernationHandle(handleFor(id, slept)))
-    h.sessions.set('a', session('a', 3))
-    h.sessions.set('b', session('b', 2))
-    vi.stubEnv('BRIDGE_MAX_AWAKE_SESSIONS', '2')
-    // Real deps: no CLI control is registered in this test, so a session whose
-    // turn state is unknown is never evicted.
-    makeRoomForOneMore(NOW)
-    expect(slept).toEqual([])
-    vi.unstubAllEnvs()
-    offs.forEach((off) => off())
-  })
-
-  it('treats an idle CLI (liveWork null) as sleepable with the real dependencies', () => {
-    const slept: string[] = []
-    const off = registerHibernationHandle(handleFor('a', slept))
-    h.sessions.set('a', session('a', 20))
-    h.control = { liveWork: () => null }
-    try {
-      expect(sweepIdleSessions(NOW, config)).toBe(1)
-      expect(slept).toEqual(['a'])
-    } finally {
-      h.control = undefined
-      off()
-    }
-  })
   it('is off when the idle threshold is 0', () => {
+    vi.stubEnv('BRIDGE_HIBERNATE_IDLE_MIN', '0')
     const slept: string[] = []
-    const off = registerHibernationHandle(handleFor('a', slept))
     h.sessions.set('a', session('a', 600))
-    expect(sweepIdleSessions(NOW, { ...config, idleMs: 0 }, idle())).toBe(0)
+    const off = registerHibernationHandle(handleFor('a', slept))
+    vi.advanceTimersByTime(60 * MIN)
+    expect(slept).toEqual([])
     off()
   })
 })
 
+describe('room for one more CLI', () => {
+  beforeEach(() => {
+    h.control = { liveWork: () => null }
+  })
+  afterEach(() => {
+    h.control = undefined
+  })
+  /** The chats that go to sleep, in order. Real time: no idle deadline fires within the test. */
+  const makeRoom = (maxAwake: number, chats: [id: string, idleMin: number, extra?: Record<string, unknown>][]) => {
+    const slept: string[] = []
+    const offs = chats.map(([id]) => registerHibernationHandle(handleFor(id, slept)))
+    for (const [id, idleMin, extra] of chats) h.sessions.set(id, session(id, idleMin, extra))
+    makeRoomForOneMore(NOW, { ...config, maxAwake })
+    offs.forEach((off) => off())
+    return slept
+  }
+
+  it('evicts the least recently used idle chats, whatever order they were opened in', () => {
+    expect(
+      makeRoom(3, [
+        ['c', 3],
+        ['a', 5],
+        ['d', 2],
+        ['b', 4],
+      ]),
+    ).toEqual(['a', 'b'])
+  })
+
+  it('never evicts a ChatGPT chat for the CLI bound', () => {
+    // gpt is the least recently used, yet it runs no CLI: two CLIs and one more, bound 2.
+    // What the driver gives the session decides, not the engine's name.
+    const binding = { engine: 'codex', agentInput: { liveWork: () => null } }
+    expect(
+      makeRoom(2, [
+        ['gpt', 5, binding],
+        ['cli1', 4],
+        ['cli2', 3],
+      ]),
+    ).toEqual(['cli1'])
+  })
+
+  it('counts an Antigravity chat as the CLI process it runs and evicts it like a Claude one', () => {
+    expect(
+      makeRoom(2, [
+        ['agy', 5, { engine: 'antigravity' }],
+        ['claude', 4],
+      ]),
+    ).toEqual(['agy'])
+  })
+
+  it('never evicts a chat that was active within the eviction floor', () => {
+    expect(makeRoom(1, [['busy', 0.5]])).toEqual([])
+  })
+
+  it('never evicts a chat whose turn state is unknown', () => {
+    h.control = undefined
+    expect(
+      makeRoom(2, [
+        ['a', 3],
+        ['b', 2],
+      ]),
+    ).toEqual([])
+  })
+})
 describe('wake pool', () => {
   it('admits a bounded number of wakes and hands slots on in arrival order', async () => {
     const releases = await Promise.all([acquireWakeSlot(2), acquireWakeSlot(2)])

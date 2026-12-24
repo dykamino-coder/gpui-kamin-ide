@@ -105,6 +105,8 @@ export interface JsonlEntryData extends Pick<JsonlEntry, 'sentAsFile'> {
   // pragmatic trade — see refactor plan stage B3.
   isCompactSummary?: boolean
   isMeta?: boolean
+  /** ChatGPT, Antigravity: times (ms) the chat waited for the person since its previous row. */
+  userWaits?: Array<[from: number, to: number]>
   compactMetadata?: import('@kamin/bridge-client/transcript').CompactMetadata
   interruptedByUser?: boolean
   skippedByUser?: boolean

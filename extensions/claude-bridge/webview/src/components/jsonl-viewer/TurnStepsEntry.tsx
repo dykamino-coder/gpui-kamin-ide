@@ -8,14 +8,15 @@ import { StepExpansion } from './step-expansion'
 
 /** How long the turn has worked: from its records, live while it runs. */
 function useWorkedMs(info: Fold['_turnSteps']): number | undefined {
-  const [now, setNow] = useState(() => Date.now())
+  const [, tick] = useState(0)
   const ticking = info.running && info.startMs !== undefined && info.waitingSince === undefined
   useEffect(() => {
     if (!ticking) return
-    const timer = window.setInterval(() => setNow(Date.now()), 1000)
+    const timer = window.setInterval(() => tick(n => n + 1), 1000)
     return () => window.clearInterval(timer)
   }, [ticking])
-  return workedMs(info, now)
+  // The time of this render: a tick kept from before a wait would be too old.
+  return workedMs(info, Date.now())
 }
 
 /** The steps of one turn as a quiet foldable row: "12 steps · worked 3 min 12 s".
