@@ -6,6 +6,7 @@
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
+import { ALLOWED_HOOKS_FILE } from '../pty/user-config-snapshot'
 import type { HookSettings, HookEvent, HookMatcher, HookSource } from './types'
 
 interface MergedHooks {
@@ -222,7 +223,14 @@ function appendClientSettings(
     if (!hooks) continue
     pushAll(merged, hooks)
     const source: HookSource =
-      index === 0 || !userCwd ? { kind: 'user', client: true } : { kind: 'project', projectPath: userCwd, client: true }
+      index === 0 || !userCwd
+        ? { kind: 'user', client: true }
+        : {
+            kind: 'project',
+            projectPath: userCwd,
+            client: true,
+            ...(path.basename(file) === ALLOWED_HOOKS_FILE && { allowed: true as const }),
+          }
     for (const matchers of Object.values(hooks)) {
       if (Array.isArray(matchers)) for (const m of matchers) sourceByMatcher.set(m, source)
     }

@@ -11,7 +11,7 @@ const { handlers, marker, announce } = vi.hoisted(() => ({
 vi.mock('@kaminide/host-compat', () => ({
   ipcMain: { handle: (name: string, handler: (...args: any[]) => Promise<any>) => handlers.set(name, handler) },
 }))
-vi.mock('./plugins/handlers-install', () => ({ getHookApprovalReviewMarker: marker, announceHookReview: announce, trackHookUpload: (upload: unknown) => upload,
+vi.mock('../sync/hook-approvals', () => ({ getHookApprovalReviewMarker: marker, announceHookReview: announce, trackHookUpload: (upload: unknown) => upload,
   reviewedHashes: (_id: string, _stored: unknown, hashes: string[]) => [...new Set(hashes)] }))
 const uploads = vi.hoisted(() => ({ refreshComponents: vi.fn(), syncUserData: vi.fn(), syncProjectData: vi.fn(), resetSyncTimers: vi.fn() }))
 vi.mock('../sync/sync-client', () => uploads)

@@ -236,7 +236,7 @@ export interface BridgeClient extends SubmissionApi {
     remove(event: string, matcherIdx: number, handlerIdx: number): Promise<RestartResult>
     /** Runs the handler once against `mockPayload` without storing it. */
     test(draft: Omit<HookDraft, 'index'> & { mockPayload?: Record<string, unknown> }): Promise<HookTestResult>
-    pendingPluginApprovals(): Promise<PendingPluginHookApproval[]>
+    pendingPluginApprovals(owner?: string): Promise<PendingPluginHookApproval[]>
     pluginApproval(pluginId: string): Promise<{ approved: boolean; hashes: string[] }>
     /** Pass the review as it was shown: an outdated answer is refused. A bare id overwrites whatever is stored. */
     setPluginApproval(plugin: ShownHookReview | string, hashes: string[]): Promise<RestartResult>
@@ -608,7 +608,8 @@ export function createBridgeClient(options: BridgeClientOptions = {}): BridgeCli
       remove: (event, matcherIdx, handlerIdx) =>
         client.invoke<RestartResult>('hooks:delete', event, matcherIdx, handlerIdx),
       test: (draft) => client.invoke<HookTestResult>('hooks:test', draft),
-      pendingPluginApprovals: () => client.invoke<PendingPluginHookApproval[]>('hooks:list-pending-plugin-approvals'),
+      pendingPluginApprovals: (owner) =>
+        client.invoke<PendingPluginHookApproval[]>('hooks:list-pending-plugin-approvals', ...(owner ? [owner] : [])),
       pluginApproval: (pluginId) => client.invoke<{ approved: boolean; hashes: string[] }>('hooks:get-plugin-approval', pluginId),
       setPluginApproval: (plugin, hashes) => client.invoke<RestartResult>('hooks:set-plugin-approval', ...(typeof plugin === 'string' ? [plugin, hashes]
         : [plugin.pluginId, hashes, { hooks: plugin.hooks?.map(({ hash }) => hash), approved: plugin.approvedHashes }])),

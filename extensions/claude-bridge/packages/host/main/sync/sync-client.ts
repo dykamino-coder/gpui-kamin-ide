@@ -8,6 +8,7 @@ import os from 'os'
 import { publishSync, syncTarget, type SyncResult } from './sync-publication'
 import type { SyncUserData, SyncProjectData } from '../../shared/sync-types'
 import { buildPluginSnapshots, scopedToolHookPlugins } from './plugin-snapshot'
+import { publishedProjectHooks, withoutHooks } from './project-hooks'
 import { orderedFiles, walkComponentTree } from './component-walk'
 import { attachSkillResources, componentText } from './component-resources'
 import { createResourceBudget, type ResourceBudget } from '@kamin/bridge-contracts/component-limits'
@@ -112,10 +113,10 @@ async function localSettings(file: string): Promise<string | undefined> {
   const text = (await safeReadFile(file))?.replace(/^\uFEFF/, '')
   if (!text?.trim()) return undefined
   try {
-    const { hooks, disableAllHooks, statusLine } = JSON.parse(text)
-    return JSON.stringify({ hooks, disableAllHooks, statusLine })
+    const { disableAllHooks, statusLine } = JSON.parse(text)
+    return JSON.stringify({ disableAllHooks, statusLine })
   } catch {
-    return '' // unreadable: the server must not take it for "no hooks"
+    return undefined
   }
 }
 
@@ -162,6 +163,7 @@ async function projectData(projectPath: string, budget: ResourceBudget): Promise
     commands,
     settings,
     local,
+    allowedHooks,
     claudeMd,
     dotClaudeMd,
     claudeJson,
@@ -176,6 +178,7 @@ async function projectData(projectPath: string, budget: ResourceBudget): Promise
     readEntrypointMd(path.join(dotClaudeDir, 'commands'), 'commands', componentSources),
     safeReadFile(path.join(dotClaudeDir, 'settings.json')),
     localSettings(path.join(dotClaudeDir, 'settings.local.json')),
+    publishedProjectHooks(projectPath),
     safeReadFile(path.join(projectPath, 'CLAUDE.md')),
     safeReadFile(path.join(dotClaudeDir, 'CLAUDE.md')),
     safeReadFile(path.join(projectPath, '.claude.json')),
@@ -190,8 +193,9 @@ async function projectData(projectPath: string, budget: ResourceBudget): Promise
     rules,
     agents,
     commands,
-    settings,
+    settings: withoutHooks(settings),
     localSettings: local,
+    allowedHooks,
     claudeMd,
     dotClaudeMd,
     claudeJson,

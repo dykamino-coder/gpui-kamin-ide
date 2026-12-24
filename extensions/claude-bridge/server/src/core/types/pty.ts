@@ -398,6 +398,7 @@ export interface SyncProjectData extends SyncScope {
   rules: Record<string, string>
   plugins?: Record<string, SyncPluginData>
   localSettings?: string // the server's part of .claude/settings.local.json
+  allowedHooks?: string // {hooks} of both files that the person allowed
   dotClaudeMd?: string // .claude/CLAUDE.md
   dotAgentsMd?: string // .claude/AGENTS.md
   claudeJson?: string // .claude.json

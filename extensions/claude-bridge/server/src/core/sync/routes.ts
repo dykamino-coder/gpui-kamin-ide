@@ -13,6 +13,7 @@ import type { SyncUserData, SyncProjectData } from '../types/pty'
 import { getAllSessions } from '../pty/session-core'
 import { resolveToken } from '../auth/tokens'
 import { withProjectSyncLock, withUserSyncLock } from './lock'
+import { ALLOWED_HOOKS_FILE } from '../pty/user-config-snapshot'
 import { getUserSyncDir, publishedProjects, publishedFileRoot, prepareSyncStorage } from './storage'
 
 export { tokenHash }
@@ -385,6 +386,7 @@ export function createSyncRoutes(): Hono {
 
           await writeOptional(path.join(projDir, 'settings.json'), body.settings)
           await writeOptional(path.join(projDir, 'settings.local.json'), body.localSettings)
+          await writeOptional(path.join(projDir, ALLOWED_HOOKS_FILE), body.allowedHooks)
           debugLog('[sync] Project settings.json synced', {
             tokenId: hash,
             project: body.projectPath,

@@ -2,7 +2,7 @@ import type { JSX } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { CopyDeclaration } from './CopyDeclaration'
 import { HookSummaryLine } from './HookSummaryLine'
-import { useHookApprovalQueue } from './hook-approval-queue'
+import { hookOwner, useHookApprovalQueue } from './hook-approval-queue'
 import { useBridge } from '../../../hooks/useBridge'
 import styles from './PluginHookApprovalModal.module.css'
 import { showToast } from '../../../signals/toasts'
@@ -42,16 +42,16 @@ function withSaveTimeout<T>(pending: Promise<T>): Promise<T> {
   })
 }
 
-function showRestartNotice(pluginId: string): void {
+function showRestartNotice(name: string): void {
   showToast({
     type: 'info',
-    title: `${pluginId}: restart required`,
+    title: `${name}: restart required`,
     message: 'Hook approvals are synced. Close and reopen existing chats to apply the new hook set.',
     duration: 12_000,
   })
 }
 
-/** Modal that pops when a freshly installed plugin declares hooks. User
+/** Modal that pops when a freshly installed plugin or an opened project declares hooks. User
  *  must explicitly approve each (or all) before they can fire. Approved
  *  set is stored as sha256 hashes per plugin — re-install of the same
  *  manifest auto-approves; any change re-prompts. Every waiting plugin is
@@ -114,12 +114,12 @@ export function PluginHookApprovalModal({ requestedOnly = false }: { requestedOn
     try {
       const result = await withSaveTimeout(bridge.hooksSetPluginApproval(pluginId, hashes, { hooks: hooks.map(h => h.hash), approved: approvedHashes }))
       if (!result?.ok) throw new Error(result?.error || failure)
-      if (result.restartRequired) showRestartNotice(pluginId)
+      if (result.restartRequired) showRestartNotice(owner.name)
       setQueue(current => current.filter(item => item.pluginId !== pluginId))
       saved()
     } catch (err) {
       saved() // not after the recovery read below: it may take a second timeout
-      showToast({ type: 'error', title: pluginId, message: err instanceof Error ? err.message : String(err) })
+      showToast({ type: 'error', title: owner.name, message: err instanceof Error ? err.message : String(err) })
       // The host may have written the store even though we never saw the reply.
       // Re-read the pending set so a save that did land still closes the modal
       // instead of asking the user to redo a decision the bridge already has.
@@ -158,6 +158,7 @@ export function PluginHookApprovalModal({ requestedOnly = false }: { requestedOn
   }
 
   const count = pending.hooks.length
+  const owner = hookOwner(pending.pluginId)
   const reviewableHashes = pending.hooks.filter(h => isReviewableHandler(h.handler)).map(h => h.hash)
   const allSelected = reviewableHashes.length > 0 && reviewableHashes.every(hash => selected.has(hash))
 
@@ -201,11 +202,14 @@ export function PluginHookApprovalModal({ requestedOnly = false }: { requestedOn
       >
         <div style="padding:var(--hook-approval-pad) var(--hook-approval-pad) var(--space-3)">
           <h2 id="plugin-hook-approval-title" style="margin:0 0 6px;font-size:var(--fs-lg);font-weight:600;color:var(--text-primary);overflow-wrap:anywhere">
-            Allow hooks from {pending.pluginId}?
+            Allow hooks from {owner.project ? 'the project ' : ''}{owner.name}?
           </h2>
           <p id="plugin-hook-approval-description" style="margin:0;color:var(--text-secondary);font-size:var(--fs-sm);line-height:var(--lh-base)">
-            This plugin wants to run {count === 1 ? 'a command' : `${count} commands`} automatically
+            {owner.project
+              ? <>The settings in <code>{owner.folder}</code> want</>
+              : 'This plugin wants'} to run {count === 1 ? 'a command' : `${count} commands`} automatically
             during your chats. Allow only what you trust; nothing runs until you allow it.
+            {owner.project && ' If the project changes a command, you are asked again.'}
           </p>
         </div>
 

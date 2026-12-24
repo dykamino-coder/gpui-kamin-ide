@@ -28,7 +28,7 @@ beforeEach(() => {
   window.kaminBridge = {
     onPluginHooksAwaitingApproval: () => () => {},
     onPluginHooksReviewed: (listener: typeof reviewed) => { reviewed = listener; return () => {} },
-    hooksListPendingPluginApprovals: vi.fn(async () => listed),
+    hooksListPendingPluginApprovals: vi.fn(async (owner?: string) => listed.filter(item => !owner || item.pluginId === owner)),
     hooksSetPluginApproval: vi.fn(async () => ({ ok: true })),
   } as unknown as Window['kaminBridge']
 })
@@ -65,7 +65,7 @@ it('names every waiting plugin once while the chat is not on screen, then review
   expect(title()).toBeNull()
   expect(toasts.showToast).toHaveBeenCalledOnce()
   expect(toasts.showToast.mock.calls[0]![0]).toMatchObject({
-    title: "2 plugins' hooks wait for your approval",
+    title: 'Hooks wait for your approval',
     message: 't188cx@t188local, t188ok@t188local: their hooks do not run until you allow them.',
   })
   await act(async () => { showPage(true) })
@@ -229,4 +229,22 @@ it('never draws the review of before the page was hidden, and keeps the selectio
   await settle()
   observer.disconnect()
   expect(new Set(drawn)).toEqual(new Set([`Allow hooks from ${second.pluginId}?`]))
+})
+it('names a project by its folder and opens its review again after an answer', async () => {
+  const { PluginHookApprovalModal } = await import('./PluginHookApprovalModal')
+  const { ProjectHooksReview } = await import('./ProjectHooksReview')
+  const answered = approval('project:C:\\work\\shop')
+  answered.approvedHashes = [answered.hooks[0]!.hash]
+  window.kaminBridge.hooksListPendingPluginApprovals = vi.fn(async (owner?: string) => owner === answered.pluginId ? [answered] : [])
+  act(() => { render(<><ProjectHooksReview folder={'C:\\work\\shop'} /><PluginHookApprovalModal requestedOnly /></>, container) })
+  await settle()
+  expect(container.textContent).toContain('Project hooks: all of 1 allowed')
+  await act(async () => { button('Review').click() })
+  await settle()
+  expect(title()).toBe('Allow hooks from the project shop?')
+  expect(container.querySelector('#plugin-hook-approval-description code')?.textContent).toBe('C:\\work\\shop')
+  // A page shown again reads the queue: nothing waits, and the review stays open.
+  await act(async () => { showPage(false); showPage(true) })
+  await settle()
+  expect(title()).toBe('Allow hooks from the project shop?')
 })

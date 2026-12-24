@@ -118,7 +118,9 @@ function incompatibility(
       return 'this relay supports synchronous commands only'
     if (handler.host && handler.host !== 'auto' && handler.host !== 'local')
       return 'synced commands must execute on the authenticated client'
-    if (source.kind === 'project') return 'project commands require a reviewed user or plugin declaration'
+    // Only an older client sends project hooks nobody was asked about.
+    if (source.kind === 'project' && !source.allowed)
+      return 'project commands run once they are allowed; update KaminIDE to review them'
   }
   if (clientRelay && handler.if !== undefined) {
     const rule = parseRule(handler.if)

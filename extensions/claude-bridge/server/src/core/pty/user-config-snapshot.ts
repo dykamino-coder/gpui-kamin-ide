@@ -32,9 +32,13 @@ export interface UserConfigRoots {
   project?: string
 }
 
-/** A project's synced settings; the person's own file comes last and wins. */
+/** Hooks of a project that the person allowed. Only the client writes this name:
+ *  what a repository's own settings say never counts as allowed. */
+export const ALLOWED_HOOKS_FILE = 'allowed-hooks.json'
+
+/** A project's synced settings; the person's own file comes after the shared one and wins. */
 export function projectSettingsFiles(project: string): string[] {
-  return [path.join(project, 'settings.json'), path.join(project, 'settings.local.json')]
+  return ['settings.json', 'settings.local.json', ALLOWED_HOOKS_FILE].map((file) => path.join(project, file))
 }
 
 export function userConfigSnapshot(tokenHash: string, cwd?: string, roots?: UserConfigRoots) {

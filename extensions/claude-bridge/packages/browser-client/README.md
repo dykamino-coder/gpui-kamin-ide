@@ -233,11 +233,13 @@ embedding deployment decides what persists by what it mounts.
   `editable`. `save({ event, matcher, handler, index? })` appends, or replaces
   the handler at `index`; `remove` addresses it by indexes from `list()`.
   `test(draft)` runs the handler once in the workspace host and returns its
-  output. Plugin hooks run only after approval: `pendingPluginApprovals()` /
+  output. Plugin and project hooks run only after approval: `pendingPluginApprovals()` /
   `onHooksAwaitingApproval` give the hashes to pass to `setPluginApproval`.
   Its first argument is that review as you showed it: when the hooks or the
   stored approval have changed since, the host saves nothing and answers
-  `{ ok: false, error }`; read the pending list again. To withdraw a stored
+  `{ ok: false, error }`; read the pending list again. The hooks of a project have
+  the id `project:<folder>`; `pendingPluginApprovals(id)` gives that one review,
+  also when it was answered. To withdraw a stored
   approval, pass `{ pluginId, approvedHashes: hashes }` with the `hashes` of
   `pluginApproval(id)`. A bare plugin id overwrites whatever is stored.
   `pluginApproval(id).hashes` may also hold the host's own `reviewed:<hash>`

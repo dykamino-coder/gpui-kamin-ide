@@ -3,7 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { dispatchHook } from './dispatcher'
-import { clearSession, registerSessionHooks } from './registry'
+import { clearSession, listSession, registerSessionHooks } from './registry'
 import { clearHookNotices, hookNoticeEntries } from './hook-notices'
 import { codexToolCall, HOOK_SYNC_ERROR, registerCodexToolHooks } from './codex-tool-hooks'
 import { hookOffer, noteClientRan } from './call-offer'
@@ -81,7 +81,7 @@ describe('workspace tool hook policy', () => {
     write(['owner'], guard('PreToolUse', 'Read'))
     for (const session of sessions) registerCodexToolHooks(session)
     const [a, b, c] = sessions
-    expect(await codexToolCall(a, 'Grep', {})?.before(unasked)).toContain('project commands')
+    expect(await codexToolCall(a, 'Grep', {})?.before(unasked)).toContain('once they are allowed')
     expect(hookNoticeEntries(a.id)).toEqual([
       expect.objectContaining({ content: expect.stringContaining('project commands') }),
     ])
@@ -94,12 +94,14 @@ describe('workspace tool hook policy', () => {
     expect(codexToolCall({ ...a, engine: 'claude' }, 'Read', {})).toBeUndefined()
   })
 
-  it("runs the hooks of the person's own project settings", async () => {
+  it('runs only the project hooks that the person allowed', async () => {
     const [a, b] = sessions
-    write(['owner', 'a'], guard('PreToolUse', 'Grep'), 'settings.local.json')
+    write(['owner', 'a'], guard('PreToolUse', 'Grep'), 'allowed-hooks.json')
+    write(['owner', 'b'], { ...guard('PreToolUse', 'Grep'), allowed: true })
     for (const session of [a, b]) registerCodexToolHooks(session)
-    expect(await codexToolCall(a, 'Grep', {})?.before(unasked)).toContain('project commands')
-    expect(codexToolCall(b, 'Grep', {})).toBeUndefined()
+    const registered = (session: typeof a) => listSession(session.id).map((hook) => hook.blockedReason)
+    expect(registered(a)).toEqual([undefined])
+    expect(registered(b)).toEqual([expect.stringContaining('once they are allowed')])
   })
 
   it('uses the exact project plugin snapshot even when other projects and a legacy user index have the same plugin', async () => {
