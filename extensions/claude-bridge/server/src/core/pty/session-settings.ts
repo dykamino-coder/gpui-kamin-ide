@@ -7,8 +7,6 @@
 
 import fs from 'fs'
 import path from 'path'
-import os from 'os'
-import { SESSIONS_BASE } from './session-paths'
 import { config } from '../config'
 import { debugLog, warnLog } from '../logging'
 import { getUserSyncDir, getProjectSyncDir } from '../sync/storage'
@@ -19,6 +17,7 @@ import type { HookMatcher, HookSource } from '../hooks/types'
 import { bridgeClaudeMd } from './bridge-default-claude-md'
 import type { HostDeclaration } from './host-declaration'
 import { getDisallowedBuiltinTools } from './session-env'
+import { ensureTrustFlags, USER_TOOLS_SERVER } from './claude-trust'
 import { userConfigSnapshot } from './user-config-snapshot'
 import { replaceSyncedBlock } from './synced-instruction-blocks'
 import { replaceSkillsOverlay, type ConfigurationRejection } from './skills-snapshot'
@@ -38,94 +37,7 @@ export { BRIDGE_DEFAULT_CLAUDE_MD } from './bridge-default-claude-md'
 
 export { SESSIONS_BASE, sanitizeDirName } from './session-paths'
 
-/** The session's .mcp.json server that carries the Bridge tools. */
-export const USER_TOOLS_SERVER = 'user-tools'
-
-/**
- * Ensure trust flags are set in ~/.claude.json for the settingsDir.
- * Without this, Claude CLI shows "Do you trust the files in this folder?" on first run.
- */
-export function ensureTrustFlags(settingsDir: string): void {
-  const claudeJsonPath = path.join(os.homedir(), '.claude.json')
-
-  let claudeJson: Record<string, unknown> = {}
-  try {
-    claudeJson = JSON.parse(fs.readFileSync(claudeJsonPath, 'utf8'))
-  } catch {
-    // File doesn't exist or invalid JSON — start fresh
-  }
-
-  let changed = false
-
-  // Global onboarding flags
-  if (!claudeJson.hasCompletedOnboarding) {
-    claudeJson.hasCompletedOnboarding = true
-    changed = true
-  }
-  if (!claudeJson.hasTrustDialogAccepted) {
-    claudeJson.hasTrustDialogAccepted = true
-    changed = true
-  }
-  if (!claudeJson.hasCompletedProjectOnboarding) {
-    claudeJson.hasCompletedProjectOnboarding = true
-    changed = true
-  }
-
-  // Suppress effort level selection dialog
-  if (!claudeJson.effortCalloutDismissed) {
-    claudeJson.effortCalloutDismissed = true
-    changed = true
-  }
-  if (!claudeJson.effortCalloutV2Dismissed) {
-    claudeJson.effortCalloutV2Dismissed = true
-    changed = true
-  }
-  if (!claudeJson.numStartups || (claudeJson.numStartups as number) <= 1) {
-    claudeJson.numStartups = 5
-    changed = true
-  }
-
-  // Per-project trust for the settingsDir
-  if (!claudeJson.projects || typeof claudeJson.projects !== 'object') {
-    claudeJson.projects = {}
-  }
-  const projects = claudeJson.projects as Record<string, Record<string, unknown>>
-  const normalizedDir = path.resolve(settingsDir)
-
-  if (!projects[normalizedDir]) {
-    projects[normalizedDir] = {}
-  }
-  if (!projects[normalizedDir]!.hasTrustDialogAccepted) {
-    projects[normalizedDir]!.hasTrustDialogAccepted = true
-    projects[normalizedDir]!.hasCompletedProjectOnboarding = true
-    changed = true
-  }
-  // Pre-approve project MCP servers
-  if (!projects[normalizedDir]!.mcpServerApprovals) {
-    projects[normalizedDir]!.mcpServerApprovals = {}
-  }
-  const approvals = projects[normalizedDir]!.mcpServerApprovals as Record<string, string>
-  if (approvals[USER_TOOLS_SERVER] !== 'approved') {
-    approvals[USER_TOOLS_SERVER] = 'approved'
-    changed = true
-  }
-
-  // Also trust the base sessions directory
-  const normalizedBase = path.resolve(SESSIONS_BASE)
-  if (!projects[normalizedBase]) {
-    projects[normalizedBase] = {}
-  }
-  if (!projects[normalizedBase]!.hasTrustDialogAccepted) {
-    projects[normalizedBase]!.hasTrustDialogAccepted = true
-    projects[normalizedBase]!.hasCompletedProjectOnboarding = true
-    changed = true
-  }
-
-  if (changed) {
-    fs.writeFileSync(claudeJsonPath, JSON.stringify(claudeJson, null, 2))
-    debugLog('Trust flags set', { settingsDir: normalizedDir })
-  }
-}
+export { USER_TOOLS_SERVER }
 
 /** Общие файлы беседы обновляются на диске, hooks возвращаются отдельным
  * снимком для --settings того же процесса, которому передаётся mcpToken. */

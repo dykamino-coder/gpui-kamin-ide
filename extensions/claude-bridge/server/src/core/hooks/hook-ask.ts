@@ -1,8 +1,10 @@
 // A PreToolUse hook answered `ask`: the person decides on the chat's permission
 // card. An engine without its own hook transport (ChatGPT) waits for it at the
-// MCP gateway, before the call reaches the client. The client still checks its
-// own permission rules afterwards.
+// MCP gateway, before the call reaches the client; Antigravity waits in its own
+// hook. The client still applies its rules afterwards, without a second card
+// for this call (asked-calls.ts).
 import { askInChat } from '../pty/chat-elicitation'
+import { noteConfirmed } from './asked-calls'
 import type { PtySession } from '../types/pty'
 
 /** Why the call must not run; undefined when the person allowed it. */
@@ -26,7 +28,9 @@ export async function askForHook(
       signal,
       { notificationType: 'permission_prompt', message: `A hook asks to confirm ${tool}` },
     )
-    return answer.action === 'accept' ? undefined : 'the user denied the confirmation the hook asked for'
+    if (answer.action !== 'accept') return 'the user denied the confirmation the hook asked for'
+    noteConfirmed(session, tool, input)
+    return undefined
   } catch {
     return 'the confirmation the hook asked for was not answered'
   }

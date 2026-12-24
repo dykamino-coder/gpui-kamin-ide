@@ -29,7 +29,7 @@ import { SubagentJsonlWatcher } from './subagent-jsonl-watcher'
 import { NewerTranscript } from './newer-transcript'
 import { compactionScanner, type CompactionSub } from './compaction-scanner'
 import { fingerprintTranscript } from './jsonl-fingerprint'
-import { holdsPrefix, lastRecord, onlyTouched, type HistoryEnd, type ShownRecord } from './transcript-touch'
+import { holdsPrefix, lastRecord, unlessRewritten, type HistoryEnd, type ShownRecord } from './transcript-touch'
 import { readHistoryPage } from './jsonl-page'
 import { CHECKPOINT_BYTES, type PagedIndexCache } from './paged-index-cache'
 import { SegmentIndexBuilder, type SegmentIndex } from './segment-index-builder'
@@ -1444,15 +1444,10 @@ export class JsonlWatcher {
         this.replayRewrittenFile(filePath)
         return
       }
-      const stat = pass.stat
-      if (stat) {
-        if (
-          stat.size < this.lastOffset ||
-          (this.fileIdentity && stat.identity !== this.fileIdentity) ||
-          (this.fileStamp?.size === stat.size &&
-            this.fileStamp.mtime !== stat.mtimeMs &&
-            !(await onlyTouched(filePath, stat, this.historyEnd())))
-        ) {
+      if (pass.stat) {
+        const retimed = this.fileStamp?.size === pass.stat.size && this.fileStamp.mtime !== pass.stat.mtimeMs
+        const stat = retimed ? await unlessRewritten(filePath, pass.stat, this.historyEnd()) : pass.stat
+        if (!stat || stat.size < this.lastOffset || (this.fileIdentity && stat.identity !== this.fileIdentity)) {
           if (live()) this.replayRewrittenFile(filePath)
           return
         }

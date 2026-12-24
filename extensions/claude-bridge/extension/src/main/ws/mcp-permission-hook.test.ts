@@ -9,7 +9,7 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-function setup(mode = 'default', rule: 'allow' | 'ask' | 'deny' = 'ask') {
+function setup(mode = 'default', rule: 'allow' | 'ask' | 'deny' = 'ask', confirmed = false) {
   const send = vi.fn()
   const publish = vi.fn()
   const permissions = new PermissionManager()
@@ -21,7 +21,7 @@ function setup(mode = 'default', rule: 'allow' | 'ask' | 'deny' = 'ask') {
     deliverResult: async (outcome: unknown) => outcome,
   } as unknown as McpCallCtx
   const call = handleMcpCall(ctx, {
-    requestId: 'req', toolName: 'Bash', input: { command: 'echo ok' }, permissionHook: true,
+    requestId: 'req', toolName: 'Bash', input: { command: 'echo ok' }, permissionHook: true, confirmed,
   })
   const finish = ctx.pendingMcpCalls.get('req')?.finishPermissionHook
   return { call, ctx, finish, send, publish }
@@ -37,6 +37,22 @@ it('runs only before an actual ask and never substitutes a successful hook for c
   ctx.pendingPermissions.get('req')!('allow_once')
   await call
   expect(execute).toHaveBeenCalledTimes(1)
+})
+
+// The person already allowed this call on the card of the hook that asked (server asked-calls.ts).
+it.each([
+  ['default', 'ask', true],
+  ['bypassPermissions', 'ask', true],
+  ['readOnly', 'ask', false],
+  ['dontAsk', 'ask', false],
+  ['default', 'deny', false],
+] as const)('a confirmed call opens no second card and still obeys the policy: %s/%s', async (mode, rule, allowed) => {
+  const { call, ctx, finish, publish } = setup(mode, rule, true)
+  finish?.(true)
+  await call
+  expect(ctx.pendingPermissions.size).toBe(0)
+  expect(publish.mock.calls.some(args => args[0] === 'permission-request')).toBe(false)
+  expect(execute).toHaveBeenCalledTimes(allowed ? 1 : 0)
 })
 
 it.each(['veto', 'cancel', 'deny-rule', 'timeout'])('cannot reopen the permission after %s', async outcome => {

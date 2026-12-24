@@ -19,7 +19,7 @@ function native(source: string, fields: string, limit?: string): HookCell {
 }
 
 export const ANTIGRAVITY_CLI_CELLS: Record<CliHookEvent, HookCell> = {
-  PreToolUse: native('agy PreToolUse', TOOL),
+  PreToolUse: native('agy PreToolUse', TOOL, 'ask waits for the chat permission card for at most 590 seconds, then the call is refused'),
   PostToolUse: native('agy PostToolUse', `${TOOL}, tool_response`),
   PostToolUseFailure: native('agy PostToolUse with an error result', TOOL),
   PostToolBatch: unavailable(

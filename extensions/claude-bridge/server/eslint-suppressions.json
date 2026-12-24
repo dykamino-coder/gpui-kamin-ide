@@ -850,11 +850,6 @@
       "count": 1
     }
   },
-  "src/core/stats/tracker.ts": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 6
-    }
-  },
   "src/core/stats/usage-accounting.test.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 1
@@ -877,7 +872,7 @@
   },
   "src/index.ts": {
     "no-empty": {
-      "count": 3
+      "count": 1
     }
   },
   "test-support/session-client.ts": {

@@ -13,6 +13,8 @@ export function checkToolPermission<D extends string>(
   toolName: string,
   input: Record<string, unknown>,
   permissionHook = false,
+  /** The person allowed this very call on the card of the hook that asked. */
+  confirmed = false,
 ): PermissionOutcome | Promise<PermissionOutcome> {
   // Internal resource/prompt relays are continuations of an MCP protocol
   // request, not model-invokable shell tools. They are never advertised in
@@ -60,7 +62,7 @@ export function checkToolPermission<D extends string>(
         // Hook success only permits the normal check to continue. Re-read
         // policy in case a rule changed while the hook was executing.
         try {
-          resolve(checkToolPermission(ctx, requestId, toolName, input))
+          resolve(checkToolPermission(ctx, requestId, toolName, input, false, confirmed))
         } catch {
           resolve({ allowed: false, reason: 'Permission recheck failed' })
         }
@@ -75,6 +77,7 @@ export function checkToolPermission<D extends string>(
     })
   }
 
+  if (confirmed) return { allowed: true }
   if (call) call.askedAt = performance.now()
   return new Promise<PermissionOutcome>((resolve) => {
     const settle = (outcome: PermissionOutcome, closed?: typeof CONNECTION_LOST): boolean => {

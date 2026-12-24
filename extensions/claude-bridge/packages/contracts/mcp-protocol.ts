@@ -139,7 +139,7 @@ export type ServerMessage =
     }
   | {
       type: 'mcp:call'
-      permissionHook?: boolean; taskCompletionHook?: boolean; taskCreationHook?: boolean; rerunLost?: boolean
+      confirmed?: boolean; permissionHook?: boolean; taskCompletionHook?: boolean; taskCreationHook?: boolean; rerunLost?: boolean
       postHooks?: PostHookCall[] // run on the result before it is sent (client post-tool-hooks.ts)
       progress?: boolean
       serverSkillCatalog?: boolean
