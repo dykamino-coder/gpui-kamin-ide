@@ -74,16 +74,16 @@ async function rawUserTotals() {
 
 async function rawCost() {
   return num(
-    await all(`SELECT st.user_name AS user_name, COALESCE(e.model, '') AS model, e.engine AS engine,
+    await all(`SELECT st.user_name AS key, COALESCE(e.model, '') AS model, e.engine AS engine, e.fast AS fast, FALSE AS reported,
       (${TOKEN_SUM} > 100000) AS long_prompt,
       (${TOKEN_SUM} > ${OPENAI_LONG_CONTEXT_TOKENS}) AS long_context,
       SUM(COALESCE(e.input_tokens,0)) AS input_tokens, SUM(COALESCE(e.output_tokens,0)) AS output_tokens,
       SUM(COALESCE(e.cache_read_tokens,0)) AS cache_read_tokens, SUM(COALESCE(e.cache_write_tokens,0)) AS cache_write_tokens,
       SUM(COALESCE(e.cache_write_1h_tokens,0)) AS cache_write_1h_tokens, 0 AS estimated_tokens
       ${RAW} AND st.user_name IS NOT NULL AND st.user_name != '' AND e.type IN ('assistant', 'service')
-      GROUP BY 1, 2, 3, 4, 5
+      GROUP BY 1, 2, 3, 4, 5, 6, 7
       HAVING SUM(COALESCE(e.input_tokens,0) + COALESCE(e.output_tokens,0) + COALESCE(e.cache_read_tokens,0) + COALESCE(e.cache_write_tokens,0)) > 0
-      ORDER BY user_name, model, long_prompt, engine, long_context`),
+      ORDER BY key, model, long_prompt, engine, long_context, fast`),
   )
 }
 
@@ -102,11 +102,12 @@ async function checkUsers(): Promise<void> {
   expect(totals.map(({ tokens_7d: _a, tokens_30d: _b, context_tokens: _c, ...r }) => r)).toEqual(await rawUserTotals())
   const cost = (await q.userCostRows(db)).sort(
     (a, b) =>
-      a.user_name.localeCompare(b.user_name) ||
+      a.key.localeCompare(b.key) ||
       a.model.localeCompare(b.model) ||
       +a.long_prompt - +b.long_prompt ||
       a.engine.localeCompare(b.engine) ||
-      +a.long_context - +b.long_context,
+      +a.long_context - +b.long_context ||
+      +a.fast - +b.fast,
   )
   expect(cost).toEqual(await rawCost())
   const ctx = new Map(totals.map((r) => [r.user_name, r.context_tokens]))

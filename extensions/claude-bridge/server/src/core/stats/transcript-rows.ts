@@ -2,6 +2,7 @@
 // `jsonl_events`, an engine's usage and cost, and the figures of the session
 // list. Lines are taken in the order of the file and handed out in batches.
 import type { DuckDBValue } from '@duckdb/node-api'
+import type { UsageBlock } from '@kamin/bridge-contracts/anthropic-pricing'
 import {
   engineContextOf,
   isBridgeRecord,
@@ -19,14 +20,6 @@ interface ContentBlock {
   text?: string
   name?: string
   tool_use_id?: string
-}
-
-interface UsageBlock {
-  input_tokens?: number
-  output_tokens?: number
-  cache_read_input_tokens?: number
-  cache_creation_input_tokens?: number
-  cache_creation?: { ephemeral_1h_input_tokens?: number }
 }
 
 /** A line of a transcript, as far as the statistics read it. */
@@ -79,6 +72,8 @@ interface Event {
   cacheRead?: number
   cacheWrite?: number
   cacheWrite1h?: number
+  /** A fast-mode answer, which costs more. */
+  fast?: boolean
   tool?: string
   messageId?: string
 }
@@ -224,7 +219,8 @@ export class TranscriptRows {
       meta.context = Math.max(meta.context, input + cacheRead + cacheWrite)
     const cacheWrite1h = Math.max(0, Math.min(cacheWrite, usage?.cache_creation?.ephemeral_1h_input_tokens ?? 0))
     const output = usage?.output_tokens
-    this.addEvent(record, { uuid, type, model, input, output, cacheRead, cacheWrite, cacheWrite1h, messageId })
+    const fast = usage?.speed === 'fast'
+    this.addEvent(record, { uuid, type, model, input, output, cacheRead, cacheWrite, cacheWrite1h, fast, messageId })
   }
 
   private addEvent(record: TranscriptRecord, event: Event): void {
@@ -243,6 +239,7 @@ export class TranscriptRows {
       event.messageId ?? null,
       cacheWrite1h,
       lineEngine(record),
+      event.fast || null,
     ])
   }
 }

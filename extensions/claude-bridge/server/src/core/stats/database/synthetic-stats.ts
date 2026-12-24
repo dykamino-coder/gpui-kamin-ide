@@ -68,7 +68,7 @@ export async function generateSyntheticStats(db: DuckDBConnection, o: SyntheticS
     await db.run(`INSERT INTO jsonl_events
       (uuid, session_id, timestamp, type, model, input_tokens, output_tokens, cache_read_tokens,
        cache_write_tokens, tool_name, message_id, token_id, is_subagent, parent_session_id, user_name,
-       cache_write_1h_tokens)
+       cache_write_1h_tokens, fast)
       SELECT md5(s.session_id || '-' || k) AS uuid, s.session_id,
         strftime(s.start_ts + to_milliseconds(CAST(k * 45000 + 30000 * synth_r(s.n, k) AS BIGINT)), '%Y-%m-%dT%H:%M:%S.%gZ'),
         CASE k % 9 WHEN 0 THEN 'user' WHEN 3 THEN 'tool_use' WHEN 6 THEN 'tool_use'
@@ -88,7 +88,8 @@ export async function generateSyntheticStats(db: DuckDBConnection, o: SyntheticS
         CASE WHEN s.is_sub THEN 1 ELSE 0 END,
         CASE WHEN s.is_sub THEN md5('s' || greatest(0, s.n - 1)) END,
         s.user_name,
-        CASE WHEN k % 9 IN (1, 2, 5, 8) AND synth_r(s.n, 'ttl') < 0.3 THEN CAST(1000 * synth_r(s.n, k + 19) AS INT) ELSE 0 END
+        CASE WHEN k % 9 IN (1, 2, 5, 8) AND synth_r(s.n, 'ttl') < 0.3 THEN CAST(1000 * synth_r(s.n, k + 19) AS INT) ELSE 0 END,
+        CASE WHEN k % 9 IN (1, 2, 5, 8) AND synth_r(s.n, 'fast') < 0.1 THEN TRUE END
       FROM synth_sessions s, range(s.nev) r(k)
       WHERE s.n >= ${lo} AND s.n < ${hi}`)
     o.onProgress?.(hi)
