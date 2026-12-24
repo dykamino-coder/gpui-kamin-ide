@@ -71,6 +71,11 @@ describe('the first record to keep', () => {
     expect(restingStart(rows, -1)).toBe(0)
   })
 
+  it('keeps a full window that holds no start of a turn, or only one', () => {
+    expect(restingStart(turn(STORE_WINDOW).slice(1))).toBe(0)
+    expect(restingStart([...turn(190).slice(1), ...turn(3000)])).toBe(0)
+  })
+
   it('leaves a history not worth a new render alone', () => {
     expect(restingStart(turns(39, 9))).toBe(0)
   })

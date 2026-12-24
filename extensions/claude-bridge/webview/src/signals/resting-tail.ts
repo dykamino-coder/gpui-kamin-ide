@@ -42,7 +42,8 @@ const startsTurn = (row: JsonlEntryData) => !row.isSidechain && !row.subagentId 
 /** The first record to keep. `cover`: the first one the screen needs.
  *  0 when letting go would free too little to be worth a new render. */
 export function restingStart(rows: readonly JsonlEntryData[], cover = rows.length): number {
-  let start = rows.length
+  let start = 0
+  let turn = rows.length
   let turns = 0
   let count = 0
   let chars = 0
@@ -51,11 +52,11 @@ export function restingStart(rows: readonly JsonlEntryData[], cover = rows.lengt
     chars += recordChars(rows[i]!)
     if (count > (turns ? MARGIN_ROWS : STORE_WINDOW) || chars > (turns ? MARGIN_CHARS : TURN_CHARS)) {
       // Whole turns above the current one; a part of a turn only when none fits.
-      if (turns < 2) start = i + 1
+      start = turns < 2 ? i + 1 : turn
       break
     }
     if (!startsTurn(rows[i]!)) continue
-    start = i
+    turn = i
     if (!turns++) count = chars = 0
   }
   start = Math.min(start, cover)

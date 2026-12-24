@@ -5,6 +5,8 @@ import type { CompactSegment } from '../../signals/all-segments'
 import { getRenderModel } from './derived-cache'
 import { displayRows, type DisplayRows } from './display-rows'
 import { turnBoundaryContext } from './turn-boundary-context'
+import { foldHolding } from './turn-steps'
+import { setShownFolds } from '../../signals/turn-steps'
 
 // While reading, grow the fetch range with the live tail. Keep only keys
 // and indices, never the old entries or their rendered DOM.
@@ -13,6 +15,11 @@ interface ReadingStart {
   segment: string | null
   index: number
   key: string
+}
+
+/** Lets a jump to a row open the fold that holds it. */
+export function useShownFolds(folds: DisplayRows['folds']): void {
+  useLayoutEffect(() => setShownFolds((uuid) => foldHolding(folds, uuid)), [folds])
 }
 
 /** Each compact keeps its own chain and tool grouping. Prepend enough older
