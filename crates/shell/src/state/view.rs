@@ -194,17 +194,10 @@ impl Render for RootView {
             // держит `Input` оверлея, и его собственная обработка стрелок
             // (движение каретки) съедает клавишу раньше корневых биндингов.
             .capture_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, _, cx| {
-                if !(this.sov.quickopen_open || this.sov.fif_open || this.sov.ws_open) {
-                    return;
+                if this.picker_key(&ev.keystroke, cx) {
+                    cx.stop_propagation();
+                    cx.notify();
                 }
-                let delta = match ev.keystroke.key.as_str() {
-                    "down" => 1,
-                    "up" => -1,
-                    _ => return,
-                };
-                cx.stop_propagation();
-                this.move_overlay_active(delta);
-                cx.notify();
             }))
             .map(|root| self.bind_actions(root, cx))
             .map(|root| self.bind_mouse(root, window, cx))
