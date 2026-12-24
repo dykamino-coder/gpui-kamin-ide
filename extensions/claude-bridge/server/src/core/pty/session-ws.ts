@@ -21,7 +21,7 @@ import { debugLog, errorLog, warnLog } from '../logging'
 import { lifecycleLog, type DestroyReason } from '../logging/lifecycle'
 import { registerWsRoute } from '../server/ws'
 import type { PtySession, SessionConfig } from '../types/pty'
-import { sleepingChat, wakeConversationSession, type SleepingChat } from './session-wake'
+import { endUnlessContinued, sleepingChat, wakeConversationSession, type SleepingChat } from './session-wake'
 import { bindWokenSession } from './session-ws-wake-binding'
 import type { ClientToServerMsg } from '../types/ws'
 import { publishClaudePermissions } from './claude-permissions'
@@ -35,14 +35,7 @@ import { acquireWakeSlot, promoteWake, registerHibernationHandle, type WakeTicke
 import { inputBudget } from './session-input-budget'
 import { isTerminalResponseInput } from './session-input-coordinator'
 import { resendSessionTitle, sendToClient } from './session-io'
-import {
-  destroySession,
-  detachGraceMs,
-  detachSession,
-  findSessionByConversation,
-  getSession,
-  hibernateSession,
-} from './session-manager'
+import { destroySession, detachSession, getSession, hibernateSession } from './session-manager'
 import { broadcastAgentPreferences } from './session-ws-agent'
 import { ConfigMailbox } from './session-ws-opening'
 import { wsDeflateOptions } from './ws-compression'
@@ -426,6 +419,9 @@ export function attachSessionWebSocket(_server: HttpServer): void {
           startLost = `The chat could not wake: ${error}. Retry opening the chat.`
           returnHeldForStart(startLost)
           sendActionError(ws, startLost)
+          // A new CLI that did start ends with hooks of its own.
+          if (created) sleeping.pendingEnd.cancel()
+          else endUnlessContinued(sleeping)
           asleep = null
           authenticatedSessionId = null
           // The client's ordinary path for a dead CLI: it resumes the chat.
@@ -756,10 +752,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
         const sleeping = asleep
         asleep = null
         authenticatedSessionId = null
-        const identity = sleeping.session.cliConversationId ?? sleeping.session.launchConfig?.pristineClaudeId
-        sleeping.pendingEnd.scheduleOnDisconnect(detachGraceMs(), sleeping.done, () =>
-          Boolean(identity && findSessionByConversation(sleeping.session.tokenId, identity)),
-        )
+        endUnlessContinued(sleeping)
         return
       }
       if (!authenticatedSessionId) return

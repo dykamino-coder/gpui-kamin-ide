@@ -78,7 +78,7 @@ describe('native format extraction and acceptance boundaries', () => {
     expect(ignore).not.toMatch(/^!.*native-format-map/m)
     // The runtime stage takes the server's code from these folders only, and this one is not in them.
     const shipped = [...dockerfile.matchAll(/^COPY --from=builder \S+ (.+) \S+$/gm)].flatMap((m) => m[1]!.split(' '))
-    expect(shipped).toContain('/app/src')
+    expect(shipped).toContain('/app/dist')
     expect(shipped.filter((path) => path === '/app' || path.startsWith('/app/test-support'))).toEqual([])
     expect(import.meta.url).toContain('/server/test-support/native-format-map/')
     expect(pkg.scripts['native-format-map:check']).toContain(' check ')

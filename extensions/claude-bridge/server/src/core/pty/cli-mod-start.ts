@@ -1,4 +1,5 @@
 // Starts the module's transport for one CLI process, when that CLI is the tested one.
+import { cliModNotLoaded } from './cli-mod-link'
 import { CLI_MOD_VERSION, CliModTransport } from './cli-mod-transport'
 import { probeCliVersion } from './cli-version-probe'
 
@@ -12,12 +13,12 @@ export async function createCliModTransport(
   let transport: CliModTransport | undefined
   try {
     const version = await probeCliVersion(cli)
-    if (version !== `${CLI_MOD_VERSION} (Claude Code)`) return undefined
+    if (version !== `${CLI_MOD_VERSION} (Claude Code)`) return cliModNotLoaded(sessionId, version)
     transport = new CliModTransport(sessionId)
     await transport.listen()
     return transport
   } catch {
     transport?.dispose()
-    return undefined
+    return cliModNotLoaded(sessionId)
   }
 }

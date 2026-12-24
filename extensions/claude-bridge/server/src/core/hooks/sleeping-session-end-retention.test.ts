@@ -1,5 +1,6 @@
 import 'reflect-metadata'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { eventBus } from '../events/bus'
 import type { PtySession } from '../types/pty'
 import { runtimeCounterValues } from '../utils/runtime-counters'
 import { clearSession, listSession, registerSessionHooks } from './registry'
@@ -51,6 +52,33 @@ describe('sleeping SessionEnd registry ownership', () => {
       expect(afterClose).toEqual(Array(20).fill(0))
     },
   )
+
+  it('leaves the end to a session that went on with the chat, also when that one is over by the deadline', async () => {
+    const { dispatchHook } = await import('./dispatcher')
+    vi.mocked(dispatchHook).mockClear()
+    vi.useFakeTimers()
+    try {
+      let live = false
+      const settle = (id: string) => {
+        const end = captureSleepingSessionEnd(register(id, 'claude'), () => null)
+        clearSession(id)
+        end.runUnlessContinued(1000, Promise.resolve(), () => live)
+      }
+      settle('continued')
+      eventBus.emit('session:created', { sessionId: 'another chat' })
+      live = true
+      eventBus.emit('session:created', { sessionId: 'the same chat' })
+      live = false
+      await vi.advanceTimersByTimeAsync(2000)
+      expect(dispatchHook).not.toHaveBeenCalled()
+      settle('left')
+      eventBus.emit('session:created', { sessionId: 'another chat' })
+      await vi.advanceTimersByTimeAsync(2000)
+      expect(dispatchHook).toHaveBeenCalledOnce()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 
   it('keeps registrations of the engine that joins during deferred close', async () => {
     const baseline = hookSessions()

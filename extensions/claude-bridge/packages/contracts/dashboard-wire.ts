@@ -17,9 +17,6 @@ export type DashboardEventType =
   | 'session:updated'
   | 'session:reaped'
   | 'mcp:call'
-  | 'request:start'
-  | 'request:complete'
-  | 'request:error'
   | 'elicitation:pending'
   | 'elicitation:resolved'
 

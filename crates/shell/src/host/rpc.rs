@@ -28,11 +28,41 @@ pub(crate) fn request_on(client: &kamin_ws::WsClient, method: &str, args: Vec<Va
     );
 }
 
-fn request(method: &str, args: Vec<Value>, tx: Option<&Sender<ShellEvent>>) {
-    let result = host_link::client()
+fn ask(method: &str, args: Vec<Value>) -> Result<Value, String> {
+    host_link::client()
         .ok_or_else(|| "host is not connected".to_string())
-        .and_then(|client| client.request(method, args));
-    report(method, result, tx);
+        .and_then(|client| client.request(method, args))
+}
+
+/// Блокирующий запрос по действию человека: отказ виден на экране, с причиной.
+pub(crate) fn request_shown(
+    method: &str,
+    args: Vec<Value>,
+    tx: &Sender<ShellEvent>,
+    failed: &str,
+) -> bool {
+    let result = ask(method, args);
+    let refusal = result.as_ref().err().map(|e| format!("{failed}: {e}"));
+    report(method, result, Some(tx));
+    let Some(message) = refusal else { return true };
+    toast(tx, "error", message);
+    false
+}
+
+pub(crate) fn toast(tx: &Sender<ShellEvent>, severity: &str, message: String) {
+    let _ = tx.try_send(ShellEvent::Toast(crate::ui::toasts::Toast {
+        id: "host-action".into(),
+        severity: severity.into(),
+        title: None,
+        message,
+        actions: Vec::new(),
+        duration_ms: None,
+        sticky: false,
+    }));
+}
+
+fn request(method: &str, args: Vec<Value>, tx: Option<&Sender<ShellEvent>>) {
+    report(method, ask(method, args), tx);
 }
 
 /// Закрытие меню следует за ответом, включая ошибочный ответ хоста.

@@ -47,7 +47,7 @@ export class CliModTransport {
   private held: { res: http.ServerResponse; timer: ReturnType<typeof setTimeout> } | undefined
   private timer?: ReturnType<typeof setTimeout>
   onTurn: (turnId: string | null) => void = () => {}
-  onUnavailable: () => void = () => {}
+  onUnavailable: (since?: number) => void = () => {}
   onUncertain: (submissionId?: string) => void = () => {}
   hookConditions?: CliHandlerConditions
   readonly compaction = new CompactionWindow()
@@ -259,9 +259,9 @@ export class CliModTransport {
 
   private expire(): void {
     this.answerHeld(false)
+    const since = this.heartbeat
     this.heartbeat = 0
     clearTimeout(this.timer)
-    this.timer = undefined
     this.turnId = null
     this.compaction.close()
     this.resetHookConditions()
@@ -274,7 +274,7 @@ export class CliModTransport {
         item.progressAt = Date.now()
       }
     }
-    this.onUnavailable()
+    this.onUnavailable(since)
     this.armHealthDeadline()
   }
 

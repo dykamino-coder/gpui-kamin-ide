@@ -185,7 +185,6 @@ describe('admin API discovery', () => {
       '/api/dashboard/users',
       '/api/dashboard/tokens/tok-user00/sessions',
       '/api/dashboard/users/Synthetic/requests',
-      '/api/dashboard/user-chat/Synthetic',
       '/api/dashboard/errors/count',
       '/api/dashboard/errors/timeseries',
       '/api/dashboard/errors/recent',

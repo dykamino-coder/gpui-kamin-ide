@@ -1,11 +1,12 @@
 import type { WebSocket } from 'ws'
+import type { SleepingSessionEnd } from '../hooks/sleeping-session-end'
 import type { PtySession, SessionConfig } from '../types/pty'
 import { engineOrLegacy } from '../engine/engines'
 import { engineDriver } from './engine-drivers'
 import { flushedPristineTranscript } from './claude-permissions'
 import { ConversationAlreadyOwnedError } from './session-conversation-owner'
 import { continueFrom } from './session-history-preview'
-import { createSession, findSessionByConversation } from './session-manager'
+import { createSession, detachGraceMs, findSessionByConversation } from './session-manager'
 import { sessionTranscript, type TranscriptSource } from './transcript-reader'
 import { getSessionTitleState } from './session-title'
 import { publishSessionTitle } from './session-io'
@@ -63,6 +64,31 @@ export function sleepingChat(s: PtySession): SleepingChat {
   }
 }
 
+/** The running session that goes on with this chat, on any socket. */
+function continuation(old: SleepingChat): PtySession | undefined {
+  const launch = old.launchConfig ?? {}
+  for (const id of [
+    old.conversation?.id,
+    old.cliConversationId,
+    launch.resumeConversationId,
+    launch.pristineClaudeId,
+  ]) {
+    const live = id && findSessionByConversation(old.tokenId, id)
+    if (live) return live
+  }
+  return undefined
+}
+
+/** The client is gone, or the chat could not wake: it ends unless some client
+ *  goes on with it within the grace that a running chat gets too. */
+export function endUnlessContinued(chat: {
+  session: SleepingChat
+  done: Promise<void>
+  pendingEnd: SleepingSessionEnd
+}): void {
+  chat.pendingEnd.runUnlessContinued(detachGraceMs(), chat.done, () => !!continuation(chat.session))
+}
+
 /** A wake races with resumes on other sockets just as two cold resumes do.
  * Reuse the owner found before admission or published while admission waits. */
 export async function wakeConversationSession(
@@ -74,15 +100,8 @@ export async function wakeConversationSession(
   signal?: AbortSignal,
 ): Promise<{ session: PtySession; reused: boolean }> {
   const launch = old.launchConfig ?? {}
-  for (const id of [
-    old.conversation?.id,
-    old.cliConversationId,
-    launch.resumeConversationId,
-    launch.pristineClaudeId,
-  ]) {
-    const live = id && findSessionByConversation(old.tokenId, id)
-    if (live) return { session: live, reused: true }
-  }
+  const live = continuation(old)
+  if (live) return { session: live, reused: true }
   if (old.unstarted) {
     await old.unstarted()
     const resume = { ...launch, cols, rows, carryRegistrations: old }

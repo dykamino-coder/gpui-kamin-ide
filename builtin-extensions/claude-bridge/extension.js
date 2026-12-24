@@ -9627,7 +9627,6 @@ var init_http_routes = __esm({
       "dashboard.stats.users": get("/api/dashboard/stats/users-overview"),
       "dashboard.requests.clear": { method: "DELETE", path: "/api/dashboard/requests" },
       "dashboard.requests.delete": { method: "DELETE", path: "/api/dashboard/requests/filter" },
-      "dashboard.user-chat": get("/api/dashboard/user-chat/:user"),
       "dashboard.users": get("/api/dashboard/users"),
       "dashboard.user.requests": get("/api/dashboard/users/:user/requests"),
       "dashboard.costs": get("/api/dashboard/costs"),
@@ -54468,8 +54467,14 @@ async function runPostToolHooks(run2, hooks, call, result) {
     } catch (error) {
       outcome = { stdout: "", stderr: error instanceof Error ? error.message : String(error), exitCode: 1, outcome: "error" };
     }
-    ran.push({ hookId: hook.hookId, outcome: outcome.outcome, exitCode: outcome.exitCode, durationMs: outcome.durationMs ?? Date.now() - started2 });
     const decision = parseHookDecision(event, outcome);
+    ran.push({
+      hookId: hook.hookId,
+      outcome: outcome.outcome,
+      exitCode: outcome.exitCode,
+      durationMs: outcome.durationMs ?? Date.now() - started2,
+      ...decision.failed && outcome.outcome === "success" && outcome.exitCode === 0 ? { invalid: true } : {}
+    });
     decisions.push({ decision, required: hook.required });
     if (decision.verdict === "deny" || decision.failed && hook.required) break;
     if (decision.updatedOutput !== void 0) current2 = applyPostDecision(current2, { verdict: "pass", updatedOutput: decision.updatedOutput }, String);
@@ -55498,6 +55503,20 @@ var JsonlBatcher = class {
   }
 };
 
+// ../packages/client/host/tab-activity.ts
+var TabActivity = class extends SessionActivity {
+  process;
+  link;
+  read(frame) {
+    if (this.link && this.process !== frame.sessionId) this.link = null;
+    this.process = frame.sessionId;
+    if (frame.cliLink === null) this.link = null;
+    else if (frame.cliLink) this.link = { state: frame.cliLink.state, since: Date.now() - frame.cliLink.silentMs };
+    const update = super.read(frame);
+    return this.link === void 0 ? update : { ...update, cliLink: this.link };
+  }
+};
+
 // ../packages/client/host/info-frames.ts
 init_page_events();
 function infoFrame(msg, ctx) {
@@ -55607,7 +55626,7 @@ function infoFrame(msg, ctx) {
       emitPageEvent(ctx.window.webContents, "session:submission", ctx.tabId, msg);
       break;
     case "session:activity": {
-      const activity = (ctx.activity ??= new SessionActivity()).read(msg);
+      const activity = (ctx.activity ??= new TabActivity()).read(msg);
       emitPageEvent(ctx.window.webContents, "session:activity", ctx.tabId, activity);
       if (activity.hibernation || typeof msg.isWorking !== "boolean") break;
       ctx.trackActivityForIdle(activity.rawTitle, msg.isWorking, activity.hookDriven);
@@ -58446,7 +58465,7 @@ var SessionTab = class {
     request: (conversationId) => this.sendRaw({ type: "session:delete-data", conversationId })
   });
   idleTracker;
-  activity = new SessionActivity();
+  activity = new TabActivity();
   hibernating = false;
   turn = new OpenTurn();
   permissionManager;

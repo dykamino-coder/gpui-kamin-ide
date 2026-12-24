@@ -147,6 +147,21 @@ export async function reportedSessionRows(db: DuckDBConnection, engine: EngineFi
   return spendRows(raw)
 }
 
+/** What the agents of these chats used, by chat (their transcripts are theirs, not the chat's).
+ *  Only usage that counts to the chat's owner, as in the per-user totals. */
+export async function agentSpendRows(db: DuckDBConnection, chats: readonly string[]): Promise<KeyedSpendRow[]> {
+  const raw = await rows(
+    db,
+    `SELECT r.session_key AS k, COALESCE(r.model, '') AS model, r.engine, r.long_prompt, r.long_context,
+       FALSE AS reported, ${TOKENS}, SUM(estimated_tokens) AS estimated_tokens
+     FROM stats_rollup r
+     WHERE r.session_id != r.session_key AND COALESCE(r.u, '') != '' AND r.session_key IN (${chats.map(() => '?').join(', ')})
+     GROUP BY ALL ORDER BY ALL`,
+    [...chats],
+  )
+  return spendRows(raw)
+}
+
 /** Every table row since `since` (ISO) by UTC hour, flagged when its session's
  *  cost was reported by the engine. */
 export async function hourlySpendRows(
