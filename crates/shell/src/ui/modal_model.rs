@@ -72,6 +72,7 @@ pub enum ModalAction {
         old: String,
     },
     /// Удалить НЕСКОЛЬКО путей (мультиселект дерева) — все в корзину.
+    UninstallExtension(String),
     DeleteFsMany {
         paths: Vec<String>,
     },

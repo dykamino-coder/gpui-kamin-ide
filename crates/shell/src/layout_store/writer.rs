@@ -97,14 +97,23 @@ pub(crate) fn flush_now() {
 }
 
 fn write_merged(path: &Path, patch: &Value) -> io::Result<()> {
-    let mut base: Value = match fs::read(path) {
-        Ok(bytes) => serde_json::from_slice(&bytes)?,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => json!({}),
-        Err(e) => return Err(e),
-    };
-    if !base.is_object() || !patch.is_object() {
+    if !patch.is_object() {
         return Err(io::ErrorKind::InvalidData.into());
     }
+    let stored: Option<Value> = match fs::read(path) {
+        Ok(bytes) => serde_json::from_slice(&bytes).ok(),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Some(json!({})),
+        Err(e) => return Err(e),
+    };
+    let mut base = match stored.filter(Value::is_object) {
+        Some(base) => base,
+        // Повреждённый файл останавливал все следующие записи, и раскладка
+        // молча терялась при каждом запуске.
+        None => {
+            crate::atomic_file::set_aside(path)?;
+            json!({})
+        }
+    };
     merge_shallow(&mut base, patch);
     crate::atomic_file::replace(path, &serde_json::to_vec_pretty(&base)?)
 }
@@ -120,23 +129,37 @@ mod tests {
     }
 
     #[test]
+    fn a_damaged_file_is_set_aside_and_saving_goes_on() {
+        let dir = crate::test_temp::dir("layout-damaged");
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("layout.json");
+        for broken in ["{broken", "[]"] {
+            fs::write(&path, broken).unwrap();
+            write_merged(&path, &json!({"width":11})).unwrap();
+            let saved: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+            assert_eq!(saved, json!({"width":11}));
+            let aside = path.with_extension("json.damaged");
+            assert_eq!(fs::read_to_string(aside).unwrap(), broken);
+        }
+    }
+
+    #[test]
     fn failed_patch_survives_until_flush_and_preserves_unknown_keys() {
-        let path =
-            std::env::temp_dir().join(format!("kamin-layout-test-{}.json", std::process::id()));
+        let path = crate::test_temp::dir("layout-retry").join("layout.json");
         let (tx, rx) = mpsc::channel();
         std::thread::scope(|scope| {
             scope.spawn(|| work(rx, &path));
-            fs::write(&path, "{broken").unwrap();
+            // На месте файла папка: запись не удаётся, патч ждёт.
+            fs::create_dir_all(&path).unwrap();
             tx.send(Command::Patch(json!({"width":11,"tree":["a"]})))
                 .unwrap();
             assert!(!flush(&tx));
-            assert_eq!(fs::read_to_string(&path).unwrap(), "{broken");
+            fs::remove_dir(&path).unwrap();
             fs::write(&path, r#"{"unknown":42}"#).unwrap();
             tx.send(Command::Patch(json!({"width":22}))).unwrap();
             assert!(flush(&tx));
             drop(tx);
             let result: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-            fs::remove_file(&path).unwrap();
             assert_eq!(result, json!({"unknown":42,"width":22,"tree":["a"]}));
         });
     }
