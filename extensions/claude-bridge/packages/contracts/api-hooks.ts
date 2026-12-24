@@ -78,7 +78,9 @@ export interface HooksApi {
     effectiveHost?: string
   }>
   hooksGetPluginApproval(pluginId: string): Promise<{ approved: boolean; hashes: string[] }>
-  hooksListPendingPluginApprovals(): Promise<
+  /** Hooks that wait for a review; with `owner` (a plugin id or `project:<folder>`),
+   *  that owner's hooks, also when they were reviewed. */
+  hooksListPendingPluginApprovals(owner?: string): Promise<
     Array<{
       pluginId: string
       hooks: Array<{

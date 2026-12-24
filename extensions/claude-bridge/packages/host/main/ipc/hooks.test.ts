@@ -11,7 +11,7 @@ const { handlers, marker, announce } = vi.hoisted(() => ({
 vi.mock('@kaminide/host-compat', () => ({
   ipcMain: { handle: (name: string, handler: (...args: any[]) => Promise<any>) => handlers.set(name, handler) },
 }))
-vi.mock('./plugins/handlers-install', () => ({ getHookApprovalReviewMarker: marker, announceHookReview: announce, trackHookUpload: (upload: unknown) => upload,
+vi.mock('../sync/hook-approvals', () => ({ getHookApprovalReviewMarker: marker, announceHookReview: announce, trackHookUpload: (upload: unknown) => upload,
   reviewedHashes: (_id: string, _stored: unknown, hashes: string[]) => [...new Set(hashes)] }))
 const uploads = vi.hoisted(() => ({ refreshComponents: vi.fn(), syncUserData: vi.fn(), syncProjectData: vi.fn(), resetSyncTimers: vi.fn() }))
 vi.mock('../sync/sync-client', () => uploads)
@@ -156,6 +156,20 @@ it.each([false, true])('lists hooks referenced by plugin manifests (array=%s)', 
   }
   const { hooks } = await invoke('list-all')
   expect(hooks.map((item: any) => item.handler.command)).toEqual(array ? refs : refs.slice(0, 1))
+})
+
+it('lists the hooks of both project settings files', async () => {
+  const cwd = path.join(root, 'project')
+  fs.mkdirSync(path.join(cwd, '.claude'), { recursive: true })
+  for (const file of ['settings.json', 'settings.local.json']) {
+    const hooks = { Stop: [{ hooks: [{ type: 'command', command: file }] }] }
+    fs.writeFileSync(path.join(cwd, '.claude', file), JSON.stringify({ hooks }))
+  }
+  const { hooks } = await invoke('list-all', cwd)
+  expect(hooks.map((item: any) => [item.handler.command, item.source.kind])).toEqual([
+    ['settings.json', 'project'],
+    ['settings.local.json', 'project'],
+  ])
 })
 
 it('announces a review once it is saved, and again once the server has it', async () => {
