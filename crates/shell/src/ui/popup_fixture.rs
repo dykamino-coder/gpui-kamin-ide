@@ -81,6 +81,7 @@ impl Render for Fixture {
                     x,
                     y,
                     open_in: true,
+                    is_root: false,
                     multi: vec![],
                 },
                 &[],

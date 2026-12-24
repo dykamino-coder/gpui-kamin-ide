@@ -75,7 +75,7 @@ export function exthostMethods(exthost: ExtHostHandle, userExtDir: string): [str
     ["kamin:tree:handleDrag", (viewId, handles) => invoke("treeHandleDrag", viewId, handles)],
     ["kamin:tree:handleDrop", (viewId, target) => invoke("treeHandleDrop", viewId, target)],
     ["kamin:tree:getMeta", (viewId) => invoke("treeGetMeta", viewId)],
-    ["kamin:fileDecoration:get", (fsPath) => invoke("fileDecoration", fsPath)],
+    ["kamin:fileDecoration:get", (fsPaths) => invoke("fileDecorations", fsPaths)],
     ["kamin:statusBar:snapshot", () => invoke("statusBarSnapshot")],
     ["kamin:diag:snapshot", () => invoke("diagnosticsSnapshot")],
     // Renderer Monaco doc/editor sync forwarded to the child (owns documents/editors).
