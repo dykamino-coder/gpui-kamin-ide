@@ -205,7 +205,9 @@ Evidence, checked against installed clients on 2026-12-05:
 The same selector handles event availability, handler type, async/asyncRewake,
 host, provenance and conditions. Native Claude declarations retain CLI semantics.
 Client relay paths accept reviewed user/plugin synchronous command declarations
-on local/auto; unsupported handlers, remote hosts, project commands and conditions
+on local/auto, and project commands the person allowed (the client publishes them
+apart from the project's settings, `allowed-hooks.json`); unsupported handlers,
+remote hosts, project commands of an older client and conditions
 requiring unavailable fields are skipped with a notice. Invalid regex matchers
 also produce a notice. Unsupported protective PreToolUse declarations retain a
 server-side guard: matched tools are denied with the declaration reason until

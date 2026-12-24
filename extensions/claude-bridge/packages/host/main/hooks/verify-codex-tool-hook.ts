@@ -6,10 +6,11 @@ import os from 'node:os'
 import { isDeepStrictEqual } from 'node:util'
 import { listEnabledInstalledPlugins, readEffectivePluginManifest } from '../plugin-helpers'
 import { collectPluginHooks, filterApprovedHooks, rewritePluginMcpMatchers } from '../sync/plugin-snapshot'
+import { approvedProjectHooks } from '../sync/project-hooks'
 import type { HookExecuteRequest } from './executor'
 
 interface Declaration {
-  source: 'user' | 'plugin'
+  source: 'user' | 'project' | 'plugin'
   matcher?: string
   handler: { type: string; command: string; args?: string[]; shell?: string; timeout?: number }
 }
@@ -25,6 +26,7 @@ export async function verifyCodexToolHook(req: HookExecuteRequest, declaration: 
   let verifiedPluginRoot: string | undefined
   let hooks: Record<string, unknown[]> | undefined
   if (!settings?.disableAllHooks && declaration.source === 'user' && !req.pluginId) hooks = settings?.hooks
+  if (!settings?.disableAllHooks && declaration.source === 'project' && !req.pluginId && cwd) hooks = await approvedProjectHooks(cwd)
   if (!settings?.disableAllHooks && declaration.source === 'plugin' && req.pluginId) {
     const plugin = (await listEnabledInstalledPlugins({cwd})).find((p) => p.key === req.pluginId)
     if (plugin) {

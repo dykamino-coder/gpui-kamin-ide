@@ -307,7 +307,7 @@ function feed(d: Digest, raw: Buffer, start: number, out: Rec[]): void {
   const at = ts(e)
   const hour = at && /^\d{4}-\d\d-\d\dT\d\d/.test(at) ? at.slice(0, 13) : (d.period?.hour ?? null)
   if (hour) {
-    if (d.period && d.period.hour !== hour) {
+    if (d.period && d.period.hour < hour) {
       d.periods.push(d.period)
       out.push({ k: 'p', ...d.period })
       d.period = null

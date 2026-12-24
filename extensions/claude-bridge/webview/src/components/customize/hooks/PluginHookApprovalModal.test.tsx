@@ -146,7 +146,7 @@ it('lays a hook out for narrow panels: name and Details share a line, the rest s
   const checkbox = row.querySelector('input')!
   expect(name.getAttribute('for')).toBe(checkbox.id)
   expect(body.getAttribute('for')).toBe(checkbox.id)
-  // Reject and Allow wrap as one group.
+  // The answers wrap as one group.
   const actions = dialog().querySelector('[data-hook-actions]')!
-  expect(Array.from(actions.querySelectorAll('button')).map(b => b.textContent?.trim())).toEqual(['Reject all', 'Allow 0 of 1'])
+  expect(Array.from(actions.querySelectorAll('button')).map(b => b.textContent?.trim())).toEqual(['Not now', 'Reject all', 'Allow 0 of 1'])
 })
