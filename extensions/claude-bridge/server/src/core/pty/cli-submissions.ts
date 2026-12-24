@@ -350,8 +350,7 @@ export class CliSubmissions {
   }
 
   private act(id: string, action: string): string | void {
-    // Legacy immediate-clarification clients share the Send now execution path.
-    if (action === 'steer') action = 'push'
+    if (action === 'steer') action = 'push' // an older client's name for Send now
     const item = this.items.get(id)
     if (!item) return notWaiting()
     if (action === 'dismiss' && item.state === 'uncertain') {
@@ -598,6 +597,8 @@ export class CliSubmissions {
       Date.now() - (accepted.idleSince ??= Date.now()) > UNMATCHED_MS &&
       (this.session.jsonlWatcher?.readSince?.(accepted.idleSince) ?? true)
     ) {
+      if (this.mod.takeBack?.())
+        return this.dropped(accepted, 'Not sent: the turn ended before this message joined it.')
       releasePrepared(accepted)
       this.dispatching = undefined
       this.unconfirm(accepted, 'Delivery could not be confirmed. Check the transcript before resending.')

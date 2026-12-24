@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { CliSubmissions } from './cli-submissions'
 import { inputActivity } from './input-activity'
 import type { CliModTransport } from './cli-mod-transport'
+import type { SubmissionTransport } from './submission-transport'
 import type { PtySession } from '../types/pty'
 
 // The read receipt of an accepted message is its prompt row, read by the
@@ -13,7 +14,7 @@ vi.mock('./session-input-coordinator', async (importOriginal) => ({
 }))
 vi.mock('./session-io', () => ({ sendToClient: (ws: any, frame: any) => ws.send(frame) }))
 
-function fixture() {
+function fixture(transport: Partial<CliModTransport & SubmissionTransport> = {}) {
   vi.useFakeTimers()
   const frames: any[] = []
   let busy = false
@@ -27,6 +28,7 @@ function fixture() {
       accepted()
       return true
     }),
+    ...transport,
   } as unknown as CliModTransport
   const session = {
     id: 's',
@@ -42,6 +44,7 @@ function fixture() {
   )
   return {
     queue,
+    frames,
     readSince,
     setBusy: (value: boolean) => {
       busy = value
@@ -93,4 +96,24 @@ it('reports a missing row only after a pass since the idle point found none', as
   h.passReachedEnd()
   await vi.advanceTimersByTimeAsync(200)
   expect(h.states('lost').at(-1)).toBe('uncertain')
+})
+
+it('gives a text that still stands in the composer back before the next message wipes it', async () => {
+  const order: string[] = []
+  const h = fixture({
+    takeBack: () => (order.push('taken back'), true),
+    submit: ((text: string, _fallback: () => void, _id: string, accepted: () => void) => {
+      order.push(text)
+      accepted()
+      return true
+    }) as CliModTransport['submit'],
+  })
+  h.queue.submit('left', 'left in the composer')
+  h.queue.submit('next', 'the next one')
+  await vi.advanceTimersByTimeAsync(5_500)
+  h.passReachedEnd()
+  await vi.advanceTimersByTimeAsync(200)
+  expect(h.frames.findLast((frame) => frame.id === 'left')).toMatchObject({ state: 'cancelled', rejected: true })
+  expect(h.states('left')).not.toContain('uncertain')
+  expect(order).toEqual(['left in the composer', 'taken back', 'the next one'])
 })

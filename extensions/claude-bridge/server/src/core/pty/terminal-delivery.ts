@@ -10,13 +10,14 @@
 // An explicit immediate clarification uses the driver's native submit key
 // during a turn; both paths serialize the paste and avoid CLI dialogs.
 import type { PtySession } from '../types/pty'
+import type { CliControlOptions } from './cli-control-options'
 import type { SubmissionTransport } from './cli-submissions'
 import { submitCoordinatedText, sessionInputAllowed } from './session-input-coordinator'
 
 export function terminalDelivery(
   session: PtySession,
   promptWait?: (since: number) => string | undefined,
-  steering?: { key: string; wait: () => string | undefined },
+  steering?: CliControlOptions['steering'],
 ): SubmissionTransport {
   return {
     holdsWhileBusy: true,
@@ -24,6 +25,7 @@ export function terminalDelivery(
     ...(steering
       ? {
           steerWait: steering.wait,
+          takeBack: steering.takeBack,
           steer(text: string, accepted: () => void, dropped: () => void) {
             submitCoordinatedText(
               session,

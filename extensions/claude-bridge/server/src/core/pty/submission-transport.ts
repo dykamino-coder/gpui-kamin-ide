@@ -27,6 +27,8 @@ export interface SubmissionTransport {
   /** Native immediate submission during a turn, retaining the same prompt-row receipt. */
   readonly steer?: (text: string, accepted: () => void, dropped: () => void, submissionId?: string) => boolean
   readonly steerWait?: () => string | undefined
+  /** The steered text met no turn and still stands in the composer: takes it out of there. */
+  readonly takeBack?: () => boolean
   /** Last confirmed progress of this particular delivery, not a heartbeat. */
   progressAt?(submissionId: string): number | undefined
 }

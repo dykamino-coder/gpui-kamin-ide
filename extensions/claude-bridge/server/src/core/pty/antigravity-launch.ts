@@ -82,6 +82,7 @@ import { trackChunkStats } from './chunk-stats'
 import { JournalActivity } from './journal-activity'
 import { TerminalInputScreen } from './terminal-input-screen'
 import { PromptFooter } from './prompt-footer'
+import { AGY_STEER_KEY, LateSteer } from './antigravity-late-steer'
 import { AntigravityConversationIdentity } from './antigravity-conversation-identity'
 import { toolArgs } from './antigravity-steps'
 import { bridgeToolGate, imageHook } from './antigravity-tool-gate'
@@ -314,6 +315,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   let clearedRewind: string | undefined
   const resumeLog = new AntigravityRewindLog(cliDebugLogPath(settingsDir))
   const inputScreen = new TerminalInputScreen(antigravityInputGrammar)
+  const lateSteer = new LateSteer(inputScreen, (keys) => session?.pty.write(keys))
   const progress = (id: string, allowText: boolean) => {
     if (session)
       terminalCommandProgress(
@@ -712,6 +714,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
         }
         inTurn = true
         nothingToCompact = false
+        lateSteer.turn(true)
         control?.nativeStatus('working')
         return undefined
       case 'Stop': {
@@ -730,6 +733,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
         if (reason === 'ERROR') turnFailed(payload.error)
         if (payload.fullyIdle === true || reason === 'ERROR') {
           inTurn = false
+          lateSteer.turn(false)
           control?.nativeStatus(reason === 'ERROR' ? 'error' : 'done')
           // Завершённый ход — доказательство входа общего аккаунта.
           if (reason !== 'ERROR') observeAntigravitySignIn(true)
@@ -1177,6 +1181,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     resumeLog.cancel()
     disposeSurvey?.()
     disposeSurvey = undefined
+    lateSteer.dispose()
     clearTimeout(authTimer)
     endWaits()
     waits?.dispose()
@@ -1315,8 +1320,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     }
     // Only this process's log can identify a zero-history rewind's new root.
     fs.writeFileSync(cliDebugLogPath(settingsDir), '', { mode: 0o600 })
-    // agy 1.6 otherwise shares a server across launches. A Bridge chat owns
-    // its settings, gateway and environment for the lifetime of its PTY.
+    // agy 1.6 otherwise shares a server across launches: a Bridge chat owns its settings and environment.
     args.push('--no-server', '--log-file', cliDebugLogPath(settingsDir))
     args.push(...extra)
     holdSchemaFolder(schemaRoot, launch.sessionId)
@@ -1331,6 +1335,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       const text = typeof data === 'string' ? data : data.toString('utf8')
       write(data)
       identity.input(text)
+      lateSteer.input(text)
     }
     // agy's shared caches are edited only while no agy runs (antigravity-forget.ts).
     pty.onExit(agyProcessStarted())
@@ -1344,18 +1349,13 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     recordInitialSyncedInstructions(session, syncedBaseline)
     trackChunkStats(session, inputScreen.stats)
     nativeModes.set(session, new NativeModeControl((key) => pty.write(key), cliLife.signal))
-    // agy's hooks and status line say when a turn runs and its footer when its
-    // prompt takes a line: Bridge queues every message with receipts and types
-    // each only at that prompt (terminal-delivery.ts).
+    // agy's hooks and status line say when a turn runs, its footer when its prompt takes a line:
+    // Bridge queues every message with receipts and types each only then (terminal-delivery.ts).
     control = new SessionCliControl(session, undefined, undefined, {
       holdQueue: true,
       inputScreen,
-      steering: {
-        key: '\x1bm',
-        wait: () => promptFooter.wait(0, true),
-      },
+      steering: { key: AGY_STEER_KEY, wait: () => promptFooter.wait(0, true), takeBack: () => lateSteer.takeBack() },
       programStatusApp: 'antigravity',
-
       promptWait: (since, turnEnded) => {
         const why = promptFooter.wait(since, false, turnEnded)
         return why && `Waiting for Antigravity: ${why}.`

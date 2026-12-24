@@ -874,12 +874,19 @@ async function turn(text) {
   // Пессимистично (как у Claude): любой блокирующий ответ Stop продолжает цикл.
   // По docs/hooks продолжает только decision "continue"; предел — против зацикливания теста.
   let loops = 0
+  running = false
+  // The turn is over, its last Stop hook is still on the way to Bridge.
+  if (text === 'late Stop') {
+    fs.writeFileSync(state('fake-late-stop.pending'), '')
+    while (!fs.existsSync(state('fake-late-stop.release'))) await new Promise((resolve) => setTimeout(resolve, 20))
+  }
   for (;;) {
     const answer = await hook('Stop', { executionNum: loops + 1, terminationReason: 'completed', fullyIdle: true })
     if (!['continue', 'deny', 'block'].includes(answer?.decision) || ++loops >= 3) break
   }
   fs.writeFileSync(state('fake-stop-loops'), String(loops))
-  process.stdout.write(`\r\nturn-end ${text}\r\n${promptFrame()}`)
+  // The editor is drawn with what stands in it.
+  process.stdout.write(`\r\nturn-end ${text}\r\n${promptFrame()}${line}`)
 }
 let line = ''
 let cursor = 0
@@ -892,13 +899,44 @@ const pendingLines = []
 const userSteps = []
 let picker = null
 let busy = false
+// A turn runs, until its last Stop hook.
+let running = false
 let canceled = false
 let exitArmedAt = 0
+function enter() {
+  const text = line
+  line = ''
+  cursor = 0
+  if (!text) return
+  // agy's own queue: a line entered during a turn waits for it.
+  pendingLines.push(text)
+  if (busy) fs.appendFileSync(state('fake-native-queue.txt'), `${text}\n`)
+  queue = queue
+    .then(async () => {
+      const next = pendingLines.shift()
+      if (next === undefined) return
+      running = true
+      await turn(next)
+      running = false
+    })
+    .catch((error) => {
+      process.stderr.write(`Fake agy failed: ${error.message}\n`)
+      process.exit(1)
+    })
+}
 process.stdin.on('data', (chunk) => {
   // Протокол терминала содержит ESC/BEL: это не пользовательский текст.
   /* eslint-disable no-control-regex */
   const data = chunk.replace(/\x1b\]7501;[^\x07]*(?:\x07|\x1b\\)/g, '')
   /* eslint-enable no-control-regex */
+  // Alt+M sends the composer into the running turn; here it runs right after it.
+  // What agy does with the key and no turn is not known: the worst case, nothing.
+  if (data === '\x1bm') {
+    if (!running || !line) return
+    fs.appendFileSync(state('fake-steered.txt'), `${line}\n`)
+    enter()
+    return
+  }
   if (picker) {
     picker.choice = Math.max(0, picker.choice - data.split('\x1b[A').length + 1)
     if (data === '\x1b') {
@@ -997,23 +1035,7 @@ process.stdin.on('data', (chunk) => {
       continue
     }
     if (char === '\r' || char === '\n') {
-      const text = line
-      line = ''
-      cursor = 0
-      if (text) {
-        // agy's own queue: a line entered during a turn waits for it.
-        pendingLines.push(text)
-        if (busy) fs.appendFileSync(state('fake-native-queue.txt'), `${text}\n`)
-        queue = queue
-          .then(() => {
-            const next = pendingLines.shift()
-            return next === undefined ? undefined : turn(next)
-          })
-          .catch((error) => {
-            process.stderr.write(`Fake agy failed: ${error.message}\n`)
-            process.exit(1)
-          })
-      }
+      enter()
     } else if (char === '\x15') {
       line = ''
       cursor = 0
