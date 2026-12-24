@@ -151,6 +151,7 @@ export function queueHookExecutionNotice(
   const text = detail.trim().slice(0, 400)
   state.single.set(key, {
     type: 'system',
+    level: 'warning', // stays in view, outside the turn's folded steps
     uuid: randomUUID(),
     timestamp: new Date().toISOString(),
     content: `Hook ${hook.event} (${sourceLabel(hook.source)}) ${outcome}${text ? `: ${text}` : ''}.`,
