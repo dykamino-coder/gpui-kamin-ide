@@ -15,6 +15,14 @@ use cef::ImplBrowserHost;
 /// текст не шлём: символа там нет, есть сочетание. AltGr Windows сообщает как
 /// Ctrl+Alt, но символ у него есть: «@» и «€» — это текст, а не сочетание.
 pub(crate) fn key(id: &str, keystroke: &gpui::Keystroke, up: bool) {
+    let mods = code(id, keystroke, up);
+    if !up {
+        text(id, keystroke, mods);
+    }
+}
+
+/// Только код клавиши; возвращает флаги модификаторов.
+pub(super) fn code(id: &str, keystroke: &gpui::Keystroke, up: bool) -> u32 {
     use cef::sys::cef_key_event_type_t as T;
     use cef::{KeyEvent, KeyEventType};
 
@@ -46,6 +54,10 @@ pub(crate) fn key(id: &str, keystroke: &gpui::Keystroke, up: bool) {
         };
         on_browser(id, move |host| host.send_key_event(Some(&event)));
     }
+    mods
+}
+
+fn text(id: &str, keystroke: &gpui::Keystroke, mods: u32) {
     // Печатный символ: только на нажатии и без Ctrl/Alt. Пробел — «именованная»
     // клавиша gpui (key="space", key_char=None): без явной ветки CHAR не
     // отправлялся вовсе, и страница не получала keypress/input — «спейс не
@@ -62,10 +74,9 @@ pub(crate) fn key(id: &str, keystroke: &gpui::Keystroke, up: bool) {
         _ => "",
     };
     let shortcut = keystroke.modifiers.control || keystroke.modifiers.alt;
-    if up || (shortcut && !alt_gr) {
+    if shortcut && !is_alt_gr(keystroke) {
         return;
     }
-    // Незавершённый мёртвый акцент приходит вместе со следующим символом.
     for ch in keystroke.key_char.as_deref().unwrap_or(named).chars() {
         if !ch.is_control() || ch == '\r' || ch == '\t' {
             super::typed::send(id, ch, mods);

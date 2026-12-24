@@ -149,10 +149,11 @@ pub fn visual_frame(
                         })
                         .text_size(px(m::FS_SM))
                         .text_color(rgba(p.text_primary))
-                        .on_key_down(move |ev: &gpui::KeyDownEvent, _, cx| {
+                        .on_key_down(move |ev: &gpui::KeyDownEvent, window, cx| {
                             if ev.keystroke.key.as_str() == "enter" {
                                 let url = normalize_url(&addr.read(cx).value());
                                 crate::web::navigate("browser", &url);
+                                crate::web::focus_mounted_view("browser", window, cx);
                             }
                         })
                         .child(Input::new(address).appearance(false)),

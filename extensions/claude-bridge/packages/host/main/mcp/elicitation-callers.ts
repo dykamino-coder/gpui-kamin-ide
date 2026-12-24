@@ -7,16 +7,16 @@
 
 interface Call {
   tabId: string
-  toolName: string
+  serverId: string
 }
 
 const calls = new Set<Call>()
 const watchers = new Set<() => void>()
 
 /** Records a chat's tool call while it runs; the returned function ends it. */
-export function trackToolCall(toolName: string, tabId: string | null | undefined): () => void {
+export function trackToolCall(serverId: string, tabId: string | null | undefined): () => void {
   if (!tabId) return () => {}
-  const call: Call = { tabId, toolName }
+  const call: Call = { tabId, serverId }
   calls.add(call)
   return () => {
     if (!calls.delete(call)) return
@@ -32,16 +32,16 @@ export interface Caller {
   release(): void
 }
 
-/** The one tab with a call in flight to the server whose tools `serves`
- *  accepts, or undefined when there is no such tab or more than one. */
-export function callerOf(serves: (toolName: string) => boolean): Caller | undefined {
+/** The one tab with a call in flight to this server, or undefined when there is
+ *  no such tab or more than one. */
+export function callerOf(serverId: string): Caller | undefined {
   const tabs = new Set<string>()
-  for (const call of calls) if (serves(call.toolName)) tabs.add(call.tabId)
+  for (const call of calls) if (call.serverId === serverId) tabs.add(call.tabId)
   if (tabs.size !== 1) return undefined
   const tabId = tabs.values().next().value as string
   const controller = new AbortController()
   const watch = () => {
-    for (const call of calls) if (call.tabId === tabId && serves(call.toolName)) return
+    for (const call of calls) if (call.tabId === tabId && call.serverId === serverId) return
     release()
     controller.abort(new Error('the tool call ended'))
   }
