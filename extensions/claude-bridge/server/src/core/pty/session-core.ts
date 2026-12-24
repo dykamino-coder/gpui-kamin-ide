@@ -24,6 +24,7 @@ import { forgetDigest } from '../engine/transcript-digest'
 import { slugDirOf } from '../conversation/native-paths'
 import { purgePromptHistory, removeNativeTraces } from './conversation-traces'
 import { layoutOf, removeSessionDirectory } from './conversation-removal'
+import { deleteConversationFiles } from '../conversation/delete-conversation'
 import { forgetAttachments } from '../conversation/submission-attachments'
 import { forgetModelSwitchNotes } from './model-switch-note'
 import { ConversationDeletionError } from './deletion-error'
@@ -35,7 +36,6 @@ import { activeSegment, loadManifest, saveManifest, type ConversationManifest } 
 import { nativeSerialized, type NativeDeliveryTimings } from '../conversation/continuation'
 import {
   commitSwitch,
-  deleteConversationFiles,
   discardSeeded,
   engineEffortIn,
   nativeTranscriptPath,

@@ -38,8 +38,11 @@ export interface ConversationSegment {
   engine: AgentEngineId
   /** Native session id (Claude conversation / codex thread); null until known. */
   nativeId: string | null
-  /** Earlier ids in this same native session lineage (e.g. /clear). */
+  /** Earlier ids in this same native session lineage. */
   previousNativeIds?: string[]
+  /** `/clear` started another chat in `settingsDir`: a newer transcript there
+   *  is this segment's only if its engine runs it (leave-conversation.ts). */
+  otherChats?: true
   /** Exact unified-log ranges copied from this native session. Unlike segment
    *  boundaries these do not include late writes from a leaving engine. */
   ownRanges?: Array<{ from: number; to: number }>
@@ -163,9 +166,11 @@ export function readManifest(dir: string): ConversationManifest | null {
 /** Where a conversation's segments keep their files, whatever engines they
  *  name: archiving or deleting files needs no engine, so a conversation of an
  *  engine this server does not run can still be deleted. */
-export function manifestLayout(
-  dir: string,
-): { id: string; dir: string; segments: ReadonlyArray<Pick<ConversationSegment, 'nativeId' | 'settingsDir'>> } | null {
+export function manifestLayout(dir: string): {
+  id: string
+  dir: string
+  segments: ReadonlyArray<Pick<ConversationSegment, 'nativeId' | 'previousNativeIds' | 'settingsDir'>>
+} | null {
   return loaded.get(path.resolve(dir)) ?? readManifestFile(dir)
 }
 

@@ -1,4 +1,5 @@
 // Same polyfill the entry point loads (the archive module pulls in the proxy).
+import { deleteConversationFiles } from './delete-conversation'
 import 'reflect-metadata'
 
 import fs from 'node:fs'
@@ -17,7 +18,6 @@ vi.mock('../stats/database/lifecycle', () => ({ getDataDir: () => holder.dataDir
 import {
   archiveConversation,
   commitSwitch,
-  deleteConversationFiles,
   deliverOpened,
   ensureSegmentTranscript,
   noteSegmentModel,

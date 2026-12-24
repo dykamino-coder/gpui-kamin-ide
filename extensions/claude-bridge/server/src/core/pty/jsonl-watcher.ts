@@ -94,9 +94,8 @@ type SubagentSender = (agentName: string, entries: JsonlEntry[], agentId?: strin
 // Monotonic base for reverse-replay `_ord` tags. Process-global (not
 // per-watcher) so ords stay unique across compaction file-switches AND
 // across watcher instances (model/effort restart, exit→reconnect on the
-// same tab). The client dedups replayed entries on `_ord`; a per-instance
-// counter restarting at 0 collided a new watcher's ords with the previous
-// one's and silently dropped never-seen entries.
+// same tab). The client dedups replayed entries on `_ord`: a counter restarting
+// at 0 made it drop never-seen entries.
 let globalOrdCounter = 0
 
 /** Why the watcher moved to another transcript: a successor journal of the same
@@ -108,9 +107,8 @@ const CONVERSATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-
 
 export class JsonlWatcher {
   private sessionCreatedAt: number
-  /** Returns false when the frame was DROPPED (WS backpressure / closed socket).
-   *  The tail reader uses this to NOT advance its offset past undelivered
-   *  entries, so a slow/frozen client can't permanently lose transcript lines. */
+  /** False: the frame was dropped (backpressure, closed socket) and the tail
+   *  keeps its offset, so a slow client loses no transcript lines. */
   // `replay` = записи истории/превью, приходящие ВНЕ файла-порядка. Клиент по
   // этому флагу НЕ двигает курсор зеркала: tail-preview шлёт хвост файла первым,
   // и курсор прыгал на конец — недосланный резюмом промежуток фильтровался как
@@ -159,11 +157,8 @@ export class JsonlWatcher {
   private discoveryTimeout: ReturnType<typeof setTimeout> | null = null
   private tailTimer: ActivityWatch | null = null
   private debounceTimer: ReturnType<typeof setTimeout> | null = null
-  /** Optional native fs.watch handle — used when available to avoid polling. */
   private tailWatcher: fs.FSWatcher | null = null
-  // Compaction detection is handled by the process-wide shared scanner (one
-  // readdir+stat sweep per directory, not one per session). We hold our sub
-  // (to mutate currentFilePath on switch) + the unsubscribe fn.
+  // The process-wide scanner's subscription: one sweep per directory, not per session.
   private compactionSub: CompactionSub | null = null
   private compactionUnsub: (() => void) | null = null
   private stopped = false
@@ -177,27 +172,18 @@ export class JsonlWatcher {
   private reading = false
   /** Held descriptor of the tailed file (one read per pass, jsonl-tail.ts). */
   private tail: TranscriptTail | null = null
-  /** A change signal arrived while a tail read was running. The read already
-   *  sized its range, so it re-runs on completion instead of losing the signal
-   *  (which left the newest records waiting for the 10s safety poll). */
+  /** A change signal arrived during a tail read, whose range was already sized: it runs again. */
   private rescanRequested = false
   private discoveryPoke: (() => void) | null = null
-  // Fast re-check after a backpressure DROP (offset not advanced) so recovery
-  // doesn't wait on the 10s safety poll.
+  // Re-check soon after a frame dropped by backpressure (its offset is not advanced).
   private tailRetryTimer: ReturnType<typeof setTimeout> | null = null
   // Invalidation token for in-flight initial replays: switchToFile/stop/replayAll
-  // bump it, and readInitialContent aborts after any await if its captured value
-  // went stale. Without this an old file's replay kept emitting after a
-  // compaction switch and clobbered lastOffset with the OLD file's size,
-  // silencing the tail on the new file.
+  // bump it, or an old file's replay would go on and overwrite the new file's offset.
   private replayGen = 0
 
-  // Coalescing guards for the live-compaction segment-index rebuild (see
-  // rebuildSegmentIndex): only one full re-parse runs at a time; a boundary that
-  // lands mid-rebuild sets `Again` to trigger exactly one more pass afterwards.
+  // rebuildSegmentIndex runs one full re-parse at a time; a boundary met during it owes one more.
   private rebuildingIndex = false
   private rebuildIndexAgain = false
-  /** End byte of the last record folded into the live counters (foldStats). */
   private statsOffset = 0
 
   /** Active subagent JSONL watchers (keyed by file path) */
@@ -794,6 +780,21 @@ export class JsonlWatcher {
     // Not tailing yet: discovery picks the new file up.
     if (this.filePath) this.switchToFile(file, 'separate')
     return true
+  }
+
+  /** The session left the chat of several engines this log belongs to: its next
+   *  transcript is in the engine's own folder. `projected`: Bridge names it. */
+  leaveSharedLog(settingsDir: string, left: string | null, projected: boolean): void {
+    this.slugDir = slugDirOf(settingsDir, PROJECTS_DIR)
+    this.subagentsDirOf = this.childDirsOf = undefined
+    if (left) this.newer.left.add(left)
+    this.compactionUnsub?.()
+    this.compactionUnsub = null
+    if (projected) this.fixedTranscript = this.filePath ?? undefined
+    else if (this.compactionSub) {
+      this.compactionSub = { ...this.compactionSub, dir: this.slugDir }
+      this.compactionUnsub = compactionScanner.subscribe(this.compactionSub)
+    }
   }
 
   private onDiscoveredNewer(candidate: string): void {
