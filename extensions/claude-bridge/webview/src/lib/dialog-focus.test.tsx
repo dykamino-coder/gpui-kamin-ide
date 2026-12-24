@@ -11,7 +11,7 @@ function Dialog({ id, open }: { id: string; open: boolean }) {
   const root = useRef<HTMLDivElement>(null)
   useDialogFocus(open, root)
   useEscapeLayer(open, escapePriority.dialog, close, () => root.current)
-  return open ? <div id={id} ref={root} tabIndex={-1}><button>In</button></div> : null
+  return open ? <div id={id} ref={root} tabIndex={-1}><button id={`${id}1`}>One</button><button disabled>Off</button><button id={`${id}2`}>Two</button></div> : null
 }
 
 let host: HTMLDivElement
@@ -26,8 +26,8 @@ function silently(move: () => void) {
   move()
   window.removeEventListener('focusin', mute, true)
 }
-function press(key: string) {
-  const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })
+function press(key: string, shiftKey = false) {
+  const event = new KeyboardEvent('keydown', { key, shiftKey, bubbles: true, cancelable: true })
   document.activeElement!.dispatchEvent(event)
   document.dispatchEvent(new KeyboardEvent('keyup', { key, bubbles: true }))
   return event
@@ -69,6 +69,21 @@ it('a key pressed outside goes to the dialog, not to what is under it', () => {
   press('Escape')
   expect(close).toHaveBeenCalledOnce()
   expect(under).not.toHaveBeenCalled()
+})
+
+it('Tab goes round the controls of the dialog and never leaves it', () => {
+  show('a')
+  press('Tab')
+  expect(focused(), 'from the dialog itself').toBe('a1')
+  expect(press('Tab').defaultPrevented, 'between controls the browser moves it').toBe(false)
+  document.getElementById('a2')!.focus()
+  expect(press('Tab').defaultPrevented).toBe(true)
+  expect(focused(), 'after the last one').toBe('a1')
+  press('Tab', true)
+  expect(focused(), 'before the first one').toBe('a2')
+  silently(() => (document.activeElement as HTMLElement).blur())
+  press('Tab')
+  expect(focused(), 'from nowhere it comes back').toBe('a')
 })
 
 it('returns the focus to the element that had it', () => {

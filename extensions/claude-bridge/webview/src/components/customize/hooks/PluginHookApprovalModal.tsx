@@ -3,7 +3,6 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { CopyDeclaration } from './CopyDeclaration'
 import { HookSummaryLine } from './HookSummaryLine'
 import { hookOwner, useHookApprovalQueue, waitingHooks } from './hook-approval-queue'
-import { keepTabInside } from './keep-tab-inside'
 import { useBridge } from '../../../hooks/useBridge'
 import styles from './PluginHookApprovalModal.module.css'
 import { withSaveTimeout } from './save-timeout'
@@ -111,10 +110,6 @@ export function PluginHookApprovalModal({ requestedOnly = false }: { requestedOn
     showToast({ type: 'info', title: owner.name, message: 'Its hooks do not run until you allow them. You will be asked again at the next start.' })
   }
 
-  function handleDialogKeyDown(event: KeyboardEvent): void {
-    if (dialogRef.current) keepTabInside(event, dialogRef.current)
-  }
-
   const count = pending.hooks.length
   const owner = hookOwner(pending.pluginId)
   const reviewableHashes = pending.hooks.filter(h => isReviewableHandler(h.handler)).map(h => h.hash)
@@ -151,7 +146,6 @@ export function PluginHookApprovalModal({ requestedOnly = false }: { requestedOn
         aria-labelledby="plugin-hook-approval-title"
         aria-describedby="plugin-hook-approval-description"
         tabIndex={-1}
-        onKeyDown={handleDialogKeyDown}
         style="
           background:var(--bg-mantle);border-radius:var(--radius-lg);outline:none;
           width:min(640px,100%);max-height:calc(100vh - 2 * var(--hook-approval-overlay-pad));
