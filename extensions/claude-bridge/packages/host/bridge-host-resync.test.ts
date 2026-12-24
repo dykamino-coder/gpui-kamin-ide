@@ -60,7 +60,6 @@ function stand(role: 'chat' | 'tools' | 'customize' = 'chat') {
   const connection = {
     replayJsonlToRenderer: ({ to }: { to: (channel: string, ...args: unknown[]) => void }) => {
       for (let i = 0; i < 10; i++) to('jsonl-entries', 'a', [{ uuid: `e${i}` }])
-      to('tree-update', [{ id: 'a' }])
       to('jsonl-status', 'a', { status: 'watching', replayComplete: true })
     },
   }

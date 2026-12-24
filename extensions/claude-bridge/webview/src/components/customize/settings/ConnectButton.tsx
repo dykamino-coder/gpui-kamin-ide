@@ -1,7 +1,7 @@
 import type { JSX } from 'preact'
 import { useState } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
-import { setConfigAndHandleTokenChange } from '../../../lib/tabs-persist'
+import { setConfigAndHandleTokenChange } from '../../../lib/token-change'
 import { serverFetch } from '../../../lib/server-fetch'
 import styles from './ConnectButton.module.css'
 

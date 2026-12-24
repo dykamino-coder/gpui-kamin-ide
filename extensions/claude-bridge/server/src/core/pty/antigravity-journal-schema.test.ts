@@ -6,8 +6,8 @@ import { execFileSync } from 'node:child_process'
 import Database from 'better-sqlite3'
 import { afterEach, expect, it, vi } from 'vitest'
 import { antigravityContinuation, antigravityDatabase } from './antigravity-journal'
-import { extractProtobuf, wire } from '../native-format-map/protobuf'
-import { hash, type Capture, type Field, type Snapshot } from '../native-format-map/model'
+import { extractProtobuf, wire } from '../../../test-support/native-format-map/protobuf'
+import { hash, type Capture, type Field, type Snapshot } from '../../../test-support/native-format-map/model'
 import type { LogItem } from '../conversation/unified-log'
 
 // Exercise the serializer, not media availability/network policy.
@@ -15,7 +15,7 @@ vi.mock('../conversation/media', () => ({ nativeMedia: async (items: readonly Lo
 
 const pinned = (
   JSON.parse(
-    fs.readFileSync(new URL('../native-format-map/data/managed-cli.json', import.meta.url), 'utf8'),
+    fs.readFileSync(new URL('../../../test-support/native-format-map/data/managed-cli.json', import.meta.url), 'utf8'),
   ) as Snapshot
 ).engines.antigravity
 const version = fs

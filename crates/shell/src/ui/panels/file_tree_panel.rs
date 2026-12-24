@@ -13,7 +13,7 @@
 
 use crate::events::{EdEvent, TreeEvent};
 use crate::host_link::ShellEvent;
-use crate::ui::file_list::TreeState;
+use crate::ui::file_list::{TreeRow, TreeState, tree_rows};
 use gpui::{Context, Entity, IntoElement, Render, Window};
 use kamin_theme::ThemeKind;
 
@@ -44,6 +44,8 @@ pub struct FileTreePanel {
     /// сущность и так заведена под конкретный слот.
     probe_id: &'static str,
     props: FileTreeProps,
+    /// Lines of the tree, until the store or the props change.
+    lines: Option<std::rc::Rc<[TreeRow]>>,
 }
 
 impl FileTreePanel {
@@ -56,12 +58,17 @@ impl FileTreePanel {
     ) -> Self {
         // Изменился стор — перерисовать панель. Без подписки кэш вью держал бы
         // на экране прошлый листинг.
-        cx.observe(&tree, |_, _, cx| cx.notify()).detach();
+        cx.observe(&tree, |this, _, cx| {
+            this.lines = None;
+            cx.notify();
+        })
+        .detach();
         Self {
             tree,
             tx,
             probe_id,
             props,
+            lines: None,
         }
     }
 
@@ -70,6 +77,7 @@ impl FileTreePanel {
     pub fn set_props(&mut self, next: FileTreeProps, cx: &mut Context<Self>) {
         if self.props != next {
             self.props = next;
+            self.lines = None;
             cx.notify();
         }
     }
@@ -78,7 +86,11 @@ impl FileTreePanel {
 impl Render for FileTreePanel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.props.theme.palette();
-        let tree = self.tree.read(cx);
+        let (tree, root) = (&self.tree, &self.props.workspace);
+        let lines = self.lines.get_or_insert_with(|| {
+            let rows = root.as_ref().map(|root| tree_rows(tree.read(cx), root));
+            rows.unwrap_or_default().into()
+        });
         let send = |event: ShellEvent, tx: &smol::channel::Sender<ShellEvent>| {
             let _ = tx.try_send(event);
         };
@@ -86,6 +98,8 @@ impl Render for FileTreePanel {
         crate::ui::file_list::file_tree(
             self.props.workspace.as_ref().map(|w| w.as_ref()),
             tree,
+            lines.clone(),
+            cx,
             self.props.all_collapsed,
             self.props.has_editor_file,
             p,
@@ -120,10 +134,6 @@ impl Render for FileTreePanel {
             {
                 let tx = tx.clone();
                 move || send(ShellEvent::Ed(EdEvent::LocateSelectedFile), &tx)
-            },
-            {
-                let tx = tx.clone();
-                move |dir| send(ShellEvent::Tree(TreeEvent::ShowMoreDir(dir)), &tx)
             },
             {
                 move |path, ctrl, shift| {

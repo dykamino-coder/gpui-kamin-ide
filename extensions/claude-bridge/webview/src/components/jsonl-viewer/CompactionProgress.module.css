@@ -1,0 +1,62 @@
+.card {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin: var(--space-3) 0;
+  padding: var(--space-3) var(--space-4);
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--accent-primary) 35%, transparent);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--accent-primary) 8%, transparent);
+}
+
+.icon {
+  flex: none;
+  color: var(--accent-primary);
+  font-size: 14px;
+}
+
+.text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.title {
+  color: var(--text-primary);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+
+.note {
+  color: var(--text-secondary);
+  font-size: var(--fs-xs);
+  overflow-wrap: anywhere;
+}
+
+.time {
+  flex: none;
+  color: var(--text-secondary);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.track {
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  background: linear-gradient(to right, transparent, var(--accent-primary), transparent);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .track { animation: compaction-sweep 1.8s ease-in-out infinite; }
+}
+
+@keyframes compaction-sweep {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
+}

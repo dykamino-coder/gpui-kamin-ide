@@ -20,43 +20,9 @@ import { EngineIcon } from '../common/EngineIcon'
 import { NavigationPanel } from './NavigationPanel'
 import { TurnErrorNotice } from './TurnErrorNotice'
 
-const errorBadges = {
-  anthropic: { title: 'Anthropic API', icon: 'fas fa-cloud-bolt', color: 'red' },
-  cli: { title: 'Claude CLI', icon: 'fas fa-terminal', color: 'orange' },
-  bridge: { title: 'Open Claude Bridge', icon: 'fas fa-plug', color: 'primary' },
-}
-
 interface AssistantEntryProps {
   entry: JsonlEntryData
   toolResults?: ToolResultMap
-}
-
-/** Classify an assistant text payload into who caused the error — Anthropic
- *  API (upstream), Claude Code CLI (local wrapper), Open Claude Bridge (us),
- *  or a regular message. Strings are deliberately narrow so we don't
- *  misattribute normal output. */
-function classifyAssistantText(text: string): { origin: 'anthropic' | 'cli' | 'bridge' | null; label: string } {
-  // Anthropic API failure — CLI prefixes with "API Error:" and often
-  // includes the node-fetch hint "pass verbose: true in the second
-  // argument to fetch()". These never come from our code.
-  if (/\bAPI Error:\b/.test(text) && (/\bfetch\(\)/.test(text) || /socket connection|ECONNRESET|timed out|overloaded|rate_limit/i.test(text))) {
-    return { origin: 'anthropic', label: 'Anthropic API error · not Open Claude Bridge' }
-  }
-  // Plain "API Error:" without fetch hint — likely still upstream but mark carefully.
-  if (/^API Error:/m.test(text)) {
-    return { origin: 'anthropic', label: 'Upstream API error (Claude / Anthropic)' }
-  }
-  // CLI-level failures usually carry "Error: " + one of these CLI-specific keywords.
-  if (/\b(prompt is too long|context.{0,10}window|maximum.{0,10}context)/i.test(text)) {
-    return { origin: 'cli', label: 'Claude Code CLI error' }
-  }
-  // Our own bridge errors go through the MCP tool_result path, not assistant
-  // text, so if the user ever sees `[open-claude-bridge]` or a specific tool
-  // failure from our HTTP proxy, mark it as ours.
-  if (/\b(open.?claude.?bridge|bridge MCP)\b/i.test(text) && /error|failed|timeout/i.test(text)) {
-    return { origin: 'bridge', label: 'Open Claude Bridge error' }
-  }
-  return { origin: null, label: '' }
 }
 
 function assistantText(content: ContentBlock[] | string | undefined): string {
@@ -86,14 +52,10 @@ export function AssistantEntry({ entry: row, toolResults }: AssistantEntryProps)
   // a row that mounts as nothing.
   if (!assistantHasVisibleContent(entry)) return null
 
-  // Only classify settled replies. Build the copy payload from the visible
-  // content on demand, especially for streaming text and base64 images.
-  const text = entry.__streaming === undefined ? assistantText(content) : undefined
   // The engine's own API-error message (a spent quota, a refused sign-in): the
-  // same notice every engine's failed turn gets, not a reply bubble.
-  if (text !== undefined && entry.isApiErrorMessage) return <TurnErrorNotice entry={entry} text={text.trim()} />
-  const classified = text === undefined ? null : classifyAssistantText(text)
-  const badge = classified?.origin && errorBadges[classified.origin]
+  // same notice every engine's failed turn gets, not a reply bubble. Only this
+  // mark says so: a reply may well talk about errors and context windows.
+  if (entry.__streaming === undefined && entry.isApiErrorMessage) return <TurnErrorNotice entry={entry} text={assistantText(content).trim()} />
 
   const tokenParts: string[] = []
   if (usage?.input_tokens) tokenParts.push(`in ${formatTokens(usage.input_tokens)}`)
@@ -148,7 +110,7 @@ export function AssistantEntry({ entry: row, toolResults }: AssistantEntryProps)
           {Array.isArray(content) && content[0]?.progressSummary && <span class="assistant-progress">· summary</span>}
         </span>
         <MessageActions
-          text={() => (text ?? assistantText(content)).trim() || (typeof content === 'string' ? content : JSON.stringify(content, null, 2))}
+          text={() => assistantText(content).trim() || (typeof content === 'string' ? content : JSON.stringify(content, null, 2))}
           defaultName={`assistant-${entry.timestamp ?? Date.now()}.md`}
         />
         {entry.isSidechain && (
@@ -167,15 +129,6 @@ export function AssistantEntry({ entry: row, toolResults }: AssistantEntryProps)
           >
             <i class="fas fa-triangle-exclamation" style="margin-right:4px" />
             {stopNotice.label}
-          </span>
-        )}
-        {badge && classified && (
-          <span
-            data-tooltip={classified.label}
-            style={`margin-left:8px;padding:1px 8px;border-radius:var(--radius-xs);font-size:var(--fs-xs);letter-spacing:0.3px;border:1px solid currentColor;color:var(--accent-${badge.color});background:var(--bg-mantle)`}
-          >
-            <i class={badge.icon} style="margin-right:4px" />
-            {badge.title}
           </span>
         )}
       </div>

@@ -23,6 +23,8 @@ interface SettledTurn extends FoldedTurn {
   spans: WorkPauses['spans']
   /** Per fold: its tool calls, whose results can arrive in a later turn. */
   calls: string[][]
+  /** When those calls were answered. */
+  answered: (number | undefined)[]
 }
 
 const settled = new WeakMap<JsonlEntryData, SettledTurn>()
@@ -39,17 +41,20 @@ const sameSpans = (a: WorkPauses['spans'], b: WorkPauses['spans']): boolean =>
 
 /** `fold`, answered from memory for a finished turn made of the same rows. */
 export function foldSettled(
-  rows: JsonlEntryData[], from: number, started: boolean, spans: WorkPauses['spans'],
+  rows: JsonlEntryData[], from: number, started: boolean, pauses: WorkPauses,
   options: FoldOptions, fold: () => FoldedTurn,
 ): FoldedTurn {
   const { toolResults: results, showSystemLines = false } = options
+  const { spans, answers } = pauses
   const first = rows[0]!
   const kept = settled.get(first)
   if (kept && kept.showSystemLines === showSystemLines && kept.from === from && kept.started === started && sameRows(kept.rows, rows) && sameSpans(kept.spans, spans)
+    && kept.calls.flat().every((id, i) => answers.get(id)?.at === kept.answered[i])
     && kept.folds.every((item, i) => failedCalls(kept.calls[i]!, results) === item._turnSteps.failed)) return kept
   const made = fold()
   if (rows.every((row) => row.__streaming === undefined)) {
-    settled.set(first, { ...made, rows, from, started, showSystemLines, spans, calls: made.folds.map((item) => callIds(item._stepEntries)) })
+    const calls = made.folds.map((item) => callIds(item._stepEntries))
+    settled.set(first, { ...made, rows, from, started, showSystemLines, spans, calls, answered: calls.flat().map((id) => answers.get(id)?.at) })
   }
   return made
 }

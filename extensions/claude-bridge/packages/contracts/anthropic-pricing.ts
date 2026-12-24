@@ -30,6 +30,7 @@ const TIER_3_15: AnthropicRate = { input: 3, output: 15, cacheWrite: 3.75, cache
 const TIER_2_10: AnthropicRate = { input: 2, output: 10, cacheWrite: 2.5, cacheRead: 0.2 }
 const TIER_15_75: AnthropicRate = { input: 15, output: 75, cacheWrite: 18.75, cacheRead: 1.5 }
 const TIER_5_25: AnthropicRate = { input: 5, output: 25, cacheWrite: 6.25, cacheRead: 0.5 }
+const TIER_OPUS_5: AnthropicRate = { ...TIER_5_25, fast: 2 }
 const TIER_4_20: AnthropicRate = { input: 4, output: 20, cacheWrite: 5, cacheRead: 0.2, fast: 2 }
 const TIER_FABLE_5_1: AnthropicRate = { input: 10, output: 50, cacheWrite: 12.5, cacheRead: 0.25 }
 const TIER_FABLE_5_2: AnthropicRate = { input: 8, output: 40, cacheWrite: 10, cacheRead: 0.2, fast: 2 }
@@ -56,7 +57,7 @@ export function anthropicRate(modelId: string | undefined | null): AnthropicRate
   if (m.includes('fable-5-1')) return TIER_FABLE_5_1
   if (/opus-5-[56]/.test(m)) return TIER_4_20
   // Opus 5 and legacy 4.5+ use the previous rate.
-  if (m.includes('opus-5')) return TIER_5_25
+  if (m.includes('opus-5')) return TIER_OPUS_5
   if (m.includes('opus-4')) {
     // 4.x only prices OLD logs (no longer offered): Opus 4.5+ is the cheap
     // tier, 4.0/4.1 the expensive one.

@@ -29,10 +29,22 @@ pub struct LayoutPreset {
 
 /// Все пресеты (отсутствие файла → пусто).
 pub fn load_presets() -> Vec<LayoutPreset> {
-    std::fs::read_to_string(presets_path())
-        .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default()
+    type Stamp = Option<(std::time::SystemTime, u64)>;
+    // The open menu asks on every frame: the file is read again only when changed.
+    static READ: std::sync::Mutex<(Stamp, Vec<LayoutPreset>)> =
+        std::sync::Mutex::new((None, Vec::new()));
+    let path = presets_path();
+    let stamp = std::fs::metadata(&path)
+        .and_then(|meta| Ok((meta.modified()?, meta.len())))
+        .ok();
+    let mut read = (READ.lock()).unwrap_or_else(std::sync::PoisonError::into_inner);
+    if stamp.is_none() || read.0 != stamp {
+        let presets = std::fs::read_to_string(&path)
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok());
+        *read = (stamp, presets.unwrap_or_default());
+    }
+    read.1.clone()
 }
 
 /// Перезапись файла пресетов (atomic temp+rename).

@@ -50,15 +50,6 @@ impl RootView {
     /// Дерево файлов: декорации (git-бейджи и цвета), метаданные узлов.
     pub(crate) fn apply_tree_decorations(&mut self, event: ShellEvent, cx: &mut Context<Self>) {
         match event {
-            ShellEvent::Tree(TreeEvent::ShowMoreDir(dir)) => {
-                self.tree_mut(cx, |tree| {
-                    let cap = tree
-                        .child_cap
-                        .entry(dir)
-                        .or_insert(crate::ui::file_list::DIR_RENDER_CAP);
-                    *cap += crate::ui::file_list::DIR_RENDER_STEP;
-                });
-            }
             ShellEvent::Tree(TreeEvent::DecoSet(batch)) => {
                 let batch: Vec<_> = batch.into_iter().collect();
                 self.tree_mut(cx, |tree| {

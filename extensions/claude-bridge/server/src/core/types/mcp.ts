@@ -37,6 +37,8 @@ export interface PendingMcpCall {
   deliveredTo?: unknown
   /** The client's last word: the call's permission card was open, so it had not started. */
   asked?: boolean
+  /** When that card was first reported open (ms). */
+  askedAt?: number
   /** A read-only call lost with its client process was already sent once to the next one. */
   rerunLost?: boolean
 }

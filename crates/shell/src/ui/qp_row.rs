@@ -16,6 +16,7 @@ pub(crate) fn qp_row<E: gpui::ParentElement>(
     st: &QuickPickState,
     pos: usize,
     i: usize,
+    active: Option<&crate::ui::row_reveal::RowReveal>,
     shown: &mut usize,
     req_id: u64,
     tx: &Sender<ShellEvent>,
@@ -58,6 +59,11 @@ pub(crate) fn qp_row<E: gpui::ParentElement>(
     let on = st.checked.contains(&i);
     let mut row = div()
         .id(SharedString::from(format!("qp-{i}")))
+        .relative()
+        .when_some(active, |row, reveal| {
+            row.bg(tint(rgba(p.accent_primary), 0.12))
+                .child(reveal.marker())
+        })
         .flex()
         // `.item`: baseline, 8/12, fs-md, text-primary
         .items_baseline()

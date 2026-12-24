@@ -180,7 +180,7 @@ export interface MarketplacePlugin {
   isRemoteSource?: boolean
   cloneFailed?: boolean
   cloneError?: string
-  isLocalSourceMissing?: boolean
+  isDownloaded?: boolean
 }
 /** Result of a settings mutation: open sessions pick the change up after a restart. */
 export type RestartResult = { ok: true; restartRequired?: boolean } | { ok: false; error: string }

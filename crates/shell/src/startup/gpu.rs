@@ -51,10 +51,33 @@ pub fn run(on_launch: impl FnOnce(&mut gpui::App) + 'static) {
 }
 
 #[cfg(windows)]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "shell launch reads its configuration"
+)]
 fn fail(error: anyhow::Error) -> ! {
     crate::web::startup_log(format!("[boot] adapter error: {error:#}"));
     crate::web::flush_startup_log(std::time::Duration::from_secs(2));
+    // A driven copy has nobody to press OK; its driver reads the exit code.
+    if std::env::var_os("KAMIN_PROBE_PORT").is_none() {
+        say(&error);
+    }
     std::process::exit(2)
+}
+
+/// There is no window of our own to say it in: this is the part that draws them.
+#[cfg(windows)]
+#[allow(unsafe_code, reason = "native message box before the first window")]
+fn say(error: &anyhow::Error) {
+    use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
+    let text = windows::core::HSTRING::from(format!(
+        "KaminIDE cannot start because the graphics device refused to open.\n\n{error:#}\n\n\
+         Update or reinstall the graphics driver. To start on another adapter, set the \
+         environment variable KAMIN_GPU_ADAPTER to minimum-power or default."
+    ));
+    let title = windows::core::HSTRING::from("KaminIDE");
+    // SAFETY: both strings outlive the call, which returns when the box is closed.
+    unsafe { MessageBoxW(None, &text, &title, MB_OK | MB_ICONERROR) };
 }
 
 #[cfg(all(test, windows))]

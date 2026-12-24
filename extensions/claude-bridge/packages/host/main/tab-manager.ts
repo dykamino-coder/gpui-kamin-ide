@@ -270,7 +270,6 @@ export class TabManager {
     closeOwnedNotices(tabNoticeOwner(tabId))
     const closedCwd = tab.config.cwd
     this.tabs.delete(tabId)
-    if (!this.tabs.size) this.hooks.lastTree = null
     // If we closed the active tab, switch to another or null
     if (this.activeTabId === tabId) {
       const remaining = Array.from(this.tabs.keys())
@@ -603,28 +602,12 @@ export class TabManager {
     }
     this.tabs.clear()
     this.activeTabId = null
-    this.hooks.lastTree = null
     closeSessionEndTransports()
   }
 
   /** Number of open tabs. */
   get size(): number {
     return this.tabs.size
-  }
-
-  /**
-   * Get mapping from server sessionId → tab info.
-   * Used to enrich session tree with tab metadata (label, folderName).
-   */
-  getSessionTabMap(): Map<string, TabInfo> {
-    const map = new Map<string, TabInfo>()
-    for (const tab of this.tabs.values()) {
-      const sessionId = tab.connection.getSessionId()
-      if (sessionId) {
-        map.set(sessionId, this.getTabInfo(tab))
-      }
-    }
-    return map
   }
 
   /** Get the first active connection (for sending commands to server) */

@@ -27,8 +27,8 @@ function changed(event: BridgeEvent): void {
 function observe(sessionId: string, listener: () => void): () => void {
   if (!listeners.size) {
     unsubscribe = [
-      ...(['session:updated', 'session:destroyed', 'session:tree-updated', 'elicitation:resolved'] as const).map(
-        (type) => eventBus.on(type, changed),
+      ...(['session:updated', 'session:destroyed', 'elicitation:resolved'] as const).map((type) =>
+        eventBus.on(type, changed),
       ),
       onCommandsChanged(sessionPolicyChanged),
     ]

@@ -81,7 +81,6 @@ vi.mock('./session-manager', () => ({
       ? h.restartModel(id, s.model, ...rest)
       : h.restartEffort(id, s.effort, ...rest),
   takeRetiredSubmissions: () => ({ moved: [], returned: [] }),
-  getSessionTree: () => [],
   deleteSessionByConversationId: h.deleteData,
 }))
 vi.mock('./session-ws-agent', { spy: true })

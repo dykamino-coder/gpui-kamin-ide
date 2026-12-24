@@ -175,6 +175,27 @@ describe('Interrupt and send, and Stop', () => {
     expect(f.row()?.warning).toBe('Waiting for the CLI to finish its current turn.')
   })
 
+  it.each(['turn', 'compacting'])(
+    'keeps one text while the button is pressed again and the next work is %s',
+    (work) => {
+      const f = chat()
+      f.mod.onTurn('turn')
+      f.mod.steerWait = () => 'held'
+      f.control.submit('hello', 'm')
+      f.press()
+      f.mod.onTurn('next')
+      const shown: string[] = []
+      for (let i = 0; i < 5; i++) {
+        f.mod.onInputState(work as 'turn' | 'compacting')
+        shown.push(f.row()!.warning!)
+        expect(f.press()).toBe(true)
+        shown.push(f.row()!.warning!)
+      }
+      expect(new Set(shown.slice(1)).size).toBe(1)
+      expect(shown[1]).toContain(work === 'turn' ? INTERRUPTED : 'compacting the conversation')
+    },
+  )
+
   it('repeated Stop writes no second Ctrl+C into the prompt it freed', () => {
     const f = chat()
     f.control.nativeStatus('working')
