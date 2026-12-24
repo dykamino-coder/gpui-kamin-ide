@@ -2,8 +2,8 @@ import { getDb } from './lifecycle'
 import { drainRollup, markRollupSessionsDirty } from './rollup'
 import { writeSessionToken } from './session-owners'
 
-/** Takes sessions out of the statistics and the session lists; their events
- *  stay in the history. `content`: what the row holds of the chat's text goes
+/** Takes sessions out of the session lists and counters; what they cost stays
+ *  in the statistics. `content`: what the row holds of the chat's text goes
  *  as well. Returns how many were still listed. */
 export async function forgetSessions(ids: readonly string[], content = false): Promise<number> {
   const db = await getDb()
