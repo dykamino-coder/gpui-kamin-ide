@@ -45,7 +45,8 @@ import {
 import type { PtySession } from '../types/pty'
 import { nativeTranscriptPath, slugDirOf } from '../conversation/native-paths'
 import { createSingleEngineSwitchMerger } from '../conversation/switch-record'
-import { UnifiedLog, readLogEntries, seedUnifiedLog, type LogItem } from '../conversation/unified-log'
+import { seedUnifiedLog } from '../conversation/switched-log'
+import { UnifiedLog, readLogEntries, type LogItem } from '../conversation/unified-log'
 
 let tmp = ''
 let envBefore: { HOME?: string; USERPROFILE?: string } = {}
@@ -157,7 +158,7 @@ describe('in-engine model switches across Claude, Codex and Antigravity', () => 
     ])
 
     const unified = path.join(tmp, 'unified.jsonl')
-    expect(seedUnifiedLog(unified, nativeFile)).toBeGreaterThan(0)
+    expect(seedUnifiedLog(unified, nativeFile)).not.toEqual([])
     expect(readLogEntries(unified).map((i) => (i.entry as { subtype?: string }).subtype ?? i.entry.uuid)).toEqual([
       'u1',
       'a1',

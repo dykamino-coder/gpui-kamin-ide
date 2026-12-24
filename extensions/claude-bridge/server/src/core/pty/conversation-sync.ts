@@ -11,6 +11,7 @@
 // prompt the engine. A driver without the operation is skipped — what its
 // session missed reaches it as a hidden block when the chat returns to it.
 
+import { settlePositions } from '../conversation/moved-positions'
 import { activeSegment, loadManifest, saveManifest } from '../conversation/manifest'
 import { unifiedLogPath, type ConversationRef } from '../conversation/conversation'
 import {
@@ -106,6 +107,7 @@ export function syncConversation(ref: ConversationRef, allowBatch = false): Prom
     // when the transcript wiring that schedules this is loaded.
     const { engineDriver } = await import('./engine-drivers')
     const log = unifiedLogPath(ref)
+    settlePositions(manifest, log)
     const running = activeSegment(manifest)
     const snapshotEnd = UnifiedLog.sizeOf(log)
     let retry = false

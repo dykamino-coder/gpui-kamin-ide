@@ -12,7 +12,8 @@ import {
   type ConversationManifest,
 } from './manifest'
 import { SegmentPump } from './segment-pump'
-import { ENGINE_SWITCH_SUBTYPE, UnifiedLog, lastUuidIn, seedUnifiedLog } from './unified-log'
+import { seedUnifiedLog } from './switched-log'
+import { ENGINE_SWITCH_SUBTYPE, UnifiedLog, lastUuidIn } from './unified-log'
 
 const roots: string[] = []
 afterEach(() => {

@@ -385,7 +385,8 @@ describe('background sync of the other engines', () => {
     })
     const readSpy = vi.spyOn(fs, 'readSync').mockImplementation(((...args: Parameters<typeof fs.readSync>) => {
       const n = read(...args)
-      if (opened.has(args[0])) bytes += n
+      // One byte tells whether a saved position is still the start of a row.
+      if (opened.has(args[0]) && n > 1) bytes += n
       return n
     }) as typeof fs.readSync)
     try {
