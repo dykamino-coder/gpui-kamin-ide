@@ -16,7 +16,7 @@ pub fn is_reserved_name(name: &str) -> bool {
             && stem.as_bytes()[3] != b'0')
 }
 
-/// Валидация имени файла/папки — порт `nameError`: пусто, разделители, «.»/«..».
+/// Годится ли имя для файла или папки Windows.
 pub(crate) fn file_name_error(name: &str) -> Option<&'static str> {
     let t = name.trim();
     if t.is_empty() {
@@ -28,10 +28,15 @@ pub(crate) fn file_name_error(name: &str) -> Option<&'static str> {
     if t == "." || t == ".." {
         return Some("Invalid name");
     }
-    // `nameError` оригинала (`file-context-menu.ts:57-63`) — РОВНО три
-    // проверки. Запрещённые символы и Windows-reserved он не отбивает: имя
-    // уходит в fs, а зарезервированное потом удаляется «навсегда»
-    // (см. `is_reserved_name`). Наш лишний гейт резал ввод строже
+    // С двоеточием Windows молча пишет в скрытый поток другого файла, точку в
+    // конце отбрасывает. Имена устройств допустимы: их только удаляют мимо
+    // корзины (`is_reserved_name`).
+    if t.contains(|c: char| r#"<>:"|?*"#.contains(c) || c.is_control()) {
+        return Some(r#"Name cannot contain < > : " | ? *"#);
+    }
+    if t.ends_with('.') {
+        return Some("Name cannot end with a dot");
+    }
     None
 }
 

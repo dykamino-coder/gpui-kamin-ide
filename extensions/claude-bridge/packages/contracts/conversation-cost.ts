@@ -8,13 +8,15 @@
 // model turn once (several lines share a message.id). Every other engine's
 // usage line is priced by the table the engine registry names for it, until
 // that engine reports its own cost for the requests: the report replaces the
-// table's estimate for exactly the requests it covers.
+// table's estimate for exactly the requests it covers. A record that names no
+// model (a compaction's usage) is priced as its engine's latest answer, or as
+// the first one to come, and the share says so (`modelEstimated`).
 
 import { anthropicRate, costForUsage, type UsageBlock } from './anthropic-pricing.js'
-import { isEngineUsageLine, lineEngine } from './engine-accounting.js'
+import { isEngineUsageLine, isServiceUsage, lineEngine } from './engine-accounting.js'
 import { EngineCostProjection, type CostLine } from './engine-cost-projection.js'
-import { apiEquivalentCost, type PricingTable } from './engine-pricing.js'
-import { isLongOpenAiRequest } from './openai-pricing.js'
+import type { PricingTable } from './engine-pricing.js'
+import { add, priceTokens, subtract, type TableShare, type Tokens } from './table-share.js'
 
 /** One engine's share of the conversation's cost. */
 export interface EngineCost {
@@ -30,6 +32,8 @@ export interface EngineCost {
   estimated?: boolean
   /** Uncovered requests priced by the registry, alongside an engine report. */
   tablePriced?: boolean
+  /** Part of `usd` is priced by the nearest answer's model: its records named none. */
+  modelEstimated?: boolean
 }
 
 /** Whole-journal totals. Missing token usage is distinct from a measured zero. */
@@ -47,6 +51,8 @@ export interface ConversationStatistics {
 export interface ConversationCostTotals {
   cost: number
   engineCosts: EngineCost[]
+  /** `modelEstimated` of Claude's share. */
+  modelEstimated?: boolean
   statistics?: ConversationStatistics
 }
 
@@ -56,12 +62,14 @@ export interface CostEntry extends CostLine {
   message?: { id?: string; model?: unknown; usage?: UsageBlock }
 }
 
-interface TableShare {
-  usd: number
-  unpricedTokens: number
-  /** Lines priced by the table, still uncovered by a report. */
-  priced: number
+/** Usage no answer has named a model for yet; counted as unpriced tokens. */
+interface Unnamed {
+  engine: string
+  group: string
+  tokens: Tokens
 }
+/** What `modelEstimated` means, for the tooltips. */
+export const NEAREST_MODEL = 'partly an estimate: usage without a model is priced as the nearest response'
 
 export class ConversationCost {
   private projection = new EngineCostProjection()
@@ -73,6 +81,10 @@ export class ConversationCost {
   private readonly groups = new Map<string, TableShare & { engine: string }>()
   private readonly covered = new Set<string>()
   private readonly reported = new Map<string, { usd: number; estimated: boolean }>()
+  /** Each engine's latest named answer model. */
+  private readonly models = new Map<string, string>()
+  private unnamed: Unnamed[] = []
+  private claudeEstimated = false
 
   constructor(private readonly pricingOf: (engine: string) => PricingTable) {}
 
@@ -82,6 +94,7 @@ export class ConversationCost {
     return {
       projection: this.projection.checkpoint(), claude: this.claude, messages: [...this.messageCosts],
       table: [...this.table], groups: [...this.groups], covered: [...this.covered], reported: [...this.reported],
+      models: [...this.models], unnamed: this.unnamed, claudeEstimated: this.claudeEstimated,
     }
   }
 
@@ -94,6 +107,9 @@ export class ConversationCost {
     for (const [key, share] of saved.groups) fold.groups.set(key, share)
     for (const key of saved.covered) fold.covered.add(key)
     for (const [key, report] of saved.reported) fold.reported.set(key, report)
+    for (const [engine, model] of saved.models ?? []) fold.models.set(engine, model)
+    fold.unnamed = saved.unnamed ?? []
+    fold.claudeEstimated = saved.claudeEstimated ?? false
     return fold
   }
 
@@ -116,8 +132,15 @@ export class ConversationCost {
     if (model === '<synthetic>') return
     const usage = entry.usage ?? entry.message?.usage
     if (!usage) return
-    const modelId = typeof model === 'string' ? model : null
+    const engine = engineLine ? lineEngine(entry) : 'claude'
+    const named = typeof model === 'string' && model ? model : null
+    if (named && !isServiceUsage(entry)) {
+      if (!this.models.has(engine)) this.nameEarlier(engine, named)
+      this.models.set(engine, named)
+    }
+    const modelId = named ?? this.models.get(engine) ?? null
     if (!engineLine) {
+      if (!named && modelId) this.claudeEstimated = true
       const cost = costForUsage(usage, anthropicRate(modelId))
       const messageId = entry.message?.id
       if (!messageId) {
@@ -129,23 +152,18 @@ export class ConversationCost {
       this.messageCosts.set(messageId, Math.max(previous, cost))
       return
     }
-    const engine = lineEngine(entry)
-    const tokens = {
+    const tokens: Tokens = {
       input: usage.input_tokens ?? 0,
       cacheRead: usage.cache_read_input_tokens ?? 0,
       cacheWrite: usage.cache_creation_input_tokens ?? 0,
       output: usage.output_tokens ?? 0,
     }
-    const usd = modelId ? apiEquivalentCost(this.pricingOf(engine), modelId, tokens, isLongOpenAiRequest(tokens), anthropicRate) : null
-    const share: TableShare = {
-      usd: usd ?? 0,
-      unpricedTokens: usd === null ? tokens.input + tokens.cacheRead + tokens.cacheWrite + tokens.output : 0,
-      priced: usd === null ? 0 : 1,
-    }
+    const share = this.price(engine, modelId, tokens, !named)
     const total = this.share(this.table, engine)
     if (!this.table.has(engine)) this.table.set(engine, total)
     const group = this.projection.usage?.group ?? ''
     if (group && this.covered.has(group)) return
+    if (!modelId) this.unnamed.push({ engine, group, tokens })
     add(total, share)
     if (!group) return
     const pending = this.groups.get(group) ?? { engine, usd: 0, unpricedTokens: 0, priced: 0 }
@@ -165,6 +183,7 @@ export class ConversationCost {
       acc.usd += Math.max(0, share.usd)
       acc.unpricedTokens += Math.max(0, share.unpricedTokens)
       if (share.priced > 0) acc.tablePriced = true
+      if ((share.nearest ?? 0) > 0) acc.modelEstimated = true
     }
     for (const [engine, own] of this.reported) {
       const acc = of(engine)
@@ -172,7 +191,27 @@ export class ConversationCost {
       acc.reported = true
       acc.estimated = own.estimated
     }
-    return { cost: this.claude, engineCosts }
+    return { cost: this.claude, engineCosts, ...(this.claudeEstimated ? { modelEstimated: true } : {}) }
+  }
+
+  private price(engine: string, model: string | null, tokens: Tokens, nearest: boolean): TableShare {
+    return priceTokens(this.pricingOf(engine), model, tokens, nearest)
+  }
+
+  /** The engine's first named answer prices the usage read before it. */
+  private nameEarlier(engine: string, model: string): void {
+    const waiting = this.unnamed.filter((u) => u.engine === engine)
+    if (!waiting.length) return
+    this.unnamed = this.unnamed.filter((u) => u.engine !== engine)
+    for (const { group, tokens } of waiting) {
+      if (group && this.covered.has(group)) continue
+      const targets = [this.table.get(engine), group ? this.groups.get(group) : undefined]
+      for (const target of targets) {
+        if (!target) continue
+        subtract(target, this.price(engine, null, tokens, false))
+        add(target, this.price(engine, model, tokens, true))
+      }
+    }
   }
 
   /** A report covers its requests: their table estimate leaves the total. */
@@ -184,20 +223,12 @@ export class ConversationCost {
     this.groups.delete(group)
     const total = this.table.get(pending.engine)
     if (!total) return
-    total.usd -= pending.usd
-    total.unpricedTokens -= pending.unpricedTokens
-    total.priced -= pending.priced
+    subtract(total, pending)
   }
 
   private share(map: Map<string, TableShare>, engine: string): TableShare {
     return map.get(engine) ?? { usd: 0, unpricedTokens: 0, priced: 0 }
   }
-}
-
-function add(into: TableShare, share: TableShare): void {
-  into.usd += share.usd
-  into.unpricedTokens += share.unpricedTokens
-  into.priced += share.priced
 }
 
 /** Whether two totals show the same amounts (no republish for the same figure). */

@@ -205,6 +205,7 @@ impl RootView {
             | ShellEvent::Cz(CzEvent::GracefulQuit { .. })
             | ShellEvent::SetThemeChoice { .. }
             | ShellEvent::Cz(CzEvent::SetContributedTheme { .. })
+            | ShellEvent::Cz(CzEvent::ThemeRead { .. })
             | ShellEvent::RunCommand { .. }
             | ShellEvent::Cz(CzEvent::CheckForUpdates) => self.apply_extensions_updates(event, cx),
             ShellEvent::Term(TermEvent::TermWakeup)

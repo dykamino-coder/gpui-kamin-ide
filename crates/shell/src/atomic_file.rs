@@ -1,5 +1,5 @@
 //! Атомарная замена локальных JSON-файлов: ошибка не скрывается от владельца.
-use std::{fs, io, path::Path};
+use std::{fs, io, io::Write as _, path::Path};
 
 pub(crate) fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
     if let Some(parent) = path.parent() {
@@ -8,12 +8,27 @@ pub(crate) fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let mut tmp = path.as_os_str().to_os_string();
     tmp.push(format!(".tmp.{}", std::process::id()));
     let tmp = std::path::PathBuf::from(tmp);
-    let result = fs::write(&tmp, bytes).and_then(|_| fs::rename(&tmp, path));
+    let result = write_through(&tmp, bytes).and_then(|_| fs::rename(&tmp, path));
     if result.is_err() {
         // Ошибка очистки не должна подменять исходную ошибку записи/rename.
         let _ = fs::remove_file(tmp);
     }
     result
+}
+
+/// Содержимое раньше имени: иначе после отключения питания на месте файла
+/// остаётся пустой.
+fn write_through(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let mut file = fs::File::create(path)?;
+    file.write_all(bytes)?;
+    file.sync_all()
+}
+
+/// Отложить нечитаемый файл в сторону, чтобы новый его не стёр.
+pub(crate) fn set_aside(path: &Path) -> io::Result<()> {
+    let mut aside = path.as_os_str().to_os_string();
+    aside.push(".damaged");
+    fs::rename(path, aside)
 }
 
 #[cfg(test)]

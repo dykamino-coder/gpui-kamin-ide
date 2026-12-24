@@ -159,6 +159,7 @@ impl RootView {
             explorer_menu: Vec::new(),
             contrib_themes: Vec::new(),
             contrib_theme_id: cached_contrib_id,
+            contrib_theme_asked: None,
             quick_pick: None,
             pending_focus_step: None,
             pending_keyboard_view: None,
