@@ -587,13 +587,14 @@ export function TokenSessionsList({ tokenId, onCountChange }: TokenSessionsListP
   async function softDelete(sessionId: string) {
     if (
       !confirm(
-        'Soft-delete this session? It will drop out of stats and the JSONL file will be removed. History stays in the DB.',
+        'Delete this chat from the server with all its files, for every engine it used? This cannot be undone. Usage history stays in the database.',
       )
     )
       return
     try {
-      await callJson('dashboard.session.delete', { params: { id: sessionId }, query: { rmFile: 1 } })
-      setSessions((prev) => (prev ? prev.filter((s) => s.sessionId !== sessionId) : prev))
+      const answer = await callJson('dashboard.session.delete', { params: { id: sessionId }, query: { rmFile: 1 } })
+      const gone = new Set([sessionId, ...((answer as { removed?: string[] }).removed ?? [])])
+      setSessions((prev) => (prev ? prev.filter((s) => !gone.has(s.sessionId)) : prev))
     } catch (e) {
       alert(`Delete failed: ${e instanceof Error ? e.message : String(e)}`)
     }

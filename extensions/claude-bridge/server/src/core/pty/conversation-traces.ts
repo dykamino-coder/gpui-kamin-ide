@@ -35,8 +35,12 @@ async function isPlainDirectory(dir: string): Promise<boolean> {
  *  except the transcript `<id>.jsonl`. A link is removed as a link: nothing
  *  it points to is entered. */
 export async function removeNativeTraces(settingsDir: string, nativeId: string): Promise<void> {
+  await removeTracesIn(slugDirOf(settingsDir), nativeId)
+}
+
+/** The same by the folder of the transcript, when no session directory leads to it. */
+export async function removeTracesIn(slugDir: string, nativeId: string): Promise<void> {
   if (!NATIVE_ID.test(nativeId)) return
-  const slugDir = slugDirOf(settingsDir)
   if (await isPlainDirectory(slugDir)) {
     const transcript = `${nativeId}.jsonl`
     for (const name of await fsp.readdir(slugDir)) {

@@ -234,10 +234,11 @@ export const dashboardContracts: Contract[] = [
     'DELETE',
     '/sessions/:sessionId',
     'Delete historical session data',
-    s.ok.extend({ softDeleted: s.bool, fileRemoved: s.bool }),
+    s.ok.extend({ softDeleted: s.bool, fileRemoved: s.bool, removed: z.array(s.str) }),
     {
       query: z.object({ rmFile: z.enum(['0', '1']).optional() }),
-      description: 'Soft-deletes statistics/transcript data. Does not terminate a live process; use /kill.',
+      description:
+        'Takes the session out of the statistics. With rmFile=1 it first deletes the whole chat with every copy of it, and refuses (409) while the chat is open. `removed`: every listed session that went with it.',
     },
   ),
   d(
