@@ -103,23 +103,23 @@ it('stores each engine cost line once, never a Claude line', async () => {
   ])
 })
 
-it('shows the reported figure in place of the table for that session, the table for the others', async () => {
+it('shows the reported figure in place of the table for its session, deleted chats included', async () => {
   const users = await json('/api/dashboard/users?engine=antigravity')
   const agy = users.find((u: any) => u.userName === 'alice').costs.antigravity
-  expect(agy.reportedUsd).toBeCloseTo(0.75, 9)
-  expect(agy.usd).toBeCloseTo(0.75 + tableUsd, 9)
+  expect(agy.reportedUsd).toBeCloseTo(7.75, 9)
+  expect(agy.usd).toBeCloseTo(7.75 + tableUsd, 9)
   expect(agy.estimated).toBe(true)
   expect(agy.unpricedTokens).toBe(0)
   // Older dashboards read the same amount where they always did.
-  expect(users[0].apiEquivalent.antigravity.apiEquivalentUsd).toBeCloseTo(0.75 + tableUsd, 9)
+  expect(users[0].apiEquivalent.antigravity.apiEquivalentUsd).toBeCloseTo(7.75 + tableUsd, 9)
 })
 
 it('spreads the same spend over hours, with the period total per engine', async () => {
   const series = await json('/api/dashboard/costs?days=7')
   expect(series.ready).toBe(true)
-  expect(series.engines.antigravity.usd).toBeCloseTo(0.75 + tableUsd, 9)
+  expect(series.engines.antigravity.usd).toBeCloseTo(7.75 + tableUsd, 9)
   const hour = `${timestamp.slice(0, 14)}${String(Math.floor(new Date(timestamp).getUTCMinutes() / 15) * 15).padStart(2, '0')}`
-  expect(series.hours).toEqual([{ hour, engine: 'antigravity', usd: expect.closeTo(0.75 + tableUsd, 9) }])
+  expect(series.hours).toEqual([{ hour, engine: 'antigravity', usd: expect.closeTo(7.75 + tableUsd, 9) }])
   const claudeOnly = await json('/api/dashboard/costs?days=7&engine=claude')
   expect(claudeOnly.engines).toEqual({})
 })

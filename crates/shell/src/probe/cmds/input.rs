@@ -18,6 +18,7 @@ pub(crate) fn handle_input(cmd: &str, req: &Value) -> Option<Value> {
             | "wvjs"
             | "weburl"
             | "webkey"
+            | "webcompose"
             | "webmouse"
             | "opendialog"
             | "webfocus"
@@ -195,6 +196,18 @@ pub(crate) fn handle_input(cmd: &str, req: &Value) -> Option<Value> {
                 crate::web::navigate(id, url);
                 json!({"ok": true})
             }
+        }
+        // {"cmd":"webcompose","id":"chat","text":"に"} — составной ввод;
+        // "commit":true вставляет текст.
+        "webcompose" => {
+            let field = |key: &str| req.get(key).and_then(Value::as_str).unwrap_or("");
+            if req.get("commit").and_then(Value::as_bool) == Some(true) {
+                crate::web::ime::commit(field("id"), field("text"));
+            } else if req.get("text").is_some() {
+                crate::web::ime::compose(field("id"), field("text"), None);
+            }
+            let (editable, caret) = crate::web::ime::probe_state(field("id"));
+            json!({"ok": true, "editable": editable, "caret": caret})
         }
         // {"cmd":"webkey","id":"browser","key":"a","char":"a","ctrl":false}
         // keyCode (1..255) задаёт физический VK независимо от раскладки ОС.

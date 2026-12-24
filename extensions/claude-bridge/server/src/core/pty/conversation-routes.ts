@@ -13,6 +13,8 @@ import { resolveToken } from '../auth/tokens'
 import { debugLog, warnLog } from '../logging'
 import { deleteSessionByConversationId } from './session-core'
 import { deletionFailure } from './deletion-error'
+import { conversationOf } from './conversation-removal'
+import { forgetSessions } from '../stats/database/forget-sessions'
 import { createConversationTitleRoutes } from './conversation-title-routes'
 
 export function createConversationRoutes(): Hono {
@@ -26,7 +28,9 @@ export function createConversationRoutes(): Hono {
       return c.json({ error: 'Authentication required to delete session data', code: 'unauthorized' }, 401)
     }
     const conversationId = c.req.param('conversationId')
+    let parts: string[]
     try {
+      parts = (await conversationOf(resolved.tokenId, conversationId)).ids.filter((id) => id !== conversationId)
       await deleteSessionByConversationId(conversationId, resolved.userName, resolved.tokenId)
     } catch (error) {
       const failure = deletionFailure(error)
@@ -34,6 +38,12 @@ export function createConversationRoutes(): Hono {
       return c.json({ error: failure.error, code: failure.code }, failure.status)
     }
     debugLog('Session data deleted', { conversationId })
+    // The client takes the chat out of the statistics by its own id; only the
+    // server knows the ids of its engines' transcripts.
+    if (parts.length)
+      await forgetSessions(parts, true).catch((error) =>
+        warnLog('Statistics of a deleted conversation kept', { conversationId, error: String(error) }),
+      )
     return c.json({ ok: true as const })
   })
   return api

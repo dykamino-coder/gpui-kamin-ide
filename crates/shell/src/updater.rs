@@ -9,12 +9,16 @@ use serde_json::Value;
 use smol::channel::Sender;
 
 use crate::host_link::ShellEvent;
+use crate::update_download;
 
-/// Найденное обновление: (версия, url инсталлера/страницы).
+/// Найденное обновление из манифеста.
 #[derive(Clone)]
 pub struct UpdateInfo {
     pub version: String,
     pub url: String,
+    /// Строчный hex; прежние серверы сумму не отдают.
+    pub sha256: Option<String>,
+    pub size: Option<u64>,
 }
 
 /// true если a новее b (сравнение по числовым компонентам "1.2.3").
@@ -51,14 +55,20 @@ pub fn parse_latest(body: &Value, current: &str) -> Option<UpdateInfo> {
     if !version_newer(&version, current) {
         return None;
     }
-    let url = body
-        .get("platforms")
-        .and_then(|p| p.get("windows-x86_64"))
-        .and_then(|w| w.get("url"))
-        .or_else(|| body.get("url"))
-        .and_then(Value::as_str)?
-        .to_string();
-    Some(UpdateInfo { version, url })
+    let platform = body.get("platforms").and_then(|p| p.get("windows-x86_64"));
+    let field = |name: &str| {
+        platform
+            .and_then(|p| p.get(name))
+            .or_else(|| body.get(name))
+    };
+    Some(UpdateInfo {
+        version,
+        url: field("url")?.as_str()?.to_string(),
+        sha256: field("sha256")
+            .and_then(Value::as_str)
+            .map(str::to_ascii_lowercase),
+        size: field("size").and_then(Value::as_u64),
+    })
 }
 
 /// Фоновая проверка канала (env `KAMIN_GPUI_UPDATE_URL`); тишина если канала
@@ -70,7 +80,7 @@ pub fn check_in_background(tx: Sender<ShellEvent>) {
     std::thread::Builder::new()
         .name("kamin-updater".into())
         .spawn(move || {
-            let Ok(mut resp) = ureq::get(&url).call() else {
+            let Ok(mut resp) = crate::update_check::agent().get(&url).call() else {
                 return;
             };
             let Ok(text) = resp.body_mut().read_to_string() else {
@@ -80,10 +90,7 @@ pub fn check_in_background(tx: Sender<ShellEvent>) {
                 return;
             };
             if let Some(info) = parse_latest(&body, env!("CARGO_PKG_VERSION")) {
-                let _ = tx.try_send(ShellEvent::Cz(CzEvent::UpdateAvailable(
-                    info.version,
-                    info.url,
-                )));
+                let _ = tx.try_send(ShellEvent::Cz(CzEvent::UpdateAvailable(info)));
             }
         })
         .ok();
@@ -105,26 +112,8 @@ fn ulog(msg: &str) {
 /// Каждые сколько байт слать событие прогресса (чаще — лишние кадры).
 const TICK_BYTES: u64 = 256 * 1024;
 
-/// Скачать инсталлятор во временный файл с отчётом прогресса.
-fn download(url: &str, tx: &Sender<ShellEvent>) -> Result<std::path::PathBuf, String> {
-    use std::io::{Read as _, Write as _};
-
-    let resp = ureq::get(url).call().map_err(|e| e.to_string())?;
-    let total: Option<u64> = resp
-        .headers()
-        .get("content-length")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.parse().ok());
-
-    // Имя строго с .exe: сервер до 6.3.89 отдавал url без имени файла
-    // («…/artifact») — файл без расширения Windows не запускает, и установка
-    // молча не происходила (инцидент «скачал до 100% и просто закрылся»).
-    let name = url
-        .rsplit('/')
-        .next()
-        .map(|n| n.split(['?', '#']).next().unwrap_or(n))
-        .filter(|n| n.to_ascii_lowercase().ends_with(".exe"))
-        .unwrap_or("KaminIDE-setup.exe");
+/// Скачать проверенный инсталлятор с отчётом прогресса в статус-бар.
+fn download(info: &UpdateInfo, tx: &Sender<ShellEvent>) -> Result<std::path::PathBuf, String> {
     // Каталог ПРИЛОЖЕНИЯ, не %TEMP% и не отдельная папка: (а) AppLocker
     // блокирует запуск из Temp («blocked by group policy, 1260»), (б) задача
     // Планировщика (трамплин) из свежесозданного KaminIDE-updates падала с
@@ -134,40 +123,26 @@ fn download(url: &str, tx: &Sender<ShellEvent>) -> Result<std::path::PathBuf, St
         .ok()
         .and_then(|p| p.parent().map(std::path::Path::to_path_buf))
         .unwrap_or_else(std::env::temp_dir);
-    let path = dir.join(name);
-    let mut file = std::fs::File::create(&path).map_err(|e| e.to_string())?;
-
-    let mut body = resp.into_body().into_reader();
-    let mut buf = vec![0u8; 64 * 1024];
-    let (mut done, mut last_tick) = (0u64, 0u64);
-    // Полоса показывается сразу — «0 из неизвестного», как
-    // `downloadProgress.value = { downloaded: 0, total: null }` оригинала
-    let _ = tx.try_send(ShellEvent::Cz(CzEvent::UpdateProgress(0, total)));
-    loop {
-        let n = body.read(&mut buf).map_err(|e| e.to_string())?;
-        if n == 0 {
-            break;
-        }
-        file.write_all(&buf[..n]).map_err(|e| e.to_string())?;
-        done += n as u64;
-        if done - last_tick >= TICK_BYTES {
-            last_tick = done;
+    let mut last_tick = None;
+    update_download::download(info, &dir, &update_download::LIMITS, |done, total| {
+        // Первый вызов, конец и возврат к началу видны сразу.
+        let quiet = last_tick
+            .is_some_and(|last| done >= last && done - last < TICK_BYTES && Some(done) != total);
+        if !quiet {
+            last_tick = Some(done);
             let _ = tx.try_send(ShellEvent::Cz(CzEvent::UpdateProgress(done, total)));
         }
-    }
-    file.flush().map_err(|e| e.to_string())?;
-    let _ = tx.try_send(ShellEvent::Cz(CzEvent::UpdateProgress(
-        done,
-        total.or(Some(done)),
-    )));
-    Ok(path)
+    })
 }
 
 /// Установка внутри приложения: скачать → запустить инсталлятор → выйти
 /// (иначе он не перезапишет exe). Порт `updater_install` оригинала.
-pub fn install(url: String, tx: Sender<ShellEvent>) {
-    ulog(&format!("install start url={url}"));
-    std::thread::spawn(move || match download(&url, &tx) {
+pub fn install(info: UpdateInfo, tx: Sender<ShellEvent>) {
+    ulog(&format!(
+        "install start url={} sha256={:?}",
+        info.url, info.sha256
+    ));
+    std::thread::spawn(move || match download(&info, &tx) {
         Ok(path) => {
             use std::os::windows::process::CommandExt as _;
             ulog(&format!("downloaded {}", path.display()));
@@ -252,8 +227,13 @@ mod tests {
         let got = parse_latest(&tauri, "0.0.1").unwrap();
         assert_eq!(got.version, "9.9.9");
         assert!(got.url.ends_with("setup.exe"));
+        assert!(got.sha256.is_none() && got.size.is_none());
         let simple = serde_json::json!({"version": "9.9.9", "url": "https://x/z"});
         assert!(parse_latest(&simple, "0.0.1").is_some());
+        let checked =
+            serde_json::json!({"version": "9.9.9", "url": "u", "sha256": "AB12", "size": 7});
+        let got = parse_latest(&checked, "0.0.1").unwrap();
+        assert_eq!((got.sha256.as_deref(), got.size), (Some("ab12"), Some(7)));
         // Не новее → None
         assert!(parse_latest(&simple, "10.0.0").is_none());
     }

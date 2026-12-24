@@ -11,6 +11,7 @@ import { activateSessionForTab } from '../../session-activation'
 import { reportDisplayedTab, forgetDisplayedTab } from '../../displayed-tab'
 import { isAgentEngine, type ConnectionConfig, type PermissionDecision, type PersistedTabState, type StartState } from '../../shared/types'
 import { loadTabsState } from '../tabs-state-store'
+import { registerConsoleIpc } from './console'
 import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
 
 export interface SessionsIpcContext {
@@ -216,12 +217,7 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
     tm()?.resize(tabId, cols, rows)
   })
 
-  // A view's console has drawn the tab's output up to a mark (null: it no
-  // longer draws it). The server holds the CLI for the slowest view.
-  ipcMain.on('pty-drawn', (event: IpcMainEvent, tabId: unknown, mark: unknown) => {
-    if (typeof tabId !== 'string') return
-    tm()?.terminalDrawn(tabId, event.view ?? event.sender, mark)
-  })
+  registerConsoleIpc(tm)
 
   // ─── MCP permissions / responses ────────────────────
   ipcMain.on('permission-response', (_event: IpcMainEvent, requestId: string, decision: PermissionDecision, tabId?: unknown) => {
@@ -455,7 +451,7 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
   // только plan/todo-срез, полные записи живут в кэше хоста).
   ipcMain.handle('toolusage:entries', (_event: IpcMainInvokeEvent, tabId: string, toolName: string) => {
     const conn = tm()?.getConnection(tabId)
-    return conn && typeof toolName === 'string' ? conn.toolUsageEntries(toolName) : []
+    return conn && typeof toolName === 'string' ? conn.toolUsageHistory(toolName) : []
   })
 
   // ─── JSONL Download ─────────────────────────────────────

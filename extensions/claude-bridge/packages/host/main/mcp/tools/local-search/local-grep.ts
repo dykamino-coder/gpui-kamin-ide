@@ -18,7 +18,7 @@ import { excludedSubtrees } from '../grep-globs'
 import { cwdRel, ignoreContext, ignoreVerdict, Overrides, dirRules, type DirRules } from './rg-ignore'
 import { readWithinBudget } from './bounded-read'
 import { MAX_GREP_BYTES } from '../fs-shared'
-import { isLiteral, lineMatcher, needsLinearRegex } from './rg-regex'
+import { isLiteral, lineMatcher, longestTestedLine, needsLinearRegex } from './rg-regex'
 import { defaultBudget, walk, WalkAbort, WalkBudgetExceeded, type WalkBudget } from './walk'
 
 export interface LocalGrepOptions {
@@ -71,6 +71,7 @@ interface Search {
   scratch?: Buffer
   needle?: Buffer
   wholeText: boolean
+  longestLine: number
   recordsLeft: number
   emitFile(file: string, mtime: number): void
   emit(record: string): void
@@ -101,6 +102,7 @@ function searchFile(o: LocalGrepOptions, re: RegExp, file: string, withName: boo
     const line = text.slice(start, end < 0 ? text.length : end)
     start = end < 0 ? text.length : end + 1
     if ((number++ & 1023) === 0 && performance.now() > search.deadline) throw new WalkBudgetExceeded('time')
+    if (line.length > search.longestLine) throw new WalkAbort()
     if (!re.test(line)) continue
     if (!exact) throw new WalkAbort()
     count++
@@ -150,6 +152,7 @@ export function localGrep(o: LocalGrepOptions, budget: WalkBudget = defaultBudge
     bytes: budget.bytes,
     recordsLeft: o.contentLimit || Infinity,
     wholeText: filesOnly && literal,
+    longestLine: longestTestedLine(o.pattern),
     emitFile(file, mtime) {
       if (!newest) return search.emit(file + '\n')
       remaining -= Buffer.byteLength(file) + 1

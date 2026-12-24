@@ -1,147 +1,143 @@
-//! Сетка терминала: строки с раскраской, курсор, выделение.
+//! Сетка терминала: холст, курсор, мышь и ввод текста.
 
-use crate::colors::rgba;
+use crate::colors::{rgba, tint};
 use crate::root::{RootView, TERM_CELL_H, TERM_CELL_W};
+use crate::term::colors::Ink;
+use crate::term::screen::Cursor;
+use crate::ui::term_canvas::term_canvas;
+use alacritty_terminal::vte::ansi::CursorShape;
 use gpui::prelude::*;
-use gpui::{Context, div, px};
+use gpui::{Bounds, Context, MouseButton, Rgba, SharedString, div, px};
 use kamin_theme::Palette;
 
-/// Возвращает готовую сетку символов для тела терминала.
+fn ink(p: &Palette) -> Ink {
+    let pack = |c| {
+        let c: Rgba = rgba(c);
+        u32::from(c) | 0xff
+    };
+    Ink {
+        fg: pack(p.editor_fg),
+        bg: pack(p.editor_bg),
+        cursor: pack(p.editor_cursor),
+    }
+}
+
+/// Готовая сетка активного терминала.
 pub(crate) fn term_grid(
+    root: &RootView,
     t: &crate::term::TermSession,
+    found: Vec<crate::term::search::Found>,
     p: &Palette,
     cx: &mut Context<RootView>,
 ) -> gpui::Stateful<gpui::Div> {
-    let (rows_runs, cursor) = t.screen_styled();
-    let mut grid_el = div()
+    let mut screen = t.screen(&ink(p));
+    for (row, from, to) in found {
+        if let Some(row) = screen.rows.get_mut(row) {
+            row.found.push((from, to));
+        }
+    }
+    let cursor = screen.cursor.take().filter(|_| t.exit.is_none());
+    let place = cursor.as_ref().map(|c| (c.col, c.row));
+    let (view, focus) = (cx.entity(), root.terminal_focus.clone());
+    let grid = term_canvas(
+        screen,
+        tint(rgba(p.accent_primary), 0.3).into(),
+        tint(rgba(p.accent_orange), 0.35).into(),
+        move |bounds, window, cx| {
+            // Мышь слушается по всему окну: выделение тянут и за край сетки.
+            let root = view.clone();
+            window.on_mouse_event(move |ev: &gpui::MouseMoveEvent, phase, _, cx| {
+                if phase.bubble() {
+                    root.update(cx, |this, cx| this.term_mouse_move(ev, bounds, cx));
+                }
+            });
+            let root = view.clone();
+            window.on_mouse_event(move |ev: &gpui::MouseUpEvent, phase, _, cx| {
+                if phase.bubble() {
+                    root.update(cx, |this, cx| this.term_mouse_up(ev, bounds, cx));
+                }
+            });
+            let (col, row) = place.unwrap_or_default();
+            let at = gpui::point(px(col as f32 * TERM_CELL_W), px(row as f32 * TERM_CELL_H));
+            let cell = gpui::size(px(TERM_CELL_W), px(TERM_CELL_H));
+            let input = crate::state::term_text_input::TermTextInput {
+                root: view,
+                cursor: Bounds::new(bounds.origin + at, cell),
+            };
+            window.handle_input(&focus, input, cx);
+        },
+    );
+    div()
         .id("terminal-grid")
         .relative()
-        .flex()
-        .flex_col()
         .flex_1()
         .min_h(px(0.))
         .overflow_hidden()
         .child(crate::probe::registry::probe_area("terminal"))
         .on_scroll_wheel(cx.listener(|this, ev: &gpui::ScrollWheelEvent, _, cx| {
-            if let Some(term) = this.term.terminals.get_mut(this.term.term_active) {
-                let lines = match ev.delta {
-                    gpui::ScrollDelta::Lines(d) => d.y * 3.0,
-                    gpui::ScrollDelta::Pixels(d) => f32::from(d.y) / TERM_CELL_H,
-                };
-                term.scroll(lines.round() as i32);
-                cx.notify();
-            }
+            this.term_wheel(ev, cx);
         }))
-        // Выделение мышью (1=точка, 2=слово, 3=строка) — как xterm
-        .on_mouse_down(
-            gpui::MouseButton::Left,
-            cx.listener(|this, ev: &gpui::MouseDownEvent, _, cx| {
-                let Some([bx, by, _, _]) = crate::probe::registry::bounds_of("terminal") else {
-                    return;
-                };
-                let col = ((f32::from(ev.position.x) - bx) / TERM_CELL_W)
-                    .floor()
-                    .max(0.0) as usize;
-                let row = ((f32::from(ev.position.y) - by) / TERM_CELL_H)
-                    .floor()
-                    .max(0.0) as usize;
-                if let Some(term) = this.term.terminals.get_mut(this.term.term_active) {
-                    term.selection_start(col, row, ev.click_count);
-                    this.term.term_selecting = true;
-                    cx.notify();
-                }
-            }),
-        )
-        .on_mouse_move(cx.listener(|this, ev: &gpui::MouseMoveEvent, _, cx| {
-            if !this.term.term_selecting || ev.pressed_button != Some(gpui::MouseButton::Left) {
-                return;
-            }
-            let Some([bx, by, _, _]) = crate::probe::registry::bounds_of("terminal") else {
-                return;
-            };
-            let col = ((f32::from(ev.position.x) - bx) / TERM_CELL_W)
-                .floor()
-                .max(0.0) as usize;
-            let row = ((f32::from(ev.position.y) - by) / TERM_CELL_H)
-                .floor()
-                .max(0.0) as usize;
-            if let Some(term) = this.term.terminals.get_mut(this.term.term_active) {
-                term.selection_update(col, row);
-                cx.notify();
-            }
-        }))
-        .on_mouse_up(
-            gpui::MouseButton::Left,
-            cx.listener(|this, _: &gpui::MouseUpEvent, _, _| {
-                this.term.term_selecting = false;
-            }),
-        );
-    // Символ под курсором — рисуем поверх блока цветом фона
-    let cursor_ch: Option<(usize, usize, String)> = cursor.map(|(ccol, crow)| {
-        let ch = rows_runs
-            .get(crow)
-            .map(|runs| {
-                runs.iter()
-                    .flat_map(|(t, _, _)| t.chars())
-                    .collect::<Vec<_>>()
-            })
-            .and_then(|chars| chars.get(ccol).copied())
-            .map(|c| c.to_string())
-            .unwrap_or_else(|| " ".into());
-        (ccol, crow, ch)
-    });
-    let sel_bg = {
-        let mut c = rgba(p.accent_primary);
-        c.a = 0.3;
-        c
-    };
-    for runs in rows_runs {
-        let mut row_el = div().flex().whitespace_nowrap().h(px(TERM_CELL_H));
-        for (text, fg, selected) in runs {
-            let mut cell = div();
-            if selected {
-                cell = cell.bg(sel_bg);
-            }
-            row_el = row_el.child(match fg {
-                Some(c) => cell.text_color(gpui::rgba(c)).child(text),
-                None => cell.child(text),
-            });
-        }
-        grid_el = grid_el.child(row_el);
-    }
-    // Block-курсор absolute: моно-сетка даёт точную позицию;
-    // спрятан пока вьюпорт в скроллбэке
-    if let Some((ccol, crow, ch)) = cursor_ch {
-        // `cursorBlink: true` (`TerminalSession.tsx:75`): xterm
-        // мигает периодом 1.2 с — половину периода курсор виден,
-        // половину нет. У нас он был статичным
-        let (bg, fg) = (rgba(p.editor_cursor), rgba(p.editor_bg));
-        let cursor = move |ch: String| div().size_full().bg(bg).text_color(fg).child(ch);
-        let place = |el: gpui::AnyElement| {
+        .on_mouse_down(MouseButton::Left, cx.listener(RootView::term_mouse_down))
+        .on_mouse_down(MouseButton::Middle, cx.listener(RootView::term_mouse_down))
+        .on_mouse_down(MouseButton::Right, cx.listener(RootView::term_mouse_down))
+        .child(grid)
+        .when_some(cursor, |el, c| el.child(cursor_el(root, c, p)))
+}
+
+/// Курсор — отдельный элемент поверх холста: его мигание перерисовывает одну
+/// ячейку, а не экран.
+fn cursor_el(root: &RootView, c: Cursor, p: &Palette) -> gpui::Div {
+    let (bg, fg) = (rgba(p.editor_cursor), rgba(p.editor_bg));
+    let width = c.cells as f32 * TERM_CELL_W;
+    let place = div()
+        .absolute()
+        .left(px(c.col as f32 * TERM_CELL_W))
+        .top(px(c.row as f32 * TERM_CELL_H))
+        .w(px(width))
+        .h(px(TERM_CELL_H));
+    // Набираемое в IME показывается на месте курсора, пока не принято.
+    if !root.term.marked.is_empty() {
+        return place.w_auto().child(
             div()
-                .absolute()
-                .left(px(ccol as f32 * TERM_CELL_W))
-                .top(px(crow as f32 * TERM_CELL_H))
-                .w(px(TERM_CELL_W))
-                .h(px(TERM_CELL_H))
-                .child(el)
-        };
-        // Под RDP вечное мигание = постоянные кадры в сеть — курсор статичен.
-        // Иначе мигание 1.2s по общему такту `anim_tick`: кадр только на смену
-        // видимости (2 за цикл), а не на каждую развёртку.
-        // Шаг перерисовывает только клетку курсора, не окно.
-        grid_el = grid_el.child(place(if crate::win_integration::reduce_motion() {
-            cursor(ch).into_any_element()
-        } else {
-            crate::ui::ticking::ticking("term-cursor", 600, move |n| {
-                crate::web::diag_why::tick("animation/term-cursor");
-                cursor(ch.clone())
-                    .when(n % 2 == 1, |c| c.invisible())
-                    .into_any_element()
-            })
-            .size_full()
-            .into_any_element()
-        }));
+                .bg(fg)
+                .text_color(rgba(p.editor_fg))
+                .border_b_1()
+                .border_color(bg)
+                .whitespace_nowrap()
+                .child(SharedString::from(root.term.marked.clone())),
+        );
     }
-    grid_el
+    // Ввод идёт не сюда — рамка вместо залитого блока, без мигания.
+    if !root.term.focused {
+        return place.border_1().border_color(bg);
+    }
+    let shape = c.shape;
+    let draw = move |text: String| match shape {
+        CursorShape::Beam => div().h_full().w(px(1.5)).bg(bg),
+        CursorShape::Underline => div()
+            .absolute()
+            .bottom_0()
+            .left_0()
+            .w_full()
+            .h(px(2.0))
+            .bg(bg),
+        CursorShape::HollowBlock => div().size_full().border_1().border_color(bg),
+        _ => div().size_full().bg(bg).text_color(fg).child(text),
+    };
+    // Под RDP вечное мигание = постоянные кадры в сеть — курсор статичен.
+    // Иначе 1.2 с по общему такту `anim_tick`: кадр только на смену видимости.
+    if !c.blinking || crate::win_integration::reduce_motion() {
+        return place.child(draw(c.text));
+    }
+    let typed_at = root.term.typed_at;
+    let typing = move || typed_at.is_some_and(|at| at.elapsed().as_millis() < 500);
+    place.child(
+        crate::ui::ticking::ticking("term-cursor", 600, move |n| {
+            crate::web::diag_why::tick("animation/term-cursor");
+            draw(c.text.clone())
+                .when(n % 2 == 1 && !typing(), |c| c.invisible())
+                .into_any_element()
+        })
+        .size_full(),
+    )
 }

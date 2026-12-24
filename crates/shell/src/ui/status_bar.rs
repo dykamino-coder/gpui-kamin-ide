@@ -33,7 +33,7 @@ pub struct StatusCounts {
 /// `eol` — Some при открытом редакторе (детект при открытии файла).
 pub fn status_bar(
     counts: StatusCounts,
-    update: Option<(String, String)>,
+    update: Option<String>,
     // Идёт установка: (скачано, всего) → заливка + «Updating …»
     downloading: Option<(u64, Option<u64>)>,
     contrib_items: Vec<ContribItem>,
@@ -186,7 +186,7 @@ pub fn status_bar(
                 .when_some(eol, |row, eol| {
                     row.child(item(None, eol, rgba(p.text_muted), "End of line", p, None))
                 })
-                .when_some(update, |row, (ver, _url)| {
+                .when_some(update, |row, ver| {
                     row.child(crate::ui::status_update_pill::update_pill(
                         &ver,
                         downloading,

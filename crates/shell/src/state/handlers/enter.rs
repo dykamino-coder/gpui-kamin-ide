@@ -102,6 +102,10 @@ impl RootView {
             // Хэндл инпута умирает вместе с ним: без возврата фокус остаётся
             // на мёртвом id, и Tab/F2 не доходят до Root до первого клика.
             self.modal_focus_return = Some(format!("srow:{id}"));
+        } else if self.modal.is_none() {
+            // Nothing above the window waits for Enter: the focused control does.
+            cx.propagate();
+            return;
         }
         cx.notify();
     }

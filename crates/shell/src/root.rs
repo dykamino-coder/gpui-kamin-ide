@@ -81,10 +81,12 @@ mod tests {
         assert!(file_name_error("").is_some());
         assert!(file_name_error("a/b").is_some());
         assert!(file_name_error("..").is_some());
-        // `nameError` оригинала запрещённые символы и device-имена НЕ
-        // отбивает — они проходят в fs
+        for name in ["what?", "a:b", "tab\there", "end."] {
+            assert!(file_name_error(name).is_some(), "{name}");
+        }
+        assert!(file_name_error("отчёт (1).txt").is_none());
+        // Имя устройства создать можно…
         assert!(file_name_error("CON").is_none());
-        assert!(file_name_error("what?").is_none());
         // …но при удалении такое имя идёт мимо корзины
         assert!(crate::file_names::is_reserved_name("CON"));
         assert!(crate::file_names::is_reserved_name("com3.txt"));

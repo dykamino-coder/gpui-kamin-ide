@@ -41,7 +41,6 @@ it('drops a cached compaction marker once the compaction result arrives', () => 
     tabId: 'tab', window: { webContents: { send: vi.fn() } }, isRendererMuted: () => false,
     streams,
     pushJsonlCache: (entries: any[]) => cache.push(...entries),
-    getCachedJsonl: () => cache,
     batcher: { queueMain: vi.fn() },
   } as unknown as HandlerCtx
   const message = (data: unknown) => handleServerMessage(data as any, ctx)
