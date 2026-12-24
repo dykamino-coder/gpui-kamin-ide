@@ -4,7 +4,9 @@ import { test } from 'node:test'
 import { chromium } from 'playwright'
 import { serveShippedPage } from './shipped-page.mjs'
 
-const TOTAL = 1200, PAGE = 20, STEPS = 60
+const PAGE = 20, STEPS = 60
+// As many rows as the live window holds: what is older goes to the archive pages.
+const HELD = 4000
 const words = 'the reader keeps every measured page near its place while older records arrive above the text'.split(' ')
 const prose = (seed, count) => Array.from({ length: count }, (_, i) => words[(seed * 7 + i * 5) % words.length]).join(' ')
 
@@ -30,7 +32,7 @@ function record(i, kind) {
 // BR-16. Heights that settle and pages that land above the view must not move
 // the text: the browser holds the first visible row, and that row must have its
 // real height by then (webview useNearRows). Only a real browser lays rows out.
-for (const kind of ['short', 'answer', 'folded']) test(`a wheel step up moves the text being read by the wheel and by nothing else: ${kind} turns`, { timeout: 90000 }, async t => {
+for (const kind of ['short', 'answer', 'folded', 'archive']) test(`a wheel step up moves the text being read by the wheel and by nothing else: ${kind} turns`, { timeout: 90000 }, async t => {
   const WHEEL = kind === 'answer' ? 400 : 150 // its rows are tall: far enough for the window to slide several times
   const tab = { id: 'reading-tab', status: 'connected', sessionTitle: 'Reading', cwd: '/workspace' }
   const config = { serverUrl: 'ws://fixture.invalid', token: '[fixture]', cwd: '/workspace' }
@@ -46,14 +48,15 @@ for (const kind of ['short', 'answer', 'folded']) test(`a wheel step up moves th
   const browser = await chromium.launch({ headless: true, args: ['--enable-smooth-scrolling'] }) // as in the client
   t.after(() => browser.close())
   const page = await browser.newPage({ viewport: { width: 900, height: 800 } })
-  await page.addInitScript(({ replies, records, size }) => {
+  const total = kind === 'archive' ? HELD + 600 : 1200
+  await page.addInitScript(({ replies, records, size, first }) => {
     const send = (channel, ...args) => setTimeout(() => window.postMessage({ kind: 'event', channel, args }, '*'), 30)
     window.pagesRead = 0
     window.acquireVsCodeApi = () => ({ getState: () => null, setState() {}, postMessage(frame) {
       if (frame.kind === 'invoke') window.postMessage({ kind: 'invoke-reply', id: frame.id, generation: frame.generation,
         ok: true, result: replies[frame.channel] ?? null }, '*')
       if (frame.channel === 'jsonl:request-replay') {
-        send('jsonl-entries', frame.args[0], records.slice(-size))
+        send('jsonl-entries', frame.args[0], records.slice(-first))
         send('jsonl-status', frame.args[0], { status: 'watching', replayComplete: true })
       }
       if (frame.channel === 'jsonl:load-older') {
@@ -64,12 +67,31 @@ for (const kind of ['short', 'answer', 'folded']) test(`a wheel step up moves th
           fromTs: range?.fromTs ?? '', toTs: range?.toTs ?? '' })
       }
     } })
-  }, { replies, records: Array.from({ length: TOTAL }, (_, i) => record(i, kind)), size: PAGE })
+  }, { replies, records: Array.from({ length: total }, (_, i) => record(i, kind)), size: PAGE,
+    first: kind === 'archive' ? HELD : PAGE })
   await page.goto(`http://127.0.0.1:${server.address().port}`)
   const panel = page.locator('.chat-panel')
   await panel.locator('[data-row-key]').first().waitFor()
   await page.waitForTimeout(500)
   await panel.hover()
+  if (kind === 'folded') {
+    // At its end the chat follows what is written, but not a row the reader opens.
+    const fold = panel.locator('.turn-steps-summary').last()
+    const closed = await panel.evaluate(host => host.scrollHeight)
+    await fold.click()
+    await page.waitForTimeout(500)
+    assert.ok(await panel.evaluate(host => host.scrollHeight) > closed + 100, 'the steps are drawn')
+    const y = (await fold.boundingBox()).y - (await panel.boundingBox()).y
+    assert.ok(y >= 0, `the first line of the opened row stays on the screen, now at ${y} px`)
+    await fold.click()
+    await page.waitForTimeout(500)
+    assert.equal(await panel.evaluate(host => host.scrollHeight), closed, 'the same button closes it')
+  }
+  // To the start of the live window: its last rows stand below the archive.
+  if (kind === 'archive') await page.waitForFunction(() => {
+    if (document.querySelector('[data-cursor][data-loaded]')) return true
+    document.querySelector('.chat-panel').scrollTop = 0
+  }, null, { timeout: 40000, polling: 100 }).then(() => page.waitForTimeout(1000))
   const wrong = []
   for (let step = 0; step < STEPS; step++) {
     // Every line of text on the screen that is still there after the step, and

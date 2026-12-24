@@ -4,13 +4,13 @@
 
 import { useEffect, useRef } from 'preact/hooks'
 import { listenForScrollInput } from './scroll-input'
+import { watchOpenedRow } from './opened-row'
 import { createScrollMotion, ownScroll, scrollCounters } from './scroll-motion'
 import { activeTabId } from '../../signals/tabs'
 import { chatAtBottom } from '../../signals/ui'
-import { viewportUnfilled } from './fill-viewport'
+import { shortAbove, viewportUnfilled } from './fill-viewport'
 import { rememberScroll, tabScrollMemory } from '../../signals/scroll-memory'
 import { captureAnchor, restoreAnchor, type ScrollReader } from './scroll-anchor'
-import { markScroll } from './scroll-rest'
 
 // Distance (px) from the bottom still counted as "at bottom".
 const AT_BOTTOM_PX = 80
@@ -22,8 +22,6 @@ export const NEAR_TOP_PX = 400
 export interface ScrollPinHandle {
   reader: { current: ScrollReader | null }
   containerRef: { current: HTMLDivElement | null }
-  /** Scroll the chat surface to the bottom (manual override — re-arms stick). */
-  scrollToBottom: () => void
 }
 
 export function useChatScrollPin(
@@ -160,7 +158,6 @@ export function useChatScrollPin(
     }
     function onScroll(): void {
       if (!h) return
-      markScroll(h)
       const top = h.scrollTop
       const movedUp = top < prevTopRef.current - 1
       const movedDown = top > prevTopRef.current + 1
@@ -184,8 +181,7 @@ export function useChatScrollPin(
       if (restoringRef.current) return
       // Scrolled near the top → auto-load the next chunk of older messages
       // (replaces the "show earlier" button — plain scrolling is enough).
-      // Early enough for the rows to arrive and wait for the wheel to rest.
-      if (movedUp && top < Math.max(NEAR_TOP_PX, 2 * h.clientHeight)) {
+      if (movedUp && (top < NEAR_TOP_PX || shortAbove(top, h.clientHeight))) {
         onNearTopRef.current?.()
       }
       recordPosition(top)
@@ -196,8 +192,14 @@ export function useChatScrollPin(
       if (active) motion.cancel()
     })
 
+    const row = watchOpenedRow(h)
     const follow = () => {
-      if (stickRef.current && !restoringRef.current) motion.follow(false)
+      if (!stickRef.current || restoringRef.current) return
+      if (row.leavesView()) {
+        motion.cancel()
+        pin(false, h)
+        recordPosition(h.scrollTop)
+      } else motion.follow(false)
     }
     // Inner content can grow without resizing its flex box. The outer scroll
     // host shrinks when the composer gains attachments without changing rows.
@@ -229,6 +231,7 @@ export function useChatScrollPin(
       if (page.__scrollChatToBottom === jumpToEnd) delete page.__scrollChatToBottom
       h.removeEventListener('scroll', onScroll)
       detachInput()
+      row.detach()
       mo?.disconnect()
       resize?.disconnect()
     }
@@ -237,13 +240,5 @@ export function useChatScrollPin(
   // Mirror the active tab onto the ref each render.
   useEffect(() => { tabRef.current = activeTabId.value ?? null })
 
-  function scrollToBottom(): void {
-    motion.cancel()
-    const el = host()
-    if (!el) return
-    el.scrollTop = el.scrollHeight
-    pin(true, el)
-  }
-
-  return { containerRef, scrollToBottom, reader }
+  return { containerRef, reader }
 }

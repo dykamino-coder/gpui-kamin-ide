@@ -6,7 +6,6 @@ import { trimHeavyToolResults } from '../../signals/heavy-tool-result'
 import { foldAssistantEntries } from '../../signals/merge-assistant'
 import type { JsonlEntryData } from '../../types/jsonl'
 import { ArchiveContent } from './ArchiveContent'
-import { insertAtRest } from './scroll-rest'
 
 type Page = {
   before: number
@@ -119,23 +118,23 @@ export function ArchivePages({ tab, before, range }: Props) {
     }
   }, [tab, before, range?.fromTs, range?.toTs])
   // A drawn page takes its real height at once. Only a page read for the first time
-  // adds space above the reader, and the view moves by it. Re-entering a measured
-  // spacer must not push the viewport back out and retrigger its eviction.
+  // adds space above the reader. The browser holds the drawn rows below it, and so
+  // keeps a wheel step going. At zero or over a spacer it has nothing to hold: there
+  // the view moves by the height of the page.
   const drawn = useCallback((cursor: number) => {
     const el = root.current!
     const host = el.closest<HTMLElement>('.chat-panel')!
-    const first = shown.current.find((page) => page.before === cursor)?.height === UNREAD_PX
-    const show = () => {
-      if (first) arrival.current ??= { cursor, top: host.scrollTop, height: el.getBoundingClientRect().height }
-      setPages((old) => {
-        const updated: Page[] = old.map((page) => (page.before === cursor && page.entries ? { ...page, ready: true } : page))
-        const older = old[0]?.before === cursor ? old[0].older : undefined
-        if (older !== undefined) updated.unshift({ before: older, height: UNREAD_PX })
-        return updated
-      })
-    }
-    if (first) insertAtRest(host, show)
-    else show()
+    const at = shown.current.findIndex((page) => page.before === cursor)
+    const below = shown.current[at + 1]
+    const held = host.scrollTop > 1 && (!below || below.ready)
+    if (shown.current[at]?.height === UNREAD_PX && !held)
+      arrival.current ??= { cursor, top: host.scrollTop, height: el.getBoundingClientRect().height }
+    setPages((old) => {
+      const updated: Page[] = old.map((page) => (page.before === cursor && page.entries ? { ...page, ready: true } : page))
+      const older = old[0]?.before === cursor ? old[0].older : undefined
+      if (older !== undefined) updated.unshift({ before: older, height: UNREAD_PX })
+      return updated
+    })
   }, [])
   // Only the oldest page can introduce one new cursor. Leave in-flight
   // requests for all the other pages intact.
@@ -152,14 +151,14 @@ export function ArchivePages({ tab, before, range }: Props) {
     host.scrollTop = previous.top + el.getBoundingClientRect().height - previous.height
   }, [pages])
   return (
-    <div ref={root} style="overflow-anchor:none">
+    <div ref={root}>
       {pages.map((page) => (
         <div
           key={page.before}
           data-cursor={page.before}
           data-loaded={page.entries ? 'yes' : undefined}
           data-failed={page.failed ? 'yes' : undefined}
-          style={page.ready || page.failed ? undefined : { height: page.height, position: 'relative', contain: 'strict' }}
+          style={page.ready || page.failed ? undefined : { height: page.height, position: 'relative', contain: 'strict', overflowAnchor: 'none' }}
         >
           {page.entries ? (
             <ArchiveContent entries={page.entries} tab={tab} cursor={page.before} ready={!!page.ready} above={!!page.above} onDrawn={drawn} />
