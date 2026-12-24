@@ -122,7 +122,7 @@ impl RootView {
                         // Слот centralBottom: стрип-панель (как у центральных
                         // нижних оригинала), консоль = тул слота
                         let slot = crate::activity::PanelSlot::CentralBottom;
-                        let body = self.tool_body(slot, p, cx);
+                        let body = self.tool_body(slot, p, window, cx);
                         // `style={{ height: Npx, flexShrink: 0 }}`
                         // (`FilePanel.tsx:145`) — низ ведёт, верх остаток
                         div()
