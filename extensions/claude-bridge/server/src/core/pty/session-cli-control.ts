@@ -68,9 +68,8 @@ export class SessionCliControl {
     private readonly mod?: CliModTransport,
     onCapabilitiesChanged?: () => void,
     /** For a CLI with nativeStatus but no mod, Bridge queues every message (terminal-delivery.ts).
-     *  `promptWait(since, turnEnded)` explains why the prompt cannot take input
-     *  or has not returned since Bridge's last hand-off. `turnEnded` permits
-     *  stale-screen recovery, never input without a prompt. */
+     *  `promptWait(since, turnEnded)` explains why the prompt cannot take input or has not returned since
+     *  Bridge's last hand-off. `turnEnded` permits stale-screen recovery, never input without a prompt. */
     options: CliControlOptions = {},
   ) {
     controls.set(session, this)

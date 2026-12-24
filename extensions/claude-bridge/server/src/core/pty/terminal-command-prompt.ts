@@ -4,6 +4,8 @@ import type { PtySession } from '../types/pty'
 import { engineDriver } from './engine-drivers'
 import { pendingTerminalCommands, refuseTerminalCommand } from './terminal-command-receipts'
 import type { PendingCommand } from './terminal-command-types'
+import { registeredTimers } from '../utils/registered-timers'
+const { setTimeout } = registeredTimers('core.pty.terminal-command-prompt')
 
 /** The prompt shows in the terminal at once; the SessionStart of the same
  *  command comes from a hook process the CLI has yet to start. */
