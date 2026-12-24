@@ -44,6 +44,7 @@ const ICONS: &[(&str, &[u8])] = &[
     icon!("chevron-left"),
     icon!("chevron-right"),
     icon!("chevron-down"),
+    icon!("chevron-up"),
     icon!("close"),
     icon!("replace"),
     icon!("case-sensitive"),

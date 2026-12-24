@@ -17,7 +17,6 @@ vi.mock('./oauth-store', () => ({ migrateLegacyStore: () => 0 }))
 vi.mock('./discovery', () => ({
   discoverPluginConfigs: vi.fn(async () => []),
   discoverFromClaudeJsonAsync: vi.fn(async () => []),
-  discoverProjectConfigs: vi.fn(async () => []),
   resolveEnvVars: (value: unknown) => value,
 }))
 vi.mock('./transports/stdio', async (importOriginal) => ({

@@ -12,6 +12,7 @@ mod paste;
 pub mod profiles;
 mod proxy;
 pub mod screen;
+pub mod search;
 pub mod spawn;
 
 pub use crate::term::profiles::{ShellProfile, profile_by_id, profiles};

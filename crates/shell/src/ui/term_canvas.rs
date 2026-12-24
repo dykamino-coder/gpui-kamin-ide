@@ -14,18 +14,20 @@ use crate::term::screen::{Row, Screen, Span, Style, Underline};
 pub(crate) const FONT: &str = "JetBrains Mono";
 pub(crate) const FONT_SIZE: f32 = 13.0;
 
-/// Сетка экрана. `selection` — цвет выделения поверх фона ячеек; `ready`
+/// Сетка экрана. `selection` и `found` — цвета выделения и совпадений поиска
+/// поверх фона ячеек; `ready`
 /// зовётся при отрисовке с границами сетки (мышь и ввод текста).
 pub(crate) fn term_canvas(
     screen: Screen,
     selection: Hsla,
+    found: Hsla,
     ready: impl FnOnce(Bounds<Pixels>, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
     canvas(
         |_, _, _| (),
         move |bounds, _, window, cx| {
             for (i, row) in screen.rows.iter().enumerate() {
-                paint_backgrounds(row, i, bounds.origin, selection, window);
+                paint_backgrounds(row, i, bounds.origin, [selection, found], window);
             }
             for (i, row) in screen.rows.iter().enumerate() {
                 paint_text(row, i, bounds.origin, window, cx);
@@ -50,7 +52,7 @@ fn paint_backgrounds(
     row: &Row,
     i: usize,
     origin: Point<Pixels>,
-    selection: Hsla,
+    [selection, found]: [Hsla; 2],
     window: &mut Window,
 ) {
     let scale = window.scale_factor();
@@ -59,6 +61,9 @@ fn paint_backgrounds(
             let area = cells(origin, i, span.col, span.col + span.cells, scale);
             window.paint_quad(fill(area, gpui::rgba(bg)));
         }
+    }
+    for (from, to) in &row.found {
+        window.paint_quad(fill(cells(origin, i, *from, *to, scale), found));
     }
     if let Some((from, to)) = row.selected {
         window.paint_quad(fill(cells(origin, i, from, to, scale), selection));
