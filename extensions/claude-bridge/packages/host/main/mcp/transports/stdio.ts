@@ -7,6 +7,7 @@ import { type McpResult, errorResult, externalToolResult } from '../tool-result'
 import { collectMcpList } from '../pagination'
 import type { McpServerState, TransportContext } from './context'
 import { awaitMcpReply, rejectPendingMcpRequests, withProgressToken } from './request-deadline'
+import { McpRpcError } from './rpc-error'
 import { stopPeer } from '../../lib/stop-peer'
 import { stdioLaunch } from './stdio-launch'
 import { stdioWorkingDirectory } from './stdio-cwd'
@@ -291,7 +292,7 @@ export async function stdioJsonRpc(
   const state = ctx.servers.get(id)
   if (!state?.process) throw new Error('stdio server not running')
   const msg = await stdioRequest(ctx, state, method, params)
-  if (msg.error) throw new Error(msg.error.message)
+  if (msg.error) throw new McpRpcError(msg.error)
   return msg.result
 }
 

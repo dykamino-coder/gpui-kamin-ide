@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
+import { loadContent } from './catalog-refresh'
 import { handleServerMessage, type MessageHandlerCtx } from './server-message-handlers'
+import { McpRpcError } from './transports/rpc-error'
 import type { McpServerState } from './transports/context'
 
 // A *_list_changed refetch: the newest answer wins, and a failure is visible.
@@ -66,5 +68,41 @@ describe('MCP catalog refresh', () => {
     await settle()
     expect(state.resources.map(resource => resource.uri)).toEqual(['file:///a'])
     expect(state.error).toMatch(/templates broke/)
+  })
+})
+
+describe('MCP lists read at the connect', () => {
+  it('shows a list that failed and keeps the others', async () => {
+    const { state, ctx, replies, settle } = setup()
+    state.capabilities = { resources: {}, prompts: {} }
+    const loaded = loadContent(ctx, 's', state)
+    replies.find(reply => reply.method === 'resources/list')!.resolve({ resources: [{ uri: 'file:///a' }] })
+    replies.find(reply => reply.method === 'resources/templates/list')!.resolve({ resourceTemplates: [] })
+    replies.find(reply => reply.method === 'prompts/list')!.reject(new Error('prompts timed out'))
+    await loaded
+    await settle()
+    expect(state.resources).toHaveLength(1)
+    expect(state.error).toMatch(/prompts: prompts timed out/)
+  })
+
+  it('takes an unknown list for an empty one', async () => {
+    const { state, ctx, replies } = setup()
+    state.capabilities = { resources: {} }
+    const loaded = loadContent(ctx, 's', state)
+    replies.find(reply => reply.method === 'resources/list')!.resolve({ resources: [{ uri: 'file:///a' }] })
+    replies.find(reply => reply.method === 'resources/templates/list')!.reject(new McpRpcError({ code: -32601, message: 'no such thing' }))
+    await loaded
+    expect(state.resources).toHaveLength(1)
+    expect(state.error).toBeUndefined()
+  })
+
+  it('a connector switched off during the read gets neither the list nor an error', async () => {
+    const { state, ctx, replies } = setup()
+    state.capabilities = { prompts: {} }
+    const loaded = loadContent(ctx, 's', state)
+    state.status = 'disconnected'
+    replies[0].reject(new Error('Server disconnected'))
+    await loaded
+    expect(state.error).toBeUndefined()
   })
 })

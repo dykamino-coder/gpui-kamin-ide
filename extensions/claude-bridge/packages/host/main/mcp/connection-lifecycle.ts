@@ -1,7 +1,5 @@
-// Disconnect logic + transport-agnostic JSON-RPC dispatcher — extracted from
-// `manager.ts` (Sprint 2 / Stage C, C3). Pure functions over the per-server
-// state struct; the manager class delegates here so connection teardown
-// stays isolated from lifecycle / OAuth / message-routing concerns.
+// Ending a connection, and sending one JSON-RPC request over whichever transport
+// the server uses.
 
 import type { McpServerState, TransportContext } from './transports/context'
 import { wsJsonRpc } from './transports/ws'
@@ -12,6 +10,7 @@ import { rejectPendingMcpRequests } from './transports/request-deadline'
 import { stopPeer } from '../lib/stop-peer'
 import { endHttpSession } from './transports/http-session'
 import { isStateless } from './transports/stateless'
+import { McpRpcError } from './transports/rpc-error'
 
 /** Tear down a server's transport + clear all in-flight state. Idempotent —
  *  safe to call when the server is already disconnected (state mutation is
@@ -66,7 +65,7 @@ export async function dispatchRpcRequest(
   if (state.config.type === 'sse') return sseJsonRpcRequest(ctx, id, body)
   if (state.config.type === 'http') {
     const res = await httpJsonRpcAuth(ctx, id, body)
-    if (res.error) throw new Error(res.error.message)
+    if (res.error) throw new McpRpcError(res.error)
     return res.result
   }
   throw new Error('Unsupported MCP transport')
