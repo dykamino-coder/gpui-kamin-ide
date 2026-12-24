@@ -22,7 +22,6 @@ import { buildSwitchEntry, readSingleEngineSwitches, type SwitchMarkerEntry } fr
 import type { SessionConfig } from '../types/pty'
 import {
   hasTurns,
-  isTurnEntry,
   heldBy,
   lastNativeSegment,
   nativeSerialized,
