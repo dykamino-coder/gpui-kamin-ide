@@ -48,30 +48,22 @@
   .replayBarFill { transition: none; }
 }
 
-/* Virtual-scroll via browser content-visibility:
-   off-screen entries skip layout+paint but remain in DOM for Ctrl+F/a11y.
-   contain-intrinsic-size reserves an estimated height so scrollbar stays stable. */
+/* A row far from the view skips layout and paint but stays in the DOM for
+   Ctrl+F and a11y; its height is a guess until useNearRows marks it near. */
 .entryWrapper {
   content-visibility: auto;
   contain-intrinsic-size: auto 80px;
 }
 
-/* The actively-streaming assistant entry MUST keep painting as its text grows.
-   With content-visibility:auto the browser skips paint for an entry it deems
-   off-screen, so a live turn's word-by-word deltas update the DOM but never
-   repaint — the whole answer then appears at once only when a structural change
-   (the canonical JSONL entry) forces layout. Opting the live entry out of
-   content-visibility makes streaming actually animate. Negligible cost: it's a
-   single entry, and the flag is dropped the moment the turn finalizes. */
-.liveEntry {
-  content-visibility: visible;
-  contain-intrinsic-size: auto;
-}
-
-/* The inner card (.jsonl-entry, legacy-global.css) has its OWN
-   content-visibility:auto — the wrapper exemption above isn't enough, so the
-   live turn's growing card could still clamp to its 80px placeholder and skip
-   painting mid-stream. Lift both layers for the in-flight turn. */
+/* A near row has its real height before it is seen, so nothing moves under the
+   reader. The live turn is always laid out: with content-visibility:auto the
+   browser skips paint for an entry it deems off-screen, so word-by-word deltas
+   would update the DOM but not repaint until the canonical entry forces layout.
+   The inner card (.jsonl-entry, jsonl.css) has its own content-visibility, so
+   both layers are lifted. */
+.entryWrapper[data-near],
+.entryWrapper[data-near] :global(.jsonl-entry),
+.liveEntry,
 .liveEntry :global(.jsonl-entry) {
   content-visibility: visible;
   contain-intrinsic-size: auto;
@@ -85,19 +77,4 @@
   flex: 1;
   gap: 12px;
   color: var(--text-disabled);
-}
-
-/* The virtual window is bounded. Use measured boxes while paging so the
-   intrinsic placeholder of a newly mounted row cannot move the reader. */
-.reading .entryWrapper,
-.reading .entryWrapper :global(.jsonl-entry) {
-  content-visibility: visible;
-  contain-intrinsic-size: auto;
-}
-
-/* Keep the anchor boxes measurable. Only defer the markdown inside old
-   replies, and reuse its last measured height when scrolling back. */
-.reading .entryWrapper:not(.liveEntry) :global(.block-text) {
-  content-visibility: auto;
-  contain-intrinsic-size: auto 100px;
 }

@@ -5,7 +5,7 @@ import { noteChatWindow } from './chat-window-diag'
 import type { RenderModel } from './derived-cache'
 import type { useHistoryProjection } from './history-projection'
 import type { useHistoryWindow } from './history-window'
-import { prepareChatWindow, type ChatRowCache } from './prepare-chat-window'
+import { type ChatRowCache, prepareChatWindow } from './prepare-chat-window'
 import { rowKey } from './scroll-anchor'
 import { isTurnSteps, type TurnStepsEntry } from './turn-steps'
 import styles from './JsonlViewer.module.css'
@@ -79,6 +79,7 @@ export function chatRows(opts: {
   // Group consecutive assistant-like entries into a single container
   // — a real DOM wrapper that owns the bg + shadow, so the run reads
   // as one fused card instead of N siblings juggling merge classes.
+  const runKey = opts.cache.runs.next()
   let hasActivity = false
   let runStart = -1
   for (let i = 0; i <= prepared.length; i++) {
@@ -91,7 +92,7 @@ export function chatRows(opts: {
       const run = prepared.slice(runStart, i)
       out.push(
         <div
-          key={`asst-run-${run[0]?.entry.message?.id ?? run[0]?.entry.uuid ?? (run[0]?.entry as { _ord?: number })?._ord ?? `i${runStart}`}`}
+          key={runKey(run.map((rp, ri) => String(rp.entry.message?.id ?? rp.entry.uuid ?? (rp.entry as { _ord?: number })._ord ?? `i${runStart + ri}`)))}
           class="asst-merge-container"
         >
           {run.map((rp, ri) => {
