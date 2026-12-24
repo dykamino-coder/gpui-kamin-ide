@@ -44,6 +44,7 @@ import {
 } from './cli-submission-state'
 export type { PrepareSubmission, CarriedSubmission } from './cli-submission-state'
 import { submissionDeadline, UNMATCHED_MS, PROMPT_NOTICE_MS, STUCK_TURN_MS } from './submission-deadline'
+import { LINK_NOTICE_MS } from './submission-deadline'
 export const RETURNED_BY_ESCAPE = 'Returned to your input: Escape stopped the turn before this message was sent.'
 
 export class CliSubmissions {
@@ -615,22 +616,19 @@ export class CliSubmissions {
     }
     if (this.mod.holdsWhileBusy) {
       if (!this.mod.healthy()) {
-        item.transportWaitSince ??= Date.now()
-        if (Date.now() - item.transportWaitSince >= 30_000)
+        const silent = Date.now() - (item.transportWaitSince ??= Date.now())
+        if (silent >= 30_000)
           this.refuse(
             item,
             'Not sent: the CLI delivery connection did not become ready. Try again after it reconnects.',
           )
-        else wait('Waiting for the CLI delivery connection to become ready.')
+        else if (silent >= LINK_NOTICE_MS) wait('Waiting for the CLI delivery connection to become ready.')
         return
       }
       item.transportWaitSince = undefined
     }
     const input = getSessionInputSnapshot(this.session)
-    if (input.activeKind === 'preparation') {
-      wait('Waiting for the CLI to finish starting up.')
-      return
-    }
+    if (input.activeKind === 'preparation') return wait('Waiting for the CLI to finish starting up.')
     if (sessionInputPanelOpen(this.session) || this.session.pendingElicitations?.size) {
       wait('The native console picker owns input; close it before sending.')
       return

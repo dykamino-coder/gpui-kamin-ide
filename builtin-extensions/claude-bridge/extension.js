@@ -55504,6 +55504,20 @@ var JsonlBatcher = class {
   }
 };
 
+// ../packages/client/host/tab-activity.ts
+var TabActivity = class extends SessionActivity {
+  process;
+  link;
+  read(frame) {
+    if (this.link && this.process !== frame.sessionId) this.link = null;
+    this.process = frame.sessionId;
+    if (frame.cliLink === null) this.link = null;
+    else if (frame.cliLink) this.link = { state: frame.cliLink.state, since: Date.now() - frame.cliLink.silentMs };
+    const update = super.read(frame);
+    return this.link === void 0 ? update : { ...update, cliLink: this.link };
+  }
+};
+
 // ../packages/client/host/info-frames.ts
 init_page_events();
 function infoFrame(msg, ctx) {
@@ -55613,7 +55627,7 @@ function infoFrame(msg, ctx) {
       emitPageEvent(ctx.window.webContents, "session:submission", ctx.tabId, msg);
       break;
     case "session:activity": {
-      const activity = (ctx.activity ??= new SessionActivity()).read(msg);
+      const activity = (ctx.activity ??= new TabActivity()).read(msg);
       emitPageEvent(ctx.window.webContents, "session:activity", ctx.tabId, activity);
       if (activity.hibernation || typeof msg.isWorking !== "boolean") break;
       ctx.trackActivityForIdle(activity.rawTitle, msg.isWorking, activity.hookDriven);
@@ -58452,7 +58466,7 @@ var SessionTab = class {
     request: (conversationId) => this.sendRaw({ type: "session:delete-data", conversationId })
   });
   idleTracker;
-  activity = new SessionActivity();
+  activity = new TabActivity();
   hibernating = false;
   turn = new OpenTurn();
   permissionManager;
