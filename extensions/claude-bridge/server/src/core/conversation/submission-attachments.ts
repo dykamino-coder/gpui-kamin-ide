@@ -24,6 +24,12 @@ export function rememberAttachments(engine: string, nativeId: string, text: stri
   }
 }
 
+/** The conversations are deleted; the files themselves go with their session directory. */
+export function forgetAttachments(engines: Iterable<string>, ids: ReadonlySet<string>): void {
+  for (const engine of engines)
+    for (const id of ids) fs.rmSync(directory(`${engine}\0${id}`), { recursive: true, force: true })
+}
+
 /** One history batch. Most sessions never uploaded a file. Remember missing
  * directories only for this batch, never cache permission to read a path. */
 export function attachmentLookup() {

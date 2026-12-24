@@ -24,6 +24,7 @@ import { forgetDigest } from '../engine/transcript-digest'
 import { slugDirOf } from '../conversation/native-paths'
 import { purgePromptHistory, removeNativeTraces } from './conversation-traces'
 import { layoutOf, removeSessionDirectory } from './conversation-removal'
+import { forgetAttachments } from '../conversation/submission-attachments'
 import { forgetModelSwitchNotes } from './model-switch-note'
 import { ConversationDeletionError } from './deletion-error'
 import { lifecycleLog, type DestroyReason } from '../logging/lifecycle'
@@ -1695,6 +1696,10 @@ export async function deleteSessionByConversationId(
     for (const id of ids) forgetModelSelection(id)
     for (const id of ids) forgetEffortSelection(id)
     forgetModelSwitchNotes(ids)
+    forgetAttachments(
+      engineDrivers().map(({ id }) => id),
+      ids,
+    )
     for (const driver of engineDrivers()) driver.forgetConversation?.(tokenId, conversationId)
     // Segments, unified log and, last of them, the manifest.
     if (layout) deleteConversationFiles(target.settingsDir, (dir) => owned(dir) && isPlainDirectory(path.resolve(dir)))
