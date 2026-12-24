@@ -48,7 +48,7 @@ it('offers the first read of a file and later appends to onEntries, even with no
   expect(seen).toContain('second-prompt')
 })
 
-// INC-2026-0043: with no client the first batch waits for one, and the queue
+// With no client the first batch waits for one, and the queue
 // needs the row of each message to send the next.
 it('reads on for a waiting queue while no client takes the first batch', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'jsonl-ahead-'))
