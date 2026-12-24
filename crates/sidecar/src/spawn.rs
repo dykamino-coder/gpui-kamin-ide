@@ -94,10 +94,6 @@ pub fn run_once(
     command
         .env("KAMIN_HOST_TRANSPORT", "stdio")
         .env("KAMIN_APP_VERSION", config.app_version)
-        // Индекс-walker гигантского воркспейса сатурирует дефолтные 4 потока
-        // libuv → fs-RPC (listDir/exists) голодают МИНУТАМИ (Q5-смежное,
-        // диагностировано 2026-07-24). Расширение пула — митигация.
-        .env("UV_THREADPOOL_SIZE", "16")
         .arg(format!("--data-dir={}", config.data_dir.display()))
         .arg(format!("--cache-dir={}", config.cache_dir.display()))
         .stdin(Stdio::piped())

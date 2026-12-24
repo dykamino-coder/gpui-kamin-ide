@@ -69,7 +69,6 @@
   "[\"src/core/stats/database/write-lock.ts\",\"exports\",\"configureStatsWriteQueue\"]",
   "[\"src/core/stats/database/write-lock.ts\",\"exports\",\"droppedStatsWrites\"]",
   "[\"src/core/stats/jsonl-sweeper.ts\",\"exports\",\"sweepOneByPath\"]",
-  "[\"src/core/telemetry/store.ts\",\"exports\",\"clearOtelData\"]",
   "[\"src/shared/agent-events.ts\",\"types\",\"AgentEventKind\"]",
   "[\"src/shared/bounded-file.ts\",\"files\"]",
   "[\"src/shared/commands.ts\",\"exports\",\"shellStatus\"]",

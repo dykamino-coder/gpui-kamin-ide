@@ -585,7 +585,7 @@
   },
   "src/core/pty/session-hibernation.test.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 9
+      "count": 8
     }
   },
   "src/core/pty/session-history-preview.test.ts": {
@@ -886,9 +886,6 @@
     }
   },
   "src/index.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 4
-    },
     "no-empty": {
       "count": 3
     }
