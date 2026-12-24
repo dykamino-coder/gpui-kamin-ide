@@ -21,7 +21,6 @@ import {
 } from './fixtures.test-support'
 import { readerStats } from './line-reader'
 import { NOT_FOUND, type CallerContext } from './scope'
-import { compileSearch } from './search'
 import { PROJECT_SESSION_TOOLS, runProjectSessionTool, type AccessRecord, type ProjectSessionToolName } from './tools'
 
 const TOKEN = '6f1c2d7e-0000-4000-8000-000000000001'
@@ -380,15 +379,15 @@ describe('project_session_search', () => {
     expect(second.body).toContain('ЖУК')
   })
 
-  it('finds literal hits past the regex limit and reports incomplete scans', async () => {
+  it('finds literal and regex hits deep in an entry and reports incomplete scans', async () => {
     const ctx = ctxFor(l, TOKEN, CWD)
     const { file } = addConversation(l, TOKEN, CWD, A, [user('x'.repeat(2 * 1024 * 1024) + 'Профиль роли', at(0))])
     const args = { query: 'профиль роли', session_ids: [A] }
     const literal = await call(ctx, 'project_session_search', args)
     expect(literal.body).toContain('Профиль роли')
-    expect(literal.page).toMatchObject({ done: true, results: 1, truncated_entries: 0, oversized_rows: 0 })
+    expect(literal.page).toMatchObject({ done: true, results: 1, oversized_rows: 0 })
     const regex = await call(ctx, 'project_session_search', { ...args, regex: true })
-    expect(regex.page).toMatchObject({ results: 0, truncated_entries: 1 })
+    expect(regex.page).toMatchObject({ done: true, results: 1 })
     fs.appendFileSync(file, 'x'.repeat(16 * 1024 * 1024 + 1) + '\n')
     const partial = await call(ctx, 'project_session_search', { ...args, query: 'отсутствует' })
     expect(partial.page).toMatchObject({ results: 0, oversized_rows: 1 })
@@ -430,7 +429,7 @@ describe('project_session_search', () => {
     expect(seen).toBeGreaterThan(3)
   })
 
-  it('searches subagents on request and refuses risky regexes', async () => {
+  it('searches subagents on request', async () => {
     const { slugDir } = addConversation(l, TOKEN, CWD, A, [user('lead', at(0))])
     fs.mkdirSync(path.join(slugDir, A, 'subagents'), { recursive: true })
     fs.writeFileSync(
@@ -442,11 +441,26 @@ describe('project_session_search', () => {
     expect((await call(ctx, 'project_session_search', { query: 'needle', include_subagents: true })).body).toContain(
       `${A} agent=x1 #0`,
     )
-    for (const q of ['(a+)+$', '(a|aa)*b', '(\\w+\\s?)*$', '(a)\\1', 'x'.repeat(300)]) {
-      expect(() => compileSearch(q, true, false)).toThrow()
+  })
+
+  it('stops a backtracking regex at its deadline without holding up the server', async () => {
+    addConversation(l, TOKEN, CWD, A, [user('needle ' + 'a b c '.repeat(100_000), at(0))])
+    const ctx = ctxFor(l, TOKEN, CWD)
+    let longest = 0
+    let last = performance.now()
+    const beat = setInterval(() => {
+      longest = Math.max(longest, performance.now() - last)
+      last = performance.now()
+    }, 5)
+    const slow = await call(ctx, 'project_session_search', { query: '.*error.*timeout', regex: true })
+    clearInterval(beat)
+    expect(slow.isError).toBe(true)
+    expect(slow.body).toContain(`${A} #0`)
+    expect(longest).toBeLessThan(1000)
+    for (const query of ['(n(e+))+dle', '(e)\\1']) {
+      expect((await call(ctx, 'project_session_search', { query, regex: true })).page.results).toBe(1)
     }
-    expect(() => compileSearch('foo(bar)?baz[+*]+', true, false)).not.toThrow()
-    expect((await call(ctx, 'project_session_search', { query: '(a+)+', regex: true })).isError).toBe(true)
+    expect((await call(ctx, 'project_session_search', { query: '(', regex: true })).isError).toBe(true)
   })
 })
 
@@ -640,8 +654,6 @@ describe('bounded memory', () => {
     const targeted = await call(ctx, 'project_session_search', { session_ids: [A], query: 'very end' })
     expect(targeted.page).toMatchObject({ results: 1, done: true, next_cursor: null })
     expect(targeted.body).toContain('#40000')
-    const regex = await call(ctx, 'project_session_search', { session_ids: [A], query: 'very end', regex: true })
-    expect(regex.page.next_cursor).toBeTruthy()
     let search = await call(ctx, 'project_session_search', { query: 'very end' })
     expect(search.page.next_cursor).toBeTruthy()
     const cursors = new Set<string>()

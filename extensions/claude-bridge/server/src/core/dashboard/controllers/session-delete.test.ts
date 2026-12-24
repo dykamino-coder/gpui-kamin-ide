@@ -151,3 +151,11 @@ it('after conversation.delete only the statistics row is left to remove', async 
   expect(await remove(id)).toMatchObject({ status: 200, body: { ok: true, softDeleted: true, fileRemoved: false } })
   expect(await listed(id)).toBe(false)
 })
+
+it('answers 404 for a chat the server does not know, and creates nothing', async () => {
+  const answer = { status: 404, body: { error: 'There is no such chat on the server.', code: 'not-found' } }
+  expect(await remove(idOf(99))).toEqual(answer)
+  const unlist = await app.request(`/api/dashboard/sessions/${idOf(99)}`, { method: 'DELETE' })
+  expect({ status: unlist.status, body: await unlist.json() }).toEqual(answer)
+  expect(await listed(idOf(99))).toBe(false)
+})

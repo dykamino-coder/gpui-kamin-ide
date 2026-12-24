@@ -32,12 +32,24 @@ impl ChildrenMark {
     }
 }
 
+#[derive(Default)]
+struct StyleRevision(std::cell::Cell<u32>);
+
+/// A count of changes is not a value of the list: equal trees print equally.
+impl std::fmt::Debug for StyleRevision {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("StyleRevision")
+    }
+}
+
 #[derive(Debug, Default)]
 struct Snapshot {
     nodes: Vec<Node>,
     intrinsic: super::intrinsic::IntrinsicCache,
     box_summary: std::cell::Cell<Option<BoxTreeSummary>>,
     positioned: std::cell::Cell<PositionedFacts>,
+    /// Changes of computed styles below the list (`style_revision`).
+    styles: StyleRevision,
 }
 
 impl Clone for Snapshot {
@@ -47,6 +59,7 @@ impl Clone for Snapshot {
             intrinsic: Default::default(),
             box_summary: Default::default(),
             positioned: Default::default(),
+            styles: Default::default(),
         }
     }
 }
@@ -62,6 +75,13 @@ impl Children {
         self.0.intrinsic.dirty();
         self.0.box_summary.set(None);
         self.0.positioned.take();
+        self.0.styles.0.set(self.style_revision().wrapping_add(1));
+    }
+
+    /// Differs after a change of a computed style anywhere below: a new viewport
+    /// width changes styles in place, without a new snapshot.
+    pub fn style_revision(&self) -> u32 {
+        self.0.styles.0.get()
     }
 
     /// Ready facts of the list without walking the nodes or a separate tree index.
@@ -121,6 +141,7 @@ impl From<Vec<Node>> for Children {
             intrinsic: Default::default(),
             box_summary: Default::default(),
             positioned: Default::default(),
+            styles: Default::default(),
         }))
     }
 }

@@ -130,8 +130,6 @@ export async function handleSessionCreate(ctx: SocketContext, msg: SocketMessage
       })
       ctx.publishAttachedState(session, true)
       void sendAgentPreferences(ctx.ws, resolved.tokenId)
-      // Send initial tree to this client
-      ctx.broadcastTree(resolved.tokenId)
 
       debugLog('Session WS authenticated', {
         sessionId: session.id,

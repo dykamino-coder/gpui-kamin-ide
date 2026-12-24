@@ -187,11 +187,6 @@
       "count": 2
     }
   },
-  "src/core/native-format-map/model.ts": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 2
-    }
-  },
   "src/core/network/check.test.ts": {
     "@typescript-eslint/no-unused-vars": {
       "count": 2
@@ -585,7 +580,7 @@
   },
   "src/core/pty/session-hibernation.test.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 9
+      "count": 8
     }
   },
   "src/core/pty/session-history-preview.test.ts": {
@@ -701,7 +696,7 @@
   },
   "src/core/pty/session-ws.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 5
+      "count": 3
     },
     "@typescript-eslint/no-unused-vars": {
       "count": 1
@@ -886,9 +881,6 @@
     }
   },
   "src/index.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 4
-    },
     "no-empty": {
       "count": 3
     }

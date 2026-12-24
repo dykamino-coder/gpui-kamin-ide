@@ -22,8 +22,8 @@ import {
   prepareSegmentDelivery,
   serialized,
   syncNative,
-  wholeTurns,
 } from '../conversation/continuation'
+import { wholeTurns } from '../conversation/whole-turns'
 import { UnifiedLog } from '../conversation/unified-log'
 import { MediaUnavailable } from '../conversation/media'
 import { legacyContextReceipts } from '../conversation/legacy-context'

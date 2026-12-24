@@ -57,6 +57,21 @@ describe('recorded interruptions do not count as work', () => {
       .reduce((sum, b) => sum + b.ms!, 0)).toBe(3_609_000)
   })
 
+  it('leaves out a wait whose answer a service record keeps apart from its call', () => {
+    // Claude Code 2.1.354 writes the decision of the permission hook between them.
+    const decision = { type: 'attachment', uuid: 'decision', timestamp: at(2), attachment: { type: 'hook_permission_decision' } } as unknown as JsonlEntryData
+    const permission = { ...result('first', 306), mcpMeta: { _meta: { 'bridge/userWaitMs': 304_000 } } }
+    expect(times([text('prompt', 0, 'Work', 'user'), call('first', 1), decision, permission, text('answer', 308, 'Done')]).map(b => b.ms)).toEqual([3000])
+  })
+
+  it('goes on after a question whose answer is kept apart from it', () => {
+    const ask = call('ask', 1)
+    ask.message!.content = [{ type: 'tool_use', id: 'ask', name: 'AskUserQuestion', input: {} }]
+    const note = { type: 'attachment', uuid: 'note', timestamp: at(2), attachment: { type: 'hook_permission_decision' } } as unknown as JsonlEntryData
+    const rows = [text('prompt', 0, 'Work', 'user'), ask, note, result('ask', 3001), call('next', 3002)]
+    expect(times(rows, true).at(-1)).toEqual({ running: true, ms: 999_000 })
+  })
+
   it('subtracts overlapping permission waits and stopped time only once', () => {
     const permission = { ...result('first', 7), mcpMeta: { _meta: { 'bridge/userWaitMs': 6000 } } }
     const stop: JsonlEntryData = { type: 'system', uuid: 'stop', interruptedByUser: true,

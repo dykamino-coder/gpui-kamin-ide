@@ -1,6 +1,5 @@
 // ============================================================================
 // Stats Tracker — minimal stub for PTY mode
-// Full telemetry will come from OTel in a later phase.
 // ============================================================================
 
 import type { Stats } from '../types/core'

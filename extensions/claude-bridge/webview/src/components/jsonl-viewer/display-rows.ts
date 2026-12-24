@@ -12,6 +12,7 @@ export interface DisplayRows {
   working: boolean
   showSystemLines: boolean
   seen: TurnBoundaryContext['seen']
+  cards: TurnBoundaryContext['cards']
   rows: JsonlEntryData[]
   folds: Map<string, TurnStepsEntry>
   streams: [source: number, target: number][]
@@ -50,9 +51,9 @@ export function displayRows(
   options: TurnBoundaryContext & { showSystemLines?: boolean },
   previous?: DisplayRows,
 ): DisplayRows {
-  const { seen, known, showSystemLines = false } = options
+  const { seen, known, cards, showSystemLines = false } = options
   if (previous && previous.model === model && previous.receipts === receipts &&
-      previous.working === working && previous.showSystemLines === showSystemLines && previous.seen === seen &&
+      previous.working === working && previous.showSystemLines === showSystemLines && previous.seen === seen && previous.cards === cards &&
       previous.foldedStreams.every(([i, row]) => model.visibleMerged[i] === row) &&
       previous.streams.every(([i]) => !hasStreamSteps(model.visibleMerged[i]!))) {
     for (const [source, target] of previous.streams) previous.rows[target] = model.visibleMerged[source]!
@@ -63,11 +64,11 @@ export function displayRows(
   // Service records live inside step folds. Never discard them before the
   // fold, otherwise expanding it cannot show the complete ordered history.
   const { rows, folds } = foldTurnSteps(separateThinkingRows(visible), {
-    working, showSystemLines, toolResults: model.toolResults, previous: previous?.folds, known, pauses: model.workPauses,
+    working, showSystemLines, toolResults: model.toolResults, previous: previous?.folds, known, pauses: model.workPauses, cards,
   })
   const receiptVersion = receipts?.map(item => `${item.id}:${item.state}:${item.uuid ?? ''}`).join(',') ?? ''
   return {
-    model, receipts, working, showSystemLines, seen, rows, folds,
+    model, receipts, working, showSystemLines, seen, cards, rows, folds,
     ...streamPositions(model.visibleMerged, rows),
     hasPending: pending.length > 0, ver: `${model.ver}:${Number(showSystemLines)}:${receiptVersion}`,
   }

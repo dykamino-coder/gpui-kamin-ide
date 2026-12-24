@@ -8,6 +8,7 @@ import { tabPromptReady } from '../../signals/connection'
 import { sidebarMode, activeCustomizePanel } from '../../signals/ui'
 import { clearStreamRetry } from '../../signals/stream-retry'
 import { forgetTabQuestions } from '../../signals/widgets'
+import { forgetCardWaits } from '../../signals/card-waits'
 import { clearAgentTabState } from '../../signals/agents'
 import { terminalSnapshots } from '../../signals/terminal-snapshots'
 import { dropColdOutput } from '../../signals/terminal-cold'
@@ -73,6 +74,7 @@ export function listenToTabs({ bridge }: ListenerPage, { cancelPrompt, forgetAct
     // Closing the tab cancels its questions (the host drops their pending
     // answers); nothing else is touched (аудит #70 C11).
     forgetTabQuestions(tabId)
+    forgetCardWaits(tabId)
     // If a pinned tab was closed, keep the pin alive as a ghost so the chip
     // stays in the top strip and the user can click to resume the session.
     if (closedTab && pinnedTabs.value.has(tabId)) {

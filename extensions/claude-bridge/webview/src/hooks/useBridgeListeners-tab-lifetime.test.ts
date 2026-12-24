@@ -12,13 +12,14 @@ import { pickedEffortByTab } from '../components/dropdown/effort-state'
 import { boundTabId } from '../signals/session-binding'
 import { failTabLoad, STALLED_REASON, tabLoadFailures } from '../signals/tab-load'
 import { tabAgentTrees, tabJsonlLive } from '../signals/agents'
-import { mcpLoading, tabPromptReady, lastSendAt, tabPromptVisible } from '../signals/connection'
+import { mcpLoading, tabPromptReady, lastSendAt } from '../signals/connection'
 import { tabActivity, tabHibernation, tabWaiting } from '../signals/ui'
 import { segmentIndexByTab } from '../signals/all-segments'
 import { activeSegmentTsByTab } from '../signals/compact-segments'
 import { usageByTab } from '../signals/session-usage'
 import { enqueueLocal, localQueue, consumedRowCount, reconcileQueueWithEntries } from '../signals/queue'
 import { tabScrollMemory } from '../signals/scroll-memory'
+import { keptRefusals, noteKept } from '../signals/kept-refusals'
 import { isAgentReplayStaging } from '../signals/agent-replay'
 import type { KaminBridgeApi, TabInfo } from '@kamin/bridge-contracts/types'
 
@@ -112,6 +113,18 @@ it('a closed tab leaves no paging generation, refill mark or scroll position beh
   expect(tabScrollMemory.has('gone')).toBe(false)
 })
 
+it('a closed tab takes its kept refusals with it and leaves those of the others', () => {
+  const emit = listen()
+  for (const id of ['gone', 'other']) {
+    emit('onTabCreated', tab(id))
+    noteKept(id, { id: 'm1', bytes: 10, warning: 'too large' })
+  }
+  emit('onTabClosed', 'gone')
+  expect([...keptRefusals.peek().keys()]).toEqual(['other'])
+  emit('onTabClosed', 'other')
+  expect(keptRefusals.peek().size).toBe(0)
+})
+
 it.each(['close', 'snapshot'])('releases only the removed tab on %s, including host-owned queue entries', mode => {
   const emit = listen()
   for (const id of ['gone', 'kept']) {
@@ -126,12 +139,11 @@ it.each(['close', 'snapshot'])('releases only the removed tab on %s, including h
     emit('onBoundaries', id, { boundaries: [], counts: [1] })
     activeSegmentTsByTab.value.set(id, 'previous')
     lastSendAt.value.set(id, Date.now())
-    tabPromptVisible.value.set(id, true)
     failTabLoad(id, STALLED_REASON)
     markOpen(id, 'mounted')
     emit('onSessionRestarted', id, { engineSwitch: { prepareMs: 3, startMs: 40 } })
   }
-  const stores = { tabLoadFailures, localQueue, tabActivity, tabWaiting, tabPromptReady, tabPromptVisible, lastSendAt,
+  const stores = { tabLoadFailures, localQueue, tabActivity, tabWaiting, tabPromptReady, lastSendAt,
     tabHibernation, usageByTab, segmentIndexByTab, activeSegmentTsByTab }
   const retained = (id: string) => Object.keys(stores).filter(key => stores[key as keyof typeof stores].peek().has(id))
   expect(consumedRowCount('gone')).toBe(1)

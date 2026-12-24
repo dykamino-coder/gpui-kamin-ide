@@ -2,7 +2,7 @@
 //
 // Level 1, `stats_rollup`: one row per (session, UTC 15-minute bucket, model,
 // engine, long-prompt flag) with the additive counters every dashboard metric
-// is built from, plus the session's owner `u` (NULL without a session_tokens row)
+// is built from, plus the usage's owner `u` (usage-owner.ts; NULL: nobody's)
 // and `live`: a deleted chat leaves lists, counts and context, never the spend.
 // 15 minutes is the coarsest UTC grain that maps onto every real time-zone offset.
 //
@@ -32,6 +32,7 @@
 
 import type { DuckDBConnection } from '@duckdb/node-api'
 import { accountingEventsSelect, type IndexedFilter } from './accounting-schema'
+import { usageOwner } from './usage-owner'
 import { OPENAI_LONG_CONTEXT_TOKENS } from '@kamin/bridge-contracts/openai-pricing'
 import { type BuildBatch, BUILD_CHUNKS, planRollupBuild, readProgress, saveBuildProgress } from './rollup-build'
 import { rollupTransaction } from './rollup-transaction'
@@ -53,7 +54,7 @@ import { registeredTimers } from '../../utils/registered-timers'
 const { clearTimeout, setTimeout } = registeredTimers('core.stats.database.rollup')
 export { markProxyDirtySql, markRowsDirtySql } from './rollup-window'
 /** Bump to rebuild the rollup when its definition changes. */
-export const ROLLUP_VERSION = '7'
+export const ROLLUP_VERSION = '8'
 /** Sessions per drain transaction (one write turn; ~5 s for 256 sessions on a 10 GB
  *  database, well under the write-lock head timeout; smaller batches cost more in total). */
 const DRAIN_BATCH = 256
@@ -61,7 +62,6 @@ const DRAIN_BATCH = 256
 const RAW_GROUP = DRAIN_BATCH
 /** g value for "no earlier active hour within a day's reach" (> any day length). */
 export const NO_RECENT_HOUR = 26
-let engineColumn = false
 let built = false
 let revision = 0
 const bootNonce = Date.now().toString(36)
@@ -104,21 +104,20 @@ const topLevelAssistant = `e.type = 'assistant' AND COALESCE(e.is_subagent,0) = 
 /** Level-1 rows for the sessions matching `filter` (predicate on `session_id`);
  *  `indexed` for a short session list (see accountingEventsSelect). */
 export function rollupSelect(filter = 'TRUE', indexed?: IndexedFilter): string {
-  const engine = engineColumn ? `COALESCE(e.engine, 'claude')` : `'claude'`
   return `
     SELECT e.session_id, hash(e.session_id) AS sid,
       CASE WHEN st.session_id IS NULL THEN NULL ELSE COALESCE(st.user_name, '') END AS u,
-      COALESCE(st.deleted = 0, FALSE) AS live,
+      COALESCE(st.deleted = 0, FALSE) AND e.parent_session_id IS NULL AS live,
       COALESCE(e.parent_session_id, e.session_id) AS session_key,
       CAST(COALESCE(e.is_subagent, 0) AS INTEGER) AS is_subagent,
       time_bucket(INTERVAL 15 MINUTE, e.timestamp::TIMESTAMP) AS bucket,
       e.model AS model,
-      ${engine} AS engine,
+      e.engine AS engine,
       (${ctx} > 100000) AS long_prompt,
       (${ctx} > ${OPENAI_LONG_CONTEXT_TOKENS}) AS long_context,
       COUNT(*) AS events,
-      SUM(CASE WHEN e.type = 'user' THEN 1 ELSE 0 END) AS user_msgs,
-      SUM(CASE WHEN e.type = 'assistant' THEN 1 ELSE 0 END) AS assistant_msgs,
+      SUM(CASE WHEN e.type = 'user' AND COALESCE(e.is_subagent,0) = 0 THEN 1 ELSE 0 END) AS user_msgs,
+      SUM(CASE WHEN ${topLevelAssistant} THEN 1 ELSE 0 END) AS assistant_msgs,
       SUM(CASE WHEN e.type IN ('assistant', 'service') THEN COALESCE(e.input_tokens,0) ELSE 0 END) AS input_tokens,
       SUM(CASE WHEN e.type IN ('assistant', 'service') THEN COALESCE(e.output_tokens,0) ELSE 0 END) AS output_tokens,
       SUM(CASE WHEN e.type IN ('assistant', 'service') THEN COALESCE(e.cache_read_tokens,0) ELSE 0 END) AS cache_read_tokens,
@@ -129,7 +128,7 @@ export function rollupSelect(filter = 'TRUE', indexed?: IndexedFilter): string {
       arg_max(${ctx}, {'t': e.timestamp, 'u': e.uuid}) FILTER (WHERE ${topLevelAssistant}) AS last_ctx,
       MAX({'t': e.timestamp, 'u': e.uuid}) FILTER (WHERE ${topLevelAssistant}) AS last_ctx_key
     FROM (${accountingEventsSelect(filter, indexed)}) e
-    LEFT JOIN session_tokens st ON st.session_id = e.session_id
+    LEFT JOIN session_tokens st ON st.session_id = ${usageOwner('e')}
     WHERE (e.model IS NULL OR e.model != '<synthetic>')
     GROUP BY ALL`
 }
@@ -276,12 +275,6 @@ const TABLES = ['stats_rollup', 'stats_session_rollup', 'stats_session_live', ..
 
 /** Schema + version check. Runs at boot inside initSchema; cheap and idempotent. */
 export async function initRollupSchema(db: DuckDBConnection): Promise<void> {
-  const cols = (
-    await db.runAndReadAll(
-      `SELECT 1 FROM information_schema.columns WHERE table_name = 'jsonl_accounting_events' AND column_name = 'engine'`,
-    )
-  ).getRowObjects()
-  engineColumn = cols.length > 0
   const version = await setting(db, 'stats_rollup_version')
   if (version !== ROLLUP_VERSION) {
     for (const t of TABLES) await db.run(`DROP TABLE IF EXISTS ${t}`)

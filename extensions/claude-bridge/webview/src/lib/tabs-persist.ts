@@ -107,6 +107,14 @@ export function buildPersistedSnapshot(tabList: TabInfo[], pinned: Set<string>, 
   return [...liveEntries, ...ghosts]
 }
 
+/** Write a change that still waits for its moment now. */
+export async function flushTabsState(): Promise<void> {
+  if (!saveTimer) return
+  clearTimeout(saveTimer)
+  saveTimer = null
+  await saveNow()
+}
+
 export function scheduleSaveTabsState(): void {
   update({ dirty: tabsPersistState.peek().dirty + 1 })
   if (saveTimer) clearTimeout(saveTimer)
@@ -244,41 +252,6 @@ export function moveTopTab(srcId: string, dstId: string, after = false): void {
   base.splice(insertAt, 0, srcId)
   topTabsOrder.value = base
   scheduleSaveTabsState()
-}
-
-/** Reset all tab-persist signals — call when the user's auth token changes
- *  at runtime (account switch from Settings panel). The on-disk state file
- *  is tokenHash-scoped, so the next save will naturally produce a new file
- *  under the new token identity; we just need to clear in-memory first so
- *  the user doesn't see stale pins during the transition. */
-export function resetTabsStateForAccountSwitch(): void {
-  pinnedTabs.value = new Set()
-  tabOrder.value = new Map()
-  topTabsOrder.value = []
-  ghostPinnedTabs.value = []
-  tabs.value = tabs.value.map(t => ({ ...t, pinned: false }))
-  // Fire a save so the new tokenHash immediately owns an empty snapshot on disk.
-  scheduleSaveTabsState()
-}
-
-/** Wrap `bridge.setConfig` so a token change triggers the reset above.
- *  Caller passes current config getter + new config; we compare tokens and
- *  invalidate tab state only when the auth token actually changed. Whisper/
- *  layout/notification fields updating alone don't trigger a reset. */
-export async function setConfigAndHandleTokenChange(
-  bridge: { getConfig: () => Promise<any>; setConfig: (c: any) => void },
-  next: any,
-): Promise<void> {
-  let prevToken = ''
-  try {
-    const prev = await bridge.getConfig()
-    prevToken = (prev?.token || '') as string
-  } catch { /* ignore */ }
-  const nextToken = (next?.token || '') as string
-  bridge.setConfig(next)
-  if (prevToken && nextToken && prevToken !== nextToken) {
-    resetTabsStateForAccountSwitch()
-  }
 }
 
 export function togglePinTab(tabId: string): void {

@@ -99,7 +99,6 @@ export interface HandlerCtx {
   notifyAgentPreferences?: (engine: any) => void
   /** The server's registry of engines (agent:preferences `engines`). */
   noteEngines?: (engines: readonly any[]) => void
-  notifyTreeUpdate: (tree: any[]) => void
   trackActivityForIdle: (rawTitle: string | undefined, isWorking: boolean, hookDriven: boolean) => void
   /** The replay closed: end the idle tracker's settle window (C17). */
   noteReplayCompleteForIdle: () => void

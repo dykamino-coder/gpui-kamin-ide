@@ -153,7 +153,8 @@ it('prices the rows stored before estimates existed, once', async () => {
   await db.run(`UPDATE jsonl_events SET model = NULL, model_estimated = NULL WHERE uuid IN ('f2', 'g1')`)
   await rollup.markRollupSessionsDirty(db, ['past', 'agent-past'])
   await rollup.drainRollup(async () => db)
-  expect((await spendOf('past', 'codex')).unpricedTokens).toBe(1100)
+  // The chat's own row and its subagent's.
+  expect((await spendOf('past', 'codex')).unpricedTokens).toBe(2200)
 
   await db.run(`DELETE FROM settings WHERE key = 'model_estimates_v1_filled'`)
   expect(await fillPastModelsOnce(db)).toBeGreaterThanOrEqual(2)
@@ -163,7 +164,7 @@ it('prices the rows stored before estimates existed, once', async () => {
     ['f2', 'gpt-6-sol', true],
   ])
   expect(await models('agent-past')).toEqual([['g1', 'gpt-6-sol', true]])
-  expect(await spendOf('past', 'codex')).toMatchObject({ unpricedTokens: 0, estimatedModelTokens: 1100 })
+  expect(await spendOf('past', 'codex')).toMatchObject({ unpricedTokens: 0, estimatedModelTokens: 2200 })
   expect(await fillPastModelsOnce(db)).toBe(0)
 })
 

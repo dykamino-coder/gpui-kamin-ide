@@ -229,7 +229,7 @@ describe('plugin hook proxy', () => {
   })
 
   it('keeps the CLI workflow scheduler enabled for proxy plugins', () => {
-    const env = buildSessionEnv('workflow-test', 'tester')
+    const env = buildSessionEnv()
     expect(env.CLAUDE_CODE_DISABLE_WORKFLOWS).toBeUndefined()
   })
 })

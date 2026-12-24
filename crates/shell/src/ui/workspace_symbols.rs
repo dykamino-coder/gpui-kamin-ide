@@ -30,6 +30,7 @@ pub fn workspace_symbols(
     active: usize,
     light: bool,
     query_len: usize,
+    reveal: &crate::ui::row_reveal::RowReveal,
     input: &Entity<InputState>,
     viewport_w: f32,
     viewport_h: f32,
@@ -57,7 +58,7 @@ pub fn workspace_symbols(
         .py(px(m::SPACE_1))
         // .list max-height: min(50vh, 480)
         .max_h(px((0.5 * viewport_h).min(480.0)))
-        .overflow_y_scrollbar();
+        .overflow_y_scrollbar_with(&reveal.scroll);
     if results.is_empty() && query_len > 0 {
         list = list.child(
             div()
@@ -71,7 +72,7 @@ pub fn workspace_symbols(
         );
     } else {
         for (i, h) in results.iter().take(MAX_ROWS).enumerate() {
-            list = list.child(symbol_row(i, h, i == active, light, tx, p));
+            list = list.child(symbol_row(i, h, i == active, light, reveal, tx, p));
         }
     }
 

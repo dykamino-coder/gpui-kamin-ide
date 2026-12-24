@@ -41,6 +41,7 @@ export class AntigravityTranscript {
   /** Asked when a compaction step is projected: `manual` for the chat's own `/compact`. */
   compactTrigger?: () => 'manual' | 'auto'
   rewound?: () => void
+  waits?: import('./person-waits').PersonWaits
 
   constructor(
     readonly input: string,
@@ -608,8 +609,7 @@ export class AntigravityTranscript {
       }
       this.ledger.set(index, { digest, parent: this.cursor.parent })
     }
-    // Entries of a step written again after a fork get their own uuids.
-    const branch = this.cursor.branch ? `:b${this.cursor.branch}` : ''
+    const branch = this.cursor.branch ? `:b${this.cursor.branch}` : '' // written again after a fork: own uuids
     const ordinal = this.cursor.ordinal ?? 0
     if (!unfinished) this.cursor.ordinal = ordinal + 1
     const logicalKey = index !== null ? `step:${index}${branch}` : `record:${ordinal}${branch}`
@@ -617,7 +617,7 @@ export class AntigravityTranscript {
     let entryOrdinal = 0
     const write = (entry: AntigravityEntry, chain = true) => {
       this.replay?.origins.set(entry.uuid, `${logicalKey}:${entryOrdinal++}`)
-      const encoded = `${JSON.stringify(entry)}\n`
+      const encoded = `${JSON.stringify(chain && this.waits ? this.waits.onto([entry])[0] : entry)}\n`
       emit(encoded)
       this.cursor.output += Buffer.byteLength(encoded)
       if (chain) this.cursor.parent = entry.uuid

@@ -31,7 +31,6 @@ export interface LiveAttach {
   /** sessionId → bound socket, and tokenId → sockets (session-ws maps). */
   sockets: Map<string, WS>
   tokenSockets: Map<string, Set<WS>>
-  broadcastTree(tokenId: string): void
   /** Extra `session:created` fields (an engine notice of a new chat). */
   created?: Record<string, unknown>
 }
@@ -105,7 +104,6 @@ export function attachLiveSession(o: LiveAttach): void {
   }
   // Re-emit the full transcript so the fresh client rebuilds its chat state.
   live.jsonlWatcher?.replayAll?.(msg.history)
-  o.broadcastTree(o.tokenId)
 }
 
 /** What a `session:create` would start, to tell whether a previous session serves it. */

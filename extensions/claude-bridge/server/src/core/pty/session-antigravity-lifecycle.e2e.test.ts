@@ -1,3 +1,4 @@
+import { idleForAnHour } from '../../../test-support/idle-hour'
 import { withChat, storedRequests, receipt } from './session-antigravity-fixture.test-support'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -49,7 +50,6 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
 
   it('puts an idle chat to sleep and wakes it on the same agy conversation by the next message', async () => {
     const { getSession } = await import('./session-core')
-    const { sweepIdleSessions } = await import('./session-hibernation')
     await withChat({ cwd: '/work/sleep' }, async ({ client, sessionId }) => {
       client.send({ type: 'session:submitText', data: 'before sleep', submissionId: 'h-1' })
       await client.next(receipt('h-1', (f) => f.state === 'read'))
@@ -57,8 +57,12 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
       const conversation = first.cliConversationId
       expect(conversation).toEqual(expect.any(String))
       const at = client.frames.length
-      // An hour later the sweep finds the chat idle.
-      await expect.poll(() => sweepIdleSessions(Date.now() + 3_600_000), { timeout: 20_000 }).toBeGreaterThan(0)
+      // An hour later the chat is idle; what its last turn still settles only delays the sleep.
+      await expect
+        .poll(() => idleForAnHour(sessionId).then(() => first.state !== 'running' || !!first.hibernating), {
+          timeout: 20_000,
+        })
+        .toBe(true)
       await client.next((f) => f.type === 'session:activity' && f.hibernation === 'asleep', 20_000, at)
       await expect.poll(() => first.state, { timeout: 20_000 }).toBe('exited')
       client.send({ type: 'session:submitText', data: 'after sleep', submissionId: 'h-2' })

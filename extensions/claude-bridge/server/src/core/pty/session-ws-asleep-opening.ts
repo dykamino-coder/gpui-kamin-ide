@@ -61,5 +61,4 @@ export async function openAsleep(
   )
   ctx.openingAgent.begin(placement, (frame) => sendToClient(ctx.ws, frame))
   void sendAgentPreferences(ctx.ws, resolved.tokenId)
-  ctx.broadcastTree(resolved.tokenId)
 }
