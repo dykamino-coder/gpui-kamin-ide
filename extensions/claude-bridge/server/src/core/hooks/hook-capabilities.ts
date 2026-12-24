@@ -31,6 +31,7 @@ const profiles = {
     source: 'Claude Code 2.1.336 hook schema / hooks reference',
     relay: false,
     nativeAsync: true,
+    nativePrompt: true,
     input: 'native JSON stdin/HTTP body (unchanged)',
     output: 'native stdout/stderr/exit code or HTTP body',
   },
@@ -38,6 +39,7 @@ const profiles = {
     source: 'Codex 0.177.3 HookEventName; Bridge MCP tool boundary',
     relay: true,
     nativeAsync: false,
+    nativePrompt: false,
     input: 'MCP name/arguments/result→tool_name/tool_input/tool_response; Bridge session identity',
     output: 'allow/block/error; updatedInput, output replacement and context applied; ask shown on the chat card',
   },
@@ -45,6 +47,7 @@ const profiles = {
     source: 'agy 1.5.24 embedded hooks schema; antigravity-user-config relay',
     relay: true,
     nativeAsync: false,
+    nativePrompt: false,
     input: 'conversationId→session_id; toolCall.{id,name,args}→tool_use_id,tool_name,tool_input; lastUserInput→prompt',
     output: 'decision/reason; updatedInput; injectSteps; overwriteResult; terminationBehavior',
   },
@@ -112,8 +115,8 @@ function incompatibility(
   const clientRelay = clientSource || profiles[engine].relay
   if (mode === 'bridge' && !clientRelay && !['command', 'http'].includes(handler.type))
     return `${handler.type} handlers have no Bridge executor`
-  // Claude Code asks its own model: nothing of a prompt hook runs on the client.
-  const askedByCli = engine === 'claude' && handler.type === 'prompt' && PROMPT_HOOK_EVENTS.has(event)
+  // The CLI asks its own model: nothing of a prompt hook runs on the client.
+  const askedByCli = profiles[engine].nativePrompt && handler.type === 'prompt' && PROMPT_HOOK_EVENTS.has(event)
   if (clientRelay) {
     if (handler.type !== 'command' && !askedByCli)
       return `${handler.type} handlers require an unavailable native executor; use a synchronous client command`
