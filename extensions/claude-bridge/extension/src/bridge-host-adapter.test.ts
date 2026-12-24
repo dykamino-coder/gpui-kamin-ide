@@ -27,16 +27,14 @@ vi.mock('@kamin/bridge-host/main/hooks/emit-bridge-event', () => ({}))
 vi.mock('@kamin/bridge-host/main/ws/kaminide-tab', () => ({}))
 vi.mock('@kamin/bridge-host/core-ipc', () => ({}))
 vi.mock('@kamin/bridge-host/main/ipc/sync', () => ({}))
-vi.mock('@kamin/bridge-host/incident-diagnostics', () => ({}))
 
 // What only the KaminIDE adapter adds to the core: the palette commands and
 // the frames its shell gives again after a restart. The core's own routing
 // is tested beside it (packages/host/bridge-host-*.test.ts).
 import { BridgeHost } from './bridge-host'
-import { filingHostOf, routerOf } from '@kamin/bridge-host/bridge-host.test-support'
+import { filingHostOf, pageHostOf } from '@kamin/bridge-host/bridge-host.test-support'
 
-const actualRouter = (postMessage: (frame: any) => Promise<boolean>) => routerOf(BridgeHost, postMessage)
-const filingHost = (dir: string) => filingHostOf<Pick<BridgeHost, 'setReplayedTabResolver'>>(BridgeHost, dir)
+const filingHost = (dir: string) => filingHostOf<BridgeHost>(dir, BridgeHost)
 
 it('exposes the missing conversation to native callers and refuses sends before submission', () => {
   const conn = {
@@ -108,11 +106,12 @@ it.each(['previous', '', null, 0, {}, 'active', undefined])('guards direct comma
 
 describe('BR-24 actual BridgeHost.onMessage route', () => {
   it('a call replayed after a restart still runs once (a draft save must not be lost); a page notice does not', async () => {
-    const f = actualRouter(async () => true)
+    const f = pageHostOf<BridgeHost>({ Host: BridgeHost })
+    const { say } = f.attach()
     ipc.invokeHandler.mockClear()
     ipc.invokeHandler.mockResolvedValueOnce('saved')
-    await f.host.onMessage({ kind: 'invoke', id: 1, channel: 'workspace:draft:update', generation: 'before-restart', args: [{}], __kaminReplayed: true }, f.source)
-    await f.host.onMessage({ kind: 'invoke-diagnostic', id: 1, channel: 'workspace:draft:update', generation: 'before-restart', stage: 'renderer-sent', __kaminReplayed: true }, f.source)
+    await say({ kind: 'invoke', id: 1, channel: 'workspace:draft:update', generation: 'before-restart', args: [{}], __kaminReplayed: true })
+    await say({ kind: 'invoke-diagnostic', id: 1, channel: 'workspace:draft:update', generation: 'before-restart', stage: 'renderer-sent', __kaminReplayed: true })
     expect(ipc.invokeHandler).toHaveBeenCalledTimes(1)
     expect(f.records.map(record => record.stage)).not.toContain('renderer-sent')
   })
@@ -125,11 +124,11 @@ it('sends a frame replayed after a restart to the tab that shows its chat now, a
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'host-submissions-'))
   const emit = vi.spyOn(ipc, 'emit')
   try {
-    const { host } = await filingHost(dir)
+    const { host, page } = await filingHost(dir)
     host.setReplayedTabResolver((tabId) => (tabId === 'old-tab' ? 'tab-1' : tabId === 'old-closed' ? null : undefined))
-    await host.onMessage({ kind: 'send', channel: 'pty-submit-text', args: ['old-tab', 'sent before the close', 'r1'], __kaminReplayed: true }, {})
-    await host.onMessage({ kind: 'send', channel: 'pty-submit-text', args: ['old-closed', 'chat closed since', 'r2'], __kaminReplayed: true }, {})
-    await host.onMessage({ kind: 'invoke-diagnostic', id: 1, channel: 'x', generation: 'old', stage: 'renderer-sent', __kaminReplayed: true }, {})
+    await page.say({ kind: 'send', channel: 'pty-submit-text', args: ['old-tab', 'sent before the close', 'r1'], __kaminReplayed: true })
+    await page.say({ kind: 'send', channel: 'pty-submit-text', args: ['old-closed', 'chat closed since', 'r2'], __kaminReplayed: true })
+    await page.say({ kind: 'invoke-diagnostic', id: 1, channel: 'x', generation: 'old', stage: 'renderer-sent', __kaminReplayed: true })
     const sent = emit.mock.calls.filter(([channel]) => channel === 'pty-submit-text')
     expect(sent).toHaveLength(1)
     expect(sent[0]?.slice(2)).toEqual(['tab-1', 'sent before the close', 'r1'])
@@ -148,14 +147,14 @@ it('does not repeat an action from before a restart: model, effort, interrupt', 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'host-submissions-'))
   const emit = vi.spyOn(ipc, 'emit')
   try {
-    const { host } = await filingHost(dir)
+    const { host, page } = await filingHost(dir)
     host.setReplayedTabResolver((tabId) => (tabId === 'old-tab' ? 'tab-1' : undefined))
     for (const [channel, args] of [
       ['change-model', ['old-tab', 'claude-opus-5-5', 'claude']],
       ['change-effort', ['old-tab', 'low']],
       ['session:interrupt', ['old-tab', []]],
     ] as const)
-      await host.onMessage({ kind: 'send', channel, args: [...args], __kaminReplayed: true }, {})
+      await page.say({ kind: 'send', channel, args: [...args], __kaminReplayed: true })
     expect(emit.mock.calls.map(([channel]) => channel)).toEqual([])
   } finally {
     emit.mockRestore()
