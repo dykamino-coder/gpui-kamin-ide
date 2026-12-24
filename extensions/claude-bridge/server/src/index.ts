@@ -240,25 +240,8 @@ async function shutdown(): Promise<void> {
   // escalation, before its folder goes), reject pending MCP calls, stop the admin consoles
   await Promise.all([shutdownAll(), cleanupTerminal()])
 
-  // A log index that was not closed is checked in full when its chat opens next.
-  try {
-    const { LogIndex } = await import('./core/conversation/log-index')
-    LogIndex.closeAll()
-  } catch {
-    /* the next open checks them */
-  }
-
-  // The shared codex app-server (one per server) goes with its sessions.
-  try {
-    const { shutdownCodexRuntime } = await import('./core/codex/codex-runtime')
-    await shutdownCodexRuntime()
-  } catch {}
-
-  // Close the DuckDB connection pool
-  try {
-    const { closeDb } = await import('./core/stats/database/lifecycle')
-    await closeDb()
-  } catch {}
+  const { closeStores } = await import('./core/close-stores')
+  await closeStores()
 
   if (server) {
     server.close()
