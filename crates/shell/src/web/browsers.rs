@@ -227,6 +227,7 @@ fn forget_rendering(id: &str) {
     super::frames::forget_view(id);
     super::popup::forget_view(id);
     super::cursors::forget_view(id);
+    super::ime::forget_view(id);
     super::pointer::forget(id);
     super::blank_probe::forget_view(id);
 }

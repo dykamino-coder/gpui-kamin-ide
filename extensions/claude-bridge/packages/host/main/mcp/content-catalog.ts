@@ -20,9 +20,10 @@ function contentScope(config: CatalogState['config']): string {
     : toolScopePart(config.name)
 }
 
-export function exposedToolName(state: Pick<McpServerState, 'config' | 'sharedToolNames'>, raw: string): string {
+/** `shared`: the names that more than one connector of the chat's view has. */
+export function exposedToolName(state: Pick<McpServerState, 'config'>, raw: string, shared?: ReadonlySet<string>): string {
   const name = primaryToolName(state, raw)
-  if (!state.sharedToolNames?.has(name) && !/^connector_.*_[a-f0-9]{10}__/.test(name)) return name
+  if (!shared?.has(name) && !/^connector_.*_[a-f0-9]{10}__/.test(name)) return name
   const scope = contentScope(state.config).replace(/_+/g, '_').slice(0, 16)
   const key = createHash('sha256').update(state.config.name).digest('hex').slice(0, 10)
   return `connector_${scope}_${key}__${name}`

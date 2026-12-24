@@ -4,7 +4,6 @@ import type { MessageHandlerCtx } from './server-message-handlers'
 import type { McpServerState } from './transports/context'
 import { MCP_ELICITATION_TIMEOUT_MS, noteMcpActivity } from './transports/request-deadline'
 import { callerOf } from './elicitation-callers'
-import { exposedToolName } from './content-catalog'
 import { relayToTab, type RelayAnswer } from '../ws/session-socket'
 import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
 
@@ -14,8 +13,8 @@ type ElicitParams = { message?: string, requestedSchema?: unknown, mode?: unknow
 
 /** The question of a server one chat is calling goes to that chat's Bridge
  *  server (its hooks and card); undefined leaves it to this client's dialog. */
-function relayed(state: McpServerState, params: ElicitParams | undefined, signal: AbortSignal): Promise<RelayAnswer> | undefined {
-  const caller = callerOf(name => state.tools.some(raw => exposedToolName(state, raw) === name))
+function relayed(serverId: string, state: McpServerState, params: ElicitParams | undefined, signal: AbortSignal): Promise<RelayAnswer> | undefined {
+  const caller = callerOf(serverId)
   if (!caller) return undefined
   const stopper = new AbortController()
   const stop = () => stopper.abort()
@@ -68,7 +67,7 @@ export function elicit(ctx: MessageHandlerCtx, serverId: string, state: McpServe
     pending.set(id, cancel)
     signal?.addEventListener('abort', cancel, { once: true })
     noteMcpActivity(state)
-    const answer = relayed(state, msg.params, relay.signal)
+    const answer = relayed(serverId, state, msg.params, relay.signal)
     if (answer) {
       timer = setTimeout(() => settle({ action: 'cancel' }), MCP_ELICITATION_TIMEOUT_MS)
       timer.unref?.()
