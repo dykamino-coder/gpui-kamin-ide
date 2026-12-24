@@ -3,8 +3,9 @@
 // KaminIDE hosts language servers through its extension host. These tools reach
 // the live providers via the canonical `vscode.execute*Provider` commands
 // (registered host-side in src/exthost/lsp-commands.ts) and `vscode.languages
-// .getDiagnostics`. Empty results do not prove provider absence. Keep successful
-// emptiness distinct from provider failures and timeouts.
+// .getDiagnostics`. An empty result does not prove provider absence, so a
+// provider that does not serve the file says so (undefined): "found nothing",
+// "nobody to ask", failures and timeouts are different answers.
 import path from 'path'
 import * as vscode from 'vscode'
 import type { McpResult, ToolContext } from '../tool-registry'
@@ -36,19 +37,21 @@ export async function lspDiagnostics(input: Record<string, unknown>, context?: T
   // LSP uses 1..4; vscode.DiagnosticSeverity uses 0..3. Normalize only
   // plugin results so native diagnostics retain their existing labels.
   let nativeCount = 0
-  const { values: combined, errors } = await queryProviders<any>([
+  const { values: combined, errors, served } = await queryProviders<any>([
     async () => {
       const rows = vscode.languages.getDiagnostics(vscode.Uri.file(file))
       nativeCount = rows.length
-      return rows
+      // Extensions publish when they like: no rows is no word about the file.
+      return rows.length ? rows : undefined
     },
     async signal => {
       const rows = await pluginLspManager.getDiagnostics(file, context?.tabId, signal)
-      if (rows.some(row => !row || typeof row !== 'object')) throw new Error('Invalid plugin diagnostic')
+      if (rows?.some(row => !row || typeof row !== 'object')) throw new Error('Invalid plugin diagnostic')
       return rows
     },
   ], context?.signal, true)
   if (!combined.length && errors.length) return errorResult(errors.join('\n'))
+  if (!served) return errorResult(`Diagnostics are unavailable for ${file}: no enabled plugin language server reports them for this file type, and no KaminIDE extension has reported any. This does not mean the file has no errors.`)
   if (combined.length === 0) return textResult(`No diagnostics for ${file}.`)
   const sev = ['Error', 'Warning', 'Info', 'Hint']
   return rowsResult(combined, context, (d, index) => {
@@ -65,13 +68,16 @@ export async function lspDiagnostics(input: Record<string, unknown>, context?: T
 
 // Each provider has a deadline. A successful fallback can recover a failure;
 // otherwise retain every actual failure instead of inventing server absence.
+// `served`: at least one provider serves the file and answered.
 const LSP_TIMEOUT_MS = 15_000
+interface Answer<T> { values: T[]; errors: string[]; served: boolean }
 async function queryProviders<T>(
   providers: Array<(signal: AbortSignal) => Promise<T[] | undefined>>,
   signal?: AbortSignal,
   collect = false,
-): Promise<{ values: T[]; errors: string[] }> {
+): Promise<Answer<T>> {
   const errors: string[] = []
+  let served = false
   let combined: T[] = []
   for (const provider of providers) {
     const controller = new AbortController()
@@ -91,19 +97,20 @@ async function queryProviders<T>(
       signal?.addEventListener('abort', cancel, { once: true })
       const values = await Promise.race([interrupted, provider(controller.signal)])
       signal?.throwIfAborted()
+      if (values) served = true
       if (values?.length) {
-        if (!collect) return { values, errors: [] }
+        if (!collect) return { values, errors: [], served }
         combined = combined.length ? combined.concat(values) : values
       }
     } catch (error) {
-      if (signal?.aborted) return { values: [], errors: [String(signal.reason ?? 'LSP request cancelled')] }
+      if (signal?.aborted) return { values: [], served, errors: [String(signal.reason ?? 'LSP request cancelled')] }
       errors.push(error instanceof Error ? error.message : String(error))
     } finally {
       clearTimeout(timer)
       signal?.removeEventListener('abort', cancel)
     }
   }
-  return { values: combined, errors }
+  return { values: combined, errors, served }
 }
 
 // Stop before formatting the rest of a large provider response. Count JSON
@@ -131,9 +138,19 @@ function rowsResult<T>(values: T[], context: ToolContext | undefined, format: (r
   return failure ? errorResult(text + failure) : textResult(text)
 }
 
-function queryResult<T>({ values, errors }: { values: T[]; errors: string[] }, empty: string, format: (values: T[]) => McpResult): McpResult {
+function queryResult<T>({ values, errors, served }: Answer<T>, file: string, what: string, format: (values: T[]) => McpResult): McpResult {
   if (values.length) return format(values)
-  return errors.length ? errorResult(errors.join('\n')) : textResult(empty)
+  if (errors.length) return errorResult(errors.join('\n'))
+  return served ? textResult(`No ${what} found for ${file}.`)
+    : errorResult(`No language server provides ${what} for ${file}: no enabled plugin or KaminIDE extension serves this file type. Use Grep or Read instead.`)
+}
+
+/** Asks the host's own providers; undefined when none is registered for the file. */
+async function hostQuery<T>(kind: 'hover' | 'definition' | 'references', command: string, file: string, line: number, character: number, signal: AbortSignal): Promise<T[] | undefined> {
+  const uri = vscode.Uri.file(file)
+  if (await vscode.commands.executeCommand('_kaminide.hasLanguageProvider', uri, kind) === false) return undefined
+  signal.throwIfAborted()
+  return (await vscode.commands.executeCommand<T[]>(command, uri, new vscode.Position(line, character), signal)) ?? []
 }
 
 function hoverText(contents: any): string {
@@ -151,22 +168,14 @@ export async function lspHover(input: Record<string, unknown>, context?: ToolCon
   const position = positionOf(input)
   if (!position) return errorResult(INVALID_POSITION)
   const { line, character } = position
-  const uri = vscode.Uri.file(file)
-  const pos = new vscode.Position(line, character)
   const result = await queryProviders<string>([
     async signal => (await pluginLspManager.request(file, 'textDocument/hover', { position }, context?.tabId, signal))
-      .map(result => hoverText(result?.contents)).filter(value => value.trim()),
-    async signal => ((await vscode.commands.executeCommand<HoverDto[]>('vscode.executeHoverProvider', uri, pos, signal)) ?? [])
-      .map(result => hoverText(result.contents)).filter(value => value.trim()),
+      ?.map(result => hoverText(result?.contents)).filter(value => value.trim()),
+    async signal => (await hostQuery<HoverDto>('hover', 'vscode.executeHoverProvider', file, line, character, signal))
+      ?.map(result => hoverText(result.contents)).filter(value => value.trim()),
   ], context?.signal)
-  return queryResult(result, `No hover information found for ${file}.`,
+  return queryResult(result, file, 'hover information',
     values => textResult(`Hover at ${file}:${line + 1}:${character + 1}\n\n${values.join('\n\n')}`))
-}
-
-async function locations(command: string, file: string, line: number, character: number, signal: AbortSignal): Promise<LocationDto[]> {
-  const uri = vscode.Uri.file(file)
-  const pos = new vscode.Position(line, character)
-  return (await vscode.commands.executeCommand<LocationDto[]>(command, uri, pos, signal)) ?? []
 }
 
 type PluginRange = { start?: { line?: number; character?: number } }
@@ -191,7 +200,8 @@ function isLocation(item: any): item is LocationRow {
 
 // The usual single server already returned a flat list. Validate it without
 // duplicating it, and defer reading coordinates until we can send the row.
-function pluginLocations(results: any[]): LocationRow[] {
+function pluginLocations(results: any[] | undefined): LocationRow[] | undefined {
+  if (!results) return undefined
   const items = results.length === 1 && Array.isArray(results[0]) ? results[0] : results.flat()
   return items.every(isLocation) ? items : items.filter(isLocation)
 }
@@ -204,9 +214,9 @@ export async function lspDefinition(input: Record<string, unknown>, context?: To
   const { line, character } = position
   const result = await queryProviders<LocationRow>([
     async signal => pluginLocations(await pluginLspManager.request(file, 'textDocument/definition', { position }, context?.tabId, signal)),
-    signal => locations('vscode.executeDefinitionProvider', file, line, character, signal),
+    signal => hostQuery<LocationRow>('definition', 'vscode.executeDefinitionProvider', file, line, character, signal),
   ], context?.signal)
-  return queryResult(result, `No definitions found for ${file}.`, values => rowsResult(values, context, formatLocation))
+  return queryResult(result, file, 'definitions', values => rowsResult(values, context, formatLocation))
 }
 
 export async function lspReferences(input: Record<string, unknown>, context?: ToolContext): Promise<McpResult> {
@@ -219,7 +229,7 @@ export async function lspReferences(input: Record<string, unknown>, context?: To
     async signal => pluginLocations(await pluginLspManager.request(file, 'textDocument/references', {
       position, context: { includeDeclaration: true },
     }, context?.tabId, signal)),
-    signal => locations('vscode.executeReferenceProvider', file, line, character, signal),
+    signal => hostQuery<LocationRow>('references', 'vscode.executeReferenceProvider', file, line, character, signal),
   ], context?.signal)
-  return queryResult(result, `No references found for ${file}.`, values => rowsResult(values, context, formatLocation))
+  return queryResult(result, file, 'references', values => rowsResult(values, context, formatLocation))
 }

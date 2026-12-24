@@ -16273,15 +16273,17 @@ var init_plugin_lsp = __esm({
         if (errors.length) throw new Error(errors.join("\n"));
         return void 0;
       }
+      /** undefined: no plugin server serves the file, so nobody was asked. */
       async request(file, method, params, tabId, signal) {
         const process2 = await this.matching(file, tabId, signal);
-        if (!process2) return [];
+        if (!process2) return void 0;
         const textDocument = { uri: fileUri(file) };
         return [await process2.requests.send(method, { textDocument, ...params }, void 0, signal)];
       }
+      /** undefined: no plugin server reports diagnostics for the file. */
       async getDiagnostics(file, tabId, signal) {
         const process2 = await this.matching(file, tabId, signal);
-        if (!process2?.config.diagnostics) return [];
+        if (!process2?.config.diagnostics) return void 0;
         const uri = fileUri(file);
         if (!await process2.documents.whenReady(uri, LSP_DIAGNOSTICS_WAIT_MS, signal)) {
           signal?.throwIfAborted();
@@ -45967,19 +45969,20 @@ async function lspDiagnostics(input, context3) {
   const file = requireAbsolutePath(input);
   if (!file) return errorResult("file must be an absolute path");
   let nativeCount = 0;
-  const { values: combined, errors } = await queryProviders([
+  const { values: combined, errors, served } = await queryProviders([
     async () => {
       const rows = vscode4.languages.getDiagnostics(vscode4.Uri.file(file));
       nativeCount = rows.length;
-      return rows;
+      return rows.length ? rows : void 0;
     },
     async (signal) => {
       const rows = await pluginLspManager.getDiagnostics(file, context3?.tabId, signal);
-      if (rows.some((row) => !row || typeof row !== "object")) throw new Error("Invalid plugin diagnostic");
+      if (rows?.some((row) => !row || typeof row !== "object")) throw new Error("Invalid plugin diagnostic");
       return rows;
     }
   ], context3?.signal, true);
   if (!combined.length && errors.length) return errorResult(errors.join("\n"));
+  if (!served) return errorResult(`Diagnostics are unavailable for ${file}: no enabled plugin language server reports them for this file type, and no KaminIDE extension has reported any. This does not mean the file has no errors.`);
   if (combined.length === 0) return textResult(`No diagnostics for ${file}.`);
   const sev = ["Error", "Warning", "Info", "Hint"];
   return rowsResult(combined, context3, (d, index) => {
@@ -45995,6 +45998,7 @@ async function lspDiagnostics(input, context3) {
 }
 async function queryProviders(providers, signal, collect = false) {
   const errors = [];
+  let served = false;
   let combined = [];
   for (const provider of providers) {
     const controller = new AbortController();
@@ -46013,19 +46017,20 @@ async function queryProviders(providers, signal, collect = false) {
       signal?.addEventListener("abort", cancel, { once: true });
       const values2 = await Promise.race([interrupted, provider(controller.signal)]);
       signal?.throwIfAborted();
+      if (values2) served = true;
       if (values2?.length) {
-        if (!collect) return { values: values2, errors: [] };
+        if (!collect) return { values: values2, errors: [], served };
         combined = combined.length ? combined.concat(values2) : values2;
       }
     } catch (error) {
-      if (signal?.aborted) return { values: [], errors: [String(signal.reason ?? "LSP request cancelled")] };
+      if (signal?.aborted) return { values: [], served, errors: [String(signal.reason ?? "LSP request cancelled")] };
       errors.push(error instanceof Error ? error.message : String(error));
     } finally {
       clearTimeout(timer);
       signal?.removeEventListener("abort", cancel);
     }
   }
-  return { values: combined, errors };
+  return { values: combined, errors, served };
 }
 function rowsResult(values2, context3, format, errors = []) {
   const lines = [];
@@ -46048,9 +46053,16 @@ function rowsResult(values2, context3, format, errors = []) {
   const text6 = lines.join("\n");
   return failure3 ? errorResult(text6 + failure3) : textResult(text6);
 }
-function queryResult({ values: values2, errors }, empty4, format) {
+function queryResult({ values: values2, errors, served }, file, what, format) {
   if (values2.length) return format(values2);
-  return errors.length ? errorResult(errors.join("\n")) : textResult(empty4);
+  if (errors.length) return errorResult(errors.join("\n"));
+  return served ? textResult(`No ${what} found for ${file}.`) : errorResult(`No language server provides ${what} for ${file}: no enabled plugin or KaminIDE extension serves this file type. Use Grep or Read instead.`);
+}
+async function hostQuery(kind, command, file, line, character, signal) {
+  const uri = vscode4.Uri.file(file);
+  if (await vscode4.commands.executeCommand("_kaminide.hasLanguageProvider", uri, kind) === false) return void 0;
+  signal.throwIfAborted();
+  return await vscode4.commands.executeCommand(command, uri, new vscode4.Position(line, character), signal) ?? [];
 }
 function hoverText(contents) {
   const values2 = Array.isArray(contents) ? contents : [contents];
@@ -46066,24 +46078,18 @@ async function lspHover(input, context3) {
   const position3 = positionOf(input);
   if (!position3) return errorResult(INVALID_POSITION);
   const { line, character } = position3;
-  const uri = vscode4.Uri.file(file);
-  const pos = new vscode4.Position(line, character);
   const result = await queryProviders([
-    async (signal) => (await pluginLspManager.request(file, "textDocument/hover", { position: position3 }, context3?.tabId, signal)).map((result2) => hoverText(result2?.contents)).filter((value2) => value2.trim()),
-    async (signal) => (await vscode4.commands.executeCommand("vscode.executeHoverProvider", uri, pos, signal) ?? []).map((result2) => hoverText(result2.contents)).filter((value2) => value2.trim())
+    async (signal) => (await pluginLspManager.request(file, "textDocument/hover", { position: position3 }, context3?.tabId, signal))?.map((result2) => hoverText(result2?.contents)).filter((value2) => value2.trim()),
+    async (signal) => (await hostQuery("hover", "vscode.executeHoverProvider", file, line, character, signal))?.map((result2) => hoverText(result2.contents)).filter((value2) => value2.trim())
   ], context3?.signal);
   return queryResult(
     result,
-    `No hover information found for ${file}.`,
+    file,
+    "hover information",
     (values2) => textResult(`Hover at ${file}:${line + 1}:${character + 1}
 
 ${values2.join("\n\n")}`)
   );
-}
-async function locations(command, file, line, character, signal) {
-  const uri = vscode4.Uri.file(file);
-  const pos = new vscode4.Position(line, character);
-  return await vscode4.commands.executeCommand(command, uri, pos, signal) ?? [];
 }
 function formatLocation(row) {
   const link = "targetSelectionRange" in row;
@@ -46101,6 +46107,7 @@ function isLocation(item) {
   return typeof uri === "string" && !!range && typeof range === "object";
 }
 function pluginLocations(results) {
+  if (!results) return void 0;
   const items = results.length === 1 && Array.isArray(results[0]) ? results[0] : results.flat();
   return items.every(isLocation) ? items : items.filter(isLocation);
 }
@@ -46112,9 +46119,9 @@ async function lspDefinition(input, context3) {
   const { line, character } = position3;
   const result = await queryProviders([
     async (signal) => pluginLocations(await pluginLspManager.request(file, "textDocument/definition", { position: position3 }, context3?.tabId, signal)),
-    (signal) => locations("vscode.executeDefinitionProvider", file, line, character, signal)
+    (signal) => hostQuery("definition", "vscode.executeDefinitionProvider", file, line, character, signal)
   ], context3?.signal);
-  return queryResult(result, `No definitions found for ${file}.`, (values2) => rowsResult(values2, context3, formatLocation));
+  return queryResult(result, file, "definitions", (values2) => rowsResult(values2, context3, formatLocation));
 }
 async function lspReferences(input, context3) {
   const file = requireAbsolutePath(input);
@@ -46127,9 +46134,9 @@ async function lspReferences(input, context3) {
       position: position3,
       context: { includeDeclaration: true }
     }, context3?.tabId, signal)),
-    (signal) => locations("vscode.executeReferenceProvider", file, line, character, signal)
+    (signal) => hostQuery("references", "vscode.executeReferenceProvider", file, line, character, signal)
   ], context3?.signal);
-  return queryResult(result, `No references found for ${file}.`, (values2) => rowsResult(values2, context3, formatLocation));
+  return queryResult(result, file, "references", (values2) => rowsResult(values2, context3, formatLocation));
 }
 var import_path30, vscode4, INVALID_POSITION, LSP_TIMEOUT_MS;
 var init_lsp = __esm({

@@ -102,16 +102,18 @@ class PluginLspManager {
     return undefined
   }
 
-  async request(file: string, method: string, params: Record<string, unknown>, tabId?: string | null, signal?: AbortSignal): Promise<any[]> {
+  /** undefined: no plugin server serves the file, so nobody was asked. */
+  async request(file: string, method: string, params: Record<string, unknown>, tabId?: string | null, signal?: AbortSignal): Promise<any[] | undefined> {
     const process = await this.matching(file, tabId, signal)
-    if (!process) return []
+    if (!process) return undefined
     const textDocument = { uri: fileUri(file) }
     return [await process.requests.send(method, { textDocument, ...params }, undefined, signal)]
   }
 
-  async getDiagnostics(file: string, tabId?: string | null, signal?: AbortSignal): Promise<any[]> {
+  /** undefined: no plugin server reports diagnostics for the file. */
+  async getDiagnostics(file: string, tabId?: string | null, signal?: AbortSignal): Promise<any[] | undefined> {
     const process = await this.matching(file, tabId, signal)
-    if (!process?.config.diagnostics) return []
+    if (!process?.config.diagnostics) return undefined
     const uri = fileUri(file)
     // Wait for the publish that follows the last didOpen/didChange instead of
     // a fixed pause: never answer with diagnostics of an earlier content.

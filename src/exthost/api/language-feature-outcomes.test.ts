@@ -40,6 +40,27 @@ it('preserves active native provider failures across hover, definition and refer
   }
 })
 
+it("tells an unserved language from a provider that found nothing", async () => {
+  const registry = new Registry()
+  const features = new LanguageFeatures()
+  registerLspCommands(registry, features, { documents: { get: uri => uri === "/a.ts" ? { languageId: "ts" } as never : undefined } })
+  const has = (uri: string, kind: string) => registry.executeCommand("_kaminide.hasLanguageProvider", { fsPath: uri }, kind)
+  const document = docFor("x", "ts")
+  for (const [kind, add] of [
+    ["hover", () => features.registerHoverProvider("ts", { provideHover: () => null }, document)],
+    ["definition", () => features.registerDefinitionProvider("ts", { provideDefinition: () => null }, document)],
+    ["references", () => features.registerReferenceProvider("ts", { provideReferences: () => null }, document)],
+  ] as const) {
+    expect(await has("/a.ts", kind)).toBe(false)
+    const registration = add()
+    expect(await has("/a.ts", kind)).toBe(true)
+    expect(await has("/a.unknown", kind)).toBe(false)
+    registration.dispose()
+    expect(await has("/a.ts", kind)).toBe(false)
+  }
+  await expect(has("/a.ts", "rename")).rejects.toThrow(/Unknown language provider kind/)
+})
+
 it.each(["Hover", "Definition", "Reference"])("cancels a running %s provider without calling the next one", async name => {
   const registry = new Registry()
   const features = new LanguageFeatures()

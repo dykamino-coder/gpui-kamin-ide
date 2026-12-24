@@ -48,8 +48,8 @@ async function withToken<T>(signal: unknown, run: (token?: CancellationTokenSour
   }
 }
 
-/** Register the four `vscode.execute*Provider` commands against the shared
- *  registry + languageFeatures. Idempotent per registry (register once). */
+/** Register the four `vscode.execute*Provider` commands and the provider check
+ *  against the shared registry + languageFeatures. Idempotent per registry (register once). */
 export function registerLspCommands(
   registry: Registry,
   languageFeatures: LanguageFeatures,
@@ -69,6 +69,13 @@ export function registerLspCommands(
     }
     return open ?? "plaintext"
   }
+
+  // The vscode commands answer [] both when a provider found nothing and when
+  // none is registered; the Bridge LSP tools must tell the two apart.
+  registry.registerCommand("_kaminide.hasLanguageProvider", (uri, kind) => {
+    if (kind !== "hover" && kind !== "definition" && kind !== "references") throw new Error(`Unknown language provider kind: ${String(kind)}`)
+    return languageFeatures.hasProvider(kind, langForUri(fsPathOf(uri)))
+  }, { title: "Has Language Provider", category: "LSP" })
 
   registry.registerCommand("vscode.executeHoverProvider", (uri, pos, signal) => {
     const fs = fsPathOf(uri)
