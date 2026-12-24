@@ -95,7 +95,7 @@ ARG AGY_URL=https://storage.googleapis.com/antigravity-public/antigravity-cli/1.
 ARG AGY_SHA512=30b9f46b8d3574f6b264ea4599d98ef026e32b46e0bcb1605221d8e2796968adf7ab5e5fafefde73719bca5fc3cc481fdc2716061d0463c76961533e3ebcf2c0
 RUN test "$(dpkg --print-architecture)" = amd64 \
     && mkdir -p /tmp/agy \
-    && node -e 'const [url, file] = process.argv.slice(1); fetch(url).then(async (r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); require("node:fs").writeFileSync(file, Buffer.from(await r.arrayBuffer())) }).catch((e) => { console.error(e); process.exit(1) })' "${AGY_URL}" /tmp/agy/agy.tar.gz \
+    && node -e 'const [url, file] = process.argv.slice(1); const get = async (waits) => { try { const r = await fetch(url); if (!r.ok) throw new Error(`HTTP ${r.status}`); require("node:fs").writeFileSync(file, Buffer.from(await r.arrayBuffer())) } catch (e) { console.error(e); if (!waits.length) process.exit(1); await new Promise((next) => setTimeout(next, waits[0] * 1000)); await get(waits.slice(1)) } }; void get([10, 30, 60, 120])' "${AGY_URL}" /tmp/agy/agy.tar.gz \
     && echo "${AGY_SHA512}  /tmp/agy/agy.tar.gz" | sha512sum -c - \
     && tar -xzf /tmp/agy/agy.tar.gz -C /tmp/agy antigravity \
     && install -m 0755 /tmp/agy/antigravity /usr/local/bin/agy \
