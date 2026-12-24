@@ -177,7 +177,7 @@ fn main() {
                     .detach();
                 });
                 let fh = view.read(cx).focus_handle.clone();
-                window.focus(&fh, cx);
+                state::frame::focus::own_keys(&fh, window, cx);
                 view_slot = Some(view.clone());
                 // Заказы перерисовки на приход кадров CEF адресуем ЭТОМУ вью:
                 // `cx.refresh()` глушил бы кэш панелей (`web/pump.rs`).
