@@ -99,7 +99,7 @@ function StreamingTail({ text }: { text: string }): JSX.Element {
   const stableEnd = chunks.length ? Math.max(chunks[0].start, cutoff) : text.length
   return (
     <span class="stream-fresh">
-      {stableEnd > 0 && <span class="stream-token">{text.slice(0, stableEnd)}</span>}
+      {stableEnd > 0 && <span>{text.slice(0, stableEnd)}</span>}
       {chunks.map((c) => {
         const s = Math.max(c.start, stableEnd)
         if (s >= c.end) return null
