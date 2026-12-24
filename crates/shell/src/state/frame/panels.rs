@@ -31,12 +31,15 @@ impl RootView {
         // Браузер Web-режима: строка адреса. Сама страница живёт в CEF и
         // заводится при отрисовке панели (`state/columns/file_web.rs`).
         if self.layout.file_panel_mode == "web" && self.browser_input.is_none() {
+            let url = self.page_address.page.clone();
+            let url = url.unwrap_or_else(|| crate::web::DEMO_URL.to_string());
             self.browser_input = Some(cx.new(|cx| {
                 InputState::new(window, cx)
-                    .default_value(crate::web::DEMO_URL)
+                    .default_value(url)
                     .placeholder("Search or enter address")
             }));
         }
+        self.show_page_address(window, cx);
     }
 }
 

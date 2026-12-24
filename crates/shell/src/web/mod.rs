@@ -54,6 +54,7 @@ mod frames;
 mod gpu_mode;
 mod gpu_texture;
 mod handoff;
+pub(crate) mod ime;
 mod input;
 mod key_codes;
 mod keyboard;
@@ -62,6 +63,7 @@ pub(crate) use input::{
     click as probe_mouse_click, modifiers as probe_mouse_modifiers, mouse_move as probe_mouse_move,
     wheel as probe_mouse_wheel,
 };
+pub(crate) use key_codes::char_vk;
 pub(crate) use keyboard::probe_key;
 #[cfg(feature = "probe")]
 pub(crate) use keyboard::probe_key_code;
@@ -155,6 +157,7 @@ pub use pump::{attach_window, start_pump};
 
 /// Стендовый фокус клавиатуры в вью (probe `webfocus`).
 pub(crate) fn probe_focus(id: &str) {
+    focus::assume_foreground();
     focus::focus_view(id);
 }
 

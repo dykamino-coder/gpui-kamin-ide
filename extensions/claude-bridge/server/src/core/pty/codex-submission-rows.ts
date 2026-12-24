@@ -13,6 +13,12 @@ interface Turn {
 export class CodexSubmissionRows {
   private readonly turns = new Map<string, Turn>()
 
+  /** codex accepted the request and its row has not come. */
+  waiting(id: string): boolean {
+    for (const turn of this.turns.values()) if (turn.waitingForRow && turn.pending.includes(id)) return true
+    return false
+  }
+
   observe(event: AgentEvent, written: boolean): { id: string; uuid: string } | undefined {
     if (event.kind !== 'turn.requestAccepted' && event.kind !== 'message.user') return
     if (!event.threadId || !event.turnId) return

@@ -8,6 +8,7 @@
 
 import fs from 'node:fs'
 import type { Hono } from 'hono'
+import { UnifiedLog } from '../../conversation/unified-log'
 import { forgetDigest } from '../../engine/transcript-digest'
 import { warnLog } from '../../logging'
 import { ConversationDeletionError, deletionFailure } from '../../pty/deletion-error'
@@ -93,5 +94,6 @@ async function removeStrayTranscript(sessionId: string): Promise<boolean> {
     throw new ConversationDeletionError('active', 'This conversation is open in a chat; close the chat and try again.')
   fs.unlinkSync(found.file_path)
   forgetDigest(found.file_path)
+  UnifiedLog.invalidate(found.file_path)
   return true
 }

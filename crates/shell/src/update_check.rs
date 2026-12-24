@@ -62,13 +62,17 @@ pub(crate) fn start_with(
     true
 }
 
-fn check_blocking() -> Outcome {
-    let current = env!("CARGO_PKG_VERSION");
-    let agent: ureq::Agent = ureq::Agent::config_builder()
+/// The client of every manifest request.
+pub(crate) fn agent() -> ureq::Agent {
+    ureq::Agent::config_builder()
         .timeout_global(Some(HTTP_TIMEOUT))
         .build()
-        .into();
-    bridge_feed(&agent, current).unwrap_or_else(Outcome::Failed)
+        .into()
+}
+
+fn check_blocking() -> Outcome {
+    let current = env!("CARGO_PKG_VERSION");
+    bridge_feed(&agent(), current).unwrap_or_else(Outcome::Failed)
 }
 
 /// Tauri-protocol feed of the configured Bridge server (204 = nothing newer).
@@ -110,7 +114,7 @@ fn outcome_events(outcome: Outcome) -> Vec<ShellEvent> {
                 "info",
                 format!("Update available: KaminIDE {}", info.version),
             ),
-            ShellEvent::Cz(CzEvent::UpdateAvailable(info.version, info.url)),
+            ShellEvent::Cz(CzEvent::UpdateAvailable(info)),
         ],
         Outcome::UpToDate => vec![toast("info", "You are up to date".into())],
         Outcome::Failed(e) => vec![toast("warning", format!("Update check failed: {e}"))],

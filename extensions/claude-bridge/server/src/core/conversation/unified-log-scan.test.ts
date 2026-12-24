@@ -11,7 +11,10 @@ beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'unified-scan-'))
   UnifiedLog.resetForTests()
 })
-afterEach(() => fs.rmSync(dir, { recursive: true, force: true }))
+afterEach(() => {
+  UnifiedLog.resetForTests() // Windows keeps the directory of an open index
+  fs.rmSync(dir, { recursive: true, force: true })
+})
 
 const row = (uuid: string, extra: Record<string, unknown> = {}, pad = 0) =>
   JSON.stringify({ type: 'assistant', uuid, message: { content: 'ж'.repeat(pad) }, ...extra })

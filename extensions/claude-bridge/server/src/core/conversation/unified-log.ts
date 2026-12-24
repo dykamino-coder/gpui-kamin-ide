@@ -7,12 +7,15 @@
 import fs from 'node:fs'
 import { copyBoundedSync } from '../utils/bounded-copy'
 import path from 'node:path'
+import { LogIndex } from './log-index'
+import type { AppendedRow, Recovered } from './log-lines'
+import type { ConversationSegment } from './manifest'
 import { SharedWhileHeld } from './shared-while-held'
 import type { ContentBlock, JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
-import { StringDecoder } from 'node:string_decoder'
 import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import { noteAppended } from '../engine/transcript-digest'
 import * as accounting from '@kamin/bridge-contracts/engine-accounting'
+import { warnLog } from '../logging'
 import {
   buildSwitchEntry,
   ENGINE_SWITCH_SUBTYPE,
@@ -108,11 +111,6 @@ export function cutTornTail(file: string): void {
   }
 }
 
-/** Uuids the log holds: an entry copied again (a pump position saved late
- *  before a crash, a compaction successor that repeats its history) is not
- *  appended twice. */
-type LineRange = { offset: number; end: number }
-
 function textOf(entry: JsonlEntry): string {
   const content = entry.message?.content
   return typeof content === 'string'
@@ -123,89 +121,28 @@ function textOf(entry: JsonlEntry): string {
         .join('') ?? '')
 }
 
-/** A regex capture is a slice of the string it was found in: keeping it would
- *  keep the whole 1 MB chunk alive for as long as the index lives. */
-function ownCopy(id: string): string {
-  return Buffer.from(id, 'utf8').toString('utf8')
-}
-
-function uuidsIn(
-  file: string,
-  recovered: Map<string, { shown: string; matched: number }>,
-  assistantRows: Map<string, LineRange[]>,
-): Set<string> {
-  const out = new Set<string>()
-  let fd: number | undefined
-  try {
-    fd = fs.openSync(file, 'r')
-    const buf = Buffer.allocUnsafe(SCAN_CHUNK)
-    let carry = ''
-    const decoder = new StringDecoder('utf8')
-    let pos = 0
-    let lineOffset = 0
-    for (;;) {
-      const n = fs.readSync(fd, buf, 0, SCAN_CHUNK, pos)
-      if (n === 0) break
-      pos += n
-      // Whole lines only: a uuid never spans two chunks.
-      const decoded = carry + decoder.write(buf.subarray(0, n))
-      const nl = decoded.lastIndexOf('\n')
-      const text = decoded.slice(0, nl + 1)
-      carry = decoded.slice(nl + 1)
-      for (const m of text.matchAll(/"uuid":"([^"]+)"/g)) out.add(ownCopy(m[1]!))
-      for (const line of text.split('\n').slice(0, -1)) {
-        const offset = lineOffset
-        lineOffset += Buffer.byteLength(line) + 1
-        if (/"type"\s*:\s*"assistant"/.test(line)) {
-          try {
-            const entry = JSON.parse(line) as JsonlEntry
-            if (entry.message?.id) {
-              const rows = assistantRows.get(entry.message.id) ?? []
-              rows.push({ offset, end: lineOffset })
-              assistantRows.set(entry.message.id, rows)
-            }
-            if (entry.message?.id && entry.bridgeRecovery)
-              recovered.set(entry.message.id, { shown: entry.bridgeRecovery.shownText, matched: 0 })
-            if (entry.message?.id && entry.bridgeRecoveryMatched !== undefined) {
-              const state = recovered.get(entry.message.id)
-              if (state) state.matched = Math.max(state.matched, entry.bridgeRecoveryMatched)
-            }
-          } catch {
-            /* invalid records are not receipts */
-          }
-        }
-      }
-    }
-    for (const m of carry.matchAll(/"uuid":"([^"]+)"/g)) out.add(ownCopy(m[1]!))
-  } catch {
-    /* no log yet */
-  } finally {
-    if (fd !== undefined) fs.closeSync(fd)
-  }
-  return out
-}
-
 // One writer per log file: the leaving segment's last copy can still run while
 // the joining segment's copy starts (session-core stops the leaving engine in
 // parallel with the start), so both must append through the same chain state.
-// The writer is shared only while something holds it: its index is rebuilt
-// from the file, so an idle conversation keeps none of it in memory.
+// The writer is shared only while something holds it; its index is then closed.
 const writers = new SharedWhileHeld<UnifiedLog>()
+const collected = new FinalizationRegistry<LogIndex>((index) => index.close())
 
 export class UnifiedLog {
   private last: string | null
-  /** Uuids of the segment being copied: parents inside it are kept. */
-  private segment = new Set<string>()
-  private readonly seen: Set<string>
-  private readonly recovered = new Map<string, { shown: string; matched: number }>()
-  // Keep offsets, not hundreds of MB of assistant text. Recovery reads only
-  // rows of its provider message, including rows from an earlier segment.
-  private readonly assistantRows = new Map<string, LineRange[]>()
+  /** Where the segment being copied starts: parents inside it are kept. */
+  private segmentStart: number
+  /** Which rows the log holds: an entry copied again (a pump position saved
+   *  late before a crash, a compaction successor that repeats its history) is
+   *  not appended twice. */
+  private readonly index: LogIndex
 
   constructor(readonly file: string) {
     cutTornTail(file)
     this.last = lastUuidIn(file)
-    this.seen = uuidsIn(file, this.recovered, this.assistantRows)
+    this.segmentStart = this.size()
+    this.index = new LogIndex(file)
+    collected.register(this, this.index)
   }
   /** The shared writer of `file` (see `writers`). */
   static of(file: string): UnifiedLog {
@@ -216,12 +153,28 @@ export class UnifiedLog {
   }
 
   static invalidate(file: string): void {
-    writers.delete(path.resolve(file))
+    const key = path.resolve(file)
+    const index = writers.get(key)?.index ?? new LogIndex(file)
+    index.remove()
+    writers.delete(key)
+  }
+
+  /** Remove a directory of staged logs with their open indexes. */
+  static removeDirectory(dir: string): void {
+    LogIndex.closeAll(path.resolve(dir) + path.sep)
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+  /** The writer of `file`, once it can answer without a long read of the log. */
+  static async ready(file: string): Promise<UnifiedLog> {
+    const log = UnifiedLog.of(file)
+    await log.index.prepare()
+    return log
   }
 
   /** Tests: forget shared writers. */
   static resetForTests(): void {
     writers.clear()
+    LogIndex.closeAll()
   }
 
   /** Writers something still holds. */
@@ -245,12 +198,27 @@ export class UnifiedLog {
 
   /** Whether the log already stores a row with this UUID. */
   has(uuid: string): boolean {
-    return this.seen.has(uuid)
+    this.index.catchUp()
+    return this.index.offsetOf(uuid) !== undefined
+  }
+
+  /** Whether `has` and `append` answer without a long read of the log. When
+   *  not, the reading starts here and goes on between other work. */
+  get ready(): boolean {
+    return !this.later(() => {})
+  }
+
+  /** True: the log has to be read first, and `work` runs after that. */
+  later(work: () => void): boolean {
+    if (this.index.ready) return false
+    const failed = (error: unknown) => warnLog('Conversation: log index not built', { error: String(error) })
+    void this.index.prepare().then(work).catch(failed)
+    return true
   }
 
   /** A new segment starts: its entries chain onto what the log holds now. */
   beginSegment(): void {
-    this.segment = new Set()
+    this.segmentStart = this.size()
   }
 
   /** Recovery has Bridge's session ID. Only a canonical receipt from the
@@ -261,7 +229,8 @@ export class UnifiedLog {
       const origin = item.entry.bridgeRecovery?.origin
       if (!origin) return [item]
       let covered = 0
-      for (const range of this.assistantRows.get(origin.messageId) ?? []) {
+      this.index.catchUp()
+      for (const range of this.index.rowsOf(origin.messageId)) {
         for (const { entry } of readLogEntries(this.file, range.offset, range.end)) {
           if (!entry.bridgeRecovery && owns(entry)) covered = Math.max(covered, entry.bridgeRecoveryMatched ?? 0)
         }
@@ -291,39 +260,44 @@ export class UnifiedLog {
   rollback(size: number): void {
     fs.truncateSync(this.file, size)
     this.last = lastUuidIn(this.file)
-    this.segment.clear()
-    this.recovered.clear()
-    this.assistantRows.clear()
-    this.seen.clear()
-    for (const id of uuidsIn(this.file, this.recovered, this.assistantRows)) this.seen.add(id)
+    this.segmentStart = size
+    this.index.cut(size)
   }
 
-  append(entries: readonly JsonlEntry[]): void {
+  /** `fresh`: rows made for this call, which the log cannot hold yet. They
+   *  need no lookup, so they do not wait for the index of a long log. */
+  append(entries: readonly JsonlEntry[], fresh = false): void {
     if (entries.length === 0) return
+    const lookup = !fresh && entries.some((e) => e.uuid || e.message?.id)
+    if (lookup) this.index.catchUp()
     const lines: string[] = []
     const pending = new Map<string, JsonlEntry[]>()
-    const indexed: { id: string; range: LineRange }[] = []
+    const rows: AppendedRow[] = []
+    const recovered = new Map<string, Recovered>()
+    const recoveredOf = (id: string) => recovered.get(id) ?? (lookup ? this.index.recovered(id) : undefined)
     let offset = this.size()
     const start = offset
     const lastBefore = this.last
-    const added: string[] = []
+    const added = new Set<string>()
+    const seen = (id: string) => added.has(id) || (lookup && this.index.offsetOf(id) !== undefined)
+    const inSegment = (id: string) => added.has(id) || (lookup && (this.index.offsetOf(id) ?? -1) >= this.segmentStart)
     for (const raw of entries) {
       const e = { ...(raw as Entry) }
-      if (e.uuid && this.seen.has(e.uuid)) continue
+      if (e.uuid && seen(e.uuid)) continue
       const messageKey = e.message?.id ? e.message.id : null
       if (messageKey && e.bridgeRecovery && e.message) {
         const shown = e.bridgeRecovery.shownText
         const existing = [
-          ...(this.assistantRows.get(messageKey) ?? []).flatMap((range) =>
-            readLogEntries(this.file, range.offset, range.end).map(({ entry }) => textOf(entry)),
-          ),
+          ...this.index
+            .rowsOf(messageKey)
+            .flatMap((range) => readLogEntries(this.file, range.offset, range.end).map(({ entry }) => textOf(entry))),
           ...(pending.get(messageKey) ?? []).map(textOf),
         ].join('')
         const covered = existing.startsWith(shown) ? shown.length : shown.startsWith(existing) ? existing.length : 0
         const start = e.bridgeRecovery.origin?.start ?? shown.length - textOf(e).length
         const skip = Math.max(0, covered - start)
-        const matched = this.recovered.get(messageKey)?.matched ?? covered
-        this.recovered.set(messageKey, { shown, matched })
+        const matched = recoveredOf(messageKey)?.matched ?? covered
+        recovered.set(messageKey, { shown, matched })
         e.bridgeRecoveryMatched = matched
         const remaining = textOf(e).slice(skip)
         // The canonical row can precede recovery, including in this same batch.
@@ -339,8 +313,8 @@ export class UnifiedLog {
           },
         }
         e.message = { ...e.message, content: [{ type: 'text', text: remaining }] }
-      } else if (messageKey && this.recovered.has(messageKey) && e.message) {
-        const state = this.recovered.get(messageKey)!
+      } else if (messageKey && e.message && recoveredOf(messageKey)) {
+        const state = { ...recoveredOf(messageKey)! }
         const shown = state.shown
         const content = e.message.content
         const text =
@@ -363,6 +337,7 @@ export class UnifiedLog {
         if (overlap > 0) {
           state.matched = text.startsWith(shown) ? shown.length : Math.min(shown.length, state.matched + overlap)
           e.bridgeRecoveryMatched = state.matched
+          recovered.set(messageKey, state)
         }
         const remaining =
           typeof content === 'string'
@@ -379,13 +354,10 @@ export class UnifiedLog {
         e.message = { ...e.message, content: remaining ?? [] }
       }
       if (typeof e.uuid === 'string' && e.uuid) {
-        if (this.seen.has(e.uuid)) continue
-        this.seen.add(e.uuid)
-        added.push(e.uuid)
         const keepsParent =
-          e.subtype === 'compact_boundary' || (typeof e.parentUuid === 'string' && this.segment.has(e.parentUuid))
+          e.subtype === 'compact_boundary' || (typeof e.parentUuid === 'string' && inSegment(e.parentUuid))
         if (!keepsParent && !e.isSidechain) e.parentUuid = this.last
-        this.segment.add(e.uuid)
+        added.add(e.uuid)
         if (!offChain(e)) this.last = e.uuid
       }
       const line = JSON.stringify(e)
@@ -393,11 +365,9 @@ export class UnifiedLog {
       const end = offset + Buffer.byteLength(line) + 1
       if (e.type === 'assistant' && messageKey) {
         // Until the append is committed these rows are read from this batch.
-        const rows = pending.get(messageKey) ?? []
-        rows.push(e)
-        pending.set(messageKey, rows)
-        indexed.push({ id: messageKey, range: { offset, end } })
+        pending.set(messageKey, [...(pending.get(messageKey) ?? []), e])
       }
+      rows.push({ entry: e, offset, end })
       offset = end
     }
     if (lines.length === 0) return
@@ -412,17 +382,9 @@ export class UnifiedLog {
         /* the next reader cuts a torn tail */
       }
       this.last = lastBefore
-      for (const id of added) {
-        this.seen.delete(id)
-        this.segment.delete(id)
-      }
       throw error
     }
-    for (const { id, range } of indexed) {
-      const rows = this.assistantRows.get(id) ?? []
-      rows.push(range)
-      this.assistantRows.set(id, rows)
-    }
+    this.index.appended(start, { rows, recovered, lastLine: Buffer.from(lines.at(-1)! + '\n') })
     noteAppended(this.file)
   }
 
@@ -448,8 +410,25 @@ export class UnifiedLog {
       ...(to.timestamp ? { timestamp: to.timestamp } : {}),
     })
     this.beginSegment()
-    this.append([marker])
+    this.append([marker], true)
     return marker
+  }
+
+  /** The receipt of what an engine's new session was given of the history. */
+  appendHistoryBoundary(
+    segment: Pick<ConversationSegment, 'settingsDir' | 'contextFrom' | 'startedAt' | 'historyBoundary'>,
+    sessionId: string,
+    fresh = false,
+  ): void {
+    const row = {
+      type: 'system',
+      subtype: 'history_boundary',
+      uuid: `history-boundary:${segment.settingsDir}:${segment.contextFrom}`,
+      sessionId,
+      timestamp: segment.startedAt,
+      content: segment.historyBoundary,
+    }
+    this.append([row as never], fresh)
   }
 }
 
