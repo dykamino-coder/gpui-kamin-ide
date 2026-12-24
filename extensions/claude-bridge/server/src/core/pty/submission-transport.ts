@@ -22,6 +22,8 @@ export interface SubmissionTransport {
   /** Why the CLI's prompt does not take a line now (a picker or panel is
    *  open), or has not shown again since the hand-off at `since`. */
   readonly promptWait?: (since: number) => string | undefined
+  /** The CLI writes its transcript itself: a prompt it took is stored there, whatever happens to the CLI. */
+  readonly storesPrompts?: boolean
   /** Native immediate submission during a turn, retaining the same prompt-row receipt. */
   readonly steer?: (text: string, accepted: () => void, dropped: () => void, submissionId?: string) => boolean
   readonly steerWait?: () => string | undefined
