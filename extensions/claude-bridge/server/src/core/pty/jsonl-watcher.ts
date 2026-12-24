@@ -857,7 +857,6 @@ export class JsonlWatcher {
     if (this.history?.mode !== 'paged') this.sendStatus({ status: 'watching', filePath: newPath, compacted: true })
     else this.replaceOnPage = true
 
-    // Read new file from beginning
     this.readInitialContent()
   }
 
@@ -1377,7 +1376,6 @@ export class JsonlWatcher {
   private startPolling(): void {
     if (this.stopped) return
     this.cancelDebounce()
-    // Clear previous timers/watchers if any (from switchToFile)
     if (this.tailTimer) {
       this.tailTimer.clear()
       this.tailTimer = null
