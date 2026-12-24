@@ -15,7 +15,7 @@ import {
   archivedViewTs,
   tabOwesHistory,
 } from '../../signals/jsonl'
-import { setSegmentIndex, dropSegmentIndex, type SegmentIndex } from '../../signals/all-segments'
+import { setSegmentIndex, dropSegmentIndex, segmentIndexByTab, type SegmentIndex } from '../../signals/all-segments'
 import { setReplayProgress } from '../../signals/replay-progress'
 import { touchTab } from '../../signals/jsonl-eviction'
 import { settleSegmentNav } from '../../signals/segment-nav'
@@ -61,7 +61,7 @@ export type Replays = ReturnType<typeof createReplays>
 
 /** Transcript rows, their replays and segments, and subagents' transcripts. */
 export function listenToTranscript(
-  { bridge, role, panel, agentData, history }: ListenerPage,
+  { bridge, role, panel, agentData, lists, history }: ListenerPage,
   { replayCompletions, replayGeneration, dropReplay }: Replays,
 ): () => void {
   let disposed = false
@@ -126,7 +126,7 @@ export function listenToTranscript(
         }
         setReplayProgress(tabId, null)
         if (role === 'tools') clearRefillDebt(tabId)
-        if (agentData) bridge.requestBoundaries?.(tabId)
+        if (agentData || lists) bridge.requestBoundaries?.(tabId)
         tabJsonlLive.value = new Set([...tabJsonlLive.value, tabId])
         markAllAgentsExited(tabId)
       }
@@ -172,10 +172,11 @@ export function listenToTranscript(
     }
   })
 
-  // Compact index for the chat strip and archived agent rows.
-  const unsubBoundaries = !agentData ? (() => {}) : bridge.onBoundaries?.((tabId: string, p: SegmentIndex) => {
+  // Compact index for the chat strip; agents and lists older than the page's rows.
+  const unsubBoundaries = !agentData && !lists ? (() => {}) : bridge.onBoundaries?.((tabId: string, p: SegmentIndex) => {
     if (isClosedTab(tabId)) return
-    setSegmentIndex(tabId, { boundaries: p.boundaries ?? [], counts: p.counts ?? [], agentRows: p.agentRows, childAgents: p.childAgents }); if (p.childAgents) childIndexArrived(tabId, p.childAgents)
+    if (!agentData) { setSegmentIndex(tabId, { boundaries: [], counts: [], lists: p.lists }); return }
+    setSegmentIndex(tabId, { boundaries: p.boundaries ?? [], counts: p.counts ?? [], agentRows: p.agentRows, lists: p.lists, childAgents: p.childAgents }); if (p.childAgents) childIndexArrived(tabId, p.childAgents, segmentIndexByTab.peek().get(tabId)?.agentRows)
   }) ?? (() => {})
 
   // One archived compact segment loaded from the mirror → REPLACE the window

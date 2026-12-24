@@ -3,7 +3,9 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { Readable } from 'node:stream'
 import type { PtySession } from '../types/pty'
-import { CLI_MOD_VERSION, CliModTransport, createCliModTransport, resetCliVersionProbes } from './cli-mod-transport'
+import { createCliModTransport } from './cli-mod-start'
+import { CLI_MOD_VERSION, CliModTransport } from './cli-mod-transport'
+import { resetCliVersionProbes } from './cli-version-probe'
 import { SessionCliControl } from './session-cli-control'
 
 const journal = vi.hoisted(() => vi.fn())

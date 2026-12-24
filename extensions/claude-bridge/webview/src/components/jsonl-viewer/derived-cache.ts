@@ -129,7 +129,7 @@ function computeModel(
 
   const ver = `${tools.revision}|${interruptFlags.size}|${skippedFlags.size}`
 
-  return { merged, toolResults, visibleMerged, ver, workPauses: workPauses(timingRows) }
+  return { merged, toolResults, visibleMerged, ver, workPauses: workPauses(timingRows, scopedEntries) }
 }
 
 interface StreamPosition {

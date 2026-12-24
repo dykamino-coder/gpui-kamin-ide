@@ -1,6 +1,7 @@
 import { signal } from '@preact/signals'
 import { removeTabValue } from './tab-value'
 import type { ChildAgentRecord } from './agent-tree-types'
+import type { TaskHistory } from '@kamin/bridge-contracts/task-history-index'
 
 // The FULL compact-segment index for a tab, read from the disk mirror (the
 // complete transcript) — every segment INCLUDING ones the renderer trimmed out
@@ -16,6 +17,8 @@ export interface SegmentIndex {
   boundaries: { ts: string; turnStart?: string }[]
   counts: number[]
   agentRows?: unknown[]
+  /** The Todos and Plan lists of the whole transcript; a page holds only its newest rows. */
+  lists?: TaskHistory
   /** Every child agent of the session (server child index); see hooks/child-agents.ts. */
   childAgents?: ChildAgentRecord[]
 }
@@ -24,7 +27,7 @@ export const segmentIndexByTab = signal<Map<string, SegmentIndex>>(new Map())
 
 const same = (a: unknown, b: unknown): boolean => a === b || JSON.stringify(a) === JSON.stringify(b)
 
-/** Agent metadata is sent only when it changed: an index without it keeps the last.
+/** Lists and agent metadata are sent only when they changed: an index without them keeps the last.
  *  The server resends the whole index on every announcement; a field equal to the
  *  one held keeps its reference, and an index equal in every field publishes
  *  nothing, so the panels that read it do not re-render on an unchanged index. */
@@ -33,6 +36,7 @@ export function setSegmentIndex(tabId: string, index: SegmentIndex): void {
   const incoming: SegmentIndex = {
     ...index,
     ...(!index.agentRows && prev?.agentRows && { agentRows: prev.agentRows }),
+    ...(!index.lists && prev?.lists && { lists: prev.lists }),
     ...(!index.childAgents && prev?.childAgents && { childAgents: prev.childAgents }),
   }
   const keys = Object.keys(incoming) as (keyof SegmentIndex)[]
