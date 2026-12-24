@@ -1,11 +1,12 @@
 import { nextPrompt, acceptsInput } from './prompt-wait'
 import type { EngineDriver, SettingsChange, SettingsOutcome } from './engine-driver'
-import { sessionCliControl } from './session-cli-control'
+import { sessionWork } from './session-work'
 import type { PtySession } from '../types/pty'
 import { warnLog } from '../logging'
 
 interface Desired {
   model?: string
+  exact?: boolean
   effort?: string
   resolving?: boolean
   revision: number
@@ -14,8 +15,11 @@ interface Desired {
   apply: (outcome: SettingsOutcome) => Promise<void>
 }
 const desired = new WeakMap<PtySession, Desired>()
-const working = (session: PtySession) =>
-  (session.agentInput?.liveWork?.() ?? sessionCliControl(session)?.liveWork()) != null
+
+/** A pick of this session still waits for the current work to end. */
+export const settingsPending = (session: PtySession): boolean => desired.has(session)
+
+const working = (session: PtySession) => sessionWork(session) != null
 
 /** One last desired value, never a queue of model restarts. The owner check
  * cancels a pick when the socket/session that accepted it no longer owns it. */
@@ -26,7 +30,7 @@ export function deferSettings(
   owns: () => boolean,
   apply: (outcome: SettingsOutcome) => Promise<void>,
 ): boolean {
-  if (!driver.settingsAtIdle || change.typed) return false
+  if (!driver.settingsAtIdle) return false
   const pending = desired.get(session)
   if (!pending && !working(session)) return false
   const next: Desired = pending ?? { revision: 0, owns, apply }
@@ -36,6 +40,7 @@ export function deferSettings(
   // effort pick refines it; an earlier model's effort must not leak into it.
   if ('model' in change) {
     next.model = change.model
+    next.exact = change.exact
     delete next.effort
   } else next.effort = change.effort
   next.revision++
@@ -68,7 +73,7 @@ export function deferSettings(
     let outcome: SettingsOutcome = { kind: 'restart', model: shadow.model ?? null, effort: shadow.effort ?? null }
     try {
       const changes: SettingsChange[] = []
-      if (next.model !== undefined) changes.push({ model: next.model })
+      if (next.model !== undefined) changes.push({ model: next.model, exact: next.exact })
       if (next.effort !== undefined) changes.push({ effort: next.effort })
       for (const pick of changes) {
         outcome = await driver.changeSettings(shadow, pick, () => false)

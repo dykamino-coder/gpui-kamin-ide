@@ -39,6 +39,23 @@ it('never keeps the server busy longer than one turn, however many jobs run, and
   expect(order.length).toBeGreaterThan(5 * 3)
 })
 
+it('lets a job somebody waits for go before the background ones', async () => {
+  let clock = 1e9 // After every other test's turn.
+  vi.spyOn(performance, 'now').mockImplementation(() => clock)
+  const ended: string[] = []
+  const job = async (name: string, idle: boolean): Promise<void> => {
+    const work = new LongWork(idle)
+    for (let piece = 0; piece < 12; piece++) {
+      clock += TURN_MS
+      if (work.over()) await work.pause()
+    }
+    ended.push(name)
+  }
+  await Promise.all([job('index a', true), job('index b', true), job('open', false)])
+  expect(ended[0]).toBe('open')
+  expect(ended).toHaveLength(3)
+})
+
 it('lets short work through without a wait', () => {
   const work = new LongWork()
   expect(work.over()).toBe(false)

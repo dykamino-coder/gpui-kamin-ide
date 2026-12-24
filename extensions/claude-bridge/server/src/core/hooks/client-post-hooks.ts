@@ -138,11 +138,8 @@ export function ranOnClient(
   hookId: string,
   payload: HookInputPayload,
 ): HookExecutionResult | undefined {
-  if (
-    !getHook(sessionId, hookId)?.retired &&
-    !takeClientRan(sessionId, hookId, String(payload.tool_name ?? ''), payload.tool_input)
-  )
-    return undefined
+  if (!takeClientRan(sessionId, hookId, String(payload.tool_name ?? ''), payload.tool_input)) return undefined
+
   return { stdout: '', stderr: '', exitCode: 0, outcome: 'success', durationMs: 0 }
 }
 

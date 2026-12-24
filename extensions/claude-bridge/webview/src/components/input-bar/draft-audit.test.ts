@@ -1,7 +1,7 @@
 import { beforeEach, afterEach, expect, it, vi } from 'vitest'
 
 const f = vi.hoisted(() => ({ cleanups: [] as (() => void)[], storage: new Map<string, string>(),
-  bridge: { saveDroppedFile: vi.fn(), getEditorSelection: vi.fn() } }))
+  bridge: { saveDroppedFile: vi.fn(), getEditorSelection: vi.fn(), readClipboardFiles: async () => [] } }))
 vi.mock('preact/hooks', () => ({ useCallback: (fn: unknown) => fn, useRef: (current: unknown) => ({ current }),
   useLayoutEffect: (fn: () => (() => void) | undefined) => { const dispose = fn(); if (dispose) f.cleanups.push(dispose) } }))
 vi.mock('../../hooks/useBridge', () => ({ useBridge: () => f.bridge }))

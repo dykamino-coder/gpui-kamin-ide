@@ -256,7 +256,7 @@ export function registerHooksIPC(ctx: HooksIpcContext): void {
       })
       writeJsonAtomic(USER_SETTINGS, settings)
       await syncHookConfig()
-      return { ok: true, restartRequired: true }
+      return { ok: true }
     } catch (err) {
       return hookFailure(err)
     }
@@ -270,7 +270,7 @@ export function registerHooksIPC(ctx: HooksIpcContext): void {
       editHook(settings.hooks, draft)
       writeJsonAtomic(USER_SETTINGS, settings)
       await syncHookConfig()
-      return { ok: true, restartRequired: true }
+      return { ok: true }
     } catch (err) {
       return hookFailure(err)
     }
@@ -351,7 +351,7 @@ export function registerHooksIPC(ctx: HooksIpcContext): void {
       if (!result.ok) return { ok: false, error: 'Saved locally. ' + result.error }
       announceHookReview(pluginId) // the server's compatibility report has them now
       const { enabled, off } = homeSyncSettings()
-      return { ok: true, restartRequired: enabled && !off.includes('plugins') }
+      return { ok: true, live: enabled && !off.includes('plugins') }
     } catch (err) {
       return hookFailure(err)
     }
@@ -370,7 +370,7 @@ export function registerHooksIPC(ctx: HooksIpcContext): void {
       if (matchers.length === 0) delete settings.hooks![event]
       writeJsonAtomic(USER_SETTINGS, settings)
       await syncHookConfig()
-      return { ok: true, restartRequired: true }
+      return { ok: true }
     } catch (err) {
       return hookFailure(err)
     }

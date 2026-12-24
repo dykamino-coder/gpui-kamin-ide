@@ -184,6 +184,7 @@
   display: inline-block;
   width: 0.55em;
   height: 1em;
+  overflow: hidden; /* its glyph is taller: the text would get a scrollbar */
   margin-left: 1px;
   background: currentColor;
   vertical-align: text-bottom;
@@ -199,10 +200,10 @@
  * fill-mode forwards so the final state (opaque, sharp) sticks even when the
  * delay window passes. delay capped at 240ms so a long tail doesn't hold
  * tokens unrendered for too long. */
-.stream-fresh { display: inline; }
+.stream-fresh { white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Inline: a box of its own would keep its text on one line and break words
+   where two deltas meet. */
 .stream-token {
-  display: inline-block;
-  white-space: pre;
   opacity: 0;
   filter: blur(8px);
   animation: ocb-token-focus 280ms ease-out forwards;

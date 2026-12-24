@@ -47,5 +47,7 @@ export const EVENTS = [
   'cli_mod_not_connected',
   'cli_mod_not_loaded',
   'cli_mod_unconfirmed',
+  // Claude's screen did not show the permission mode the person picked.
+  'mode_not_confirmed',
 ] as const
 export type LifecycleEvent = (typeof EVENTS)[number]

@@ -179,7 +179,6 @@ export const antigravityDriver: EngineDriver = {
   },
   terminalCommands: ANTIGRAVITY_TERMINAL_COMMANDS,
   informationCommands: { help: { opensPanel: true, source: 'session-menu' } },
-
   userConfiguration: {
     validate: validateAntigravityUserConfiguration,
     invalidate: invalidateAntigravityHookPolicy,
@@ -218,6 +217,7 @@ export const antigravityDriver: EngineDriver = {
   // the model picked for agy carries it, another engine's level does not.
   switchEffort: () => undefined,
   changeSettings: changeAntigravitySettings,
+  typedSettings: {},
   settingsAtIdle: true,
   listModels: listAntigravityModels,
   nativeCapacity: async (model) => ({

@@ -61,11 +61,9 @@ export async function dispatchHook(
   const declaredTimeoutMs = (reg.handler.timeout ?? DEFAULT_TIMEOUT_MS / 1000) * 1000
   const timeoutMs = budget.timeoutMs !== undefined ? Math.min(declaredTimeoutMs, budget.timeoutMs) : declaredTimeoutMs
   const start = Date.now()
-  if (!reg.blockedReason && reg.serverCondition) {
-    if (!conditionHolds(reg.serverCondition, payload, conditionContext)) {
-      return { stdout: '', stderr: '', exitCode: 0, outcome: 'success', durationMs: 0 }
-    }
-  }
+  const condition = reg.blockedReason ? undefined : reg.serverCondition
+  if (reg.retired || (condition && !conditionHolds(condition, payload, conditionContext)))
+    return { stdout: '', stderr: '', exitCode: 0, outcome: 'success', durationMs: 0 }
   payload = payloadForHook(reg.matcher, payload)
   let result: HookExecutionResult
   let auditNote: string | undefined
@@ -75,7 +73,7 @@ export async function dispatchHook(
     } else if (reg.effectiveHost === 'local') {
       // An open socket is used at once, in the same tick as before.
       const ws = openClientWs(wsSource) ?? (await waitForReattach(sessionId, wsSource, timeoutMs))
-      if (ws === undefined || getHook(sessionId, hookId) !== reg) {
+      if (ws === undefined || getHook(sessionId, hookId) !== reg || reg.retired) {
         result = { stdout: '', stderr: '', exitCode: 130, outcome: 'cancelled', durationMs: Date.now() - start }
       } else if (ws) {
         absentClientReported.delete(sessionId)
@@ -117,6 +115,8 @@ export async function dispatchHook(
     totalMs: Date.now() - start,
     hostMs: result.durationMs,
   })
+  const { outcome, exitCode, receipt } = result
+  if (outcome !== 'success') reg.failure = { outcome, exitCode, receipt, stderr: result.stderr.slice(0, 400) }
   // Audit-log every dispatched hook (success/error/timeout/cancel) so the
   // UI Log tab and downstream compliance tooling can see what happened.
   appendExecution({

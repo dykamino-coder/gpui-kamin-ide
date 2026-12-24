@@ -17,7 +17,7 @@ import { warnLog } from '../logging'
 import { runningShellCount } from './commands'
 import { mcpTasks } from './mcp-tasks'
 import { hasInflightMcpCall } from './session-mcp-call'
-import { sessionCliControl } from './session-cli-control'
+import { sessionWork, type SessionWork } from './session-work'
 import { sessions } from './session-core'
 import type { PtySession } from '../types/pty'
 import { boundSessionDeadline, sessionPolicyChanged } from './session-policy'
@@ -94,19 +94,16 @@ export interface BlockerDeps {
   inflightCall(sessionId: string): boolean
   workingTask(owner: string): boolean
   runningShells(session: PtySession): number
-  liveWork(session: PtySession): ReturnType<NonNullable<ReturnType<typeof sessionCliControl>>['liveWork']>
+  liveWork(session: PtySession): SessionWork | null
   childAlive(childId: string): boolean
 }
 const defaultDeps: BlockerDeps = {
   inflightCall: hasInflightMcpCall,
   workingTask: (owner) => mcpTasks.hasWorkingOwner(owner),
   runningShells: runningShellCount,
-  // null from liveWork() means idle; only a missing control is unknown.
   liveWork: (session) => {
-    // A ChatGPT chat has no CLI: its thread binding knows what runs.
-    if (session.agentInput?.liveWork) return session.agentInput.liveWork()
-    const control = sessionCliControl(session)
-    return control ? control.liveWork() : 'status-unknown'
+    const work = sessionWork(session)
+    return work === undefined ? 'status-unknown' : work
   },
   childAlive: (id) => {
     const child = sessions.get(id)

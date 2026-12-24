@@ -23,7 +23,7 @@ import { lifecycleLog } from '../logging/lifecycle'
 import { attachSessionJsonlWatcher } from './session-jsonl-wiring'
 import { ensureSegmentTranscript } from '../conversation/conversation'
 import { sendToClient, attachStartupAutoResponder, attachOutputDebounce } from './session-io'
-import { refreshClaudePostHooks, refreshedInOpenChats } from '../hooks/claude-live-post'
+import { refreshClaudeClientHooks } from '../hooks/claude-client-hooks'
 import { HOOK_RELAY_TOKEN_ENV } from '../hooks/command-relay'
 import { buildSessionEnv as buildEnv, modelForResume } from './session-env'
 import { watchSessionStatusLine } from './session-statusline'
@@ -53,7 +53,7 @@ import { interruptSessionToolCalls } from './mcp-foreground-calls'
 import type { EngineDriver, EngineLaunch } from './engine-driver'
 import { claudeModelSwitch } from './claude-model-switch'
 import { changeClaudeSettings } from './claude-turn'
-import { claudeNativeCapacity, listClaudeModels } from './claude-models'
+import { claudeModelAlias, claudeNativeCapacity, listClaudeModels } from './claude-models'
 import { carryHeldNotices } from './claude-held-notices'
 import { claudeContinuation } from './claude-journal'
 import { spawnInteractivePty, interactiveSession, wireInteractiveLifecycle } from './pty-launch'
@@ -83,7 +83,7 @@ export const claudeDriver: EngineDriver = {
     new: 'clear',
     compact: 'compact',
   },
-  terminalCommandPromptFallback: ['resume', 'clear'],
+  terminalCommandPromptFallback: ['resume', 'clear', 'compact'],
   terminalCommandRequiresArgument: ['resume'],
   informationCommands: {
     help: { opensPanel: true, source: 'session-menu' },
@@ -91,10 +91,9 @@ export const claudeDriver: EngineDriver = {
   userConfiguration: {
     reloadSkillsCommand: '/reload-skills',
     retainOnRefreshFailure: true,
-    hookInOpenChats: refreshedInOpenChats,
     refresh: (session) => {
       if (session.bearerHash) {
-        refreshClaudePostHooks(session)
+        refreshClaudeClientHooks(session)
         applySyncData(session.settingsDir, session.bearerHash, session.cwd, (source, error) =>
           queueConfigurationNotice(session, source, error),
         )
@@ -140,7 +139,7 @@ export const claudeDriver: EngineDriver = {
   changeSettings: changeClaudeSettings,
   // A pick restarts the CLI; one restart at idle, never mid-turn (deferred-settings.ts).
   settingsAtIdle: true,
-  typedModelCommand: true,
+  typedSettings: { modelAlias: claudeModelAlias, autoEffort: true },
   // The first engine switch assigns a new logical chat id. The chat's Claude
   // mode must survive returning to another native segment, including a cold
   // resume.

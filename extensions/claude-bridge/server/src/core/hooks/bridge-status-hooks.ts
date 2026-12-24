@@ -22,6 +22,7 @@ import { sendToClient } from '../pty/session-io'
 import { setSessionPromptReady } from '../pty/session-input-coordinator'
 import type { PtySession } from '../types/pty'
 import { sessionCliControl } from '../pty/session-cli-control'
+import { sessionPolicyChanged } from '../pty/session-policy'
 
 /** A permission waits for the person, not for a command: a day. */
 const PERMISSION_TIMEOUT_S = 24 * 60 * 60
@@ -81,6 +82,9 @@ export function applyDeterministicStatus(session: PtySession, event: string, pay
   if (sessionCliControl(session)?.authoritative()) return
   if (event === 'UserPromptSubmit' || event === 'SessionEnd') setSessionPromptReady(session, false)
   else if (event === 'Stop' || event === 'StopFailure' || event === 'SessionStart') setSessionPromptReady(session, true)
+  // For a CLI that reports nothing else these events decide whether the chat
+  // may sleep. Unheard, a chat that became idle kept its process for good.
+  sessionPolicyChanged(session.id)
 
   const ws = session.ws
   if (!ws) return

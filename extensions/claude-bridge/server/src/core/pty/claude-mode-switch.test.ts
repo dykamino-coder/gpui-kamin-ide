@@ -4,7 +4,7 @@
 // steps that same cycle on each Shift+Tab.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-const h = vi.hoisted(() => ({ idle: true, retained: [] as string[], sent: [] as any[] }))
+const h = vi.hoisted(() => ({ idle: true, retained: [] as string[], sent: [] as any[], noted: vi.fn() }))
 vi.mock('./permission-modes', async (original) => ({
   ...(await original<typeof import('./permission-modes')>()),
   modeChangeIdle: () => h.idle,
@@ -14,6 +14,7 @@ vi.mock('./permission-selections', async (original) => ({
   retainModeSelection: (_token: string, _id: string, mode: string) => h.retained.push(mode),
 }))
 vi.mock('./session-io', () => ({ sendToClient: (_ws: unknown, message: unknown) => h.sent.push(message) }))
+vi.mock('../logging/lifecycle', () => ({ lifecycleLog: h.noted }))
 vi.mock('../logging', () => ({ debugLog: vi.fn(), warnLog: vi.fn(), errorLog: vi.fn(), infoLog: vi.fn() }))
 
 import type { PtySession } from '../types/pty'
@@ -227,6 +228,13 @@ describe('Claude permission mode in the running CLI', () => {
     await new Promise<void>((resolve) => cli.screen.flush(resolve))
     expect(await changeClaudeModeInPlace(session, 'default')).toBe(true)
     expect(cli.keys).toHaveLength(2)
+  })
+
+  it('notes a pick the CLI never showed', async () => {
+    const { session } = await chat(['--dangerously-skip-permissions'], ['bypassPermissions', 'auto'])
+    expect(await changeClaudeModeInPlace(session, 'default')).toBe(false)
+    const facts = { modeFrom: 'bypassPermissions', modeSeen: 'bypassPermissions', modeTarget: 'default' }
+    expect(h.noted).toHaveBeenCalledWith('mode_not_confirmed', expect.objectContaining({ sessionId: 's', ...facts }))
   })
 
   it('holds a message sent during the change until the picked mode runs', async () => {

@@ -14,16 +14,20 @@ import { applyBasePromptUpdate } from './instruction-note'
 import { isSafeModelId } from './live-switch'
 import { rememberModelSelection } from './model-selection'
 import { recordInPlaceModelSwitch } from './model-switch-record'
-import { sessionCliControl } from './session-cli-control'
+import { sessionWork } from './session-work'
 import { sendActionError } from './session-error'
 import { getSession, restartWithSettings, writeInput } from './session-manager'
 import { RestartFailedError } from './session-restart-error'
 import type { SocketContext, SocketMessage } from './session-ws-context'
 import { restartSubmissionCarry } from './session-ws-restart-submissions'
+import type { PickAnswer } from './typed-settings'
+/** `typed`: the pick came as a chat message, and its answer goes there (typed-settings.ts). */
 export async function handleSessionChangeEffort(
   ctx: SocketContext,
   msg: SocketMessage<'session:change-effort' | 'session:change-model'>,
+  typed?: (answer: PickAnswer) => void,
 ): Promise<void> {
+  const refuse = (reason: string) => (typed ? typed({ refused: reason }) : sendActionError(ctx.ws, reason))
   if (!ctx.authenticatedSessionId) {
     ctx.sendError(ctx.ws, 'Not authenticated — send session:create first')
     return
@@ -36,11 +40,11 @@ export async function handleSessionChangeEffort(
   const isModel = msg.type === 'session:change-model'
   const value: unknown = msg.type === 'session:change-model' ? msg.model : msg.effort
   if (isModel && !isSafeModelId(value)) {
-    sendActionError(ctx.ws, 'Unsupported model id')
+    refuse('Unsupported model id')
     return
   }
   if (typeof value !== 'string') {
-    sendActionError(ctx.ws, `Unsupported effort level: ${String(value).slice(0, 32)}`)
+    refuse(`Unsupported effort level: ${String(value).slice(0, 32)}`)
     return
   }
   if (msg.type === 'session:change-model' && typeof msg.basePrompt === 'string') {
@@ -52,10 +56,11 @@ export async function handleSessionChangeEffort(
   // CLI's stdin (INC-2026-0053): a lost write goes to the restart.
   const applySettings = async (outcome: SettingsOutcome): Promise<void> => {
     if (outcome.kind === 'refused') {
-      sendActionError(ctx.ws, outcome.reason)
+      refuse(outcome.reason)
       return
     }
     if (outcome.kind === 'applied') {
+      typed?.('now')
       const conversationId = session.cliConversationId
       if (conversationId && session.effort && session.effort !== before.effort)
         rememberEffortSelection(conversationId, session.effort)
@@ -81,11 +86,12 @@ export async function handleSessionChangeEffort(
     // The client left while the driver decided: nobody waits for a restart.
     if (ctx.socketGone || ctx.ws.readyState !== WS.OPEN) return
     // A restart ends the CLI process: never in the middle of a turn.
-    const work = session.agentInput?.liveWork?.() ?? sessionCliControl(session)?.liveWork()
+    const work = sessionWork(session)
     if (work === 'turn') {
-      sendActionError(ctx.ws, 'The model and effort can change when this turn ends.')
+      refuse('The model and effort can change when this turn ends.')
       return
     }
+    typed?.('now')
     const reason = isModel ? 'model' : 'effort'
     const operation = ctx.beginStartup(isModel ? 'model_restart' : 'effort_restart')
     // The restart unbinds the chat until its new session exists: like an
@@ -118,7 +124,7 @@ export async function handleSessionChangeEffort(
       // Remove old session from WS map
       ctx.sessionWsMap.delete(oldSessionId)
       ctx.authenticatedSessionId = null
-      const bindRestarted = (newSession: PtySession) => {
+      const bindRestarted = (newSession: PtySession, chosen?: { model: string | null; effort: string | null }) => {
         newSession.streamProtocol = preservedProto
         ctx.authenticatedSessionId = newSession.id
         ctx.sessionWsMap.set(newSession.id, ctx.ws)
@@ -129,8 +135,8 @@ export async function handleSessionChangeEffort(
           type: 'session:restarted',
           sessionId: newSession.id,
           mcpTaskOwner: newSession.mcpEndpoint?.id,
-          effort: newSession.effort,
-          model: newSession.model,
+          effort: newSession.effort || chosen?.effort,
+          model: newSession.model || chosen?.model,
         })
         publishClaudePermissions(newSession)
         settleCarried(newSession)
@@ -183,24 +189,8 @@ export async function handleSessionChangeEffort(
         ctx.releaseLateSession(newSession, operation)
         return
       }
-      newSession.streamProtocol = preservedProto
+      bindRestarted(newSession, outcome)
 
-      ctx.authenticatedSessionId = newSession.id
-      ctx.sessionWsMap.set(newSession.id, ctx.ws)
-      ctx.authenticatedTokenId = session.tokenId
-      if (!ctx.tokenWsMap.has(session.tokenId)) ctx.tokenWsMap.set(session.tokenId, new Set())
-      ctx.tokenWsMap.get(session.tokenId)!.add(ctx.ws)
-
-      sendFrameNow(ctx.ws, {
-        type: 'session:restarted',
-        sessionId: newSession.id,
-        mcpTaskOwner: newSession.mcpEndpoint?.id,
-        effort: newSession.effort || outcome.effort,
-        model: newSession.model || outcome.model,
-      })
-
-      publishClaudePermissions(newSession)
-      settleCarried(newSession)
       debugLog(`Session restarted with new ${reason}`, {
         oldSessionId,
         newSessionId: newSession.id,
@@ -219,7 +209,7 @@ export async function handleSessionChangeEffort(
     }
   }
   const driver = engineDriver(engineOrLegacy(session.engine))
-  const change = isModel ? { model: value } : { effort: value }
+  const change = isModel ? { model: value, exact: !!typed } : { effort: value }
   if (
     deferSettings(
       session,
@@ -232,8 +222,10 @@ export async function handleSessionChangeEffort(
         getSession(sessionId) === session,
       applySettings,
     )
-  )
+  ) {
+    typed?.('idle')
     return
+  }
   // A live change succeeds only if the CLI's stdin accepts it.
   const cause = isModel ? 'session:change-model' : 'session:change-effort'
   await applySettings(

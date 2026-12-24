@@ -3,8 +3,8 @@ import { restoreMessageFileEntry } from './message-file'
 // JSONL itself; a codex session writes Bridge's normalized projection into the
 // same slug directory, so both are tailed, replayed, paged and indexed by the
 // one JsonlWatcher.
-import { noteScheduledWakeups } from './scheduled-wakeup'
-import { notePlanTranscript } from './plan-transcript'
+import { noteLiveRecords } from './live-records'
+
 import { conversationIdentityStamp, declareConversationIdentity } from './session-conversation-identity'
 import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import { debugLog, warnLog } from '../logging'
@@ -138,9 +138,8 @@ function startJsonlWatcher(
   const jsonlWatcher: JsonlWatcher = new JsonlWatcher(
     startTime,
     (entries, replay) => {
-      if (!replay) noteScheduledWakeups(session, entries)
-      if (!replay && capabilitiesOf(hooks.engine)?.planDecisionsInTranscript === true)
-        notePlanTranscript(session, entries)
+      if (!replay) noteLiveRecords(session, hooks.engine, entries)
+
       const frame = frames.entries(entries, replay, jsonlWatcher.getFilePath())
       const outcome = trySendToClient(session.ws, { ...frame, ...identityStamp })
       if (outcome === 'sent') {

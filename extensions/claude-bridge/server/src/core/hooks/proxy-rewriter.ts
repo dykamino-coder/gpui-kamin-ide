@@ -10,7 +10,7 @@
 
 import { config } from '../config'
 import type { HookHandler, HookMatcher, HookSettings, HookSource } from './types'
-import { registerSessionHooks } from './registry'
+import { registerClientHooks, registerSessionHooks } from './registry'
 import { hookCapability, selectEngineHooks } from './hook-capabilities'
 import { queueHookNotices } from './hook-notices'
 import { withClientGaps } from './client-post-hooks'
@@ -30,6 +30,14 @@ function useHttpHook(event: string, h: HookHandler): boolean {
   return HTTP_HOOK_EVENTS.has(event)
 }
 
+/** The route's session segment in a chat's settings file (hook-caller.ts). */
+export const CALLING_CHAT = 'current'
+
+/** The client's hooks, for the settings file every process of the chat reads. */
+export function rewriteClientHooksForCli(...args: Parameters<typeof rewriteHooksForCli>): HookSettings {
+  return rewrite(CALLING_CHAT, registerClientHooks, ...args)
+}
+
 /**
  * Rewrite the user's hooks for a session and return the JSON shape that
  * goes into the CLI's settings.json:hooks. Side-effect: registers each
@@ -42,6 +50,17 @@ export function rewriteHooksForCli(
   sourceFn: HookSource | ((m: HookMatcher) => HookSource),
   client?: Pick<PtySession, 'host' | 'launchConfig'>,
 ): HookSettings {
+  return rewrite(sessionId, registerSessionHooks, sessionId, hooks, sourceFn, client)
+}
+
+function rewrite(
+  route: string,
+  register: typeof registerClientHooks,
+  sessionId: string,
+  hooks: HookSettings,
+  sourceFn: HookSource | ((m: HookMatcher) => HookSource),
+  client?: Pick<PtySession, 'host' | 'launchConfig'>,
+): HookSettings {
   const selected = selectEngineHooks('claude', hooks, sourceFn)
   // With the client known, a hook it cannot run as needed gets its notice too (PP-4).
   queueHookNotices(
@@ -49,7 +68,7 @@ export function rewriteHooksForCli(
     'claude',
     client ? withClientGaps('claude', selected, client, sessionId) : selected.notices,
   )
-  const annotated = registerSessionHooks(sessionId, selected.hooks, (m) => selected.sourceByMatcher.get(m)!)
+  const annotated = register(sessionId, selected.hooks, (m) => selected.sourceByMatcher.get(m)!)
   for (const hook of annotated.values()) {
     if (hookCapability('claude', hook.event).mode === 'bridge') hook.bridgeHook = true
   }
@@ -72,7 +91,7 @@ export function rewriteHooksForCli(
         if (condition.serverRule) {
           reg.serverCondition = condition.serverRule
         }
-        // These declarations are emitted into --settings, where the CLI
+        // These declarations are emitted into settings, where the CLI
         // ignores once. Only skill-frontmatter hooks have once semantics;
         // filtering settings hooks must not introduce a server-side limit.
         const once = h.once
@@ -80,7 +99,7 @@ export function rewriteHooksForCli(
         if (!reg.blockedReason && h.type === 'command' && reg.effectiveHost === 'server' && !condition.serverRule)
           return translated
 
-        const proxyUrl = `${proxyOrigin}/api/hooks/${sessionId}/${encodeURIComponent(event)}/${reg.id}`
+        const proxyUrl = `${proxyOrigin}/api/hooks/${route}/${encodeURIComponent(event)}/${reg.id}`
 
         // Per-tool events go out as native http hooks: the CLI sends them
         // in-process instead of starting a Node relay on every tool call. The

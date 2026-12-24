@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createSyncRoutes, tokenHash } from './routes'
-import { mergeAllHooks } from '../hooks/source-merger'
+import { mergeClaudeClientHooks } from '../hooks/source-merger'
 import { userConfigSnapshot } from '../pty/user-config-snapshot'
 
 const state = vi.hoisted(() => ({
@@ -92,8 +92,8 @@ it('rechecks a rejection before activation and keeps the last intact generation'
 it('adds the allowed hooks of a project until they are withdrawn', async () => {
   const hooks = (command: string) => JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command }] }] } })
   const commands = () =>
-    mergeAllHooks('/workspace', userConfigSnapshot(token, '/workspace').settings).hooks.Stop?.flatMap((group) =>
-      group.hooks.map((hook) => 'command' in hook && hook.command),
+    mergeClaudeClientHooks('/workspace', userConfigSnapshot(token, '/workspace').settings).hooks.Stop?.flatMap(
+      (group) => group.hooks.map((hook) => 'command' in hook && hook.command),
     )
   vi.stubEnv('HOME', root)
   vi.stubEnv('USERPROFILE', root)

@@ -5,6 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { clearSessionInputState, setSessionPromptReady } from './session-input-coordinator'
 import { submitTextToSession, writeInputToSession } from './session-io'
 import { INPUT_BUDGET } from './session-input-budget'
+import { hibernationBlocker } from './session-hibernation'
+import { sessionDeadline } from './session-policy'
+import { sessionWork } from './session-work'
 import { MAX_DRAFT_BYTES } from '@kamin/bridge-contracts/workspace-draft'
 import type { PtySession } from '../types/pty'
 
@@ -25,6 +28,8 @@ function fakeSession(promptReady: boolean) {
     ws: { readyState: 1, bufferedAmount: 0, send: (raw: string) => frames.push(JSON.parse(raw)) },
     lastActivityAt: new Date(),
     detachedAt: null,
+    childSessions: [],
+    pendingElicitations: new Map(),
   } as unknown as PtySession
   if (promptReady) setSessionPromptReady(session, true)
   const receipt = (id: string) => frames.filter((f) => f.type === 'session:submission' && f.id === id).at(-1)
@@ -60,6 +65,26 @@ describe('session input budget', () => {
     expect(f.receipt('id-1')).toMatchObject({ rejected: true })
     submitTextToSession(f.session, 'after the room is free', 'free')
     expect(f.receipt('free')?.rejected).toBeUndefined()
+  })
+
+  it('counts as work of the session until the message left Bridge, then wakes the idle policies once', () => {
+    const f = fakeSession(false)
+    sessions.push(f.session)
+    let checks = 0
+    const stop = sessionDeadline(f.session.id, 'test', () => void checks++)
+    vi.advanceTimersByTime(1)
+    expect(sessionWork(f.session)).toBeUndefined()
+    submitTextToSession(f.session, 'one', 'one')
+    submitTextToSession(f.session, 'two', 'two')
+    vi.advanceTimersByTime(1)
+    expect(sessionWork(f.session)).toBe('submission')
+    expect(hibernationBlocker(f.session, Date.now(), 0)).toBe('submission')
+    checks = 0
+    writeInputToSession(f.session, '\x03')
+    vi.advanceTimersByTime(1)
+    expect(sessionWork(f.session)).toBeUndefined()
+    expect(checks).toBe(1)
+    stop()
   })
 
   it('refuses a message that would exceed the byte budget, whatever the count', () => {

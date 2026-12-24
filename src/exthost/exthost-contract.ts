@@ -42,6 +42,8 @@ export interface StartOptions {
   openExternal: (target: string) => Promise<boolean>
   /** `vscode.env.clipboard.readText` — renderer reads the system clipboard. */
   readClipboard: () => Promise<string>
+  /** `kaminide.window.readClipboardFiles` — paths of the files on the system clipboard. */
+  readClipboardFiles: () => Promise<string[]>
   emitOutputEvent: (event: { channel: string; op: "append" | "replace" | "clear" | "dispose" | "show"; text?: string; extensionId: string }) => void
   /** Host workspace surface (folder + fs) backing `vscode.workspace` (B1). */
   workspaceHost: WorkspaceHost

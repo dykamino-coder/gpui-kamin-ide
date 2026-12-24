@@ -73,16 +73,16 @@ it("reports each plugin's skills, hooks and agents per engine, with the reasons"
 
   const batch = kit!.hooks.find((hook) => hook.event === 'PostToolBatch')!
   expect(batch.summary).toBe('node batch.mjs')
-  expect(batch.engines.claude).toEqual({ runs: true, newChatsOnly: true })
+  expect(batch.engines.claude).toEqual({ runs: true })
   expect(batch.engines.codex).toMatchObject({ runs: false, reason: expect.any(String) })
   expect(kit!.hooks.find((hook) => hook.event === 'PostToolUse')).toMatchObject({ matcher: 'Bash' })
 
-  // Only Claude keeps the hooks it started with, except the ones Bridge refreshes for it.
+  // A synced change reaches the open chats of every engine.
   const hook = (summary: string) => kit!.hooks.find((entry) => entry.summary === summary)!.engines
   expect(hook('node mask.mjs').claude).toEqual({ runs: true })
-  expect(hook('node later.mjs').claude).toEqual({ runs: true, newChatsOnly: true })
+  expect(hook('node later.mjs').claude).toEqual({ runs: true })
   expect(hook('node done.mjs')).toEqual({
-    claude: { runs: true, newChatsOnly: true },
+    claude: { runs: true },
     codex: { runs: true },
     antigravity: { runs: true },
   })

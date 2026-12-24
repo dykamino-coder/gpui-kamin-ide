@@ -100,7 +100,7 @@ export class ExtensionLoader {
     const extId = findOwningExtension(parentPath, this.ownerCache) ?? "unknown"
     let api = this.kaminideCache.get(extId)
     if (!api) {
-      api = createKaminideApi(this.opts.sessionsApi, this.opts.showMessage, this.opts.closeMessages, extId)
+      api = createKaminideApi(this.opts.sessionsApi, this.opts.showMessage, this.opts.closeMessages, extId, this.opts.readClipboardFiles)
       this.kaminideCache.set(extId, api)
     }
     return api

@@ -1,0 +1,155 @@
+import type { JSX } from 'preact'
+import { ActivityStrip } from '../chat-header/ActivityStrip'
+import { EmptyState } from '../ui/EmptyState'
+import { noteChatWindow } from './chat-window-diag'
+import type { RenderModel } from './derived-cache'
+import type { useHistoryProjection } from './history-projection'
+import type { useHistoryWindow } from './history-window'
+import { prepareChatWindow, type ChatRowCache } from './prepare-chat-window'
+import { rowKey } from './scroll-anchor'
+import { isTurnSteps, type TurnStepsEntry } from './turn-steps'
+import styles from './JsonlViewer.module.css'
+
+type Timeline = ReturnType<typeof useHistoryProjection>
+
+/** The status line of the running turn, at the end of the chat or in the slot of its steps. */
+export function liveActivity(
+  tab: string | null, model: RenderModel, endOf: Timeline['endOf'], fold?: TurnStepsEntry, index?: number,
+): JSX.Element {
+  return (
+    <ActivityStrip key={`live:${tab}`} rows={model.visibleMerged} results={model.toolResults} fold={fold}
+      history={fold && index !== undefined ? { index, end: endOf(fold), key: rowKey(fold) ?? undefined } : undefined} />
+  )
+}
+
+/** The mounted rows of the chat with the spacers around them. Draws outside
+ *  `JsonlViewer` on purpose: a closure made here ends with the render, while an
+ *  effect of the component can keep everything the component's closures use. */
+export function chatRows(opts: {
+  tab: string | null
+  cache: ChatRowCache
+  model: RenderModel
+  timeline: Timeline
+  viewport: ReturnType<typeof useHistoryWindow>
+  ver: string
+  working: boolean
+  showActivity: boolean
+  held: number
+  renderCap: number
+  segments: number
+  latestSegment: boolean
+}): { out: JSX.Element[]; hidden: number; drawn: number } {
+  const { tab, model, timeline, viewport, showActivity } = opts
+  const { rows: displayedEntries, endOf } = timeline
+  const activity = (fold?: TurnStepsEntry, index?: number) => liveActivity(tab, model, endOf, fold, index)
+  const out: JSX.Element[] = []
+  // `visibleMerged` (segment-scoped, visibility-filtered, interrupt/skip
+  // flagged) and `ver` come from the cached render model. Mount
+  // only drawable rows in the current viewport with a margin on
+  // both sides, so a huge session doesn't build
+  // thousands of DOM nodes in one synchronous pass. A row that renders
+  // nothing never takes a slot (render-window.ts, INC-2026-0071): a tail
+  // of counted-but-empty rows used to mount nothing under the pill.
+  const win = prepareChatWindow(opts.cache, displayedEntries, viewport, opts.ver, model.toolResults, opts.working)
+  const prepared = win.drawn.map(({ index, value }) => {
+    const e = displayedEntries[index]!
+    // tool_group renders as an assistant-styled card, so treat it the
+    // same for the merge-chain logic below.
+    return { index, entry: e, rendered: value, isAssistant: e.type === 'assistant' || e.type === 'tool_group' }
+  })
+  noteChatWindow({
+    storeRows: opts.held,
+    projectedRows: displayedEntries.length,
+    drawnRows: prepared.length,
+    nullRows: win.nullRows,
+    hiddenRows: win.start,
+    renderCap: opts.renderCap,
+    segments: opts.segments,
+    latestSegment: opts.latestSegment,
+  })
+
+  // Keep the in-flight turn opted OUT of content-visibility so it keeps
+  // painting through the stub→canonical hand-off (auto would collapse it
+  // to its 80px intrinsic placeholder while off-screen). Cover the last
+  // assistant entry AND everything after it — the CLI appends trailing
+  // attachment/system rows, so the response isn't necessarily the very
+  // last entry.
+  const liveFrom = prepared.filter((row) => row.isAssistant).at(-1)?.index ?? prepared.at(-1)?.index ?? 0
+
+  // Group consecutive assistant-like entries into a single container
+  // — a real DOM wrapper that owns the bg + shadow, so the run reads
+  // as one fused card instead of N siblings juggling merge classes.
+  let hasActivity = false
+  let runStart = -1
+  for (let i = 0; i <= prepared.length; i++) {
+    const p = prepared[i]
+    if (p?.isAssistant) {
+      if (runStart < 0) runStart = i
+      continue
+    }
+    if (runStart >= 0) {
+      const run = prepared.slice(runStart, i)
+      out.push(
+        <div
+          key={`asst-run-${run[0]?.entry.message?.id ?? run[0]?.entry.uuid ?? (run[0]?.entry as { _ord?: number })?._ord ?? `i${runStart}`}`}
+          class="asst-merge-container"
+        >
+          {run.map((rp, ri) => {
+            const mergeTop = ri > 0
+            const mergeBottom = ri < run.length - 1
+            const cls = [
+              styles.entryWrapper,
+              rp.entry.__streaming || rp.index >= liveFrom ? styles.liveEntry : '',
+              mergeTop ? 'asst-merge-top' : '',
+              mergeBottom ? 'asst-merge-bottom' : '',
+            ]
+              .filter(Boolean)
+              .join(' ')
+            return (
+              // Key on message.id (stable through the stub→canonical
+              // merge) not uuid — the merge swaps the synthetic
+              // `stream-<id>` uuid for the real one, and a key change
+              // would REMOUNT the bubble (unmount+mount), making the
+              // finished answer visibly vanish then reappear.
+              <div
+                key={rp.entry.message?.id ?? rp.entry.uuid ?? (rp.entry as { _ord?: number })._ord ?? ri}
+                class={cls}
+                data-history-index={rp.index} data-history-end={endOf(rp.entry)} data-row-key={rowKey(rp.entry) ?? undefined}
+              >
+                {rp.rendered}
+              </div>
+            )
+          })}
+        </div>,
+      )
+      runStart = -1
+    }
+    if (p) {
+      // The live line occupies the actual step slot, including its
+      // scroll anchor. It stays above any queued follow-up.
+      if (showActivity && isTurnSteps(p.entry) && p.entry._turnSteps.running) {
+        out.push(activity(p.entry, p.index))
+        hasActivity = true
+        continue
+      }
+      const wrapCls = p.index >= liveFrom
+        ? `${styles.entryWrapper} ${styles.liveEntry}`
+        : styles.entryWrapper
+      out.push(
+        // _ord стабилен в сторе — индексный фолбэк ремаунтил uuid-less строки при
+        // prepend скролл-апа ровно в момент якорения вьюпорта (аудит #70 D8)
+        <div key={p.entry.uuid ?? (p.entry as { _ord?: number })._ord ?? i} class={wrapCls} data-history-index={p.index} data-history-end={endOf(p.entry)} data-row-key={rowKey(p.entry) ?? undefined}>
+          {p.rendered}
+        </div>,
+      )
+    }
+  }
+  if (prepared.length === 0) {
+    out.push(<EmptyState key="empty" title="No messages yet." />)
+  }
+  if (showActivity && !hasActivity && !viewport.bottom) out.push(activity())
+  const top = viewport.top(win.start)
+  if (top) out.unshift(<div key="pad-top" aria-hidden="true" data-window-start={win.start} style={{ height: top }} />)
+  if (viewport.bottom) out.push(<div key="pad-bottom" aria-hidden="true" data-window-end={viewport.end} style={{ height: viewport.bottom }} />)
+  return { out, hidden: win.start, drawn: prepared.length }
+}

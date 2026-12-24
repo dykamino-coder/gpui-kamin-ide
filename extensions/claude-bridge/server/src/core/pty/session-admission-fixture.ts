@@ -79,6 +79,8 @@ export async function reloadCore() {
   core = await import('./session-core')
 }
 export const socket = { readyState: 1, send: vi.fn() } as any
+export const restart = (id: string, model: string) =>
+  core.restartWithSettings(id, { model, effort: null }, socket, 'tester', 'token')
 beforeEach(async () => {
   vi.resetModules()
   vi.stubEnv('BRIDGE_MAX_SESSIONS', '2')

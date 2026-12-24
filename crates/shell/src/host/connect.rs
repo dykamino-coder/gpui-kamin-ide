@@ -204,6 +204,10 @@ pub(crate) fn connect_ws(endpoint: HostEndpoint, tx: Sender<ShellEvent>, state: 
                         .unwrap_or_default();
                     kamin_ws::HostReply::Now(Ok(Value::String(text)))
                 }
+                // Файлы и папки, скопированные в Проводнике или в дереве.
+                "shell.readClipboardFiles" => {
+                    kamin_ws::HostReply::Now(Ok(Value::from(crate::os_clipboard::read_files())))
+                }
                 // env.openExternal: ссылка/путь — системному обработчику.
                 "shell.openExternal" => {
                     let target = params

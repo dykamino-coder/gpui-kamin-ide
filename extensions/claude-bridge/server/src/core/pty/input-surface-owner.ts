@@ -194,10 +194,14 @@ export class InputSurfaceOwner {
       written.some((other) => other > row)
     const complete =
       busyFooter ||
-      Array.from(
-        { length: Math.max(regions.bottom, ...regions.footerRows) - regions.top + 1 },
-        (_, i) => regions.top + i,
-      ).every((row) => this.painted.has(row) || kept(row))
+      // The editor and each line of the service area must be freshly painted.
+      // A blank row beside those lines is no part of the proof: a renderer that
+      // writes only changed cells skips it when the dialog it replaces was blank
+      // there too, and the returned editor then stayed "unknown" for good.
+      [
+        ...Array.from({ length: regions.bottom - regions.top + 1 }, (_, i) => regions.top + i),
+        ...regions.footerRows,
+      ].every((row) => this.painted.has(row) || kept(row))
     if (!complete) {
       this.publish({ ...this.facts, kind: this.owner === 'panel' ? 'panel' : 'unknown', complete: false })
       return

@@ -1,11 +1,14 @@
 import { useState, useEffect, useCallback, useRef } from 'preact/hooks'
 import { useBridge } from './useBridge'
+import { imageMime } from '@kamin/bridge-contracts/attachment-formats'
 import { attachFolder, droppedFolder } from '../lib/attach-folder'
 import { attachFiles } from '../lib/attach-files'
+import { attachLinks } from '../lib/attach-links'
 import { captureDraftOwner } from '../lib/draft-owner'
 import { showToast } from '../signals/toasts'
 
-import { splitDroppedFolders } from '../lib/transfer-files'
+import { droppedPaths, splitDroppedFolders } from '../lib/transfer-files'
+import { isBrowserHost } from '../lib/webview-api'
 
 export interface DragDropState {
   isDragging: boolean
@@ -42,6 +45,8 @@ export function useDragDrop(): DragDropState {
 
     const dt = e.dataTransfer
     if (!dt) return
+    // Both views of the drop are only readable before the event ends.
+    const linked = isBrowserHost() ? undefined : droppedPaths(dt)
     const dirs: FileSystemDirectoryEntry[] = []
     const { files } = splitDroppedFolders(dt, dir => dirs.push(dir))
     if (!files.length && !dirs.length) {
@@ -53,6 +58,11 @@ export function useDragDrop(): DragDropState {
     const owner = captureDraftOwner()
     if (!owner) {
       showToast({ type: 'error', title: 'Open a chat before attaching files.' })
+      return
+    }
+    if (linked) {
+      attachLinks(linked.filter(item => item.folder || !imageMime(item.name)), owner)
+      attachFiles(bridge, files.filter(file => imageMime(file.name)), owner)
       return
     }
     attachFiles(bridge, files, owner)

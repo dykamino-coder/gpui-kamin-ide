@@ -39,7 +39,7 @@ import {
   type HandoffSource,
 } from './handoff'
 import { registeredTimers } from '../utils/registered-timers'
-import { copyBoundedSync } from '../utils/bounded-copy'
+import { copyBounded } from '../utils/bounded-copy'
 import { LongWork } from '../utils/long-work'
 
 const { clearTimeout, setTimeout } = registeredTimers('core.engine.transcript-digest')
@@ -534,9 +534,9 @@ export function forgetDigest(file: string): void {
 
 /** A log that starts as a byte copy of another (first switch): its sidecar
  *  starts as a copy too, and is checked against the copy on first use. */
-export function copyDigest(from: string, to: string): void {
+export async function copyDigest(from: string, to: string): Promise<void> {
   try {
-    copyBoundedSync(sidecarOf(from), sidecarOf(to))
+    await copyBounded(sidecarOf(from), sidecarOf(to))
   } catch {
     /* none yet: built on first use */
   }

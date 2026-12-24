@@ -179,7 +179,7 @@ export function startBridgeSessionEnd(session: PtySession, reason: string): Prom
   if (isProcessContinuityStop(session, reason)) return undefined
   if (closing.bridge) return closing.bridge
   const user = closing.hooks.filter(
-    (h) => !internal(h) && h.event === 'SessionEnd' && matcherAccepts(h.matcher, reason),
+    (h) => !internal(h) && !h.retired && h.event === 'SessionEnd' && matcherAccepts(h.matcher, reason),
   )
   const hooks = user.filter((h) => h.bridgeHook)
   closing.matched ||= user.length > 0

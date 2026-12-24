@@ -22,16 +22,14 @@ import { TERMINAL_COMMAND } from '../../shared/terminal-command'
 import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
 import { LONG_MESSAGE_FILE_BYTES } from '@kamin/bridge-submissions'
 import { withContextBlock, withLeadingContextBlock } from '../engine/handoff'
-import { peekEffortNote } from './effort-note'
 import { peekServerStartNote } from './mcp-start-report'
 import { peekModelSwitchNote } from './model-switch-note'
-import { applyTypedEffort, applyTypedModel } from './typed-effort'
 import { localCommandResponse } from './local-command-responses'
 import type { ComponentInvocation } from './user-components'
 import { deliveryGates, expandForDelivery } from './submission-expansion'
 import { deriveSessionTitle, parseRenameCommand } from './session-rename'
 import { titleSnippet } from './session-title'
-import { sendToClient, publishSessionTitle, deliverText } from './session-io'
+import { publishSessionTitle, deliverText } from './session-io'
 import { prepareMessageFile } from './message-file'
 
 /** The message did not reach the CLI: its sender gets it back with the reason. */
@@ -150,11 +148,6 @@ function submitExpanded(
   // Receipts keep the user's own text: it is the client's submission
   // identity (the browser workspace persists it with its digest), and the
   // block is the engine's input only.
-  // A typed `/effort <level>` is the selector's live change (typed-effort.ts);
-  // a live `/effort` since the last message adds the current level (effort-note.ts).
-  applyTypedEffort(session, text, (msg) => sendToClient(session.ws, msg))
-  // A typed `/model <name>` stays the CLI's own (typed-effort.ts applyTypedModel).
-  applyTypedModel(session, text, (msg) => sendToClient(session.ws, msg))
   // Antigravity CLI rejects bare `/rename` with an error ("Please provide a new
   // name for the conversation."). Derive a title from the conversation and
   // forward `/rename <title>` so the magic-wand button and bare `/rename` work
@@ -181,7 +174,7 @@ function submitExpanded(
   const prepare: PrepareSubmission = () => {
     const ref = session.conversation
     const handoff = ref && !command ? peekTurnContext(ref, submissionId) : null
-    const notes = [peekEffortNote, peekModelSwitchNote, peekServerStartNote].map((peek) => peek(session, deliveryText))
+    const notes = [peekModelSwitchNote, peekServerStartNote].map((peek) => peek(session, deliveryText))
     const blocks = [handoff, ...notes.map((note) => note?.text ?? null)].filter((b): b is string => !!b)
     const context = blocks.length ? blocks.reduce((acc, next) => withContextBlock(acc, next)) : null
     // An expanded command keeps one hidden region before the user's text, so
@@ -210,10 +203,14 @@ function submitExpanded(
   if (session.conversation && !command && peekTurnContext(session.conversation)) {
     // A multi-line paste needs the CLI's prompt up (see whenPromptReady).
     if (!session.agentInput && !sessionCliControl(session) && !getSessionInputSnapshot(session).promptReady) {
-      const ready = whenPromptReady(session, FIRST_TURN_PROMPT_WAIT_MS).then(() => {
-        deliveryGates.delete(session)
-        deliverText(session, text, submissionId, prepare, deliveryText)
-      })
+      const ready = whenPromptReady(session, FIRST_TURN_PROMPT_WAIT_MS)
+        .then(() => {
+          deliveryGates.delete(session)
+          deliverText(session, text, submissionId, prepare, deliveryText)
+        })
+        .catch((error: Error) => {
+          if (submissionId) returnToSender(session, submissionId, text, error.message)
+        })
       deliveryGates.set(session, ready)
       return
     }

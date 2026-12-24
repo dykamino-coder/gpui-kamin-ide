@@ -140,7 +140,7 @@ export function queueConfigurationNotice(session: Pick<PtySession, 'id'>, source
 /** A hook Bridge ran failed or gave no receipt: one entry per hook and kind of failure in a session. */
 export function queueHookExecutionNotice(
   sessionId: string,
-  hook: RegisteredHook,
+  hook: Pick<RegisteredHook, 'event' | 'source' | 'matcher'>,
   outcome: string,
   detail: string,
 ): void {

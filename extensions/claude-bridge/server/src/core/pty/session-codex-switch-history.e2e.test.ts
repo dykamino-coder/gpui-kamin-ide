@@ -55,7 +55,8 @@ describe('engine switch inside one chat', () => {
     expect(toClaude.restarted).toMatchObject({ type: 'session:restarted', engine: 'claude' })
     // The conversation is Claude's own resumed session: nothing rides the first turn.
     expect(toClaude.restarted.engineSwitch.contextBytes).toBe(0)
-    const id = (await client.next((f) => f.type === 'session:conversation-id', 15_000, toClaude.from)).conversationId
+    // Not from `session:conversation-id`: the thread's own one may still arrive after the pick.
+    const id = toClaude.restarted.conversationId
     const { SESSIONS_BASE, sanitizeDirName } = await import('./session-settings')
     const { unifiedLogPath } = await import('../conversation/conversation')
     const dir = path.join(SESSIONS_BASE, 'tid-a-' + sanitizeDirName('/work/project'), id)

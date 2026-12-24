@@ -4,7 +4,8 @@ import path from 'node:path'
 import Database from 'better-sqlite3'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
-import { readNativeDelta } from './continuation'
+import { nativeDeltaRows } from './continuation'
+import { allRows } from './log-rows'
 import { wholeTurns } from './whole-turns'
 import { commitSwitch, planSwitch, unifiedLogPath } from './conversation'
 import { loadManifest, saveManifest, type ConversationManifest } from './manifest'
@@ -121,11 +122,8 @@ describe('review fixes for feat/bridge-switch-record-in-history', () => {
     expect(updated.segments[0]!.syncedTo).toBe(log.size())
     expect(updated.segments[0]!.ownRanges).toEqual([{ from: 0, to: log.size() }])
     // Later return to Codex reads from syncedTo (and filters ownRanges): marker is not re-sent.
-    const delta = readNativeDelta(logFile, 0, log.size(), updated, {
-      engine: 'codex',
-      nativeId: 'codex-1',
-      settingsDir: manifest.segments[0]!.settingsDir,
-    })
+    const target = { engine: 'codex', nativeId: 'codex-1', settingsDir: manifest.segments[0]!.settingsDir } as const
+    const delta = await allRows(nativeDeltaRows(logFile, 0, log.size(), updated, target))
     expect(delta.some((i) => i.entry.uuid === marker.uuid)).toBe(false)
   })
 

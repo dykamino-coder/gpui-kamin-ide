@@ -16,7 +16,9 @@
 
 import { observeClaudePermission } from '../pty/claude-permissions'
 import { Hono } from 'hono'
+import { noteCliHook } from './cli-activity'
 import { dispatchHook } from './dispatcher'
+import { hookCaller } from './hook-caller'
 import { reportMissingStartupFile } from './bridge-lifecycle'
 import { commandLabel, HTTP_HOOK_RELAY, httpHookAnswer } from './http-hook-answer'
 import { getSession } from '../pty/session-manager'
@@ -40,9 +42,10 @@ import { BASH_HOME_HEADER } from './hook-environment'
 import { endNativePlanApproval } from '../pty/claude-plan-approval'
 import { answerNativePermission, endNativePermissions } from '../pty/claude-tool-permission'
 
+const bearerOf = (c: import('hono').Context) => /^Bearer (.*)$/.exec(c.req.header('Authorization') ?? '')?.[1] ?? ''
+
 async function resolveCaller(c: import('hono').Context): Promise<ResolvedToken | null> {
-  const auth = c.req.header('Authorization') || ''
-  const token = auth.startsWith('Bearer ') ? auth.slice(7) : ''
+  const token = bearerOf(c)
   return token ? resolveToken(token) : null
 }
 
@@ -77,16 +80,16 @@ export function createHooksRoutes(): Hono {
   app.use('/api/hooks/active/*', requireApiToken)
 
   app.post('/api/hooks/:sessionId/:event/:hookId', async (c) => {
-    const { sessionId, hookId } = c.req.param()
+    const { sessionId: named, hookId } = c.req.param()
 
     // Auth: same bearer token as MCP for this session.
-    const auth = c.req.header('Authorization') || ''
-    const token = auth.startsWith('Bearer ') ? auth.slice(7) : ''
-    const session = getSession(sessionId)
+    const token = bearerOf(c)
+    const session = hookCaller(named, token)
     if (!session) {
-      warnLog('Hook webhook for unknown session', { sessionId, hookId })
+      warnLog('Hook webhook for unknown session', { sessionId: named, hookId })
       return c.json({ error: 'Unknown session' }, 404)
     }
+    const sessionId = session.id
     if (!token || token !== session.mcpToken) {
       return c.json({ error: 'Unauthorized' }, 401)
     }
@@ -112,9 +115,7 @@ export function createHooksRoutes(): Hono {
       const stdout = await runUserStatusLine(session, snapshot as Record<string, unknown>)
       return c.json({ result: { stdout, stderr: '', exitCode: 0, outcome: 'success', durationMs: 0 } }, 200)
     }
-    // The CLI writes its transcript around every lifecycle hook: look now
-    // rather than on the next discovery poll (new chats) or a missed fs event.
-    session.jsonlWatcher?.poke?.(c.req.param('event') === 'SessionStart' ? payload : undefined)
+    noteCliHook(session, requestedEvent, payload)
     // An engine with its own hook protocol (driver-set adapter): same route,
     // same session credential, same command-relay envelope; its driver owns
     // the event semantics. Claude's registry, status and dispatch below stay
@@ -249,9 +250,8 @@ export function createHooksRoutes(): Hono {
     if (event === 'SessionStart') reportMissingStartupFile(session, getHook(sessionId, hookId), result)
     noteHookAsk(session, hookId, event, payload, result)
     c.header('X-Bridge-Hook-Exit-Code', String(result.exitCode))
-    if (commandRelay) {
-      return c.json({ result }, 200)
-    }
+    if (commandRelay) return c.json({ result }, 200)
+
     if (httpRelay) {
       const reg = getHook(sessionId, hookId)
       const answer = httpHookAnswer(event, result, reg ? commandLabel(reg.handler) : '')
@@ -415,8 +415,8 @@ export function createHooksRoutes(): Hono {
   // hooks coming from plugins / projects, not just user-global.
   app.get('/api/hooks/merged', async (c) => {
     const cwd = c.req.query('cwd') || undefined
-    const { mergeAllHooks } = await import('./source-merger')
-    const merged = mergeAllHooks(cwd)
+    const { mergeServerHooks } = await import('./source-merger')
+    const merged = mergeServerHooks(cwd)
     // Convert sourceByMatcher Map to a parallel array indexed the same way
     // the hooks object iterates so the renderer can reconstruct it.
     const flat: Array<{
@@ -430,9 +430,7 @@ export function createHooksRoutes(): Hono {
       if (!Array.isArray(matchers)) continue
       matchers.forEach((m, mi) => {
         const source = merged.sourceByMatcher.get(m) ?? { kind: 'user' as const }
-        m.hooks.forEach((h) => {
-          flat.push({ event, matcherIdx: mi, matcher: m.matcher, handler: h, source })
-        })
+        for (const h of m.hooks) flat.push({ event, matcherIdx: mi, matcher: m.matcher, handler: h, source })
       })
     }
     return c.json({ hooks: flat })
@@ -446,14 +444,10 @@ export function createHooksRoutes(): Hono {
     if (!caller) return c.json({ error: 'Unauthorized' }, 401)
     const session = getSession(sessionId)
     if (!session || session.tokenId !== caller.tokenId) return c.json({ error: 'Session not found' }, 404)
-    const hooks = listSession(sessionId).map((h) => ({
-      id: h.id,
-      event: h.event,
-      matcher: h.matcher,
-      handler: h.handler,
-      source: h.source,
-      effectiveHost: h.effectiveHost,
-    }))
+    const present = listSession(sessionId).filter((h) => !h.retired)
+    const hooks = present.map(({ id, event, matcher, handler, source, effectiveHost }) => {
+      return { id, event, matcher, handler, source, effectiveHost }
+    })
     return c.json({ hooks })
   })
 
