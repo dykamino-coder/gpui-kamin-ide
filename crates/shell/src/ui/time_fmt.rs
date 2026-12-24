@@ -33,28 +33,34 @@ pub fn relative_at(at: std::time::SystemTime) -> String {
 }
 
 /// `absoluteTime` (`dateStyle: medium, timeStyle: short` без локали) —
-/// «YYYY-MM-DD HH:MM» от unix-секунд.
+/// «YYYY-MM-DD HH:MM» местного времени от unix-секунд.
+#[cfg(windows)]
 pub fn absolute_unix(secs: u64) -> String {
-    // Гражданский календарь из дней эпохи (Howard Hinnant, civil_from_days)
-    let days = (secs / 86_400) as i64;
-    let tod = secs % 86_400;
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z.rem_euclid(146_097);
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let y = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let y = if m <= 2 { y + 1 } else { y };
+    use windows::Win32::Foundation::{FILETIME, SYSTEMTIME};
+    use windows::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime};
+    // FILETIME считает сотни наносекунд с 1601 года.
+    let ticks = (secs + 11_644_473_600) * 10_000_000;
+    let file = FILETIME {
+        dwLowDateTime: ticks as u32,
+        dwHighDateTime: (ticks >> 32) as u32,
+    };
+    let (mut utc, mut local) = (SYSTEMTIME::default(), SYSTEMTIME::default());
+    // SAFETY: только чтение и запись переданных структур.
+    let converted = unsafe {
+        FileTimeToSystemTime(&file, &mut utc)
+            .and_then(|()| SystemTimeToTzSpecificLocalTime(None, &utc, &mut local))
+    };
+    let t = if converted.is_ok() { local } else { utc };
     format!(
-        "{y:04}-{m:02}-{d:02} {:02}:{:02}",
-        tod / 3600,
-        (tod % 3600) / 60
+        "{:04}-{:02}-{:02} {:02}:{:02}",
+        t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute
     )
 }
 
+#[cfg(not(windows))]
+pub fn absolute_unix(secs: u64) -> String {
+    format!("{secs} s")
+}
 /// `absoluteTime` от `SystemTime`.
 pub fn absolute_at(at: std::time::SystemTime) -> String {
     let secs = at
@@ -76,4 +82,25 @@ fn secs_since(unix_ms: f64) -> u64 {
         .map(|d| d.as_millis() as f64)
         .unwrap_or(0.0);
     ((now_ms - unix_ms).max(0.0) / 1000.0) as u64
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::absolute_unix;
+
+    #[test]
+    fn a_tooltip_shows_the_clock_of_this_machine() {
+        // 2026-07-01 12:30 UTC: смещение пояса кратно 15 минутам.
+        let secs = 1_782_909_000;
+        let shown = absolute_unix(secs);
+        assert!(shown.starts_with("2026-07-01") || shown.starts_with("2026-07-02"));
+        let command = format!(
+            "[DateTimeOffset]::FromUnixTimeSeconds({secs}).LocalDateTime.ToString('yyyy-MM-dd HH:mm')"
+        );
+        let clock = std::process::Command::new("powershell")
+            .args(["-NoProfile", "-Command", &command])
+            .output()
+            .unwrap();
+        assert_eq!(shown, String::from_utf8_lossy(&clock.stdout).trim());
+    }
 }
