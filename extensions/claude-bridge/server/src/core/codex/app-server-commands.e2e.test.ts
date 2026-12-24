@@ -10,7 +10,7 @@ import { CodexRuntime } from './codex-runtime'
 import type { CodexHost } from './codex-host'
 import { CodexEventNormalizer } from './normalize'
 import { costCommand, mcpCommand, reviewCommand, skillsCommand, type CommandTarget } from './app-server-commands'
-import { codexChatCommand, undeclaredCodexCommands } from '../pty/session-codex'
+import { codexChatCommand, undeclaredCodexCommands } from '../pty/codex-chat-commands'
 
 const FAKE_CODEX = fileURLToPath(new URL('../../../test-support/fake-codex.mjs', import.meta.url))
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-commands-'))

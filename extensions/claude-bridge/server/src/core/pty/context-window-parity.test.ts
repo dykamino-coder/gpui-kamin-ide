@@ -9,7 +9,7 @@ import type { AgentEvent } from '@kamin/bridge-contracts/agent-events'
 import { CodexTranscriptProjector, codexContextFact } from '../codex/transcript'
 import { agyContextReading } from './antigravity-context'
 import { AntigravityTranscript } from './antigravity-transcript'
-import { CodexSessionBinding } from './session-codex'
+import { CodexSessionBinding } from './codex-session-binding'
 import { codexPlanUsage } from './session-codex-usage'
 import { engineContextUsage, parseSessionStatus } from '@kamin/bridge-contracts/session-usage'
 

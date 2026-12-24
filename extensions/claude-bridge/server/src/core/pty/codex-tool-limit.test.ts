@@ -14,7 +14,7 @@ const state = vi.hoisted(() => ({
   bound: true,
 }))
 vi.mock('../codex/agent-roles', () => ({ roleToolLimits: () => state.limits }))
-vi.mock('./session-codex', () => ({
+vi.mock('./codex-bindings', () => ({
   codexBinding: () =>
     state.bound
       ? {
