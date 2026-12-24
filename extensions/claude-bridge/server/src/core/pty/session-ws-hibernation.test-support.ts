@@ -79,8 +79,6 @@ vi.mock('./session-manager', () => ({
   handleElicitationResponse: vi.fn(),
   getSession: (id: string) => h.sessions.get(id),
   countUserSessions: () => 0,
-  restartWithEffort: h.restartEffort,
-  restartWithModel: h.restartModel,
   restartWithSettings: (id: string, s: { model: string | null; effort: string | null }, ...rest: unknown[]) =>
     s.model !== h.sessions.get(id)?.model
       ? h.restartModel(id, s.model, ...rest)

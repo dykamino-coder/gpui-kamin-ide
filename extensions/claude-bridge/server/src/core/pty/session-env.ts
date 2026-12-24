@@ -200,9 +200,8 @@ export function thinkingDisplayArgs(sessionConfig: SessionConfig): string[] {
 }
 
 /** Claude Code tells the model its exact id but not the `--effort` it runs
- *  with; this line does. A live `/effort` later in the chat changes the level
- *  without a respawn; the next user message then names the new level in a
- *  hidden block (effort-note.ts). */
+ *  with; this line does. A pick in the chat restarts the CLI with a new line;
+ *  only `/effort` typed in the Console changes the level under it. */
 export function claudeEffortLine(effort: string): string {
   return [
     '## Reasoning effort',
