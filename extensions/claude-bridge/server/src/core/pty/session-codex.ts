@@ -1374,7 +1374,7 @@ export class CodexSessionBinding {
     if (!threadId || !this.agent.hasTurns) return 'This chat has no ChatGPT conversation yet: send a message first.'
     this.refuseWhileBusy()
     const { thread } = await this.agent.host.rpc.request<{ thread: { id: string } }>('thread/fork', { threadId })
-    copyThreadTranscript(this.transcriptPath, threadId, thread.id)
+    await copyThreadTranscript(this.transcriptPath, threadId, thread.id)
     copyChoiceRecord((id) => choiceFile(this.session.settingsDir, id), threadId, thread.id)
     await this.replaceThread(thread.id)
     return `Branched: this chat now continues on a copy of the conversation. /resume ${threadId} returns to the original.`
