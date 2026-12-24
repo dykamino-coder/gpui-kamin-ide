@@ -12,6 +12,7 @@ import { collectMcpList } from '../pagination'
 import type { TransportContext } from './context'
 import { awaitMcpReply, endMcpStream, withProgressToken } from './request-deadline'
 import { acceptInitialize, initializeRequest } from './handshake'
+import { McpRpcError } from './rpc-error'
 
 export async function connectWs(ctx: TransportContext, id: string): Promise<void> {
   const state = ctx.servers.get(id)!
@@ -128,6 +129,6 @@ export async function wsJsonRpc(ctx: TransportContext, id: string, body: Record<
     entry?.reject(err instanceof Error ? err : new Error(String(err)))
   }
   const msg = await reply
-  if (msg?.error) throw new Error(msg.error.message)
+  if (msg?.error) throw new McpRpcError(msg.error)
   return msg?.result
 }

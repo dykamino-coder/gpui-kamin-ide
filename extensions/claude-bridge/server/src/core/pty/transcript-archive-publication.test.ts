@@ -3,16 +3,24 @@ import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
+import { zstdDecompressSync } from 'node:zlib'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 const state = vi.hoisted(() => ({ root: '' }))
 vi.mock('../stats/database/lifecycle', () => ({ getDataDir: () => state.root }))
 vi.mock('../logging', () => ({ debugLog: vi.fn(), warnLog: vi.fn() }))
-import { archiveTranscript, archivedTranscriptPath, archivedVersions, readArchiveMeta } from './transcript-archive'
+import {
+  archiveTranscript,
+  archivedTranscriptPath,
+  archivedVersions,
+  readArchiveMeta,
+  restoreArchivedTranscript,
+} from './transcript-archive'
 import { publishTranscript } from './archive-publication'
 
 const id = 'archive-race'
 const record = (n: number) => JSON.stringify({ type: 'user', uuid: 'u' + n }) + '\n'
+const versions = () => archivedVersions(id).map((file) => zstdDecompressSync(fs.readFileSync(file)).toString())
 let live: string
 let tip: string
 
@@ -91,11 +99,11 @@ it('settles when a large live transcript shrinks while its copy is running', asy
   setImmediate(shrinkOnceCopying)
   const meta = { slug: 'slug', bytes: size, archivedAt: new Date().toISOString() }
   const outcome = await Promise.race([
-    publishTranscript(live, target, before, meta, undefined, async () => true),
+    publishTranscript(live, target, before, meta, undefined),
     new Promise((resolve) => setTimeout(() => resolve('still copying'), 10_000)),
   ])
   watching = false
-  expect(outcome).toBe(false)
+  expect(outcome).toBe('refused')
   expect(fs.existsSync(target)).toBe(false)
 }, 20_000)
 
@@ -107,5 +115,92 @@ it('publishes overlapping generations in order, without a gap in the restore pat
   expect(await Promise.all([archiveTranscript(live, id), archiveTranscript(second, id)])).toEqual([true, true])
   expect(visible).toEqual([record(1), record(2)])
   expect(fs.readFileSync(tip, 'utf8')).toBe(record(3))
-  expect(archivedVersions(id).map((file) => fs.readFileSync(file, 'utf8'))).toEqual([record(1), record(2)])
+  expect(versions()).toEqual([record(1), record(2)])
+})
+
+// From here on the archive holds record 2 and its sum; the chat goes on.
+const grow = async () => {
+  expect(await archiveTranscript(live, id)).toBe(true)
+  fs.appendFileSync(live, record(3))
+}
+const whole = record(2) + record(3)
+const metaFile = () => path.join(path.dirname(tip), 'meta.json')
+
+it('writes only what a transcript grew by, into the kept copy', async () => {
+  await grow()
+  const before = fs.statSync(tip).ino
+  const staged = onCopyStart(() => {})
+  expect(await archiveTranscript(live, id)).toBe(true)
+  expect(staged.mock.calls.some(([file]) => String(file).endsWith('transcript.jsonl.tmp'))).toBe(false)
+  expect(fs.statSync(tip).ino).toBe(before)
+  expect(fs.readFileSync(tip, 'utf8')).toBe(whole)
+  expect(versions()).toEqual([record(1)])
+})
+
+it('replaces the copy when the middle was edited, though both ends and the growth look the same', async () => {
+  // A repair relinks a parent in place: same length, far from either end.
+  const filler = (text: string) =>
+    record(1) + JSON.stringify({ text: 'a'.repeat(200_000) + text + 'a'.repeat(200_000) }) + '\n'
+  fs.writeFileSync(live, filler('b') + record(2))
+  expect(await archiveTranscript(live, id)).toBe(true)
+  fs.writeFileSync(live, filler('c') + record(2) + record(3))
+  expect(await archiveTranscript(live, id)).toBe(true)
+  expect(fs.readFileSync(tip, 'utf8')).toBe(filler('c') + record(2) + record(3))
+  expect(versions().at(-1)).toBe(filler('b') + record(2))
+})
+
+it('keeps no version of a transcript that was only touched', async () => {
+  await grow()
+  await archiveTranscript(live, id)
+  const later = new Date(Date.now() + 5000)
+  fs.utimesSync(live, later, later)
+  await archiveTranscript(live, id)
+  expect(readArchiveMeta(id)?.mtimeMs).toBe(fs.statSync(live).mtimeMs)
+  expect(versions()).toEqual([record(1)])
+  expect(await archiveTranscript(live, id)).toBe(false)
+})
+
+it('takes the append back when the transcript changes during it', async () => {
+  await grow()
+  const meta = readArchiveMeta(id)
+  const open = fsp.open
+  vi.spyOn(fsp, 'open').mockImplementation(async (file, flags, mode) => {
+    if (flags === 'r+') fs.appendFileSync(live, '{"type":')
+    return open(file, flags, mode)
+  })
+  expect(await archiveTranscript(live, id)).toBe(false)
+  expect(fs.readFileSync(tip, 'utf8')).toBe(record(2))
+  expect(readArchiveMeta(id)).toEqual(meta)
+})
+
+it('restores the confirmed part after a crash in the middle of an append, and appends over the rest', async () => {
+  await grow()
+  fs.appendFileSync(tip, record(3).slice(0, 9)) // The crash: no metadata for it.
+  const projects = path.join(state.root, 'projects')
+  const restored = await restoreArchivedTranscript(projects, id)
+  expect(fs.readFileSync(restored!, 'utf8')).toBe(record(2))
+  expect(await archiveTranscript(live, id)).toBe(true)
+  expect(fs.readFileSync(tip, 'utf8')).toBe(whole)
+})
+
+it('replaces a kept copy that was damaged or lost', async () => {
+  await grow()
+  fs.writeFileSync(tip, 'x'.repeat(record(2).length))
+  expect(await archiveTranscript(live, id)).toBe(true)
+  expect(fs.readFileSync(tip, 'utf8')).toBe(whole)
+  fs.rmSync(tip)
+  fs.appendFileSync(live, record(4))
+  expect(await archiveTranscript(live, id)).toBe(true)
+  expect(fs.readFileSync(tip, 'utf8')).toBe(whole + record(4))
+})
+
+it('goes on from an archive written before the sum was kept', async () => {
+  await grow()
+  const { sha256, ...old } = readArchiveMeta(id)!
+  expect(sha256).toMatch(/^[0-9a-f]{64}$/)
+  fs.writeFileSync(metaFile(), JSON.stringify(old))
+  expect(await archiveTranscript(live, id)).toBe(true)
+  expect(fs.readFileSync(tip, 'utf8')).toBe(whole)
+  expect(versions()).toEqual([record(1)]) // It grew: no version.
+  expect(readArchiveMeta(id)?.sha256).toMatch(/^[0-9a-f]{64}$/)
 })

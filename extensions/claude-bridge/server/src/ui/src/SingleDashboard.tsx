@@ -2,7 +2,8 @@ import { useEffect, useState } from 'preact/compat'
 import { signal } from '@preact/signals'
 import { StatusCard } from './components/dashboard/StatusCard'
 import { formatDiskSize, storageItems } from './components/dashboard/chat-disk'
-import { TokenSessionsList, TokensStatsGrid } from './components/dashboard/StatsCard'
+import { TokenSessionsList } from './components/dashboard/TokenSessionsList'
+import { TokensStatsGrid } from './components/dashboard/TokensStatsGrid'
 import { selectedTokenId, selectTokenId } from './signals/ui'
 import { Modal } from './components/shared'
 import {
@@ -258,9 +259,8 @@ export function SingleDashboard() {
       <TokensStatsGrid />
       <McpUsageReport />
 
-      {/* Selected token → modal with session list (titles, counts, download).
-          Count is wired up to the modal title via onCountChange so the inner
-          subheader is not needed. */}
+      {/* Selected token → modal with session list (titles, download); the
+          count is in the modal's title. */}
       <SelectedTokenModal />
 
       {/* Response Detail Modal */}

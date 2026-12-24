@@ -845,11 +845,6 @@
       "count": 1
     }
   },
-  "src/core/stats/jsonl-sweeper.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 6
-    }
-  },
   "src/core/stats/mcp-catalog.test.ts": {
     "@typescript-eslint/no-unused-vars": {
       "count": 1

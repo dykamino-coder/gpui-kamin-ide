@@ -119,6 +119,12 @@ export function ConnectorDetail({ server, onRemoved, onEdit }: Props): JSX.Eleme
           <ConnectorStatusDot status={currentStatusDot as any} />
           <span role="status">{currentStatusText}</span>
         </div>
+        {server.warning && (
+          <div class={`${styles.meta} ${styles.warning}`}>
+            <i class="fas fa-triangle-exclamation" />
+            <span>{server.warning}</span>
+          </div>
+        )}
       </div>
 
       {notAllowed ? <ConnectorConsent server={server} /> : <ConnectorActions

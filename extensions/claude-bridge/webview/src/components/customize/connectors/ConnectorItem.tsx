@@ -32,7 +32,7 @@ export function ConnectorItem({ server, isActive, onClick }: Props): JSX.Element
         : server.status
 
   return (
-    <button type="button" aria-pressed={isActive} title={`${server.name} — ${descText}`}
+    <button type="button" aria-pressed={isActive} title={`${server.name} — ${descText}${server.warning ? `\n${server.warning}` : ''}`}
       class={`${styles.item} ${isActive ? styles.active : ''}`}
       onClick={onClick}
     >
@@ -44,7 +44,10 @@ export function ConnectorItem({ server, isActive, onClick }: Props): JSX.Element
           <span class={styles.label}>{shortName}</span>
           <ConnectorSourceTag server={server} />
         </div>
-        <div class={styles.desc}>{descText}</div>
+        <div class={styles.desc}>
+          {descText}
+          {server.warning && <span class={styles.warning}> · <i class="fas fa-triangle-exclamation" />Not everything was read</span>}
+        </div>
       </div>
       <ConnectorStatusDot status={dotStatus as any} />
     </button>
